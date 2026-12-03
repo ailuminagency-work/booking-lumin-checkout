@@ -98,13 +98,18 @@ export function parseConditionalCustomerFieldInstallHealth(value:unknown):Condit
  }catch{return;}
 }
 export type {CustomerFieldInstallHealth} from '@lumin/contracts';
-import {BusinessProfile,CreateBusiness,CreateSimpleOffer,SimpleOfferReceipt,CurrencyCode,BusinessTimezone,CreateOfferScheduling,OfferSchedulingReceipt,schedulingReceiptMatches,PaidInstallHealth,CustomerDraftFields,type CustomerDraftTextField} from '@lumin/contracts';
+import {BusinessProfile,CreateBusiness,CreateBusinessImportDraft,CreateSimpleOffer,SimpleOfferReceipt,CurrencyCode,BusinessTimezone,CreateOfferScheduling,OfferSchedulingReceipt,schedulingReceiptMatches,PaidInstallHealth,CustomerDraftFields,type CustomerDraftTextField} from '@lumin/contracts';
 export type PaidInstallReceipt=NonNullable<PaidInstallHealth['installation']['receipt']>;
 export type {PaidInstallHealth} from '@lumin/contracts';
 export type {BusinessProfile,CreateBusiness,BusinessType} from '@lumin/contracts';
+export type {CreateBusinessImportDraft} from '@lumin/contracts';
 /** Browser-only public Supabase interface. No provider credentials or service role. */
 import {parseBookingDetail,type ConnectedBookingDetail} from './bookingDetail';
 export type {ConnectedBookingDetail} from './bookingDetail';
+export type BusinessImportDraftInput=Readonly<{idempotencyKey:string;draft:CreateBusinessImportDraft}>;
+export type BusinessImportDraftReceipt=Readonly<{schemaVersion:1;tenantId:string;draftId:string;status:'pending';candidateCount:number}>;
+export type BusinessImportDraftDetails=BusinessImportDraftReceipt&Readonly<{draft:CreateBusinessImportDraft}>;
+export class BusinessImportDraftError extends Error {constructor(readonly code:'INVALID_REQUEST'|'UNAUTHENTICATED'|'FORBIDDEN'|'UNAVAILABLE'|'NOT_AVAILABLE'|'CONFLICT'|'UNKNOWN'|'UNVERIFIED'|'STALE_CONTEXT',message:string){super(message);}}
 export class BusinessOnboardingError extends Error {constructor(readonly delivery:'not_sent'|'rejected'|'unavailable'|'unknown',message:string){super(message);}}
 export type BusinessCreationState={phase:'ready'}|{phase:'checking'|'creating'|'unknown';attempt:CreateBusiness}|{phase:'created';attempt:CreateBusiness;profile:BusinessProfile}|{phase:'unavailable'};
 export type SimpleOfferState={phase:'ready'}|{phase:'checking'|'creating'|'unknown';attempt:CreateSimpleOffer}|{phase:'created';attempt:CreateSimpleOffer;receipt:SimpleOfferReceipt};
@@ -1883,6 +1888,71 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   throw new BusinessOnboardingError('not_sent','The business type receipt could not be validated.');
  }
 
+ function businessImportReceipt(value:unknown,tenantId:string):BusinessImportDraftReceipt|undefined{
+  if(!exact(value,['schemaVersion','tenantId','draftId','status','candidateCount'])||value.schemaVersion!==1||value.tenantId!==tenantId||!uuid(value.draftId)||value.status!=='pending'||!Number.isInteger(value.candidateCount)||Number(value.candidateCount)<1||Number(value.candidateCount)>100)return undefined;
+  return Object.freeze(value as unknown as BusinessImportDraftReceipt);
+ }
+ function businessImportContext(tenantId:string){
+  if(!bookingApiOrigin)throw new BusinessImportDraftError('UNAVAILABLE','Business import drafts are not configured in this workspace.');
+  if(!token||!userId)throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in to review business import drafts.');
+  if(!uuid(tenantId))throw new BusinessImportDraftError('INVALID_REQUEST','Choose a valid business.');
+  const at=generation,actor=userId,credential=token,selected=tenantId.toLowerCase();
+  const ensure=()=>{if(at!==generation||actor!==userId||credential!==token)throw new BusinessImportDraftError('STALE_CONTEXT','The signed-in account changed. Check the current business again.');};
+  return {actor,credential,tenantId:selected,ensure};
+ }
+ async function businessImportOwner(context:ReturnType<typeof businessImportContext>){
+  let response:Response,value:unknown;
+  try{response=await transport(base.origin+'/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.'+encodeURIComponent(context.actor),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{apikey:config.publishableKey,Authorization:`Bearer ${context.credential}`}});}catch{context.ensure();throw new BusinessImportDraftError('UNVERIFIED','Current owner membership could not be checked.');}
+  context.ensure();
+  if(response.status===401){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again to review business import drafts.');}
+  if(!response.ok)throw new BusinessImportDraftError('UNVERIFIED','Current owner membership could not be checked.');
+  try{value=await response.json();}catch{throw new BusinessImportDraftError('UNVERIFIED','Current owner membership could not be checked.');}
+  context.ensure();
+  if(!Array.isArray(value)||!value.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string')||!value.some(row=>row.tenant_id.toLowerCase()===context.tenantId&&row.role==='BUSINESS_OWNER'))throw new BusinessImportDraftError('FORBIDDEN','Only a verified owner of this business can review import drafts.');
+ }
+ async function saveBusinessImportDraft(tenantId:string,input:BusinessImportDraftInput):Promise<BusinessImportDraftReceipt>{
+  const context=businessImportContext(tenantId);
+  if(!input||typeof input.idempotencyKey!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(input.idempotencyKey))throw new BusinessImportDraftError('INVALID_REQUEST','Use one valid attempt key for this reviewed draft.');
+  const parsed=CreateBusinessImportDraft.safeParse(input.draft);
+  if(!parsed.success)throw new BusinessImportDraftError('INVALID_REQUEST','The website facts do not meet the pending import contract. Review their sources and validation states.');
+  const body=JSON.stringify({idempotencyKey:input.idempotencyKey,draft:parsed.data});
+  if(new TextEncoder().encode(body).length>3*1024*1024)throw new BusinessImportDraftError('INVALID_REQUEST','The pending import draft is too large.');
+  await businessImportOwner(context);context.ensure();
+  let response:Response,value:unknown;
+  try{response=await transport(bookingApiOrigin!+'/api/business-import-drafts?tenantId='+encodeURIComponent(context.tenantId),{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${context.credential}`,'Content-Type':'application/json'},body});value=await response.json();}
+  catch{context.ensure();throw new BusinessImportDraftError('UNKNOWN','Save outcome is unverified. Keep the same account, business, facts and attempt key for recovery.');}
+  context.ensure();
+  const receipt=exact(value,['ok','data'])&&value.ok===true&&response.status===200?businessImportReceipt(value.data,context.tenantId):undefined;
+  if(receipt&&receipt.candidateCount===parsed.data.candidates.length)return receipt;
+  if(exact(value,['ok','code'])&&value.ok===false){
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again before saving an import draft.');}
+   if(response.status===403&&value.code==='FORBIDDEN')throw new BusinessImportDraftError('FORBIDDEN','Only a verified owner of this business can save an import draft.');
+   if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new BusinessImportDraftError('UNAVAILABLE','Business import drafts are unavailable in this staging API. Nothing was saved.');
+   if(response.status===400&&value.code==='INVALID_REQUEST')throw new BusinessImportDraftError('INVALID_REQUEST','The pending draft was rejected. Review its fields and source evidence.');
+   if(response.status===409&&value.code==='CONFLICT')throw new BusinessImportDraftError('CONFLICT','This attempt key is already bound to different facts. Do not replace its frozen content.');
+  }
+  throw new BusinessImportDraftError('UNKNOWN','Save outcome is unverified. Keep the same account, business, facts and attempt key for recovery.');
+ }
+ async function readBusinessImportDraft(tenantId:string,draftId:string):Promise<BusinessImportDraftDetails>{
+  const context=businessImportContext(tenantId);
+  if(!uuid(draftId))throw new BusinessImportDraftError('INVALID_REQUEST','Enter a valid pending draft ID.');
+  draftId=draftId.toLowerCase();await businessImportOwner(context);context.ensure();
+  let response:Response,value:unknown;
+  try{response=await transport(bookingApiOrigin!+'/api/business-import-drafts?tenantId='+encodeURIComponent(context.tenantId)+'&draftId='+encodeURIComponent(draftId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${context.credential}`}});value=await response.json();}
+  catch{context.ensure();throw new BusinessImportDraftError('UNVERIFIED','Saved import facts could not be verified.');}
+  context.ensure();
+  if(exact(value,['ok','data'])&&value.ok===true&&response.status===200&&exact(value.data,['schemaVersion','tenantId','draftId','status','candidateCount','draft'])){
+   const {draft,...rawReceipt}=value.data,receipt=businessImportReceipt(rawReceipt,context.tenantId),parsed=CreateBusinessImportDraft.safeParse(draft);
+   if(receipt&&receipt.draftId===draftId&&parsed.success&&receipt.candidateCount===parsed.data.candidates.length)return immutableDetailing({...receipt,draft:parsed.data}) as BusinessImportDraftDetails;
+  }
+  if(exact(value,['ok','code'])&&value.ok===false){
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again to read this import draft.');}
+   if(response.status===403&&value.code==='FORBIDDEN')throw new BusinessImportDraftError('FORBIDDEN','Only a verified owner of this business can read this import draft.');
+   if(response.status===404&&value.code==='NOT_AVAILABLE')throw new BusinessImportDraftError('NOT_AVAILABLE','No pending import draft was found for this business and ID.');
+   if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new BusinessImportDraftError('UNAVAILABLE','Business import drafts are unavailable in this staging API.');
+  }
+  throw new BusinessImportDraftError('UNVERIFIED','Saved import facts could not be verified.');
+ }
  return {
   paidJourneyVersionHistory,rollbackPaidJourney,paidJourneyRollbackState,publishPaidJourneyDraft,readPaidJourneyRender,loadPaidJourneyCustomerFieldRender,issuePaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldAvailability,holdPaidJourneyCustomerFieldSlot,paidJourneyCustomerFieldHoldState,mockPayPaidJourneyCustomerField,paidJourneyCustomerFieldPaymentState,paidJourneyCustomerFieldSessionState,readPaidJourneyOwnerPublication,issuePaidJourneySession,readPaidJourneyAvailability,holdPaidJourneySlot,recoverPaidJourneyHold,paidJourneyHoldState,mockPayPaidJourney,paidJourneyPaymentState,paidJourneyPublicationState,
   /** Opaque local auth epoch for dropping read snapshots; grants no identity or writer authority. */
@@ -1896,6 +1966,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   acknowledgePaymentAttention,
   readPaymentAttention,
   readBookingFormAnswers,
+  saveBusinessImportDraft,readBusinessImportDraft,
   readConfirmationReceiptStatus,
   readConfirmationReceiptHistory,
   readNotificationPlannerConfig,saveNotificationPlannerConfig,
