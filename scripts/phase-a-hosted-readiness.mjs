@@ -118,7 +118,7 @@ export async function runHostedReadiness(env = process.env, {
 
 async function selfTest() {
   const sha = '0123456789abcdef0123456789abcdef01234567';
-  const migrationHead = '0098_refund_event_shape_authority';
+  const migrationHead = await activeMigrationHead(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
   const env = {
     BOOKING_LUMIN_READINESS: '1',
     BOOKING_LUMIN_API_BASE_URL: 'https://api.example.test',
