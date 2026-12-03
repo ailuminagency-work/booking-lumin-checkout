@@ -49,13 +49,28 @@ const NAV_ITEMS = [
 ];
 
 export default function App() {
-  const runtime = readPublicRuntimeConfig(import.meta.env);
-  if (runtime.mode === "supabase") {
+  let runtime: ReturnType<typeof readPublicRuntimeConfig> | null = null;
+  try {
+    runtime = readPublicRuntimeConfig(import.meta.env);
+  } catch {
+    // A bad hosted configuration must never fall back to sample aggregates.
+  }
+  if (runtime?.mode === "supabase") {
     return <ErrorBoundary><ConnectedCommandCenter config={{
       url: runtime.supabaseUrl,
       publishableKey: runtime.supabasePublishableKey,
-      tenantId: runtime.tenantId,
+      tenantId: "",
+      allowMembershipDiscovery: true,
     }} /></ErrorBoundary>;
+  }
+  const explicitDemo = runtime?.environment === "demo" && runtime.mode === "demo"
+    && import.meta.env.VITE_RUNTIME_ENV === "demo"
+    && import.meta.env.VITE_RUNTIME_MODE === "demo";
+  if (!explicitDemo) {
+    return <main className="content" role="alert">
+      <h1>Command Center unavailable</h1>
+      <p>Connected staging configuration is missing or invalid. No platform activity is shown.</p>
+    </main>;
   }
   return (
     <ErrorBoundary>
@@ -86,11 +101,12 @@ export default function App() {
             </ul>
           </nav>
           <footer className="sidebar-footer">
-            <span className="pill pill-muted">PLATFORM_ADMIN</span>
-            <p>Aggregates only — no customer PII.</p>
+            <span className="pill pill-muted">DEMO · SAMPLE DATA</span>
+            <p>These figures are examples, not business activity.</p>
           </footer>
         </aside>
         <main className="content">
+          <p role="status">DEMO · SAMPLE DATA — not connected to business records.</p>
           <Routes>
             <Route path="/" element={<Overview />} />
             <Route path="/businesses" element={<Businesses />} />
