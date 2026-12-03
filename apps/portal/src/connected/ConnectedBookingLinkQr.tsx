@@ -1,15 +1,15 @@
 import {useEffect,useRef,useState} from 'react';
 import {TenantId} from '@lumin/contracts';
 import type {PaidCustomerFieldPublicationReceipt} from '@lumin/runtime-client';
+import {approvedStagingCheckoutOrigin} from './stagingCheckoutOrigin';
 
-const approvedOrigin='https://booking-lumin-checkout-staging.netlify.app';
 type Props={tenantId:string;expected:PaidCustomerFieldPublicationReceipt;checkoutOrigin:string};
 type Format='png'|'svg';
 type Artifact={format:Format;url:string};
 const exact=(value:unknown,keys:readonly string[]):value is Record<string,unknown>=>typeof value==='object'&&value!==null&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const id=(value:unknown):value is string=>typeof value==='string'&&value===value.toLowerCase()&&TenantId.safeParse(value).success;
 function approved(tenantId:unknown,origin:unknown,value:unknown):value is PaidCustomerFieldPublicationReceipt{
- if(!id(tenantId)||origin!==approvedOrigin||!exact(value,['flowId','draftRevision','publication'])||!id(value.flowId)||typeof value.draftRevision!=='number'||!Number.isSafeInteger(value.draftRevision)||value.draftRevision<1)return false;
+ if(!id(tenantId)||!approvedStagingCheckoutOrigin(origin)||!exact(value,['flowId','draftRevision','publication'])||!id(value.flowId)||typeof value.draftRevision!=='number'||!Number.isSafeInteger(value.draftRevision)||value.draftRevision<1)return false;
  const receipt=value.publication;
  return exact(receipt,['versionId','installationId','renderSchemaVersion','hostedPath'])&&id(receipt.versionId)&&id(receipt.installationId)&&receipt.renderSchemaVersion===5&&receipt.hostedPath==='/checkout/flow/'+receipt.installationId;
 }

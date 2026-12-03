@@ -1,8 +1,8 @@
 import {TenantId} from '@lumin/contracts';
 import {CopyInstallationSnippet} from './CopyInstallationSnippet';
 import type {PaidConditionalPublicationReceipt} from '@lumin/runtime-client';
+import {approvedStagingCheckoutOrigin} from './stagingCheckoutOrigin';
 
-const checkout='https://booking-lumin-checkout-staging.netlify.app';
 const validId=(value:unknown):value is string=>typeof value==='string'&&value===value.toLowerCase()&&TenantId.safeParse(value).success;
 const exact=(value:unknown,keys:readonly string[]):value is Record<string,unknown>=>typeof value==='object'&&value!==null&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 function validReceipt(value:unknown):value is PaidConditionalPublicationReceipt{
@@ -11,10 +11,11 @@ function validReceipt(value:unknown):value is PaidConditionalPublicationReceipt{
  return exact(r,['versionId','installationId','renderSchemaVersion','hostedPath'])&&validId(r.versionId)&&validId(r.installationId)&&r.renderSchemaVersion===6&&r.hostedPath==='/checkout/flow/'+r.installationId;
 }
 
-export function ConnectedConditionalInstallModes({expected,tenantId}:{expected:PaidConditionalPublicationReceipt;tenantId:string}){
+export function ConnectedConditionalInstallModes({expected,tenantId,checkoutOrigin}:{expected:PaidConditionalPublicationReceipt;tenantId:string;checkoutOrigin?:string}){
  if(!validId(tenantId)||!validReceipt(expected))return <p role="alert">A verified immutable V6 conditional installation receipt is required.</p>;
- const installationId=expected.publication.installationId,selection=JSON.stringify([tenantId,expected.flowId,expected.draftRevision,expected.publication]),hostedUrl=checkout+expected.publication.hostedPath;
- const snippet=(mode:'inline'|'launcher')=>`<script src="${checkout}/booking-lumin-staging.js" data-installation="${installationId}" data-mode="${mode}"></script>`;
+ if(!approvedStagingCheckoutOrigin(checkoutOrigin))return <p role="alert">A verified approved staging Checkout origin is required before installation links or code can be offered.</p>;
+ const installationId=expected.publication.installationId,selection=JSON.stringify([tenantId,expected.flowId,expected.draftRevision,expected.publication,checkoutOrigin]),hostedUrl=checkoutOrigin+expected.publication.hostedPath;
+ const snippet=(mode:'inline'|'launcher')=>`<script src="${checkoutOrigin}/booking-lumin-staging.js" data-installation="${installationId}" data-mode="${mode}"></script>`;
  return <section aria-label="Conditional staging installation modes" style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}>
   <h3>Conditional JavaScript and launcher staging checks</h3>
   <p>These snippets use the last verified immutable conditional installation. They run only on the canonical Booking Lumin staging Checkout and Portal origins. Merchant website domains are not enabled. Payments stay simulated.</p>
