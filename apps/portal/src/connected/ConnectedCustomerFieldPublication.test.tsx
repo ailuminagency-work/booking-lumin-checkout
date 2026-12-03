@@ -1,7 +1,10 @@
 import {afterEach,expect,it,vi} from 'vitest';
+import type {ComponentProps} from 'react';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {createRuntimeClient,type PaidSimpleFieldOwnerDraft,type PaidCustomerFieldPublicationState} from '@lumin/runtime-client';
-import {ConnectedCustomerFieldPublication} from './ConnectedCustomerFieldPublication';
+import {ConnectedCustomerFieldPublication as V5Publication} from './ConnectedCustomerFieldPublication';
+import {NETLIFY_FALLBACK_CHECKOUT_ORIGIN,RAILWAY_STAGING_CHECKOUT_ORIGIN} from './stagingCheckoutOrigin';
+const ConnectedCustomerFieldPublication=(props:Omit<ComponentProps<typeof V5Publication>,'checkoutOrigin'>)=><V5Publication {...props} checkoutOrigin={RAILWAY_STAGING_CHECKOUT_ORIGIN}/>;
 const tenant='11111111-1111-4111-8111-111111111111',flow='22222222-2222-4222-8222-222222222222',service='33333333-3333-4333-8333-333333333333',version='44444444-4444-4444-8444-444444444444',installation='55555555-5555-4555-8555-555555555555',other='66666666-6666-4666-8666-666666666666';
 const draft:PaidSimpleFieldOwnerDraft={schemaVersion:2,flowId:flow,revision:3,serviceId:service,name:'Access visit',presentation:{accentColor:'#0f766e',layout:'compact'},customerFields:[{id:'custom_notes',kind:'text',label:'Access notes',required:false,maxLength:100}]};
 const receipt={flowId:flow,draftRevision:3,publication:{versionId:version,installationId:installation,renderSchemaVersion:5 as const,hostedPath:'/checkout/flow/'+installation}};
@@ -14,6 +17,13 @@ async function fixture(handler:(url:string,init?:RequestInit)=>Promise<Response>
 it('does not publish on mount and sends only the explicitly reviewed saved revision and canonical origin',async()=>{
  const {client,calls}=await fixture(async()=>json({ok:true,data:receipt})),onStateChange=vi.fn();render(<ConnectedCustomerFieldPublication client={client} tenantId={tenant} draft={draft} pristine available blocked={false} onStateChange={onStateChange}/>);
  expect(calls).toHaveBeenCalledTimes(3);fireEvent.click(screen.getByRole('button',{name:'Publish saved informational fields'}));await screen.findByText('Informational-field publication verified at the last check.');expect(calls).toHaveBeenCalledTimes(4);expect(JSON.parse(calls.mock.calls[3]![1]!.body as string)).toEqual({expectedDraftRevision:3,allowedOrigins:['https://booking-lumin-checkout-staging-staging.up.railway.app']});expect(screen.getByRole('link',{name:'Open published informational-field booking form'})).toHaveAttribute('href','https://booking-lumin-checkout-staging-staging.up.railway.app'+receipt.publication.hostedPath);expect(screen.getByRole('button',{name:'Publish saved informational fields'})).toBeDisabled();expect(onStateChange).toHaveBeenCalled();
+});
+it.each(['',NETLIFY_FALLBACK_CHECKOUT_ORIGIN])('fails closed when the new V5 publication origin is missing or historical (%s)',async checkoutOrigin=>{
+ const {client,calls}=await fixture(async()=>{throw Error('unexpected write');});
+ render(<V5Publication client={client} tenantId={tenant} draft={draft} pristine available blocked={false} checkoutOrigin={checkoutOrigin} onStateChange={()=>{}}/>);
+ expect(screen.getByRole('button',{name:'Publish saved informational fields'})).toBeDisabled();
+ expect(screen.getByRole('alert')).toHaveTextContent('approved Railway Checkout origin is not configured');
+ expect(calls).toHaveBeenCalledTimes(3);
 });
 it.each([{pristine:false,available:true,blocked:false},{pristine:true,available:false,blocked:false},{pristine:true,available:true,blocked:true}])('blocks publication for unreviewed or unavailable scope %j',async flags=>{
  const {client,calls}=await fixture(async()=>{throw Error('unexpected');});render(<ConnectedCustomerFieldPublication client={client} tenantId={tenant} draft={draft} {...flags} onStateChange={()=>{}}/>);expect(screen.getByRole('button',{name:'Publish saved informational fields'})).toBeDisabled();expect(calls).toHaveBeenCalledTimes(3);
