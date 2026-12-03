@@ -10,6 +10,14 @@ const tenant='11111111-1111-4111-8111-111111111111',otherTenant='22222222-2222-4
 const checkoutOrigin='https://booking-lumin-checkout-staging.netlify.app';
 const expected:PaidCustomerFieldPublicationReceipt={flowId:flow,draftRevision:2,publication:{versionId:version,installationId:installation,renderSchemaVersion:5,hostedPath:'/checkout/flow/'+installation}};
 const props={tenantId:tenant,checkoutOrigin,expected},link=checkoutOrigin+expected.publication.hostedPath;
+it('allows the exact Railway staging Checkout origin and rejects a close variant',()=>{
+ const railway='https://booking-lumin-checkout-staging-staging.up.railway.app';
+ const view=render(<ConnectedBookingLinkQr {...props} checkoutOrigin={railway}/>);
+ expect(screen.getByLabelText('QR booking URL')).toHaveValue(railway+expected.publication.hostedPath);
+ view.rerender(<ConnectedBookingLinkQr {...props} checkoutOrigin={railway+'/'} />);
+ expect(screen.getByRole('alert')).toHaveTextContent('approved published');
+ expect(screen.queryByLabelText('QR booking URL')).toBeNull();
+});
 afterEach(()=>{cleanup();vi.resetAllMocks();vi.unstubAllGlobals();});
 async function realEncoder(){const original=await vi.importActual<typeof import('qrcode')>('qrcode');encoder.png.mockImplementation(original.toDataURL);encoder.svg.mockImplementation(original.toString);}
 it('does nothing on mount and generates a real independently decoded PNG containing only the approved URL',async()=>{await realEncoder();const fetch=vi.fn();vi.stubGlobal('fetch',fetch);render(<ConnectedBookingLinkQr {...props}/>);expect(encoder.png).not.toHaveBeenCalled();expect(encoder.svg).not.toHaveBeenCalled();expect(screen.queryByRole('img')).toBeNull();const button=screen.getByRole('button',{name:'Generate PNG QR'});button.focus();expect(button).toHaveFocus();fireEvent.click(button);const download=await screen.findByRole('link',{name:'Download PNG QR'});const url=download.getAttribute('href')!;expect(download).toHaveAttribute('download','booking-link-'+installation+'.png');const image=PNG.sync.read(Buffer.from(url.split(',')[1]!,'base64'));const result=jsQR(new Uint8ClampedArray(image.data),image.width,image.height);expect(result?.data).toBe(link);expect(encoder.png).toHaveBeenCalledWith(link,expect.objectContaining({type:'image/png',margin:4}));expect(fetch).not.toHaveBeenCalled();expect(screen.getByLabelText('QR booking URL')).toHaveValue(link);expect(screen.getByRole('img')).toHaveAttribute('src',url);});

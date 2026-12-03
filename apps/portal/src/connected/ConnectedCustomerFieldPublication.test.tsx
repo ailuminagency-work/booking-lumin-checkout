@@ -15,6 +15,15 @@ it('does not publish on mount and sends only the explicitly reviewed saved revis
  const {client,calls}=await fixture(async()=>json({ok:true,data:receipt})),onStateChange=vi.fn();render(<ConnectedCustomerFieldPublication client={client} tenantId={tenant} draft={draft} pristine available blocked={false} onStateChange={onStateChange}/>);
  expect(calls).toHaveBeenCalledTimes(3);fireEvent.click(screen.getByRole('button',{name:'Publish saved informational fields'}));await screen.findByText('Informational-field publication verified at the last check.');expect(calls).toHaveBeenCalledTimes(4);expect(JSON.parse(calls.mock.calls[3]![1]!.body as string)).toEqual({expectedDraftRevision:3,allowedOrigins:['https://booking-lumin-checkout-staging.netlify.app']});expect(screen.getByRole('link',{name:'Open published informational-field booking form'})).toHaveAttribute('href','https://booking-lumin-checkout-staging.netlify.app'+receipt.publication.hostedPath);expect(screen.getByRole('button',{name:'Publish saved informational fields'})).toBeDisabled();expect(onStateChange).toHaveBeenCalled();
 });
+it('publishes to the configured Railway checkout origin and opens that exact hosted form',async()=>{
+ const checkoutOrigin='https://booking-lumin-checkout-staging-staging.up.railway.app';
+ const {client,calls}=await fixture(async()=>json({ok:true,data:receipt}));
+ render(<ConnectedCustomerFieldPublication client={client} tenantId={tenant} draft={draft} pristine available blocked={false} checkoutOrigin={checkoutOrigin} onStateChange={()=>{}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Publish saved informational fields'}));
+ await screen.findByText('Informational-field publication verified at the last check.');
+ expect(JSON.parse(calls.mock.calls[3]![1]!.body as string)).toEqual({expectedDraftRevision:3,allowedOrigins:[checkoutOrigin]});
+ expect(screen.getByRole('link',{name:'Open published informational-field booking form'})).toHaveAttribute('href',checkoutOrigin+receipt.publication.hostedPath);
+});
 it.each([{pristine:false,available:true,blocked:false},{pristine:true,available:false,blocked:false},{pristine:true,available:true,blocked:true}])('blocks publication for unreviewed or unavailable scope %j',async flags=>{
  const {client,calls}=await fixture(async()=>{throw Error('unexpected');});render(<ConnectedCustomerFieldPublication client={client} tenantId={tenant} draft={draft} {...flags} onStateChange={()=>{}}/>);expect(screen.getByRole('button',{name:'Publish saved informational fields'})).toBeDisabled();expect(calls).toHaveBeenCalledTimes(3);
 });
