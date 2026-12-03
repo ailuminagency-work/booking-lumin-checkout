@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -38,11 +38,21 @@ function edgeFunctions(env) {
   return [...new Set([...DEFAULT_EDGE_FUNCTIONS, ...additional])];
 }
 
-async function activeMigrationHead(rootDir) {
+export async function activeMigrationHead(rootDir) {
   const dir = resolve(rootDir, 'supabase', 'migrations');
   const names = (await readdir(dir)).filter(name => /^0\d+_.+\.sql$/.test(name)).sort();
   if (!names.length) throw new Error('CONFIG: no active migrations found');
   return safeMigration(names.at(-1).replace(/\.sql$/, ''), 'checked-in migration head');
+}
+
+async function attestationMigrationHead(rootDir) {
+  const source = await readFile(resolve(rootDir, 'apps', 'api', 'src', 'migration-attestation.ts'), 'utf8');
+  const match = source.match(/^export const MIGRATION_ATTESTATION_HEAD='([^']+)' as const;$/m);
+  if (!match) throw new Error('CONFIG: checked-in core attestation head unavailable');
+  const head = safeMigration(match[1], 'checked-in core attestation head');
+  const names = await readdir(resolve(rootDir, 'supabase', 'migrations'));
+  if (!names.includes(`${head}.sql`)) throw new Error('CONFIG: checked-in core attestation migration missing');
+  return head;
 }
 
 async function responseJson(response, label) {
@@ -76,7 +86,7 @@ async function request(fetchImpl, url, label, timeoutMs, options = {}) {
   } finally { clearTimeout(timer); }
 }
 
-async function migrationAttestation(fetchImpl, api, token, expectedMigration, timeoutMs, log) {
+async function migrationAttestation(fetchImpl, api, token, expectedAttestation, timeoutMs, log) {
   const response = await request(fetchImpl, new URL('/api/staging/readiness/migration', api), 'migration attestation', timeoutMs, {
     headers: { accept: 'application/json', authorization: `Bearer ${token}` },
   });
@@ -89,7 +99,7 @@ async function migrationAttestation(fetchImpl, api, token, expectedMigration, ti
   if (!object(attestation) || attestation.schemaVersion !== 1 || typeof attestation.migrationHead !== 'string' || attestation.evidence !== MIGRATION_ATTESTATION_EVIDENCE) {
     throw new Error('FAIL migration attestation: MIGRATION_ATTESTATION_UNAVAILABLE');
   }
-  if (attestation.migrationHead !== expectedMigration) {
+  if (attestation.migrationHead !== expectedAttestation) {
     throw new Error('FAIL migration attestation: MIGRATION_ATTESTATION_DRIFT');
   }
   log('PASS authenticated database migration sentinel + core schema contract (full chain replay remains separate)');
@@ -117,6 +127,8 @@ export async function runHostedReadiness(env = process.env, {
   const attestationToken = env.BOOKING_LUMIN_MIGRATION_ATTESTATION_TOKEN;
   if (typeof attestationToken !== 'string' || !BEARER_TOKEN.test(attestationToken)) throw new Error('CONFIG: set BOOKING_LUMIN_MIGRATION_ATTESTATION_TOKEN to an authenticated staging token');
   const expectedMigration = await activeMigrationHead(rootDir);
+  const expectedAttestation = await attestationMigrationHead(rootDir);
+  if (expectedAttestation > expectedMigration) throw new Error('CONFIG: core attestation is newer than migration head');
   const functions = edgeFunctions(env);
   const versionResponse = await request(fetchImpl, new URL('/version', api), 'version', timeoutMs, { headers: { accept: 'application/json' } });
   const version = await responseJson(versionResponse, 'version');
@@ -128,7 +140,7 @@ export async function runHostedReadiness(env = process.env, {
   if (version.migrationHead !== expectedMigration) throw new Error('FAIL version: MIGRATION_METADATA_DRIFT');
   log('PASS release and migration metadata');
 
-  const attestation = await migrationAttestation(fetchImpl, api, attestationToken, expectedMigration, timeoutMs, log);
+  const attestation = await migrationAttestation(fetchImpl, api, attestationToken, expectedAttestation, timeoutMs, log);
 
   const edgeResults = [];
   for (const name of functions) {
@@ -145,8 +157,11 @@ export async function runHostedReadiness(env = process.env, {
 
 async function selfTest() {
   const sha = '0123456789abcdef0123456789abcdef01234567';
-  // Track this source checkout in the healthy fixture; drift remains rejected.
-  const migrationHead = await activeMigrationHead(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
+  // The release head and core attestation sentinel are deliberately distinct.
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const sourceHead = await activeMigrationHead(rootDir);
+  const migrationHead = await attestationMigrationHead(rootDir);
+  const driftedSourceHead = `${sourceHead}_unexpected`;
   const driftedMigrationHead = `${migrationHead}_unexpected`;
   const evidence = MIGRATION_ATTESTATION_EVIDENCE;
   const env = {
@@ -159,14 +174,14 @@ async function selfTest() {
   const seen = [];
   const fake = async (url, options) => {
     seen.push({ path: url.pathname, options });
-    if (url.pathname === '/version') return Response.json({ schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: sha, migrationHead }, { headers: { 'content-type': 'application/json' } });
+    if (url.pathname === '/version') return Response.json({ schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: sha, migrationHead: sourceHead }, { headers: { 'content-type': 'application/json' } });
     if (url.pathname === '/api/staging/readiness/migration') return Response.json({ schemaVersion: 1, migrationHead, evidence }, { headers: { 'content-type': 'application/json' } });
     return new Response('', { status: url.pathname.endsWith('stripe-webhook') ? 405 : 401 });
   };
   const logs = [];
   const result = await runHostedReadiness(env, { fetchImpl: fake, log: value => logs.push(value) });
   assert.equal(result.releaseSha, sha);
-  assert.equal(result.migrationHead, migrationHead);
+  assert.equal(result.migrationHead, sourceHead);
   assert.deepEqual(result.migrationAttestation, { schemaVersion: 1, migrationHead, evidence });
   assert.deepEqual(result.edgeFunctions.map(item => item.name), DEFAULT_EDGE_FUNCTIONS);
   assert.equal(seen.length, 4);
@@ -178,15 +193,17 @@ async function selfTest() {
     if (url.pathname === '/api/staging/readiness/migration') return attestationBody === undefined ? new Response('', { status: 503 }) : Response.json(attestationBody, { headers: { 'content-type': 'application/json' } });
     return new Response('', { status: url.pathname.endsWith('stripe-webhook') ? edgeStatus : 405 });
   };
-  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: sha, migrationHead }, { schemaVersion: 1, migrationHead, evidence }, 404) }), /EDGE_FUNCTION_MISSING/);
-  await assert.rejects(runHostedReadiness({ ...env, BOOKING_LUMIN_EDGE_FUNCTIONS: 'create-payment-intent' }, { fetchImpl: fixture({ schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: sha, migrationHead }, { schemaVersion: 1, migrationHead, evidence }, 404) }), /EDGE_FUNCTION_MISSING/);
-  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: sha, migrationHead }, { schemaVersion: 1, migrationHead, evidence }, 200) }), /EDGE_FUNCTION_UNVERIFIED/);
-  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: sha }, { schemaVersion: 1, migrationHead, evidence }) }), /MIGRATION_METADATA_UNAVAILABLE/);
-  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: sha, migrationHead: driftedMigrationHead }, { schemaVersion: 1, migrationHead, evidence }) }), /MIGRATION_METADATA_DRIFT/);
-  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: sha, migrationHead }, { schemaVersion: 1, migrationHead: driftedMigrationHead, evidence }) }), /MIGRATION_ATTESTATION_DRIFT/);
-  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: sha, migrationHead }, { schemaVersion: 1, migrationHead, evidence: 'full_chain' }) }), /MIGRATION_ATTESTATION_UNAVAILABLE/);
-  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: sha, migrationHead }, undefined) }), /MIGRATION_ATTESTATION_UNAVAILABLE/);
-  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: 'fedcba98765432100123456789abcdef01234567', migrationHead }, { schemaVersion: 1, migrationHead, evidence }) }), /RELEASE_MISMATCH/);
+  const versionBody = { schemaVersion: 1, service: 'booking-lumin-api', environment: 'staging', releaseSha: sha, migrationHead: sourceHead };
+  const attestationBody = { schemaVersion: 1, migrationHead, evidence };
+  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture(versionBody, attestationBody, 404) }), /EDGE_FUNCTION_MISSING/);
+  await assert.rejects(runHostedReadiness({ ...env, BOOKING_LUMIN_EDGE_FUNCTIONS: 'create-payment-intent' }, { fetchImpl: fixture(versionBody, attestationBody, 404) }), /EDGE_FUNCTION_MISSING/);
+  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture(versionBody, attestationBody, 200) }), /EDGE_FUNCTION_UNVERIFIED/);
+  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ ...versionBody, migrationHead: undefined }, attestationBody) }), /MIGRATION_METADATA_UNAVAILABLE/);
+  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ ...versionBody, migrationHead: driftedSourceHead }, attestationBody) }), /MIGRATION_METADATA_DRIFT/);
+  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture(versionBody, { ...attestationBody, migrationHead: driftedMigrationHead }) }), /MIGRATION_ATTESTATION_DRIFT/);
+  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture(versionBody, { ...attestationBody, evidence: 'full_chain' }) }), /MIGRATION_ATTESTATION_UNAVAILABLE/);
+  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture(versionBody, undefined) }), /MIGRATION_ATTESTATION_UNAVAILABLE/);
+  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ ...versionBody, releaseSha: 'fedcba98765432100123456789abcdef01234567' }, attestationBody) }), /RELEASE_MISMATCH/);
   await assert.rejects(runHostedReadiness({ ...env, BOOKING_LUMIN_MIGRATION_ATTESTATION_TOKEN: undefined }, { fetchImpl: () => { throw new Error('must not fetch'); } }), /CONFIG/);
   console.log('PASS hosted-readiness self-test: opt-in, release binding, authenticated migration sentinel/core contract, migration drift, forged evidence, missing Edge Function, bounded responses, no secret logging');
 }
@@ -196,7 +213,8 @@ Requires BOOKING_LUMIN_READINESS=1, BOOKING_LUMIN_API_BASE_URL,
 BOOKING_LUMIN_SUPABASE_URL and BOOKING_LUMIN_MIGRATION_ATTESTATION_TOKEN.
 It is read-only and fails closed unless public release metadata and the
   authenticated database sentinel/core-schema contract match the checked-in
-  migration head; this does not claim full historical-chain proof. It also
+  attestation head while release metadata matches the latest migration;
+  this does not claim full historical-chain proof. It also
   rejects missing required staging Edge Functions. Use --self-test for
 offline fixtures.`;
 

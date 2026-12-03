@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import pg from 'pg';
 import {createMigrationAttestationReader,MIGRATION_ATTESTATION_HEAD} from './migration-attestation.ts';
-import {runHostedReadiness} from '../../../scripts/phase-a-hosted-readiness.mjs';
+import {activeMigrationHead,runHostedReadiness} from '../../../scripts/phase-a-hosted-readiness.mjs';
 if(process.env.FLOW_TEST_DISPOSABLE!=='1'||process.env.PGHOST!=='127.0.0.1'||!/^lumin_/.test(process.env.PGDATABASE??''))throw Error('Disposable loopback required');
 for(const k of ['DATABASE_URL','PGHOSTADDR','PGSERVICE','PGSERVICEFILE','PGPASSFILE','PGOPTIONS'])if(process.env[k])throw Error(`Unexpected ${k}`);
 const pool=new pg.Pool({host:process.env.PGHOST,port:Number(process.env.PGPORT),user:process.env.PGUSER??'postgres',database:process.env.PGDATABASE,max:2});
@@ -295,8 +296,10 @@ changes.push(['association function missing','drop function payment_internal.ass
 
 try{
  const witness=await read();assert.equal(witness.migrationHead,MIGRATION_ATTESTATION_HEAD);
+ const sourceMigrationHead=await activeMigrationHead(fileURLToPath(new URL('../../../',import.meta.url)));
  const env={BOOKING_LUMIN_READINESS:'1',BOOKING_LUMIN_API_BASE_URL:'https://api.example.test',BOOKING_LUMIN_SUPABASE_URL:'https://project.example.test',BOOKING_LUMIN_MIGRATION_ATTESTATION_TOKEN:'test-only-fixture-token-no-credentials'};
- const result=await runHostedReadiness(env,{log:()=>{},fetchImpl:async url=>url.pathname==='/version'?Response.json({schemaVersion:1,service:'booking-lumin-api',environment:'staging',releaseSha:'0123456789abcdef0123456789abcdef01234567',migrationHead:MIGRATION_ATTESTATION_HEAD}):url.pathname==='/api/staging/readiness/migration'?Response.json(await read()):new Response('',{status:405})});
+ const result=await runHostedReadiness(env,{log:()=>{},fetchImpl:async url=>url.pathname==='/version'?Response.json({schemaVersion:1,service:'booking-lumin-api',environment:'staging',releaseSha:'0123456789abcdef0123456789abcdef01234567',migrationHead:sourceMigrationHead}):url.pathname==='/api/staging/readiness/migration'?Response.json(await read()):new Response('',{status:405})});
+ assert.equal(result.migrationHead,sourceMigrationHead);
  assert.equal(result.migrationAttestation.migrationHead,MIGRATION_ATTESTATION_HEAD);console.log('PASS actual DB reader through synthetic readiness transport');
  for(const [label,sql] of changes){
   const c=await pool.connect();try{
