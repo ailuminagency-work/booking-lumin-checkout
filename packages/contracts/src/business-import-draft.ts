@@ -10,13 +10,21 @@ const CleanText=(max:number)=>z.string().min(1).max(max).refine(
   'Invalid extracted text',
 );
 const FactKey=z.string().min(1).max(100).regex(/^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/);
-const WebsiteUrl=z.string().max(2048).url().refine(value=>{
+const WebsiteUrl=z.string().max(2048).url().transform(value=>{
   const url=new URL(value);
-  return url.protocol==='https:' && !url.username && !url.password && !url.hash
-    && url.hostname!=='localhost' && !url.hostname.endsWith('.local')
-    && url.hostname.includes('.') && !url.hostname.startsWith('[')
+  // Persist one canonical origin representation for JS, the API, and SQL.
+  // URL handles IDN punycode and scheme case; a terminal DNS dot is equivalent.
+  if(url.hostname.endsWith('.'))url.hostname=url.hostname.slice(0,-1);
+  return url.href;
+}).refine(value=>{
+  const url=new URL(value);
+  return value.length<=2048 && url.protocol==='https:' && !url.username && !url.password && !value.includes('#')
+    && (url.port==='' || Number(url.port)>=1)
+    && url.hostname!=='localhost' && !url.hostname.endsWith('.localhost') && !url.hostname.endsWith('.local')
+    && url.hostname.length<=253
+    && /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(url.hostname)
     && !/^\d+(?:\.\d+){3}$/.test(url.hostname);
-},'Expected an HTTPS website URL with a domain hostname');
+},'Expected a canonicalizable HTTPS website URL with a domain hostname');
 
 export const BusinessImportSource=z.object({
   type:z.enum(['website_page','website_image']),

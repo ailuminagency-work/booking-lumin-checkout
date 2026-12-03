@@ -63,9 +63,11 @@ it('rejects authority fields, unsafe URLs, malformed text and oversized input',(
   expect(parse({...draft,candidates:[{...service,source:{...source,url:'https://other-business.test/'}}]})).toBe(false);
   expect(parse({...draft,candidates:[{...service,source:{...source,url:'javascript:alert(1)'}}]})).toBe(false);
   expect(parse({...draft,candidates:[{...service,source:{...source,url:'https://user:secret@example-business.test/'}}]})).toBe(false);
-  for(const url of ['https://[::1]/','https://0.0.0.0/','https://169.254.169.254/']){
+  for(const url of ['https://[::1]/','https://0.0.0.0/','https://169.254.169.254/','https://internal.localhost/']){
     expect(parse({...draft,websiteUrl:url,candidates:[{...service,source:{...source,url}}]})).toBe(false);
   }
+  expect(parse({...draft,websiteUrl:'https://example-business.test/#',candidates:[service]})).toBe(false);
+  expect(parse({...draft,websiteUrl:'https://example-business.test:0/',candidates:[service]})).toBe(false);
   expect(parse({...draft,candidates:[{...service,value:'  Home cleaning'}]})).toBe(false);
   expect(parse({...draft,candidates:[{...service,value:'Home\u0000cleaning'}]})).toBe(false);
   expect(parse({...draft,candidates:[{...service,value:'x'.repeat(4001)}]})).toBe(false);
@@ -78,4 +80,19 @@ it('treats hostile website prose as inert pending evidence',()=>{
   expect(parsed.candidates[0]?.decision).toBe('pending');
   expect(parsed.candidates[0]?.validation.state).toBe('unverified');
   expect('tenantId' in parsed).toBe(false);
+});
+
+it('canonicalizes IDN, scheme case and terminal DNS dot before persistence',()=>{
+  const cases=[
+    ['https://münich.example/','https://xn--mnich-kva.example/'],
+    ['HTTPS://example-business.test/','https://example-business.test/'],
+    ['https://example-business.test./','https://example-business.test/'],
+  ] as const;
+  for(const [raw,canonical] of cases){
+    const parsed=CreateBusinessImportDraft.parse({...draft,websiteUrl:raw,candidates:[{
+      ...service,source:{...source,url:`${raw}services`},
+    }]});
+    expect(parsed.websiteUrl).toBe(canonical);
+    expect(parsed.candidates[0]?.source.url).toBe(`${canonical}services`);
+  }
 });
