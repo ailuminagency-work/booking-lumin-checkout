@@ -1,13 +1,13 @@
 import {useEffect,useRef,useState} from 'react';
 import {PublicationError,type RuntimeClient,type PaidCustomerFieldPublicationState,type PaidSimpleFieldOwnerDraft} from '@lumin/runtime-client';
 
-const checkoutOrigin='https://booking-lumin-checkout-staging.netlify.app';
+const defaultCheckoutOrigin='https://booking-lumin-checkout-staging.netlify.app';
 type Client=Pick<RuntimeClient,'publishPaidCustomerFieldDraft'|'recoverPaidCustomerFieldPublication'|'paidCustomerFieldPublicationState'>;
-type Props={client:Client;tenantId:string;draft?:PaidSimpleFieldOwnerDraft;pristine:boolean;available:boolean;blocked:boolean;onStateChange:()=>void};
+type Props={client:Client;tenantId:string;draft?:PaidSimpleFieldOwnerDraft;pristine:boolean;available:boolean;blocked:boolean;checkoutOrigin?:string;onStateChange:()=>void};
 type View={client:Client;tenantId:string;state:PaidCustomerFieldPublicationState;error:string;checking:boolean};
 const uuid=(value:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 /** Explicit owner actions only. The runtime client retains writer identity and uncertainty. */
-export function ConnectedCustomerFieldPublication({client,tenantId,draft,pristine,available,blocked,onStateChange}:Props){
+export function ConnectedCustomerFieldPublication({client,tenantId,draft,pristine,available,blocked,checkoutOrigin=defaultCheckoutOrigin,onStateChange}:Props){
  const initial=():View=>({client,tenantId,state:client.paidCustomerFieldPublicationState(tenantId),error:'',checking:false});
  const [snapshot,setSnapshot]=useState(initial),generation=useRef(0),inFlight=useRef(false);
  useEffect(()=>{generation.current++;inFlight.current=false;setSnapshot(initial());return()=>{generation.current++;};},[client,tenantId]);

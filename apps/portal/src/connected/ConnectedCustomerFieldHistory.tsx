@@ -3,10 +3,10 @@ import {CustomerDraftFields} from '@lumin/contracts';
 import {PAID_SIMPLE_ACCENT_COLORS,PublicationError,type CustomerFieldInstallReceipt,type CustomerFieldVersionHistory,type RuntimeClient} from '@lumin/runtime-client';
 
 type Client=Pick<RuntimeClient,'customerFieldVersionHistory'|'rollbackCustomerFieldPublication'|'reconcileCustomerFieldRollback'|'customerFieldRollbackState'>&Partial<Pick<RuntimeClient,'authContextRevision'>>;
-export type ConnectedCustomerFieldHistoryProps={client:Client;tenantId:string;blocked:boolean;onStateChange:(verifiedRollback?:boolean)=>void;onVerifiedHistory?:(history:CustomerFieldVersionHistory,authRevision:number)=>void;currentInstallationBlocked?:boolean;onViewCurrentInstallation?:(history:CustomerFieldVersionHistory,authRevision:number)=>void;onHistoryInvalidated?:(reason?:'read'|'write')=>void};
+export type ConnectedCustomerFieldHistoryProps={client:Client;tenantId:string;blocked:boolean;checkoutOrigin?:string;onStateChange:(verifiedRollback?:boolean)=>void;onVerifiedHistory?:(history:CustomerFieldVersionHistory,authRevision:number)=>void;currentInstallationBlocked?:boolean;onViewCurrentInstallation?:(history:CustomerFieldVersionHistory,authRevision:number)=>void;onHistoryInvalidated?:(reason?:'read'|'write')=>void};
 type View={client:Client;tenantId:string;auth:number;flowId:string;phase:'idle'|'loading'|'loaded'|'failed';history?:CustomerFieldVersionHistory;error:string};
 type Review={client:Client;tenantId:string;auth:number;flowId:string;currentVersionId:string;targetVersionId:string;targetName:string;targetRevision:number;targetPublication:CustomerFieldInstallReceipt};
-const checkoutOrigin='https://booking-lumin-checkout-staging.netlify.app';
+const defaultCheckoutOrigin='https://booking-lumin-checkout-staging.netlify.app';
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const exact=(v:unknown,keys:string[]):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(key=>Object.hasOwn(v,key));
 function safeReceipt(value:unknown):value is CustomerFieldInstallReceipt{return exact(value,['versionId','installationId','renderSchemaVersion','hostedPath'])&&uuid(value.versionId)&&uuid(value.installationId)&&(value.renderSchemaVersion===3||value.renderSchemaVersion===5)&&value.hostedPath==='/checkout/flow/'+value.installationId;}
@@ -25,7 +25,7 @@ export function ConnectedCustomerFieldHistory(props:ConnectedCustomerFieldHistor
  if(!uuid(props.tenantId.toLowerCase()))return <section aria-label="Customer field publication history"><p role="alert">Choose a verified business before checking publication history.</p></section>;
  return <HistoryPanel {...props} tenantId={props.tenantId.toLowerCase()}/>;
 }
-function HistoryPanel({client,tenantId,blocked,onStateChange,onVerifiedHistory,onViewCurrentInstallation,onHistoryInvalidated,currentInstallationBlocked}:ConnectedCustomerFieldHistoryProps){
+function HistoryPanel({client,tenantId,blocked,checkoutOrigin=defaultCheckoutOrigin,onStateChange,onVerifiedHistory,onViewCurrentInstallation,onHistoryInvalidated,currentInstallationBlocked}:ConnectedCustomerFieldHistoryProps){
  const auth=client.authContextRevision?.()??0;
  const initial=():View=>({client,tenantId,auth,flowId:'',phase:'idle',error:''}),[snapshot,setSnapshot]=useState<View>(initial),[selected,setSelected]=useState(''),[reviewSnapshot,setReview]=useState<Review|null>(null),[checking,setChecking]=useState(false),[,setTick]=useState(0);
  const generation=useRef(0),inFlight=useRef(false),context=useRef({client,tenantId,auth}),reviewButton=useRef<HTMLButtonElement>(null),refreshButton=useRef<HTMLButtonElement>(null),cancelButton=useRef<HTMLButtonElement>(null),confirmButton=useRef<HTMLButtonElement>(null),titleId=useId();context.current={client,tenantId,auth};
