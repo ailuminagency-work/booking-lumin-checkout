@@ -3,7 +3,7 @@ import {cleanup,render} from '@testing-library/react';
 
 afterEach(()=>{cleanup();vi.unstubAllEnvs();vi.resetModules();});
 
-it.each([undefined,'','https://merchant.example.test','https://booking-lumin-checkout-staging-staging.up.railway.app/'])('keeps publication and install controls closed without an exact approved Checkout origin (%s)',async origin=>{
+it.each([undefined,'','https://merchant.example.test','https://booking-lumin-checkout-staging-staging.up.railway.app/','https://booking-lumin-checkout-staging.netlify.app'])('keeps publication and install controls closed without the exact current Railway Checkout origin (%s)',async origin=>{
  vi.resetModules();
  vi.stubEnv('VITE_CHECKOUT_ORIGIN',origin);
  const {PaidSimplePublisher}=await import('./PaidSimplePublisher');

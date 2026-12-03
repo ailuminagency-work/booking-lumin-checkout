@@ -1,7 +1,7 @@
 import {expect,it} from 'vitest';
 import {approvedStagingCheckoutOrigin,configuredStagingCheckoutOrigin,NETLIFY_FALLBACK_CHECKOUT_ORIGIN,RAILWAY_STAGING_CHECKOUT_ORIGIN} from './stagingCheckoutOrigin';
 
-it('uses the explicitly configured Railway staging Checkout origin',()=>{
+it('uses only the explicitly configured Railway origin for current staging publications',()=>{
  expect(configuredStagingCheckoutOrigin).toBe(RAILWAY_STAGING_CHECKOUT_ORIGIN);
  expect(approvedStagingCheckoutOrigin(configuredStagingCheckoutOrigin)).toBe(true);
 });

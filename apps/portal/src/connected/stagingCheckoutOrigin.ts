@@ -8,6 +8,6 @@ export function approvedStagingCheckoutOrigin(value: unknown): value is string {
   return typeof value === 'string' && approvedOrigins.has(value);
 }
 
-export const configuredStagingCheckoutOrigin = approvedStagingCheckoutOrigin(import.meta.env.VITE_CHECKOUT_ORIGIN)
-  ? import.meta.env.VITE_CHECKOUT_ORIGIN as string
+export const configuredStagingCheckoutOrigin = import.meta.env.VITE_CHECKOUT_ORIGIN === RAILWAY_STAGING_CHECKOUT_ORIGIN
+  ? RAILWAY_STAGING_CHECKOUT_ORIGIN
   : '';

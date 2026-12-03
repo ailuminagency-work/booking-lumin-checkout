@@ -46,6 +46,7 @@ function ConditionalDraftPublication({client,tenantId,draft,pristine,available,b
  }
  const published=state.phase==='published'?state:undefined,receipt=published?.receipt,p=receipt?.publication;
  const verified=!!receipt&&conditionalUuid(receipt.flowId)&&Number.isSafeInteger(receipt.draftRevision)&&receipt.draftRevision>0&&receipt.flowId===published?.flowId&&receipt.draftRevision===published?.draftRevision&&p?.renderSchemaVersion===6&&conditionalUuid(p.versionId)&&conditionalUuid(p.installationId)&&p.hostedPath==='/checkout/flow/'+p.installationId;
+ const verifiedOrigin=verified&&approvedStagingCheckoutOrigin(published?.checkoutOrigin)?published.checkoutOrigin:undefined;
  return <section aria-label="Conditional publication" style={{minWidth:0,overflowWrap:'anywhere'}}><h3>Publish conditional fields</h3><p>Publish only the saved revision you reviewed. The server pins the service, design and conditional fields into an immutable staging form. Payment remains simulated.</p>
  {!available&&<p role="status">Hosted informational-conditional publication is awaiting staging runtime activation. Draft editing and preview remain available.</p>}
  <button type="button" disabled={!canPublish} onClick={()=>void act('publish')}>{uncertain?'Retry the same conditional publication':'Publish saved conditional fields'}</button>
@@ -55,7 +56,7 @@ function ConditionalDraftPublication({client,tenantId,draft,pristine,available,b
  {uncertain&&<p role="alert">Publication outcome is unverified. Draft and publication changes remain locked. Check the exact receipt. {state.checkoutOrigin===conditionalCheckoutOrigin?'An explicit retry uses only the same frozen request.':'This read-only recovery has no original request body and cannot authorize publication retry.'}</p>}
  {(pending||uncertain)&&<button type="button" onClick={refresh}>Check this session's conditional publication state</button>}
  {view.error&&<p role="alert">{view.error}</p>}
- {verified&&receipt&&p&&<><p role="status">Conditional publication verified at the last check.</p><p>Published draft revision: {receipt.draftRevision}; version: {p.versionId}; installation: {p.installationId}.</p><a href={conditionalCheckoutOrigin+p.hostedPath} target="_blank" rel="noopener noreferrer">Open published conditional-field booking form</a><p>This receipt verifies publication identity at that check. It does not certify browser loading, payment completion or a later current version.</p></>}
+ {verified&&receipt&&p&&<><p role="status">Conditional publication verified at the last check.</p><p>Published draft revision: {receipt.draftRevision}; version: {p.versionId}; installation: {p.installationId}.</p>{verifiedOrigin?<a href={verifiedOrigin+p.hostedPath} target="_blank" rel="noopener noreferrer">Open published conditional-field booking form</a>:<p>The original Checkout origin is unavailable in this recovered receipt. No replacement link is offered.</p>}<p>This receipt verifies publication identity at that check. It does not certify browser loading, payment completion or a later current version.</p></>}
  {receipt&&!verified&&<p role="alert">The publication receipt could not be verified. No installation link is shown.</p>}
  </section>;
 }
