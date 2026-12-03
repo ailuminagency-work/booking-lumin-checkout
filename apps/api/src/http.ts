@@ -58,6 +58,7 @@ import {CreateSimpleOffer,SimpleOfferReceipt} from '@lumin/contracts';
 import type {SimpleOfferCreator} from './owner-catalog';
 import {BusinessProfile,CreateBusiness} from '@lumin/contracts';
 import type {BusinessCreator,BusinessProfileReader} from './business';
+import {BusinessImportDraftDetails,BusinessImportDraftReceipt,SaveBusinessImportDraft,type BusinessImportDraftApi} from './business-import-drafts';
 import {PaidRollbackInput,PaidRollbackReceipt,type PaidPublicationRollback} from './paid-publication-rollback';
 import {PaidVersionHistory,type PaidVersionHistoryReader} from './paid-version-history-reader';
 import {type PaidDraftListReader} from './paid-draft-list-reader';
@@ -107,6 +108,7 @@ export interface FlowHttpOptions{
  businessProfileInitialize?:BusinessProfileInitializer;
  businessCreate?:BusinessCreator;
  businessProfile?:BusinessProfileReader;
+ businessImportDrafts?:BusinessImportDraftApi;
  tenantProfile?:TenantProfileReader;
  availability?:AvailabilityReader;
  customerAvailability?:CustomerAvailabilityReader;
@@ -171,10 +173,10 @@ export interface FlowHttpOptions{
 function bearer(req:IncomingMessage){const h=req.headers.authorization;if(typeof h!=="string"||!/^Bearer [A-Za-z0-9._~-]{16,4096}$/.test(h))throw new FlowError("UNAUTHENTICATED");return h.slice(7);}
 export const tokenHash=(token:string)=>createHash("sha256").update(token).digest("hex");
 function send(res:ServerResponse,status:number,value:unknown){res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
-function jsonBody(req:IncomingMessage):Promise<unknown>{
+function jsonBody(req:IncomingMessage,maxBytes=32768):Promise<unknown>{
  if(!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers["content-type"]??""))throw new FlowError("INVALID_REQUEST");
  return new Promise((resolve,reject)=>{let bytes=0;const chunks:Buffer[]=[];let failed=false;
-  req.on("data",(chunk:Buffer)=>{bytes+=chunk.length;if(bytes>32768){if(!failed){failed=true;reject(new FlowError("INVALID_REQUEST"));}return;}if(!failed)chunks.push(chunk);});
+  req.on("data",(chunk:Buffer)=>{bytes+=chunk.length;if(bytes>maxBytes){if(!failed){failed=true;reject(new FlowError("INVALID_REQUEST"));}return;}if(!failed)chunks.push(chunk);});
   req.on("end",()=>{if(failed)return;try{resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));}catch{reject(new FlowError("INVALID_REQUEST"));}});
   req.on("error",()=>reject(new FlowError("INVALID_REQUEST")));req.on("aborted",()=>reject(new FlowError("INVALID_REQUEST")));
  });
@@ -417,9 +419,27 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!result.success||result.data.businessType!==body.businessType)throw new FlowError("INTERNAL_ERROR");
     send(res,200,{ok:true,data:result.data});return;
    }
-   const allowed=url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail'].includes(url.pathname)?['tenantId','bookingId']:["tenantId"];
+   const allowed=url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:["tenantId"];
    if([...url.searchParams.keys()].some(k=>!allowed.includes(k))||url.searchParams.getAll("tenantId").length!==1)throw new FlowError("INVALID_REQUEST");
    const tenant=Uuid.parse(url.searchParams.get("tenantId"));
+   if(url.pathname==='/api/business-import-drafts'){
+    if(!options.businessImportDrafts)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(req.method==='POST'){
+     // Covers the 100-candidate UTF-8 contract envelope while remaining bounded.
+     const body=SaveBusinessImportDraft.parse(await jsonBody(req,3*1024*1024));
+     const receipt=BusinessImportDraftReceipt.safeParse(await options.businessImportDrafts.save(actor,tenant,body));
+     if(!receipt.success||receipt.data.tenantId!==tenant.toLowerCase()||receipt.data.candidateCount!==body.draft.candidates.length)throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:receipt.data});return;
+    }
+    if(req.method==='GET'){
+     if(url.searchParams.getAll('draftId').length!==1||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+     const draftId=Uuid.parse(url.searchParams.get('draftId'));
+     const receipt=BusinessImportDraftDetails.safeParse(await options.businessImportDrafts.read(actor,tenant,draftId));
+     if(!receipt.success||receipt.data.tenantId!==tenant.toLowerCase()||receipt.data.draftId!==draftId.toLowerCase())throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:receipt.data});return;
+    }
+    throw new FlowError('NOT_AVAILABLE');
+   }
    const journeyFieldPublication=url.pathname.match(/^\/api\/paid-journey-customer-field-flows\/([^/]+)\/(publish|publication)$/);
    if(journeyFieldPublication){
     if(!options.paidJourneyDrafts||!options.paidJourneyCustomerFieldPublication)throw new FlowError('UNSUPPORTED_CONFIG');
