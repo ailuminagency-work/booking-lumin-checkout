@@ -5,9 +5,9 @@ import {CustomerFieldInstallHealth,TenantId} from '@lumin/contracts';
 import type {PaidCustomerFieldPublicationReceipt,RuntimeClient} from '@lumin/runtime-client';
 
 type Client=Pick<RuntimeClient,'paidCustomerFieldPublicationHealth'>;
-type Props={client:Client;tenantId:string;expected:PaidCustomerFieldPublicationReceipt};
+type Props={client:Client;tenantId:string;expected:PaidCustomerFieldPublicationReceipt;checkoutOrigin?:string};
 type View={client:Client;selection:string;phase:'idle'|'checking'|'checked'|'failed';health?:CustomerFieldInstallHealth};
-const checkout='https://booking-lumin-checkout-staging.netlify.app';
+const defaultCheckoutOrigin='https://booking-lumin-checkout-staging.netlify.app';
 
 const validId=(value:unknown):value is string=>typeof value==='string'&&value===value.toLowerCase()&&TenantId.safeParse(value).success;
 const exact=(value:unknown,keys:readonly string[]):value is Record<string,unknown>=>typeof value==='object'&&value!==null&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
@@ -17,15 +17,15 @@ function validExpected(value:unknown):value is PaidCustomerFieldPublicationRecei
  return exact(r,['versionId','installationId','renderSchemaVersion','hostedPath'])&&validId(r.versionId)&&validId(r.installationId)&&r.renderSchemaVersion===5&&r.hostedPath==='/checkout/flow/'+r.installationId;
 }
 
-export function ConnectedCustomerFieldInstall({client,tenantId,expected}:Props){
+export function ConnectedCustomerFieldInstall({client,tenantId,expected,checkoutOrigin}:Props){
  if(!validId(tenantId)||!validExpected(expected))return <section aria-label="Customer information installation"><p role="alert">Choose a verified V5 publication receipt for this business before viewing installation evidence.</p></section>;
  // Keep caller mutations out of the async read and displayed installation strings.
  const pinned={flowId:expected.flowId,draftRevision:expected.draftRevision,publication:{...expected.publication}};
- return <InstallEvidence client={client} tenantId={tenantId} expected={pinned}/>;
+ return <InstallEvidence client={client} tenantId={tenantId} expected={pinned} checkoutOrigin={checkoutOrigin}/>;
 }
 
-function InstallEvidence({client,tenantId,expected}:Props){
- const r=expected.publication,selection=JSON.stringify([tenantId,expected.flowId,expected.draftRevision,r.versionId,r.installationId,r.renderSchemaVersion,r.hostedPath]),generation=useRef(0),inFlight=useRef(false);
+function InstallEvidence({client,tenantId,expected,checkoutOrigin=defaultCheckoutOrigin}:Props){
+ const r=expected.publication,selection=JSON.stringify([tenantId,expected.flowId,expected.draftRevision,r.versionId,r.installationId,r.renderSchemaVersion,r.hostedPath,checkoutOrigin]),generation=useRef(0),inFlight=useRef(false);
  const [snapshot,setSnapshot]=useState<View>(()=>({client,selection,phase:'idle'}));
  useEffect(()=>{generation.current++;inFlight.current=false;setSnapshot({client,selection,phase:'idle'});return()=>{generation.current++;};},[client,selection]);
  const view:View=snapshot.client===client&&snapshot.selection===selection?snapshot:{client,selection,phase:'idle'};
@@ -39,8 +39,8 @@ function InstallEvidence({client,tenantId,expected}:Props){
   }catch{if(at===generation.current)setSnapshot({client,selection,phase:'failed'});}
   finally{if(at===generation.current)inFlight.current=false;}
  }
- const hostedUrl=checkout+r.hostedPath,iframe=`<iframe src="${hostedUrl}" title="Booking Lumin staging test booking" width="100%" height="720" style="border:0"></iframe>`;
- const script=(mode:'inline'|'launcher')=>`<script src="${checkout}/booking-lumin-staging.js" data-installation="${r.installationId}" data-mode="${mode}"></script>`;
+ const hostedUrl=checkoutOrigin+r.hostedPath,iframe=`<iframe src="${hostedUrl}" title="Booking Lumin staging test booking" width="100%" height="720" style="border:0"></iframe>`;
+ const script=(mode:'inline'|'launcher')=>`<script src="${checkoutOrigin}/booking-lumin-staging.js" data-installation="${r.installationId}" data-mode="${mode}"></script>`;
  const health=view.phase==='checked'?view.health:undefined;
  return <section aria-label="Customer information installation" style={{minWidth:0,overflowWrap:'anywhere'}}>
   <h3>Customer information form installation</h3>
@@ -52,7 +52,7 @@ function InstallEvidence({client,tenantId,expected}:Props){
   <CopyInstallationSnippet label="Staging launcher / modal code" value={script('launcher')} selection={selection} rows={4}/>
   <p>Select and copy the code for the selected immutable installation. These controlled snippets run only on the canonical Booking Lumin staging Checkout and Portal origins. Merchant website domains are not enabled. Payments stay simulated.</p>
   <p>The launcher opens after a click and keeps the same form when closed and reopened. The direct hosted link remains available if a browser cannot open a modal. Copying code does not certify browser loading or a complete embedded booking.</p>
-  <ConnectedBookingLinkQr tenantId={tenantId} expected={expected} checkoutOrigin={checkout}/>
+  <ConnectedBookingLinkQr tenantId={tenantId} expected={expected} checkoutOrigin={checkoutOrigin}/>
   <h3>Install evidence</h3>
   <p>This read-only check does not load a customer form, publish, retry an uncertain writer or change installation settings. A missing result does not unlock an uncertain save, publication or rollback.</p>
   <button type="button" disabled={view.phase==='checking'} onClick={()=>void check()}>{view.phase==='checking'?'Checking install evidence...':'Check install evidence'}</button>

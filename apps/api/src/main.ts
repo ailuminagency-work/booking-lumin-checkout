@@ -1,3 +1,4 @@
+import {createOwnerPaymentAttentionReader,createOwnerPaymentAttentionAcknowledger} from './owner-payment-attention';
 import {createPaidJourneyCustomerFieldDraftOperations} from './paid-journey-customer-field-draft';
 import {createPaidJourneyCustomerFieldPublicationOperations} from './paid-journey-customer-field-publication';
 import {createPaidJourneyCustomerFieldPublicReader} from './paid-journey-customer-field-public-reader';
@@ -28,6 +29,7 @@ import {createBusinessProfileInitializer} from './existing-business-profile';
 import {attachRequestId} from './request-id';
 import {createRequestTelemetry} from './request-telemetry';
 import {readReleaseMetadata,serveReleaseMetadata} from './release-metadata';
+import {createMigrationAttestationHandler,createMigrationAttestationReader} from './migration-attestation';
 import {createCustomerFieldRollbackReceiptReader} from './customer-field-rollback-receipt';
 import {createCustomerFieldRollback} from './customer-field-rollback';
 import {createCustomerFieldVersionHistoryReader} from './customer-field-version-history';
@@ -59,7 +61,7 @@ import { createOwnerBookingsListReader, createOwnerBookingDetailReader } from '.
 import { createOwnerPaymentReviewsReader } from './owner-payment-reviews';
 import { createOwnerPaymentConnectionsReader } from './owner-payment-connections';
 import { createOwnerBookingCancelWriter } from './owner-booking-cancel';
-import { paidPublicationEnabled, ownerBookingOperationsEnabled, paymentConnectionVisibilityEnabled } from './capability-flags';
+import { paidPublicationEnabled, ownerBookingOperationsEnabled, paymentConnectionVisibilityEnabled, paymentAttentionVisibilityEnabled, paymentAttentionAcknowledgmentEnabled } from './capability-flags';
 import { createSimulatedPaymentGuard } from './simulated-payment-readiness';
 /**
  * @lumin/api â€” production entrypoint for the hostable Booking Lumin API service.
@@ -162,6 +164,20 @@ function main(): void {
   pool.on("error", () => {
     // Never log connection error detail (may embed the connection string).
   });
+  const readMigrationAttestation = createMigrationAttestationReader(pool);
+  const migrationAttestationHandler = createMigrationAttestationHandler({
+    environment: process.env.BOOKING_LUMIN_ENV,
+    verifyIdentity: async token => {
+      try {
+        const evidence = await verifyIdentity(`Bearer ${token}`);
+        return evidence ? { userId: evidence.userId } : null;
+      } catch {
+        return null;
+      }
+    },
+    read: readMigrationAttestation,
+    onFailure: () => console.warn(JSON.stringify({ event: "migration_attestation_failed", category: "schema_unavailable" })),
+  });
 
   // ---- Payment-provenance pairing (app-side half of migration 0088) ------
   // The in-database allowlist refuses to confirm a provider this deployment
@@ -182,6 +198,8 @@ function main(): void {
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_PUBLICATION==='1'?{paidJourneyPublication:true,...(()=>{const operations=createPaidJourneyHistoryRollback(pool,customerOrigins);return{paidJourneyHistory:operations.history,paidJourneyRollback:operations.rollback};})()}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_SESSIONS==='1'?{paidJourneySessions:true,paidJourneyAvailability:createPaidJourneyAvailabilityReader(pool),paidJourneyHold:createPaidJourneyHoldWriter(pool),paidJourneyHoldRead:createPaidJourneyHoldReader(pool),...(mockPaymentsEnabled(process.env)?{paidJourneyMockPayment:createPaidJourneyMockPaymentWriter(pool,process.env)}:{})}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_NOTIFICATION_AUTHORING==='1'?{notificationAuthoring:true,notificationPlannerConfig:createNotificationPlannerConfigApi(pool),confirmationReceiptStatus:createConfirmationReceiptStatusReader(pool),confirmationReceiptHistory:createConfirmationReceiptHistoryReader(pool)}:{}),
+    ...(paymentAttentionVisibilityEnabled(process.env)?{ownerPaymentAttention:createOwnerPaymentAttentionReader(pool)}:{}),
+    ...(paymentAttentionAcknowledgmentEnabled(process.env)?{ownerPaymentAttentionAcknowledger:createOwnerPaymentAttentionAcknowledger(pool)}:{}),
     ...(ownerBookingOperationsEnabled(process.env)?{bookingFormAnswers:createBookingFormAnswersReader(pool),ownerBookings:createOwnerBookingsListReader(pool),ownerPaymentReviews:createOwnerPaymentReviewsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerBookingCancel:createOwnerBookingCancelWriter(pool)}:{}),
     // Its OWN flag: a deployment may want the booking surfaces on before any
     // payment connection exists to look at, and this one is read-only.
@@ -224,7 +242,7 @@ function main(): void {
     res.end(JSON.stringify(body));
   };
 
-  const server = createServer({ maxHeaderSize: 16384 }, (req: IncomingMessage, res: ServerResponse) => {
+  const server = createServer({ maxHeaderSize: 16384 }, async (req: IncomingMessage, res: ServerResponse) => {
     attachRequestId(req, res);
     observeRequest(req, res);
     // Mispaired with a simulated-money database: serve nothing, not even the
@@ -256,6 +274,11 @@ function main(): void {
         });
       return;
     }
+    // Staging-only, authenticated schema attestation. This is deliberately
+    // separate from public /version: deployment metadata can be forged by a
+    // stale environment value, while this reader proves the live database ran
+    // the attestation migration through the server-side connection.
+    if (await migrationAttestationHandler(req, res, path)) return;
     // Everything else is served by the authenticated flow BFF. The flow server
     // is never `.listen()`ed itself; we drive its request handler directly.
     flowServer.emit("request", req, res);
