@@ -35,13 +35,14 @@ function fixture(options:{owner?:boolean;enabled?:boolean;wrongReceipt?:boolean}
 
 describe('pending business import owner client',()=>{
  it('saves and reads only a strict pending draft with a fresh owner membership and bearer token',async()=>{
-  const {client,calls}=fixture();await client.signIn('owner@example.test','synthetic');
+  const {client,calls}=fixture();expect(client.businessImportActor()).toBeUndefined();await client.signIn('owner@example.test','synthetic');expect(client.businessImportActor()).toBe(actor);
   const saved=await client.saveBusinessImportDraft(tenant,input);expect(saved).toEqual(receipt);
   const loaded=await client.readBusinessImportDraft(tenant,draftId);expect(loaded).toEqual({...receipt,draft});
   const api=calls.filter(call=>call.url.includes('/api/business-import-drafts?'));
   expect(api).toEqual([{url:`https://api.example.test/api/business-import-drafts?tenantId=${tenant}`,method:'POST',authorization:'Bearer synthetic-owner-token',body:JSON.stringify(input)},{url:`https://api.example.test/api/business-import-drafts?tenantId=${tenant}&draftId=${draftId}`,method:'GET',authorization:'Bearer synthetic-owner-token',body:null}]);
   expect(calls.filter(call=>call.url.includes('/tenant_members?'))).toHaveLength(2);
   expect(JSON.stringify(loaded)).not.toContain('synthetic-owner-token');
+  client.signOut();expect(client.businessImportActor()).toBeUndefined();
  });
  it('uses the exact same attempt key and facts for an idempotent replay',async()=>{
   const {client,saved}=fixture();await client.signIn('owner@example.test','synthetic');
