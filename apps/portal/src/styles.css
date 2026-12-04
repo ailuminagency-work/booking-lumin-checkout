@@ -1979,3 +1979,33 @@ fieldset.form-stack > button:disabled {
 @media (max-width: 768px) {
   .booking-studio .nav-close { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px 12px; margin: 8px 0; background: transparent; color: #fff; border: 1px solid #566079; border-radius: 8px; }
 }
+
+.business-import-draft > form {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.business-import-draft > form > label {
+  display: block;
+  min-width: 0;
+}
+
+.business-import-draft > form > label > textarea,
+.business-import-draft > form > label > input {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  font: inherit;
+}
+
+.business-import-draft > form > label > textarea {
+  width: min(100%, 72ch);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.business-import-draft > form > label > input {
+  width: min(100%, 40ch);
+}

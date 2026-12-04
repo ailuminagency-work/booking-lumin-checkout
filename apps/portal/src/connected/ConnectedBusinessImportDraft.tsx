@@ -125,7 +125,7 @@ export function ConnectedBusinessImportDraft({client,tenantId,role,staging,apiCo
   setRecovery(null);setReview(null);setRaw('');setLookupId('');setReceipt(null);setDetails(null);setPhase('ready');setError('');
  }
 
- return <section aria-label="Pending website import drafts" style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}>
+ return <section className="business-import-draft" aria-label="Pending website import drafts" style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}>
   <h2>Website import draft</h2><p>Paste structured facts gathered from an AI-built website. Booking Lumin does not fetch the website here. Every fact remains pending until a separate owner review. Saving cannot create services, change prices, publish a form or accept a booking.</p>
   {!staging||!apiConfigured||!capabilityConfigured?<p role="status">Pending website import is unavailable in this workspace. The isolated staging API and Portal capability must both be enabled before owner saves can be attempted.</p>:
    phase==='unavailable'?<p role="status">The server import capability is disabled. No pending draft was confirmed. Owner import controls are unavailable until staging configuration is enabled.</p>:
