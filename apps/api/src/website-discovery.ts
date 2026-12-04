@@ -126,3 +126,10 @@ export function createWebsiteDiscovery(dependencies:{resolve?:Resolver;request?:
     return extractPendingWebsiteDraft(parsed.data,html,now().toISOString());
   };
 }
+
+/** External network fetch stays staging-only until owner and failure recovery are certified. */
+export function websiteDiscoveryEnabled(env:Record<string,string|undefined>):boolean{
+  return env.BOOKING_LUMIN_ENV==='staging'
+    && env.BOOKING_LUMIN_BUSINESS_IMPORT==='1'
+    && env.BOOKING_LUMIN_WEBSITE_DISCOVERY==='1';
+}

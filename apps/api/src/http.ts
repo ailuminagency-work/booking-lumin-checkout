@@ -57,7 +57,7 @@ import {CreateDetailingScheduling,DetailingSchedulingReceipt,detailingScheduling
 import type {DetailingSchedulingCreator} from './detailing-scheduling';
 import {CreateSimpleOffer,SimpleOfferReceipt} from '@lumin/contracts';
 import type {SimpleOfferCreator} from './owner-catalog';
-import {BusinessProfile,CreateBusiness} from '@lumin/contracts';
+import {BusinessProfile,BusinessImportWebsiteUrl,CreateBusinessImportDraft,CreateBusiness} from '@lumin/contracts';
 import type {BusinessCreator,BusinessProfileReader} from './business';
 import {BusinessImportDraftDetails,BusinessImportDraftReceipt,SaveBusinessImportDraft,type BusinessImportDraftApi} from './business-import-drafts';
 import {PaidRollbackInput,PaidRollbackReceipt,type PaidPublicationRollback} from './paid-publication-rollback';
@@ -80,6 +80,10 @@ import { normalizeConfigurablePublication } from "@lumin/workflow";
 import { ConditionalCustomerFieldRequestInput,SavePaidConditionalCustomerFieldDraft,CustomerFieldRequestInput,PublishPaidOption,PaidSimpleDraftList,Uuid,PublishPaidSimpleDraft,SavePaidCustomerFieldDraft,SavePaidSimpleDraft,PublishPaidSimple,SaveConfigurableDraft,postgresV2Strings,SaveDraft,PublishDraft,RequestInput,RpcResults,OwnerBookingCancelInput,type FlowRpc } from "./contracts";
 import { FlowError,type FlowCode,type FlowRepository,type TenantProfileReader,type AvailabilityReader } from "./repository";
 const statuses:Record<FlowCode,number>={ROSTER_NOT_INITIALIZED:409,ROSTER_TOO_LARGE:422,ROSTER_UNSUPPORTED_TIME:422,INVALID_REQUEST:400,UNAUTHENTICATED:401,FORBIDDEN:403,CONFLICT:409,NOT_AVAILABLE:404,UNSUPPORTED_CONFIG:422,INTERNAL_ERROR:500,RATE_LIMITED:429};
+const DiscoverBusinessImportInput=z.object({
+ idempotencyKey:SaveBusinessImportDraft.shape.idempotencyKey,
+ websiteUrl:BusinessImportWebsiteUrl,
+}).strict();
 export interface FlowHttpOptions{
  notificationAuthoring?:boolean;
  notificationPlannerConfig?:NotificationPlannerConfigApi;
@@ -112,6 +116,8 @@ export interface FlowHttpOptions{
  businessCreate?:BusinessCreator;
  businessProfile?:BusinessProfileReader;
  businessImportDrafts?:BusinessImportDraftApi;
+ businessImportDiscovery?:(websiteUrl:string)=>Promise<z.infer<typeof CreateBusinessImportDraft>>;
+ businessImportOwnerProfile?:BusinessProfileReader;
  tenantProfile?:TenantProfileReader;
  availability?:AvailabilityReader;
  customerAvailability?:CustomerAvailabilityReader;
@@ -191,6 +197,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
  const ownerOrigins=[...options.ownerOrigins],customerOrigins=[...options.customerOrigins];
  const trustProxy=options.trustProxy===true;
  const now=options.now??Date.now;const limits=new Map<string,{start:number;count:number}>();
+ const discoveryLimits=new Map<string,{start:number;count:number}>();
  const server=createServer({maxHeaderSize:16384},async(req,res)=>{
   attachRequestId(req,res);
   try{
@@ -425,6 +432,25 @@ export function createFlowHttpServer(options:FlowHttpOptions){
    const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:["tenantId"];
    if([...url.searchParams.keys()].some(k=>!allowed.includes(k))||url.searchParams.getAll("tenantId").length!==1)throw new FlowError("INVALID_REQUEST");
    const tenant=Uuid.parse(url.searchParams.get("tenantId"));
+   if(url.pathname==='/api/business-import-discovery'){
+    if(req.method!=='POST')throw new FlowError('NOT_AVAILABLE');
+    if(!options.businessImportDiscovery||!options.businessImportDrafts||!options.businessImportOwnerProfile)throw new FlowError('UNSUPPORTED_CONFIG');
+    const body=DiscoverBusinessImportInput.parse(await jsonBody(req));
+    // The existing owner-only RPC checks active tenant and BUSINESS_OWNER before fetch.
+    const rawProfile=await options.businessImportOwnerProfile(actor,tenant);
+    if(!rawProfile)throw new FlowError('FORBIDDEN');
+    const profile=BusinessProfile.safeParse(rawProfile);
+    if(!profile.success||profile.data.tenantId!==tenant.toLowerCase())throw new FlowError('INTERNAL_ERROR');
+    const key=`${actor}|${tenant}`;const instant=now();
+    let rate=discoveryLimits.get(key);
+    if(!rate||instant-rate.start>=60000){rate={start:instant,count:0};discoveryLimits.set(key,rate);}
+    if(++rate.count>5)throw new FlowError('RATE_LIMITED');
+    const discovered=CreateBusinessImportDraft.safeParse(await options.businessImportDiscovery(body.websiteUrl));
+    if(!discovered.success||discovered.data.websiteUrl!==body.websiteUrl)throw new FlowError('INTERNAL_ERROR');
+    const receipt=BusinessImportDraftReceipt.safeParse(await options.businessImportDrafts.save(actor,tenant,{idempotencyKey:body.idempotencyKey,draft:discovered.data}));
+    if(!receipt.success||receipt.data.tenantId!==tenant.toLowerCase()||receipt.data.candidateCount!==discovered.data.candidates.length)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:receipt.data});return;
+   }
    if(url.pathname==='/api/business-import-drafts'){
     if(!options.businessImportDrafts)throw new FlowError('UNSUPPORTED_CONFIG');
     if(req.method==='POST'){
