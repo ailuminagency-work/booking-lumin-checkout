@@ -13,7 +13,7 @@ function setup(role:string,publish:()=>Promise<Response>,readCatalog:()=>Promise
  vi.stubGlobal('fetch',fetcher);render(<MemoryRouter initialEntries={['/embed']}><ConnectedPortal config={config} staging/></MemoryRouter>);return fetcher;
 }
 async function login(){fireEvent.change(screen.getByLabelText('Email'),{target:{value:'owner@example.test'}});fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fixture-only'}});fireEvent.click(screen.getByText('Sign in'));await screen.findByText('Sign out');}
-it('refreshes connected bookings when the owner returns from another portal section',async()=>{
+it.each(['Bookings','Dashboard'])('refreshes connected bookings when the owner returns to %s from another portal section',async(link)=>{
  let showBooking=false;
  const reference='LMN-RETURNED-BOOKING',bookingId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
  const fetcher=vi.fn<typeof fetch>(async(input)=>{
@@ -29,7 +29,7 @@ it('refreshes connected bookings when the owner returns from another portal sect
  render(<MemoryRouter initialEntries={['/embed']}><ConnectedPortal config={config} staging/></MemoryRouter>);
  await login();
  showBooking=true;
- fireEvent.click(screen.getByRole('link',{name:'Bookings'}));
+ fireEvent.click(screen.getByRole('link',{name:link}));
  await screen.findByRole('link',{name:reference});
  expect(screen.queryByText('No bookings found.')).toBeNull();
  expect(fetcher.mock.calls.filter(([url])=>String(url).includes('/bookings?')).length).toBeGreaterThanOrEqual(2);
