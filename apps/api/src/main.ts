@@ -42,6 +42,7 @@ import {detailingPublicationEnabled,createDetailingPublicationApi} from './detai
 import {catalogAuthoringEnabled,createSimpleOfferCreator} from './owner-catalog';
 import {businessOnboardingEnabled,createBusinessApi} from './business';
 import {businessImportEnabled,createBusinessImportDraftApi} from './business-import-drafts';
+import {createWebsiteDiscovery,websiteDiscoveryEnabled} from './website-discovery';
 import {createPaidPublicationRollback} from './paid-publication-rollback';
 import {createPaidVersionHistoryReader} from './paid-version-history-reader';
 import {createPaidDraftListReader} from './paid-draft-list-reader';
@@ -207,6 +208,7 @@ function main(): void {
     tenantProfile: createTenantProfileReader(pool),
     ...(businessOnboardingEnabled(process.env)?{businessOnboarding:true,businessCreate:createBusinessApi(pool).create,businessProfile:createBusinessApi(pool).read,businessProfileInitialize:createBusinessProfileInitializer(pool)}:{}),
     ...(businessImportEnabled(process.env)?{businessImportDrafts:createBusinessImportDraftApi(pool)}:{}),
+    ...(websiteDiscoveryEnabled(process.env)?{businessImportDiscovery:createWebsiteDiscovery(),businessImportOwnerProfile:createBusinessApi(pool).read}:{}),
     ...(catalogAuthoringEnabled(process.env)?{catalogAuthoring:true,simpleOfferCreate:createSimpleOfferCreator(pool),detailingOfferCreate:createDetailingOfferCreator(pool),detailingOfferRead:createDetailingOfferReader(pool)}:{}),
     ...(schedulingAuthoringEnabled(process.env)?{schedulingAuthoring:true,offerSchedulingCreate:createOfferSchedulingCreator(pool),detailingSchedulingCreate:createDetailingSchedulingCreator(pool)}:{}),
     ...(detailingPublicationEnabled(process.env)?{detailingPublication:true,detailingPublicationApi:createDetailingPublicationApi(pool,customerOrigins),detailingAvailability:createDetailingAvailabilityReader(pool,customerOrigins),detailingReservationApi:createDetailingReservationApi(pool,customerOrigins)}:{}),
