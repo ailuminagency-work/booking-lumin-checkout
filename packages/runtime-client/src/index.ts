@@ -98,7 +98,7 @@ export function parseConditionalCustomerFieldInstallHealth(value:unknown):Condit
  }catch{return;}
 }
 export type {CustomerFieldInstallHealth} from '@lumin/contracts';
-import {BusinessProfile,CreateBusiness,CreateBusinessImportDraft,CreateSimpleOffer,SimpleOfferReceipt,CurrencyCode,BusinessTimezone,CreateOfferScheduling,OfferSchedulingReceipt,schedulingReceiptMatches,PaidInstallHealth,CustomerDraftFields,type CustomerDraftTextField} from '@lumin/contracts';
+import {BusinessProfile,CreateBusiness,BusinessImportWebsiteUrl,CreateBusinessImportDraft,CreateSimpleOffer,SimpleOfferReceipt,CurrencyCode,BusinessTimezone,CreateOfferScheduling,OfferSchedulingReceipt,schedulingReceiptMatches,PaidInstallHealth,CustomerDraftFields,type CustomerDraftTextField} from '@lumin/contracts';
 export type PaidInstallReceipt=NonNullable<PaidInstallHealth['installation']['receipt']>;
 export type {PaidInstallHealth} from '@lumin/contracts';
 export type {BusinessProfile,CreateBusiness,BusinessType} from '@lumin/contracts';
@@ -107,9 +107,10 @@ export type {CreateBusinessImportDraft} from '@lumin/contracts';
 import {parseBookingDetail,type ConnectedBookingDetail} from './bookingDetail';
 export type {ConnectedBookingDetail} from './bookingDetail';
 export type BusinessImportDraftInput=Readonly<{idempotencyKey:string;draft:CreateBusinessImportDraft}>;
+export type BusinessImportDiscoveryInput=Readonly<{idempotencyKey:string;websiteUrl:string}>;
 export type BusinessImportDraftReceipt=Readonly<{schemaVersion:1;tenantId:string;draftId:string;status:'pending';candidateCount:number}>;
 export type BusinessImportDraftDetails=BusinessImportDraftReceipt&Readonly<{draft:CreateBusinessImportDraft}>;
-export class BusinessImportDraftError extends Error {constructor(readonly code:'INVALID_REQUEST'|'UNAUTHENTICATED'|'FORBIDDEN'|'UNAVAILABLE'|'NOT_AVAILABLE'|'CONFLICT'|'UNKNOWN'|'UNVERIFIED'|'STALE_CONTEXT',message:string){super(message);}}
+export class BusinessImportDraftError extends Error {constructor(readonly code:'INVALID_REQUEST'|'UNAUTHENTICATED'|'FORBIDDEN'|'UNAVAILABLE'|'NOT_AVAILABLE'|'CONFLICT'|'RATE_LIMITED'|'UNKNOWN'|'UNVERIFIED'|'STALE_CONTEXT',message:string){super(message);}}
 export class BusinessOnboardingError extends Error {constructor(readonly delivery:'not_sent'|'rejected'|'unavailable'|'unknown',message:string){super(message);}}
 export type BusinessCreationState={phase:'ready'}|{phase:'checking'|'creating'|'unknown';attempt:CreateBusiness}|{phase:'created';attempt:CreateBusiness;profile:BusinessProfile}|{phase:'unavailable'};
 export type SimpleOfferState={phase:'ready'}|{phase:'checking'|'creating'|'unknown';attempt:CreateSimpleOffer}|{phase:'created';attempt:CreateSimpleOffer;receipt:SimpleOfferReceipt};
@@ -1933,6 +1934,29 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   }
   throw new BusinessImportDraftError('UNKNOWN','Save outcome is unverified. Keep the same account, business, facts and attempt key for recovery.');
  }
+ async function discoverBusinessImportDraft(tenantId:string,input:BusinessImportDiscoveryInput):Promise<BusinessImportDraftReceipt>{
+  const context=businessImportContext(tenantId);
+  if(!input||typeof input.idempotencyKey!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(input.idempotencyKey))throw new BusinessImportDraftError('INVALID_REQUEST','Use one valid attempt key for this website discovery.');
+  const parsed=BusinessImportWebsiteUrl.safeParse(input.websiteUrl);
+  if(!parsed.success||new URL(parsed.data).port||new URL(parsed.data).search)throw new BusinessImportDraftError('INVALID_REQUEST','Enter a public HTTPS page URL without a query or custom port.');
+  await businessImportOwner(context);context.ensure();
+  let response:Response,value:unknown;
+  try{response=await transport(bookingApiOrigin!+'/api/business-import-discovery?tenantId='+encodeURIComponent(context.tenantId),{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${context.credential}`,'Content-Type':'application/json'},body:JSON.stringify({idempotencyKey:input.idempotencyKey,websiteUrl:parsed.data})});value=await response.json();}
+  catch{context.ensure();throw new BusinessImportDraftError('UNKNOWN','Website discovery outcome is unverified. Retry only the same business, page and attempt key.');}
+  context.ensure();
+  const receipt=exact(value,['ok','data'])&&value.ok===true&&response.status===200?businessImportReceipt(value.data,context.tenantId):undefined;
+  if(receipt)return receipt;
+  if(exact(value,['ok','code'])&&value.ok===false){
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again before discovering website facts.');}
+   if(response.status===403&&value.code==='FORBIDDEN')throw new BusinessImportDraftError('FORBIDDEN','Only a verified owner of this business can discover website facts.');
+   if(response.status===400&&value.code==='INVALID_REQUEST')throw new BusinessImportDraftError('INVALID_REQUEST','The website page URL was rejected. Use a public HTTPS page without a query or custom port.');
+   if(response.status===404&&value.code==='NOT_AVAILABLE')throw new BusinessImportDraftError('NOT_AVAILABLE','No usable public page metadata was found. Nothing was saved.');
+   if(response.status===409&&value.code==='CONFLICT')throw new BusinessImportDraftError('CONFLICT','This attempt key is already bound to different website facts. Keep the same page and ask for help.');
+   if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new BusinessImportDraftError('UNAVAILABLE','Website discovery is unavailable in this staging API. Nothing was saved.');
+   if(response.status===429&&value.code==='RATE_LIMITED')throw new BusinessImportDraftError('RATE_LIMITED','Too many website checks. Wait a minute before retrying the same attempt.');
+  }
+  throw new BusinessImportDraftError('UNKNOWN','Website discovery outcome is unverified. Keep the same page and attempt key for recovery.');
+ }
  async function readBusinessImportDraft(tenantId:string,draftId:string):Promise<BusinessImportDraftDetails>{
   const context=businessImportContext(tenantId);
   if(!uuid(draftId))throw new BusinessImportDraftError('INVALID_REQUEST','Enter a valid pending draft ID.');
@@ -1968,7 +1992,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   acknowledgePaymentAttention,
   readPaymentAttention,
   readBookingFormAnswers,
-  saveBusinessImportDraft,readBusinessImportDraft,
+  saveBusinessImportDraft,discoverBusinessImportDraft,readBusinessImportDraft,
   readConfirmationReceiptStatus,
   readConfirmationReceiptHistory,
   readNotificationPlannerConfig,saveNotificationPlannerConfig,
