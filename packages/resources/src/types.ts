@@ -96,7 +96,7 @@ export type ResourceReservation = z.infer<typeof ResourceReservation>;
  * resourceId).
  */
 export const ServiceResourceRequirement = z.object({
-  serviceId: z.string().uuid(),
+  serviceId: z.string().guid(),
   resourceId: z.string().min(1),
   quantityRequired: z.number().int().min(1),
 });

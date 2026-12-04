@@ -19,7 +19,7 @@ const slotStart=new Date(day.getTime()+10*60*60*1000).toISOString(),slotEnd=new 
 const rentalSelection={serviceId:service,itemQuantities:{},addonIds:[],answers:{},rentalPeriods:1};
 const Profile=z.object({schemaVersion:z.literal(1),profile:z.object({id:z.literal(tenant),name:z.literal("HTTP Rental"),slug:z.string().startsWith("rental-"),timezone:z.literal("UTC"),currency:z.literal("USD"),status:z.literal("active")}).strict()}).strict();
 const Slots=z.object({schemaVersion:z.literal(1),serviceId:z.literal(service),durationMinutes:z.literal(60),slots:z.array(z.object({start:z.string().datetime(),end:z.string().datetime(),remainingCapacity:z.number().int().positive()}).strict())}).strict();
-const Draft=z.object({schemaVersion:z.literal(1),bookingId:z.string().uuid(),reference:z.string().min(1),state:z.literal("draft")}).strict();
+const Draft=z.object({schemaVersion:z.literal(1),bookingId:z.string().guid(),reference:z.string().min(1),state:z.literal("draft")}).strict();
 type ReservationResult={result:"GRANTED"|"NO_CAPACITY";reservation_id:string|null;reservation_status:"held"|"consumed"|null;expires_at:string|null};
 const server=createFlowHttpServer({repository:createFlowRepository(pool),authenticateOwner:identity,ownerOrigins:[F.ownerOrigin],customerOrigins:[F.customerOrigin],tenantProfile:createTenantProfileReader(pool),availability:createAvailabilityReader(pool,()=>new Date().toISOString()),draft:createDraftWriter(pool)});
 let base="";

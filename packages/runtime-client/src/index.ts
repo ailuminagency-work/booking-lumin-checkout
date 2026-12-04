@@ -1,3 +1,16 @@
+export type PaymentAttentionAcknowledgment=Readonly<{tenantId:string;receiptId:string;reviewedAt:string}>;
+export function validPaymentAttentionAcknowledgment(value:unknown,tenantId:string,receiptId:string):value is PaymentAttentionAcknowledgment {
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;const x=value as Record<string,unknown>;
+ return Object.keys(x).length===3&&x.tenantId===tenantId.toLowerCase()&&x.receiptId===receiptId.toLowerCase()&&typeof x.reviewedAt==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(x.reviewedAt)&&Number.isFinite(Date.parse(x.reviewedAt));
+}
+export type PaymentAttentionItem=Readonly<{receiptId:string;bookingId:string;bookingReference:string|null;reason:'late_success_after_failure';recordedAt:string;conflictSeen:boolean;reviewedAt:string|null}>;
+export type PaymentAttentionPage=Readonly<{tenantId:string;items:readonly PaymentAttentionItem[];nextCursor:string|null}>;
+export class PaymentAttentionError extends Error {constructor(readonly code:'UNAUTHENTICATED'|'FORBIDDEN'|'INVALID_REQUEST'|'UNSUPPORTED_CONFIG'|'UNVERIFIED'|'STALE_CONTEXT'|'ABORTED',message:string){super(message);}}
+export function validPaymentAttentionPage(value:unknown,tenantId:string):value is PaymentAttentionPage {
+ const keys=(x:unknown,wanted:string[]):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===wanted.length&&wanted.every(k=>Object.prototype.hasOwnProperty.call(x,k));
+ const id=(x:unknown)=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
+ return keys(value,['tenantId','items','nextCursor'])&&value.tenantId===tenantId.toLowerCase()&&id(value.tenantId)&&Array.isArray(value.items)&&value.items.length<=100&&(value.nextCursor===null||typeof value.nextCursor==='string'&&value.nextCursor.length>0&&value.nextCursor.length<=200&&!/[\x00-\x20\x7f]/.test(value.nextCursor))&&value.items.every(x=>keys(x,['receiptId','bookingId','bookingReference','reason','recordedAt','conflictSeen','reviewedAt'])&&id(x.receiptId)&&id(x.bookingId)&&(x.bookingReference===null||typeof x.bookingReference==='string'&&x.bookingReference.length>0&&x.bookingReference.length<=200)&&x.reason==='late_success_after_failure'&&typeof x.recordedAt==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(x.recordedAt)&&Number.isFinite(Date.parse(x.recordedAt))&&typeof x.conflictSeen==='boolean'&&(x.reviewedAt===null||typeof x.reviewedAt==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(x.reviewedAt)&&Number.isFinite(Date.parse(x.reviewedAt))))&&new Set(value.items.map(x=>x.receiptId)).size===value.items.length;
+}
 export interface PaidJourneyCustomerFieldPaymentReceipt extends Omit<PaidJourneyPaymentReceipt,'schemaVersion'> {readonly schemaVersion:2;readonly realPayment:false;readonly productionMoney:false}
 export type PaidJourneyCustomerFieldPaymentState=Readonly<{phase:'ready'|'paying'|'unknown'|'blocked'}>|Readonly<{phase:'confirmed';receipt:PaidJourneyCustomerFieldPaymentReceipt}>;
 export class PaidJourneyCustomerFieldPaymentError extends Error {constructor(readonly delivery:'not_sent'|'rejected'|'unknown',message:string){super(message);}}
@@ -85,13 +98,19 @@ export function parseConditionalCustomerFieldInstallHealth(value:unknown):Condit
  }catch{return;}
 }
 export type {CustomerFieldInstallHealth} from '@lumin/contracts';
-import {BusinessProfile,CreateBusiness,CreateSimpleOffer,SimpleOfferReceipt,CurrencyCode,BusinessTimezone,CreateOfferScheduling,OfferSchedulingReceipt,schedulingReceiptMatches,PaidInstallHealth,CustomerDraftFields,type CustomerDraftTextField} from '@lumin/contracts';
+import {BusinessProfile,CreateBusiness,BusinessImportWebsiteUrl,CreateBusinessImportDraft,CreateSimpleOffer,SimpleOfferReceipt,CurrencyCode,BusinessTimezone,CreateOfferScheduling,OfferSchedulingReceipt,schedulingReceiptMatches,PaidInstallHealth,CustomerDraftFields,type CustomerDraftTextField} from '@lumin/contracts';
 export type PaidInstallReceipt=NonNullable<PaidInstallHealth['installation']['receipt']>;
 export type {PaidInstallHealth} from '@lumin/contracts';
 export type {BusinessProfile,CreateBusiness,BusinessType} from '@lumin/contracts';
+export type {CreateBusinessImportDraft} from '@lumin/contracts';
 /** Browser-only public Supabase interface. No provider credentials or service role. */
 import {parseBookingDetail,type ConnectedBookingDetail} from './bookingDetail';
 export type {ConnectedBookingDetail} from './bookingDetail';
+export type BusinessImportDraftInput=Readonly<{idempotencyKey:string;draft:CreateBusinessImportDraft}>;
+export type BusinessImportDiscoveryInput=Readonly<{idempotencyKey:string;websiteUrl:string}>;
+export type BusinessImportDraftReceipt=Readonly<{schemaVersion:1;tenantId:string;draftId:string;status:'pending';candidateCount:number}>;
+export type BusinessImportDraftDetails=BusinessImportDraftReceipt&Readonly<{draft:CreateBusinessImportDraft}>;
+export class BusinessImportDraftError extends Error {constructor(readonly code:'INVALID_REQUEST'|'UNAUTHENTICATED'|'FORBIDDEN'|'UNAVAILABLE'|'NOT_AVAILABLE'|'CONFLICT'|'RATE_LIMITED'|'UNKNOWN'|'UNVERIFIED'|'STALE_CONTEXT',message:string){super(message);}}
 export class BusinessOnboardingError extends Error {constructor(readonly delivery:'not_sent'|'rejected'|'unavailable'|'unknown',message:string){super(message);}}
 export type BusinessCreationState={phase:'ready'}|{phase:'checking'|'creating'|'unknown';attempt:CreateBusiness}|{phase:'created';attempt:CreateBusiness;profile:BusinessProfile}|{phase:'unavailable'};
 export type SimpleOfferState={phase:'ready'}|{phase:'checking'|'creating'|'unknown';attempt:CreateSimpleOffer}|{phase:'created';attempt:CreateSimpleOffer;receipt:SimpleOfferReceipt};
@@ -278,6 +297,27 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(attempt!==generation||typeof result?.access_token!=='string')return fail('Sign-in was not completed.');
   token=result.access_token;
   try{const user=await request('/auth/v1/user','GET',undefined,true) as {id?:unknown};if(!uuid(user?.id))return fail('Sign-in was not completed.');userId=user.id;for(const [tenantId,attempt] of uncertainConditionalDrafts){if(attempt.actor===userId.toLowerCase())ownerDrafts.set(tenantId,{phase:'unverified',flowId:attempt.flowId});}for(const attempt of conditionalPublicationAttempts.values()){if(attempt.actor===userId.toLowerCase())conditionalPublications.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,draftRevision:attempt.draftRevision,...(attempt.checkoutOrigin?{checkoutOrigin:attempt.checkoutOrigin}:{})});}for(const attempt of fieldRollbackAttempts.values()){if(attempt.actor===userId.toLowerCase())fieldRollbacks.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,expectedCurrentVersionId:attempt.expectedCurrentVersionId,targetVersionId:attempt.targetVersionId,targetPublication:attempt.targetPublication});}for(const attempt of conditionalRollbackAttempts.values()){if(attempt.actor===userId.toLowerCase())conditionalRollbacks.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,expectedCurrentVersionId:attempt.expectedCurrentVersionId,targetVersionId:attempt.targetVersionId,targetPublication:attempt.targetPublication});}for(const attempt of customerPublicationAttempts.values()){if(attempt.actor===userId.toLowerCase())customerPublications.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,draftRevision:attempt.draftRevision,...(attempt.checkoutOrigin?{checkoutOrigin:attempt.checkoutOrigin}:{})});}for(const uncertain of uncertainDetailingScheduling.values()){if(uncertain.actor===userId.toLowerCase()){detailingScheduling.set(uncertain.tenantId+':'+uncertain.serviceId,{phase:'unknown',attempt:uncertain.attempt});detailingOffers.set(uncertain.tenantId,uncertain.offer);}}for(const uncertain of uncertainDetailing.values()){if(uncertain.actor===userId.toLowerCase())detailingOffers.set(uncertain.tenantId,{phase:'unknown',attempt:uncertain.attempt});}for(const uncertain of uncertainOffers.values()){if(uncertain.actor===userId)offers.set(uncertain.tenantId,{phase:'unknown',attempt:uncertain.attempt});}for(const uncertain of uncertainScheduling.values()){if(uncertain.actor===userId){scheduling.set(uncertain.tenantId+':'+uncertain.serviceId,{phase:'unknown',attempt:uncertain.attempt});offers.set(uncertain.tenantId,uncertain.offer);}}return userId}catch(error){if(attempt===generation){token=undefined;userId=undefined}throw error}
+ }
+ async function finishOAuth(accessToken:string){
+  if(typeof accessToken!=='string'||accessToken.length<20)return fail('Google sign-in was not completed.');
+  signOut();const attempt=generation;token=accessToken;
+  try{const user=await request('/auth/v1/user','GET',undefined,true) as {id?:unknown};if(attempt!==generation||!uuid(user?.id))return fail('Google sign-in was not completed.');userId=user.id;for(const [tenantId,attempt] of uncertainConditionalDrafts){if(attempt.actor===userId.toLowerCase())ownerDrafts.set(tenantId,{phase:'unverified',flowId:attempt.flowId});}for(const attempt of conditionalPublicationAttempts.values()){if(attempt.actor===userId.toLowerCase())conditionalPublications.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,draftRevision:attempt.draftRevision,...(attempt.checkoutOrigin?{checkoutOrigin:attempt.checkoutOrigin}:{})});}for(const attempt of fieldRollbackAttempts.values()){if(attempt.actor===userId.toLowerCase())fieldRollbacks.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,expectedCurrentVersionId:attempt.expectedCurrentVersionId,targetVersionId:attempt.targetVersionId,targetPublication:attempt.targetPublication});}for(const attempt of conditionalRollbackAttempts.values()){if(attempt.actor===userId.toLowerCase())conditionalRollbacks.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,expectedCurrentVersionId:attempt.expectedCurrentVersionId,targetVersionId:attempt.targetVersionId,targetPublication:attempt.targetPublication});}for(const attempt of customerPublicationAttempts.values()){if(attempt.actor===userId.toLowerCase())customerPublications.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,draftRevision:attempt.draftRevision,...(attempt.checkoutOrigin?{checkoutOrigin:attempt.checkoutOrigin}:{})});}for(const uncertain of uncertainDetailingScheduling.values()){if(uncertain.actor===userId.toLowerCase()){detailingScheduling.set(uncertain.tenantId+':'+uncertain.serviceId,{phase:'unknown',attempt:uncertain.attempt});detailingOffers.set(uncertain.tenantId,uncertain.offer);}}for(const uncertain of uncertainDetailing.values()){if(uncertain.actor===userId.toLowerCase())detailingOffers.set(uncertain.tenantId,{phase:'unknown',attempt:uncertain.attempt});}for(const uncertain of uncertainOffers.values()){if(uncertain.actor===userId)offers.set(uncertain.tenantId,{phase:'unknown',attempt:uncertain.attempt});}for(const uncertain of uncertainScheduling.values()){if(uncertain.actor===userId){scheduling.set(uncertain.tenantId+':'+uncertain.serviceId,{phase:'unknown',attempt:uncertain.attempt});offers.set(uncertain.tenantId,uncertain.offer);}}return userId}catch(error){if(attempt===generation)signOut();throw error}
+ }
+ async function finishOAuthCode(code:string,codeVerifier:string){
+  if(typeof code!=='string'||code.length<8||typeof codeVerifier!=='string'||codeVerifier.length<43)return fail('Google sign-in was not completed.');
+  signOut();const attempt=generation;
+  const result=await request('/auth/v1/token?grant_type=pkce','POST',{auth_code:code,code_verifier:codeVerifier}) as {access_token?:unknown};
+  if(attempt!==generation||typeof result?.access_token!=='string'||!result.access_token)return fail('Google sign-in was not completed.');
+  token=result.access_token;
+  try{const user=await request('/auth/v1/user','GET',undefined,true) as {id?:unknown};if(attempt!==generation||!uuid(user?.id))return fail('Google sign-in was not completed.');userId=user.id;for(const [tenantId,attempt] of uncertainConditionalDrafts){if(attempt.actor===userId.toLowerCase())ownerDrafts.set(tenantId,{phase:'unverified',flowId:attempt.flowId});}for(const attempt of conditionalPublicationAttempts.values()){if(attempt.actor===userId.toLowerCase())conditionalPublications.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,draftRevision:attempt.draftRevision,...(attempt.checkoutOrigin?{checkoutOrigin:attempt.checkoutOrigin}:{})});}for(const attempt of fieldRollbackAttempts.values()){if(attempt.actor===userId.toLowerCase())fieldRollbacks.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,expectedCurrentVersionId:attempt.expectedCurrentVersionId,targetVersionId:attempt.targetVersionId,targetPublication:attempt.targetPublication});}for(const attempt of conditionalRollbackAttempts.values()){if(attempt.actor===userId.toLowerCase())conditionalRollbacks.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,expectedCurrentVersionId:attempt.expectedCurrentVersionId,targetVersionId:attempt.targetVersionId,targetPublication:attempt.targetPublication});}for(const attempt of customerPublicationAttempts.values()){if(attempt.actor===userId.toLowerCase())customerPublications.set(attempt.tenantId,{phase:'unknown',flowId:attempt.flowId,draftRevision:attempt.draftRevision,...(attempt.checkoutOrigin?{checkoutOrigin:attempt.checkoutOrigin}:{})});}for(const uncertain of uncertainDetailingScheduling.values()){if(uncertain.actor===userId.toLowerCase()){detailingScheduling.set(uncertain.tenantId+':'+uncertain.serviceId,{phase:'unknown',attempt:uncertain.attempt});detailingOffers.set(uncertain.tenantId,uncertain.offer);}}for(const uncertain of uncertainDetailing.values()){if(uncertain.actor===userId.toLowerCase())detailingOffers.set(uncertain.tenantId,{phase:'unknown',attempt:uncertain.attempt});}for(const uncertain of uncertainOffers.values()){if(uncertain.actor===userId)offers.set(uncertain.tenantId,{phase:'unknown',attempt:uncertain.attempt});}for(const uncertain of uncertainScheduling.values()){if(uncertain.actor===userId){scheduling.set(uncertain.tenantId+':'+uncertain.serviceId,{phase:'unknown',attempt:uncertain.attempt});offers.set(uncertain.tenantId,uncertain.offer);}}return userId}catch(error){if(attempt===generation)signOut();throw error}
+ }
+ function googleAuthorizeUrl(redirectTo:string,options?:{state?:string;codeChallenge?:string;allowedOrigins?:readonly string[]}){
+  let target:URL;try{target=new URL(redirectTo)}catch{return fail('Google sign-in redirect is invalid.')}
+  if(target.protocol!=='https:')return fail('Google sign-in redirect is invalid.');
+  if(options?.allowedOrigins&&!options.allowedOrigins.includes(target.origin))return fail('Google sign-in redirect is not allowlisted.');
+  if(options?.state&&!/^[A-Za-z0-9_-]{16,128}$/.test(options.state))return fail('Google sign-in state is invalid.');
+  if(options?.codeChallenge&&!/^[A-Za-z0-9_-]{43,128}$/.test(options.codeChallenge))return fail('Google sign-in challenge is invalid.');
+  const url=new URL(base.origin+'/auth/v1/authorize');url.searchParams.set('provider','google');url.searchParams.set('redirect_to',target.href);if(options?.state)url.searchParams.set('state',options.state);if(options?.codeChallenge){url.searchParams.set('code_challenge',options.codeChallenge);url.searchParams.set('code_challenge_method','S256');}return url.href;
  }
  function signOut(){token=undefined;userId=undefined;generation++;abortBookingAnswerReads();publications.clear();recovering.clear();customerPublications.clear();customerPublicationReads.clear();conditionalPublications.clear();conditionalPublicationReads.clear();ownerDrafts.clear();journeyDrafts.clear();journeyPublications.clear();uncertainFieldDrafts.clear();savedDraftPublications.clear();rollbacks.clear();rollbackReads.clear();histories.clear();fieldRollbacks.clear();fieldRollbackReads.clear();fieldHistories.clear();fieldHistoryReads.clear();conditionalRollbacks.clear();conditionalRollbackReads.clear();conditionalHistories.clear();conditionalHistoryReads.clear();businessCreation={phase:'ready'};offers.clear();detailingOffers.clear();detailingScheduling.clear();scheduling.clear()}
  const exact=(value:unknown,keys:string[]):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
@@ -1474,6 +1514,72 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   businessCreation={phase:'unknown',attempt:body};throw new BusinessOnboardingError('unknown','Business creation remains unverified. This response does not prove an earlier attempt failed; retry only the same frozen key and details.');
  }
  const offerBody=(input:CreateSimpleOffer)=>JSON.stringify({name:input.name,description:input.description,price:{amount:input.price.amount,currency:input.price.currency},durationMinutes:input.durationMinutes,idempotencyKey:input.idempotencyKey});
+ async function acknowledgePaymentAttention(tenantId:string,receiptId:string,signal?:AbortSignal):Promise<PaymentAttentionAcknowledgment>{
+  if(!token||!userId||!bookingApiOrigin)throw new PaymentAttentionError('UNAUTHENTICATED','Sign in with the configured booking service.');
+  if(!uuid(tenantId)||!uuid(receiptId))throw new PaymentAttentionError('INVALID_REQUEST','Select a valid business and observation.');
+  tenantId=tenantId.toLowerCase();receiptId=receiptId.toLowerCase();const at=generation,actor=userId,credential=token,controller=new AbortController();
+  const current=()=>at===generation&&actor===userId&&credential===token;
+  let timedOut=false;const deadline=setTimeout(()=>{timedOut=true;controller.abort();},15000);
+  const aborted=()=>new PaymentAttentionError(!current()?'STALE_CONTEXT':timedOut?'UNVERIFIED':'ABORTED',!current()?'The signed-in account changed. Refresh this business again.':timedOut?'Review status could not be verified. Refresh payment attention before another explicit attempt.':'Payment-attention loading was cancelled.');
+  const cancel=()=>controller.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();bookingAnswerReads.add(controller);
+  // No automatic retry. A failed or aborted response never proves acknowledgment was not stored.
+  async function wait<T>(value:Promise<T>):Promise<T>{
+   let stop!:()=>void;const cancelled=new Promise<never>((_resolve,reject)=>{stop=()=>reject(aborted());controller.signal.addEventListener('abort',stop,{once:true});if(controller.signal.aborted)stop();});
+   try{return await Promise.race([value,cancelled]);}finally{controller.signal.removeEventListener('abort',stop);}
+  }
+  const ensure=()=>{if(!current())throw new PaymentAttentionError('STALE_CONTEXT','The signed-in account changed. Refresh this business again.');if(controller.signal.aborted)throw aborted();};
+  const readOptions={method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal} as const;
+  try{
+   ensure();let response=await wait(transport(base.origin+`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,{...readOptions,headers:{apikey:config.publishableKey,Authorization:`Bearer ${credential}`}}));ensure();
+   if(response.status===401){signOut();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
+   if(!response.ok)throw new PaymentAttentionError('UNVERIFIED','Fresh owner membership could not be verified.');
+   const memberships=rows(await wait(response.json()));ensure();
+   if(!memberships.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string')||!memberships.some(row=>String(row.tenant_id).toLowerCase()===tenantId&&row.role==='BUSINESS_OWNER'))throw new PaymentAttentionError('FORBIDDEN','Only an active business owner can mark attention as reviewed.');
+   response=await wait(transport(bookingApiOrigin+'/api/payment-attention/'+encodeURIComponent(receiptId)+'/acknowledgment?tenantId='+encodeURIComponent(tenantId),{...readOptions,method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:'{}'}));ensure();
+   if(response.status===401){signOut();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
+   const value:unknown=await wait(response.json());ensure();
+   if(response.status===200&&exact(value,['ok','data'])&&value.ok===true&&validPaymentAttentionAcknowledgment(value.data,tenantId,receiptId))return Object.freeze(value.data);
+   if(exact(value,['ok','code'])&&value.ok===false){
+    if(response.status===403&&value.code==='FORBIDDEN')throw new PaymentAttentionError('FORBIDDEN','Only an active business owner can mark attention as reviewed.');
+    if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new PaymentAttentionError('UNSUPPORTED_CONFIG','Review acknowledgment is unavailable in this workspace.');
+   }
+   throw new PaymentAttentionError('UNVERIFIED','Review status could not be verified. Refresh payment attention before another explicit attempt.');
+  }catch(error){if(error instanceof PaymentAttentionError)throw error;if(!current()||controller.signal.aborted)throw aborted();throw new PaymentAttentionError('UNVERIFIED','Review status could not be verified. Refresh payment attention before another explicit attempt.');}
+  finally{clearTimeout(deadline);signal?.removeEventListener('abort',cancel);bookingAnswerReads.delete(controller);}
+ }
+ async function readPaymentAttention(tenantId:string,query:{limit?:number;cursor?:string|null}={},signal?:AbortSignal):Promise<PaymentAttentionPage>{
+  if(!token||!userId||!bookingApiOrigin)throw new PaymentAttentionError('UNAUTHENTICATED','Sign in with the configured booking service.');
+  if(!uuid(tenantId)||Object.keys(query).some(k=>!['limit','cursor'].includes(k))||!Number.isInteger(query.limit??25)||(query.limit??25)<1||(query.limit??25)>100||(query.cursor!=null&&(typeof query.cursor!=='string'||query.cursor.length<1||query.cursor.length>200||/[\x00-\x20\x7f]/.test(query.cursor))))throw new PaymentAttentionError('INVALID_REQUEST','Select a valid business and page.');
+  tenantId=tenantId.toLowerCase();const at=generation,actor=userId,credential=token,controller=new AbortController();
+  const current=()=>at===generation&&actor===userId&&credential===token;
+  let timedOut=false;const deadline=setTimeout(()=>{timedOut=true;controller.abort();},15000);
+  const aborted=()=>new PaymentAttentionError(!current()?'STALE_CONTEXT':timedOut?'UNVERIFIED':'ABORTED',!current()?'The signed-in account changed. Refresh this business again.':timedOut?'Payment attention could not be verified.':'Payment-attention loading was cancelled.');
+  const cancel=()=>controller.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();bookingAnswerReads.add(controller);
+  // Race only these GET/body reads; never change the uncertain-outcome semantics of booking writers.
+  async function wait<T>(value:Promise<T>):Promise<T>{
+   let stop!:()=>void;const cancelled=new Promise<never>((_resolve,reject)=>{stop=()=>reject(aborted());controller.signal.addEventListener('abort',stop,{once:true});if(controller.signal.aborted)stop();});
+   try{return await Promise.race([value,cancelled]);}finally{controller.signal.removeEventListener('abort',stop);}
+  }
+  const ensure=()=>{if(!current())throw new PaymentAttentionError('STALE_CONTEXT','The signed-in account changed. Refresh this business again.');if(controller.signal.aborted)throw aborted();};
+  const readOptions={method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal} as const;
+  try{
+   ensure();let response=await wait(transport(base.origin+`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,{...readOptions,headers:{apikey:config.publishableKey,Authorization:`Bearer ${credential}`}}));ensure();
+   if(response.status===401){signOut();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
+   if(!response.ok)throw new PaymentAttentionError('UNVERIFIED','Fresh owner membership could not be verified.');
+   const memberships=rows(await wait(response.json()));ensure();
+   if(!memberships.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string')||!memberships.some(row=>String(row.tenant_id).toLowerCase()===tenantId&&['BUSINESS_OWNER','BUSINESS_STAFF'].includes(String(row.role))))throw new PaymentAttentionError('FORBIDDEN','An authenticated member of this business can load payment attention.');
+   response=await wait(transport(bookingApiOrigin+'/api/payment-attention?tenantId='+encodeURIComponent(tenantId)+'&limit='+String(query.limit??25)+(query.cursor?'&cursor='+encodeURIComponent(query.cursor):''),{...readOptions,headers:{Authorization:`Bearer ${credential}`}}));ensure();
+   if(response.status===401){signOut();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
+   const value:unknown=await wait(response.json());ensure();
+   if(response.status===200&&exact(value,['ok','data'])&&value.ok===true&&validPaymentAttentionPage(value.data,tenantId)&&value.data.items.length<=(query.limit??25)){for(const item of value.data.items)Object.freeze(item);Object.freeze(value.data.items);return Object.freeze(value.data);}
+   if(exact(value,['ok','code'])&&value.ok===false){
+    if(response.status===403&&value.code==='FORBIDDEN')throw new PaymentAttentionError('FORBIDDEN','An authenticated member of this business can load payment attention.');
+    if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new PaymentAttentionError('UNSUPPORTED_CONFIG','Payment attention is unavailable in this workspace.');
+   }
+   throw new PaymentAttentionError('UNVERIFIED','Payment attention could not be verified.');
+  }catch(error){if(error instanceof PaymentAttentionError)throw error;if(!current()||controller.signal.aborted)throw aborted();throw new PaymentAttentionError('UNVERIFIED','Payment attention could not be verified.');}
+  finally{clearTimeout(deadline);signal?.removeEventListener('abort',cancel);bookingAnswerReads.delete(controller);}
+ }
  async function readBookingFormAnswers(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<OwnerBookingFormAnswers>{
   if(!token||!userId||!bookingApiOrigin)throw new BookingFormAnswersError('UNAUTHENTICATED','Sign in with the configured booking service.');
   if(!uuid(tenantId)||!uuid(bookingId))throw new BookingFormAnswersError('INVALID_REQUEST','Select a valid business and booking.');
@@ -1783,17 +1889,110 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   throw new BusinessOnboardingError('not_sent','The business type receipt could not be validated.');
  }
 
+ function businessImportReceipt(value:unknown,tenantId:string):BusinessImportDraftReceipt|undefined{
+  if(!exact(value,['schemaVersion','tenantId','draftId','status','candidateCount'])||value.schemaVersion!==1||value.tenantId!==tenantId||!uuid(value.draftId)||value.status!=='pending'||!Number.isInteger(value.candidateCount)||Number(value.candidateCount)<1||Number(value.candidateCount)>100)return undefined;
+  return Object.freeze(value as unknown as BusinessImportDraftReceipt);
+ }
+ function businessImportContext(tenantId:string){
+  if(!bookingApiOrigin)throw new BusinessImportDraftError('UNAVAILABLE','Business import drafts are not configured in this workspace.');
+  if(!token||!userId)throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in to review business import drafts.');
+  if(!uuid(tenantId))throw new BusinessImportDraftError('INVALID_REQUEST','Choose a valid business.');
+  const at=generation,actor=userId,credential=token,selected=tenantId.toLowerCase();
+  const ensure=()=>{if(at!==generation||actor!==userId||credential!==token)throw new BusinessImportDraftError('STALE_CONTEXT','The signed-in account changed. Check the current business again.');};
+  return {actor,credential,tenantId:selected,ensure};
+ }
+ async function businessImportOwner(context:ReturnType<typeof businessImportContext>){
+  let response:Response,value:unknown;
+  try{response=await transport(base.origin+'/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.'+encodeURIComponent(context.actor),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{apikey:config.publishableKey,Authorization:`Bearer ${context.credential}`}});}catch{context.ensure();throw new BusinessImportDraftError('UNVERIFIED','Current owner membership could not be checked.');}
+  context.ensure();
+  if(response.status===401){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again to review business import drafts.');}
+  if(!response.ok)throw new BusinessImportDraftError('UNVERIFIED','Current owner membership could not be checked.');
+  try{value=await response.json();}catch{throw new BusinessImportDraftError('UNVERIFIED','Current owner membership could not be checked.');}
+  context.ensure();
+  if(!Array.isArray(value)||!value.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string')||!value.some(row=>row.tenant_id.toLowerCase()===context.tenantId&&row.role==='BUSINESS_OWNER'))throw new BusinessImportDraftError('FORBIDDEN','Only a verified owner of this business can review import drafts.');
+ }
+ async function saveBusinessImportDraft(tenantId:string,input:BusinessImportDraftInput):Promise<BusinessImportDraftReceipt>{
+  const context=businessImportContext(tenantId);
+  if(!input||typeof input.idempotencyKey!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(input.idempotencyKey))throw new BusinessImportDraftError('INVALID_REQUEST','Use one valid attempt key for this reviewed draft.');
+  const parsed=CreateBusinessImportDraft.safeParse(input.draft);
+  if(!parsed.success)throw new BusinessImportDraftError('INVALID_REQUEST','The website facts do not meet the pending import contract. Review their sources and validation states.');
+  const body=JSON.stringify({idempotencyKey:input.idempotencyKey,draft:parsed.data});
+  if(new TextEncoder().encode(body).length>3*1024*1024)throw new BusinessImportDraftError('INVALID_REQUEST','The pending import draft is too large.');
+  await businessImportOwner(context);context.ensure();
+  let response:Response,value:unknown;
+  try{response=await transport(bookingApiOrigin!+'/api/business-import-drafts?tenantId='+encodeURIComponent(context.tenantId),{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${context.credential}`,'Content-Type':'application/json'},body});value=await response.json();}
+  catch{context.ensure();throw new BusinessImportDraftError('UNKNOWN','Save outcome is unverified. Keep the same account, business, facts and attempt key for recovery.');}
+  context.ensure();
+  const receipt=exact(value,['ok','data'])&&value.ok===true&&response.status===200?businessImportReceipt(value.data,context.tenantId):undefined;
+  if(receipt&&receipt.candidateCount===parsed.data.candidates.length)return receipt;
+  if(exact(value,['ok','code'])&&value.ok===false){
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again before saving an import draft.');}
+   if(response.status===403&&value.code==='FORBIDDEN')throw new BusinessImportDraftError('FORBIDDEN','Only a verified owner of this business can save an import draft.');
+   if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new BusinessImportDraftError('UNAVAILABLE','Business import drafts are unavailable in this staging API. Nothing was saved.');
+   if(response.status===400&&value.code==='INVALID_REQUEST')throw new BusinessImportDraftError('INVALID_REQUEST','The pending draft was rejected. Review its fields and source evidence.');
+   if(response.status===409&&value.code==='CONFLICT')throw new BusinessImportDraftError('CONFLICT','This attempt key is already bound to different facts. Do not replace its frozen content.');
+  }
+  throw new BusinessImportDraftError('UNKNOWN','Save outcome is unverified. Keep the same account, business, facts and attempt key for recovery.');
+ }
+ async function discoverBusinessImportDraft(tenantId:string,input:BusinessImportDiscoveryInput):Promise<BusinessImportDraftReceipt>{
+  const context=businessImportContext(tenantId);
+  if(!input||typeof input.idempotencyKey!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(input.idempotencyKey))throw new BusinessImportDraftError('INVALID_REQUEST','Use one valid attempt key for this website discovery.');
+  const parsed=BusinessImportWebsiteUrl.safeParse(input.websiteUrl);
+  if(!parsed.success||new URL(parsed.data).port||new URL(parsed.data).search)throw new BusinessImportDraftError('INVALID_REQUEST','Enter a public HTTPS page URL without a query or custom port.');
+  await businessImportOwner(context);context.ensure();
+  let response:Response,value:unknown;
+  try{response=await transport(bookingApiOrigin!+'/api/business-import-discovery?tenantId='+encodeURIComponent(context.tenantId),{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${context.credential}`,'Content-Type':'application/json'},body:JSON.stringify({idempotencyKey:input.idempotencyKey,websiteUrl:parsed.data})});value=await response.json();}
+  catch{context.ensure();throw new BusinessImportDraftError('UNKNOWN','Website discovery outcome is unverified. Retry only the same business, page and attempt key.');}
+  context.ensure();
+  const receipt=exact(value,['ok','data'])&&value.ok===true&&response.status===200?businessImportReceipt(value.data,context.tenantId):undefined;
+  if(receipt)return receipt;
+  if(exact(value,['ok','code'])&&value.ok===false){
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again before discovering website facts.');}
+   if(response.status===403&&value.code==='FORBIDDEN')throw new BusinessImportDraftError('FORBIDDEN','Only a verified owner of this business can discover website facts.');
+   if(response.status===400&&value.code==='INVALID_REQUEST')throw new BusinessImportDraftError('INVALID_REQUEST','The website page URL was rejected. Use a public HTTPS page without a query or custom port.');
+   if(response.status===404&&value.code==='NOT_AVAILABLE')throw new BusinessImportDraftError('NOT_AVAILABLE','No usable public page metadata was found. Nothing was saved.');
+   if(response.status===409&&value.code==='CONFLICT')throw new BusinessImportDraftError('CONFLICT','This attempt key is already bound to different website facts. Keep the same page and ask for help.');
+   if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new BusinessImportDraftError('UNAVAILABLE','Website discovery is unavailable in this staging API. Nothing was saved.');
+   if(response.status===429&&value.code==='RATE_LIMITED')throw new BusinessImportDraftError('RATE_LIMITED','Too many website checks. Wait a minute before retrying the same attempt.');
+  }
+  throw new BusinessImportDraftError('UNKNOWN','Website discovery outcome is unverified. Keep the same page and attempt key for recovery.');
+ }
+ async function readBusinessImportDraft(tenantId:string,draftId:string):Promise<BusinessImportDraftDetails>{
+  const context=businessImportContext(tenantId);
+  if(!uuid(draftId))throw new BusinessImportDraftError('INVALID_REQUEST','Enter a valid pending draft ID.');
+  draftId=draftId.toLowerCase();await businessImportOwner(context);context.ensure();
+  let response:Response,value:unknown;
+  try{response=await transport(bookingApiOrigin!+'/api/business-import-drafts?tenantId='+encodeURIComponent(context.tenantId)+'&draftId='+encodeURIComponent(draftId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${context.credential}`}});value=await response.json();}
+  catch{context.ensure();throw new BusinessImportDraftError('UNVERIFIED','Saved import facts could not be verified.');}
+  context.ensure();
+  if(exact(value,['ok','data'])&&value.ok===true&&response.status===200&&exact(value.data,['schemaVersion','tenantId','draftId','status','candidateCount','draft'])){
+   const {draft,...rawReceipt}=value.data,receipt=businessImportReceipt(rawReceipt,context.tenantId),parsed=CreateBusinessImportDraft.safeParse(draft);
+   if(receipt&&receipt.draftId===draftId&&parsed.success&&receipt.candidateCount===parsed.data.candidates.length)return immutableDetailing({...receipt,draft:parsed.data}) as BusinessImportDraftDetails;
+  }
+  if(exact(value,['ok','code'])&&value.ok===false){
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again to read this import draft.');}
+   if(response.status===403&&value.code==='FORBIDDEN')throw new BusinessImportDraftError('FORBIDDEN','Only a verified owner of this business can read this import draft.');
+   if(response.status===404&&value.code==='NOT_AVAILABLE')throw new BusinessImportDraftError('NOT_AVAILABLE','No pending import draft was found for this business and ID.');
+   if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new BusinessImportDraftError('UNAVAILABLE','Business import drafts are unavailable in this staging API.');
+  }
+  throw new BusinessImportDraftError('UNVERIFIED','Saved import facts could not be verified.');
+ }
  return {
   paidJourneyVersionHistory,rollbackPaidJourney,paidJourneyRollbackState,publishPaidJourneyDraft,readPaidJourneyRender,loadPaidJourneyCustomerFieldRender,issuePaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldAvailability,holdPaidJourneyCustomerFieldSlot,paidJourneyCustomerFieldHoldState,mockPayPaidJourneyCustomerField,paidJourneyCustomerFieldPaymentState,paidJourneyCustomerFieldSessionState,readPaidJourneyOwnerPublication,issuePaidJourneySession,readPaidJourneyAvailability,holdPaidJourneySlot,recoverPaidJourneyHold,paidJourneyHoldState,mockPayPaidJourney,paidJourneyPaymentState,paidJourneyPublicationState,
   /** Opaque local auth epoch for dropping read snapshots; grants no identity or writer authority. */
   authContextRevision():number{return generation;},
+  /** Identity binding for session-only import recovery; the server still verifies owner authority. */
+  businessImportActor():string|undefined{return userId?.toLowerCase();},
   publishPaidJourneyCustomerFieldDraft,readPaidJourneyCustomerFieldOwnerPublication,paidJourneyCustomerFieldPublicationState,savePaidJourneyCustomerFieldDraft,loadPaidJourneyCustomerFieldDraft,paidJourneyCustomerFieldDraftState,savePaidJourneyDraft,loadPaidJourneyDraft,
   paidJourneyDraftState(tenantId:string):PaidJourneyDraftState{if(!uuid(tenantId))return fail('Invalid business selection.');const key=tenantId.toLowerCase(),attempt=journeyAttempts.get(key),entry=journeyDrafts.get(key);if(attempt){if(attempt.actor!==userId?.toLowerCase())return {phase:'ready'};return {phase:entry?.state.phase==='saving'?'saving':'unverified',flowId:attempt.flowId};}if(!entry||entry.actor!==userId?.toLowerCase())return {phase:'ready'};return immutableDetailing(JSON.parse(JSON.stringify(entry.state))) as PaidJourneyDraftState;},
   createBusiness,businessProfile,initializeBusinessProfile,businessProfileInitializationState,
   businessProfileInitializationLocked:profileInitializationLocked,
   ownerDetailingScheduling,
   detailingSchedulingState(tenantId:string,serviceId:string):DetailingSchedulingState {const state=detailingScheduling.get(tenantId.toLowerCase()+':'+serviceId.toLowerCase());return state?JSON.parse(JSON.stringify(state)) as DetailingSchedulingState:{phase:'ready'};},
+  acknowledgePaymentAttention,
+  readPaymentAttention,
   readBookingFormAnswers,
+  saveBusinessImportDraft,discoverBusinessImportDraft,readBusinessImportDraft,
   readConfirmationReceiptStatus,
   readConfirmationReceiptHistory,
   readNotificationPlannerConfig,saveNotificationPlannerConfig,
@@ -1804,7 +2003,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   simpleOfferLocked:()=>conditionalRollbackAttempts.size>0||offerLocked()||conditionalPublicationAttempts.size>0||uncertainConditionalDrafts.size>0,
   simpleOfferRecoveryTenant():string|undefined {return [...uncertainDetailingScheduling.values()].find(entry=>entry.actor===userId?.toLowerCase())?.tenantId??[...uncertainDetailing.values()].find(entry=>entry.actor===userId?.toLowerCase())?.tenantId??[...conditionalRollbackAttempts.values()].find(entry=>entry.actor===userId?.toLowerCase())?.tenantId??[...uncertainConditionalDrafts.entries()].find(([,entry])=>entry.actor===userId?.toLowerCase())?.[0]??[...conditionalPublicationAttempts.values()].find(entry=>entry.actor===userId?.toLowerCase())?.tenantId??[...profileInitializations.entries()].find(([,entry])=>entry.actor===userId&&entry.state.phase==='unknown')?.[0]??[...offers.entries()].find(([,state])=>state.phase==='unknown')?.[0]??[...scheduling.entries()].find(([,state])=>state.phase==='unknown')?.[0].split(':')[0];},
   businessCreationState():BusinessCreationState{return businessCreation.phase==='created'?{...businessCreation,attempt:{...businessCreation.attempt},profile:{...businessCreation.profile}}:businessCreation.phase==='ready'||businessCreation.phase==='unavailable'?{...businessCreation}:{...businessCreation,attempt:{...businessCreation.attempt}};},
-  signIn,signOut,
+  signIn,finishOAuth,finishOAuthCode,googleAuthorizeUrl,signOut,
   conditionalVersionHistory,rollbackConditionalPublication,reconcileConditionalRollback,
   conditionalRollbackState(tenantId:string):ConditionalRollbackState{if(!uuid(tenantId))return fail('Invalid business selection.');const state=conditionalRollbacks.get(tenantId.toLowerCase());return state?.phase==='verified'?{...state,receipt:{...state.receipt}}:state?{...state,targetPublication:{...state.targetPublication}}:{phase:'ready'};},
   customerFieldVersionHistory,rollbackCustomerFieldPublication,reconcileCustomerFieldRollback,

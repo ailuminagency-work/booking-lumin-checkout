@@ -21,7 +21,7 @@ export type MockPaymentWriter=(actor:string,tenant:string,booking:string)=>Promi
  * reconcile its server-derived rental charge/deposit before it can widen this
  * provider; this boundary deliberately performs neither operation yet.
  */
-const SimpleMockPaymentSelection=z.object({serviceId:z.string().uuid()}).strict();
+const SimpleMockPaymentSelection=z.object({serviceId:z.string().guid()}).strict();
 export function mockPaymentsEnabled(env:Record<string,string|undefined>):boolean{
  if(env.BOOKING_LUMIN_FAKE_PAYMENTS!=='1')return false;
  if(env.BOOKING_LUMIN_ENV!=='staging')throw Error('Fake payments require explicit staging environment');
@@ -113,7 +113,7 @@ export async function stagingMockEvidenceInTransaction(c:PoolClient,tenant:strin
    }else{
     if(b.state!=='draft'||b.payment_id!==null||(!pricingAlreadyPersisted&&Object.keys(b.pricing??{}).length))throw new FlowError('CONFLICT');
     const inserted=await c.query(`insert into public.payments(tenant_id,booking_id,provider,provider_intent_id,state,amount,currency) values($1::uuid,$2::uuid,'staging_mock',$3,'succeeded',$4::bigint,$5) returning id`,[tenant,booking,`staging_mock:${booking}`,amount,currency]);
-    paymentId=z.string().uuid().parse(inserted.rows[0]?.id);
+    paymentId=z.string().guid().parse(inserted.rows[0]?.id);
     await c.query('update public.bookings set pricing=$1::jsonb,payment_id=$2::uuid where id=$3::uuid',[JSON.stringify(pricing),paymentId,booking]);
    }
    const confirmed=await c.query('select public.confirm_succeeded_payment($1::uuid) result',[paymentId]);

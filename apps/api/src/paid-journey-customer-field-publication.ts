@@ -2,7 +2,7 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {PaidJourneyCustomerFieldRender,validatePaidJourneyCustomerFieldSnapshotAgainstServerCatalog} from '@lumin/workflow';
 import {FlowError} from './repository';
-const Uuid=z.string().uuid().refine(value=>value===value.toLowerCase());
+const Uuid=z.string().guid().refine(value=>value===value.toLowerCase());
 const Origin=z.string().max(2048).refine(value=>{try{const url=new URL(value);return url.protocol==='https:'&&url.origin===value;}catch{return false;}});
 const Origins=z.array(Origin).min(1).max(20).refine(values=>new Set(values).size===values.length);
 const Revision=z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);

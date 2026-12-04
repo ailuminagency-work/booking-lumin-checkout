@@ -53,7 +53,7 @@ const boundedConfig = z.unknown().superRefine((value, ctx) => {
   if (characters > 65536) ctx.addIssue({ code: "custom", message: "Publication configuration exceeds budget" });
 });
 export const PublicationWorkflowConfig = boundedConfig.pipe(publicationConfigShape);
-const id = z.string().uuid();
+const id = z.string().guid();
 const identity = { tenantId: id, flowId: id };
 export const Flow = z.object({ ...identity, name: z.string().min(1).max(200), status: z.enum(["draft", "active", "archived"]), publishedVersionId: id.nullable() }).strict();
 export type Flow = z.infer<typeof Flow>;

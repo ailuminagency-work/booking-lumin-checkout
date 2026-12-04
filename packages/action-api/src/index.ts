@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { TenantRole, BookingState } from "@lumin/contracts";
 
-const Id = z.string().uuid();
+const Id = z.string().guid();
 const Version = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const Instant = z.string().datetime({ offset: true }).refine(s => Number.isFinite(Date.parse(s)));
 const interval = { startsAt: Instant, endsAt: Instant };

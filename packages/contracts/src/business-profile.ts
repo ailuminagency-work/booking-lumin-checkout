@@ -8,5 +8,5 @@ export const CreateBusiness=z.object({name:z.string().min(1).max(200).refine(s=>
 export type CreateBusiness=z.infer<typeof CreateBusiness>;
 export const InitializeBusinessProfile=CreateBusiness.pick({businessType:true,idempotencyKey:true}).strict();
 export type InitializeBusinessProfile=z.infer<typeof InitializeBusinessProfile>;
-export const BusinessProfile=z.object({schemaVersion:z.literal(1),tenantId:z.string().uuid().transform(s=>s.toLowerCase()),businessType:BusinessType,templateVersion:z.literal(1)}).strict();
+export const BusinessProfile=z.object({schemaVersion:z.literal(1),tenantId:z.string().guid().transform(s=>s.toLowerCase()),businessType:BusinessType,templateVersion:z.literal(1)}).strict();
 export type BusinessProfile=z.infer<typeof BusinessProfile>;

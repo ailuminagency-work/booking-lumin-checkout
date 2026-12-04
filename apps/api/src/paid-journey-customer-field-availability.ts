@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {Slot} from '@lumin/contracts';
 import {FlowError,readAvailabilitySlots} from './repository';
 import {paidJourneyCustomerFieldSessionExpiryValid} from './paid-journey-customer-field-session';
-const Uuid=z.string().uuid().refine(value=>value===value.toLowerCase());
+const Uuid=z.string().guid().refine(value=>value===value.toLowerCase());
 const Origin=z.string().max(2048).refine(value=>{try{const url=new URL(value);return url.protocol==='https:'&&url.origin===value&&!value.includes('*');}catch{return false;}});
 const Origins=z.array(Origin).min(1).max(20).refine(values=>new Set(values).size===values.length);
 const Instant=z.string().max(40).datetime().refine(value=>Number.isFinite(Date.parse(value))).transform(value=>new Date(value).toISOString());

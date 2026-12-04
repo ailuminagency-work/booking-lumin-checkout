@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {Service,Selection} from '@lumin/contracts';
 import {createPricingEngine} from '@lumin/core';
 import {FlowError} from './repository';
-const Uuid=z.string().uuid().transform(x=>x.toLowerCase());
+const Uuid=z.string().guid().transform(x=>x.toLowerCase());
 const Text=(max:number)=>z.string().trim().min(1).max(max).refine(x=>!x.includes('\0'));
 const Time=z.string().datetime({offset:true}).transform(x=>new Date(x).toISOString());
 export const DraftInput=z.object({

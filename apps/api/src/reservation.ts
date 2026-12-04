@@ -4,8 +4,8 @@ import { createAvailabilityEngine } from '@lumin/core';
 import type { AvailabilityRule,AvailabilityOverride,SchedulingPolicy } from '@lumin/contracts';
 import { FlowError } from './repository';
 
-export const HoldInput=z.object({bookingId:z.string().uuid()}).strict();
-export const HoldReceipt=z.object({bookingId:z.string().uuid(),holdId:z.string().uuid(),status:z.literal('active'),expiresAt:z.string().datetime({offset:true})}).strict();
+export const HoldInput=z.object({bookingId:z.string().guid()}).strict();
+export const HoldReceipt=z.object({bookingId:z.string().guid(),holdId:z.string().guid(),status:z.literal('active'),expiresAt:z.string().datetime({offset:true})}).strict();
 export type ReservationWriter=(actor:string,tenant:string,booking:string)=>Promise<z.infer<typeof HoldReceipt>>;
 /** Existing RPC owns atomic capacity accounting. No caller-controlled capacity or TTL. */
 export function createReservationWriter(pool:Pool,clock=()=>new Date().toISOString()):ReservationWriter{return async(actor,tenant,booking)=>{
@@ -30,7 +30,7 @@ export function createReservationWriter(pool:Pool,clock=()=>new Date().toISOStri
 export async function reserveBookingInTransaction(client:PoolClient,tenant:string,booking:string,clock:()=>string,expectedService?:string){
   const stored=await client.query(`select b.slot_start,b.slot_end,b.selection->>'serviceId' as service_id from public.bookings b where b.id=$1::uuid and b.tenant_id=$2::uuid and b.state='draft' for update`,[booking,tenant]);
   const b=stored.rows[0];if(!b)throw new FlowError('NOT_AVAILABLE');
-  const service=z.string().uuid().parse(b.service_id);
+  const service=z.string().guid().parse(b.service_id);
   if(expectedService&&service!==expectedService)throw new FlowError('FORBIDDEN');
   const start=new Date(b.slot_start).toISOString(),end=new Date(b.slot_end).toISOString();
   const base=(await client.query(`select s.duration_minutes,t.timezone from public.services s join public.tenants t on t.id=s.tenant_id where s.id=$1::uuid and s.tenant_id=$2::uuid and s.active`,[service,tenant])).rows[0];

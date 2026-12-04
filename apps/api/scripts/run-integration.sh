@@ -100,6 +100,31 @@ TSX="${ROOT}/node_modules/.bin/tsx"
 status=0
 n=0
 for harness in \
+  src/provider-processing-authority.integration.mjs \
+  src/payment-attestation.integration.mjs \
+  src/payment-restart-facts.integration.mjs \
+  src/payment-request-envelope.integration.mjs \
+  src/payment-event-receipts.integration.mjs \
+  src/quarantined-receipt-crash.integration.mjs \
+  src/success-receipt-v2-upgrade.integration.mjs \
+  src/success-receipt-facts-v2.integration.mjs \
+  src/refund-receipt-facts-v3.integration.mjs \
+  src/charge-reconciliation-assessment.integration.mjs \
+  src/refund-source-associations.integration.mjs \
+  src/refund-source-association-upgrade.integration.mjs \
+  src/refund-receipt-v3-upgrade.integration.mjs \
+  src/scoped-failure-crash.integration.mjs \
+  src/scoped-success-crash.integration.mjs \
+  src/owner-payment-attention.integration.mjs \
+  src/owner-payment-attention-acknowledgment.integration.mjs \
+  src/late-success-resource-release.integration.mjs \
+  src/scoped-success-receipts.integration.mjs \
+  src/scoped-failure-receipts.integration.mjs \
+  src/scoped-financial-denial.integration.mjs \
+  src/payment-identity-cutover.integration.mjs \
+  src/legacy-webhook-transaction.integration.mjs \
+  src/payment-provenance.integration.mjs \
+  src/legacy-payment-recording.integration.mjs \
   src/pg-http.integration.ts \
   src/roster-http.integration.ts \
   src/phase-a-golden.integration.ts \
@@ -124,7 +149,12 @@ do
   echo "== running ${harness} on ${DB} =="
   # Every harness runs to completion even after one fails, so a single red
   # harness still reports the others.
-  if ! PGDATABASE="${DB}" "${TSX}" "${harness}"; then
+  runner=("${TSX}")
+  if [[ "$harness" == src/phase-a-http-golden.integration.ts ]]; then
+    # Guard only this fresh-process journey. Authentication and payment remain synthetic.
+    runner=(node --import "${ROOT}/apps/api/scripts/deny-external-network.mjs" --import tsx)
+  fi
+  if ! PGDATABASE="${DB}" "${runner[@]}" "${harness}"; then
     echo "FAIL: ${harness}"
     status=1
   fi

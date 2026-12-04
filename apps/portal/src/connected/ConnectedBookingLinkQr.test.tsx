@@ -10,6 +10,14 @@ const tenant='11111111-1111-4111-8111-111111111111',otherTenant='22222222-2222-4
 const checkoutOrigin='https://booking-lumin-checkout-staging-staging.up.railway.app';
 const expected:PaidCustomerFieldPublicationReceipt={flowId:flow,draftRevision:2,publication:{versionId:version,installationId:installation,renderSchemaVersion:5,hostedPath:'/checkout/flow/'+installation}};
 const props={tenantId:tenant,checkoutOrigin,expected},link=checkoutOrigin+expected.publication.hostedPath;
+it('allows the exact Railway staging Checkout origin and rejects a close variant',()=>{
+ const railway='https://booking-lumin-checkout-staging-staging.up.railway.app';
+ const view=render(<ConnectedBookingLinkQr {...props} checkoutOrigin={railway}/>);
+ expect(screen.getByLabelText('QR booking URL')).toHaveValue(railway+expected.publication.hostedPath);
+ view.rerender(<ConnectedBookingLinkQr {...props} checkoutOrigin={railway+'/'} />);
+ expect(screen.getByRole('alert')).toHaveTextContent('approved published');
+ expect(screen.queryByLabelText('QR booking URL')).toBeNull();
+});
 afterEach(()=>{cleanup();vi.resetAllMocks();vi.unstubAllGlobals();});
 async function realEncoder(){const original=await vi.importActual<typeof import('qrcode')>('qrcode');encoder.png.mockImplementation(original.toDataURL);encoder.svg.mockImplementation(original.toString);}
 it('preserves a caller-proven historical Netlify URL without rewriting it to Railway',()=>{
