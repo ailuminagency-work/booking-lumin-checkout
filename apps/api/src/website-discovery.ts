@@ -1,4 +1,4 @@
-import {resolve4} from 'node:dns/promises';
+import {lookup} from 'node:dns/promises';
 import {request as httpsRequest} from 'node:https';
 import type {ClientRequest,IncomingMessage} from 'node:http';
 import type {RequestOptions} from 'node:https';
@@ -9,6 +9,7 @@ const MAX_HTML_BYTES=256*1024;
 const FETCH_TIMEOUT_MS=5000;
 type Resolver=(hostname:string)=>Promise<string[]>;
 type Requester=(url:URL,options:RequestOptions,onResponse:(response:IncomingMessage)=>void)=>ClientRequest;
+const resolvePublicCandidates:Resolver=async hostname=>(await lookup(hostname,{family:4,all:true})).map(result=>result.address);
 
 function publicIPv4(address:string):boolean{
   const parts=address.split('.').map(Number);
@@ -105,7 +106,7 @@ function downloadPinnedHtml(url:URL,address:string,request:Requester,timeoutMs:n
 
 /** One HTTPS page, public IPv4 pinned through TLS, no redirects or credentials. */
 export function createWebsiteDiscovery(dependencies:{resolve?:Resolver;request?:Requester;now?:()=>Date;timeoutMs?:number}={}){
-  const resolveAddress=dependencies.resolve??resolve4;
+  const resolveAddress=dependencies.resolve??resolvePublicCandidates;
   const request=dependencies.request??httpsRequest;
   const now=dependencies.now??(()=>new Date());
   const timeoutMs=dependencies.timeoutMs??FETCH_TIMEOUT_MS;
