@@ -22,7 +22,7 @@ export const WORKER_JOB_TRANSITIONS: Readonly<Record<WorkerJobState, readonly Wo
   COMPLETED: Object.freeze([] as const),
 });
 
-const Id = z.string().uuid();
+const Id = z.string().guid();
 const Version = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const Instant = z.string().datetime({ offset: true }).refine(value => Number.isFinite(Date.parse(value)));
 const Zone = z.string().min(1).max(100).refine(value => {

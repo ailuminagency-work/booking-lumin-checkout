@@ -5,7 +5,7 @@ import {createPricingEngine} from '@lumin/core';
 import {FlowError} from './repository';
 import {ConfirmationInput,ConfirmationReceipt} from './confirmation';
 
-const Uuid=z.string().uuid().transform(value=>value.toLowerCase());
+const Uuid=z.string().guid().transform(value=>value.toLowerCase());
 const CanonicalRentalSelection=Selection.strict().superRefine((value,ctx)=>{
   if(value.rentalPeriods===undefined)ctx.addIssue({code:z.ZodIssueCode.custom,message:'rentalPeriods is required'});
   if(Object.keys(value.itemQuantities).length||value.addonIds.length||Object.keys(value.answers).length)
@@ -134,11 +134,11 @@ export function createRentalMockPaymentWriter(pool:Pool,env:Record<string,string
       if(payments.length){
         const p=payments[0] as {id:string;tenant_id:string;booking_id:string;provider:string;provider_intent_id:string;state:string;amount:number|string;currency:string};
         if(payments.length!==1||p.provider!=='staging_mock'||p.provider_intent_id!==`staging_mock:${booking}`||p.tenant_id.toLowerCase()!==tenant.toLowerCase()||p.booking_id.toLowerCase()!==booking||p.id!==b.payment_id||p.state!=='succeeded'||Number(p.amount)!==amount||p.currency!==s.currency||canonicalJson(b.pricing)!==canonicalJson(pricing))throw new FlowError('CONFLICT');
-        paymentId=z.string().uuid().parse(p.id);
+        paymentId=z.string().guid().parse(p.id);
       }else{
         if(b.state!=='draft'||b.payment_id!==null||canonicalJson(b.pricing)!=='{}')throw new FlowError('CONFLICT');
         const inserted=await c.query(`insert into public.payments(tenant_id,booking_id,provider,provider_intent_id,state,amount,currency) values($1::uuid,$2::uuid,'staging_mock',$3,'succeeded',$4::bigint,$5) returning id`,[tenant,booking,`staging_mock:${booking}`,amount,s.currency]);
-        paymentId=z.string().uuid().parse(inserted.rows[0]?.id);
+        paymentId=z.string().guid().parse(inserted.rows[0]?.id);
         await c.query('update public.bookings set pricing=$1::jsonb,payment_id=$2::uuid where id=$3::uuid',[JSON.stringify(pricing),paymentId,booking]);
       }
       const confirmed=await c.query('select public.confirm_succeeded_payment($1::uuid) result',[paymentId]);

@@ -2,7 +2,7 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {PaidJourneyCustomerFieldForm} from '@lumin/workflow';
 import {FlowError} from './repository';
-const Uuid=z.string().uuid().refine(value=>value===value.toLowerCase());
+const Uuid=z.string().guid().refine(value=>value===value.toLowerCase());
 export const SavePaidJourneyCustomerFieldDraft=z.object({schemaVersion:z.literal(2),serviceId:Uuid,expectedRevision:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER-1),form:PaidJourneyCustomerFieldForm}).strict();
 export const PaidJourneyCustomerFieldDraftReceipt=z.object({schemaVersion:z.literal(2),tenantId:Uuid,flowId:Uuid,revision:z.number().int().min(1).max(Number.MAX_SAFE_INTEGER)}).strict();
 export const PaidJourneyCustomerFieldDraft=PaidJourneyCustomerFieldDraftReceipt.extend({serviceId:Uuid,form:PaidJourneyCustomerFieldForm}).strict();

@@ -2,7 +2,7 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {FlowError} from './repository';
 import {reserveBookingInTransaction,type HoldReceipt} from './reservation';
-const Target=z.object({tenantId:z.string().uuid(),serviceId:z.string().uuid(),bookingId:z.string().uuid()}).strict();
+const Target=z.object({tenantId:z.string().guid(),serviceId:z.string().guid(),bookingId:z.string().guid()}).strict();
 export type CustomerHoldWriter=(tokenHash:string,origin:string)=>Promise<z.infer<typeof HoldReceipt>>;
 /** Session capability and its persisted request provenance authorize this transaction only. */
 export function createCustomerHoldWriter(pool:Pool,clock=()=>new Date().toISOString()):CustomerHoldWriter{return async(hash,origin)=>{

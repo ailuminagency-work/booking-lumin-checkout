@@ -1,12 +1,12 @@
 import {z} from 'zod';
-import {CreateDetailingOffer} from './detailing-catalog';
+import {CreateDetailingOffer,DetailingCatalogInput} from './detailing-catalog';
 import {PriceBreakdown} from './pricing';
-const Id=z.string().uuid().transform(s=>s.toLowerCase());
+const Id=z.string().guid().transform(s=>s.toLowerCase());
 const Revision=z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 export const DetailingPresentation=z.object({accentColor:z.enum(['#4f46e5','#0e7490','#0f766e','#2563eb','#be123c']),layout:z.enum(['stacked','compact'])}).strict();
 /** Menu rates describe the pinned owner catalog. They are never a checkout quote. */
-export const DetailingCatalog=CreateDetailingOffer.innerType().omit({idempotencyKey:true}).strict().refine(c=>CreateDetailingOffer.safeParse({...c,idempotencyKey:'catalog-validation-0001'}).success);
-export const SaveDetailingDraft=z.object({expectedRevision:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER-1),serviceId:Id,name:CreateDetailingOffer.innerType().shape.name,presentation:DetailingPresentation}).strict();
+export const DetailingCatalog=DetailingCatalogInput.refine(c=>CreateDetailingOffer.safeParse({...c,idempotencyKey:'catalog-validation-0001'}).success);
+export const SaveDetailingDraft=z.object({expectedRevision:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER-1),serviceId:Id,name:CreateDetailingOffer.shape.name,presentation:DetailingPresentation}).strict();
 export type SaveDetailingDraft=z.infer<typeof SaveDetailingDraft>;
 export const DetailingDraft=SaveDetailingDraft.omit({expectedRevision:true}).extend({schemaVersion:z.literal(1),businessType:z.literal('AUTO_DETAILING'),flowId:Id,revision:Revision}).strict();
 export type DetailingDraft=z.infer<typeof DetailingDraft>;
@@ -15,7 +15,7 @@ export type PublishDetailingDraft=z.infer<typeof PublishDetailingDraft>;
 export const DetailingPublicationReceipt=z.object({flowId:Id,draftRevision:Revision,publication:z.object({versionId:Id,installationId:Id,renderSchemaVersion:z.literal(7),hostedPath:z.string()}).strict().refine(r=>r.hostedPath===`/checkout/flow/${r.installationId}`)}).strict();
 export type DetailingPublicationReceipt=z.infer<typeof DetailingPublicationReceipt>;
 
-const CatalogKey=CreateDetailingOffer.innerType().shape.packages.element.shape.id;
+const CatalogKey=CreateDetailingOffer.shape.packages.element.shape.id;
 export const DetailingQuoteInput=z.object({packageId:CatalogKey,vehicleId:CatalogKey,addonIds:z.array(CatalogKey).max(5).refine(a=>new Set(a).size===a.length),locationId:CatalogKey.optional()}).strict();
 export type DetailingQuoteInput=z.infer<typeof DetailingQuoteInput>;
 

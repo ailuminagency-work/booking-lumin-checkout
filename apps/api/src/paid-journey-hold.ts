@@ -5,7 +5,7 @@ import {FlowError} from './repository';
 import {reserveBookingInTransaction} from './reservation';
 const Text=(max:number)=>z.string().min(1).max(max).refine(v=>v===v.trim()&&!/[\u0000-\u001f\u007f-\u009f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/u.test(v));
 const Instant=z.string().datetime().refine(v=>Number.isFinite(Date.parse(v))).transform(v=>new Date(v).toISOString());
-const Id=z.string().uuid().refine(v=>v===v.toLowerCase());
+const Id=z.string().guid().refine(v=>v===v.toLowerCase());
 export const PaidJourneyHoldInput=z.object({schemaVersion:z.literal(1),idempotencyKey:z.string().regex(/^[A-Za-z0-9_-]{16,128}$/),requestedStart:Instant,customer:z.object({name:Text(200),email:Text(254).refine(v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(v))}).strict(),answers:z.object({}).strict()}).strict();
 export type PaidJourneyHoldInput=z.infer<typeof PaidJourneyHoldInput>;
 const Slot=z.object({start:Instant,end:Instant}).strict().refine(v=>Date.parse(v.end)>Date.parse(v.start));

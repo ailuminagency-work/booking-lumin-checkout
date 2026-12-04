@@ -55,6 +55,7 @@ export type ConditionOp = (typeof CONDITION_OPS)[number];
 
 /** A JSON-serializable literal usable as a comparison operand. */
 export const ConditionValue: z.ZodType<
+  string | number | boolean | null | Array<string | number | boolean>,
   string | number | boolean | null | Array<string | number | boolean>
 > = z.union([
   z.string(),
@@ -85,7 +86,7 @@ export type Condition =
   | { or: Condition[] }
   | { not: Condition };
 
-export const Condition: z.ZodType<Condition> = z.lazy(() =>
+export const Condition: z.ZodType<Condition, Condition> = z.lazy(() =>
   z.union([
     Comparison,
     z.object({ and: z.array(Condition).min(1) }),

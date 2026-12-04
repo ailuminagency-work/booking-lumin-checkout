@@ -21,7 +21,7 @@ const slotStart=new Date(date.getTime()+10*60*60*1000).toISOString(),slotEnd=new
 const Version=z.object({schemaVersion:z.literal(1)}).strict();
 const Profile=Version.extend({profile:z.object({id:z.literal(tenant),name:z.literal("HTTP Detailing"),slug:z.literal(slug),timezone:z.literal("UTC"),currency:z.literal("USD"),status:z.literal("active")}).strict()}).strict();
 const Slots=Version.extend({serviceId:z.literal(service),durationMinutes:z.literal(60),slots:z.array(z.object({start:z.string().datetime(),end:z.string().datetime(),remainingCapacity:z.number().int().positive()}).strict())}).strict();
-const Draft=Version.extend({bookingId:z.string().uuid(),reference:z.string().min(1),state:z.literal("draft")}).strict();
+const Draft=Version.extend({bookingId:z.string().guid(),reference:z.string().min(1),state:z.literal("draft")}).strict();
 const selection={serviceId:service,itemQuantities:{},addonIds:[addonKey],answers:{vehicle:{choiceIds:["sedan"]},package:{choiceIds:[packageKey]}}};
 const server=createFlowHttpServer({repository:createFlowRepository(pool),authenticateOwner:identity,ownerOrigins:[F.ownerOrigin],customerOrigins:[F.customerOrigin],tenantProfile:createTenantProfileReader(pool),availability:createAvailabilityReader(pool,()=>new Date().toISOString()),draft:createDraftWriter(pool)});
 let base="";
