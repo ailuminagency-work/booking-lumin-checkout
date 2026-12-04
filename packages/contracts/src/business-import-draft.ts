@@ -25,6 +25,7 @@ const WebsiteUrl=z.string().max(2048).url().transform(value=>{
     && /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(url.hostname)
     && !/^\d+(?:\.\d+){3}$/.test(url.hostname);
 },'Expected a canonicalizable HTTPS website URL with a domain hostname');
+export const BusinessImportWebsiteUrl=WebsiteUrl;
 
 export const BusinessImportSource=z.object({
   type:z.enum(['website_page','website_image']),
