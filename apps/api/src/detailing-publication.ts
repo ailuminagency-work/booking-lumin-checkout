@@ -7,7 +7,7 @@ import {SaveDetailingDraft,DetailingDraft,PublishDetailingDraft,DetailingPublica
 import {DetailingCatalogRender} from '@lumin/workflow';
 import {createPricingEngine} from '@lumin/core';
 import {FlowError} from './repository';
-const Id=z.string().uuid().transform(s=>s.toLowerCase()),Origins=PublishDetailingDraft.shape.allowedOrigins;
+const Id=z.string().guid().transform(s=>s.toLowerCase()),Origins=PublishDetailingDraft.shape.allowedOrigins;
 const Publication=z.object({flowId:Id,draftRevision:z.number().int().positive().safe(),versionId:Id,installationId:Id,renderSchemaVersion:z.literal(7),replayed:z.boolean().optional()}).strict();
 export const DetailingSessionResult=z.object({expiresAt:z.string().datetime({offset:true}),render:DetailingCatalogRender}).strict();
 export {DetailingQuoteReceipt};
@@ -23,7 +23,7 @@ export function createDetailingPublicationApi(pool:Pool,approvedInput:readonly s
  async function rpc(c:PoolClient,sql:string,args:unknown[]){const r=await c.query(sql,args);if(r.rows.length!==1)throw new FlowError('INTERNAL_ERROR');return r.rows[0]?.result;}
  const ids=(a:string,t:string,f:string)=>parse(z.tuple([Id,Id,Id]),[a,t,f]);
  const renderCheck=(value:unknown)=>{const v=validate(DetailingSessionResult,value);if(Date.parse(v.expiresAt)<=clock())throw new FlowError('FORBIDDEN');return v;};
- const Context=z.object({service:DetailingOfferReceipt.innerType().shape.service,catalog:DetailingCatalogRender.shape.catalog,scheduling:DetailingSchedulingReceipt,render:DetailingCatalogRender,installationId:Id,expiresAt:z.string().datetime({offset:true})}).strict();
+ const Context=z.object({service:DetailingOfferReceipt.shape.service,catalog:DetailingCatalogRender.shape.catalog,scheduling:DetailingSchedulingReceipt,render:DetailingCatalogRender,installationId:Id,expiresAt:z.string().datetime({offset:true})}).strict();
  async function resolve(c:PoolClient,hash:string,origin:string){const r=validate(Context,await rpc(c,'select public.resolve_detailing_flow_session($1::text,$2::text,$3::jsonb) result',[hash,origin,JSON.stringify(approved)]));if(r.service.id!==r.render.serviceId||r.scheduling.serviceId!==r.service.id||r.scheduling.tenantId!==r.service.tenantId||!isDeepStrictEqual(r.catalog,r.render.catalog)||!isDeepStrictEqual(buildDetailingService(r.service.id,r.service.tenantId,{...r.catalog,idempotencyKey:'catalog-validation-0001'}),r.service)||Date.parse(r.expiresAt)<=clock())throw new FlowError('FORBIDDEN');return r;}
  return{
  save:async(a,t,f,input)=>{[a,t,f]=ids(a,t,f);const b=parse(SaveDetailingDraft,input);return tx(async c=>{const r=validate(DetailingDraft,await rpc(c,'select public.save_detailing_draft($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::bigint,$6::text,$7::text,$8::text) result',[a,t,f,b.serviceId,b.expectedRevision,b.name,b.presentation.accentColor,b.presentation.layout]));if(r.flowId!==f||r.revision!==b.expectedRevision+1||r.serviceId!==b.serviceId||r.name!==b.name||!isDeepStrictEqual(r.presentation,b.presentation))throw new FlowError('INTERNAL_ERROR');return r;});},

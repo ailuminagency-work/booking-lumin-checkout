@@ -5,7 +5,7 @@ import {CurrencyCode} from './money';
 // Website extraction is untrusted evidence. This contract cannot create a business,
 // catalog item, price, booking, payment, or owner decision.
 const CleanText=(max:number)=>z.string().min(1).max(max).refine(
-  text=>text===text.trim() && !/[\u0000-\u001f\u007f-\u009f]/.test(text)
+  text=>text.length<=max && text===text.trim() && !/[\u0000-\u001f\u007f-\u009f]/.test(text)
     && !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text),
   'Invalid extracted text',
 );

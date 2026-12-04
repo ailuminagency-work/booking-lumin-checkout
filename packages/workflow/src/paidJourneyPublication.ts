@@ -5,7 +5,7 @@ import {validCustomerFieldText} from './paidCustomerFieldPublication';
 
 type Immutable<T>=T extends readonly (infer Item)[]?readonly Immutable<Item>[]:T extends object?{readonly [Key in keyof T]:Immutable<T[Key]>}:T;
 function immutable<T>(value:T):Immutable<T>{if(value&&typeof value==='object'){Object.values(value).forEach(immutable);Object.freeze(value);}return value as Immutable<T>;}
-const canonicalUuid=z.string().uuid().refine(value=>value===value.toLowerCase(),'Expected a canonical published identity.');
+const canonicalUuid=z.string().guid().refine(value=>value===value.toLowerCase(),'Expected a canonical published identity.');
 const Service=PaidSimpleService.refine(service=>service.id===service.id.toLowerCase()&&service.name.trim().length>0&&validCustomerFieldText(service.name),'Invalid pinned service identity or name.');
 const Form=z.object({
  name:z.string().min(1).max(200).refine(value=>value===value.trim()&&value.length>0&&validCustomerFieldText(value),'Invalid published form name.'),

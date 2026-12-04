@@ -6,16 +6,16 @@ import {DetailingCatalogRender} from '@lumin/workflow';
 import {MockPaymentReceipt,mockPaymentsEnabled,stagingMockEvidenceInTransaction} from './mock-payment';
 import {ConfirmationReceipt} from './confirmation';
 import {FlowError} from './repository';
-export const DetailingPaymentReceipt=MockPaymentReceipt.extend({schemaVersion:z.literal(1),versionId:z.string().uuid(),installationId:z.string().uuid(),serviceId:z.string().uuid()}).strict();
+export const DetailingPaymentReceipt=MockPaymentReceipt.extend({schemaVersion:z.literal(1),versionId:z.string().guid(),installationId:z.string().guid(),serviceId:z.string().guid()}).strict();
 export type DetailingPaymentReceipt=z.infer<typeof DetailingPaymentReceipt>;
-const ReadinessIdentity=z.object({schemaVersion:z.literal(1),versionId:z.string().uuid(),installationId:z.string().uuid(),serviceId:z.string().uuid(),bookingId:z.string().uuid(),provider:z.literal('staging_mock'),simulated:z.literal(true)}).strict();
+const ReadinessIdentity=z.object({schemaVersion:z.literal(1),versionId:z.string().guid(),installationId:z.string().guid(),serviceId:z.string().guid(),bookingId:z.string().guid(),provider:z.literal('staging_mock'),simulated:z.literal(true)}).strict();
 export const DetailingPaymentReadiness=z.discriminatedUnion('state',[
  ReadinessIdentity.extend({state:z.literal('draft'),canPay:z.literal(true),canConfirm:z.literal(false)}).strict(),
  ReadinessIdentity.extend({state:z.literal('confirmed'),canPay:z.literal(false),canConfirm:z.literal(true)}).strict()
 ]);
 export type DetailingPaymentReadiness=z.infer<typeof DetailingPaymentReadiness>;
-const Context=z.object({service:DetailingOfferReceipt.innerType().shape.service,catalog:DetailingCatalogRender.shape.catalog,scheduling:DetailingSchedulingReceipt,render:DetailingCatalogRender,installationId:z.string().uuid(),expiresAt:z.string().datetime({offset:true})}).strict();
-const Target=z.object({context:Context,receipt:DetailingRequestReceipt,booking:z.object({id:z.string().uuid(),tenant_id:z.string().uuid(),state:z.enum(['draft','confirmed']),payment_id:z.string().uuid().nullable(),pricing:DetailingRequestReceipt.innerType().shape.pricing}).strict(),payments:z.array(z.object({id:z.string().uuid(),tenant_id:z.string().uuid(),provider:z.literal('staging_mock'),provider_intent_id:z.string(),state:z.literal('succeeded'),amount:z.union([z.string().regex(/^\d+$/),z.number().int().safe().positive()]),currency:z.string()}).strict()).max(1)}).strict();
+const Context=z.object({service:DetailingOfferReceipt.shape.service,catalog:DetailingCatalogRender.shape.catalog,scheduling:DetailingSchedulingReceipt,render:DetailingCatalogRender,installationId:z.string().guid(),expiresAt:z.string().datetime({offset:true})}).strict();
+const Target=z.object({context:Context,receipt:DetailingRequestReceipt,booking:z.object({id:z.string().guid(),tenant_id:z.string().guid(),state:z.enum(['draft','confirmed']),payment_id:z.string().guid().nullable(),pricing:DetailingRequestReceipt.shape.pricing}).strict(),payments:z.array(z.object({id:z.string().guid(),tenant_id:z.string().guid(),provider:z.literal('staging_mock'),provider_intent_id:z.string(),state:z.literal('succeeded'),amount:z.union([z.string().regex(/^\d+$/),z.number().int().safe().positive()]),currency:z.string()}).strict()).max(1)}).strict();
 export interface DetailingPaymentApi{readiness(hash:string,origin:string):Promise<DetailingPaymentReadiness>;mockPayment(hash:string,origin:string):Promise<DetailingPaymentReceipt>;confirm(hash:string,origin:string):Promise<DetailingPaymentReceipt>;}
 export function createDetailingPaymentApi(pool:Pool,approvedInput:readonly string[],env:Record<string,string|undefined>,clock=()=>Date.now()):DetailingPaymentApi{
  const enabled=mockPaymentsEnabled(env)&&env.BOOKING_LUMIN_ENV==='staging'&&env.BOOKING_LUMIN_DETAILING_PUBLICATION==='1',approved=PublishDetailingDraft.shape.allowedOrigins.parse([...approvedInput]);

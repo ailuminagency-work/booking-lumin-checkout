@@ -5,7 +5,7 @@ import {ConditionalCustomerFieldAnswers} from '@lumin/contracts';
 import {PaidJourneyCustomerFieldRender,validatePaidJourneyCustomerFieldAnswers} from '@lumin/workflow';
 import {FlowError} from './repository';
 import {reserveBookingInTransaction} from './reservation';
-const Id=z.string().uuid().refine(value=>value===value.toLowerCase());
+const Id=z.string().guid().refine(value=>value===value.toLowerCase());
 const Origin=z.string().max(2048).refine(value=>{try{const url=new URL(value);return url.protocol==='https:'&&url.origin===value&&!value.includes('*');}catch{return false;}});
 const Instant=z.string().max(40).datetime().refine(value=>Number.isFinite(Date.parse(value))).transform(value=>new Date(value).toISOString());
 const Text=(max:number)=>z.string().min(1).max(max).refine(value=>value===value.trim()&&!/[\u0000-\u001f\u007f-\u009f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/u.test(value));

@@ -15,6 +15,11 @@ it('accepts sourced service and proposed price only as pending evidence',()=>{
   expect(parse({...draft,candidates:[{...service,decision:'rejected'},price]})).toBe(false);
 });
 
+it('keeps extracted text within the original UTF-16 storage bound',()=>{
+  expect(parse({...draft,candidates:[{...service,value:'😀'.repeat(2000)}]})).toBe(true);
+  expect(parse({...draft,candidates:[{...service,value:'😀'.repeat(2001)}]})).toBe(false);
+});
+
 it('allows sparse, image-only and no-booking evidence without inventing missing facts',()=>{
   const image={...service,source:{type:'website_image',url:'https://example-business.test/gallery',observedAt:source.observedAt},validation:{state:'needs_clarification',reason:'Image text is uncertain'}};
   expect(parse({...draft,candidates:[image]})).toBe(true);

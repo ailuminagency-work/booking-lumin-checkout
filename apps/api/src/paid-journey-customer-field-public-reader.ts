@@ -2,7 +2,7 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {PaidJourneyCustomerFieldRender} from '@lumin/workflow';
 import {FlowError} from './repository';
-const Uuid=z.string().uuid().refine(value=>value===value.toLowerCase());
+const Uuid=z.string().guid().refine(value=>value===value.toLowerCase());
 const Origin=z.string().max(2048).refine(value=>{try{const url=new URL(value);return url.protocol==='https:'&&url.origin===value;}catch{return false;}});
 const Origins=z.array(Origin).min(1).max(20).refine(values=>new Set(values).size===values.length);
 function failure(error:unknown):FlowError{if(error instanceof FlowError)return error;const code=(error as {code?:string})?.code;return new FlowError(code==='42501'?'FORBIDDEN':code==='P0002'?'NOT_AVAILABLE':code==='0A000'?'UNSUPPORTED_CONFIG':['40001','40P01','55P03','57014'].includes(code??'')?'CONFLICT':code==='22023'?'INVALID_REQUEST':'INTERNAL_ERROR');}

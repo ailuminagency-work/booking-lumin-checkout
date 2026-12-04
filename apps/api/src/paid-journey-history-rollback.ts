@@ -2,7 +2,7 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {PaidJourney,PaidSimplePresentation} from '@lumin/workflow';
 import {FlowError} from './repository';
-const Uuid=z.string().uuid().refine(v=>v===v.toLowerCase());
+const Uuid=z.string().guid().refine(v=>v===v.toLowerCase());
 const Revision=z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const Installation=z.object({versionId:Uuid,installationId:Uuid,renderSchemaVersion:z.literal(8),hostedPath:z.string()}).strict().refine(v=>v.hostedPath===`/checkout/flow/${v.installationId}`);
 export const PaidJourneyHistory=z.object({schemaVersion:z.literal(1),tenantId:Uuid,flowId:Uuid,versions:z.array(z.object({versionId:Uuid,draftRevision:Revision,name:z.string().min(1).max(200),journey:PaidJourney,presentation:PaidSimplePresentation,current:z.boolean(),publication:Installation.nullable()}).strict().refine(v=>v.publication===null||v.publication.versionId===v.versionId)).min(1).max(50)}).strict().refine(h=>h.versions.filter(v=>v.current).length===1&&new Set(h.versions.map(v=>v.versionId)).size===h.versions.length&&h.versions.every((v,i)=>i===0||h.versions[i-1]!.draftRevision>v.draftRevision));
