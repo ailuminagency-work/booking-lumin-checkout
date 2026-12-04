@@ -10,6 +10,7 @@ import {Link,useLocation} from 'react-router-dom';
 import {ConnectedBookingDetail} from './ConnectedBookingDetail';
 import {ConnectedBookingFormLoader} from './ConnectedBookingFormLoader';
 import {ConnectedBusinessOnboarding} from './ConnectedBusinessOnboarding';
+import {ConnectedBusinessImportDraft} from './ConnectedBusinessImportDraft';
 import type {BusinessProfile} from '@lumin/contracts';
 const googleOAuthStateKey='booking-lumin-google-oauth-state',googleOAuthVerifierKey='booking-lumin-google-oauth-verifier',googleOAuthRedirectStateParam='booking_lumin_google_oauth_state';
 function readGoogleOAuthValue(key:string):string|null{
@@ -106,6 +107,7 @@ export function ConnectedPortal({config,staging=false}:{config:RuntimeConfig;sta
   {busy ? <p role="status">Loading…</p> : services.length === 0 ? <p>No simple services found.</p> :
    <ul>{services.map(s => <li key={s.id}>{s.name}  -  {s.active ? "Active" : "Inactive"} <button disabled={busy||creationLocked} onClick={() => void toggle(s)}>{s.active ? "Deactivate" : "Activate"}</button></li>)}</ul>}
   <p>Only the connected simple-service catalog is available here. Editing and resource inventory are not available yet.</p>
+  {client&&<ConnectedBusinessImportDraft key={tenant} client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} capabilityConfigured={import.meta.env.VITE_BUSINESS_IMPORT_STAGING==='true'} contextBusy={busy}/>}
  </section>;
  return <PortalShell mode="connected" tenantName={tenant ? `Business ${tenant}` : "Business Portal"} roleLabel={signedIn ? (role === "BUSINESS_OWNER" ? "Owner" : role === "BUSINESS_STAFF" ? "Staff" : "Member") : "Signed out"}>
   {import.meta.env.VITE_RUNTIME_ENV === "staging" && <p className="note-banner" role="note">STAGING / TEST — connected workspace. Use test data only.</p>}
