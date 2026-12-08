@@ -614,9 +614,12 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!options.ownerBookingDetail)throw new FlowError('UNSUPPORTED_CONFIG');
     if(req.method!=='GET'||url.searchParams.getAll('bookingId').length!==1||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
     const tenantId=tenant.toLowerCase(),bookingId=Uuid.parse(url.searchParams.get('bookingId')).toLowerCase();
-    const result=OwnerBookingDetail.safeParse(await options.ownerBookingDetail(actor,tenantId,bookingId));
-    if(!result.success||result.data.tenantId!==tenantId||result.data.bookingId!==bookingId)throw new FlowError('INTERNAL_ERROR');
-    send(res,200,{ok:true,data:result.data});return;
+    const cancellationEnabled=typeof options.ownerBookingCancel==='function';
+    const result=OwnerBookingDetail.safeParse(await options.ownerBookingDetail(actor,tenantId,bookingId,cancellationEnabled));
+    if(!result.success||result.data.tenantId!==tenantId||result.data.bookingId!==bookingId||result.data.booking.id!==bookingId)throw new FlowError('INTERNAL_ERROR');
+    const {cancellation,...detail}=result.data;
+    const canOfferCancellation=cancellationEnabled&&cancellation?.expectedState===detail.booking.state;
+    send(res,200,{ok:true,data:{...detail,...(canOfferCancellation?{cancellation}:{})}});return;
    }
    if(url.pathname==='/api/confirmation-receipt-history'){
     if(!options.notificationAuthoring||!options.confirmationReceiptHistory)throw new FlowError('UNSUPPORTED_CONFIG');

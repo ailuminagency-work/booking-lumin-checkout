@@ -7,7 +7,7 @@ const ACTOR = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const TENANT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const BOOKING = '11111111-1111-4111-8111-111111111111';
 
-function fakePool(opts: {state?: string; paymentState?: string | null; rows?: number; forbid?: boolean; illegal?: boolean} = {}) {
+function fakePool(opts: {state?: string; paymentState?: string | null; rows?: number; forbid?: boolean; illegal?: boolean; eligible?: boolean} = {}) {
   const sql: string[] = [];
   const client = {
     async query(text: string) {
@@ -20,6 +20,8 @@ function fakePool(opts: {state?: string; paymentState?: string | null; rows?: nu
         if (opts.rows === 0) return {rows: []};
         return {rows: [{state: opts.state ?? 'confirmed', payment_state: opts.paymentState === undefined ? 'succeeded' : opts.paymentState, updated_at: '2026-10-20T10:00:00.000Z'}]};
       }
+      if (text.includes('to_regprocedure')) return {rows: [{installed: opts.eligible !== undefined}]};
+      if (text.includes('owner_booking_cancellation_eligibility')) return {rows: [{eligible: opts.eligible}]};
       if (text.startsWith('update public.bookings')) {
         if (opts.illegal) throw Object.assign(new Error('illegal'), {code: 'P0001'});
         return {rows: [{cancelled_at: '2026-10-22T12:00:00.000Z'}]};
@@ -56,10 +58,22 @@ it('runs READ COMMITTED as owner, locking the row before writing', async () => {
 });
 
 it('is double-submit safe: an already-cancelled booking replays', async () => {
-  const {pool, sql} = fakePool({state: 'cancelled'});
+  const {pool, sql} = fakePool({state: 'cancelled', eligible: false});
   const out = await createOwnerBookingCancelWriter(pool)(ACTOR, TENANT, BOOKING, 'confirmed');
   expect(out).toMatchObject({state: 'cancelled', replayed: true, refundIssued: false});
   expect(sql.some((q) => q.startsWith('update public.bookings'))).toBe(false);
+  expect(sql.some((q) => q.includes('owner_booking_cancellation_eligibility'))).toBe(false);
+});
+
+it('refuses an ineligible confirmed booking before writing and cancels an eligible one', async () => {
+  const denied = fakePool({eligible: false});
+  await expect(createOwnerBookingCancelWriter(denied.pool)(ACTOR, TENANT, BOOKING, 'confirmed'))
+    .rejects.toMatchObject({code: 'UNSUPPORTED_CONFIG'});
+  expect(denied.sql.some(q => q.startsWith('update public.bookings'))).toBe(false);
+  const permitted = fakePool({eligible: true});
+  await expect(createOwnerBookingCancelWriter(permitted.pool)(ACTOR, TENANT, BOOKING, 'confirmed'))
+    .resolves.toMatchObject({state: 'cancelled', refundIssued: false});
+  expect(permitted.sql.some(q => q.startsWith('update public.bookings'))).toBe(true);
 });
 
 it('refuses every state that has no legal cancel edge', async () => {

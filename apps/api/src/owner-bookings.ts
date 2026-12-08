@@ -2,6 +2,7 @@ import {z} from 'zod';
 import type {Pool, PoolClient} from 'pg';
 import {Uuid} from './contracts';
 import {FlowError} from './repository';
+import {OWNER_BOOKING_CANCELLABLE_STATE, OwnerBookingCancellation, readOwnerBookingCancellationEligibility} from './owner-booking-cancel';
 
 /**
  * Owner booking visibility — read-only list of a tenant's bookings.
@@ -188,9 +189,10 @@ export const OwnerBookingDetail = z.object({
   payment: PaymentView.nullable(),
   refunds: z.array(RefundView).max(50),
   activity: z.array(ActivityItem).max(100),
+  cancellation: OwnerBookingCancellation.optional(),
 }).strict();
 export type OwnerBookingDetail = z.infer<typeof OwnerBookingDetail>;
-export type OwnerBookingDetailReader = (actor: string, tenant: string, booking: string) => Promise<OwnerBookingDetail>;
+export type OwnerBookingDetailReader = (actor: string, tenant: string, booking: string, cancellationEnabled?: boolean) => Promise<OwnerBookingDetail>;
 
 const DETAIL_SQL = `select jsonb_build_object(
  'booking', jsonb_build_object('id',b.id,'reference',b.reference,'state',b.state,
@@ -226,7 +228,7 @@ const HISTORY_SQL = `select h.id, h.from_state, h.to_state, h.reason,
  limit 50`;
 
 export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailReader {
-  return async (actor, tenant, booking) => {
+  return async (actor, tenant, booking, cancellationEnabled = false) => {
     if (![actor, tenant, booking].every((id) => Uuid.safeParse(id).success)) throw new FlowError('INVALID_REQUEST');
     actor = actor.toLowerCase();
     tenant = tenant.toLowerCase();
@@ -253,14 +255,17 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
         'select role from public.tenant_members where tenant_id=$1::uuid and user_id=$2::uuid',
         [tenant, actor],
       );
-      const receipts = membership.rows[0]?.role === 'BUSINESS_OWNER'
+      const owner = membership.rows[0]?.role === 'BUSINESS_OWNER';
+      const receipts = owner
         ? (await client.query(RECEIPTS_SQL, [tenant, booking])).rows
         : [];
       const refunds = await client.query(REFUNDS_SQL, [tenant, booking]);
       const history = await client.query(HISTORY_SQL, [tenant, booking]);
-      await client.query('commit');
       const value = core.rows[0]!.result as {booking: Record<string, unknown>; customer: Record<string, unknown> | null; payment: Record<string, unknown> | null};
       const b = value.booking;
+      const canCancel = cancellationEnabled && owner && b.state === OWNER_BOOKING_CANCELLABLE_STATE
+        && await readOwnerBookingCancellationEligibility(client, actor, tenant, booking) === true;
+      await client.query('commit');
       const total = b.total && typeof b.total === 'object' && (b.total as {amount?: unknown}).amount !== undefined
         ? {amount: Number((b.total as {amount: unknown}).amount), currency: String((b.total as {currency: unknown}).currency)}
         : null;
@@ -317,6 +322,7 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
         },
         customer, payment, refunds: refundRows,
         activity: activity.slice(0, 100).map(({kind, at, detail}) => ({kind, at, detail})),
+        ...(canCancel ? {cancellation: {expectedState: OWNER_BOOKING_CANCELLABLE_STATE}} : {}),
       });
       if (!parsed.success || parsed.data.tenantId !== tenant || parsed.data.bookingId !== booking || parsed.data.booking.id !== booking) throw new FlowError('INTERNAL_ERROR');
       return parsed.data;

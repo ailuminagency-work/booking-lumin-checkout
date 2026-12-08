@@ -1,11 +1,17 @@
 import {ConnectedBookingFormAnswers,type BookingFormAnswersClient} from './ConnectedBookingFormAnswers';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ConnectedConfirmationReceipts,type ConfirmationReceiptsClient} from './ConnectedConfirmationReceipts';
 import {Link,useParams} from 'react-router-dom';
 import {formatMoney} from '@lumin/contracts';
 import type {RuntimeClient,ConnectedBookingDetail,ServiceRow} from '@lumin/runtime-client';
 
 const bookingReadDeadlineMs=15_000;
+
+type BookingCancellationClient = {
+ readBookingCancellation(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<{tenantId:string;bookingId:string;state:string;cancellation?:{expectedState:'confirmed'}}>;
+ cancelOwnerBooking(tenantId:string,bookingId:string,expectedState:'confirmed'):Promise<unknown>;
+};
+type CancellationStatus = 'available'|'unavailable'|'read-error'|'sign-in'|'saving'|'uncertain';
 
 // Conservative actionable subset only; unsupported saved values stay readable.
 // Encode only a recipient, never mailto headers, and never add a country code.
@@ -24,9 +30,13 @@ function phoneLink(value:string|null):string|undefined{
  return `tel:${value.startsWith('+')?'+':''}${digits}`;
 }
 
-export function ConnectedBookingRecord({client,tenantId,bookingId,services}:{client:Pick<RuntimeClient,'bookingDetail'>&Partial<ConfirmationReceiptsClient>&Partial<BookingFormAnswersClient>;tenantId:string;bookingId:string;services:ServiceRow[]}){
+export function ConnectedBookingRecord({client,tenantId,bookingId,services}:{client:Pick<RuntimeClient,'bookingDetail'>&Partial<ConfirmationReceiptsClient>&Partial<BookingFormAnswersClient>&Partial<BookingCancellationClient>;tenantId:string;bookingId:string;services:ServiceRow[]}){
  const auth=client.authContextRevision?.()??0;
  const [result,setResult]=useState<{client:typeof client;tenant:string;id:string;auth:number;revision:number;data:ConnectedBookingDetail|null;error:string}|null>(null);
+ const [cancellation,setCancellation]=useState<{record:NonNullable<typeof result>;status:CancellationStatus}|null>(null);
+ const currentRecord=useRef<typeof result>(null);
+ const cancelPending=useRef<typeof result>(null);
+ const heading=useRef<HTMLHeadingElement>(null);
  const [retry,setRetry]=useState(0);
  const readPending=useRef(true);
  useEffect(()=>{
@@ -55,6 +65,50 @@ export function ConnectedBookingRecord({client,tenantId,bookingId,services}:{cli
  const refresh=()=>{if(!current||readPending.current)return;readPending.current=true;setRetry(n=>n+1);};
  const error=current?.error??'';
  const detail=current?.data;
+ const cancellationStatus=cancellation?.record===current?cancellation?.status:undefined;
+ useLayoutEffect(()=>{
+  currentRecord.current=current;
+  return ()=>{currentRecord.current=null;};
+ },[current]);
+ useEffect(()=>{
+  if(!current||current.data?.state!=='confirmed'||!client.readBookingCancellation||!client.cancelOwnerBooking)return;
+  const controller=new AbortController();
+  const update=(status:CancellationStatus)=>{
+   if(!controller.signal.aborted&&currentRecord.current===current)setCancellation({record:current,status});
+  };
+  void client.readBookingCancellation(tenantId,bookingId,controller.signal).then(
+   capability=>update(capability?.tenantId===tenantId&&capability.bookingId===bookingId&&capability.state==='confirmed'&&capability.cancellation?.expectedState==='confirmed'?'available':'unavailable'),
+   error=>{
+    const code=typeof error==='object'&&error!==null&&'code' in error?error.code:null;
+    if(code==='UNAUTHENTICATED')update('sign-in');
+    else if(code==='UNSUPPORTED_CONFIG'||code==='FORBIDDEN'||code==='STALE_CONTEXT')update('unavailable');
+    else update('read-error');
+   },
+  );
+  return ()=>controller.abort();
+ },[client,current,tenantId,bookingId]);
+ async function confirmCancellation(){
+  if(!current||currentRecord.current!==current||cancellationStatus!=='available'||cancelPending.current===current||!client.cancelOwnerBooking)return;
+  if(!window.confirm('Cancel this booking and release the reserved time? Any completed payment stays in place.'))return;
+  const authChanged=()=>(client.authContextRevision?.()??0)!==auth;
+  if(authChanged()){refresh();return;}
+  cancelPending.current=current;
+  setCancellation({record:current,status:'saving'});
+  try{
+   await client.cancelOwnerBooking(tenantId,bookingId,'confirmed');
+   if(currentRecord.current!==current)return;
+   heading.current?.focus();
+   refresh();
+  }catch{
+   if(currentRecord.current===current){
+    heading.current?.focus();
+    if(authChanged())refresh();
+    else setCancellation({record:current,status:'uncertain'});
+   }
+  }finally{
+   if(cancelPending.current===current)cancelPending.current=null;
+  }
+ }
  const emailHref=detail?.customer?emailLink(detail.customer.email):undefined;
  const phoneHref=detail?.customer?phoneLink(detail.customer.phone):undefined;
  const when=(v:string)=>new Date(v).toLocaleString();
@@ -73,10 +127,15 @@ export function ConnectedBookingRecord({client,tenantId,bookingId,services}:{cli
   return <>{choices&&<>{choices.length?<><p>Saved choice references:</p><ul>{choices.map((choice,index)=><li key={index}>{choice}</li>)}</ul></>:<p>No choice references recorded.</p>}</>}{answer.quantity!==undefined&&<p>Quantity: {String(answer.quantity)}</p>}{!choices&&answer.quantity===undefined&&<p>No choice references or quantity recorded.</p>}</>;
  };
  return <section style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}><p><Link to="/bookings">Back to bookings</Link></p>
-  <h1>{detail?`Booking ${detail.reference}`:'Booking detail'}</h1>
-  <button type="button" disabled={!current} onClick={refresh}>Refresh booking</button>
+  <h1 ref={heading} tabIndex={-1}>{detail?`Booking ${detail.reference}`:'Booking detail'}</h1>
+  <button type="button" disabled={!current||cancellationStatus==='saving'} onClick={refresh}>Refresh booking</button>
   {error?<p role="alert">{error} <button type="button" onClick={refresh}>Retry</button></p>:!current?<p role="status">Loading booking…</p>:!detail?<p>No booking is available for this business and reference.</p>:<>
    <p>Status: {detail.state.replaceAll('_',' ')}</p>
+   {(cancellationStatus==='available'||cancellationStatus==='saving')&&<button type="button" disabled={cancellationStatus==='saving'} onClick={()=>void confirmCancellation()}>Cancel booking</button>}
+   {cancellationStatus==='saving'&&<p role="status">Cancelling booking…</p>}
+   {cancellationStatus==='sign-in'&&<p role="status">Sign in again to check booking actions.</p>}
+   {cancellationStatus==='read-error'&&<p role="status">Booking actions could not be checked. Refresh the booking to try again.</p>}
+   {cancellationStatus==='uncertain'&&<p role="alert">Cancellation could not be verified. Refresh the booking to check its current status.</p>}
    <h2>Customer</h2>{detail.customer?<dl><dt>Name</dt><dd>{detail.customer.name}</dd><dt>Email</dt><dd>{emailHref?<a href={emailHref} aria-label="Email saved customer">{detail.customer.email}</a>:detail.customer.email}</dd><dt>Phone</dt><dd>{phoneHref?<a href={phoneHref} aria-label="Call saved customer">{detail.customer.phone}</a>:detail.customer.phone??'Not provided'}</dd></dl>:<p>No customer record is linked.</p>}
    <h2>Service and schedule</h2><dl><dt>Service</dt><dd>{services.find(s=>s.id===detail.serviceId&&s.tenant_id===tenantId)?.name??detail.serviceId}</dd><dt>Starts</dt><dd>{when(detail.slotStart)}</dd><dt>Ends</dt><dd>{when(detail.slotEnd)}</dd><dt>Timezone shown</dt><dd>{Intl.DateTimeFormat().resolvedOptions().timeZone}</dd><dt>Duration</dt><dd>{(Date.parse(detail.slotEnd)-Date.parse(detail.slotStart))/60000} minutes</dd></dl>
    <h2>Payment</h2><dl><dt>Booking total</dt><dd>{detail.total?formatMoney(detail.total):'Not priced yet'}</dd><dt>Configured deposit</dt><dd>{detail.deposit?formatMoney(detail.deposit):'Not priced yet'}</dd><dt>Payment status</dt><dd>{detail.payment?.state.replaceAll('_',' ')??'No linked payment'}</dd>{detail.payment&&<><dt>Payment record amount</dt><dd>{formatMoney(detail.payment.amount)}</dd><dt>Provider</dt><dd>{['mock','staging_mock'].includes(detail.payment.provider)?'STAGING TEST — simulated payment':detail.payment.provider}</dd></>}</dl><p>Amounts come from the saved booking and payment records. Refund totals and outstanding balances are not available on this page yet.</p>

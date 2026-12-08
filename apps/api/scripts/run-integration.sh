@@ -144,6 +144,7 @@ for harness in \
   src/phase-a-golden.integration.ts \
   src/phase-a-http-golden.integration.ts \
   src/housekeeping-persisted.integration.ts \
+  src/housekeeping-cancellation.integration.ts \
   src/phase-a-health.integration.ts \
   src/phase-a-rental-concurrency.integration.ts \
   src/phase-a-detailing-flow.integration.ts \
@@ -159,7 +160,7 @@ for harness in \
 do
   n=$((n + 1))
   DB="lumin_r2a_$$_${n}"
-  if [[ "$harness" == src/housekeeping-persisted.integration.ts ]]; then
+  if [[ "$harness" == src/housekeeping-persisted.integration.ts || "$harness" == src/housekeeping-cancellation.integration.ts ]]; then
     DB="lumin_housekeeping_$$_${n}"
   fi
   CREATED+=("${DB}")
@@ -168,9 +169,12 @@ do
   # Every harness runs to completion even after one fails, so a single red
   # harness still reports the others.
   runner=("${TSX}")
-  if [[ "$harness" == src/phase-a-http-golden.integration.ts || "$harness" == src/housekeeping-persisted.integration.ts ]]; then
+  if [[ "$harness" == src/phase-a-http-golden.integration.ts || "$harness" == src/housekeeping-persisted.integration.ts || "$harness" == src/housekeeping-cancellation.integration.ts ]]; then
     # Guard fresh-process journeys. Authentication and payment remain synthetic.
     runner=(node --import "${ROOT}/apps/api/scripts/deny-external-network.mjs" --import tsx)
+  fi
+  if [[ "$harness" == src/housekeeping-cancellation.integration.ts ]]; then
+    runner=(env OWNER_CANCELLATION_TEST_SCHEMA=0142 "${runner[@]}")
   fi
   if ! PGDATABASE="${DB}" "${runner[@]}" "${harness}"; then
     echo "FAIL: ${harness}"
