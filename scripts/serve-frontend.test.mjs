@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createFrontendServer } from './serve-frontend.mjs';
+
+async function withBuild(t, app) {
+  const directory = await mkdtemp(join(tmpdir(), 'lumin-static-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(join(directory, 'assets'));
+  await writeFile(join(directory, 'index.html'), '<!doctype html><title>Booking Lumin</title>');
+  await writeFile(join(directory, 'assets', 'index-a1234567.js'), 'export const built = true;');
+  await writeFile(join(directory, 'staging-install-check.js'), 'console.log("fixture");');
+  await writeFile(join(directory, '.env'), 'FIXTURE_SHOULD_NOT_BE_SERVED=true');
+  const server = await createFrontendServer(app, directory);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  });
+  return path => new URL(path, `http://127.0.0.1:${server.address().port}`);
+}
+
+test('Portal serves direct navigation and OAuth callback with private, frame-protected HTML', async t => {
+  const url = await withBuild(t, 'portal');
+  for (const path of ['/', '/bookings/example-id', '/settings?code=fixture&state=fixture']) {
+    const response = await fetch(url(path), { headers: { Accept: 'text/html,application/xhtml+xml' } });
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /Booking Lumin/);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('x-frame-options'), 'DENY');
+    assert.equal(response.headers.get('content-security-policy'), "frame-ancestors 'none'");
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  }
+});
+
+test('Checkout supports direct booking links and cross-origin framing of the app shell', async t => {
+  const url = await withBuild(t, 'checkout');
+  for (const path of ['/book/example-id', '/checkout/flow/example-id']) {
+    const response = await fetch(url(path), { method: 'HEAD', headers: { Accept: 'text/html' } });
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), '');
+    assert.equal(response.headers.get('x-frame-options'), null);
+    assert.equal(response.headers.get('content-security-policy'), null);
+  }
+});
+
+test('Assets retain MIME and cache policy while unavailable files return 404', async t => {
+  const url = await withBuild(t, 'command-center');
+  const asset = await fetch(url('/assets/index-a1234567.js'));
+  assert.equal(await asset.text(), 'export const built = true;');
+  assert.equal(asset.headers.get('content-type'), 'text/javascript; charset=utf-8');
+  assert.equal(asset.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  const fixture = await fetch(url('/staging-install-check.js'));
+  assert.equal(await fixture.text(), 'console.log("fixture");');
+  assert.equal(fixture.headers.get('cache-control'), 'no-store');
+  for (const path of ['/assets/missing.js', '/.env', '/api/health', '/src/main']) {
+    const missing = await fetch(url(path), { headers: { Accept: 'text/html' } });
+    assert.equal(missing.status, 404);
+  }
+  const post = await fetch(url('/'), { method: 'POST' });
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.get('allow'), 'GET, HEAD');
+});
