@@ -19,10 +19,13 @@ export function createPaidJourneyAvailabilityReader(pool:Pool,clock=()=>new Date
    const scope=Scope.parse((await c.query('select public.paid_journey_availability_scope($1,$2) scope',[hash,origin])).rows[0]?.scope);
    const computed=await readAvailabilitySlots(c,scope.tenantId,scope.serviceId,{timezone:scope.timezone,duration_minutes:scope.durationMinutes},query.data.from,query.data.to,clock);
    const result=PaidJourneyAvailabilityReceipt.parse({schemaVersion:1,...computed});
-   if(result.serviceId!==scope.serviceId||result.durationMinutes!==scope.durationMinutes||result.slots.some(s=>Date.parse(s.start)<Date.parse(query.data.from)||Date.parse(s.end)>Date.parse(query.data.to)))throw new FlowError('INTERNAL_ERROR');
+   const from = Date.parse(query.data.from), to = Date.parse(query.data.to);
+   if(result.serviceId!==scope.serviceId||result.durationMinutes!==scope.durationMinutes||result.slots.some(slot=>Date.parse(slot.start)<from||Date.parse(slot.start)>to))throw new FlowError('INTERNAL_ERROR');
+   // The scheduling engine bounds starts. A public Journey window bounds the full slot.
+   const slots = result.slots.filter(slot => Date.parse(slot.end) <= to);
    const final=Scope.parse((await c.query('select public.paid_journey_availability_scope($1,$2) scope',[hash,origin])).rows[0]?.scope);
    if(final.tenantId!==scope.tenantId||final.serviceId!==scope.serviceId||final.timezone!==scope.timezone||final.durationMinutes!==scope.durationMinutes)throw new FlowError('CONFLICT');
-   await c.query('commit');return result;
+   await c.query('commit');return {...result,slots};
   }catch(error){
    try{await c.query('rollback');}catch{broken=true;}
    if(error instanceof FlowError)throw error;const code=(error as {code?:string})?.code;

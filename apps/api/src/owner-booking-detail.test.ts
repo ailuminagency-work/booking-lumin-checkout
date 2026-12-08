@@ -27,7 +27,7 @@ const defaultHistory = [
   {id: 3, from_state: 'pending_payment', to_state: 'confirmed', reason: null, at: '2026-10-06T23:55:10.000Z'},
 ];
 
-function fakePool(opts: {core?: unknown[]; receipts?: unknown[]; refunds?: unknown[]; history?: unknown[]; forbid?: boolean} = {}): Pool {
+function fakePool(opts: {core?: unknown[]; receipts?: unknown[]; refunds?: unknown[]; history?: unknown[]; forbid?: boolean; role?: 'BUSINESS_OWNER'|'BUSINESS_STAFF'} = {}): Pool {
   const client = {
     async query(sql: string) {
       if (sql.includes('flow_actor')) {
@@ -35,7 +35,11 @@ function fakePool(opts: {core?: unknown[]; receipts?: unknown[]; refunds?: unkno
         return {rows: [{}]};
       }
       if (sql.startsWith('select jsonb_build_object')) return {rows: opts.core ?? [{result: core}]};
-      if (sql.startsWith('select channel')) return {rows: opts.receipts ?? []};
+      if (sql.startsWith('select role from public.tenant_members')) return {rows: [{role: opts.role ?? 'BUSINESS_OWNER'}]};
+      if (sql.includes('outbox_confirmation_receipt_history')) {
+        expect(opts.role).not.toBe('BUSINESS_STAFF');
+        return {rows: opts.receipts ?? []};
+      }
       if (sql.startsWith('select amount')) return {rows: opts.refunds ?? []};
       if (sql.includes('booking_state_history')) return {rows: opts.history ?? defaultHistory};
       return {rows: []};
@@ -71,6 +75,14 @@ it('omits the state entry for drafts and handles missing payment/customer', asyn
   expect(out.customer).toBeNull();
   expect(out.payment).toBeNull();
   expect(out.activity.map((a) => a.kind)).toEqual(['booking.created']);
+});
+
+it('returns the same-tenant staff core booking without requesting owner receipt metadata', async () => {
+  const pool = fakePool({role: 'BUSINESS_STAFF', receipts: [{channel: 'email', delivered_at: '2026-10-17T00:12:00.000Z'}]});
+  const out = await createOwnerBookingDetailReader(pool)(ACTOR, TENANT, BOOKING);
+  expect(out.booking.state).toBe('confirmed');
+  expect(out.activity.map(entry => entry.kind)).toContain('booking.confirmed');
+  expect(out.activity.map(entry => entry.kind)).not.toContain('confirmation.delivered.email');
 });
 
 it('includes refunds as display-only activity', async () => {

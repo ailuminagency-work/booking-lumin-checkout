@@ -29,9 +29,12 @@ export function createPaidJourneyCustomerFieldAvailabilityReader(pool:Pool,optio
    const before=await scope();
    const computed=await readAvailabilitySlots(client,before.tenantId,before.serviceId,{timezone:before.timezone,duration_minutes:before.durationMinutes},query.data.from,query.data.to,clock);
    const result=PaidJourneyCustomerFieldAvailabilityReceipt.parse({schemaVersion:2,installationId:before.installationId,versionId:before.versionId,...computed});
-   if(result.serviceId!==before.serviceId||result.durationMinutes!==before.durationMinutes||result.slots.some(slot=>Date.parse(slot.start)<Date.parse(query.data.from)||Date.parse(slot.end)>Date.parse(query.data.to)))throw new FlowError('INTERNAL_ERROR');
+   const from = Date.parse(query.data.from), to = Date.parse(query.data.to);
+   if(result.serviceId!==before.serviceId||result.durationMinutes!==before.durationMinutes||result.slots.some(slot=>Date.parse(slot.start)<from||Date.parse(slot.start)>to))throw new FlowError('INTERNAL_ERROR');
+   // The scheduling engine bounds starts. A public Journey window bounds the full slot.
+   const slots = result.slots.filter(slot => Date.parse(slot.end) <= to);
    const after=await scope();if(JSON.stringify(before)!==JSON.stringify(after))throw new FlowError('CONFLICT');
-   await client.query('commit');return Object.freeze({...result,slots:Object.freeze(result.slots.map(slot=>Object.freeze(slot)))});
+   await client.query('commit');return Object.freeze({...result,slots:Object.freeze(slots.map(slot=>Object.freeze(slot)))});
   }catch(error){try{await client.query('rollback');}catch{broken=true;}throw failure(error);}finally{client.release(broken);}
  };
 }

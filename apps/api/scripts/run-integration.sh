@@ -12,6 +12,8 @@
 #   - roster-http.integration.ts (roster provision/edit/snapshot over HTTP)
 #   - phase-a-golden.integration.ts (first complete housekeeping adapter flow:
 #     profile, availability, draft, hold, fake payment and atomic confirmation)
+#   - housekeeping-persisted.integration.ts (V9 owner-authored publication,
+#     customer checkout and persisted owner booking readback over HTTP)
 #   - phase-a-health.integration.ts (factory-bound local health contract and
 #     route-boundary checks; hosted readiness remains a separate gate)
 #   - phase-a-rental-concurrency.integration.ts (resource-capacity race,
@@ -61,6 +63,18 @@ fi
 unset DATABASE_URL PGHOSTADDR PGSERVICE PGSERVICEFILE PGPASSFILE PGOPTIONS
 export PGPORT="${PGPORT:-5432}"
 export PGUSER="${PGUSER:-postgres}"
+
+# This guarded fixture verifies the actual PostgreSQL bind address. In GitHub
+# Actions the runner reaches the disposable container through the published port.
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  [[ "${CI:-}" == true && "$PGPORT" == 5432 && "$PGUSER" == postgres ]]
+  [[ "${POSTGRES_SERVICE_ID:-}" =~ ^[a-f0-9]{12,64}$ ]]
+  expected_host="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$POSTGRES_SERVICE_ID")"
+  [[ "$expected_host" =~ ^(10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+|192\.168\.[0-9]+\.[0-9]+)$ ]]
+  actual_admin="$(psql -X -v ON_ERROR_STOP=1 -d postgres -Atc "select host(inet_server_addr())||'|'||inet_server_port()||'|'||current_database()||'|'||current_user")"
+  [[ "$actual_admin" == "$expected_host|5432|postgres|postgres" ]] || { echo 'Disposable admin target mismatch'; exit 1; }
+  export HOUSEKEEPING_FIXTURE_CI_DATABASE_HOST="$expected_host"
+fi
 
 # A FRESH DATABASE PER HARNESS.
 #
@@ -129,6 +143,7 @@ for harness in \
   src/roster-http.integration.ts \
   src/phase-a-golden.integration.ts \
   src/phase-a-http-golden.integration.ts \
+  src/housekeeping-persisted.integration.ts \
   src/phase-a-health.integration.ts \
   src/phase-a-rental-concurrency.integration.ts \
   src/phase-a-detailing-flow.integration.ts \
@@ -144,14 +159,17 @@ for harness in \
 do
   n=$((n + 1))
   DB="lumin_r2a_$$_${n}"
+  if [[ "$harness" == src/housekeeping-persisted.integration.ts ]]; then
+    DB="lumin_housekeeping_$$_${n}"
+  fi
   CREATED+=("${DB}")
   psql -q -d postgres -c "create database ${DB} template ${TEMPLATE}"
   echo "== running ${harness} on ${DB} =="
   # Every harness runs to completion even after one fails, so a single red
   # harness still reports the others.
   runner=("${TSX}")
-  if [[ "$harness" == src/phase-a-http-golden.integration.ts ]]; then
-    # Guard only this fresh-process journey. Authentication and payment remain synthetic.
+  if [[ "$harness" == src/phase-a-http-golden.integration.ts || "$harness" == src/housekeeping-persisted.integration.ts ]]; then
+    # Guard fresh-process journeys. Authentication and payment remain synthetic.
     runner=(node --import "${ROOT}/apps/api/scripts/deny-external-network.mjs" --import tsx)
   fi
   if ! PGDATABASE="${DB}" "${runner[@]}" "${harness}"; then
