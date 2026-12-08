@@ -155,7 +155,42 @@ it('forged financial success in a read stays unresolved and never displays a con
 const paymentReceipt=(replayed=false)=>({schemaVersion:1,versionId:id,installationId:id,serviceId:id,bookingId:other,paymentId:'44444444-4444-4444-8444-444444444444',reference:'LMN-'+other.replaceAll('-','').toUpperCase(),state:'confirmed',replayed,provider:'staging_mock',simulated:true,amount:5000,currency:'USD'});
 function paymentTransport(writer:(init?:RequestInit)=>Promise<Response>=async()=>response(paymentReceipt())){const read=holdTransport();return vi.fn<typeof fetch>((url,init)=>String(url).endsWith('/mock-payment')?writer(init):read(url,init));}
 async function readyToPay(Flow:JourneyFlowComponent){const view=await readyToReserve(Flow);fireEvent.click(screen.getByRole('button',{name:'Reserve this time (staging)'}));await screen.findByText(/Temporary hold verified/);return view;}
-it('explicit test confirmation sends one empty dedicated payment POST and displays immutable simulated server truth',async()=>{vi.stubGlobal('location',{protocol:'https:'});const f=paymentTransport();vi.stubGlobal('fetch',f);const storage=vi.spyOn(Storage.prototype,'setItem');await readyToPay(await freshHoldFlow());expect(f.mock.calls.filter(([url])=>String(url).endsWith('/mock-payment'))).toHaveLength(0);expect(screen.getByText(/TEST amount: USD 50.00/)).toBeVisible();fireEvent.click(screen.getByRole('button',{name:'Confirm test booking'}));await screen.findByText(/TEST booking confirmed/);expect(screen.getByText(/Test amount: USD 50.00/)).toBeVisible();expect(screen.getByText(/Booking reference:/)).toHaveTextContent(paymentReceipt().reference);const requests=f.mock.calls.filter(([url])=>String(url).endsWith('/mock-payment'));expect(requests).toHaveLength(1);expect(requests[0]![1]).toMatchObject({method:'POST',body:'{}',headers:{Authorization:'Bearer '+'x'.repeat(43)}});expect(screen.queryByRole('button')).toBeNull();expect(document.body.textContent).not.toMatch(/x{43}|customer@example|Staging customer/);expect(storage).not.toHaveBeenCalled();storage.mockRestore();});
+it('displays zero-decimal JPY at service selection, on the hold and on the server receipt', async () => {
+  vi.stubGlobal('location', { protocol: 'https:' });
+  const price = { amount: 5000, currency: 'JPY' };
+  const published = session();
+  published.render.service.price = price;
+  const journeyTransport = paymentTransport(async () => response({ ...paymentReceipt(), ...price }));
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    return String(url).endsWith('/sessions') ? response(published) : journeyTransport(url, init);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const Flow = await freshHoldFlow();
+  render(<Flow installationId={id} config={config} />);
+  await open();
+  const publishedPrice = screen.getByText(/30 minutes/).textContent;
+  await schedule();
+  fireEvent.click(screen.getByRole('radio'));
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Staging customer' } });
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'customer@example.test' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reserve this time (staging)' }));
+  await screen.findByText(/Temporary hold verified/);
+  const heldPrice = screen.getByText(/TEST amount:/).textContent;
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm test booking' }));
+  await screen.findByText(/TEST booking confirmed/);
+  expect([publishedPrice, heldPrice, screen.getByText(/Test amount:/).textContent]).toEqual([
+    '30 minutes · ¥5,000 JPY',
+    'TEST amount: ¥5,000 JPY · Simulated payment only.',
+    'Test amount: ¥5,000 JPY',
+  ]);
+  const paymentRequests = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/mock-payment'));
+  expect(paymentRequests).toHaveLength(1);
+  expect(paymentRequests[0]![1]).toMatchObject({ method: 'POST', body: '{}' });
+});
+
+it('explicit test confirmation sends one empty dedicated payment POST and displays immutable simulated server truth',async()=>{vi.stubGlobal('location',{protocol:'https:'});const f=paymentTransport();vi.stubGlobal('fetch',f);const storage=vi.spyOn(Storage.prototype,'setItem');await readyToPay(await freshHoldFlow());expect(f.mock.calls.filter(([url])=>String(url).endsWith('/mock-payment'))).toHaveLength(0);expect(screen.getByText(/TEST amount: \$50\.00 USD/)).toBeVisible();fireEvent.click(screen.getByRole('button',{name:'Confirm test booking'}));await screen.findByText(/TEST booking confirmed/);expect(screen.getByText(/Test amount: \$50\.00 USD/)).toBeVisible();expect(screen.getByText(/Booking reference:/)).toHaveTextContent(paymentReceipt().reference);const requests=f.mock.calls.filter(([url])=>String(url).endsWith('/mock-payment'));expect(requests).toHaveLength(1);expect(requests[0]![1]).toMatchObject({method:'POST',body:'{}',headers:{Authorization:'Bearer '+'x'.repeat(43)}});expect(screen.queryByRole('button')).toBeNull();expect(document.body.textContent).not.toMatch(/x{43}|customer@example|Staging customer/);expect(storage).not.toHaveBeenCalled();storage.mockRestore();});
 it('duplicate confirmation clicks do not dispatch overlapping financial writes',async()=>{vi.stubGlobal('location',{protocol:'https:'});let finish!:(r:Response)=>void;const f=paymentTransport(async()=>new Promise(resolve=>finish=resolve));vi.stubGlobal('fetch',f);await readyToPay(await freshHoldFlow());const button=screen.getByRole('button',{name:'Confirm test booking'});fireEvent.click(button);fireEvent.click(button);expect(f.mock.calls.filter(([url])=>String(url).endsWith('/mock-payment'))).toHaveLength(1);expect(screen.getByRole('status')).toHaveTextContent('Confirming this TEST booking');await act(async()=>finish(response(paymentReceipt())));expect(screen.getByText(/TEST booking confirmed/)).toBeVisible();});
 it('lost payment response blocks all replacement controls and only explicitly retries original empty financial request',async()=>{vi.stubGlobal('location',{protocol:'https:'});let count=0;const f=paymentTransport(async()=>{if(++count===1)throw Error('private-token');return response(paymentReceipt(true));});vi.stubGlobal('fetch',f);await readyToPay(await freshHoldFlow());fireEvent.click(screen.getByRole('button',{name:'Confirm test booking'}));await screen.findByRole('alert');expect(screen.getByRole('alert')).toHaveTextContent('may already be confirmed');expect(screen.queryByRole('button',{name:/Check existing|hold request|Open|Reserve|Confirm test/i})).toBeNull();expect(document.body.textContent).not.toContain('private-token');expect(count).toBe(1);fireEvent.click(screen.getByRole('button',{name:'Retry same test payment'}));await screen.findByText(/TEST booking confirmed/);expect(count).toBe(2);expect(f.mock.calls.filter(([url])=>String(url).endsWith('/mock-payment')).every(([,init])=>init?.body==='{}')).toBe(true);expect(f.mock.calls.filter(([url])=>String(url).endsWith('/sessions'))).toHaveLength(1);});
 it.each([{amount:1},{currency:'EUR'},{bookingId:id},{provider:'stripe'},{simulated:false},{state:'draft'},{tenantId:id}])('forged financial receipt %j never displays confirmed business truth',async forged=>{vi.stubGlobal('location',{protocol:'https:'});const f=paymentTransport(async()=>response({...paymentReceipt(),...forged}));vi.stubGlobal('fetch',f);await readyToPay(await freshHoldFlow());fireEvent.click(screen.getByRole('button',{name:'Confirm test booking'}));await screen.findByRole('alert');expect(screen.queryByText(/TEST booking confirmed|Test amount:/)).toBeNull();expect(screen.queryByRole('button',{name:'Check existing reservation'})).toBeNull();expect(screen.getByRole('button',{name:'Retry same test payment'})).toBeVisible();});

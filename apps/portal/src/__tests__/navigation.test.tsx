@@ -59,6 +59,7 @@ describe("Portal navigation migration", () => {
   it.each(["mock", "supabase"])("uses exactly five ordered primary destinations in %s mode", async mode => {
     vi.stubEnv("VITE_RUNTIME_MODE", mode);
     vi.stubEnv("VITE_SUPABASE_URL", "");
+    if (mode === "supabase") await import("../connected/ConnectedPortal");
     portal();
     const links = within(await screen.findByRole("navigation", { name: "Portal sections" })).getAllByRole("link");
     expect(links).toHaveLength(5);

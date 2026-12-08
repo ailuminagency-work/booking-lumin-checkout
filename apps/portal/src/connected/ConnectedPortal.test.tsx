@@ -131,3 +131,59 @@ it.each(['/','/bookings','/embed','/settings/business'])('established housekeepi
 it.each(['/settings/business-type','/settings/business-type/','/settings/business-type//'])('explicit normalized setup route %s mounts one panel with a real anchor and no automatic creation',async(path)=>{const calls=ownerDailyFixture(path);await login();expect(screen.getAllByRole('heading',{name:'Business setup'})).toHaveLength(1);expect(document.getElementById('connected-business-setup')).toBeTruthy();expect(screen.getByRole('region',{name:'Connected settings'})).toContainElement(screen.getByRole('region',{name:'Business onboarding'}));expect(screen.getByRole('link',{name:'Go to existing business setup controls'})).toHaveAttribute('href','#connected-business-setup');expect(screen.getByRole('button',{name:'Create a new staging business'})).toBeEnabled();expect(calls.mock.calls.some(([url])=>String(url).endsWith('/api/businesses'))).toBe(false);});
 it('uncertain business creation navigates with only a neutral recovery link and retains the same reviewed attempt',async()=>{const calls=ownerDailyFixture('/settings/business-type',()=>Promise.reject(Error('PRIVATE_UNKNOWN_DELIVERY')));await login();await prepareRoutedBusiness();await screen.findByRole('button',{name:'Retry this same business creation'});const original=String(calls.mock.calls.find(([url])=>String(url).endsWith('/api/businesses'))![1]!.body);fireEvent.click(screen.getByRole('link',{name:'Bookings'}));expect(screen.queryByRole('heading',{name:'Business setup'})).toBeNull();expect(screen.queryByRole('button',{name:'Retry this same business creation'})).toBeNull();expect(screen.queryByRole('button',{name:'Create a new staging business'})).toBeNull();expect(screen.getByLabelText('Business')).toBeDisabled();expect(screen.getByRole('link',{name:'Review retained business setup'})).toHaveAttribute('href','/settings/business-type#connected-business-setup');expect(document.body.textContent).not.toContain('Reviewed test business');expect(document.body.textContent).not.toContain('PRIVATE_UNKNOWN_DELIVERY');fireEvent.click(screen.getByRole('link',{name:'Review retained business setup'}));await screen.findByRole('button',{name:'Retry this same business creation'});expect(screen.getByText(/Attempt details:/)).toHaveTextContent('Reviewed test business');expect(screen.queryByLabelText('New business name')).toBeNull();expect(calls.mock.calls.filter(([url])=>String(url).endsWith('/api/businesses'))).toHaveLength(1);expect(String(calls.mock.calls.find(([url])=>String(url).endsWith('/api/businesses'))![1]!.body)).toBe(original);fireEvent.click(screen.getByRole('link',{name:'Booking Form'}));expect(screen.queryByRole('heading',{name:'Business setup'})).toBeNull();fireEvent.click(screen.getByRole('button',{name:'Sign out'}));expect(screen.queryByRole('link',{name:'Review retained business setup'})).toBeNull();expect(screen.queryByText(/Attempt details:/)).toBeNull();expect(calls.mock.calls.filter(([url])=>String(url).endsWith('/api/businesses'))).toHaveLength(1);});
 it('pending creation survives leaving setup and settles locally without an automatic retry or replacement writer',async()=>{let finish!:(response:Response)=>void;const calls=ownerDailyFixture('/settings/business-type',()=>new Promise(resolve=>finish=resolve));await login();await prepareRoutedBusiness();await waitFor(()=>expect(finish).toBeTypeOf('function'));fireEvent.click(screen.getByRole('link',{name:'Dashboard'}));expect(screen.getByLabelText('Business')).toBeDisabled();expect(screen.queryByRole('button',{name:'Create a new staging business'})).toBeNull();expect(screen.queryByRole('button',{name:"Check this session's business creation state"})).toBeNull();await act(async()=>finish(json({ok:true,data:{schemaVersion:1,tenantId:service,businessType:'HOUSEKEEPING',templateVersion:1}})));fireEvent.click(screen.getByRole('link',{name:'Review retained business setup'}));await screen.findByRole('button',{name:'Open created business'});expect(screen.queryByRole('button',{name:'Create a new staging business'})).toBeNull();expect(calls.mock.calls.filter(([url])=>String(url).endsWith('/api/businesses'))).toHaveLength(1);});
+
+it.each(['HOUSEKEEPING','AUTO_DETAILING'] as const)('opens the existing staging business setup from Availability for %s without writing settings',async(businessType)=>{
+ const fetcher=vi.fn<typeof fetch>(async input=>{
+  const url=String(input);
+  if(url.includes('/auth/v1/token'))return json({access_token:'synthetic-settings-owner-token'});
+  if(url.includes('/auth/v1/user'))return json({id:user});
+  if(url.includes('/tenant_members'))return json([{tenant_id:tenant,role:'BUSINESS_OWNER'}]);
+  if(url.includes('/services?'))return catalog();
+  if(url.includes('/bookings?'))return json([]);
+  if(url.includes('/business-profile?'))return json({ok:true,data:{schemaVersion:1,tenantId:tenant,businessType,templateVersion:1}});
+  throw Error('Unexpected request');
+ });
+ vi.stubGlobal('fetch',fetcher);
+ render(<MemoryRouter initialEntries={['/settings']}><ConnectedPortal config={config} staging/></MemoryRouter>);
+ await login();
+
+ fireEvent.click(screen.getByRole('link',{name:'AVAILABILITY'}));
+ expect(screen.getByRole('heading',{name:'AVAILABILITY'})).toBeTruthy();
+ expect(screen.getByText('Verify your business type in Business setup to see the available options.')).toBeTruthy();
+ expect(screen.queryByText(/configure scheduling for a new Housekeeping offer/)).toBeNull();
+ const setup=screen.getByRole('link',{name:'Open staging business setup'});
+ expect(setup).toHaveAttribute('href','/settings/business-type#connected-business-setup');
+ fireEvent.click(setup);
+
+ expect(screen.getByRole('heading',{name:'BUSINESS TYPE & TEMPLATE'})).toBeTruthy();
+ expect(screen.getAllByRole('heading',{name:'Business setup'})).toHaveLength(1);
+ const setupAnchor=document.getElementById('connected-business-setup');
+ expect(setupAnchor).toBeTruthy();
+ expect(setupAnchor).toHaveFocus();
+ expect(fetcher.mock.calls.filter(([,options])=>options?.method&&options.method!=='GET')).toHaveLength(1);
+});
+
+it('distinguishes a failed service catalog refresh from a verified empty catalog',async()=>{
+ let catalogUnavailable=true;
+ const fetcher=vi.fn<typeof fetch>(async input=>{
+  const url=String(input);
+  if(url.includes('/auth/v1/token'))return json({access_token:'synthetic-services-owner-token'});
+  if(url.includes('/auth/v1/user'))return json({id:user});
+  if(url.includes('/tenant_members'))return json([{tenant_id:tenant,role:'BUSINESS_OWNER'}]);
+  if(url.includes('/bookings?'))return json([]);
+  if(url.includes('/services?'))return catalogUnavailable?new Response('unavailable',{status:503}):json([]);
+  throw Error('Unexpected request');
+ });
+ vi.stubGlobal('fetch',fetcher);
+ render(<MemoryRouter initialEntries={['/services']}><ConnectedPortal config={config} staging/></MemoryRouter>);
+ await login();
+
+ await screen.findByText('The service catalog could not be verified. Refresh to try again.');
+ expect(screen.queryByText('No simple services found.')).toBeNull();
+ catalogUnavailable=false;
+ fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+
+ await screen.findByText('No simple services found.');
+ expect(screen.queryByText(/The service catalog could not be verified/)).toBeNull();
+ expect(fetcher.mock.calls.filter(([input])=>String(input).includes('/services?'))).toHaveLength(2);
+});
