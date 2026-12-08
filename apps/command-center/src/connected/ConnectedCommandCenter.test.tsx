@@ -154,6 +154,60 @@ it("keeps a transient aggregate failure retryable without asking the administrat
   expect(api.signIns()).toBe(1);
 });
 
+it("bounds a stalled aggregate read and ignores its late unauthorized response after Refresh", async () => {
+  const api = transport();
+  render(<ConnectedCommandCenter config={config} />);
+  enterCredentials();
+  await screen.findByRole("heading", { name: "Business growth" });
+  const releaseStall = api.pauseNextStats();
+
+  vi.useFakeTimers();
+  try {
+    await act(async () => { refresh(); });
+    expect(screen.getByRole("status")).toHaveTextContent("Loading aggregates");
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Aggregates took too long to load. Refresh to try again.");
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+    await act(async () => { refresh(); });
+    expect(screen.getByRole("heading", { name: "Business growth" })).toBeVisible();
+
+    api.expire("aggregate");
+    await act(async () => { releaseStall(); });
+    api.restore();
+    await act(async () => { refresh(); });
+    expect(screen.getByRole("heading", { name: "Business growth" })).toBeVisible();
+    expect(api.signIns()).toBe(1);
+  } finally {
+    releaseStall();
+    vi.useRealTimers();
+  }
+});
+
+it("restores sign-in after a stalled authentication request and discards its late response", async () => {
+  const api = transport();
+  const releaseStall = api.pauseNextSignIn();
+  render(<ConnectedCommandCenter config={config} />);
+
+  vi.useFakeTimers();
+  try {
+    await act(async () => { enterCredentials(); });
+    expect(screen.getByRole("button", { name: /Signing in/ })).toBeDisabled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Sign-in took too long. Try again.");
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+
+    await act(async () => { enterCredentials(); });
+    expect(screen.getByRole("heading", { name: "Business growth" })).toBeVisible();
+    await act(async () => { releaseStall(); });
+    expect(screen.getByRole("heading", { name: "Business growth" })).toBeVisible();
+    expect(api.aggregateRequests()).toHaveLength(4);
+  } finally {
+    releaseStall();
+    vi.useRealTimers();
+  }
+});
+
 it("preserves a newer sign-in when the initial aggregate load settles after sign-out", async () => {
   const api = transport();
   const releaseFirstLoad = api.pauseNextStats();
