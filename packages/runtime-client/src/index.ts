@@ -122,6 +122,11 @@ export type BusinessProfileInitializationInput=InitializeBusinessProfile;
 export type BusinessProfileInitializationState={phase:'ready'}|{phase:'unavailable'}|{phase:'blocked'}|{phase:'checking'|'initializing'|'unknown';attempt:BusinessProfileInitializationInput}|{phase:'initialized';attempt:BusinessProfileInitializationInput;profile:BusinessProfile};
 export type BusinessProfileRead={status:'initialized';profile:BusinessProfile}|{status:'uninitialized';tenantId:string};
 export interface RuntimeConfig { url: string; publishableKey: string; tenantId: string; allowMembershipDiscovery?: boolean; bookingApiOrigin?: string }
+export class PlatformAggregateAccessError extends Error {
+ constructor(readonly code:'AUTH_REQUIRED'|'ADMIN_REQUIRED'){
+  super(code==='AUTH_REQUIRED'?'Please sign in again.':'Platform administrator access is required.');
+ }
+}
 export interface PaidSimplePublicationReceipt { readonly versionId:string; readonly installationId:string; readonly renderSchemaVersion:3; readonly hostedPath:string }
 export interface SavedPaidSimplePublication {readonly flowId:string;readonly name:string;readonly publication:PaidSimplePublicationReceipt}
 export type PaidSimplePublicationState={phase:'ready'}|{phase:'publishing'|'unknown';flowId:string}|{phase:'published';flowId:string;receipt:PaidSimplePublicationReceipt};
@@ -2045,11 +2050,29 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   async isPlatformAdmin(){if(!userId)return false;return rows(await request(`/rest/v1/platform_admins?select=user_id&user_id=eq.${tenant(userId)}`,'GET',undefined,true)).some(r=>r.user_id===userId)},
   async aggregates(){
    // No generic table accessor: the platform surface is aggregate-only.
-   if(!userId)return fail('Please sign in again.');
-   const admin=rows(await request(`/rest/v1/platform_admins?select=user_id&user_id=eq.${tenant(userId)}`,'GET',undefined,true));
-   if(!admin.some(r=>r.user_id===userId))return fail('Platform administrator access is required.');
-   const names=['platform_business_stats','platform_booking_stats','platform_economics','platform_integration_health'] as const;
-   return Object.fromEntries(await Promise.all(names.map(async name=>[name,rows(await request(`/rest/v1/${name}?limit=1000`,'GET',undefined,true))]))) as Record<typeof names[number],Record<string,unknown>[]>;
+   if(!userId)throw new PlatformAggregateAccessError('AUTH_REQUIRED');
+   const actor=userId,authRevision=generation;
+   const requireCurrentSession=()=>{
+    if(authRevision!==generation||userId!==actor)throw new PlatformAggregateAccessError('AUTH_REQUIRED');
+   };
+   const requireCurrentAdmin=async()=>{
+    requireCurrentSession();
+    const admin=rows(await request(`/rest/v1/platform_admins?select=user_id&user_id=eq.${tenant(actor)}`,'GET',undefined,true));
+    if(!admin.some(row=>row.user_id===actor))throw new PlatformAggregateAccessError('ADMIN_REQUIRED');
+   };
+   try{
+    await requireCurrentAdmin();
+    requireCurrentSession();
+    const names=['platform_business_stats','platform_booking_stats','platform_economics','platform_integration_health'] as const;
+    const entries=await Promise.all(names.map(async name=>[name,rows(await request(`/rest/v1/${name}?limit=1000`,'GET',undefined,true))]));
+    await requireCurrentAdmin();
+    requireCurrentSession();
+    return Object.fromEntries(entries) as Record<typeof names[number],Record<string,unknown>[]>;
+   }catch(error){
+    // An expired session clears the runtime authentication context on any aggregate request.
+    requireCurrentSession();
+    throw error;
+   }
   }
  };
 }
