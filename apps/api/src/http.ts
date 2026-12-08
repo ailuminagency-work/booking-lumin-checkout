@@ -17,6 +17,7 @@ import {paidJourneySessionExpiryValid} from './paid-journey-session';
 import {PublishPaidJourneyDraft} from './paid-journey-publication';
 import {SavePaidJourneyDraft} from './paid-journey-draft';
 import {OwnerBookingFormAnswers,type BookingFormAnswersReader} from './booking-form-answers';
+import {OwnerBookingPaymentSummary,type OwnerBookingPaymentSummaryReader} from './owner-booking-payment-summary';
 import {OwnerBookingsList,OwnerBookingDetail,type OwnerBookingsListReader,type OwnerBookingDetailReader} from './owner-bookings';
 import {OwnerPaymentReviews,type OwnerPaymentReviewsReader} from './owner-payment-reviews';
 import {OwnerPaymentConnections,type OwnerPaymentConnectionsReader} from './owner-payment-connections';
@@ -90,6 +91,7 @@ export interface FlowHttpOptions{
  bookingFormAnswers?:BookingFormAnswersReader;
  ownerBookings?:OwnerBookingsListReader;
  ownerBookingDetail?:OwnerBookingDetailReader;
+ ownerBookingPaymentSummary?:OwnerBookingPaymentSummaryReader;
  ownerPaymentReviews?:OwnerPaymentReviewsReader;
  ownerPaymentAttention?:OwnerPaymentAttentionReader;
  ownerPaymentAttentionAcknowledger?:OwnerPaymentAttentionAcknowledger;
@@ -429,7 +431,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!result.success||result.data.businessType!==body.businessType)throw new FlowError("INTERNAL_ERROR");
     send(res,200,{ok:true,data:result.data});return;
    }
-   const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:["tenantId"];
+   const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail','/api/bookings/payment-summary'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:["tenantId"];
    if([...url.searchParams.keys()].some(k=>!allowed.includes(k))||url.searchParams.getAll("tenantId").length!==1)throw new FlowError("INVALID_REQUEST");
    const tenant=Uuid.parse(url.searchParams.get("tenantId"));
    if(url.pathname==='/api/business-import-discovery'){
@@ -531,6 +533,14 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     send(res,200,{ok:true,data});return;
    }
 
+   if(url.pathname==='/api/bookings/payment-summary'){
+    if(!options.ownerBookingPaymentSummary)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(req.method!=='GET'||url.searchParams.getAll('bookingId').length!==1||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+    const tenantId=tenant.toLowerCase(),bookingId=Uuid.parse(url.searchParams.get('bookingId')).toLowerCase();
+    const result=OwnerBookingPaymentSummary.safeParse(await options.ownerBookingPaymentSummary(actor,tenantId,bookingId));
+    if(!result.success||result.data.tenantId!==tenantId||result.data.bookingId!==bookingId)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:result.data});return;
+   }
    if(url.pathname==='/api/booking-form-answers'){
     if(!options.bookingFormAnswers)throw new FlowError('UNSUPPORTED_CONFIG');
     if(req.method!=='GET'||url.searchParams.getAll('bookingId').length!==1||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');

@@ -2,7 +2,7 @@ import {useLayoutEffect} from 'react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
-import type {ConnectedBookingDetail,RuntimeClient} from '@lumin/runtime-client';
+import {BookingPaymentSummaryError,type BookingPaymentSummary,type ConnectedBookingDetail,type RuntimeClient} from '@lumin/runtime-client';
 import {ConnectedBookingRecord} from './ConnectedBookingDetail';
 
 const tenant='11111111-1111-4111-8111-111111111111',booking='22222222-2222-4222-8222-222222222222',other='33333333-3333-4333-8333-333333333333';
@@ -15,6 +15,92 @@ function Observed({client,tenantId=tenant,bookingId=booking,observations}:{clien
  return <ConnectedBookingRecord client={client} tenantId={tenantId} bookingId={bookingId} services={[]}/>;
 }
 const view=(client:Client,observations:string[],tenantId=tenant,bookingId=booking)=><MemoryRouter><Observed client={client} observations={observations} tenantId={tenantId} bookingId={bookingId}/></MemoryRouter>;
+
+const summaryFixture=(tenantId=tenant,label='Housekeeping service'):BookingPaymentSummary=>{
+ const total={amount:12500,currency:'USD'};
+ return {
+  tenantId,bookingId:booking,status:'available',
+  pricing:{lines:[{label,amount:total,quantity:1}],subtotal:total,tax:{amount:0,currency:'USD'},total},
+  payment:{state:'succeeded',amount:total,simulated:true},
+ };
+};
+
+it('shows verified saved line items and simulated payment only for an enabled owner view',async()=>{
+ let respond!:(summary:BookingPaymentSummary)=>void;
+ const client={
+  bookingDetail:vi.fn(async()=>fixture('PAYMENT_FIXTURE')),
+  authContextRevision:()=>1,
+  readBookingPaymentSummary:vi.fn(()=>new Promise<BookingPaymentSummary>(resolve=>{respond=resolve;})),
+ };
+ const page=(enabled:boolean)=><MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking} services={[]} canReadPaymentSummary={enabled}/></MemoryRouter>;
+ const mounted=render(page(false));
+ await screen.findByRole('heading',{name:'Booking PAYMENT_FIXTURE'});
+ expect(client.readBookingPaymentSummary).not.toHaveBeenCalled();
+ expect(screen.queryByRole('region',{name:'Saved payment summary'})).toBeNull();
+
+ mounted.rerender(page(true));
+ await screen.findByText('Checking saved payment summary…');
+ expect(client.readBookingPaymentSummary).toHaveBeenCalledExactlyOnceWith(tenant,booking,expect.any(AbortSignal));
+ expect(screen.queryByRole('button',{name:'Retry payment summary'})).toBeNull();
+ await act(async()=>respond(summaryFixture()));
+ const summary=within(screen.getByRole('region',{name:'Saved payment summary'}));
+ expect(summary.getByText('Housekeeping service · Quantity 1 · $125.00 per unit')).toBeTruthy();
+ expect(summary.getByText('Simulated payment')).toBeTruthy();
+ expect(summary.getByText('Tax').nextElementSibling?.textContent).toBe('$0.00');
+ expect(summary.getByText('Recorded payment').nextElementSibling?.textContent).toBe('$125.00');
+
+ mounted.rerender(page(false));
+ expect(screen.queryByRole('region',{name:'Saved payment summary'})).toBeNull();
+});
+
+it('retries a temporary summary error without reloading the booking or showing transport details',async()=>{
+ const client={
+  bookingDetail:vi.fn(async()=>fixture('PAYMENT_FIXTURE')),
+  authContextRevision:()=>1,
+  readBookingPaymentSummary:vi.fn().mockRejectedValueOnce(Error('PRIVATE_TRANSPORT_REASON')).mockResolvedValue(summaryFixture()),
+ };
+ render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking} services={[]} canReadPaymentSummary/></MemoryRouter>);
+ const retry=await screen.findByRole('button',{name:'Retry payment summary'});
+ expect(screen.queryByText('PRIVATE_TRANSPORT_REASON')).toBeNull();
+ fireEvent.click(retry);
+ expect(document.activeElement).toBe(screen.getByRole('heading',{name:'Saved payment summary'}));
+ await screen.findByText('Housekeeping service · Quantity 1 · $125.00 per unit');
+ expect(client.readBookingPaymentSummary).toHaveBeenCalledTimes(2);
+ expect(client.bookingDetail).toHaveBeenCalledTimes(1);
+});
+
+it('distinguishes a scoped unavailable payment summary from absent capability',async()=>{
+ const client={
+  bookingDetail:vi.fn(async()=>fixture('PAYMENT_FIXTURE')),
+  authContextRevision:()=>1,
+  readBookingPaymentSummary:vi.fn().mockResolvedValueOnce({tenantId:tenant,bookingId:booking,status:'unavailable'}).mockRejectedValue(new BookingPaymentSummaryError('UNSUPPORTED_CONFIG')),
+ };
+ render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking} services={[]} canReadPaymentSummary/></MemoryRouter>);
+ await screen.findByText('A payment summary is unavailable for this booking.');
+ expect(screen.queryByRole('button',{name:'Retry payment summary'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Refresh booking'}));
+ await waitFor(()=>expect(client.readBookingPaymentSummary).toHaveBeenCalledTimes(2));
+ await waitFor(()=>expect(screen.queryByRole('region',{name:'Saved payment summary'})).toBeNull());
+});
+
+it('suppresses an old payment summary response when switching businesses',async()=>{
+ let respond!:(summary:BookingPaymentSummary)=>void;
+ const client={
+  bookingDetail:vi.fn(async(tenantId:string)=>({...fixture('PAYMENT_FIXTURE'),tenantId})),
+  authContextRevision:()=>1,
+  readBookingPaymentSummary:vi.fn((tenantId:string)=>tenantId===tenant
+   ? new Promise<BookingPaymentSummary>(resolve=>{respond=resolve;})
+   : Promise.resolve(summaryFixture(other,'New business service'))),
+ };
+ const page=(tenantId:string)=><MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenantId} bookingId={booking} services={[]} canReadPaymentSummary/></MemoryRouter>;
+ const mounted=render(page(tenant));
+ await waitFor(()=>expect(client.readBookingPaymentSummary).toHaveBeenCalledTimes(1));
+ mounted.rerender(page(other));
+ await screen.findByText('New business service · Quantity 1 · $125.00 per unit');
+ await act(async()=>respond(summaryFixture(tenant,'Previous business service')));
+ expect(screen.queryByText(/Previous business service/)).toBeNull();
+ expect(screen.getByText('New business service · Quantity 1 · $125.00 per unit')).toBeTruthy();
+});
 
 it('requires affirmative cancellation and reloads the recorded booking without changing payment',async()=>{
  const confirm=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValue(true);
