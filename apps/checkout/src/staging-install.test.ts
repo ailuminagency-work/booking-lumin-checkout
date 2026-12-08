@@ -3,6 +3,8 @@ import {runInNewContext} from 'node:vm';
 import {afterEach,expect,it,vi} from 'vitest';
 const code=readFileSync('public/booking-lumin-staging.js','utf8');
 const origin='https://booking-lumin-checkout-staging.netlify.app';
+const railwayCheckout='https://booking-lumin-checkout-staging-staging.up.railway.app';
+const railwayPortal='https://booking-lumin-portal-staging-staging.up.railway.app';
 const id='c52f77b7-dcfd-4280-b52d-1714514873c8';
 const messageListeners:EventListener[]=[];
 function run(options:{parent?:string;source?:string;id?:string;mode?:string;script?:HTMLScriptElement}={}){
@@ -24,8 +26,8 @@ it('launcher is lazy and reopens the same iframe after closing, restoring focus'
 });
 it('offers a visible direct-link fallback when native modal support is absent',()=>{run({mode:'launcher'});const dialog=document.querySelector('dialog')!;Object.defineProperty(dialog,'showModal',{value:undefined});document.querySelector('button')!.click();expect(document.querySelector('iframe')).toBeNull();expect(document.activeElement).toBe(document.querySelector('section > a'));});
 
-function openLauncher(){
- run({mode:'launcher',parent:'https://booking-lumin-portal-staging.netlify.app'});
+function openLauncher(options:Parameters<typeof run>[0]={}){
+ run({mode:'launcher',parent:'https://booking-lumin-portal-staging.netlify.app',...options});
  const dialog=document.querySelector('dialog')!;
  dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;dialog.dispatchEvent(new Event('close'));};
  const launcher=document.querySelector('button')!;launcher.click();
@@ -57,6 +59,38 @@ it('does not add a message listener for inline installation or reuse a neighbori
 
 const approvedPreviewParent='https://deploy-preview-97--booking-lumin-portal-staging.netlify.app';
 const approvedPreviewSource='https://deploy-preview-97--booking-lumin-checkout-staging.netlify.app/booking-lumin-staging.js';
+it('keeps the Railway inline form and fallback on its verified published route',()=>{
+ run({parent:railwayPortal,source:railwayCheckout+'/booking-lumin-staging.js'});
+ const frame=document.querySelector('iframe');
+ const link=document.querySelector('a');
+ expect(frame?.src).toBe(railwayCheckout+'/checkout/flow/'+id);
+ expect(link?.href).toBe(frame?.src);
+ expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-forms allow-same-origin');
+ expect(frame?.getAttribute('allow')).toContain("payment 'none'");
+});
+it('preserves lazy loading and matching child Escape for the Railway launcher',()=>{
+ const {frame,dialog,launcher}=openLauncher({parent:railwayPortal,source:railwayCheckout+'/booking-lumin-staging.js'});
+ expect(frame.src).toBe(railwayCheckout+'/checkout/flow/'+id);
+ escapeMessage(frame,undefined,origin);
+ expect(dialog.open).toBe(true);
+ escapeMessage(frame,undefined,railwayCheckout);
+ expect(dialog.open).toBe(false);
+ expect(document.activeElement).toBe(launcher);
+ launcher.click();
+ expect(document.querySelector('iframe')).toBe(frame);
+});
+it.each([
+ [railwayPortal,origin+'/booking-lumin-staging.js'],
+ [railwayPortal,approvedPreviewSource],
+ ['https://booking-lumin-portal-staging.netlify.app',railwayCheckout+'/booking-lumin-staging.js'],
+ [approvedPreviewParent,railwayCheckout+'/booking-lumin-staging.js'],
+ ['https://merchant.example.test',railwayCheckout+'/booking-lumin-staging.js'],
+ [railwayPortal,railwayCheckout+'/booking-lumin-staging.js?mode=inline'],
+ [railwayPortal,railwayCheckout+'/booking-lumin-staging.js#launcher']
+])('rejects an unsupported Railway controller origin pairing %s %s',(parent,source)=>{
+ run({parent,source});
+ expect(document.querySelector('section,iframe,a,button')).toBeNull();
+});
 it('loads the exact preview controller only for the exact Portal97 preview, keeping the customer frame canonical',()=>{
  run({parent:approvedPreviewParent,source:approvedPreviewSource});
  expect(document.querySelector('iframe')?.src).toBe(origin+'/checkout/flow/'+id);

@@ -1,6 +1,8 @@
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {activeMigrationHead} from './phase-a-hosted-readiness.mjs';
+
 const target='https://booking-lumin-api-staging.onrender.com';
-const owner='https://booking-lumin-portal-staging.netlify.app';
+const owner='https://booking-lumin-portal-staging-staging.up.railway.app';
 const foreign='https://observability-foreign.example.test';
 const spoof='00000000-0000-4000-8000-000000000001';
 const queryCanary='lumin_observability_query_canary',headerCanary='lumin_observability_header_canary';
@@ -20,13 +22,14 @@ export function parseObservabilityArgs(args){
 }
 /** Explicit read-only staging probes. Import and selftest never access a hosted service. */
 export async function runObservabilityProbe(config,options={}){
- let expectedReleaseSha,fetchImpl,timeoutMs;
+ let expectedReleaseSha,expectedMigrationHead,fetchImpl,timeoutMs;
  try{
   if(!plain(config)||!exact(config,['optIn','environment','target','expectedReleaseSha'])||!plain(options)||Object.keys(options).some(key=>!['fetchImpl','timeoutMs'].includes(key)))throw Error();
   const input=Object.getOwnPropertyDescriptors(config),settings=Object.getOwnPropertyDescriptors(options);
   if([...Object.values(input),...Object.values(settings)].some(field=>!Object.hasOwn(field,'value')))throw Error();
   expectedReleaseSha=input.expectedReleaseSha.value;fetchImpl=settings.fetchImpl?.value??globalThis.fetch;timeoutMs=settings.timeoutMs?.value??10000;
   if(input.optIn.value!==true||input.environment.value!=='staging'||input.target.value!==target||typeof expectedReleaseSha!=='string'||!/^[0-9a-f]{40}$/.test(expectedReleaseSha)||typeof fetchImpl!=='function'||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>10000)throw Error();
+  expectedMigrationHead=await activeMigrationHead(fileURLToPath(new URL('../',import.meta.url)));
  }catch{throw failure('CONFIGURATION','configuration');}
  const ids=new Set(),checks=[];
  const definitions=[['health','/health',200,'ok'],['ready','/ready',200,'ready'],['version','/version',200,'version'],['anonymous_owner_history','/api/confirmation-receipt-history?canary='+queryCanary,401,'UNAUTHENTICATED',owner],['foreign_owner_history','/api/confirmation-receipt-history?canary='+queryCanary,403,'FORBIDDEN',foreign]];
@@ -43,7 +46,14 @@ export async function runObservabilityProbe(config,options={}){
    if(!response.body)throw failure('RESPONSE',check);reader=response.body.getReader();let bytes=0;const chunks=[];
    while(true){const part=await reader.read();if(part.done)break;bytes+=part.value.byteLength;if(bytes>4096)throw failure('RESPONSE',check);chunks.push(part.value);}
    let body;try{body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));}catch{throw failure('RESPONSE',check);}
-   const valid=expected==='version'?exact(body,['schemaVersion','service','environment','releaseSha'])&&body.schemaVersion===1&&body.service==='booking-lumin-api'&&body.environment==='staging'&&body.releaseSha===expectedReleaseSha:status===200?exact(body,['status'])&&body.status===expected:exact(body,['ok','code'])&&body.ok===false&&body.code===expected;
+   // The migration head in /version is release metadata. Database attestation
+   // remains a separate authenticated check in phase-a-hosted-readiness.mjs.
+   const validVersion=exact(body,['schemaVersion','service','environment','releaseSha','migrationHead'])
+    &&body.schemaVersion===1&&body.service==='booking-lumin-api'&&body.environment==='staging'
+    &&body.releaseSha===expectedReleaseSha&&body.migrationHead===expectedMigrationHead;
+   const valid=expected==='version'?validVersion
+    :status===200?exact(body,['status'])&&body.status===expected
+    :exact(body,['ok','code'])&&body.ok===false&&body.code===expected;
    if(!valid)throw failure('RESPONSE',check);
    if(controller.signal.aborted)throw failure('NETWORK',check);
    ids.add(requestId);checks.push(Object.freeze({check,status,requestId}));
