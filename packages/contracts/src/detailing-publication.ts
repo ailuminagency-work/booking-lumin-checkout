@@ -12,10 +12,22 @@ export const DetailingDraft=SaveDetailingDraft.omit({expectedRevision:true}).ext
 export type DetailingDraft=z.infer<typeof DetailingDraft>;
 export const PublishDetailingDraft=z.object({expectedDraftRevision:Revision,allowedOrigins:z.array(z.string().max(2048).refine(s=>{try{const u=new URL(s);return u.protocol==='https:'&&u.origin===s;}catch{return false;}})).min(1).max(20).refine(a=>new Set(a).size===a.length)}).strict();
 export type PublishDetailingDraft=z.infer<typeof PublishDetailingDraft>;
+const CatalogKey=CreateDetailingOffer.shape.packages.element.shape.id;
+const DetailingLocationFulfillment=z.object({locationId:CatalogKey,mode:z.enum(['shop','mobile'])}).strict();
+export const DetailingFulfillmentPolicy=z.object({
+ schemaVersion:z.literal(1),
+ locations:z.array(DetailingLocationFulfillment).min(1).max(3)
+  .refine(locations=>new Set(locations.map(location=>location.locationId)).size===locations.length),
+}).strict();
+export type DetailingFulfillmentPolicy=z.infer<typeof DetailingFulfillmentPolicy>;
+export const PublishDetailingDraftWithFulfillment=PublishDetailingDraft.extend({
+ schemaVersion:z.literal(2),
+ fulfillmentPolicy:DetailingFulfillmentPolicy,
+}).strict();
+export type PublishDetailingDraftWithFulfillment=z.infer<typeof PublishDetailingDraftWithFulfillment>;
 export const DetailingPublicationReceipt=z.object({flowId:Id,draftRevision:Revision,publication:z.object({versionId:Id,installationId:Id,renderSchemaVersion:z.literal(7),hostedPath:z.string()}).strict().refine(r=>r.hostedPath===`/checkout/flow/${r.installationId}`)}).strict();
 export type DetailingPublicationReceipt=z.infer<typeof DetailingPublicationReceipt>;
 
-const CatalogKey=CreateDetailingOffer.shape.packages.element.shape.id;
 export const DetailingQuoteInput=z.object({packageId:CatalogKey,vehicleId:CatalogKey,addonIds:z.array(CatalogKey).max(5).refine(a=>new Set(a).size===a.length),locationId:CatalogKey.optional()}).strict();
 export type DetailingQuoteInput=z.infer<typeof DetailingQuoteInput>;
 

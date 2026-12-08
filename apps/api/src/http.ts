@@ -5,11 +5,12 @@ import type {createPaidJourneyCustomerFieldPublicReader} from './paid-journey-cu
 import {PaidJourneyCustomerFieldSessionResult,paidJourneyCustomerFieldSessionExpiryValid,type PaidJourneyCustomerFieldSessionIssuer} from './paid-journey-customer-field-session';
 import {PaidJourneyCustomerFieldSessionContext,type PaidJourneyCustomerFieldSessionReader} from './paid-journey-customer-field-session-read';
 import {PaidJourneyCustomerFieldAvailabilityQuery,PaidJourneyCustomerFieldAvailabilityReceipt,type PaidJourneyCustomerFieldAvailabilityReader} from './paid-journey-customer-field-availability';
-import {PaidJourneyCustomerFieldRender} from '@lumin/workflow';
+import {PaidJourneyCustomerFieldPaymentStatus,PaidJourneyCustomerFieldRender} from '@lumin/workflow';
 import {PaidJourneyHistory,PaidJourneyRollbackInput,PaidJourneyRollbackReceipt,type PaidJourneyHistoryReader,type PaidJourneyRollback} from './paid-journey-history-rollback';
 import {PaidJourneyMockPaymentReceipt,type PaidJourneyMockPaymentWriter} from './paid-journey-payment';
 import {PaidJourneyCustomerFieldHoldInput,PaidJourneyCustomerFieldHoldReceipt,type PaidJourneyCustomerFieldHoldWriter} from './paid-journey-customer-field-hold';
 import {PaidJourneyCustomerFieldMockPaymentReceipt,type PaidJourneyCustomerFieldMockPaymentWriter} from './paid-journey-customer-field-payment';
+import type {PaidJourneyCustomerFieldPaymentStatusReader} from './paid-journey-customer-field-payment-status';
 import type {PaidJourneyHoldReader} from './paid-journey-hold-read';
 import {PaidJourneyHoldInput,PaidJourneyHoldReceipt,type PaidJourneyHoldWriter} from './paid-journey-hold';
 import {PaidJourneyAvailabilityQuery,PaidJourneyAvailabilityReceipt,type PaidJourneyAvailabilityReader} from './paid-journey-availability';
@@ -141,6 +142,7 @@ export interface FlowHttpOptions{
  paidJourneyCustomerFieldAvailability?:PaidJourneyCustomerFieldAvailabilityReader;
  paidJourneyCustomerFieldHold?:PaidJourneyCustomerFieldHoldWriter;
  paidJourneyCustomerFieldMockPayment?:PaidJourneyCustomerFieldMockPaymentWriter;
+ paidJourneyCustomerFieldPaymentStatus?:PaidJourneyCustomerFieldPaymentStatusReader;
  /** Separate V8 publication/read capability. No customer session issuance. */
  paidJourneyPublication?:boolean;
  /** Dedicated V8 sessions only; no booking or financial capabilities. */
@@ -220,6 +222,16 @@ export function createFlowHttpServer(options:FlowHttpOptions){
    const owner=async()=>{if(!options.authenticateOwner)throw new FlowError("UNAUTHENTICATED");let id:unknown;try{id=await options.authenticateOwner(bearer(req));}catch{throw new FlowError("UNAUTHENTICATED");}if(!Uuid.safeParse(id).success)throw new FlowError("UNAUTHENTICATED");return id as string;};
    const call=async(name:FlowRpc,params:readonly unknown[])=>{const value=await options.repository.call(name,params);try{return RpcResults[name].parse(value);}catch{throw new FlowError("INTERNAL_ERROR");}};
    if(customer){
+    if(url.pathname==='/api/public/paid-journey-customer-field-flow-sessions/payment-status'){
+     if(!options.paidJourneyCustomerFieldPaymentStatus)throw new FlowError('UNSUPPORTED_CONFIG');
+     if(req.method!=='GET')throw new FlowError('NOT_AVAILABLE');
+     if(req.url?.includes('?')||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+     const token=bearer(req);
+     if(!/^[A-Za-z0-9_-]{43}$/.test(token)||Buffer.from(token,'base64url').length!==32||Buffer.from(token,'base64url').toString('base64url')!==token)throw new FlowError('UNAUTHENTICATED');
+     const result=PaidJourneyCustomerFieldPaymentStatus.safeParse(await options.paidJourneyCustomerFieldPaymentStatus(tokenHash(token),origin));
+     if(!result.success)throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:result.data});return;
+    }
     if(url.pathname==='/api/public/paid-journey-customer-field-flow-sessions/mock-payment'){
      if(!options.paidJourneyCustomerFieldMockPayment)throw new FlowError('UNSUPPORTED_CONFIG');
      if(req.method!=='POST')throw new FlowError('NOT_AVAILABLE');

@@ -10,7 +10,7 @@ import { createFrontendServer } from './serve-frontend.mjs';
 
 // Run from a clean synthetic fixture. Usage:
 // node scripts/verify-housekeeping-integrated-browser.mjs build <tenant-id>
-// node scripts/verify-housekeeping-integrated-browser.mjs verify <fixture.json> <playwright-module> [--cancel-booking]
+// node scripts/verify-housekeeping-integrated-browser.mjs verify <fixture.json> <playwright-module> [--cancel-booking|--reconcile-payment]
 // The fixture file contains loopback apiOrigin and identityOrigin, tenantId, serviceId, installationId,
 // serviceName, date (YYYY-MM-DD), and a published question { label, value }. Owner login uses
 // the disposable fixture password grant. This runner never connects to a hosted service.
@@ -238,7 +238,7 @@ async function respondToCancellationDialog(portal, accept) {
   await Promise.all([pendingDialog, portal.getByRole('button', {name: 'Cancel booking', exact: true}).click()]);
 }
 
-async function verify(fixture, playwrightEntry, exerciseCancellation) {
+async function verify(fixture, playwrightEntry, flag) {
   const api = loopbackOrigin(fixture.apiOrigin);
   const identity = loopbackOrigin(fixture.identityOrigin);
   const { tenantId, serviceName, date, question } = fixture;
@@ -250,8 +250,10 @@ async function verify(fixture, playwrightEntry, exerciseCancellation) {
   const sessionPath = '/api/public/paid-journey-customer-field-flow-sessions';
   const paths = {
     availability: sessionPath + '/availability', hold: sessionPath + '/hold', pay: sessionPath + '/mock-payment',
-    cancellation: '/api/bookings/cancel',
+    status: sessionPath + '/payment-status', cancellation: '/api/bookings/cancel',
   };
+  const exerciseCancellation = flag === '--cancel-booking';
+  const exercisePaymentStatus = flag === '--reconcile-payment';
   const changes = { draftWrites: [], publicationWrites: [] };
   const ports = [];
   let browser;
@@ -260,6 +262,7 @@ async function verify(fixture, playwrightEntry, exerciseCancellation) {
   let receipt;
   let acceptedHold;
   let acceptedCancellation;
+  let recoveredStatus;
   const blocked = [];
   const pageErrors = [];
   const observed = [];
@@ -325,8 +328,14 @@ async function verify(fixture, playwrightEntry, exerciseCancellation) {
       }
       if (url.origin === origins.api && method === 'POST' && response.ok()) {
         if (url.pathname === paths.hold) acceptedHold = (await response.json()).data;
-        if (url.pathname === paths.pay) receipt = (await response.json()).data;
+        if (url.pathname === paths.pay) {
+          receipt = (await response.json()).data;
+          if (exercisePaymentStatus && receipt.state === 'confirmed') return route.abort('failed');
+        }
         if (url.pathname === paths.cancellation) acceptedCancellation = (await response.json()).data;
+      }
+      if (url.origin === origins.api && method === 'GET' && response.ok() && url.pathname === paths.status) {
+        recoveredStatus = (await response.json()).data;
       }
       return route.fulfill({ response });
     });
@@ -399,6 +408,23 @@ async function verify(fixture, playwrightEntry, exerciseCancellation) {
     proof.step = 'verify Checkout payment controls across viewports';
     await checkViewport(checkout, 'Checkout test payment', testPayment, proof.viewports);
     await testPayment.click();
+    if (exercisePaymentStatus) {
+      proof.step = 'recover a dropped successful test payment response without a second charge request';
+      const checkStatus = checkout.getByRole('button', { name: 'Check payment status', exact: true });
+      await checkStatus.waitFor();
+      assert.equal(count(origins.api, 'POST', paths.pay), 1);
+      assert.equal(count(origins.api, 'GET', paths.status), 0);
+      if (await testPayment.count()) assert.equal(await testPayment.isEnabled(), false);
+      await checkStatus.click();
+      await checkout.getByText('TEST confirmation verified. No real money moved.', { exact: true }).waitFor();
+      assert.deepEqual(recoveredStatus, {
+        schemaVersion: 2, status: 'confirmed', installationId: receipt.installationId,
+        versionId: receipt.versionId, serviceId: receipt.serviceId, reference: receipt.reference,
+        amount: receipt.amount, currency: receipt.currency, simulated: true,
+      });
+      assert.equal(count(origins.api, 'GET', paths.status), 1);
+      proof.paymentStatusRead = { droppedConfirmedResponse: true, explicitStatusReads: 1, paymentWrites: 1 };
+    }
     await checkout.getByText('Confirmed TEST / SIMULATED', { exact: true }).waitFor();
     assert.match(receipt?.bookingId, uuid);
     assert.match(receipt.paymentId, uuid);
@@ -556,8 +582,8 @@ async function verify(fixture, playwrightEntry, exerciseCancellation) {
 const [action, input, playwrightEntry, flag] = process.argv.slice(2);
 if (action === 'build') build(input);
 else if (action === 'verify') {
-  assert.ok(!flag || flag === '--cancel-booking', 'Unknown browser acceptance option.');
-  const proof = await verify(JSON.parse(await readFile(input, 'utf8')), playwrightEntry, flag === '--cancel-booking');
+  assert.ok(!flag || ['--cancel-booking','--reconcile-payment'].includes(flag), 'Unknown browser acceptance option.');
+  const proof = await verify(JSON.parse(await readFile(input, 'utf8')), playwrightEntry, flag);
   console.log(JSON.stringify(proof, null, 2));
   if (proof.result !== 'pass') process.exitCode = 1;
 }

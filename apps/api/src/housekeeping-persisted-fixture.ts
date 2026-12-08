@@ -20,6 +20,7 @@ import {createPaidJourneyCustomerFieldSessionReader} from './paid-journey-custom
 import {createPaidJourneyCustomerFieldAvailabilityReader} from './paid-journey-customer-field-availability';
 import {createPaidJourneyCustomerFieldHoldWriter} from './paid-journey-customer-field-hold';
 import {createPaidJourneyCustomerFieldMockPaymentWriter} from './paid-journey-customer-field-payment';
+import {createPaidJourneyCustomerFieldPaymentStatusReader} from './paid-journey-customer-field-payment-status';
 
 const local = LOCAL_FIXTURE;
 export const housekeeping = {
@@ -216,6 +217,7 @@ export async function startHousekeepingFixture(enableOwnerCancellation = false) 
     paidJourneyCustomerFieldAvailability: createPaidJourneyCustomerFieldAvailabilityReader(pool, customer),
     paidJourneyCustomerFieldHold: createPaidJourneyCustomerFieldHoldWriter(pool, customer),
     paidJourneyCustomerFieldMockPayment: createPaidJourneyCustomerFieldMockPaymentWriter(pool, {BOOKING_LUMIN_ENV: 'staging', BOOKING_LUMIN_FAKE_PAYMENTS: '1'}, customer),
+    paidJourneyCustomerFieldPaymentStatus: createPaidJourneyCustomerFieldPaymentStatusReader(pool, customer),
     ownerBookings: createOwnerBookingsListReader(pool), ownerBookingDetail: createOwnerBookingDetailReader(pool),
     ...(enableOwnerCancellation ? {ownerBookingCancel: createOwnerBookingCancelWriter(pool)} : {}),
     bookingFormAnswers: createBookingFormAnswersReader(pool),
