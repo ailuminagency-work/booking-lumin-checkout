@@ -9,6 +9,7 @@ import {createFlowHttpServer} from './http';
 import {createAvailabilityReader, createFlowRepository, createTenantProfileReader} from './repository';
 import {createBusinessApi} from './business';
 import {createOwnerBookingDetailReader, createOwnerBookingsListReader} from './owner-bookings';
+import {createOwnerBookingCancelWriter} from './owner-booking-cancel';
 import {createBookingFormAnswersReader} from './booking-form-answers';
 import {createPaidJourneyCustomerFieldDraftOperations} from './paid-journey-customer-field-draft';
 import {createPaidJourneyCustomerFieldPublicationOperations, PaidJourneyCustomerFieldPublicationReceipt} from './paid-journey-customer-field-publication';
@@ -196,7 +197,7 @@ async function listen(server: Server) {
   return 'http://127.0.0.1:'+address.port;
 }
 
-export async function startHousekeepingFixture() {
+export async function startHousekeepingFixture(enableOwnerCancellation = false) {
   const {pool, serverHost} = fixturePool();
   const ownerOrigins = [housekeeping.ownerOrigin];
   const customerOrigins = [housekeeping.checkoutOrigin];
@@ -215,6 +216,7 @@ export async function startHousekeepingFixture() {
     paidJourneyCustomerFieldHold: createPaidJourneyCustomerFieldHoldWriter(pool, customer),
     paidJourneyCustomerFieldMockPayment: createPaidJourneyCustomerFieldMockPaymentWriter(pool, {BOOKING_LUMIN_ENV: 'staging', BOOKING_LUMIN_FAKE_PAYMENTS: '1'}, customer),
     ownerBookings: createOwnerBookingsListReader(pool), ownerBookingDetail: createOwnerBookingDetailReader(pool),
+    ...(enableOwnerCancellation ? {ownerBookingCancel: createOwnerBookingCancelWriter(pool)} : {}),
     bookingFormAnswers: createBookingFormAnswersReader(pool),
   });
   const identity = createFixtureIdentity(pool);
@@ -237,7 +239,7 @@ export async function startHousekeepingFixture() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const fixture = await startHousekeepingFixture();
+  const fixture = await startHousekeepingFixture(process.argv.slice(2).join(' ') === '--enable-owner-cancellation');
   try {
     const {tenantId, flowId, serviceId, ownerOrigin, ownerToken, checkoutOrigin} = housekeeping;
     const path = fixture.apiOrigin+'/api/paid-journey-customer-field-flows/'+flowId+'/';

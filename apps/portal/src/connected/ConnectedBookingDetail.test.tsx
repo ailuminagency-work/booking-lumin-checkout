@@ -16,6 +16,117 @@ function Observed({client,tenantId=tenant,bookingId=booking,observations}:{clien
 }
 const view=(client:Client,observations:string[],tenantId=tenant,bookingId=booking)=><MemoryRouter><Observed client={client} observations={observations} tenantId={tenantId} bookingId={bookingId}/></MemoryRouter>;
 
+it('requires affirmative cancellation and reloads the recorded booking without changing payment',async()=>{
+ const confirm=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+ try{
+  const detail=fixture('CANCELLATION_FIXTURE');
+  let resolve!:()=>void;
+  const pending=new Promise<void>(done=>{resolve=done;});
+  const bookingDetail=vi.fn().mockResolvedValueOnce(detail).mockResolvedValue({...detail,state:'cancelled'});
+  const cancelOwnerBooking=vi.fn(()=>pending);
+  const client={bookingDetail,cancelOwnerBooking,readBookingCancellation:vi.fn(async()=>({tenantId:tenant,bookingId:booking,state:'confirmed',cancellation:{expectedState:'confirmed' as const}}))};
+  render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking} services={[]}/></MemoryRouter>);
+  const cancel=await screen.findByRole('button',{name:'Cancel booking'});
+  fireEvent.click(cancel);
+  expect(cancelOwnerBooking).not.toHaveBeenCalled();
+  fireEvent.click(cancel);
+  fireEvent.click(cancel);
+  fireEvent.click(screen.getByRole('button',{name:'Refresh booking'}));
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('Any completed payment stays in place'));
+  expect(cancelOwnerBooking).toHaveBeenCalledExactlyOnceWith(tenant,booking,'confirmed');
+  expect(bookingDetail).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Cancelling booking…')).toBeTruthy();
+  await act(async()=>resolve());
+  expect(await screen.findByText('Status: cancelled')).toBeTruthy();
+  expect(screen.getByText('succeeded')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Cancel booking'})).toBeNull();
+  expect(bookingDetail).toHaveBeenCalledTimes(2);
+ }finally{confirm.mockRestore();}
+});
+
+it('withholds cancellation for omitted or mismatched server eligibility',async()=>{
+ for(const capability of [
+  {tenantId:tenant,bookingId:booking,state:'confirmed'},
+  {tenantId:other,bookingId:booking,state:'confirmed',cancellation:{expectedState:'confirmed' as const}},
+ ]){
+  const client={bookingDetail:vi.fn(async()=>fixture('UNAVAILABLE_CANCELLATION')),cancelOwnerBooking:vi.fn(),readBookingCancellation:vi.fn(async()=>capability)};
+  const mounted=render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking} services={[]}/></MemoryRouter>);
+  await waitFor(()=>expect(client.readBookingCancellation).toHaveBeenCalledExactlyOnceWith(tenant,booking,expect.any(AbortSignal)));
+  expect(screen.queryByRole('button',{name:'Cancel booking'})).toBeNull();
+  expect(client.cancelOwnerBooking).not.toHaveBeenCalled();
+  mounted.unmount();
+ }
+});
+
+it('requires a fresh booking read after an unverified cancellation response',async()=>{
+ const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+ try{
+  const detail=fixture('UNVERIFIED_CANCELLATION');
+  const client={
+   bookingDetail:vi.fn().mockResolvedValueOnce(detail).mockResolvedValue({...detail,state:'cancelled'}),
+   readBookingCancellation:vi.fn(async()=>({tenantId:tenant,bookingId:booking,state:'confirmed',cancellation:{expectedState:'confirmed' as const}})),
+   cancelOwnerBooking:vi.fn(async()=>{throw Error('PRIVATE_TRANSPORT_ERROR');}),
+  };
+  render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking} services={[]}/></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button',{name:'Cancel booking'}));
+  expect(await screen.findByText('Cancellation could not be verified. Refresh the booking to check its current status.')).toBeTruthy();
+  expect(screen.getByText('Status: confirmed')).toBeTruthy();
+  expect(screen.queryByText('PRIVATE_TRANSPORT_ERROR')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Cancel booking'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Refresh booking'}));
+  expect(await screen.findByText('Status: cancelled')).toBeTruthy();
+  expect(client.cancelOwnerBooking).toHaveBeenCalledTimes(1);
+ }finally{confirm.mockRestore();}
+});
+
+it('ignores a completed cancellation response after the selected business changes',async()=>{
+ const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+ try{
+  let resolve!:()=>void;
+  const client={
+   bookingDetail:vi.fn(async(tenantId:string)=>tenantId===tenant?fixture('ORIGINAL_CANCELLATION'):{...fixture('CURRENT_BOOKING'),tenantId:other}),
+   readBookingCancellation:vi.fn(async(tenantId:string)=>({tenantId,bookingId:booking,state:'confirmed',...(tenantId===tenant?{cancellation:{expectedState:'confirmed' as const}}:{})})),
+   cancelOwnerBooking:vi.fn(()=>new Promise<void>(done=>{resolve=done;})),
+  };
+  const page=(tenantId:string)=><MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenantId} bookingId={booking} services={[]}/></MemoryRouter>;
+  const mounted=render(page(tenant));
+  fireEvent.click(await screen.findByRole('button',{name:'Cancel booking'}));
+  mounted.rerender(page(other));
+  await screen.findByRole('heading',{name:'Booking CURRENT_BOOKING'});
+  await act(async()=>resolve());
+  expect(screen.getByRole('heading',{name:'Booking CURRENT_BOOKING'})).toBeTruthy();
+  expect(screen.queryByText('Cancelling booking…')).toBeNull();
+  expect(client.bookingDetail).toHaveBeenCalledTimes(2);
+  expect(client.cancelOwnerBooking).toHaveBeenCalledExactlyOnceWith(tenant,booking,'confirmed');
+ }finally{confirm.mockRestore();}
+});
+
+it('clears the old record and recovers when cancellation signs out an expired session',async()=>{
+ const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+ try{
+  let auth=0;
+  let expire!:()=>void;
+  const client={
+   authContextRevision:()=>auth,
+   bookingDetail:vi.fn().mockResolvedValueOnce(fixture('EXPIRED_SESSION_BOOKING')).mockRejectedValue(new Error('Sign in again')),
+   readBookingCancellation:vi.fn(async()=>({tenantId:tenant,bookingId:booking,state:'confirmed',cancellation:{expectedState:'confirmed' as const}})),
+   cancelOwnerBooking:vi.fn(()=>new Promise<void>((_resolve,reject)=>{
+    expire=()=>{auth+=1;reject(Object.assign(Error('Sign in again'),{code:'UNAUTHENTICATED'}));};
+   })),
+  };
+  render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking} services={[]}/></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button',{name:'Cancel booking'}));
+  expect(await screen.findByText('Cancelling booking…')).toBeTruthy();
+  await act(async()=>expire());
+  expect(await screen.findByText(/Booking details could not be loaded/)).toBeTruthy();
+  expect(screen.queryByRole('heading',{name:'Booking EXPIRED_SESSION_BOOKING'})).toBeNull();
+  expect(screen.queryByText('Cancelling booking…')).toBeNull();
+  expect(screen.getByRole('button',{name:'Refresh booking'}).hasAttribute('disabled')).toBe(false);
+  expect(client.cancelOwnerBooking).toHaveBeenCalledTimes(1);
+ }finally{confirm.mockRestore();}
+});
+
 it.each(['client','tenant','booking'] as const)('withholds the previous customer before passive effects when %s context changes',async change=>{
  const observations:string[]=[];
  const first:Client={bookingDetail:vi.fn(async()=>fixture('STAGING_PRIVATE_CUSTOMER_A'))};
