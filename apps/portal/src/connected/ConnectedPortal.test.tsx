@@ -6,7 +6,7 @@ const tenant='11111111-1111-4111-8111-111111111111',user='22222222-2222-4222-822
 const config={url:'https://example.supabase.co',publishableKey:'sb_publishable_synthetic',tenantId:'',bookingApiOrigin:'https://api.example.test'};
 const json=(value:unknown)=>new Response(JSON.stringify(value));
 beforeEach(()=>{window.sessionStorage.clear();window.localStorage.clear();});
-afterEach(()=>{cleanup();vi.unstubAllGlobals();window.sessionStorage.clear();window.localStorage.clear();});
+afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();window.sessionStorage.clear();window.localStorage.clear();});
 const catalog=()=>json([{id:service,tenant_id:tenant,name:'Housekeeping',currency:'USD',duration_minutes:60,base_price:12500,active:true}]);
 function setup(role:string,publish:()=>Promise<Response>,readCatalog:()=>Promise<Response>=async()=>catalog()){
  const fetcher=vi.fn(async(input:RequestInfo|URL,_options?:RequestInit)=>{const url=String(input);if(url.includes('/auth/v1/token'))return json({access_token:'synthetic-owner-private-token'});if(url.includes('/auth/v1/user'))return json({id:user});if(url.includes('/tenant_members'))return json([{tenant_id:tenant,role}]);if(url.includes('/services?'))return readCatalog();if(url.includes('/bookings?'))return json([]);if(url.includes('/publish?'))return publish();throw Error('unexpected');});
@@ -186,4 +186,195 @@ it('distinguishes a failed service catalog refresh from a verified empty catalog
  await screen.findByText('No simple services found.');
  expect(screen.queryByText(/The service catalog could not be verified/)).toBeNull();
  expect(fetcher.mock.calls.filter(([input])=>String(input).includes('/services?'))).toHaveLength(2);
+});
+
+const recoveryBooking={
+ id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+ tenant_id:tenant,
+ reference:'LMN-VERIFIED-RECORD',
+ state:'confirmed',
+ slot_start:'2030-02-18T17:00:00.000Z',
+ created_at:'2030-02-15T15:00:00.000Z',
+};
+
+function renderReadRecovery(
+ path:string,
+ readBookings:(url:URL)=>Promise<Response>,
+ readServices:(options?:RequestInit)=>Promise<Response>,
+){
+ const fetcher=vi.fn<typeof fetch>(async(input,options)=>{
+  const url=String(input);
+  if(url.includes('/auth/v1/token'))return json({access_token:'synthetic-read-recovery-token'});
+  if(url.includes('/auth/v1/user'))return json({id:user});
+  if(url.includes('/tenant_members'))return json([{tenant_id:tenant,role:'BUSINESS_OWNER'}]);
+  if(url.includes('/rest/v1/bookings?'))return readBookings(new URL(url));
+  if(url.includes('/rest/v1/services?'))return readServices(options);
+  throw Error('Unexpected recovery fixture request');
+ });
+ vi.stubGlobal('fetch',fetcher);
+ render(<MemoryRouter initialEntries={[path]}><ConnectedPortal config={config}/></MemoryRouter>);
+ return fetcher;
+}
+
+it('keeps a verified service catalog and its authorized actions when bookings are unavailable',async()=>{
+ let active=true;
+ const fetcher=renderReadRecovery(
+  '/services',
+  async()=>new Response('unavailable',{status:503}),
+  async options=>{
+   if(options?.method==='PATCH'){
+    active=JSON.parse(String(options.body)).active;
+    return new Response(null,{status:204});
+   }
+   return json([{id:service,tenant_id:tenant,name:'Housekeeping',currency:'USD',duration_minutes:60,base_price:12500,active}]);
+  },
+ );
+ await login();
+
+ fireEvent.click(await screen.findByRole('button',{name:'Deactivate'}));
+ await screen.findByRole('button',{name:'Activate'});
+ expect(screen.queryByText(/service catalog could not be verified/)).toBeNull();
+ const patch=fetcher.mock.calls.find(([,options])=>options?.method==='PATCH');
+ expect(patch?.[1]?.body).toBe(JSON.stringify({active:false}));
+ expect(String(patch?.[0])).toContain('tenant_id=eq.'+tenant);
+
+ fireEvent.click(screen.getByRole('link',{name:'Bookings'}));
+ await screen.findByText('Booking records could not be verified.');
+ expect(screen.queryByText('No bookings found.')).toBeNull();
+});
+
+it('keeps verified booking records when the service catalog is unavailable',async()=>{
+ renderReadRecovery('/bookings',async()=>json([recoveryBooking]),async()=>new Response('unavailable',{status:503}));
+ await login();
+
+ expect(await screen.findByRole('link',{name:recoveryBooking.reference})).toHaveAttribute('href','/bookings/'+recoveryBooking.id);
+ expect(screen.queryByText('Booking records could not be verified.')).toBeNull();
+
+ fireEvent.click(screen.getByRole('link',{name:'Services & Pricing'}));
+ await screen.findByText('The service catalog could not be verified. Refresh to try again.');
+ expect(screen.queryByText('No simple services found.')).toBeNull();
+});
+
+it.each(['/bookings','/services'] as const)('discards even a fulfilled sibling of a late authentication failure on %s',async(path)=>{
+ let refresh=false;
+ let finishExpired!:(response:Response)=>void;
+ let siblingReturned=false;
+ const expired=()=>new Promise<Response>(resolve=>{finishExpired=resolve;});
+ const arrival=async(response:Response)=>{
+  siblingReturned=true;
+  return response;
+ };
+ renderReadRecovery(
+  path,
+  async()=>refresh?(path==='/services'?expired():arrival(json([{...recoveryBooking,reference:'LMN-DO-NOT-DISPLAY'}]))):json([recoveryBooking]),
+  async()=>refresh?(path==='/bookings'?expired():arrival(json([{id:service,tenant_id:tenant,name:'Do not display this catalog',currency:'USD',duration_minutes:60,base_price:12500,active:true}]))):catalog(),
+ );
+ await login();
+ if(path==='/bookings')await screen.findByRole('link',{name:recoveryBooking.reference});
+ else await screen.findByRole('button',{name:'Deactivate'});
+
+ refresh=true;
+ fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+ await waitFor(()=>expect(finishExpired).toBeTypeOf('function'));
+ expect(siblingReturned).toBe(true);
+ expect(screen.queryByText(/LMN-DO-NOT-DISPLAY|Do not display this catalog/)).toBeNull();
+ await act(async()=>{finishExpired(new Response('private-auth-detail',{status:401}));});
+
+ expect(await screen.findByRole('alert')).toHaveTextContent('Please sign in again to view your business records.');
+ expect(screen.getByRole('button',{name:'Sign in'})).toBeEnabled();
+ expect(screen.queryByRole('button',{name:'Refresh'})).toBeNull();
+ expect(screen.queryByText(/LMN-DO-NOT-DISPLAY|Do not display this catalog|private-auth-detail/)).toBeNull();
+});
+
+it('restores Refresh and verified bookings when the catalog request never returns',async()=>{
+ let catalogStalled=false;
+ renderReadRecovery('/bookings',async()=>json([recoveryBooking]),async()=>catalogStalled?new Promise(()=>{}):catalog());
+ await login();
+ await screen.findByRole('link',{name:recoveryBooking.reference});
+
+ vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+ catalogStalled=true;
+ fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+ expect(screen.getByRole('button',{name:'Refresh'})).toBeDisabled();
+ await act(async()=>{await vi.advanceTimersByTimeAsync(15_000);});
+
+ expect(screen.getByRole('button',{name:'Refresh'})).toBeEnabled();
+ expect(screen.getByRole('link',{name:recoveryBooking.reference})).toBeVisible();
+ fireEvent.click(screen.getByRole('link',{name:'Services & Pricing'}));
+ expect(screen.getByText('The service catalog could not be verified. Refresh to try again.')).toBeVisible();
+
+ catalogStalled=false;
+ await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Refresh'}));});
+ expect(screen.getByRole('button',{name:'Deactivate'})).toBeEnabled();
+});
+
+it('prompts for sign-in immediately on one expired request while its sibling is permanently pending',async()=>{
+ let refresh=false;
+ renderReadRecovery(
+  '/services',
+  async()=>refresh?new Response('private-auth-detail',{status:401}):json([recoveryBooking]),
+  async()=>refresh?new Promise(()=>{}):catalog(),
+ );
+ await login();
+ await screen.findByRole('button',{name:'Deactivate'});
+
+ refresh=true;
+ fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent('Please sign in again to view your business records.');
+ expect(screen.getByRole('button',{name:'Sign in'})).toBeEnabled();
+ expect(screen.queryByRole('button',{name:'Refresh'})).toBeNull();
+});
+
+it.each([200,401])('ignores timed-out data but still handles late authentication expiry (HTTP %s)',async(status)=>{
+ let catalogRead=0;
+ let finishOld!:(response:Response)=>void;
+ renderReadRecovery(
+  '/services',
+  async()=>json([recoveryBooking]),
+  async()=>{
+   catalogRead++;
+   if(catalogRead===2)return new Promise<Response>(resolve=>{finishOld=resolve;});
+   return catalog();
+  },
+ );
+ await login();
+ await screen.findByRole('button',{name:'Deactivate'});
+
+ vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+ fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+ await act(async()=>{await vi.advanceTimersByTimeAsync(15_000);});
+ expect(screen.getByText('The service catalog could not be verified. Refresh to try again.')).toBeVisible();
+ await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Refresh'}));});
+ expect(screen.getByRole('button',{name:'Deactivate'})).toBeEnabled();
+
+ const old=status===200
+  ?json([{id:service,tenant_id:tenant,name:'Old catalog entry',currency:'USD',duration_minutes:60,base_price:12500,active:false}])
+  :new Response('private-auth-detail',{status});
+ await act(async()=>{finishOld(old);});
+ expect(screen.queryByText(/Old catalog entry|private-auth-detail/)).toBeNull();
+ if(status===401){
+  expect(screen.getByRole('alert')).toHaveTextContent('Please sign in again to view your business records.');
+  expect(screen.getByRole('button',{name:'Sign in'})).toBeEnabled();
+ }else{
+  expect(screen.getByRole('button',{name:'Deactivate'})).toBeEnabled();
+ }
+});
+
+it('recognizes an authentication context already cleared by a private booking detail read',async()=>{
+ const fetcher=renderReadRecovery(
+  '/bookings',
+  async url=>url.searchParams.has('id')?new Response('private-detail-auth-error',{status:401}):json([recoveryBooking]),
+  async()=>catalog(),
+ );
+ await login();
+ const booking=await screen.findByRole('link',{name:recoveryBooking.reference});
+ await act(async()=>{fireEvent.click(booking);});
+ expect(fetcher.mock.calls.some(([input])=>new URL(String(input)).searchParams.has('id'))).toBe(true);
+ const calls=fetcher.mock.calls.length;
+
+ await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Refresh'}));});
+ expect(screen.getByRole('alert')).toHaveTextContent('Please sign in again to view your business records.');
+ expect(screen.getByRole('button',{name:'Sign in'})).toBeEnabled();
+ expect(fetcher.mock.calls).toHaveLength(calls);
+ expect(screen.queryByText('private-detail-auth-error')).toBeNull();
 });
