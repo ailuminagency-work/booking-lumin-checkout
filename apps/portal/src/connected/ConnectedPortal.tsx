@@ -1,4 +1,5 @@
-import {ConnectedOverview,BookingRecords} from './ConnectedOverview';
+import {ConnectedOverview} from './ConnectedOverview';
+import {ConnectedBookingList} from './ConnectedBookingList';
 import {ConnectedPaymentAttention} from './ConnectedPaymentAttention';
 import {ConnectedSettings} from './ConnectedSettings';
 import {ConnectedDetailingCatalog} from './ConnectedDetailingCatalog';
@@ -179,7 +180,12 @@ export function ConnectedPortal({
  const setupSchedule=setupState?.offer.phase==='created'?client?.offerSchedulingState(tenant,setupState.offer.receipt.service.id):undefined;
  const retainedSetup=!!creation&&['checking','creating','unknown','created'].includes(creation.phase)||!!setupState&&(['checking','initializing','unknown'].includes(setupState.profile.phase)||['checking','creating','unknown'].includes(setupState.offer.phase))||!!setupSchedule&&['checking','creating','unknown'].includes(setupSchedule.phase);
  const setupPanel=client?<><span id="connected-business-setup" tabIndex={-1}/><ConnectedBusinessOnboarding key={client.authContextRevision()} client={client} tenantId={tenant} role={role} firstBusinessEligible={firstBusinessEligible} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)} onOpen={openCreatedBusiness}/></>:undefined;
- const bookingList=<section className="connected-bookings"><div className="page-header"><div><h1>Bookings</h1><p className="page-subtitle">Review recent bookings and requests from your business.</p></div><span className="workspace-chip">Connected records</span></div><div className="panel"><div className="panel-header"><h2>Recent bookings and requests</h2><span className="muted">Up to 100 records</span></div>{busy?<p role="status" className="workspace-empty">Loading.</p>:readFailures.bookings?<p role="status" className="workspace-empty">Booking records could not be verified.</p>:drafts.length===0?<p className="workspace-empty">No bookings found.</p>:<BookingRecords bookings={drafts}/>}<p className="panel-footnote">Status comes from the business database. Unconfirmed requests do not guarantee an appointment.</p></div></section>;
+ const bookingList=<ConnectedBookingList
+  key={tenant+':'+verifiedAuth.current}
+  bookings={drafts}
+  loading={busy}
+  readFailed={readFailures.bookings}
+ />;
  const serviceList = <section><h1>Services</h1><h2>Service catalog</h2>
   {busy ? <p role="status">Loading…</p> : readFailures.services ?
     <p role="status">The service catalog could not be verified. Refresh to try again.</p> : services.length === 0 ? <p>No simple services found.</p> :
