@@ -105,16 +105,17 @@ export function ConnectedPortal({
   });
   return()=>{active=false;};
  },[client,signedIn,staging,config.bookingApiOrigin]);
+ function hasReadSession(session:number,auth:number|undefined){
+  if(!client||session!==sessionGeneration.current)return false;
+  if(auth===client.authContextRevision())return true;
+  endSession(sessionExpiredMessage);
+  return false;
+ }
  async function load(id:string){
   if(!client)return;
   const session=sessionGeneration.current;
   const auth=verifiedAuth.current;
-  const hasCurrentAuth=()=>{
-   if(session!==sessionGeneration.current)return false;
-   if(auth===client.authContextRevision())return true;
-   endSession(sessionExpiredMessage);
-   return false;
-  };
+  const hasCurrentAuth=()=>hasReadSession(session,auth);
   if(!hasCurrentAuth())return;
   const current=++generation.current;
   setBusy(true);
@@ -175,6 +176,27 @@ export function ConnectedPortal({
  const creation=signedIn&&staging&&config.bookingApiOrigin?client?.businessCreationState():undefined,creationLocked=creation?.phase==='checking'||creation?.phase==='creating'||creation?.phase==='unknown'||(creation&&client?.simpleOfferLocked());
  async function openCreatedBusiness(profile:BusinessProfile){if(!client)return;const at=sessionGeneration.current,context=generation.current;const own=await client.memberships();if(context!==generation.current)throw Error('The selected business changed. Open the created business again after reviewing its receipt.');if(at!==sessionGeneration.current)throw Error('The signed-in account changed. Sign in again before opening the created business.');if(!own.some(member=>member.tenant_id===profile.tenantId&&member.role==='BUSINESS_OWNER'))throw Error('The created business owner membership could not be verified. The creation receipt is retained. Refresh it before opening.');setMembers(own);setTenant(profile.tenantId);await load(profile.tenantId);}
  const role = members.find(member => member.tenant_id === tenant)?.role;
+ const authRevision=verifiedAuth.current;
+ const readBusinessTimezone=useMemo(()=>{
+  if(!client||!tenant||role!=='BUSINESS_OWNER'||!config.bookingApiOrigin)return undefined;
+  const session=sessionGeneration.current;
+  const hasCurrentAuth=()=>hasReadSession(session,authRevision);
+  return async()=>{
+   if(!hasCurrentAuth())return undefined;
+   let waitingForTimezone=true;
+   const verifyTimezone=async()=>{
+    const context=await client.ownerBusinessContext(tenant);
+    if(!waitingForTimezone||!hasCurrentAuth())return undefined;
+    // A member could retain profile read access after losing owner status during that request.
+    const memberships=await client.memberships();
+    const ownerVerified=memberships.some(member=>member.tenant_id.toLowerCase()===context.tenantId&&member.role==='BUSINESS_OWNER');
+    return ownerVerified?context.timezone:undefined;
+   };
+   const result=await readByDeadline(verifyTimezone(),hasCurrentAuth);
+   waitingForTimezone=false;
+   if(result.status==='fulfilled'&&hasCurrentAuth())return result.value;
+  };
+ },[client,tenant,role,config.bookingApiOrigin,authRevision]);
  const firstBusinessEligible=members.length===0&&tenant==='';
  const setupState=signedIn&&staging&&config.bookingApiOrigin&&client&&tenant?{profile:client.businessProfileInitializationState(tenant),offer:client.simpleOfferState(tenant)}:undefined;
  const setupSchedule=setupState?.offer.phase==='created'?client?.offerSchedulingState(tenant,setupState.offer.receipt.service.id):undefined;
@@ -185,6 +207,7 @@ export function ConnectedPortal({
   bookings={drafts}
   loading={busy}
   readFailed={readFailures.bookings}
+  readBusinessTimezone={readBusinessTimezone}
  />;
  const serviceList = <section><h1>Services</h1><h2>Service catalog</h2>
   {busy ? <p role="status">Loading…</p> : readFailures.services ?
