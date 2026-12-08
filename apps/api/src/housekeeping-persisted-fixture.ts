@@ -11,6 +11,7 @@ import {createBusinessApi} from './business';
 import {createOwnerBookingDetailReader, createOwnerBookingsListReader} from './owner-bookings';
 import {createOwnerBookingCancelWriter} from './owner-booking-cancel';
 import {createBookingFormAnswersReader} from './booking-form-answers';
+import {createOwnerBookingPaymentSummaryReader} from './owner-booking-payment-summary';
 import {createPaidJourneyCustomerFieldDraftOperations} from './paid-journey-customer-field-draft';
 import {createPaidJourneyCustomerFieldPublicationOperations, PaidJourneyCustomerFieldPublicationReceipt} from './paid-journey-customer-field-publication';
 import {createPaidJourneyCustomerFieldPublicReader} from './paid-journey-customer-field-public-reader';
@@ -218,6 +219,7 @@ export async function startHousekeepingFixture(enableOwnerCancellation = false) 
     ownerBookings: createOwnerBookingsListReader(pool), ownerBookingDetail: createOwnerBookingDetailReader(pool),
     ...(enableOwnerCancellation ? {ownerBookingCancel: createOwnerBookingCancelWriter(pool)} : {}),
     bookingFormAnswers: createBookingFormAnswersReader(pool),
+    ownerBookingPaymentSummary: createOwnerBookingPaymentSummaryReader(pool),
   });
   const identity = createFixtureIdentity(pool);
   async function close() {

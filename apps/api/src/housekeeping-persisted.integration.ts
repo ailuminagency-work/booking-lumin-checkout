@@ -6,6 +6,7 @@ import {PaidJourneyCustomerFieldForm, PaidJourneyCustomerFieldRender} from '@lum
 import {housekeeping as fixture, housekeepingForm, startHousekeepingFixture} from './housekeeping-persisted-fixture';
 import {LOCAL_FIXTURE} from './fixtures';
 import {OwnerBookingDetail, OwnerBookingsList} from './owner-bookings';
+import {OwnerBookingPaymentSummary} from './owner-booking-payment-summary';
 import {PaidJourneyCustomerFieldDraft, PaidJourneyCustomerFieldDraftReceipt, SavePaidJourneyCustomerFieldDraft} from './paid-journey-customer-field-draft';
 import {PaidJourneyCustomerFieldOwnerPublication, PaidJourneyCustomerFieldPublicationReceipt} from './paid-journey-customer-field-publication';
 import {PaidJourneyCustomerFieldAvailabilityReceipt} from './paid-journey-customer-field-availability';
@@ -181,6 +182,102 @@ try {
     {start: time(13), end: time(14), remainingCapacity: 1},
   ]);
   console.log('PASS partial customer availability range includes only fully-contained slots');
+
+  const summaryPath = ownerPath('/api/bookings/payment-summary')+'&bookingId='+payment.bookingId;
+  const unavailable = {tenantId, bookingId: payment.bookingId, status: 'unavailable'};
+  const summary = await success(summaryPath, OwnerBookingPaymentSummary, ownerRead);
+  const zero = {amount: 0, currency: price.currency};
+  assert.deepEqual(summary, {
+    status: 'available', tenantId, bookingId: payment.bookingId,
+    pricing: {lines: [{label: fixture.serviceName, amount: price, quantity: 1}], subtotal: price, tax: zero, total: price},
+    payment: {state:'succeeded', amount: price, simulated:true},
+  });
+  const authenticatedAgain = {token: await signIn()};
+  assert.deepEqual(await success(summaryPath, OwnerBookingPaymentSummary, authenticatedAgain), summary);
+  assert.equal((await request(summaryPath)).status, 401);
+  for (const token of [LOCAL_FIXTURE.staffToken, LOCAL_FIXTURE.otherOwnerToken]) {
+    assert.deepEqual(await request(summaryPath, {token}), {status:403,body:{ok:false,code:'FORBIDDEN'}});
+  }
+  const wrongTenant = summaryPath.replace(tenantId, LOCAL_FIXTURE.tenantB);
+  assert.deepEqual(await request(wrongTenant, {token:LOCAL_FIXTURE.otherOwnerToken}), {status:404,body:{ok:false,code:'NOT_AVAILABLE'}});
+  const missingBooking = summaryPath.replace(payment.bookingId, randomUUID());
+  assert.deepEqual(await request(missingBooking, authenticatedAgain), {status:404,body:{ok:false,code:'NOT_AVAILABLE'}});
+
+  // A deliberately inconsistent saved price on this disposable fixture must
+  // not be presented as a financial summary. The test never changes payments.
+  const bookingRow = await pool.query(
+    'select pricing from public.bookings where tenant_id=$1 and id=$2', [tenantId,payment.bookingId],
+  );
+  const originalPricing = bookingRow.rows[0].pricing;
+  const differentUnit = {amount: price.amount + 1, currency: price.currency};
+  const inconsistentWithPayment = {
+    ...originalPricing, lines: [{...originalPricing.lines[0], amount:differentUnit}],
+    subtotal:differentUnit, total:differentUnit,
+  };
+  const setPricing = (pricing: unknown) => pool.query(
+    'update public.bookings set pricing=$3 where tenant_id=$1 and id=$2',
+    [tenantId,payment.bookingId,pricing],
+  );
+  await setPricing(inconsistentWithPayment);
+  try {
+    assert.deepEqual(await success(summaryPath, OwnerBookingPaymentSummary, authenticatedAgain), unavailable);
+  } finally {
+    await setPricing(originalPricing);
+  }
+  assert.deepEqual(await success(summaryPath, OwnerBookingPaymentSummary, authenticatedAgain), summary);
+  console.log('PASS owner payment summary after sign-in again, staff and tenant boundaries, and inconsistent saved pricing withheld');
+
+  for (const [field, literal, rounded] of [
+    [['lines','0','amount','amount'], '12500.0000000000000001', price.amount],
+    [['lines','0','quantity'], '1.0000000000000001', 1],
+  ] as const) {
+    const result = await pool.query(`update public.bookings
+      set pricing=jsonb_set(pricing,$3::text[],$4::jsonb)
+      where tenant_id=$1 and id=$2
+      returning pricing#>>$3::text[] as exact, pricing#>$3::text[] as decoded`,
+    [tenantId,payment.bookingId,field,literal]);
+    try {
+      assert.deepEqual(result.rows, [{exact:literal,decoded:rounded}]);
+      assert.deepEqual(await success(summaryPath, OwnerBookingPaymentSummary, authenticatedAgain), unavailable);
+    } finally {
+      await setPricing(originalPricing);
+    }
+  }
+  assert.deepEqual(await success(summaryPath, OwnerBookingPaymentSummary, authenticatedAgain), summary);
+  for (const malformedPricing of [{lines: {}}, {...originalPricing, tax: {amount: 'zero', currency: price.currency}}]) {
+    await setPricing(malformedPricing);
+    try {
+      assert.deepEqual(await success(summaryPath, OwnerBookingPaymentSummary, authenticatedAgain), unavailable);
+    } finally {
+      await setPricing(originalPricing);
+    }
+  }
+  console.log('PASS precise fractional line amount and quantity withheld before decoding; malformed legacy shapes remain unavailable');
+
+  const readPaymentState = async () => (await pool.query(`select b.state,b.payment_id,
+    (select jsonb_agg(jsonb_build_object('id', p.id, 'state', p.state, 'amount', p.amount, 'currency', p.currency) order by p.id)
+      from public.payments p where p.tenant_id=b.tenant_id and p.booking_id=b.id) as payments
+    from public.bookings b where b.tenant_id=$1 and b.id=$2`, [tenantId,payment.bookingId])).rows;
+  const before = await readPaymentState();
+  for (const state of ['processing','succeeded','failed']) {
+    const testPaymentId = randomUUID();
+    await pool.query(`insert into public.payments (id,tenant_id,booking_id,provider,provider_intent_id,state,amount,currency)
+      values ($1,$2,$3,'staging_mock',$4,$5,$6,$7)`,
+    [testPaymentId,tenantId,payment.bookingId,'summary_only_fixture:'+testPaymentId,state,price.amount,price.currency]);
+    try {
+      const beforeRead = await readPaymentState();
+      assert.equal(beforeRead[0].payments.length, 2);
+      assert.deepEqual(await success(summaryPath, OwnerBookingPaymentSummary, authenticatedAgain), unavailable);
+      assert.deepEqual(await readPaymentState(), beforeRead);
+    } finally {
+      await pool.query('delete from public.payments where id=$1 and tenant_id=$2 and booking_id=$3',
+        [testPaymentId,tenantId,payment.bookingId]);
+    }
+  }
+  assert.deepEqual(await readPaymentState(), before);
+  assert.deepEqual(await success(summaryPath, OwnerBookingPaymentSummary, authenticatedAgain), summary);
+  console.log('PASS additional synthetic payment rows withheld without altering the confirmed booking or linked payment');
+
 } finally {
   await close();
 }

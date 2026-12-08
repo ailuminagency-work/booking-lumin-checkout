@@ -64,6 +64,9 @@ export interface PaidJourneyRollbackInput {readonly expectedCurrentVersionId:str
 export interface PaidJourneyRollbackReceipt extends PaidJourneyVersionInstallation {readonly schemaVersion:1;readonly tenantId:string;readonly flowId:string;readonly draftRevision:number}
 export type PaidJourneyRollbackState=Readonly<{phase:'ready'}>|Readonly<{phase:'rolling_back'|'unknown';flowId:string;expectedCurrentVersionId:string;targetVersionId:string}>|Readonly<{phase:'verified';receipt:PaidJourneyRollbackReceipt}>;
 import {BookingState,OwnerBookingFormAnswers,PaymentState} from '@lumin/contracts';
+import {parseBookingPaymentSummary,BookingPaymentSummaryError,type BookingPaymentSummary} from './booking-payment-summary';
+export {BookingPaymentSummaryError} from './booking-payment-summary';
+export type {BookingPaymentSummary} from './booking-payment-summary';
 import {Slot} from '@lumin/contracts';
 export type {OwnerBookingFormAnswers} from '@lumin/contracts';
 export class BookingFormAnswersError extends Error {constructor(readonly code:'INVALID_REQUEST'|'UNAUTHENTICATED'|'FORBIDDEN'|'NOT_AVAILABLE'|'UNSUPPORTED_CONFIG'|'STALE_CONTEXT'|'ABORTED'|'UNVERIFIED',message:string){super(message);}}
@@ -1730,6 +1733,77 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   }catch(error){if(error instanceof BookingFormAnswersError)throw error;if(!current()||controller.signal.aborted)throw aborted();throw new BookingFormAnswersError('UNVERIFIED','Saved form answers could not be verified.');}
   finally{clearTimeout(deadline);signal?.removeEventListener('abort',cancel);bookingAnswerReads.delete(controller);}
  }
+ async function readBookingPaymentSummary(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingPaymentSummary>{
+  if(!token||!userId)throw new BookingPaymentSummaryError('UNAUTHENTICATED');
+  if(!bookingApiOrigin)throw new BookingPaymentSummaryError('UNSUPPORTED_CONFIG');
+  if(!uuid(tenantId)||!uuid(bookingId))throw new BookingPaymentSummaryError('INVALID_REQUEST');
+  const scopedTenant=tenantId.toLowerCase(),scopedBooking=bookingId.toLowerCase();
+  const authAt=generation,actor=userId,credential=token,controller=new AbortController();
+  const current=()=>authAt===generation&&actor===userId&&credential===token;
+  let timedOut=false;
+  const deadline=setTimeout(()=>{timedOut=true;controller.abort();},15000);
+  const aborted=()=>new BookingPaymentSummaryError(!current()?'STALE_CONTEXT':timedOut?'UNVERIFIED':'ABORTED');
+  const cancel=()=>controller.abort();
+  signal?.addEventListener('abort',cancel,{once:true});
+  if(signal?.aborted)cancel();
+  bookingAnswerReads.add(controller);
+  const ensureCurrent=()=>{if(!current()||controller.signal.aborted)throw aborted();};
+  async function read<T>(pending:Promise<T>):Promise<T>{
+   let stop!:()=>void;
+   const cancellation=new Promise<never>((_resolve,reject)=>{
+    stop=()=>reject(aborted());
+    controller.signal.addEventListener('abort',stop,{once:true});
+    if(controller.signal.aborted)stop();
+   });
+   try{return await Promise.race([pending,cancellation]);}
+   finally{controller.signal.removeEventListener('abort',stop);}
+  }
+  const readOptions={method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal} as const;
+  const authorization={Authorization:`Bearer ${credential}`};
+  const handleAuthentication=(response:Response)=>{
+   if(response.status===401){signOut();throw new BookingPaymentSummaryError('UNAUTHENTICATED');}
+  };
+  try{
+   ensureCurrent();
+   const membershipResponse=await read(transport(base.origin+`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,{...readOptions,headers:{...authorization,apikey:config.publishableKey}}));
+   ensureCurrent();
+   handleAuthentication(membershipResponse);
+   if(!membershipResponse.ok)throw new BookingPaymentSummaryError('UNVERIFIED');
+   const memberships=rows(await read(membershipResponse.json()));
+   ensureCurrent();
+   if(!memberships.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string')){
+    throw new BookingPaymentSummaryError('UNVERIFIED');
+   }
+   if(!memberships.some(row=>String(row.tenant_id).toLowerCase()===scopedTenant&&row.role==='BUSINESS_OWNER')){
+    throw new BookingPaymentSummaryError('FORBIDDEN');
+   }
+
+   const query=new URLSearchParams({tenantId:scopedTenant,bookingId:scopedBooking});
+   const response=await read(transport(bookingApiOrigin+'/api/bookings/payment-summary?'+query,{...readOptions,headers:authorization}));
+   ensureCurrent();
+   handleAuthentication(response);
+   if(response.status===403)throw new BookingPaymentSummaryError('FORBIDDEN');
+   if(response.status===404)throw new BookingPaymentSummaryError('NOT_AVAILABLE');
+   const value:unknown=await read(response.json());
+   ensureCurrent();
+   if(response.status===422&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNSUPPORTED_CONFIG'){
+    throw new BookingPaymentSummaryError('UNSUPPORTED_CONFIG');
+   }
+   if(response.status===200&&exact(value,['ok','data'])&&value.ok===true){
+    const summary=parseBookingPaymentSummary(value.data,scopedTenant,scopedBooking);
+    if(summary)return immutableDetailing(summary);
+   }
+   throw new BookingPaymentSummaryError('UNVERIFIED');
+  }catch(error){
+   if(error instanceof BookingPaymentSummaryError)throw error;
+   if(!current()||controller.signal.aborted)throw aborted();
+   throw new BookingPaymentSummaryError('UNVERIFIED');
+  }finally{
+   clearTimeout(deadline);
+   signal?.removeEventListener('abort',cancel);
+   bookingAnswerReads.delete(controller);
+  }
+ }
  async function readConfirmationReceiptStatus(tenantId:string,bookingId:string):Promise<ConfirmationReceiptStatus>{
   if(!token||!userId||!bookingApiOrigin)throw new ConfirmationReceiptStatusError('UNAUTHENTICATED','Sign in with the configured notification service.');
   if(!uuid(tenantId)||!uuid(bookingId))throw new ConfirmationReceiptStatusError('INVALID_REQUEST','Select a valid business and booking.');
@@ -2224,6 +2298,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   acknowledgePaymentAttention,
   readPaymentAttention,
   readBookingFormAnswers,
+  readBookingPaymentSummary,
   readBookingCancellation:(tenantId:string,bookingId:string,signal?:AbortSignal)=>bookingCancellation(tenantId,bookingId,'read',signal),
   cancelOwnerBooking,
   saveBusinessImportDraft,discoverBusinessImportDraft,readBusinessImportDraft,
