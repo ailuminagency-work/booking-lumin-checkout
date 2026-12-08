@@ -61,6 +61,7 @@ import { createReservationWriter } from './reservation';
 import { createPoolConfirmationOutboxDriver, type ConfirmationOutboxDriver } from './confirmation-outbox-driver';
 import { createStagingConfirmationDeliveryProvider } from './confirmation-delivery-provider';
 import { createOwnerBookingsListReader, createOwnerBookingDetailReader } from './owner-bookings';
+import { createOwnerBookingPeriodCountsReader } from './owner-booking-period-counts';
 import { createOwnerPaymentReviewsReader } from './owner-payment-reviews';
 import { createOwnerPaymentConnectionsReader } from './owner-payment-connections';
 import { createOwnerBookingCancelWriter } from './owner-booking-cancel';
@@ -206,7 +207,7 @@ function main(): void {
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_NOTIFICATION_AUTHORING==='1'?{notificationAuthoring:true,notificationPlannerConfig:createNotificationPlannerConfigApi(pool),confirmationReceiptStatus:createConfirmationReceiptStatusReader(pool),confirmationReceiptHistory:createConfirmationReceiptHistoryReader(pool)}:{}),
     ...(paymentAttentionVisibilityEnabled(process.env)?{ownerPaymentAttention:createOwnerPaymentAttentionReader(pool)}:{}),
     ...(paymentAttentionAcknowledgmentEnabled(process.env)?{ownerPaymentAttentionAcknowledger:createOwnerPaymentAttentionAcknowledger(pool)}:{}),
-    ...(ownerBookingOperationsEnabled(process.env)?{bookingFormAnswers:createBookingFormAnswersReader(pool),ownerBookings:createOwnerBookingsListReader(pool),ownerPaymentReviews:createOwnerPaymentReviewsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerBookingPaymentSummary:createOwnerBookingPaymentSummaryReader(pool),ownerBookingCancel:createOwnerBookingCancelWriter(pool)}:{}),
+    ...(ownerBookingOperationsEnabled(process.env)?{bookingFormAnswers:createBookingFormAnswersReader(pool),ownerBookings:createOwnerBookingsListReader(pool),ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),ownerPaymentReviews:createOwnerPaymentReviewsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerBookingPaymentSummary:createOwnerBookingPaymentSummaryReader(pool),ownerBookingCancel:createOwnerBookingCancelWriter(pool)}:{}),
     // Its OWN flag: a deployment may want the booking surfaces on before any
     // payment connection exists to look at, and this one is read-only.
     ...(paymentConnectionVisibilityEnabled(process.env)?{ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool)}:{}),

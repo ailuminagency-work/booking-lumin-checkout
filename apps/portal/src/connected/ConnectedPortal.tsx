@@ -13,13 +13,13 @@ import {ConnectedBookingFormLoader} from './ConnectedBookingFormLoader';
 import {ConnectedBusinessOnboarding} from './ConnectedBusinessOnboarding';
 import {ConnectedBusinessImportDraft} from './ConnectedBusinessImportDraft';
 import {ConnectedWebsiteDiscovery} from './ConnectedWebsiteDiscovery';
-import type {BusinessProfile} from '@lumin/contracts';
+import type {BusinessProfile,OwnerBookingPeriodCounts} from '@lumin/contracts';
 const noReadFailures={bookings:false,services:false};
 const readDeadlineMs=15_000;
 const sessionExpiredMessage='Please sign in again to view your business records.';
 type ReadOutcome<T>={status:'fulfilled';value:T}|{status:'unavailable'};
 
-function readByDeadline<T>(request:Promise<T>,onSettled:()=>void):Promise<ReadOutcome<T>>{
+function readByDeadline<T>(request:Promise<T>,onSettled:()=>void,onTimeout?:()=>void):Promise<ReadOutcome<T>>{
  return new Promise(resolve=>{
   const finish=(outcome:ReadOutcome<T>)=>{
    clearTimeout(deadline);
@@ -27,7 +27,7 @@ function readByDeadline<T>(request:Promise<T>,onSettled:()=>void):Promise<ReadOu
    onSettled();
    resolve(outcome);
   };
-  const deadline=setTimeout(()=>resolve({status:'unavailable'}),readDeadlineMs);
+  const deadline=setTimeout(()=>{onTimeout?.();resolve({status:'unavailable'});},readDeadlineMs);
   void request.then(value=>finish({status:'fulfilled',value}),()=>finish({status:'unavailable'}));
  });
 }
@@ -70,7 +70,12 @@ export function ConnectedPortal({
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[members,setMembers]=useState<Membership[]>([]),[tenant,setTenant]=useState('');
  const [drafts,setDrafts]=useState<BookingRow[]>([]),[services,setServices]=useState<ServiceRow[]>([]),[signedIn,setSignedIn]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');const generation=useRef(0),sessionGeneration=useRef(0),lastPath=useRef(location.pathname);
  const [readFailures,setReadFailures]=useState(noReadFailures);
+ const [periodCounts,setPeriodCounts]=useState<{
+  client:ReturnType<typeof createRuntimeClient>;value:OwnerBookingPeriodCounts;auth:number;
+ }|null>(null);
+ const periodRead=useRef<AbortController|null>(null);
  const verifiedAuth=useRef<number|undefined>(undefined);
+ useEffect(()=>()=>periodRead.current?.abort(),[client]);
  useEffect(()=>{generation.current++;sessionGeneration.current++;verifiedAuth.current=undefined;setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setReadFailures(noReadFailures);setEmail('');setPassword('');setError('');setBusy(false);return()=>{generation.current++;sessionGeneration.current++;client?.signOut();}},[client]);
  // Defer consuming the one-use callback until the effect survives StrictMode's setup/cleanup probe.
  useEffect(()=>{
@@ -123,15 +128,21 @@ export function ConnectedPortal({
   setDrafts([]);
   setServices([]);
   setReadFailures(noReadFailures);
+  setPeriodCounts(null);
+  periodRead.current?.abort();
+  const countController=location.pathname==='/'&&config.bookingApiOrigin?new AbortController():null;
+  periodRead.current=countController;
 
-  const [bookings,catalog]=await Promise.all([
+  const [bookings,catalog,counts]=await Promise.all([
    readByDeadline(client.bookings(id),hasCurrentAuth),
    readByDeadline(client.services(id,true),hasCurrentAuth),
+   countController?readByDeadline(client.readOwnerBookingPeriodCounts(id,countController.signal),hasCurrentAuth,()=>countController.abort()):undefined,
   ]);
   if(current!==generation.current||!hasCurrentAuth())return;
 
   if(bookings.status==='fulfilled')setDrafts(bookings.value);
   if(catalog.status==='fulfilled')setServices(catalog.value);
+  if(counts?.status==='fulfilled')setPeriodCounts({client,value:counts.value,auth:client.authContextRevision()});
   setReadFailures({bookings:bookings.status==='unavailable',services:catalog.status==='unavailable'});
   setBusy(false);
  }
@@ -160,6 +171,8 @@ export function ConnectedPortal({
   generation.current++;
   sessionGeneration.current++;
   verifiedAuth.current=undefined;
+  periodRead.current?.abort();
+  setPeriodCounts(null);
   client?.signOut();
   setSignedIn(false);
   setMembers([]);
@@ -176,6 +189,8 @@ export function ConnectedPortal({
  const creation=signedIn&&staging&&config.bookingApiOrigin?client?.businessCreationState():undefined,creationLocked=creation?.phase==='checking'||creation?.phase==='creating'||creation?.phase==='unknown'||(creation&&client?.simpleOfferLocked());
  async function openCreatedBusiness(profile:BusinessProfile){if(!client)return;const at=sessionGeneration.current,context=generation.current;const own=await client.memberships();if(context!==generation.current)throw Error('The selected business changed. Open the created business again after reviewing its receipt.');if(at!==sessionGeneration.current)throw Error('The signed-in account changed. Sign in again before opening the created business.');if(!own.some(member=>member.tenant_id===profile.tenantId&&member.role==='BUSINESS_OWNER'))throw Error('The created business owner membership could not be verified. The creation receipt is retained. Refresh it before opening.');setMembers(own);setTenant(profile.tenantId);await load(profile.tenantId);}
  const role = members.find(member => member.tenant_id === tenant)?.role;
+ const currentPeriodCounts=periodCounts&&periodCounts.client===client&&periodCounts.value.tenantId===tenant
+  &&periodCounts.auth===client?.authContextRevision()?periodCounts.value:null;
  const authRevision=verifiedAuth.current;
  const readBusinessTimezone=useMemo(()=>{
   if(!client||!tenant||role!=='BUSINESS_OWNER'||!config.bookingApiOrigin)return undefined;
@@ -230,7 +245,7 @@ export function ConnectedPortal({
     {members.length > 0 && <><label>Business<select disabled={busy||creationLocked} value={tenant} onChange={e => {setTenant(e.target.value); void load(e.target.value)}}>
      {members.map(m => <option key={m.tenant_id} value={m.tenant_id}>{m.tenant_id}  -  {m.role}</option>)}
     </select></label><button disabled={busy} onClick={() => void load(tenant)}>Refresh</button></>}
-   </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} <ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/> {members.length === 0 ? <p>No business membership is assigned to this account.</p> : <PortalRoutes mode="connected" dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={<ConnectedSettings client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={<ConnectedBookingDetail client={client} tenantId={tenant} services={services} canReadPaymentSummary={role==='BUSINESS_OWNER'&&!!config.bookingApiOrigin}/>} services={serviceList} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
+   </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} <ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/> {members.length === 0 ? <p>No business membership is assigned to this account.</p> : <PortalRoutes mode="connected" dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={<ConnectedSettings client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={<ConnectedBookingDetail client={client} tenantId={tenant} services={services} canReadPaymentSummary={role==='BUSINESS_OWNER'&&!!config.bookingApiOrigin}/>} services={serviceList} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
   {error && <p role="alert">{error}</p>}
  </PortalShell>;
 }

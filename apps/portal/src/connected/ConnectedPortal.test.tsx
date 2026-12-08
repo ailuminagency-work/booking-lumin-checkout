@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {ConnectedPortal} from './ConnectedPortal';
 const tenant='11111111-1111-4111-8111-111111111111',user='22222222-2222-4222-8222-222222222222',service='33333333-3333-4333-8333-333333333333';
@@ -13,6 +13,41 @@ function setup(role:string,publish:()=>Promise<Response>,readCatalog:()=>Promise
  vi.stubGlobal('fetch',fetcher);render(<MemoryRouter initialEntries={['/embed']}><ConnectedPortal config={config} staging/></MemoryRouter>);return fetcher;
 }
 async function login(){fireEvent.change(screen.getByLabelText('Email'),{target:{value:'owner@example.test'}});fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fixture-only'}});fireEvent.click(screen.getByText('Sign in'));await screen.findByText('Sign out');}
+it('refreshes actual scheduled counts without treating unavailable or wrong-business totals as zero',async()=>{
+ let countsResponse=()=>new Response('{}',{status:503});
+ const fetcher=vi.fn<typeof fetch>(async(input,options)=>{
+  const url=new URL(String(input));
+  if(url.pathname==='/auth/v1/token')return json({access_token:'synthetic-owner-private-token'});
+  if(url.pathname==='/auth/v1/user')return json({id:user});
+  if(url.pathname==='/rest/v1/tenant_members')return json([{tenant_id:tenant,role:'BUSINESS_OWNER'}]);
+  if(url.pathname==='/rest/v1/services')return catalog();
+  if(url.pathname==='/rest/v1/bookings')return json([]);
+  if(url.pathname==='/api/bookings/dashboard-counts'){
+   expect(url.search).toBe('?tenantId='+tenant);
+   expect(options?.method).toBe('GET');
+   expect(options?.headers).toEqual({Authorization:'Bearer synthetic-owner-private-token'});
+   return countsResponse();
+  }
+  throw Error('Unexpected fixture request');
+ });
+ vi.stubGlobal('fetch',fetcher);
+ render(<MemoryRouter initialEntries={['/']}><ConnectedPortal config={config} staging/></MemoryRouter>);
+ await login();
+ const unavailable='Scheduled booking counts could not be verified. Use Refresh to try again.';
+ await screen.findByText(unavailable);
+ const data={tenantId:tenant,timezone:'America/Los_Angeles',localDate:'2026-03-08',
+  today:{confirmed:104,completed:1,cancelled:0},week:{confirmed:104,completed:2,cancelled:2},month:{confirmed:106,completed:3,cancelled:2}};
+ countsResponse=()=>json({ok:true,data});
+ fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+ const table=await screen.findByRole('table',{name:/By scheduled start in America\/Los_Angeles/});
+ expect(within(table).getByRole('row',{name:'Today 104 1 0'})).toBeVisible();
+ expect(within(table).getByRole('row',{name:'This month 106 3 2'})).toBeVisible();
+ countsResponse=()=>json({ok:true,data:{...data,tenantId:service}});
+ fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+ await screen.findByText(unavailable);
+ expect(screen.queryByRole('table',{name:/By scheduled start/})).toBeNull();
+ expect(screen.getByRole('heading',{name:'Bookings loaded'})).toBeVisible();
+});
 it.each(['Bookings','Dashboard'])('refreshes connected bookings when the owner returns to %s from another portal section',async(link)=>{
  let showBooking=false;
  const reference='LMN-RETURNED-BOOKING',bookingId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

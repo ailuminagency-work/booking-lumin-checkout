@@ -16,6 +16,7 @@ export * from "./service";
 export * from "./pricing";
 export * from "./availability";
 export * from "./booking";
+export * from "./owner-booking-period-counts";
 export * from "./payment";
 export * from "./paymentConnection";
 export * from "./integrations";

@@ -65,6 +65,7 @@ export interface PaidJourneyRollbackInput {readonly expectedCurrentVersionId:str
 export interface PaidJourneyRollbackReceipt extends PaidJourneyVersionInstallation {readonly schemaVersion:1;readonly tenantId:string;readonly flowId:string;readonly draftRevision:number}
 export type PaidJourneyRollbackState=Readonly<{phase:'ready'}>|Readonly<{phase:'rolling_back'|'unknown';flowId:string;expectedCurrentVersionId:string;targetVersionId:string}>|Readonly<{phase:'verified';receipt:PaidJourneyRollbackReceipt}>;
 import {BookingState,OwnerBookingFormAnswers,PaymentState} from '@lumin/contracts';
+import {OwnerBookingPeriodCounts} from '@lumin/contracts';
 import {parseBookingPaymentSummary,BookingPaymentSummaryError,type BookingPaymentSummary} from './booking-payment-summary';
 export {BookingPaymentSummaryError} from './booking-payment-summary';
 export type {BookingPaymentSummary} from './booking-payment-summary';
@@ -1785,6 +1786,24 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   }catch(error){if(error instanceof BookingFormAnswersError)throw error;if(!current()||controller.signal.aborted)throw aborted();throw new BookingFormAnswersError('UNVERIFIED','Saved form answers could not be verified.');}
   finally{clearTimeout(deadline);signal?.removeEventListener('abort',cancel);bookingAnswerReads.delete(controller);}
  }
+ async function readOwnerBookingPeriodCounts(tenantId:string,signal?:AbortSignal):Promise<OwnerBookingPeriodCounts>{
+  const unavailable=()=>new Error('Scheduled booking counts could not be verified.');
+  if(!bookingApiOrigin||!token||!userId||!uuid(tenantId)||signal?.aborted)throw unavailable();
+  const context=generation;
+  const scopedTenant=tenantId.toLowerCase();
+  const response=await transport(bookingApiOrigin+'/api/bookings/dashboard-counts?tenantId='+encodeURIComponent(scopedTenant),{
+   method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+   headers:{Authorization:`Bearer ${token}`},...(signal?{signal}:{}),
+  });
+  if(signal?.aborted||context!==generation||response.redirected)throw unavailable();
+  if(response.status===401){signOut();throw unavailable();}
+  if(response.status!==200)throw unavailable();
+  const body:unknown=await response.json();
+  if(signal?.aborted||context!==generation||!exact(body,['ok','data'])||body.ok!==true)throw unavailable();
+  const parsed=OwnerBookingPeriodCounts.safeParse(body.data);
+  if(!parsed.success||parsed.data.tenantId!==scopedTenant)throw unavailable();
+  return parsed.data;
+ }
  async function readBookingPaymentSummary(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingPaymentSummary>{
   if(!token||!userId)throw new BookingPaymentSummaryError('UNAUTHENTICATED');
   if(!bookingApiOrigin)throw new BookingPaymentSummaryError('UNSUPPORTED_CONFIG');
@@ -1856,21 +1875,26 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    bookingAnswerReads.delete(controller);
   }
  }
- async function readConfirmationReceiptStatus(tenantId:string,bookingId:string):Promise<ConfirmationReceiptStatus>{
+ async function readConfirmationReceiptStatus(tenantId:string,bookingId:string,{signal}:{signal?:AbortSignal}={}):Promise<ConfirmationReceiptStatus>{
   if(!token||!userId||!bookingApiOrigin)throw new ConfirmationReceiptStatusError('UNAUTHENTICATED','Sign in with the configured notification service.');
   if(!uuid(tenantId)||!uuid(bookingId))throw new ConfirmationReceiptStatusError('INVALID_REQUEST','Select a valid business and booking.');
   tenantId=tenantId.toLowerCase();bookingId=bookingId.toLowerCase();const at=generation,actor=userId,credential=token;
   const current=()=>at===generation&&actor===userId&&credential===token;
+  const requireCurrent=()=>{
+   if(!current())throw new ConfirmationReceiptStatusError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');
+   if(signal?.aborted)throw new ConfirmationReceiptStatusError('UNVERIFIED','Confirmation receipt check was cancelled.');
+  };
+  requireCurrent();
   let memberships:Record<string,unknown>[];
-  try{memberships=rows(await request(`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,'GET',undefined,true));}catch{if(!current())throw new ConfirmationReceiptStatusError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');throw new ConfirmationReceiptStatusError('UNVERIFIED','Fresh owner membership could not be verified.');}
-  if(!current())throw new ConfirmationReceiptStatusError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');
+  try{memberships=rows(await request(`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,'GET',undefined,true,signal));}catch{requireCurrent();throw new ConfirmationReceiptStatusError('UNVERIFIED','Fresh owner membership could not be verified.');}
+  requireCurrent();
   if(!memberships.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string')||!memberships.some(row=>String(row.tenant_id).toLowerCase()===tenantId&&row.role==='BUSINESS_OWNER'))throw new ConfirmationReceiptStatusError('FORBIDDEN','Fresh owner membership for this exact business is required.');
   let response:Response,value:unknown;
-  try{response=await transport(bookingApiOrigin+'/api/confirmation-receipts?tenantId='+encodeURIComponent(tenantId)+'&bookingId='+encodeURIComponent(bookingId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});}catch{throw new ConfirmationReceiptStatusError('UNVERIFIED','Receipt recording status could not be verified.');}
-  if(!current())throw new ConfirmationReceiptStatusError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');
+  try{response=await transport(bookingApiOrigin+'/api/confirmation-receipts?tenantId='+encodeURIComponent(tenantId)+'&bookingId='+encodeURIComponent(bookingId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`},...(signal?{signal}:{})});}catch{requireCurrent();throw new ConfirmationReceiptStatusError('UNVERIFIED','Receipt recording status could not be verified.');}
+  requireCurrent();
   if(response.status===401){signOut();throw new ConfirmationReceiptStatusError('UNAUTHENTICATED','Please sign in again before checking recorded receipts.');}
-  try{value=await response.json();}catch{throw new ConfirmationReceiptStatusError('UNVERIFIED','Receipt recording status could not be verified.');}
-  if(!current())throw new ConfirmationReceiptStatusError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');
+  try{value=await response.json();}catch{requireCurrent();throw new ConfirmationReceiptStatusError('UNVERIFIED','Receipt recording status could not be verified.');}
+  requireCurrent();
   if(response.status===200&&exact(value,['ok','data'])&&value.ok===true){const receipt=ConfirmationReceiptStatus.safeParse(value.data);if(receipt.success&&receipt.data.tenantId===tenantId&&receipt.data.bookingId===bookingId)return receipt.data;}
   if(exact(value,['ok','code'])&&value.ok===false){
    if(response.status===403&&value.code==='FORBIDDEN')throw new ConfirmationReceiptStatusError('FORBIDDEN','Only an authorized owner can check recorded receipts.');
@@ -1879,21 +1903,26 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   }
   throw new ConfirmationReceiptStatusError('UNVERIFIED','Receipt recording status could not be verified.');
  }
- async function readConfirmationReceiptHistory(tenantId:string,bookingId:string):Promise<ConfirmationReceiptHistory>{
+ async function readConfirmationReceiptHistory(tenantId:string,bookingId:string,{signal}:{signal?:AbortSignal}={}):Promise<ConfirmationReceiptHistory>{
   if(!token||!userId||!bookingApiOrigin)throw new ConfirmationReceiptHistoryError('UNAUTHENTICATED','Sign in with the configured notification service.');
   if(!uuid(tenantId)||!uuid(bookingId))throw new ConfirmationReceiptHistoryError('INVALID_REQUEST','Select a valid business and booking.');
   tenantId=tenantId.toLowerCase();bookingId=bookingId.toLowerCase();const at=generation,actor=userId,credential=token;
   const current=()=>at===generation&&actor===userId&&credential===token;
+  const requireCurrent=()=>{
+   if(!current())throw new ConfirmationReceiptHistoryError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');
+   if(signal?.aborted)throw new ConfirmationReceiptHistoryError('UNVERIFIED','Confirmation receipt check was cancelled.');
+  };
+  requireCurrent();
   let memberships:Record<string,unknown>[];
-  try{memberships=rows(await request(`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,'GET',undefined,true));}catch{if(!current())throw new ConfirmationReceiptHistoryError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');throw new ConfirmationReceiptHistoryError('UNVERIFIED','Fresh owner membership could not be verified.');}
-  if(!current())throw new ConfirmationReceiptHistoryError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');
+  try{memberships=rows(await request(`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,'GET',undefined,true,signal));}catch{requireCurrent();throw new ConfirmationReceiptHistoryError('UNVERIFIED','Fresh owner membership could not be verified.');}
+  requireCurrent();
   if(!memberships.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string')||!memberships.some(row=>String(row.tenant_id).toLowerCase()===tenantId&&row.role==='BUSINESS_OWNER'))throw new ConfirmationReceiptHistoryError('FORBIDDEN','Fresh owner membership for this exact business is required.');
   let response:Response,value:unknown;
-  try{response=await transport(bookingApiOrigin+'/api/confirmation-receipt-history?tenantId='+encodeURIComponent(tenantId)+'&bookingId='+encodeURIComponent(bookingId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});}catch{if(!current())throw new ConfirmationReceiptHistoryError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');throw new ConfirmationReceiptHistoryError('UNVERIFIED','Receipt history could not be verified.');}
-  if(!current())throw new ConfirmationReceiptHistoryError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');
+  try{response=await transport(bookingApiOrigin+'/api/confirmation-receipt-history?tenantId='+encodeURIComponent(tenantId)+'&bookingId='+encodeURIComponent(bookingId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`},...(signal?{signal}:{})});}catch{requireCurrent();throw new ConfirmationReceiptHistoryError('UNVERIFIED','Receipt history could not be verified.');}
+  requireCurrent();
   if(response.status===401){signOut();throw new ConfirmationReceiptHistoryError('UNAUTHENTICATED','Please sign in again before checking recorded receipts.');}
-  try{value=await response.json();}catch{if(!current())throw new ConfirmationReceiptHistoryError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');throw new ConfirmationReceiptHistoryError('UNVERIFIED','Receipt history could not be verified.');}
-  if(!current())throw new ConfirmationReceiptHistoryError('STALE_CONTEXT','The signed-in account changed. Refresh this booking again.');
+  try{value=await response.json();}catch{requireCurrent();throw new ConfirmationReceiptHistoryError('UNVERIFIED','Receipt history could not be verified.');}
+  requireCurrent();
   if(response.status===200&&exact(value,['ok','data'])&&value.ok===true){const receipt=ConfirmationReceiptHistory.safeParse(value.data);if(receipt.success&&receipt.data.tenantId===tenantId&&receipt.data.bookingId===bookingId){for(const row of receipt.data.receipts)Object.freeze(row);Object.freeze(receipt.data.receipts);return Object.freeze(receipt.data);}}
   if(exact(value,['ok','code'])&&value.ok===false){
    if(response.status===403&&value.code==='FORBIDDEN')throw new ConfirmationReceiptHistoryError('FORBIDDEN','Only an authorized owner can check recorded receipts.');
@@ -2350,7 +2379,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   acknowledgePaymentAttention,
   readPaymentAttention,
   readBookingFormAnswers,
-  readBookingPaymentSummary,
+  readBookingPaymentSummary,readOwnerBookingPeriodCounts,
   readBookingCancellation:(tenantId:string,bookingId:string,signal?:AbortSignal)=>bookingCancellation(tenantId,bookingId,'read',signal),
   cancelOwnerBooking,
   saveBusinessImportDraft,discoverBusinessImportDraft,readBusinessImportDraft,

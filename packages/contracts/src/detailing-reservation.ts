@@ -1,10 +1,30 @@
 import {z} from 'zod';
+import {Address} from './booking';
 import {DetailingQuoteInput,DetailingQuoteReceipt,SaveDetailingDraft} from './detailing-publication';
 const Id=z.string().guid().regex(/^[0-9a-f-]+$/);
 const Instant=z.string().datetime().refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v);
 export const DetailingReservationInput=z.object({schemaVersion:z.literal(1),idempotencyKey:z.string().min(16).max(128).regex(/^[A-Za-z0-9_-]+$/),selection:DetailingQuoteInput,customer:z.object({name:SaveDetailingDraft.shape.name,email:z.string().max(254).email().refine(s=>s===s.trim()&&!/[\u0000-\u001f\u007f]/.test(s))}).strict(),requestedStart:Instant}).strict();
 export type DetailingReservationInput=z.infer<typeof DetailingReservationInput>;
-export const DetailingRequestReceipt=z.object({schemaVersion:z.literal(1),versionId:Id,installationId:Id,serviceId:Id,bookingId:Id,reference:z.string().regex(/^LMN-[A-Z0-9]{6,32}$/),selection:DetailingQuoteInput,pricing:DetailingQuoteReceipt.shape.pricing,slot:z.object({start:Instant,end:Instant}).strict(),state:z.literal('draft'),confirmed:z.literal(false),paymentMode:z.literal('unavailable')}).strict().refine(r=>Date.parse(r.slot.end)>Date.parse(r.slot.start)&&DetailingQuoteReceipt.safeParse({schemaVersion:1,versionId:r.versionId,installationId:r.installationId,serviceId:r.serviceId,expiresAt:r.slot.end,pricingModel:'package_subtotal_vehicle_multiplier',selection:r.selection,pricing:r.pricing,bookingMode:'unavailable',paymentMode:'unavailable'}).success);
+const RequestReceipt=z.object({versionId:Id,installationId:Id,serviceId:Id,bookingId:Id,reference:z.string().regex(/^LMN-[A-Z0-9]{6,32}$/),selection:DetailingQuoteInput,pricing:DetailingQuoteReceipt.shape.pricing,slot:z.object({start:Instant,end:Instant}).strict(),state:z.literal('draft'),confirmed:z.literal(false),paymentMode:z.literal('unavailable')}).strict();
+const verifiedQuote=(r:z.infer<typeof RequestReceipt>)=>Date.parse(r.slot.end)>Date.parse(r.slot.start)&&DetailingQuoteReceipt.safeParse({schemaVersion:1,versionId:r.versionId,installationId:r.installationId,serviceId:r.serviceId,expiresAt:r.slot.end,pricingModel:'package_subtotal_vehicle_multiplier',selection:r.selection,pricing:r.pricing,bookingMode:'unavailable',paymentMode:'unavailable'}).success;
+export const DetailingRequestReceipt=z.object({schemaVersion:z.literal(1),...RequestReceipt.shape}).strict().refine(verifiedQuote);
 export type DetailingRequestReceipt=z.infer<typeof DetailingRequestReceipt>;
+
+const addressText=(max:number)=>z.string().refine(value=>!/[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/u.test(value))
+ .transform(value=>value.replace(/^ +| +$/g,''))
+ .refine(value=>value.length>0&&Array.from(value).length<=max);
+const BookingAddress=Address.extend({
+ line1:addressText(300),line2:addressText(300).optional(),city:addressText(100),region:addressText(100).optional(),
+ postalCode:addressText(30).optional(),country:addressText(2).refine(value=>/^[A-Za-z]{2}$/.test(value)).transform(value=>value.toUpperCase()),
+}).strict();
+const FulfillmentSelection=DetailingQuoteInput.extend({locationId:DetailingQuoteInput.shape.locationId.unwrap()}).strict();
+export const DetailingFulfillmentReservationInput=DetailingReservationInput.extend({
+ schemaVersion:z.literal(2),selection:FulfillmentSelection,address:BookingAddress.optional(),
+}).strict();
+export type DetailingFulfillmentReservationInput=z.infer<typeof DetailingFulfillmentReservationInput>;
+export const DetailingFulfillmentRequestReceipt=z.object({
+ schemaVersion:z.literal(2),...RequestReceipt.shape,selection:FulfillmentSelection,
+}).strict().refine(verifiedQuote);
+export type DetailingFulfillmentRequestReceipt=z.infer<typeof DetailingFulfillmentRequestReceipt>;
 export const DetailingHoldReceipt=z.object({schemaVersion:z.literal(1),versionId:Id,installationId:Id,serviceId:Id,bookingId:Id,holdId:Id,status:z.literal('active'),expiresAt:Instant}).strict();
 export type DetailingHoldReceipt=z.infer<typeof DetailingHoldReceipt>;
