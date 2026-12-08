@@ -207,9 +207,11 @@ const DETAIL_SQL = `select jsonb_build_object(
  left join public.customers c on c.id = b.customer_id and c.tenant_id = b.tenant_id
  left join public.payments p on p.id = b.payment_id and p.tenant_id = b.tenant_id
  where b.tenant_id = $1::uuid and b.id = $2::uuid`;
-const RECEIPTS_SQL = `select channel, to_char(delivered_at at time zone 'UTC',${ISO}) as delivered_at
- from public.confirmation_delivery_receipts where tenant_id = $1::uuid and booking_id = $2::uuid
- order by delivered_at, channel limit 10`;
+// The owner-only membership check precedes this scoped service-only read. The
+// receipt ledger itself intentionally grants no direct access to service_role.
+const RECEIPTS_SQL = `select channel, to_char(recorded_at at time zone 'UTC',${ISO}) as delivered_at
+ from public.outbox_confirmation_receipt_history($1::uuid,$2::uuid)
+ order by recorded_at, channel limit 10`;
 const REFUNDS_SQL = `select amount, currency, reason, provider, to_char(created_at at time zone 'UTC',${ISO}) as created_at
  from public.refunds where tenant_id = $1::uuid and booking_id = $2::uuid
  order by created_at, id limit 50`;
@@ -245,7 +247,15 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
       await client.query('select lumin.flow_actor($1::uuid,$2::uuid,false)', [actor, tenant]);
       const core = await client.query(DETAIL_SQL, [tenant, booking]);
       if (core.rows.length !== 1) throw new FlowError('NOT_AVAILABLE');
-      const receipts = await client.query(RECEIPTS_SQL, [tenant, booking]);
+      // flow_actor locks the active tenant and this actor's membership for this
+      // transaction. Staff may read the core booking without owner-only receipts.
+      const membership = await client.query<{role: string}>(
+        'select role from public.tenant_members where tenant_id=$1::uuid and user_id=$2::uuid',
+        [tenant, actor],
+      );
+      const receipts = membership.rows[0]?.role === 'BUSINESS_OWNER'
+        ? (await client.query(RECEIPTS_SQL, [tenant, booking])).rows
+        : [];
       const refunds = await client.query(REFUNDS_SQL, [tenant, booking]);
       const history = await client.query(HISTORY_SQL, [tenant, booking]);
       await client.query('commit');
@@ -293,7 +303,7 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
       // Defensive: a booking predating the trail still reports its creation.
       if (!activity.some((entry) => entry.kind === 'booking.created')) activity.push({kind: 'booking.created', at: String(b.createdAt), detail: null, seq: -1});
       if (payment) activity.push({kind: `payment.${payment.state}`, at: payment.createdAt, detail: `${payment.provider}`, seq: 0});
-      for (const row of receipts.rows) activity.push({kind: `confirmation.delivered.${String(row.channel)}`, at: String(row.delivered_at), detail: null, seq: 0});
+      for (const row of receipts) activity.push({kind: `confirmation.delivered.${String(row.channel)}`, at: String(row.delivered_at), detail: null, seq: 0});
       for (const refund of refundRows) activity.push({kind: 'refund.recorded', at: refund.createdAt, detail: refund.reason, seq: 0});
       activity.sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : y.seq - x.seq));
       const parsed = OwnerBookingDetail.safeParse({
