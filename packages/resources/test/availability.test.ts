@@ -34,6 +34,51 @@ describe("exclusive resource: at most one overlapping reservation", () => {
   });
 });
 
+describe("exclusive vehicle rental interval boundaries", () => {
+  const van = exclusiveVehicle();
+  const reserved = [heldReservation("rental-1", van.id)];
+
+  it.each([
+    { relation: "contained in the existing rental", start: "14:30", end: "15:30", remaining: 0 },
+    { relation: "containing the entire existing rental", start: "13:30", end: "16:30", remaining: 0 },
+    { relation: "overlapping the existing pickup", start: "13:30", end: "14:30", remaining: 0 },
+    { relation: "overlapping the existing return", start: "15:30", end: "16:30", remaining: 0 },
+    { relation: "ending exactly when the existing rental starts", start: "13:00", end: "14:00", remaining: 1 },
+    { relation: "starting exactly when the existing rental ends", start: "16:00", end: "17:00", remaining: 1 },
+  ])("reports $remaining remaining for a rental $relation", ({ start, end, remaining }) => {
+    const requested = {
+      start: `2026-01-01T${start}:00.000Z`,
+      end: `2026-01-01T${end}:00.000Z`,
+    };
+    expect(resourceAvailability(van, reserved, requested, NOW)).toBe(remaining);
+    expect(canReserve(van, reserved, requested, NOW)).toBe(remaining === 1);
+  });
+
+  it.each([
+    {
+      transition: "spring forward",
+      occupied: { start: "2026-03-08T01:30:00-08:00", end: "2026-03-08T03:30:00-07:00" },
+      overlapping: { start: "2026-03-08T10:15:00.000Z", end: "2026-03-08T10:45:00.000Z" },
+      adjacent: { start: "2026-03-08T03:30:00-07:00", end: "2026-03-08T04:30:00-07:00" },
+    },
+    {
+      transition: "fall back with a repeated wall time",
+      occupied: { start: "2026-11-01T01:15:00-07:00", end: "2026-11-01T01:15:00-08:00" },
+      overlapping: { start: "2026-11-01T08:45:00.000Z", end: "2026-11-01T09:45:00.000Z" },
+      adjacent: { start: "2026-11-01T01:15:00-08:00", end: "2026-11-01T02:15:00-08:00" },
+    },
+  ])("uses elapsed instants at $transition", ({ occupied, overlapping, adjacent }) => {
+    const asUtc = (timestamp: string) => new Date(timestamp).toISOString();
+    const confirmed = [ResourceReservation.parse(heldReservation("rental-dst", van.id, {
+      status: "consumed",
+      slotStart: asUtc(occupied.start),
+      slotEnd: asUtc(occupied.end),
+    }))];
+    expect(resourceAvailability(van, confirmed, { start: asUtc(overlapping.start), end: asUtc(overlapping.end) }, NOW)).toBe(0);
+    expect(resourceAvailability(van, confirmed, { start: asUtc(adjacent.start), end: asUtc(adjacent.end) }, NOW)).toBe(1);
+  });
+});
+
 describe("pooled resource capacity 3: 3 ok, 4th denied", () => {
   const crew = pooledCrew(3);
 
@@ -65,6 +110,51 @@ describe("pooled resource capacity 3: 3 ok, 4th denied", () => {
       heldReservation("r3", crew.id),
     ];
     expect(resourceAvailability(crew, threeMixed, SLOT, NOW)).toBe(0);
+  });
+});
+
+describe("pooled resource reservation quantities", () => {
+  const crew = pooledCrew(6);
+
+  it("counts active pooled units alongside a legacy one-unit reservation", () => {
+    const legacy = ResourceReservation.parse(heldReservation("legacy", crew.id));
+    const held = ResourceReservation.parse({ ...heldReservation("party", crew.id), quantity: 2 });
+    const confirmed = ResourceReservation.parse({
+      ...heldReservation("confirmed", crew.id, { status: "consumed" }),
+      quantity: 2,
+    });
+    const expired = ResourceReservation.parse({
+      ...heldReservation("expired", crew.id, { expiresAt: "2026-01-01T11:00:00.000Z" }),
+      quantity: 4,
+    });
+    const later = ResourceReservation.parse({
+      ...heldReservation("later", crew.id, { slotStart: LATER_SLOT.start, slotEnd: LATER_SLOT.end }),
+      quantity: 3,
+    });
+    const reservations = [legacy, held, confirmed, expired, later];
+    expect(legacy).not.toHaveProperty("quantity");
+    expect(held).toHaveProperty("quantity", 2);
+    expect(resourceAvailability(crew, reservations, SLOT, NOW)).toBe(1);
+    expect(canReserve(crew, reservations, SLOT, NOW, 1)).toBe(true);
+    expect(canReserve(crew, reservations, SLOT, NOW, 2)).toBe(false);
+  });
+
+  it("accepts the largest persisted reservation quantity", () => {
+    const record = ResourceReservation.parse({
+      ...heldReservation("large", crew.id),
+      quantity: 2_147_483_647,
+    });
+    expect(record).toHaveProperty("quantity", 2_147_483_647);
+    expect(resourceAvailability(crew, [record], SLOT, NOW)).toBe(0);
+  });
+
+  it.each([0, -1, 1.5, 2_147_483_648])("rejects invalid persisted reservation quantity %s", (quantity) => {
+    expect(ResourceReservation.safeParse({ ...heldReservation("invalid", crew.id), quantity }).success).toBe(false);
+  });
+
+  it("does not offer units if an overlapping active record has an unverified quantity", () => {
+    const invalid = { ...heldReservation("invalid", crew.id), quantity: 0 };
+    expect(resourceAvailability(crew, [invalid], SLOT, NOW)).toBe(0);
   });
 });
 
