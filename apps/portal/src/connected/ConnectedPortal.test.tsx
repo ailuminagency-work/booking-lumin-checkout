@@ -378,3 +378,39 @@ it('recognizes an authentication context already cleared by a private booking de
  expect(fetcher.mock.calls).toHaveLength(calls);
  expect(screen.queryByText('private-detail-auth-error')).toBeNull();
 });
+
+it.each([
+ {source:'service catalog',bookingsCount:'1',serviceCount:'Unavailable'},
+ {source:'bookings',bookingsCount:'Unavailable',serviceCount:'1'},
+])('keeps the verified Home section when the $source read fails and clears the error on Refresh',async({source,bookingsCount,serviceCount})=>{
+ let outage=true;
+ renderReadRecovery(
+  '/',
+  async()=>source==='bookings'&&outage?new Response('unavailable',{status:503}):json([recoveryBooking]),
+  async()=>source==='service catalog'&&outage?new Response('unavailable',{status:503}):catalog(),
+ );
+ await login();
+ const count=(label:string)=>screen.getByRole('heading',{name:label}).parentElement?.querySelector('strong');
+
+ await waitFor(()=>{
+  expect(count('Bookings loaded')).toHaveTextContent(bookingsCount);
+  expect(count('Active services loaded')).toHaveTextContent(serviceCount);
+ });
+ if(source==='bookings'){
+  expect(screen.getByText('Booking records could not be verified. Use Refresh to try again.')).toBeVisible();
+  expect(screen.queryByRole('heading',{name:'No bookings loaded'})).toBeNull();
+ }else{
+  expect(screen.getByRole('link',{name:recoveryBooking.reference})).toHaveAttribute('href','/bookings/'+recoveryBooking.id);
+  expect(screen.queryByText(/Booking records could not be verified/)).toBeNull();
+ }
+ expect(screen.getByText('Connected workspace')).toBeVisible();
+ expect(screen.queryByText('Providers inactive')).toBeNull();
+ expect(screen.queryByText(/payments and external providers remain inactive/)).toBeNull();
+
+ outage=false;
+ fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+ expect(await screen.findByRole('link',{name:recoveryBooking.reference})).toBeVisible();
+ expect(count('Bookings loaded')).toHaveTextContent('1');
+ expect(count('Active services loaded')).toHaveTextContent('1');
+ expect(screen.queryByText('Unavailable')).toBeNull();
+});

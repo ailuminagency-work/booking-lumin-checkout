@@ -32,7 +32,7 @@ export function PortalShell({children,tenantName,roleLabel,mode}:{children:React
    </nav>
    <div className="workspace-frame">
     <header className="topbar"><button ref={toggle} type="button" className="nav-toggle" aria-expanded={navOpen} aria-controls="portal-nav" onClick={()=>{setNavOpen(v=>!v);if(!navOpen)requestAnimationFrame(()=>{if(toggle.current?.getAttribute('aria-expanded')==='true')document.querySelector<HTMLAnchorElement>('#portal-nav a')?.focus();});}}><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button><div className="workspace-heading"><span className="topbar-brand">Booking Lumin</span><span className="workspace-divider" aria-hidden="true">/</span><span>{title}</span></div><span className="workspace-mode">{mode==='demo'?'Demo':'Connected workspace'}</span></header>
-    <main id="main-content" className="content" tabIndex={-1}><p className="workspace-notice" role="note"><span className="notice-dot" aria-hidden="true"/>{mode==='demo'?'Demo workspace  -  sample data stays in this app and is not synchronized.':'Connected records  -  payments and external providers remain inactive.'}</p>{children}</main>
+    <main id="main-content" className="content" tabIndex={-1}>{mode==='demo'&&<p className="workspace-notice" role="note"><span className="notice-dot" aria-hidden="true"/>Demo workspace  -  sample data stays in this app and is not synchronized.</p>}{children}</main>
    </div>
   </div>
  </div>;
