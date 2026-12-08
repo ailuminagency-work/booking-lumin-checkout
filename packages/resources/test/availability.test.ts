@@ -203,6 +203,65 @@ describe("non-overlapping reservations do not consume", () => {
     expect(overlaps(SLOT.start, SLOT.end, SLOT.end, LATER_SLOT.end)).toBe(false);
     expect(overlaps(SLOT.start, SLOT.end, "2026-01-01T15:00:00.000Z", "2026-01-01T17:00:00.000Z")).toBe(true);
   });
+
+  it("accepts a valid leap day with an explicit offset and preserves the UTC boundary", () => {
+    const slot = { start: "2028-02-29T22:00:00-05:00", end: "2028-02-29T23:00:00-05:00" };
+    const adjacent = heldReservation("leap-day-adjacent", crew.id, {
+      status: "consumed",
+      slotStart: "2028-03-01T04:00:00Z",
+      slotEnd: "2028-03-01T05:00:00Z",
+    });
+    expect(overlaps(slot.start, slot.end, adjacent.slotStart, adjacent.slotEnd)).toBe(false);
+    expect(resourceAvailability(crew, [adjacent], slot, NOW)).toBe(2);
+  });
+});
+
+describe("invalid reservation requests", () => {
+  const crew = pooledCrew(3);
+
+  it.each([
+    { reason: "unparseable start", start: "", end: SLOT.end },
+    { reason: "unparseable end", start: SLOT.start, end: "invalid date" },
+    { reason: "a leap day in a common year", start: "2026-02-29T10:00:00Z", end: "2026-03-01T11:00:00Z" },
+    { reason: "a day beyond the end of April", start: "2028-04-30T10:00:00-05:00", end: "2028-04-31T10:00:00-05:00" },
+    { reason: "zero duration", start: SLOT.start, end: SLOT.start },
+    { reason: "reversed endpoints", start: SLOT.end, end: SLOT.start },
+  ])("returns no capacity when nothing is reserved and the request has $reason", ({ start, end }) => {
+    const slot = { start, end };
+    expect(resourceAvailability(crew, [], slot, NOW)).toBe(0);
+    expect(canReserve(crew, [], slot, NOW)).toBe(false);
+
+    const requirements = [{
+      serviceId: "00000000-0000-0000-0000-0000000000aa",
+      resourceId: crew.id,
+      quantityRequired: 1,
+    }];
+    expect(resolveServiceRequirements(requirements, new Map([[crew.id, crew]]), [], slot, NOW))
+      .toMatchObject({ satisfiable: false, shortfalls: [{ remaining: 0, satisfied: false }] });
+  });
+
+  it.each([
+    { reason: "an impossible calendar date", start: "2026-02-29T10:00:00Z", end: "2026-03-01T11:00:00Z" },
+    { reason: "zero duration", start: SLOT.start, end: SLOT.start },
+    { reason: "reversed endpoints", start: SLOT.end, end: SLOT.start },
+  ])("counts an active reservation with $reason conservatively in either overlap order", ({ start, end }) => {
+    expect(overlaps(SLOT.start, SLOT.end, start, end)).toBe(true);
+    expect(overlaps(start, end, SLOT.start, SLOT.end)).toBe(true);
+    const booked = [heldReservation("unverified-window", crew.id, { slotStart: start, slotEnd: end, quantity: 2 })];
+    expect(resourceAvailability(crew, booked, SLOT, NOW)).toBe(1);
+  });
+
+  it.each([0, -1, 1.5, NaN, Infinity])("denies a request for %s units", quantity => {
+    expect(canReserve(crew, [], SLOT, NOW, quantity)).toBe(false);
+  });
+
+  it("accepts valid requested quantities through the PostgreSQL integer limit", () => {
+    const maxQuantity = 2_147_483_647;
+    expect(canReserve(crew, [], SLOT, NOW, 1)).toBe(true);
+    expect(canReserve(crew, [], SLOT, NOW, 2)).toBe(true);
+    expect(canReserve(pooledCrew(maxQuantity), [], SLOT, NOW, maxQuantity)).toBe(true);
+    expect(canReserve(pooledCrew(maxQuantity + 1), [], SLOT, NOW, maxQuantity + 1)).toBe(false);
+  });
 });
 
 describe("inactive resource fails closed", () => {

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   ResourceReservation,
   type Resource,
@@ -24,15 +25,21 @@ import {
  * the AvailabilityContract, so results are reproducible and fail-closed.
  */
 
-/** Epoch ms for an ISO instant; NaN if unparseable (callers treat NaN as unsafe). */
-function toMs(iso: string): number {
-  return new Date(iso).getTime();
+const IntervalEndpoint = z.string().datetime({ offset: true });
+
+/** Check the calendar date before converting to epoch milliseconds. */
+function parseIntervalEndpoint(iso: string): number {
+  return IntervalEndpoint.safeParse(iso).success ? Date.parse(iso) : NaN;
+}
+
+function isValidInterval(start: number, end: number): boolean {
+  return Number.isFinite(start) && Number.isFinite(end) && start < end;
 }
 
 /**
  * Half-open overlap: [aStart, aEnd) intersects [bStart, bEnd) iff aStart < bEnd
  * and bStart < aEnd. Touching at an endpoint (aEnd === bStart) does NOT overlap.
- * Fails CLOSED: any unparseable/degenerate instant is treated as overlapping so
+ * Fails CLOSED: any unparseable or degenerate interval is treated as overlapping so
  * an unverifiable reservation can never silently free a unit.
  */
 export function overlaps(
@@ -41,11 +48,11 @@ export function overlaps(
   bStart: string,
   bEnd: string,
 ): boolean {
-  const as = toMs(aStart);
-  const ae = toMs(aEnd);
-  const bs = toMs(bStart);
-  const be = toMs(bEnd);
-  if ([as, ae, bs, be].some((n) => Number.isNaN(n))) return true; // fail closed
+  const as = parseIntervalEndpoint(aStart);
+  const ae = parseIntervalEndpoint(aEnd);
+  const bs = parseIntervalEndpoint(bStart);
+  const be = parseIntervalEndpoint(bEnd);
+  if (!isValidInterval(as, ae) || !isValidInterval(bs, be)) return true;
   return as < be && bs < ae;
 }
 
@@ -60,7 +67,7 @@ export function reservationConsumes(
 ): boolean {
   const active =
     reservation.status === "consumed" ||
-    (reservation.status === "held" && toMs(reservation.expiresAt) > toMs(now));
+    (reservation.status === "held" && Date.parse(reservation.expiresAt) > Date.parse(now));
   if (!active) return false;
   return overlaps(reservation.slotStart, reservation.slotEnd, slot.start, slot.end);
 }
@@ -73,7 +80,7 @@ export function effectiveCapacity(resource: Resource): number {
 /**
  * Remaining units of `resource` for `slot` at `now`: capacity minus units
  * from overlapping active reservations, floored at 0. A legacy reservation
- * uses one unit. Inactive resources yield 0.
+ * uses one unit. Inactive resources and invalid requested intervals yield 0.
  *
  * `reservations` may contain rows for OTHER resources; only those whose
  * `resourceId` matches are counted, so callers can pass a tenant-wide list.
@@ -84,7 +91,7 @@ export function resourceAvailability(
   slot: ResourceSlot,
   now: string,
 ): number {
-  if (!resource.active) return 0;
+  if (!resource.active || !isValidInterval(parseIntervalEndpoint(slot.start), parseIntervalEndpoint(slot.end))) return 0;
   const capacity = effectiveCapacity(resource);
   let consumed = 0;
   for (const r of reservations) {
@@ -98,8 +105,8 @@ export function resourceAvailability(
 
 /**
  * Can `quantity` units of `resource` be reserved for `slot` at `now`?
- * True iff remaining availability is at least `quantity` (default 1). For an
- * exclusive resource the only meaningful quantity is 1.
+ * True iff remaining availability is at least the requested positive integer
+ * `quantity` (default 1), within the persisted reservation quantity range.
  */
 export function canReserve(
   resource: Resource,
@@ -108,7 +115,7 @@ export function canReserve(
   now: string,
   quantity = 1,
 ): boolean {
-  if (quantity < 1) return false;
+  if (!ResourceReservation.shape.quantity.safeParse(quantity).success) return false;
   return resourceAvailability(resource, reservations, slot, now) >= quantity;
 }
 
