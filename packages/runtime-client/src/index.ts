@@ -46,6 +46,10 @@ export type PaidJourneyPublicationState={phase:'ready'}|{phase:'publishing'|'unk
 import {PaidJourney,PaidJourneyRender,type PaidJourneySnapshot} from '@lumin/workflow';
 import {PaidJourneyCustomerFieldForm,PaidJourneyCustomerFieldRender,validatePaidJourneyCustomerFieldAnswers} from '@lumin/workflow';
 import {PaidJourneyCustomerFieldPaymentStatus} from '@lumin/workflow';
+import {
+ createPaidJourneyCustomerFieldPaymentRecoveryCredential,
+ createPaidJourneyCustomerFieldPaymentRecoveryTransport,
+} from './paid-journey-customer-field-payment-recovery';
 export interface PaidJourneyCustomerFieldPublishInput {readonly schemaVersion:2;readonly expectedDraftRevision:number;readonly allowedOrigins:readonly string[]}
 export interface PaidJourneyCustomerFieldPublicationReceipt {readonly schemaVersion:2;readonly tenantId:string;readonly flowId:string;readonly draftRevision:number;readonly versionId:string;readonly installationId:string;readonly renderSchemaVersion:9;readonly replayed:boolean}
 export interface PaidJourneyCustomerFieldOwnerPublication extends Omit<PaidJourneyCustomerFieldPublicationReceipt,'replayed'> {readonly allowedOrigins:readonly string[];readonly render:PaidJourneyCustomerFieldRender}
@@ -67,6 +71,8 @@ export type PaidJourneyRollbackState=Readonly<{phase:'ready'}>|Readonly<{phase:'
 import {BookingState,OwnerBookingFormAnswers,PaymentState} from '@lumin/contracts';
 import {OwnerBookingPeriodCounts} from '@lumin/contracts';
 import {parseBookingPaymentSummary,BookingPaymentSummaryError,type BookingPaymentSummary} from './booking-payment-summary';
+import {readBookingTestReceiptBody,BookingTestReceiptError,type BookingTestReceipt} from './booking-test-receipt';
+export {BookingTestReceiptError,bookingTestReceiptContentType,bookingTestReceiptMaximumBytes,type BookingTestReceipt} from './booking-test-receipt';
 export {BookingPaymentSummaryError} from './booking-payment-summary';
 export type {BookingPaymentSummary} from './booking-payment-summary';
 import {Slot} from '@lumin/contracts';
@@ -273,6 +279,13 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   statusContext:Readonly<{token:string;amount:number;currency:string}>;
  }|undefined;
  let journeyFieldPaymentStatusReadSequence=0;
+ let journeyFieldReloadClaim:{
+  hold:NonNullable<typeof journeyFieldHoldAttempt>;
+  credential?:Awaited<ReturnType<typeof createPaidJourneyCustomerFieldPaymentRecoveryCredential>>;
+  expiresAt?:string;
+  pending:boolean;
+ }|undefined;
+ let journeyFieldReloadReadSequence=0;
  const offerLocked=()=>!!journeyFieldHoldAttempt||!!journeyFieldSessionAttempt||journeyFieldLocked()||journeyRollbackLocked()||offerOperationsLocked()||profileInitializationLocked()||journeyPublicationAttempts.size>0||journeyAttempts.size>0;
  const businessAttempts=new Map<string,{actor:string;body:string}>();
  const businessCreationLocked=()=>businessCreation.phase==='checking'||businessCreation.phase==='creating'||businessCreation.phase==='unknown';
@@ -957,6 +970,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const own=(value:unknown,keys:string[],optional:string[]=[]):value is Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value)||![Object.prototype,null].includes(Object.getPrototypeOf(value)))return false;const d=Object.getOwnPropertyDescriptors(value);return keys.every(k=>Object.hasOwn(d,k))&&Reflect.ownKeys(value).every(k=>typeof k==='string'&&[...keys,...optional].includes(k))&&Object.values(d).every(v=>v.enumerable&&Object.hasOwn(v,'value'));};
   const hold=journeyFieldHoldAttempt;
   if(!bookingApiOrigin||!own(session,['schemaVersion','installationId','sessionToken','expiresAt','render'])||!own(options,['origin'],['signal','retry'])||!hold||hold.phase!=='held'||!hold.receipt||hold.generation!==generation||hold.expiry<=Date.now()||journeyFieldSessionAttempt||journeyFieldLegacySessionStarted||journeyPaymentAttempt||journeyHoldRecoveryPending||journeyHoldAttempt)throw reject();
+  if(journeyFieldReloadClaim?.hold===hold&&(journeyFieldReloadClaim.pending||!journeyFieldReloadClaim.expiresAt))throw reject();
   const origin=options.origin,signal=options.signal,retry=options.retry,render=PaidJourneyCustomerFieldRender.safeParse(session.render);
   if(session.schemaVersion!==2||!uuid(session.installationId)||session.installationId!==session.installationId.toLowerCase()||typeof session.sessionToken!=='string'||! /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(session.sessionToken)||typeof origin!=='string'||!httpsOrigin(origin)||origin!==hold.origin||signal!==undefined&&!(signal instanceof AbortSignal)||signal?.aborted||retry!==undefined&&retry!==true||!render.success)throw reject();
   const pinned=JSON.stringify({schemaVersion:2,installationId:session.installationId,sessionToken:session.sessionToken,expiresAt:session.expiresAt,render:render.data});if(pinned!==hold.session)throw reject();
@@ -1020,6 +1034,61 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(result.status==='confirmed'&&(result.installationId!==held.installationId||result.versionId!==held.versionId||
    result.serviceId!==held.serviceId||result.reference!==held.reference||result.amount!==amount||result.currency!==currency))throw unknown();
   return Object.freeze(result);
+ }
+ async function preparePaidJourneyCustomerFieldPaymentRecovery(
+  session:PaidJourneyCustomerFieldSession,options:{origin:string;signal?:AbortSignal},
+ ):Promise<Readonly<{token:string;expiresAt:string;installationId:string}>>{
+  const denied=()=>new PaidJourneyCustomerFieldPaymentError('not_sent','The held booking could not be prepared for payment recovery.');
+  const hold=journeyFieldHoldAttempt;
+  const receipt=hold?.receipt;
+  if(!bookingApiOrigin||!session||!options||options.signal?.aborted||!hold||!receipt||hold.phase!=='held'||
+   hold.origin!==options.origin||hold.generation!==generation||hold.expiry<=Date.now()||
+   Date.parse(receipt.expiresAt)<=Date.now()||journeyFieldPaymentAttempt)throw denied();
+  const render=PaidJourneyCustomerFieldRender.safeParse(session.render);
+  if(!render.success||session.schemaVersion!==2)throw denied();
+  const {installationId,sessionToken,expiresAt}=session;
+  const pinned=JSON.stringify({schemaVersion:2,installationId,sessionToken,expiresAt,render:render.data});
+  if(pinned!==hold.session)throw denied();
+  const {origin,signal}=options;
+  let claim=journeyFieldReloadClaim;
+  if(claim?.pending||claim&&claim.hold!==hold)throw denied();
+  if(!claim){
+   claim={hold,pending:false};
+   journeyFieldReloadClaim=claim;
+  }
+  claim.pending=true;
+  const current=()=>journeyFieldReloadClaim===claim&&journeyFieldHoldAttempt===hold
+   &&hold.generation===generation&&!journeyFieldPaymentAttempt&&!signal?.aborted
+   &&hold.expiry>Date.now()&&Date.parse(receipt.expiresAt)>Date.now();
+  try{
+   claim.credential??=await createPaidJourneyCustomerFieldPaymentRecoveryCredential();
+   if(!current())throw denied();
+   if(!claim.expiresAt){
+    const recovery=createPaidJourneyCustomerFieldPaymentRecoveryTransport(bookingApiOrigin,transport);
+    const registered=await recovery.prepare({
+     installationId,origin,sessionToken,sessionExpiresAt:expiresAt,recoveryDigest:claim.credential.recoveryDigest,
+     ...(signal?{signal}:{}),
+    });
+    if(!current())throw denied();
+    claim.expiresAt=registered.expiresAt;
+   }
+   if(Date.parse(claim.expiresAt)<=Date.now())throw denied();
+   return Object.freeze({token:claim.credential.recoveryToken,expiresAt:claim.expiresAt,installationId});
+  }finally{
+   claim.pending=false;
+  }
+ }
+ async function readPaidJourneyCustomerFieldPaymentRecovery(
+  installationId:string,options:{token:string;origin:string;expiresAt:string;signal?:AbortSignal},
+ ):Promise<PaidJourneyCustomerFieldPaymentStatus>{
+  const unavailable=()=>new PaidJourneyCustomerFieldPaymentError('unknown','The original test payment could not be verified.');
+  if(!bookingApiOrigin||!options)throw unavailable();
+  const current=generation,sequence=++journeyFieldReloadReadSequence;
+  const {origin,expiresAt,token:recoveryToken,signal}=options;
+  const recovery=createPaidJourneyCustomerFieldPaymentRecoveryTransport(bookingApiOrigin,transport);
+  const result=await recovery.read({installationId,origin,recoveryToken,expiresAt,...(signal?{signal}:{})});
+  if(current!==generation||sequence!==journeyFieldReloadReadSequence||signal?.aborted)throw unavailable();
+  return result;
  }
  function paidJourneyCustomerFieldPaymentState():PaidJourneyCustomerFieldPaymentState{
   const attempt=journeyFieldPaymentAttempt;if(!attempt)return Object.freeze({phase:'ready'});
@@ -1804,16 +1873,21 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(!parsed.success||parsed.data.tenantId!==scopedTenant)throw unavailable();
   return parsed.data;
  }
- async function readBookingPaymentSummary(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingPaymentSummary>{
-  if(!token||!userId)throw new BookingPaymentSummaryError('UNAUTHENTICATED');
-  if(!bookingApiOrigin)throw new BookingPaymentSummaryError('UNSUPPORTED_CONFIG');
-  if(!uuid(tenantId)||!uuid(bookingId))throw new BookingPaymentSummaryError('INVALID_REQUEST');
+ async function withOwnerBookingRead<T>(
+  tenantId:string,bookingId:string,signal:AbortSignal|undefined,
+  ReadError:typeof BookingPaymentSummaryError|typeof BookingTestReceiptError,
+  readResult:(response:Response,tenant:string,booking:string,read:<Value>(pending:Promise<Value>)=>Promise<Value>)=>Promise<T>,
+  path:string,
+ ):Promise<T>{
+  if(!token||!userId)throw new ReadError('UNAUTHENTICATED');
+  if(!bookingApiOrigin)throw new ReadError('UNSUPPORTED_CONFIG');
+  if(!uuid(tenantId)||!uuid(bookingId))throw new ReadError('INVALID_REQUEST');
   const scopedTenant=tenantId.toLowerCase(),scopedBooking=bookingId.toLowerCase();
   const authAt=generation,actor=userId,credential=token,controller=new AbortController();
   const current=()=>authAt===generation&&actor===userId&&credential===token;
   let timedOut=false;
   const deadline=setTimeout(()=>{timedOut=true;controller.abort();},15000);
-  const aborted=()=>new BookingPaymentSummaryError(!current()?'STALE_CONTEXT':timedOut?'UNVERIFIED':'ABORTED');
+  const aborted=()=>new ReadError(!current()?'STALE_CONTEXT':timedOut?'UNVERIFIED':'ABORTED');
   const cancel=()=>controller.abort();
   signal?.addEventListener('abort',cancel,{once:true});
   if(signal?.aborted)cancel();
@@ -1832,48 +1906,62 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const readOptions={method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal} as const;
   const authorization={Authorization:`Bearer ${credential}`};
   const handleAuthentication=(response:Response)=>{
-   if(response.status===401){signOut();throw new BookingPaymentSummaryError('UNAUTHENTICATED');}
+   if(response.status===401){signOut();throw new ReadError('UNAUTHENTICATED');}
   };
   try{
    ensureCurrent();
    const membershipResponse=await read(transport(base.origin+`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,{...readOptions,headers:{...authorization,apikey:config.publishableKey}}));
    ensureCurrent();
    handleAuthentication(membershipResponse);
-   if(!membershipResponse.ok)throw new BookingPaymentSummaryError('UNVERIFIED');
+   if(!membershipResponse.ok)throw new ReadError('UNVERIFIED');
    const memberships=rows(await read(membershipResponse.json()));
    ensureCurrent();
    if(!memberships.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string')){
-    throw new BookingPaymentSummaryError('UNVERIFIED');
+    throw new ReadError('UNVERIFIED');
    }
    if(!memberships.some(row=>String(row.tenant_id).toLowerCase()===scopedTenant&&row.role==='BUSINESS_OWNER')){
-    throw new BookingPaymentSummaryError('FORBIDDEN');
+    throw new ReadError('FORBIDDEN');
    }
 
    const query=new URLSearchParams({tenantId:scopedTenant,bookingId:scopedBooking});
-   const response=await read(transport(bookingApiOrigin+'/api/bookings/payment-summary?'+query,{...readOptions,headers:authorization}));
+   const response=await read(transport(bookingApiOrigin+path+'?'+query,{...readOptions,headers:authorization}));
    ensureCurrent();
    handleAuthentication(response);
-   if(response.status===403)throw new BookingPaymentSummaryError('FORBIDDEN');
-   if(response.status===404)throw new BookingPaymentSummaryError('NOT_AVAILABLE');
-   const value:unknown=await read(response.json());
+   if(response.status===403)throw new ReadError('FORBIDDEN');
+   if(response.status===404)throw new ReadError('NOT_AVAILABLE');
+   const result=await readResult(response,scopedTenant,scopedBooking,read);
    ensureCurrent();
-   if(response.status===422&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNSUPPORTED_CONFIG'){
-    throw new BookingPaymentSummaryError('UNSUPPORTED_CONFIG');
-   }
-   if(response.status===200&&exact(value,['ok','data'])&&value.ok===true){
-    const summary=parseBookingPaymentSummary(value.data,scopedTenant,scopedBooking);
-    if(summary)return immutableDetailing(summary);
-   }
-   throw new BookingPaymentSummaryError('UNVERIFIED');
+   return result;
   }catch(error){
-   if(error instanceof BookingPaymentSummaryError)throw error;
+   if(error instanceof ReadError)throw error;
    if(!current()||controller.signal.aborted)throw aborted();
-   throw new BookingPaymentSummaryError('UNVERIFIED');
+   throw new ReadError('UNVERIFIED');
   }finally{
    clearTimeout(deadline);
    signal?.removeEventListener('abort',cancel);
    bookingAnswerReads.delete(controller);
   }
+ }
+ function readBookingPaymentSummary(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingPaymentSummary>{
+  return withOwnerBookingRead(tenantId,bookingId,signal,BookingPaymentSummaryError,async(response,tenant,booking,read)=>{
+   const value:unknown=await read(response.json());
+   if(response.status===422&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNSUPPORTED_CONFIG'){
+    throw new BookingPaymentSummaryError('UNSUPPORTED_CONFIG');
+   }
+   if(response.status===200&&exact(value,['ok','data'])&&value.ok===true){
+    const summary=parseBookingPaymentSummary(value.data,tenant,booking);
+    if(summary)return immutableDetailing(summary);
+   }
+   throw new BookingPaymentSummaryError('UNVERIFIED');
+  },'/api/bookings/payment-summary');
+ }
+ function readBookingTestReceipt(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingTestReceipt>{
+  return withOwnerBookingRead(tenantId,bookingId,signal,BookingTestReceiptError,async(response,tenant,booking,read)=>{
+   if(response.status===422)throw new BookingTestReceiptError('UNSUPPORTED_CONFIG');
+   if(response.status!==200)throw new BookingTestReceiptError('UNVERIFIED');
+   const bytes=await readBookingTestReceiptBody(response,booking,read);
+   return Object.freeze({tenantId:tenant,bookingId:booking,...bytes});
+  },'/api/bookings/test-receipt');
  }
  async function readConfirmationReceiptStatus(tenantId:string,bookingId:string,{signal}:{signal?:AbortSignal}={}):Promise<ConfirmationReceiptStatus>{
   if(!token||!userId||!bookingApiOrigin)throw new ConfirmationReceiptStatusError('UNAUTHENTICATED','Sign in with the configured notification service.');
@@ -2379,7 +2467,8 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   acknowledgePaymentAttention,
   readPaymentAttention,
   readBookingFormAnswers,
-  readBookingPaymentSummary,readOwnerBookingPeriodCounts,
+  readBookingPaymentSummary,readBookingTestReceipt,readOwnerBookingPeriodCounts,
+  preparePaidJourneyCustomerFieldPaymentRecovery,readPaidJourneyCustomerFieldPaymentRecovery,
   readBookingCancellation:(tenantId:string,bookingId:string,signal?:AbortSignal)=>bookingCancellation(tenantId,bookingId,'read',signal),
   cancelOwnerBooking,
   saveBusinessImportDraft,discoverBusinessImportDraft,readBusinessImportDraft,

@@ -2,7 +2,10 @@ import {useLayoutEffect} from 'react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
-import {BookingPaymentSummaryError,type BookingPaymentSummary,type ConnectedBookingDetail,type RuntimeClient} from '@lumin/runtime-client';
+import {
+ BookingPaymentSummaryError,bookingTestReceiptContentType,type BookingTestReceipt,
+ type BookingPaymentSummary,type ConnectedBookingDetail,type RuntimeClient,
+} from '@lumin/runtime-client';
 import {ConnectedBookingRecord} from './ConnectedBookingDetail';
 
 const tenant='11111111-1111-4111-8111-111111111111',booking='22222222-2222-4222-8222-222222222222',other='33333333-3333-4333-8333-333333333333';
@@ -24,6 +27,112 @@ const summaryFixture=(tenantId=tenant,label='Housekeeping service'):BookingPayme
   payment:{state:'succeeded',amount:total,simulated:true},
  };
 };
+
+function receiptDownloadFixture() {
+ const blob=new Blob(['Server-verified test receipt'],{type:bookingTestReceiptContentType});
+ const filename='booking-test-receipt-'+booking+'.txt';
+ const receipt={blob,filename,tenantId:tenant,bookingId:booking};
+ const createObjectURL=vi.fn(()=> 'blob:https://portal.example.test/test-receipt');
+ const revokeObjectURL=vi.fn();
+ const downloads:{href:string;filename:string}[]=[];
+ vi.stubGlobal('URL',Object.assign(class extends URL {},{createObjectURL,revokeObjectURL}));
+ const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){
+  downloads.push({href:this.href,filename:this.download});
+ });
+ return {receipt,createObjectURL,revokeObjectURL,downloads,restore:()=>{
+  cleanup();click.mockRestore();vi.unstubAllGlobals();
+ }};
+}
+
+it('downloads exactly one verified staging test receipt after a click and revokes its URL',async()=>{
+ const fixtureDownload=receiptDownloadFixture();
+ try{
+  let resolve!:(receipt:BookingTestReceipt)=>void;
+  const load=vi.fn(()=>new Promise<BookingTestReceipt>(done=>{resolve=done;}));
+  const client={
+   bookingDetail:vi.fn(async()=>fixture('TEST_RECEIPT')),
+   authContextRevision:()=>1,
+   readBookingPaymentSummary:vi.fn(async()=>summaryFixture()),
+   readBookingTestReceipt:load,
+  };
+  const mounted=render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant}
+   bookingId={booking} services={[]} canReadPaymentSummary/></MemoryRouter>);
+  const button=await screen.findByRole('button',{name:'Download test receipt'});
+  expect(load).not.toHaveBeenCalled();
+  button.focus();
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(button).toHaveAttribute('aria-disabled','true');
+  expect(button).toHaveFocus();
+  expect(load).toHaveBeenCalledExactlyOnceWith(tenant,booking,expect.any(AbortSignal));
+  expect(fixtureDownload.downloads).toHaveLength(0);
+  await act(async()=>resolve(fixtureDownload.receipt));
+  expect(screen.getByText('Test receipt download started.')).toBeInTheDocument();
+  expect(fixtureDownload.createObjectURL).toHaveBeenCalledExactlyOnceWith(fixtureDownload.receipt.blob);
+  expect(fixtureDownload.downloads).toEqual([{
+   filename:fixtureDownload.receipt.filename,href:'blob:https://portal.example.test/test-receipt',
+  }]);
+  expect(document.querySelector('a[download]')).toBeNull();
+  mounted.unmount();
+  expect(fixtureDownload.revokeObjectURL).toHaveBeenCalledExactlyOnceWith(fixtureDownload.downloads[0]!.href);
+ }finally{fixtureDownload.restore();}
+});
+
+it('shows no receipt action for live, unavailable, foreign or unsupported payment summaries',async()=>{
+ const summary=summaryFixture();
+ if(summary.status!=='available')throw Error('Invalid fixture');
+ const summaries:BookingPaymentSummary[]=[
+  {...summary,payment:{...summary.payment,simulated:false}},
+  {tenantId:tenant,bookingId:booking,status:'unavailable'},
+  {...summary,tenantId:other},
+  summaryFixture(tenant,'Heading\u2028Second line'),
+ ];
+ for(const summary of summaries){
+  const client={
+   bookingDetail:vi.fn(async()=>fixture('TEST_RECEIPT')),
+   authContextRevision:()=>1,
+   readBookingPaymentSummary:vi.fn(async()=>summary),
+   readBookingTestReceipt:vi.fn(),
+  };
+  const mounted=render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant}
+   bookingId={booking} services={[]} canReadPaymentSummary/></MemoryRouter>);
+  await screen.findByRole('heading',{name:'Saved payment summary'});
+  await waitFor(()=>expect(screen.queryByText('Checking saved payment summary…')).toBeNull());
+  expect(screen.queryByRole('button',{name:'Download test receipt'})).toBeNull();
+  expect(client.readBookingTestReceipt).not.toHaveBeenCalled();
+  mounted.unmount();
+ }
+});
+
+it('retries a safe read error and suppresses an earlier attachment after signing in again',async()=>{
+ const fixtureDownload=receiptDownloadFixture();
+ try{
+  let auth=1,resolve!:(receipt:BookingTestReceipt)=>void;
+  const load=vi.fn<RuntimeClient['readBookingTestReceipt']>().mockRejectedValueOnce(Error('PRIVATE_ERROR'))
+   .mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
+  const client={
+   bookingDetail:vi.fn(async()=>fixture('TEST_RECEIPT')),
+   authContextRevision:()=>auth,
+   readBookingPaymentSummary:vi.fn(async()=>summaryFixture()),
+   readBookingTestReceipt:load,
+  };
+  const page=()=> <MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant}
+   bookingId={booking} services={[]} canReadPaymentSummary/></MemoryRouter>;
+  const mounted=render(page());
+  fireEvent.click(await screen.findByRole('button',{name:'Download test receipt'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The test receipt could not be downloaded. Try again.');
+  expect(screen.queryByText('PRIVATE_ERROR')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Download test receipt'}));
+  const signal=load.mock.calls[1]![2]!;
+  ++auth;
+  mounted.rerender(page());
+  expect(signal.aborted).toBe(true);
+  await act(async()=>resolve(fixtureDownload.receipt));
+  expect(fixtureDownload.downloads).toHaveLength(0);
+  expect(fixtureDownload.createObjectURL).not.toHaveBeenCalled();
+  expect(load).toHaveBeenCalledTimes(2);
+ }finally{fixtureDownload.restore();}
+});
 
 it('shows verified saved line items and simulated payment only for an enabled owner view',async()=>{
  let respond!:(summary:BookingPaymentSummary)=>void;

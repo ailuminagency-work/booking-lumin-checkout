@@ -12,6 +12,7 @@ import {createOwnerBookingDetailReader, createOwnerBookingsListReader} from './o
 import {createOwnerBookingCancelWriter} from './owner-booking-cancel';
 import {createBookingFormAnswersReader} from './booking-form-answers';
 import {createOwnerBookingPaymentSummaryReader} from './owner-booking-payment-summary';
+import {createOwnerBookingTestReceiptReader} from './owner-booking-test-receipt';
 import {createPaidJourneyCustomerFieldDraftOperations} from './paid-journey-customer-field-draft';
 import {createPaidJourneyCustomerFieldPublicationOperations, PaidJourneyCustomerFieldPublicationReceipt} from './paid-journey-customer-field-publication';
 import {createPaidJourneyCustomerFieldPublicReader} from './paid-journey-customer-field-public-reader';
@@ -21,6 +22,7 @@ import {createPaidJourneyCustomerFieldAvailabilityReader} from './paid-journey-c
 import {createPaidJourneyCustomerFieldHoldWriter} from './paid-journey-customer-field-hold';
 import {createPaidJourneyCustomerFieldMockPaymentWriter} from './paid-journey-customer-field-payment';
 import {createPaidJourneyCustomerFieldPaymentStatusReader} from './paid-journey-customer-field-payment-status';
+import {createPaidJourneyCustomerFieldPaymentRecoveryApi} from './paid-journey-customer-field-payment-recovery';
 import {createOwnerBookingPeriodCountsReader} from './owner-booking-period-counts';
 
 const local = LOCAL_FIXTURE;
@@ -219,11 +221,13 @@ export async function startHousekeepingFixture(enableOwnerCancellation = false) 
     paidJourneyCustomerFieldHold: createPaidJourneyCustomerFieldHoldWriter(pool, customer),
     paidJourneyCustomerFieldMockPayment: createPaidJourneyCustomerFieldMockPaymentWriter(pool, {BOOKING_LUMIN_ENV: 'staging', BOOKING_LUMIN_FAKE_PAYMENTS: '1'}, customer),
     paidJourneyCustomerFieldPaymentStatus: createPaidJourneyCustomerFieldPaymentStatusReader(pool, customer),
+    paidJourneyCustomerFieldPaymentRecovery: createPaidJourneyCustomerFieldPaymentRecoveryApi(pool, customer),
     ownerBookings: createOwnerBookingsListReader(pool), ownerBookingDetail: createOwnerBookingDetailReader(pool),
     ownerBookingPeriodCounts: createOwnerBookingPeriodCountsReader(pool),
     ...(enableOwnerCancellation ? {ownerBookingCancel: createOwnerBookingCancelWriter(pool)} : {}),
     bookingFormAnswers: createBookingFormAnswersReader(pool),
     ownerBookingPaymentSummary: createOwnerBookingPaymentSummaryReader(pool),
+    ownerBookingTestReceipt: createOwnerBookingTestReceiptReader(pool),
   });
   const identity = createFixtureIdentity(pool);
   async function close() {

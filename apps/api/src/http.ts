@@ -5,12 +5,13 @@ import type {createPaidJourneyCustomerFieldPublicReader} from './paid-journey-cu
 import {PaidJourneyCustomerFieldSessionResult,paidJourneyCustomerFieldSessionExpiryValid,type PaidJourneyCustomerFieldSessionIssuer} from './paid-journey-customer-field-session';
 import {PaidJourneyCustomerFieldSessionContext,type PaidJourneyCustomerFieldSessionReader} from './paid-journey-customer-field-session-read';
 import {PaidJourneyCustomerFieldAvailabilityQuery,PaidJourneyCustomerFieldAvailabilityReceipt,type PaidJourneyCustomerFieldAvailabilityReader} from './paid-journey-customer-field-availability';
-import {PaidJourneyCustomerFieldPaymentStatus,PaidJourneyCustomerFieldRender} from '@lumin/workflow';
+import {PaidJourneyCustomerFieldPaymentRecoveryReceipt,PaidJourneyCustomerFieldPaymentStatus,PaidJourneyCustomerFieldRecoveryToken,PaidJourneyCustomerFieldRender,PreparePaidJourneyCustomerFieldPaymentRecovery} from '@lumin/workflow';
 import {PaidJourneyHistory,PaidJourneyRollbackInput,PaidJourneyRollbackReceipt,type PaidJourneyHistoryReader,type PaidJourneyRollback} from './paid-journey-history-rollback';
 import {PaidJourneyMockPaymentReceipt,type PaidJourneyMockPaymentWriter} from './paid-journey-payment';
 import {PaidJourneyCustomerFieldHoldInput,PaidJourneyCustomerFieldHoldReceipt,type PaidJourneyCustomerFieldHoldWriter} from './paid-journey-customer-field-hold';
 import {PaidJourneyCustomerFieldMockPaymentReceipt,type PaidJourneyCustomerFieldMockPaymentWriter} from './paid-journey-customer-field-payment';
 import type {PaidJourneyCustomerFieldPaymentStatusReader} from './paid-journey-customer-field-payment-status';
+import type {PaidJourneyCustomerFieldPaymentRecoveryApi} from './paid-journey-customer-field-payment-recovery';
 import type {PaidJourneyHoldReader} from './paid-journey-hold-read';
 import {PaidJourneyHoldInput,PaidJourneyHoldReceipt,type PaidJourneyHoldWriter} from './paid-journey-hold';
 import {PaidJourneyAvailabilityQuery,PaidJourneyAvailabilityReceipt,type PaidJourneyAvailabilityReader} from './paid-journey-availability';
@@ -19,6 +20,7 @@ import {PublishPaidJourneyDraft} from './paid-journey-publication';
 import {SavePaidJourneyDraft} from './paid-journey-draft';
 import {OwnerBookingFormAnswers,type BookingFormAnswersReader} from './booking-form-answers';
 import {OwnerBookingPaymentSummary,type OwnerBookingPaymentSummaryReader} from './owner-booking-payment-summary';
+import type {createOwnerBookingTestReceiptReader} from './owner-booking-test-receipt';
 import {OwnerBookingsList,OwnerBookingDetail,type OwnerBookingsListReader,type OwnerBookingDetailReader} from './owner-bookings';
 import {OwnerBookingPeriodCounts} from '@lumin/contracts';
 import type {OwnerBookingPeriodCountsReader} from './owner-booking-period-counts';
@@ -94,6 +96,7 @@ export interface FlowHttpOptions{
  bookingFormAnswers?:BookingFormAnswersReader;
  ownerBookings?:OwnerBookingsListReader;
  ownerBookingPeriodCounts?:OwnerBookingPeriodCountsReader;
+ ownerBookingTestReceipt?:ReturnType<typeof createOwnerBookingTestReceiptReader>;
  ownerBookingDetail?:OwnerBookingDetailReader;
  ownerBookingPaymentSummary?:OwnerBookingPaymentSummaryReader;
  ownerPaymentReviews?:OwnerPaymentReviewsReader;
@@ -146,6 +149,7 @@ export interface FlowHttpOptions{
  paidJourneyCustomerFieldHold?:PaidJourneyCustomerFieldHoldWriter;
  paidJourneyCustomerFieldMockPayment?:PaidJourneyCustomerFieldMockPaymentWriter;
  paidJourneyCustomerFieldPaymentStatus?:PaidJourneyCustomerFieldPaymentStatusReader;
+ paidJourneyCustomerFieldPaymentRecovery?:PaidJourneyCustomerFieldPaymentRecoveryApi;
  /** Separate V8 publication/read capability. No customer session issuance. */
  paidJourneyPublication?:boolean;
  /** Dedicated V8 sessions only; no booking or financial capabilities. */
@@ -225,6 +229,36 @@ export function createFlowHttpServer(options:FlowHttpOptions){
    const owner=async()=>{if(!options.authenticateOwner)throw new FlowError("UNAUTHENTICATED");let id:unknown;try{id=await options.authenticateOwner(bearer(req));}catch{throw new FlowError("UNAUTHENTICATED");}if(!Uuid.safeParse(id).success)throw new FlowError("UNAUTHENTICATED");return id as string;};
    const call=async(name:FlowRpc,params:readonly unknown[])=>{const value=await options.repository.call(name,params);try{return RpcResults[name].parse(value);}catch{throw new FlowError("INTERNAL_ERROR");}};
    if(customer){
+    const recoveryRoute = url.pathname.match(/^\/api\/public\/paid-journey-customer-field-installations\/([^/]+)\/payment-recovery$/);
+    if (recoveryRoute) {
+     const recovery = options.paidJourneyCustomerFieldPaymentRecovery;
+     if (!recovery) throw new FlowError('UNSUPPORTED_CONFIG');
+     if (req.method !== 'GET' && req.method !== 'POST') throw new FlowError('NOT_AVAILABLE');
+     if (req.url?.includes('?')) throw new FlowError('INVALID_REQUEST');
+     const installation = Uuid.parse(recoveryRoute[1]);
+     if (installation !== installation.toLowerCase()) throw new FlowError('INVALID_REQUEST');
+     const credential = bearer(req);
+     if (req.method === 'POST') {
+      if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(credential)) throw new FlowError('UNAUTHENTICATED');
+      const {recoveryDigest} = PreparePaidJourneyCustomerFieldPaymentRecovery.parse(await jsonBody(req, 128));
+      const prepared = PaidJourneyCustomerFieldPaymentRecoveryReceipt.safeParse(
+       await recovery.prepare(tokenHash(credential), installation, origin, recoveryDigest),
+      );
+      if (!prepared.success || prepared.data.installationId !== installation ||
+          !paidJourneyCustomerFieldSessionExpiryValid(prepared.data, now())) throw new FlowError('INTERNAL_ERROR');
+      send(res, 200, {ok: true, data: prepared.data});
+      return;
+     }
+     if (!PaidJourneyCustomerFieldRecoveryToken.safeParse(credential).success) throw new FlowError('UNAUTHENTICATED');
+     if (req.headers['transfer-encoding'] !== undefined ||
+         (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0')) throw new FlowError('INVALID_REQUEST');
+     const readback = PaidJourneyCustomerFieldPaymentStatus.safeParse(await recovery.read(tokenHash(credential), installation, origin));
+     if (!readback.success || (readback.data.status === 'confirmed' && readback.data.installationId !== installation)) {
+      throw new FlowError('INTERNAL_ERROR');
+     }
+     send(res, 200, {ok: true, data: readback.data});
+     return;
+    }
     if(url.pathname==='/api/public/paid-journey-customer-field-flow-sessions/payment-status'){
      if(!options.paidJourneyCustomerFieldPaymentStatus)throw new FlowError('UNSUPPORTED_CONFIG');
      if(req.method!=='GET')throw new FlowError('NOT_AVAILABLE');
@@ -446,7 +480,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!result.success||result.data.businessType!==body.businessType)throw new FlowError("INTERNAL_ERROR");
     send(res,200,{ok:true,data:result.data});return;
    }
-   const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail','/api/bookings/payment-summary'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:["tenantId"];
+   const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail','/api/bookings/payment-summary','/api/bookings/test-receipt'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:["tenantId"];
    if([...url.searchParams.keys()].some(k=>!allowed.includes(k))||url.searchParams.getAll("tenantId").length!==1)throw new FlowError("INVALID_REQUEST");
    const tenant=Uuid.parse(url.searchParams.get("tenantId"));
    if(url.pathname==='/api/business-import-discovery'){
@@ -563,6 +597,23 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     const result=OwnerBookingPaymentSummary.safeParse(await options.ownerBookingPaymentSummary(actor,tenantId,bookingId));
     if(!result.success||result.data.tenantId!==tenantId||result.data.bookingId!==bookingId)throw new FlowError('INTERNAL_ERROR');
     send(res,200,{ok:true,data:result.data});return;
+   }
+   if(url.pathname==='/api/bookings/test-receipt'){
+    if(!options.ownerBookingTestReceipt)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(req.method!=='GET'||url.searchParams.getAll('bookingId').length!==1||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+    const tenantId=tenant.toLowerCase(),bookingId=Uuid.parse(url.searchParams.get('bookingId')).toLowerCase();
+    const receipt=await options.ownerBookingTestReceipt(actor,tenantId,bookingId);
+    if(receipt.tenantId!==tenantId||receipt.bookingId!==bookingId)throw new FlowError('INTERNAL_ERROR');
+    if(receipt.status==='unavailable')throw new FlowError('NOT_AVAILABLE');
+    const filename='booking-test-receipt-'+bookingId+'.txt';
+    const size=Buffer.byteLength(receipt.content,'utf8');
+    if(receipt.filename!==filename||receipt.contentType!=='text/plain; charset=utf-8'||size===0||size>96*1024)throw new FlowError('INTERNAL_ERROR');
+    res.writeHead(200,{
+     'Content-Type':receipt.contentType,'Content-Disposition':'attachment; filename="'+filename+'"',
+     'Content-Length':size,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+     'Access-Control-Expose-Headers':'Content-Disposition',
+    });
+    res.end(receipt.content);return;
    }
    if(url.pathname==='/api/booking-form-answers'){
     if(!options.bookingFormAnswers)throw new FlowError('UNSUPPORTED_CONFIG');

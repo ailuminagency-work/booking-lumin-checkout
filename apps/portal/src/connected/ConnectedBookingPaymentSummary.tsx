@@ -1,8 +1,10 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {formatMoney} from '@lumin/contracts';
 import {BookingPaymentSummaryError,type BookingPaymentSummary,type RuntimeClient} from '@lumin/runtime-client';
+import {ConnectedBookingTestReceiptDownload} from './ConnectedBookingTestReceiptDownload';
 
-export type BookingPaymentSummaryClient=Pick<RuntimeClient,'authContextRevision'|'readBookingPaymentSummary'>;
+export type BookingPaymentSummaryClient=Pick<RuntimeClient,'authContextRevision'|'readBookingPaymentSummary'>
+ &Partial<Pick<RuntimeClient,'readBookingTestReceipt'>>;
 type Props={client:BookingPaymentSummaryClient;tenantId:string;bookingId:string};
 type Result=(Props&{auth:number;revision:number})&(
  {status:'verified';summary:BookingPaymentSummary}
@@ -58,6 +60,11 @@ export function ConnectedBookingPaymentSummary({client,tenantId,bookingId}:Props
     <dt>Total</dt><dd>{formatMoney(summary.pricing.total)}</dd>
     <dt>Recorded payment</dt><dd>{formatMoney(summary.payment.amount)}</dd>
    </dl>
+   {summary.payment.simulated&&client.readBookingTestReceipt&&
+    !summary.pricing.lines.some(line=>/[\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(line.label))&&
+    <ConnectedBookingTestReceiptDownload key={`${tenantId}:${bookingId}:${auth}:${revision}`}
+     read={client.readBookingTestReceipt} readAuthRevision={client.authContextRevision}
+     tenantId={tenantId} bookingId={bookingId} auth={auth}/>}
   </>}
  </section>;
 }
