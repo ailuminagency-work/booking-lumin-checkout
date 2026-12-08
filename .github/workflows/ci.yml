@@ -213,7 +213,8 @@ jobs:
             customer_field_install_health_tests \
             customer_field_rollback_recovery_tests \
             existing_business_profile_initialization_tests \
-            conditional_customer_field_tests conditional_customer_field_install_health_tests conditional_customer_field_rollback_tests auto_detailing_catalog_tests auto_detailing_scheduling_tests auto_detailing_publication_tests detailing_customer_reservation_tests detailing_customer_payment_tests \
+            conditional_customer_field_tests conditional_customer_field_install_health_tests conditional_customer_field_rollback_tests auto_detailing_catalog_tests auto_detailing_scheduling_tests auto_detailing_publication_tests \
+            detailing_fulfillment_policy_tests detailing_customer_reservation_tests detailing_customer_payment_tests \
             business_import_draft_tests; do
             echo "running $s"
             psql -v ON_ERROR_STOP=1 -d lumin_test -f "supabase/tests/${s}.sql"

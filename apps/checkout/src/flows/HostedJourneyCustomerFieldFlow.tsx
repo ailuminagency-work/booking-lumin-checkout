@@ -34,6 +34,15 @@ export function HostedJourneyCustomerFieldFlow({installationId,config}:{installa
  const [paymentPhase,setPaymentPhase]=useState<'idle'|'paying'|'confirmed'|'unknown'|'blocked'|'rejected'|'expired'>('idle'),[paymentMessage,setPaymentMessage]=useState('');
  const [paymentReceipt,setPaymentReceipt]=useState<{context:string;value:PaidJourneyCustomerFieldPaymentReceipt}|null>(null),paymentResult=useRef<HTMLDivElement>(null);
  const paymentPhaseRef=useRef(paymentPhase);paymentPhaseRef.current=paymentPhase;
+ const statusTarget=useRef<{context:string;reference:string;expiresAt:string}|null>(null);
+ const statusController=useRef<AbortController|null>(null);
+ const [statusCheck,setStatusCheck]=useState<'idle'|'checking'|'unverified'|'failed'|'timeout'|'not_ready'>('idle');
+ const [recoveredPayment,setRecoveredPayment]=useState<{context:string;reference:string;amount:number;currency:string}|null>(null);
+ function clearPaymentStatus(){
+  statusController.current?.abort();
+  statusController.current=null;
+  statusTarget.current=null;
+ }
  const reloadFailure=()=>paymentOccurred.current?'Published form could not be verified. An earlier test payment or confirmation may exist. No real payment was made.':holdAttempted.current?'Published form could not be verified. An earlier draft reservation may exist. No payment or confirmation was made.':'Published form could not be verified. No booking or payment was made.';
  const [customer,setCustomer]=useState({context,name:'',email:''});
  const holdLocked=holdAttempted.current||holdBusy.current;
@@ -41,6 +50,7 @@ export function HostedJourneyCustomerFieldFlow({installationId,config}:{installa
  useEffect(()=>{
   const run=++epoch.current,captured=context,controller=new AbortController();let live=true;
   const active=()=>live&&run===epoch.current&&current.current===captured&&!controller.signal.aborted;
+  clearPaymentStatus();setStatusCheck('idle');setRecoveredPayment(null);
   paymentController.current?.abort();paymentBusy.current=false;paymentCapability.current=null;setPaymentReceipt(null);setPaymentMessage('');setPaymentPhase(paymentOccurred.current?'blocked':'idle');
   holdController.current?.abort();holdBusy.current=false;setHoldReceipt(null);setHoldMessage('');setHoldPhase(holdAttempted.current?'blocked':'idle');setCustomer({context:captured,name:'',email:''});
   actionController.current?.abort();actionBusy.current=false;capability.current=null;setSessionExpiry(null);setAvailability(null);setChosen(null);setScheduleMessage('');setSessionPhase(attempted.current?'blocked':'idle');
@@ -50,7 +60,7 @@ export function HostedJourneyCustomerFieldFlow({installationId,config}:{installa
   void client.loadPaidJourneyCustomerFieldRender(installationId,{origin,signal:controller.signal}).then(value=>{
    if(active()){const parsed=PaidJourneyCustomerFieldRender.safeParse(value);if(parsed.success)setReceipt({context:captured,render:parsed.data});else setMessage(reloadFailure());setLoading(false);}
   },()=>{if(active()){setLoading(false);setMessage(reloadFailure());}}).finally(()=>clearTimeout(timer));
-  return()=>{live=false;epoch.current++;controller.abort();actionController.current?.abort();holdController.current?.abort();paymentController.current?.abort();paymentCapability.current=null;capability.current=null;clearTimeout(timer);};
+  return()=>{live=false;epoch.current++;controller.abort();actionController.current?.abort();holdController.current?.abort();paymentController.current?.abort();clearPaymentStatus();paymentCapability.current=null;capability.current=null;clearTimeout(timer);};
  },[client,context,reload]);
  const published=receipt?.context===context?receipt.render:null;
  const stages=published?.form.journey.stages.filter(value=>value.enabled)??[];
@@ -68,7 +78,7 @@ export function HostedJourneyCustomerFieldFlow({installationId,config}:{installa
  function move(index:number){setStage(index);requestAnimationFrame(()=>heading.current?.focus());}
  useEffect(()=>{
   if(!sessionExpiry)return;
-  const timer=setTimeout(()=>{capability.current=null;paymentCapability.current=null;paymentController.current?.abort();paymentBusy.current=false;if(paymentOccurred.current){setPaymentReceipt(null);setPaymentPhase('expired');setPaymentMessage(paymentPhaseRef.current==='confirmed'?'A TEST confirmation was previously verified. This session expired and its current state has not been rechecked. No real payment was made.':'The test payment result is unverified after session expiry. It may have confirmed. Do not repeat it. No real payment was made.');}actionController.current?.abort();holdController.current?.abort();holdBusy.current=false;clearPrivate();if(holdAttempted.current){setHoldPhase('expired');setHoldReceipt(null);setHoldMessage(paymentOccurred.current?'The original session expired. No new session or real payment was started.':'The scheduling capability expired. A draft may exist; no automatic retry, payment or confirmation was made.');}actionBusy.current=false;setAvailability(null);setChosen(null);setSessionPhase('expired');setScheduleMessage(paymentOccurred.current?'The original session expired. Prior test payment state has not been rechecked. No new session was started.':holdAttempted.current?'The scheduling capability expired. An earlier draft reservation may exist. No new session was started.':'This scheduling session expired. No time was reserved and no new session was started.');},Math.max(0,Date.parse(sessionExpiry)-Date.now()));
+  const timer=setTimeout(()=>{capability.current=null;paymentCapability.current=null;paymentController.current?.abort();paymentBusy.current=false;clearPaymentStatus();setStatusCheck('idle');setRecoveredPayment(null);if(paymentOccurred.current){setPaymentReceipt(null);setPaymentPhase('expired');setPaymentMessage(paymentPhaseRef.current==='confirmed'?'A TEST confirmation was previously verified. This session expired and its current state has not been rechecked. No real payment was made.':'The test payment result is unverified after session expiry. It may have confirmed. Do not repeat it. No real payment was made.');}actionController.current?.abort();holdController.current?.abort();holdBusy.current=false;clearPrivate();if(holdAttempted.current){setHoldPhase('expired');setHoldReceipt(null);setHoldMessage(paymentOccurred.current?'The original session expired. No new session or real payment was started.':'The scheduling capability expired. A draft may exist; no automatic retry, payment or confirmation was made.');}actionBusy.current=false;setAvailability(null);setChosen(null);setSessionPhase('expired');setScheduleMessage(paymentOccurred.current?'The original session expired. Prior test payment state has not been rechecked. No new session was started.':holdAttempted.current?'The scheduling capability expired. An earlier draft reservation may exist. No new session was started.':'This scheduling session expired. No time was reserved and no new session was started.');},Math.max(0,Date.parse(sessionExpiry)-Date.now()));
   return()=>clearTimeout(timer);
  },[sessionExpiry,context]);
  async function checkTimes(){
@@ -123,13 +133,65 @@ export function HostedJourneyCustomerFieldFlow({installationId,config}:{installa
  async function simulatePayment(){
   const stored=paymentCapability.current?.context===context?paymentCapability.current.session:null,held=holdReceipt?.context===context?holdReceipt.value:null;
   if(!client||!stored||!held||holdPhase!=='held'||paymentBusy.current||paymentFence.current||!['idle','rejected'].includes(paymentPhase)||Date.parse(held.expiresAt)<=Date.now()||Date.parse(stored.expiresAt)<=Date.now())return;
-  const captured=context,run=epoch.current,controller=new AbortController();paymentController.current=controller;paymentBusy.current=true;paymentFence.current=true;paymentOccurred.current=true;setPaymentPhase('paying');setPaymentMessage('Simulating TEST payment. No real money will move.');setPaymentReceipt(null);
+  const captured=context,run=epoch.current,controller=new AbortController();paymentController.current=controller;paymentBusy.current=true;
+  // Only this view can check a payment it attempted with an active hold.
+  statusTarget.current={context:captured,reference:held.reference,expiresAt:stored.expiresAt};
+  setStatusCheck('idle');setRecoveredPayment(null);
+  paymentFence.current=true;paymentOccurred.current=true;setPaymentPhase('paying');setPaymentMessage('Simulating TEST payment. No real money will move.');setPaymentReceipt(null);
   const active=()=>current.current===captured&&epoch.current===run&&!controller.signal.aborted;
   const unknown=()=>{paymentCapability.current=null;paymentBusy.current=false;setHoldReceipt(null);setHoldPhase('unknown');setHoldMessage('The original draft status is unverified after the TEST payment attempt.');setAvailability(null);setChosen(null);setPaymentReceipt(null);setPaymentPhase('unknown');setPaymentMessage('TEST payment response is unverified. A simulated confirmation may exist. Do not repeat this request. No real payment was made.');clearPrivate();};
   const timer=setTimeout(()=>{if(active()){controller.abort();unknown();}},30000);
-  try{const value=await client.mockPayPaidJourneyCustomerField(stored,{origin,signal:controller.signal});if(!active())return;setPaymentReceipt({context:captured,value});setPaymentPhase('confirmed');setPaymentMessage('Confirmed TEST booking - SIMULATED payment. No real money moved.');setHoldReceipt(null);setAvailability(null);setChosen(null);paymentCapability.current=null;clearPrivate();setHoldMessage('The draft hold was consumed by the verified TEST confirmation.');setScheduleMessage('The server confirmed this TEST booking. No real payment was made.');requestAnimationFrame(()=>{if(active())paymentResult.current?.focus();});
-  }catch(error){if(active()){if(error instanceof PaidJourneyCustomerFieldPaymentError&&error.delivery==='rejected'&&Date.parse(held.expiresAt)>Date.now()&&Date.parse(stored.expiresAt)>Date.now()){paymentFence.current=false;setPaymentPhase('rejected');setPaymentMessage('TEST payment was rejected. No confirmed receipt was accepted. You may explicitly try again using this same active draft hold.');clearPrivate();}else unknown();}}
+  try{const value=await client.mockPayPaidJourneyCustomerField(stored,{origin,signal:controller.signal});if(!active())return;clearPaymentStatus();setPaymentReceipt({context:captured,value});setPaymentPhase('confirmed');setPaymentMessage('Confirmed TEST booking - SIMULATED payment. No real money moved.');setHoldReceipt(null);setAvailability(null);setChosen(null);paymentCapability.current=null;clearPrivate();setHoldMessage('The draft hold was consumed by the verified TEST confirmation.');setScheduleMessage('The server confirmed this TEST booking. No real payment was made.');requestAnimationFrame(()=>{if(active())paymentResult.current?.focus();});
+  }catch(error){if(active()){if(error instanceof PaidJourneyCustomerFieldPaymentError&&error.delivery==='rejected'&&Date.parse(held.expiresAt)>Date.now()&&Date.parse(stored.expiresAt)>Date.now()){clearPaymentStatus();paymentFence.current=false;setPaymentPhase('rejected');setPaymentMessage('TEST payment was rejected. No confirmed receipt was accepted. You may explicitly try again using this same active draft hold.');clearPrivate();}else{if(error instanceof PaidJourneyCustomerFieldPaymentError&&error.delivery!=='unknown')clearPaymentStatus();unknown();}}}
   finally{clearTimeout(timer);if(current.current===captured&&epoch.current===run){paymentBusy.current=false;if(!controller.signal.aborted)paymentController.current=null;}}
+ }
+ const canReadPaymentStatus=paymentPhase==='unknown'&&statusTarget.current?.context===context&&Date.parse(statusTarget.current.expiresAt)>Date.now();
+ async function checkPaymentStatus(){
+  const target=statusTarget.current;
+  if(!client||!published||paymentPhase!=='unknown'||target?.context!==context||Date.parse(target.expiresAt)<=Date.now()||statusController.current)return;
+  const run=epoch.current,controller=new AbortController();
+  statusController.current=controller;
+  setStatusCheck('checking');
+  const active=()=>statusTarget.current===target&&statusController.current===controller&&
+   current.current===target.context&&epoch.current===run&&!controller.signal.aborted&&Date.parse(target.expiresAt)>Date.now();
+  const timer=setTimeout(()=>{
+   if(!active())return;
+   controller.abort();
+   statusController.current=null;
+   setStatusCheck('timeout');
+  },15000);
+  const stopTimer=()=>clearTimeout(timer);
+  controller.signal.addEventListener('abort',stopTimer,{once:true});
+  try{
+   const result=await client.readPaidJourneyCustomerFieldPaymentStatus({origin,signal:controller.signal});
+   if(!active())return;
+   if(result.status!=='confirmed'||result.installationId!==installationId||result.versionId!==published.versionId||
+      result.serviceId!==published.service.id||result.reference!==target.reference||result.amount!==published.service.price.amount||
+      result.currency!==published.service.price.currency||result.simulated!==true){
+    setStatusCheck('unverified');
+    return;
+   }
+   statusTarget.current=null;
+   setStatusCheck('idle');
+   setRecoveredPayment({context:target.context,reference:result.reference,amount:result.amount,currency:result.currency});
+   setPaymentPhase('confirmed');
+   setPaymentMessage('TEST confirmation verified. No real money moved.');
+   setHoldMessage('');
+   setScheduleMessage('The server confirmed this TEST booking. No real payment was made.');
+   requestAnimationFrame(()=>{
+    if(current.current===target.context&&epoch.current===run&&Date.parse(target.expiresAt)>Date.now())paymentResult.current?.focus();
+   });
+  }catch(error){
+   if(active()){
+    if(error instanceof PaidJourneyCustomerFieldPaymentError&&error.delivery==='not_sent'){
+     setStatusCheck('not_ready');
+    }else setStatusCheck('failed');
+   }
+  }finally{
+   stopTimer();
+   controller.signal.removeEventListener('abort',stopTimer);
+   if(statusController.current===controller)statusController.current=null;
+  }
  }
  const slots=availability?.context===context&&availability.day===day?availability.value.slots:[];
  const canCheck=!holdLocked&&(sessionPhase==='idle'||sessionPhase==='issued');
@@ -139,7 +201,7 @@ export function HostedJourneyCustomerFieldFlow({installationId,config}:{installa
   <p>Questions and selected times stay in this view until you explicitly request a draft reservation. Availability is checked first. Only an explicit TEST payment can request simulated confirmation. Real payments are unavailable.</p>
   {loading&&<p role="status">Loading published form.</p>}
   {message&&<p role="alert">{message}</p>}
-  {!loading&&<button type="button" disabled={sessionPhase==='checking'||holdPhase==='holding'||holdPhase==='held'||paymentPhase==='paying'||paymentPhase==='confirmed'} onClick={()=>setReload(value=>value+1)}>Reload published preview</button>}
+  {!loading&&<button type="button" disabled={sessionPhase==='checking'||holdPhase==='holding'||holdPhase==='held'||paymentPhase==='paying'||paymentPhase==='confirmed'||canReadPaymentStatus} onClick={()=>setReload(value=>value+1)}>Reload published preview</button>}
   {published&&selected&&<>
    <h1 style={bounded}>{published.form.name}</h1>
    <p style={bounded}>{published.service.name} � {published.service.durationMinutes} minutes</p>
@@ -190,9 +252,16 @@ export function HostedJourneyCustomerFieldFlow({installationId,config}:{installa
    {(paymentMessage||paymentPhase==='blocked')&&<div ref={paymentResult} tabIndex={-1} aria-label="TEST payment result" style={bounded}>
     {paymentMessage&&<p role="status">{paymentMessage}</p>}
     {paymentPhase==='blocked'&&<p>An earlier TEST payment attempt remains blocked. Reloading cannot resolve or repeat it. No real payment was made.</p>}
+    {canReadPaymentStatus&&<p>Keep this checkout open so you can check the original test payment.</p>}
+    {canReadPaymentStatus&&<button type="button" style={bounded} disabled={statusCheck==='checking'} onClick={()=>void checkPaymentStatus()}>{statusCheck==='checking'?'Checking payment status…':'Check payment status'}</button>}
+    {statusCheck==='unverified'&&<p role="status">The server did not verify a TEST confirmation. Do not submit another payment.</p>}
+    {statusCheck==='failed'&&<p role="status">Unable to check payment status. You can check again while this session is open.</p>}
+    {statusCheck==='not_ready'&&<p role="status">Payment status is not available yet. You can check again while this session is open.</p>}
+    {statusCheck==='timeout'&&<p role="status">Payment status check took too long. You can check again while this session is open.</p>}
+    {recoveredPayment?.context===context&&<dl><dt>Booking reference</dt><dd>{recoveredPayment.reference}</dd><dt>Booking status</dt><dd>Confirmed TEST / SIMULATED</dd><dt>Simulated amount</dt><dd>{formatMoney({amount:recoveredPayment.amount,currency:recoveredPayment.currency})} {recoveredPayment.currency}</dd></dl>}
     {paymentReceipt?.context===context&&<dl><dt>Booking reference</dt><dd>{paymentReceipt.value.reference}</dd><dt>Server booking ID</dt><dd>{paymentReceipt.value.bookingId}</dd><dt>Booking status</dt><dd>Confirmed TEST / SIMULATED</dd><dt>Simulated amount</dt><dd>{formatMoney({amount:paymentReceipt.value.amount,currency:paymentReceipt.value.currency})} {paymentReceipt.value.currency}</dd><dt>Provider</dt><dd>staging_mock - simulated, no real payment</dd></dl>}
    </div>}
-   {selected.kind==='confirmation'&&<p>{paymentOccurred.current?(paymentReceipt?.context===context?'The server confirmed this TEST booking with a SIMULATED payment. No real money moved.':'A TEST payment or confirmation may exist. Its current result is unverified. No real payment was made.'):holdAttempted.current?'A draft reservation may exist. No booking confirmation or payment was made.':'No booking has been created or confirmed by this preview.'}</p>}
+   {selected.kind==='confirmation'&&<p>{paymentOccurred.current?(paymentReceipt?.context===context||recoveredPayment?.context===context?'The server confirmed this TEST booking with a SIMULATED payment. No real money moved.':'A TEST payment or confirmation may exist. Its current result is unverified. No real payment was made.'):holdAttempted.current?'A draft reservation may exist. No booking confirmation or payment was made.':'No booking has been created or confirmed by this preview.'}</p>}
    <nav aria-label="Preview steps" style={{...bounded,display:'flex',gap:12,flexWrap:'wrap'}}>
     <button type="button" disabled={stage===0} onClick={()=>move(stage-1)}>Previous preview step</button>
     <button type="button" disabled={stage===stages.length-1} onClick={()=>move(stage+1)}>Next preview step</button>

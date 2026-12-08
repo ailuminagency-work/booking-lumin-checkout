@@ -30,3 +30,80 @@ describe('additional V9 payment retained authority gates',()=>{
  it.each(['identity','replay','negative'])('known confirmation replay rejects divergent result %s and hides previous receipt',async mode=>{const f=await fixture();await f.c.mockPayPaidJourneyCustomerField(f.s as never,{origin});f.transport.mockResolvedValueOnce(mode==='negative'?json({ok:false,code:'CONFLICT'},409):json({ok:true,data:{...payment(),paymentId:mode==='identity'?B:P,replayed:mode==='replay'?false:true}}));await expect(f.c.mockPayPaidJourneyCustomerField(f.s as never,{origin,retry:true})).rejects.toMatchObject({delivery:'unknown'});expect(f.c.paidJourneyCustomerFieldPaymentState()).toEqual({phase:'unknown'});await expect(f.c.mockPayPaidJourneyCustomerField(f.s as never,{origin,retry:true})).rejects.toMatchObject({delivery:'not_sent'});expect(f.transport).toHaveBeenCalledTimes(2);});
  it('actual HTTP verified confirmation and explicit replay retain one immutable alias with no authority body',async()=>{const f=await fixture();let calls=0;const server=createServer((req,res)=>{calls++;let body='';req.on('data',part=>body+=part);req.on('end',()=>{expect(body).toBe('{}');expect(req.url).toBe('/api/public/paid-journey-customer-field-flow-sessions/mock-payment');res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({ok:true,data:{...payment(),replayed:calls>1}}));});});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const addr=server.address();if(!addr||typeof addr==='string')throw Error('loopback');f.transport.mockImplementation((url,init)=>fetch('http://127.0.0.1:'+addr.port+new URL(String(url)).pathname,init));try{const first=await f.c.mockPayPaidJourneyCustomerField(f.s as never,{origin});expect(first.realPayment).toBe(false);expect((await f.c.mockPayPaidJourneyCustomerField(f.s as never,{origin,retry:true})).paymentId).toBe(first.paymentId);expect(calls).toBe(2);}finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}});
 });
+
+describe('V9 uncertain test payment status',()=>{
+ const confirmed=()=>({schemaVersion:2,status:'confirmed',installationId:I,versionId:V,serviceId:S,
+  reference:payment().reference,amount:12500,currency:'USD',simulated:true});
+ async function uncertain(){
+  const f=await fixture();
+  f.transport.mockRejectedValueOnce(Error('response lost'));
+  await expect(f.c.mockPayPaidJourneyCustomerField(f.s as never,{origin})).rejects.toMatchObject({delivery:'unknown'});
+  return f;
+ }
+ it('uses a read-only GET with the original private session after the hold deadline',async()=>{
+  const f=await uncertain();
+  const token=f.s.sessionToken;
+  f.s.sessionToken='different';
+  const clock=vi.spyOn(Date,'now').mockReturnValue(Date.parse(f.hold.expiresAt)+1);
+  try{
+   f.transport.mockResolvedValueOnce(json({ok:true,data:confirmed()}));
+   const status=await f.c.readPaidJourneyCustomerFieldPaymentStatus({origin});
+   expect(status).toEqual(confirmed());
+   expect(Object.isFrozen(status)).toBe(true);
+   expect(f.transport.mock.calls[1]).toEqual([
+    'https://api.example.test/api/public/paid-journey-customer-field-flow-sessions/payment-status',
+    {method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Origin:origin,Authorization:'Bearer '+token}},
+   ]);
+   expect(f.c.paidJourneyCustomerFieldPaymentState()).toEqual({phase:'unknown'});
+   await expect(f.c.mockPayPaidJourneyCustomerField(f.s as never,{origin,retry:true})).rejects.toMatchObject({delivery:'not_sent'});
+   expect(f.transport).toHaveBeenCalledTimes(2);
+  }finally{clock.mockRestore();}
+ });
+ it('leaves a valid unverified read inconclusive and the writer fenced',async()=>{
+  const f=await uncertain();
+  const data={schemaVersion:2,status:'unverified'};
+  f.transport.mockResolvedValueOnce(json({ok:true,data}));
+  await expect(f.c.readPaidJourneyCustomerFieldPaymentStatus({origin})).resolves.toEqual(data);
+  await expect(f.c.mockPayPaidJourneyCustomerField(f.s as never,{origin})).rejects.toMatchObject({delivery:'not_sent'});
+  expect(f.transport).toHaveBeenCalledTimes(2);
+ });
+ it.each([
+  {installationId:B},{versionId:B},{serviceId:B},{reference:'LMN-'+B.replaceAll('-','').toUpperCase()},
+  {amount:123},{currency:'EUR'},{paymentId:P},{simulated:false},
+ ])('withholds a nonmatching or unscoped receipt %o',async patch=>{
+  const f=await uncertain();
+  f.transport.mockResolvedValueOnce(json({ok:true,data:{...confirmed(),...patch}}));
+  await expect(f.c.readPaidJourneyCustomerFieldPaymentStatus({origin})).rejects.toMatchObject({delivery:'unknown'});
+  expect(f.c.paidJourneyCustomerFieldPaymentState()).toEqual({phase:'unknown'});
+ });
+ it('does not dispatch for a ready, wrong-origin, aborted or expired context',async()=>{
+  const fresh=await fixture(),f=await uncertain(),controller=new AbortController();
+  controller.abort();
+  await expect(fresh.c.readPaidJourneyCustomerFieldPaymentStatus({origin})).rejects.toMatchObject({delivery:'not_sent'});
+  await expect(f.c.readPaidJourneyCustomerFieldPaymentStatus({origin:'https://other.example.test'})).rejects.toMatchObject({delivery:'not_sent'});
+  await expect(f.c.readPaidJourneyCustomerFieldPaymentStatus({origin,signal:controller.signal})).rejects.toMatchObject({delivery:'not_sent'});
+  const clock=vi.spyOn(Date,'now').mockReturnValue(Date.parse(f.s.expiresAt));
+  try{
+   await expect(f.c.readPaidJourneyCustomerFieldPaymentStatus({origin})).rejects.toMatchObject({delivery:'not_sent'});
+  }finally{clock.mockRestore();}
+  expect(fresh.transport).not.toHaveBeenCalled();
+  expect(f.transport).toHaveBeenCalledOnce();
+ });
+ it.each(['new read','sign out','abort'] as const)('ignores a delayed result after %s',async action=>{
+  const f=await uncertain(),controller=new AbortController(),slow=json({});
+  let finish!:(value:unknown)=>void;
+  vi.spyOn(slow,'json').mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+  f.transport.mockResolvedValueOnce(slow);
+  const read=f.c.readPaidJourneyCustomerFieldPaymentStatus({origin,signal:controller.signal});
+  const rejected=expect(read).rejects.toMatchObject({delivery:'unknown'});
+  await Promise.resolve();
+  if(action==='new read'){
+   f.transport.mockResolvedValueOnce(json({ok:true,data:confirmed()}));
+   await expect(f.c.readPaidJourneyCustomerFieldPaymentStatus({origin})).resolves.toEqual(confirmed());
+  }else if(action==='sign out')f.c.signOut();
+  else controller.abort();
+  finish({ok:true,data:confirmed()});
+  await rejected;
+  expect(f.transport.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
+ });
+});

@@ -35,5 +35,6 @@ export * from "./detailingPublication";
 export * from './paidJourney';
 export * from './paidJourneyPublication';
 export * from './paidJourneyCustomerFieldPublication';
+export * from './paidJourneyCustomerFieldPaymentStatus';
 export * from './paidJourneyCapabilities';
 export * from './orderedPaidJourneyAssurance';

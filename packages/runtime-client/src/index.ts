@@ -45,6 +45,7 @@ export interface PaidJourneyPublicationReceipt {readonly schemaVersion:1;readonl
 export type PaidJourneyPublicationState={phase:'ready'}|{phase:'publishing'|'unknown'|'conflict';flowId:string;draftRevision:number}|{phase:'published';flowId:string;draftRevision:number;receipt:PaidJourneyPublicationReceipt};
 import {PaidJourney,PaidJourneyRender,type PaidJourneySnapshot} from '@lumin/workflow';
 import {PaidJourneyCustomerFieldForm,PaidJourneyCustomerFieldRender,validatePaidJourneyCustomerFieldAnswers} from '@lumin/workflow';
+import {PaidJourneyCustomerFieldPaymentStatus} from '@lumin/workflow';
 export interface PaidJourneyCustomerFieldPublishInput {readonly schemaVersion:2;readonly expectedDraftRevision:number;readonly allowedOrigins:readonly string[]}
 export interface PaidJourneyCustomerFieldPublicationReceipt {readonly schemaVersion:2;readonly tenantId:string;readonly flowId:string;readonly draftRevision:number;readonly versionId:string;readonly installationId:string;readonly renderSchemaVersion:9;readonly replayed:boolean}
 export interface PaidJourneyCustomerFieldOwnerPublication extends Omit<PaidJourneyCustomerFieldPublicationReceipt,'replayed'> {readonly allowedOrigins:readonly string[];readonly render:PaidJourneyCustomerFieldRender}
@@ -264,7 +265,13 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
  let journeyFieldSessionIssued:{generation:number;installationId:string;expiresAt:string}|undefined;
  const journeyFieldSlots=new WeakMap<object,{generation:number;session:string;origin:string;expiry:number}>();
  let journeyFieldHoldAttempt:{generation:number;session:string;origin:string;expiry:number;body:string;phase:'holding'|'unknown'|'held';receipt?:PaidJourneyCustomerFieldHoldReceipt}|undefined;
- let journeyFieldPaymentAttempt:{hold:NonNullable<typeof journeyFieldHoldAttempt>;phase:'paying'|'unknown'|'confirmed';receipt?:PaidJourneyCustomerFieldPaymentReceipt}|undefined;
+ let journeyFieldPaymentAttempt:{
+  hold:NonNullable<typeof journeyFieldHoldAttempt>;
+  phase:'paying'|'unknown'|'confirmed';
+  receipt?:PaidJourneyCustomerFieldPaymentReceipt;
+  statusContext:Readonly<{token:string;amount:number;currency:string}>;
+ }|undefined;
+ let journeyFieldPaymentStatusReadSequence=0;
  const offerLocked=()=>!!journeyFieldHoldAttempt||!!journeyFieldSessionAttempt||journeyFieldLocked()||journeyRollbackLocked()||offerOperationsLocked()||profileInitializationLocked()||journeyPublicationAttempts.size>0||journeyAttempts.size>0;
  const businessAttempts=new Map<string,{actor:string;body:string}>();
  const businessCreationLocked=()=>businessCreation.phase==='checking'||businessCreation.phase==='creating'||businessCreation.phase==='unknown';
@@ -943,7 +950,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const receipt=Object.freeze({...data,slot:Object.freeze({start,end})}) as unknown as PaidJourneyCustomerFieldHoldReceipt;if(attempt.receipt&&(receipt.bookingId!==attempt.receipt.bookingId||receipt.holdId!==attempt.receipt.holdId||receipt.reference!==attempt.receipt.reference||receipt.expiresAt!==attempt.receipt.expiresAt||receipt.replayed!==true))throw unknown();attempt.phase='held';attempt.receipt=receipt;return receipt;
  }
  function paidJourneyCustomerFieldHoldState():PaidJourneyCustomerFieldHoldState{if(journeyFieldPaymentAttempt)return Object.freeze({phase:'blocked'});const attempt=journeyFieldHoldAttempt;if(!attempt)return Object.freeze({phase:'ready'});if(attempt.generation!==generation)return Object.freeze({phase:'blocked'});if(attempt.phase==='held'&&attempt.receipt&&attempt.expiry>Date.now()&&Date.parse(attempt.receipt.expiresAt)>Date.now())return Object.freeze({phase:'held',receipt:attempt.receipt});return Object.freeze({phase:attempt.phase==='held'?'blocked':attempt.phase});}
- /** Explicit V9 staging simulation only. Uncertain writes are never retried or reconciled by reads. */
+ /** Explicit V9 staging simulation. A missing write receipt never authorizes replay. */
  async function mockPayPaidJourneyCustomerField(session:PaidJourneyCustomerFieldSession,options:{origin:string;signal?:AbortSignal;retry?:true}):Promise<PaidJourneyCustomerFieldPaymentReceipt>{
   const reject=()=>new PaidJourneyCustomerFieldPaymentError('not_sent','Use the original verified V9 hold and session. Replay only a known confirmation explicitly. No writer was sent.');
   const own=(value:unknown,keys:string[],optional:string[]=[]):value is Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value)||![Object.prototype,null].includes(Object.getPrototypeOf(value)))return false;const d=Object.getOwnPropertyDescriptors(value);return keys.every(k=>Object.hasOwn(d,k))&&Reflect.ownKeys(value).every(k=>typeof k==='string'&&[...keys,...optional].includes(k))&&Object.values(d).every(v=>v.enumerable&&Object.hasOwn(v,'value'));};
@@ -954,7 +961,12 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const pinned=JSON.stringify({schemaVersion:2,installationId:session.installationId,sessionToken:session.sessionToken,expiresAt:session.expiresAt,render:render.data});if(pinned!==hold.session)throw reject();
   let attempt=journeyFieldPaymentAttempt;
   if(attempt){if(attempt.hold!==hold||attempt.phase!=='confirmed'||!attempt.receipt||retry!==true)throw reject();}
-  else{if(retry!==undefined||Date.parse(hold.receipt.expiresAt)<=Date.now())throw reject();attempt={hold,phase:'paying'};journeyFieldPaymentAttempt=attempt;}
+  else{
+   if(retry!==undefined||Date.parse(hold.receipt.expiresAt)<=Date.now())throw reject();
+   const {amount,currency}=render.data.service.price;
+   attempt={hold,phase:'paying',statusContext:Object.freeze({token:session.sessionToken,amount,currency})};
+   journeyFieldPaymentAttempt=attempt;
+  }
   const retained=attempt,installationId=session.installationId,credential=session.sessionToken,service=render.data.service,versionId=render.data.versionId,held=hold.receipt;retained.phase='paying';
   const unknown=()=>{retained.phase='unknown';return new PaidJourneyCustomerFieldPaymentError('unknown','The V9 simulated payment result is unverified. Keep this private attempt. No retry, replacement booking or real payment was made.');};
   let response:Response,value:unknown;
@@ -968,6 +980,45 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const data=own(value,['ok','data'])&&value.ok===true?value.data:undefined;
   if(response.status!==200||!own(data,['schemaVersion','versionId','installationId','serviceId','bookingId','paymentId','reference','state','replayed','provider','simulated','realPayment','productionMoney','amount','currency'])||data.schemaVersion!==2||data.versionId!==versionId||data.installationId!==installationId||data.serviceId!==service.id||data.bookingId!==held.bookingId||!uuid(data.paymentId)||data.paymentId!==data.paymentId.toLowerCase()||data.reference!==held.reference||data.reference!=='LMN-'+held.bookingId.replaceAll('-','').toUpperCase()||data.state!=='confirmed'||typeof data.replayed!=='boolean'||data.provider!=='staging_mock'||data.simulated!==true||data.realPayment!==false||data.productionMoney!==false||!Number.isSafeInteger(data.amount)||data.amount!==service.price.amount||data.currency!==service.price.currency||(retained.receipt&&(data.replayed!==true||data.paymentId!==retained.receipt.paymentId)))throw unknown();
   const receipt:PaidJourneyCustomerFieldPaymentReceipt=Object.freeze({schemaVersion:2,versionId,installationId,serviceId:service.id,bookingId:held.bookingId,paymentId:data.paymentId,reference:held.reference,state:'confirmed',replayed:data.replayed,provider:'staging_mock',simulated:true,realPayment:false,productionMoney:false,amount:service.price.amount,currency:service.price.currency});retained.receipt=receipt;retained.phase='confirmed';return receipt;
+ }
+ /** Read verified confirmation for this uncertain attempt without replacing its write receipt. */
+ async function readPaidJourneyCustomerFieldPaymentStatus(
+  options:{origin:string;signal?:AbortSignal},
+ ):Promise<PaidJourneyCustomerFieldPaymentStatus>{
+  const notSent=()=>new PaidJourneyCustomerFieldPaymentError('not_sent','Use the original test payment attempt while its current session is valid.');
+  const unknown=()=>new PaidJourneyCustomerFieldPaymentError('unknown','Test payment status could not be verified. No payment was repeated.');
+  if(!options||typeof options!=='object'||![Object.prototype,null].includes(Object.getPrototypeOf(options)))throw notSent();
+  const fields=Object.getOwnPropertyDescriptors(options);
+  if(!fields.origin||Reflect.ownKeys(options).some(key=>key!=='origin'&&key!=='signal')||
+   Object.values(fields).some(field=>!field.enumerable||!Object.hasOwn(field,'value')))throw notSent();
+  const {value:origin}=fields.origin;
+  const signal=fields.signal?.value;
+  const attempt=journeyFieldPaymentAttempt;
+  const hold=journeyFieldHoldAttempt;
+  const held=hold?.receipt;
+  if(!bookingApiOrigin||!attempt||attempt.phase!=='unknown'||!hold||!held||attempt.hold!==hold||
+   hold.generation!==generation||hold.expiry<=Date.now()||origin!==hold.origin||
+   signal!==undefined&&!(signal instanceof AbortSignal)||signal?.aborted)throw notSent();
+  const requestSequence=++journeyFieldPaymentStatusReadSequence;
+  const {token:credential,amount,currency}=attempt.statusContext;
+  let response:Response,value:unknown;
+  try{
+   response=await transport(bookingApiOrigin+'/api/public/paid-journey-customer-field-flow-sessions/payment-status',{
+    method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+    headers:{Origin:origin,Authorization:'Bearer '+credential},...(signal?{signal}:{}),
+   });
+   value=await response.json();
+  }catch{throw unknown();}
+  if(signal?.aborted||hold.generation!==generation||hold.expiry<=Date.now()||
+   journeyFieldHoldAttempt!==hold||journeyFieldPaymentAttempt!==attempt||attempt.phase!=='unknown'||
+   requestSequence!==journeyFieldPaymentStatusReadSequence||response.status!==200||response.redirected||
+   !exact(value,['ok','data'])||value.ok!==true)throw unknown();
+  const status=PaidJourneyCustomerFieldPaymentStatus.safeParse(value.data);
+  if(!status.success)throw unknown();
+  const result=status.data;
+  if(result.status==='confirmed'&&(result.installationId!==held.installationId||result.versionId!==held.versionId||
+   result.serviceId!==held.serviceId||result.reference!==held.reference||result.amount!==amount||result.currency!==currency))throw unknown();
+  return Object.freeze(result);
  }
  function paidJourneyCustomerFieldPaymentState():PaidJourneyCustomerFieldPaymentState{
   const attempt=journeyFieldPaymentAttempt;if(!attempt)return Object.freeze({phase:'ready'});
@@ -2285,7 +2336,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   throw new BusinessImportDraftError('UNVERIFIED','Saved import facts could not be verified.');
  }
  return {
-  paidJourneyVersionHistory,rollbackPaidJourney,paidJourneyRollbackState,publishPaidJourneyDraft,readPaidJourneyRender,loadPaidJourneyCustomerFieldRender,issuePaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldAvailability,holdPaidJourneyCustomerFieldSlot,paidJourneyCustomerFieldHoldState,mockPayPaidJourneyCustomerField,paidJourneyCustomerFieldPaymentState,paidJourneyCustomerFieldSessionState,readPaidJourneyOwnerPublication,issuePaidJourneySession,readPaidJourneyAvailability,holdPaidJourneySlot,recoverPaidJourneyHold,paidJourneyHoldState,mockPayPaidJourney,paidJourneyPaymentState,paidJourneyPublicationState,
+  paidJourneyVersionHistory,rollbackPaidJourney,paidJourneyRollbackState,publishPaidJourneyDraft,readPaidJourneyRender,loadPaidJourneyCustomerFieldRender,issuePaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldAvailability,holdPaidJourneyCustomerFieldSlot,paidJourneyCustomerFieldHoldState,mockPayPaidJourneyCustomerField,readPaidJourneyCustomerFieldPaymentStatus,paidJourneyCustomerFieldPaymentState,paidJourneyCustomerFieldSessionState,readPaidJourneyOwnerPublication,issuePaidJourneySession,readPaidJourneyAvailability,holdPaidJourneySlot,recoverPaidJourneyHold,paidJourneyHoldState,mockPayPaidJourney,paidJourneyPaymentState,paidJourneyPublicationState,
   /** Opaque local auth epoch for dropping read snapshots; grants no identity or writer authority. */
   authContextRevision():number{return generation;},
   /** Identity binding for session-only import recovery; the server still verifies owner authority. */

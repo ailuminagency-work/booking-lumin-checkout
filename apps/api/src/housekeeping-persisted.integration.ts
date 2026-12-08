@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {createServer} from 'node:http';
 import {z} from 'zod';
 import {BusinessProfile, OwnerBookingFormAnswers} from '@lumin/contracts';
-import {PaidJourneyCustomerFieldForm, PaidJourneyCustomerFieldRender} from '@lumin/workflow';
+import {PaidJourneyCustomerFieldForm, PaidJourneyCustomerFieldPaymentStatus, PaidJourneyCustomerFieldRender} from '@lumin/workflow';
 import {housekeeping as fixture, housekeepingForm, startHousekeepingFixture} from './housekeeping-persisted-fixture';
 import {LOCAL_FIXTURE} from './fixtures';
 import {OwnerBookingDetail, OwnerBookingsList} from './owner-bookings';
@@ -105,17 +106,122 @@ try {
   assert.deepEqual(held.slot, {start: slot.start, end: slot.end});
   const holdReplay = await success(customerSession+'/hold', PaidJourneyCustomerFieldHoldReceipt, {...scoped, body: holdInput});
   assert.deepEqual(holdReplay, {...held, replayed: true});
-  const payment = await success(customerSession+'/mock-payment', PaidJourneyCustomerFieldMockPaymentReceipt, {...scoped, body: {}});
+  const paymentPath = customerSession+'/mock-payment';
+  const paymentRequest = {...scoped, body: {}};
+  const statusPath = customerSession+'/payment-status';
+  const unverified = {schemaVersion: 2, status: 'unverified'};
+  const bookingDetailPath = ownerPath('/api/bookings/detail')+'&bookingId='+held.bookingId;
+  assert.deepEqual(await success(statusPath, PaidJourneyCustomerFieldPaymentStatus, scoped), unverified);
+
+  // The fixture requires a fresh disposable database. Fail the payment transaction at
+  // COMMIT, after the normal writer has prepared its receipt and confirmation.
+  await pool.query(`
+    create function public.fixture_fail_payment_commit() returns trigger language plpgsql as $$
+    begin raise exception 'fixture temporary persistence failure'; end $$;
+    create constraint trigger fixture_fail_payment_commit after insert on public.payments
+      deferrable initially deferred for each row execute function public.fixture_fail_payment_commit()
+  `);
+  try {
+    const failed = await request(paymentPath, paymentRequest);
+    assert.equal(failed.status, 500);
+    assert.equal(z.object({code: z.literal('INTERNAL_ERROR')}).parse(failed.body).code, 'INTERNAL_ERROR');
+    const rolledBack = await pool.query(`
+      select
+        (select state from public.bookings where tenant_id=$1 and id=$2) state,
+        (select status from public.capacity_holds where tenant_id=$1 and booking_id=$2) hold,
+        (select count(*)::int from public.payments where tenant_id=$1 and booking_id=$2) payments,
+        (select count(*)::int from public.durable_outbox where tenant_id=$1 and booking_id=$2) outbox,
+        (select count(*)::int from public.booking_state_history where booking_id=$2 and to_state='confirmed') transitions,
+        (select count(*)::int from public.refunds where tenant_id=$1 and booking_id=$2) refunds
+    `, [tenantId, held.bookingId]);
+    assert.deepEqual(rolledBack.rows, [{state: 'draft', hold: 'active', payments: 0, outbox: 0, transitions: 0, refunds: 0}]);
+    assert.deepEqual(await success(statusPath, PaidJourneyCustomerFieldPaymentStatus, scoped), unverified);
+  } finally {
+    await pool.query('drop trigger fixture_fail_payment_commit on public.payments; drop function public.fixture_fail_payment_commit()');
+  }
+  console.log('PASS temporary payment COMMIT failure rolls back booking, payment, hold consumption and outbox');
+
+  // Run the original session request against the real HTTP handler again, but
+  // drop delivery to the caller only after the upstream writer has returned 200.
+  let payment!: PaidJourneyCustomerFieldMockPaymentReceipt;
+  let upstreamError: unknown;
+  let proxyRequests = 0;
+  const proxy = createServer((incoming, outgoing) => {
+    proxyRequests++;
+    void (async () => {
+      assert.equal(incoming.method, 'POST');
+      assert.equal(incoming.url, paymentPath);
+      assert.equal(incoming.headers.origin, checkoutOrigin);
+      assert.equal(incoming.headers.authorization, 'Bearer '+issued.sessionToken);
+      payment = await success(paymentPath, PaidJourneyCustomerFieldMockPaymentReceipt, paymentRequest);
+    })().catch(error => { upstreamError = error; }).finally(() => outgoing.destroy());
+  });
+  await new Promise<void>((resolve, reject) => {
+    proxy.once('error', reject);
+    proxy.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+    const address = proxy.address();
+    assert.ok(address && typeof address !== 'string');
+    await assert.rejects(request(paymentPath, {...paymentRequest, base: 'http://127.0.0.1:'+address.port}), TypeError);
+    if (upstreamError) throw upstreamError;
+    assert.equal(proxyRequests, 1);
+    assert.ok(payment, 'upstream success must precede downstream delivery loss');
+  } finally {
+    await new Promise<void>((resolve, reject) => proxy.close(error => error ? reject(error) : resolve()));
+  }
   assert.equal(payment.replayed, false);
   assert.equal(payment.bookingId, held.bookingId);
   assert.equal(payment.amount, price.amount);
   assert.equal(payment.currency, price.currency);
-  assert.deepEqual(await success(customerSession+'/mock-payment', PaidJourneyCustomerFieldMockPaymentReceipt, {...scoped, body: {}}), {...payment, replayed: true});
+  const expectedStatus = {
+    schemaVersion: 2, status: 'confirmed', versionId: published.versionId,
+    installationId: published.installationId, serviceId, reference: held.reference,
+    amount: price.amount, currency: price.currency, simulated: true,
+  };
+  const fingerprint = async () => (await pool.query(`
+    select
+      (select to_jsonb(b) from public.bookings b where b.id=$1) booking,
+      (select to_jsonb(h) from public.capacity_holds h where h.booking_id=$1) hold,
+      (select jsonb_agg(to_jsonb(p) order by p.id) from public.payments p where p.booking_id=$1) payments,
+      (select jsonb_agg(to_jsonb(a) order by a.id) from public.booking_state_history a where a.booking_id=$1) history,
+      (select jsonb_agg(to_jsonb(o) order by o.id) from public.durable_outbox o where o.booking_id=$1) outbox
+  `, [held.bookingId])).rows;
+  const beforeReads = await fingerprint();
+  assert.deepEqual(await success(statusPath, PaidJourneyCustomerFieldPaymentStatus, scoped), expectedStatus);
+  assert.deepEqual(await success(statusPath, PaidJourneyCustomerFieldPaymentStatus, scoped), expectedStatus);
+  const unrelated = await success(publicInstallation+'/sessions', PaidJourneyCustomerFieldSessionResult.extend({sessionToken: z.string().length(43)}).strict(), {...customer, body: {}});
+  assert.deepEqual(await success(statusPath, PaidJourneyCustomerFieldPaymentStatus, {...customer, token: unrelated.sessionToken}), unverified);
+  assert.deepEqual(await fingerprint(), beforeReads);
+  console.log('PASS V9 customer read-only status before and after uncertain delivery, same-session binding and unchanged financial records');
+
+  const statusPrivileges = await pool.query(`select
+    has_function_privilege('anon','public.read_paid_journey_customer_field_payment_status(text,text)','EXECUTE') anon_exec,
+    has_function_privilege('authenticated','public.read_paid_journey_customer_field_payment_status(text,text)','EXECUTE') auth_exec,
+    has_function_privilege('service_role','public.read_paid_journey_customer_field_payment_status(text,text)','EXECUTE') server_exec,
+    has_table_privilege('service_role','public.paid_journey_customer_field_requests','SELECT') raw_request,
+    has_table_privilege('service_role','public.paid_journey_customer_field_sessions','SELECT') raw_session
+  `);
+  assert.deepEqual(statusPrivileges.rows, [{anon_exec: false, auth_exec: false, server_exec: true, raw_request: false, raw_session: false}]);
+  const ownerRead = {token: await signIn()};
+  const recovered = await success(bookingDetailPath, OwnerBookingDetail, ownerRead);
+  assert.equal(recovered.tenantId, tenantId);
+  assert.equal(recovered.booking.reference, payment.reference);
+  assert.equal(recovered.booking.state, 'confirmed');
+  assert.equal(recovered.payment?.provider, 'staging_mock');
+  assert.equal(recovered.payment?.state, 'succeeded');
+  assert.equal(recovered.payment?.amount, price.amount);
+  assert.equal(recovered.payment?.currency, price.currency);
+  assert.equal(recovered.activity.filter(entry => entry.kind === 'booking.confirmed').length, 1);
+  const recoveredPayment = await pool.query(
+    'select id from public.payments where tenant_id=$1 and booking_id=$2', [tenantId, held.bookingId]);
+  assert.deepEqual(recoveredPayment.rows, [{id: payment.paymentId}]);
+  assert.deepEqual(await success(paymentPath, PaidJourneyCustomerFieldMockPaymentReceipt, paymentRequest), {...payment, replayed: true});
+  console.log('PASS lost HTTP receipt after commit: authenticated owner readback before replay, same booking and payment on replay');
   const after = await success(availabilityRoute, PaidJourneyCustomerFieldAvailabilityReceipt, scoped);
   assert.ok(!after.slots.some(available => available.start === slot.start));
   console.log('PASS public V9 publication, server price and availability, hold replay, simulated confirmation and replay');
 
-  const ownerRead = {token: await signIn()};
   const bookings = await success(ownerPath('/api/bookings'), OwnerBookingsList, ownerRead);
   assert.equal(bookings.tenantId, tenantId);
   assert.equal(bookings.bookings.length, 1);
@@ -129,9 +235,10 @@ try {
       (select count(*)::int from public.capacity_holds where tenant_id=$1 and booking_id=$2 and status='consumed') consumed,
       (select count(*)::int from public.durable_outbox where tenant_id=$1 and booking_id=$2) outbox,
       (select count(*)::int from public.booking_state_history where booking_id=$2 and to_state='confirmed') transitions,
+      (select count(*)::int from public.refunds where tenant_id=$1 and booking_id=$2) refunds,
       (select count(*)::int from public.paid_journey_customer_field_requests where tenant_id=$1 and booking_id=$2 and version_id=$3 and service_id=$4) requests`,
     [tenantId, payment.bookingId, published.versionId, serviceId]);
-  assert.deepEqual(persisted.rows, [{confirmed: 1, payments: 1, consumed: 1, outbox: 1, transitions: 1, requests: 1}]);
+  assert.deepEqual(persisted.rows, [{confirmed: 1, payments: 1, consumed: 1, outbox: 1, transitions: 1, refunds: 0, requests: 1}]);
   const stored = await pool.query("select canonical_payload->'answers' answers from public.paid_journey_customer_field_requests where tenant_id=$1 and booking_id=$2", [tenantId, payment.bookingId]);
   assert.deepEqual(stored.rows, [{answers}]);
   console.log('PASS authenticated owner list and durable single booking, payment, hold consumption, outbox and answer binding');
@@ -150,7 +257,6 @@ try {
     has_table_privilege('service_role','public.confirmation_delivery_receipts','SELECT') raw_read,
     has_function_privilege('authenticated','public.outbox_confirmation_receipt_history(uuid,uuid)','EXECUTE') browser_read`);
   assert.deepEqual(receiptPrivileges.rows, [{raw_read: false, browser_read: false}]);
-  const bookingDetailPath = ownerPath('/api/bookings/detail')+'&bookingId='+payment.bookingId;
   const detail = await success(bookingDetailPath, OwnerBookingDetail, ownerRead);
   assert.equal(detail.tenantId, tenantId);
   assert.equal(detail.booking.reference, payment.reference);
@@ -221,6 +327,7 @@ try {
   await setPricing(inconsistentWithPayment);
   try {
     assert.deepEqual(await success(summaryPath, OwnerBookingPaymentSummary, authenticatedAgain), unavailable);
+    assert.deepEqual(await success(statusPath, PaidJourneyCustomerFieldPaymentStatus, scoped), unverified);
   } finally {
     await setPricing(originalPricing);
   }
@@ -268,6 +375,7 @@ try {
       const beforeRead = await readPaymentState();
       assert.equal(beforeRead[0].payments.length, 2);
       assert.deepEqual(await success(summaryPath, OwnerBookingPaymentSummary, authenticatedAgain), unavailable);
+      assert.deepEqual(await success(statusPath, PaidJourneyCustomerFieldPaymentStatus, scoped), unverified);
       assert.deepEqual(await readPaymentState(), beforeRead);
     } finally {
       await pool.query('delete from public.payments where id=$1 and tenant_id=$2 and booking_id=$3',
@@ -277,6 +385,32 @@ try {
   assert.deepEqual(await readPaymentState(), before);
   assert.deepEqual(await success(summaryPath, OwnerBookingPaymentSummary, authenticatedAgain), summary);
   console.log('PASS additional synthetic payment rows withheld without altering the confirmed booking or linked payment');
+
+  // A fixture refund observation must withhold confirmation evidence without
+  // executing a refund or changing any existing financial record.
+  const syntheticRefund = randomUUID();
+  await pool.query(`insert into public.refunds (id,tenant_id,booking_id,payment_id,provider,amount,currency)
+    values ($1,$2,$3,$4,'staging_mock',1,$5)`, [syntheticRefund,tenantId,payment.bookingId,payment.paymentId,price.currency]);
+  try {
+    assert.deepEqual(await success(statusPath, PaidJourneyCustomerFieldPaymentStatus, scoped), unverified);
+    assert.deepEqual(await readPaymentState(), before);
+  } finally {
+    await pool.query('delete from public.refunds where id=$1 and tenant_id=$2', [syntheticRefund,tenantId]);
+  }
+  assert.deepEqual(await success(statusPath, PaidJourneyCustomerFieldPaymentStatus, scoped), expectedStatus);
+  const successor = await success(draftPath, PaidJourneyCustomerFieldDraftReceipt, {
+    token, body: {...draftInput, expectedRevision: reloaded.revision, form: {...edited, name: 'Successor '+edited.name}},
+  });
+  await success(ownerPath(ownerFlow+'/publish'), PaidJourneyCustomerFieldPublicationReceipt, {
+    token, body: {schemaVersion: 2, expectedDraftRevision: successor.revision, allowedOrigins: [checkoutOrigin]},
+  });
+  const revokedStatus = await request(statusPath, scoped);
+  assert.deepEqual(revokedStatus.body, {
+    ok: false, code: revokedStatus.status === 403 ? 'FORBIDDEN' : 'NOT_AVAILABLE',
+  });
+  assert.ok([403, 404].includes(revokedStatus.status));
+  assert.deepEqual(await readPaymentState(), before);
+  console.log('PASS ambiguous or refunded evidence withheld and superseded session denied without payment writes');
 
 } finally {
   await close();

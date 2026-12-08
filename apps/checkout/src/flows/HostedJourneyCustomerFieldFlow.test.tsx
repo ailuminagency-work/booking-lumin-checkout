@@ -1,7 +1,14 @@
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-import type {PublicRuntimeConfig} from '@lumin/runtime-client';
+import {PaidJourneyCustomerFieldPaymentError,type PublicRuntimeConfig} from '@lumin/runtime-client';
 import {HostedJourneyCustomerFieldFlow} from './HostedJourneyCustomerFieldFlow';
+const readPaymentStatus=vi.hoisted(()=>vi.fn<(options:{origin:string;signal?:AbortSignal})=>Promise<unknown>>());
+vi.mock('@lumin/runtime-client',async importOriginal=>{
+ const runtime=await importOriginal<typeof import('@lumin/runtime-client')>();
+ return {...runtime,createRuntimeClient:(...args:Parameters<typeof runtime.createRuntimeClient>)=>({
+  ...runtime.createRuntimeClient(...args),readPaidJourneyCustomerFieldPaymentStatus:readPaymentStatus,
+ })};
+});
 const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
 const config:PublicRuntimeConfig={mode:'supabase',environment:'staging',apiOrigin:'https://api.example',flowApiOrigin:'https://api.example',supabaseUrl:'https://child.supabase.co',supabasePublishableKey:'sb_publishable_stagingpublic',tenantId:id};
 function snapshot(name='Published cleaning') {return {versionId:id,renderSchemaVersion:9,submissionMode:'paid_journey_customer_field_request',paymentMode:'staging_mock',simulated:true,service:{id,name:'Home cleaning',durationMinutes:60,price:{amount:12500,currency:'USD'}},form:{name,presentation:{accentColor:'#0f766e',layout:'compact'},journey:{schemaVersion:1,stages:[{id:'service',kind:'service',label:'Service',enabled:true},{id:'options',kind:'options',label:'Disabled options',enabled:false},{id:'information',kind:'information',label:'Information',enabled:true},{id:'informational_access',kind:'informational',label:'Access details',enabled:true},{id:'schedule',kind:'schedule',label:'Schedule',enabled:true},{id:'review_payment',kind:'review_payment',label:'Payment',enabled:true},{id:'confirmation',kind:'confirmation',label:'Confirmation',enabled:true}]},customerFields:[{id:'custom_access',kind:'text',label:'Needs access?',required:true,maxLength:20},{id:'custom_note',kind:'text',label:'Access note',required:true,maxLength:40,when:{fieldId:'custom_access',equals:'yes'}}],fieldBindings:[{fieldId:'custom_access',stageId:'information'},{fieldId:'custom_note',stageId:'informational_access'}]}};}
@@ -9,7 +16,7 @@ const response=(data:unknown)=>new Response(JSON.stringify({ok:true,data}),{stat
 function start(fetcher=vi.fn<typeof fetch>(async()=>response(snapshot()))){vi.stubGlobal('location',{protocol:'https:',origin:'https://checkout.example'});vi.stubGlobal('fetch',fetcher);return {view:render(<HostedJourneyCustomerFieldFlow installationId={id} config={config}/>),fetcher};}
 async function ready(){await screen.findByRole('heading',{name:'Published cleaning'});}
 const next=()=>fireEvent.click(screen.getByRole('button',{name:'Next preview step'}));
-afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.useRealTimers();vi.restoreAllMocks();});
+afterEach(()=>{cleanup();readPaymentStatus.mockReset();vi.unstubAllGlobals();vi.useRealTimers();vi.restoreAllMocks();});
 it('loads only the exact public V9 origin endpoint, displays pinned price and never writes or stores answers',async()=>{const storage=vi.spyOn(Storage.prototype,'setItem'),{fetcher}=start();await ready();expect(fetcher).toHaveBeenCalledTimes(1);expect(fetcher.mock.calls[0]![0]).toBe('https://api.example/api/public/paid-journey-customer-field-installations/'+id+'/render');expect(fetcher.mock.calls[0]![1]?.headers).toEqual({Origin:'https://checkout.example'});expect(screen.getByText('$125.00')).toBeVisible();expect(screen.getByText(/60 minutes/)).toBeVisible();expect(screen.queryByText('Disabled options')).toBeNull();expect(screen.getByRole('button',{name:'Booking submission not connected yet'})).toBeDisabled();next();fireEvent.change(screen.getByLabelText(/Needs access/),{target:{value:'yes'}});expect(storage).not.toHaveBeenCalled();expect(fetcher).toHaveBeenCalledTimes(1);});
 it('honors stage bindings, conditional visibility and forgets hidden answers across navigation',async()=>{start();await ready();next();fireEvent.change(screen.getByLabelText(/Needs access/),{target:{value:'yes'}});expect(screen.queryByLabelText(/Access note/)).toBeNull();next();fireEvent.change(screen.getByLabelText(/Access note/),{target:{value:'Private gate note'}});fireEvent.click(screen.getByRole('button',{name:'Previous preview step'}));fireEvent.change(screen.getByLabelText(/Needs access/),{target:{value:'no'}});next();expect(screen.queryByLabelText(/Access note/)).toBeNull();fireEvent.click(screen.getByRole('button',{name:'Previous preview step'}));fireEvent.change(screen.getByLabelText(/Needs access/),{target:{value:'yes'}});next();expect(screen.getByLabelText(/Access note/)).toHaveValue('');});
 it('has associated labels, explicit submission help, ordered navigation and truthful unavailable stages',async()=>{start();await ready();expect(screen.getByRole('button',{name:'Previous preview step'})).toBeDisabled();next();expect(screen.getByLabelText(/Needs access/)).toHaveAccessibleDescription('Sent only when you request a draft reservation');next();next();expect(screen.getByText(/No availability or reservation is claimed/)).toBeVisible();next();expect(screen.getByText(/No payment has been requested or received/)).toBeVisible();next();expect(screen.getByText(/No booking has been created or confirmed/)).toBeVisible();expect(screen.getByRole('button',{name:'Next preview step'})).toBeDisabled();});
@@ -75,7 +82,7 @@ async function prepareTestPayment(){await prepareHold();submitHold();await scree
 it('explicit TEST payment uses original verified hold once and shows only server simulated confirmation',async()=>{const fetcher=paymentTransport(),storage=vi.spyOn(Storage.prototype,'setItem');start(fetcher);await prepareTestPayment();expect(paymentCalls(fetcher)).toHaveLength(0);fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));await screen.findByText('Confirmed TEST / SIMULATED');expect(paymentCalls(fetcher)).toHaveLength(1);const call=paymentCalls(fetcher)[0]!;expect(call[1]?.body).toBe('{}');expect(call[1]?.headers).toEqual({Origin:'https://checkout.example',Authorization:'Bearer '+'A'.repeat(43),'Content-Type':'application/json'});expect(screen.getByText('$125.00 USD')).toBeVisible();expect(screen.getByText(other)).toBeVisible();expect(screen.queryByText('Draft - not confirmed')).toBeNull();expect(screen.getByRole('button',{name:'Simulate test payment'})).toBeDisabled();await waitFor(()=>expect(screen.getByLabelText('TEST payment result')).toHaveFocus());next();expect(screen.getByText('The server confirmed this TEST booking with a SIMULATED payment. No real money moved.')).toBeVisible();expect(storage).not.toHaveBeenCalled();expect(document.body.textContent).not.toContain('A'.repeat(43));expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(3);});
 it('test payment is disabled without a verified current draft hold and never falls back',async()=>{const fetcher=paymentTransport();start(fetcher);await schedule();next();expect(screen.getByRole('button',{name:'Simulate test payment'})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);});
 it.each(['amount','production','alias'] as const)('forged %s payment receipt never confirms and retains no-repeat uncertainty',async forged=>{const fetcher=paymentTransport({forged});start(fetcher);await prepareTestPayment();fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));await screen.findByText(/TEST payment response is unverified/);expect(screen.queryByText('Confirmed TEST \/ SIMULATED')).toBeNull();expect(screen.queryByText('Draft - not confirmed')).toBeNull();expect(screen.getByRole('button',{name:'Simulate test payment'})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));expect(paymentCalls(fetcher)).toHaveLength(1);next();expect(screen.getByText(/A TEST payment or confirmation may exist/)).toBeVisible();});
-it('lost payment plus failed preview reload stays honest and cannot reissue or retry',async()=>{const ordinary=paymentTransport({lost:true});let reads=0;const fetcher=vi.fn<typeof fetch>((url,init)=>new URL(String(url)).pathname.endsWith('/render')&&++reads>1?Promise.resolve(new Response(JSON.stringify({ok:false,code:'NOT_AVAILABLE'}),{status:404})):ordinary(url,init));start(fetcher);await prepareTestPayment();fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));await screen.findByText(/TEST payment response is unverified/);fireEvent.click(screen.getByRole('button',{name:'Reload published preview'}));await screen.findByRole('alert');expect(screen.getByRole('alert')).toHaveTextContent('An earlier test payment or confirmation may exist');expect(screen.getByRole('alert')).not.toHaveTextContent('No booking or payment was made');expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(3);});
+it('lost payment plus failed context replacement stays honest and cannot reissue or retry',async()=>{const ordinary=paymentTransport({lost:true});let reads=0;const fetcher=vi.fn<typeof fetch>((url,init)=>new URL(String(url)).pathname.endsWith('/render')&&++reads>1?Promise.resolve(new Response(JSON.stringify({ok:false,code:'NOT_AVAILABLE'}),{status:404})):ordinary(url,init));const {view}=start(fetcher);await prepareTestPayment();fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));await screen.findByText(/TEST payment response is unverified/);expect(screen.getByRole('button',{name:'Reload published preview'})).toBeDisabled();view.rerender(<HostedJourneyCustomerFieldFlow installationId={other} config={config}/>);await screen.findByRole('alert');expect(screen.getByRole('alert')).toHaveTextContent('An earlier test payment or confirmation may exist');expect(screen.getByRole('alert')).not.toHaveTextContent('No booking or payment was made');expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(3);});
 it('known deterministic payment rejection permits only another explicit same-hold action',async()=>{const fetcher=paymentTransport({rejectFirst:true});start(fetcher);await prepareTestPayment();fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));await screen.findByText(/TEST payment was rejected/);expect(paymentCalls(fetcher)).toHaveLength(1);expect(screen.getByRole('button',{name:'Simulate test payment'})).toBeEnabled();fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));await screen.findByText('Confirmed TEST / SIMULATED');expect(paymentCalls(fetcher)).toHaveLength(2);expect(paymentCalls(fetcher).map(call=>call[1]?.body)).toEqual(['{}','{}']);expect(holdCalls(fetcher)).toHaveLength(1);});
 it('duplicate test-payment clicks dispatch once and context A-B-A cannot revive a late confirmation',async()=>{let finish!:(value:unknown)=>void;const ordinary=paymentTransport(),fetcher=vi.fn<typeof fetch>((url,init)=>new URL(String(url)).pathname.endsWith('/mock-payment')?Promise.resolve({status:200,redirected:false,json:()=>new Promise(resolve=>finish=resolve)} as Response):ordinary(url,init));const {view}=start(fetcher);await prepareTestPayment();fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));fireEvent.click(screen.getByRole('button',{name:'Simulating test payment'}));await waitFor(()=>expect(finish).toBeTypeOf('function'));expect(paymentCalls(fetcher)).toHaveLength(1);view.rerender(<HostedJourneyCustomerFieldFlow installationId={other} config={config}/>);view.rerender(<HostedJourneyCustomerFieldFlow installationId={id} config={config}/>);await schedule();next();await act(async()=>finish({ok:true,data:paidReceipt()}));expect(screen.queryByText('Confirmed TEST / SIMULATED')).toBeNull();expect(screen.getByRole('button',{name:'Simulate test payment'})).toBeDisabled();expect(screen.getByText(/earlier TEST payment attempt remains blocked/)).toBeVisible();expect(paymentCalls(fetcher)[0]![1]?.signal?.aborted).toBe(true);expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(3);});
 it('unmount aborts a pending test payment and never accepts its late confirmation',async()=>{let finish!:(value:unknown)=>void;const ordinary=paymentTransport(),fetcher=vi.fn<typeof fetch>((url,init)=>new URL(String(url)).pathname.endsWith('/mock-payment')?Promise.resolve({status:200,redirected:false,json:()=>new Promise(resolve=>finish=resolve)} as Response):ordinary(url,init));const {view}=start(fetcher);await prepareTestPayment();fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));await waitFor(()=>expect(finish).toBeTypeOf('function'));view.unmount();expect(paymentCalls(fetcher)[0]![1]?.signal?.aborted).toBe(true);await act(async()=>finish({ok:true,data:paidReceipt()}));expect(screen.queryByText('Confirmed TEST / SIMULATED')).toBeNull();expect(paymentCalls(fetcher)).toHaveLength(1);});
@@ -86,3 +93,144 @@ it('payment response deadline aborts and honest unknown is never retried by relo
 
 it('expired draft hold prevents even an intentional test payment before any financial dispatch',async()=>{const fetcher=paymentTransport({holdExpiry:new Date(Date.now()+60000).toISOString()});start(fetcher);await prepareTimedPayment();expect(screen.getByRole('button',{name:'Simulate test payment'})).toBeEnabled();await act(async()=>vi.advanceTimersByTimeAsync(60000));expect(screen.getByRole('button',{name:'Simulate test payment'})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));expect(paymentCalls(fetcher)).toHaveLength(0);expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(2);});
 
+
+const recoveredStatus=()=>({
+ schemaVersion:2,status:'confirmed',installationId:id,versionId:id,serviceId:id,
+ reference:paidReceipt().reference,amount:12500,currency:'USD',simulated:true,
+});
+const checkPaymentStatus=()=>fireEvent.click(screen.getByRole('button',{name:'Check payment status'}));
+async function ambiguousPayment(){
+ fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));
+ await screen.findByText(/TEST payment response is unverified/);
+}
+
+it('checks the original uncertain TEST payment only on explicit clicks and renders only verified status facts',async()=>{
+ const fetcher=paymentTransport({lost:true});
+ readPaymentStatus.mockResolvedValueOnce({schemaVersion:2,status:'unverified'}).mockResolvedValueOnce(recoveredStatus());
+ start(fetcher);await prepareTestPayment();
+ expect(screen.queryByRole('button',{name:'Check payment status'})).toBeNull();
+ await ambiguousPayment();
+ expect(readPaymentStatus).not.toHaveBeenCalled();
+ checkPaymentStatus();
+ await screen.findByText(/The server did not verify a TEST confirmation/);
+ expect(readPaymentStatus).toHaveBeenCalledExactlyOnceWith({origin:'https://checkout.example',signal:expect.any(AbortSignal)});
+ expect(screen.queryByText('Confirmed TEST / SIMULATED')).toBeNull();
+ expect(screen.getByRole('button',{name:'Simulate test payment'})).toBeDisabled();
+ checkPaymentStatus();
+ const result=await screen.findByLabelText('TEST payment result');
+ await waitFor(()=>expect(result).toHaveTextContent('Confirmed TEST / SIMULATED'));
+ expect(result).toHaveTextContent(recoveredStatus().reference);
+ expect(result).toHaveTextContent('$125.00 USD');
+ expect(result).not.toHaveTextContent('Server booking ID');
+ expect(result).not.toHaveTextContent('Provider');
+ expect(screen.queryByRole('button',{name:'Check payment status'})).toBeNull();
+ next();expect(screen.getByText('The server confirmed this TEST booking with a SIMULATED payment. No real money moved.')).toBeVisible();
+ expect(readPaymentStatus).toHaveBeenCalledTimes(2);
+ expect(paymentCalls(fetcher)).toHaveLength(1);
+ expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(3);
+});
+
+it('releases a timed-out status check and ignores its late response without replaying payment',async()=>{
+ let finish!:(value:unknown)=>void;
+ const fetcher=paymentTransport({lost:true});
+ readPaymentStatus.mockImplementationOnce(()=>new Promise(resolve=>finish=resolve)).mockResolvedValueOnce({schemaVersion:2,status:'unverified'});
+ start(fetcher);await prepareTestPayment();await ambiguousPayment();
+ vi.useFakeTimers();
+ await act(async()=>{checkPaymentStatus();await vi.advanceTimersByTimeAsync(0);});
+ expect(screen.getByRole('button',{name:'Checking payment status…'})).toBeDisabled();
+ fireEvent.click(screen.getByRole('button',{name:'Checking payment status…'}));
+ expect(readPaymentStatus).toHaveBeenCalledTimes(1);
+ await act(async()=>vi.advanceTimersByTimeAsync(15000));
+ expect(screen.getByRole('button',{name:'Check payment status'})).toBeEnabled();
+ expect(screen.getByText(/Payment status check took too long/)).toBeVisible();
+ expect(readPaymentStatus.mock.calls[0]![0].signal?.aborted).toBe(true);
+ await act(async()=>{checkPaymentStatus();await vi.advanceTimersByTimeAsync(0);});
+ await act(async()=>finish(recoveredStatus()));
+ expect(screen.getByText(/The server did not verify a TEST confirmation/)).toBeVisible();
+ expect(screen.queryByText('Confirmed TEST / SIMULATED')).toBeNull();
+ expect(paymentCalls(fetcher)).toHaveLength(1);
+});
+
+it('blocks preview reload during a status read, and discards its late response on context replacement',async()=>{
+ let finish!:(value:unknown)=>void;
+ readPaymentStatus.mockImplementationOnce(()=>new Promise(resolve=>finish=resolve));
+ const fetcher=paymentTransport({lost:true});const {view}=start(fetcher);await prepareTestPayment();await ambiguousPayment();
+ const reload=screen.getByRole('button',{name:'Reload published preview'});
+ expect(reload).toBeDisabled();
+ expect(screen.getByText('Keep this checkout open so you can check the original test payment.')).toBeVisible();
+ checkPaymentStatus();
+ expect(screen.getByRole('button',{name:'Checking payment status…'})).toBeDisabled();
+ expect(reload).toBeDisabled();
+ fireEvent.click(reload);
+ expect(fetcher.mock.calls.filter(([url])=>String(url).endsWith('/render'))).toHaveLength(1);
+ expect(readPaymentStatus.mock.calls[0]![0].signal?.aborted).toBe(false);
+ view.rerender(<HostedJourneyCustomerFieldFlow installationId={other} config={config}/>);
+ view.rerender(<HostedJourneyCustomerFieldFlow installationId={id} config={config}/>);
+ await ready();
+ expect(readPaymentStatus.mock.calls[0]![0].signal?.aborted).toBe(true);
+ await act(async()=>finish(recoveredStatus()));
+ expect(screen.queryByText('Confirmed TEST / SIMULATED')).toBeNull();
+ expect(screen.queryByRole('button',{name:'Check payment status'})).toBeNull();
+ expect(paymentCalls(fetcher)).toHaveLength(1);
+ expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(3);
+});
+
+it('withholds confirmation when the status is outside the original booking context',async()=>{
+ readPaymentStatus.mockResolvedValueOnce({...recoveredStatus(),reference:'LMN-'+id.replaceAll('-','')});
+ const fetcher=paymentTransport({lost:true});start(fetcher);await prepareTestPayment();await ambiguousPayment();
+ checkPaymentStatus();
+ await screen.findByText(/The server did not verify a TEST confirmation/);
+ expect(screen.queryByText('Confirmed TEST / SIMULATED')).toBeNull();
+ expect(paymentCalls(fetcher)).toHaveLength(1);
+});
+
+it('retains the read-only check after the original hold deadline and removes it at session expiry',async()=>{
+ let finish!:(value:unknown)=>void;
+ const fetcher=paymentTransport({lost:true,holdExpiry:new Date(Date.now()+60000).toISOString()});
+ readPaymentStatus.mockImplementationOnce(()=>new Promise(resolve=>finish=resolve));
+ start(fetcher);await prepareTimedPayment();
+ await act(async()=>{
+  fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));
+  await vi.advanceTimersByTimeAsync(0);
+ });
+ await act(async()=>vi.advanceTimersByTimeAsync(895000));
+ expect(screen.getByRole('button',{name:'Check payment status'})).toBeEnabled();
+ checkPaymentStatus();
+ await act(async()=>vi.advanceTimersByTimeAsync(10000));
+ expect(readPaymentStatus.mock.calls[0]![0].signal?.aborted).toBe(true);
+ await act(async()=>finish(recoveredStatus()));
+ expect(screen.queryByRole('button',{name:'Check payment status'})).toBeNull();
+ expect(screen.queryByText('Confirmed TEST / SIMULATED')).toBeNull();
+ expect(screen.getByText(/test payment result is unverified after session expiry/)).toBeVisible();
+ expect(paymentCalls(fetcher)).toHaveLength(1);
+});
+
+it('lets the customer check again after an interim not-sent status while the original write settles',async()=>{
+ let acknowledgeAbort!:()=>void;
+ const ordinary=paymentTransport();
+ const fetcher=vi.fn<typeof fetch>((url,init)=>new URL(String(url)).pathname.endsWith('/mock-payment')
+  ? new Promise((_resolve,reject)=>acknowledgeAbort=()=>reject(new DOMException('Interrupted','AbortError')))
+  : ordinary(url,init));
+ readPaymentStatus
+  .mockRejectedValueOnce(new PaidJourneyCustomerFieldPaymentError('not_sent','Status is not ready'))
+  .mockResolvedValueOnce(recoveredStatus());
+ start(fetcher);await prepareTestPayment();
+ vi.useFakeTimers();
+ await act(async()=>{
+  fireEvent.click(screen.getByRole('button',{name:'Simulate test payment'}));
+  await vi.advanceTimersByTimeAsync(30000);
+ });
+ const attempted=paymentCalls(fetcher)[0]!;
+ expect(attempted[1]?.signal?.aborted).toBe(true);
+ await act(async()=>{checkPaymentStatus();await vi.advanceTimersByTimeAsync(0);});
+ expect(screen.getByText(/Payment status is not available yet/)).toBeVisible();
+ expect(screen.getByRole('button',{name:'Check payment status'})).toBeEnabled();
+ expect(screen.getByRole('button',{name:'Reload published preview'})).toBeDisabled();
+ expect(screen.getByRole('button',{name:'Simulate test payment'})).toBeDisabled();
+ await act(async()=>acknowledgeAbort());
+ await act(async()=>{checkPaymentStatus();await vi.advanceTimersByTimeAsync(0);});
+ expect(screen.getByText('Confirmed TEST / SIMULATED')).toBeVisible();
+ expect(readPaymentStatus).toHaveBeenCalledTimes(2);
+ expect(paymentCalls(fetcher)).toHaveLength(1);
+ expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(3);
+});
