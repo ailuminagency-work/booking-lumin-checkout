@@ -27,7 +27,7 @@ const defaultHistory = [
   {id: 3, from_state: 'pending_payment', to_state: 'confirmed', reason: null, at: '2026-10-06T23:55:10.000Z'},
 ];
 
-function fakePool(opts: {core?: unknown[]; receipts?: unknown[]; refunds?: unknown[]; history?: unknown[]; forbid?: boolean; role?: 'BUSINESS_OWNER'|'BUSINESS_STAFF'} = {}): Pool {
+function fakePool(opts: {core?: unknown[]; receipts?: unknown[]; refunds?: unknown[]; history?: unknown[]; forbid?: boolean; role?: 'BUSINESS_OWNER'|'BUSINESS_STAFF'; eligible?: boolean; onEligibilityQuery?: () => void} = {}): Pool {
   const client = {
     async query(sql: string) {
       if (sql.includes('flow_actor')) {
@@ -42,6 +42,11 @@ function fakePool(opts: {core?: unknown[]; receipts?: unknown[]; refunds?: unkno
       }
       if (sql.startsWith('select amount')) return {rows: opts.refunds ?? []};
       if (sql.includes('booking_state_history')) return {rows: opts.history ?? defaultHistory};
+      if (sql.includes('to_regprocedure')) {
+        opts.onEligibilityQuery?.();
+        return {rows: [{installed: opts.eligible !== undefined}]};
+      }
+      if (sql.includes('owner_booking_cancellation_eligibility')) return {rows: [{eligible: opts.eligible}]};
       return {rows: []};
     },
     release() {},
@@ -83,6 +88,26 @@ it('returns the same-tenant staff core booking without requesting owner receipt 
   expect(out.booking.state).toBe('confirmed');
   expect(out.activity.map(entry => entry.kind)).toContain('booking.confirmed');
   expect(out.activity.map(entry => entry.kind)).not.toContain('confirmation.delivered.email');
+});
+
+it('offers confirmed cancellation only after positive eligibility and omits the old-schema or denied marker', async () => {
+  const read = async (eligible?: boolean) => createOwnerBookingDetailReader(fakePool({eligible}))(ACTOR, TENANT, BOOKING, true);
+  expect((await read(true)).cancellation).toEqual({expectedState: 'confirmed'});
+  expect(await read(false)).not.toHaveProperty('cancellation');
+  expect(await read()).not.toHaveProperty('cancellation');
+});
+
+it('skips eligibility when cancellation is unwired, for staff or for a non-confirmed booking', async () => {
+  let queried = 0;
+  const onEligibilityQuery = () => { queried++; };
+  const enabled = fakePool({eligible: true, onEligibilityQuery});
+  const staff = fakePool({role: 'BUSINESS_STAFF', eligible: true, onEligibilityQuery});
+  const draft = {booking: {...core.booking, state: 'draft'}, customer: null, payment: null};
+  const nonConfirmed = fakePool({core: [{result: draft}], eligible: true, onEligibilityQuery});
+  expect(await createOwnerBookingDetailReader(enabled)(ACTOR, TENANT, BOOKING)).not.toHaveProperty('cancellation');
+  expect(await createOwnerBookingDetailReader(staff)(ACTOR, TENANT, BOOKING, true)).not.toHaveProperty('cancellation');
+  expect(await createOwnerBookingDetailReader(nonConfirmed)(ACTOR, TENANT, BOOKING, true)).not.toHaveProperty('cancellation');
+  expect(queried).toBe(0);
 });
 
 it('includes refunds as display-only activity', async () => {

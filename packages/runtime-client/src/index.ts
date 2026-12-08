@@ -63,10 +63,19 @@ export interface PaidJourneyVersionHistory {readonly schemaVersion:1;readonly te
 export interface PaidJourneyRollbackInput {readonly expectedCurrentVersionId:string;readonly targetVersionId:string}
 export interface PaidJourneyRollbackReceipt extends PaidJourneyVersionInstallation {readonly schemaVersion:1;readonly tenantId:string;readonly flowId:string;readonly draftRevision:number}
 export type PaidJourneyRollbackState=Readonly<{phase:'ready'}>|Readonly<{phase:'rolling_back'|'unknown';flowId:string;expectedCurrentVersionId:string;targetVersionId:string}>|Readonly<{phase:'verified';receipt:PaidJourneyRollbackReceipt}>;
-import {OwnerBookingFormAnswers} from '@lumin/contracts';
+import {BookingState,OwnerBookingFormAnswers,PaymentState} from '@lumin/contracts';
 import {Slot} from '@lumin/contracts';
 export type {OwnerBookingFormAnswers} from '@lumin/contracts';
 export class BookingFormAnswersError extends Error {constructor(readonly code:'INVALID_REQUEST'|'UNAUTHENTICATED'|'FORBIDDEN'|'NOT_AVAILABLE'|'UNSUPPORTED_CONFIG'|'STALE_CONTEXT'|'ABORTED'|'UNVERIFIED',message:string){super(message);}}
+export type OwnerBookingCancellationAvailability=Readonly<{
+ tenantId:string;bookingId:string;state:BookingState;cancellation?:Readonly<{expectedState:'confirmed'}>;
+}>;
+export type OwnerBookingCancellationReceipt=Readonly<{
+ schemaVersion:1;tenantId:string;bookingId:string;state:'cancelled';cancelledAt:string;paymentState:PaymentState|null;refundIssued:false;replayed:boolean;
+}>;
+export class BookingCancellationError extends Error {
+ constructor(readonly code:'INVALID_REQUEST'|'UNAUTHENTICATED'|'FORBIDDEN'|'NOT_AVAILABLE'|'UNSUPPORTED_CONFIG'|'CONFLICT'|'RATE_LIMITED'|'STALE_CONTEXT'|'ABORTED'|'UNVERIFIED',message:string,readonly delivery:'not_sent'|'rejected'|'unknown'='not_sent'){super(message);}
+}
 import {ConfirmationReceiptHistory} from '@lumin/contracts';
 export type {ConfirmationReceiptHistory} from '@lumin/contracts';
 export class ConfirmationReceiptHistoryError extends Error {constructor(readonly code:'INVALID_REQUEST'|'UNAUTHENTICATED'|'FORBIDDEN'|'NOT_AVAILABLE'|'UNSUPPORTED_CONFIG'|'STALE_CONTEXT'|'UNVERIFIED',message:string){super(message);}}
@@ -200,6 +209,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
  let token:string|undefined;let generation=0;let userId:string|undefined;
  const bookingAnswerReads=new Set<AbortController>();
  function abortBookingAnswerReads(){for(const read of bookingAnswerReads)read.abort();bookingAnswerReads.clear();}
+ const pendingBookingCancellations=new Set<string>();
  let businessCreation:BusinessCreationState={phase:'ready'};
  const detailingOffers=new Map<string,Exclude<DetailingOfferState,{phase:'ready'}>>();
  const detailingAttempts=new Map<string,{actor:string;tenantId:string;body:string}>();
@@ -1567,6 +1577,92 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   }catch(error){if(error instanceof PaymentAttentionError)throw error;if(!current()||controller.signal.aborted)throw aborted();throw new PaymentAttentionError('UNVERIFIED','Review status could not be verified. Refresh payment attention before another explicit attempt.');}
   finally{clearTimeout(deadline);signal?.removeEventListener('abort',cancel);bookingAnswerReads.delete(controller);}
  }
+ function bookingCancellation(tenantId:string,bookingId:string,operation:'read',signal?:AbortSignal):Promise<OwnerBookingCancellationAvailability>;
+ function bookingCancellation(tenantId:string,bookingId:string,operation:'cancel'):Promise<OwnerBookingCancellationReceipt>;
+ async function bookingCancellation(tenantId:string,bookingId:string,operation:'read'|'cancel',signal?:AbortSignal){
+  if(!bookingApiOrigin)throw new BookingCancellationError('UNSUPPORTED_CONFIG','Booking cancellation is unavailable in this workspace.');
+  if(!token||!userId)throw new BookingCancellationError('UNAUTHENTICATED','Sign in again to check booking cancellation.');
+  if(!uuid(tenantId)||!uuid(bookingId))throw new BookingCancellationError('INVALID_REQUEST','Select a valid business and booking.');
+  tenantId=tenantId.toLowerCase();bookingId=bookingId.toLowerCase();
+  const epoch=generation,actor=userId,credential=token,key=actor.toLowerCase()+':'+tenantId+':'+bookingId;
+  if(pendingBookingCancellations.has(key))throw new BookingCancellationError('CONFLICT','Wait for the current cancellation and then check the latest booking state.');
+  if(operation==='cancel')pendingBookingCancellations.add(key);
+  const controller=new AbortController();
+  const current=()=>epoch===generation&&actor===userId&&credential===token;
+  let timedOut=false,sent=false;
+  const deadline=setTimeout(()=>{timedOut=true;controller.abort();},15_000);
+  const cancel=()=>controller.abort();
+  signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();bookingAnswerReads.add(controller);
+  const unverified=()=>new BookingCancellationError('UNVERIFIED',sent?'Cancellation could not be verified. Check the latest booking state before another explicit attempt.':'Booking cancellation availability could not be verified.',sent?'unknown':'not_sent');
+  const interrupted=()=>!current()?new BookingCancellationError('STALE_CONTEXT','The signed-in account changed. Check the booking in the current session.',sent?'unknown':'not_sent'):
+   timedOut?unverified():new BookingCancellationError('ABORTED','The booking check was cancelled.',sent?'unknown':'not_sent');
+  const ensure=()=>{if(!current()||controller.signal.aborted)throw interrupted();};
+  async function wait<T>(value:Promise<T>):Promise<T>{
+   let stop!:()=>void;const cancelled=new Promise<never>((_resolve,reject)=>{stop=()=>reject(interrupted());controller.signal.addEventListener('abort',stop,{once:true});if(controller.signal.aborted)stop();});
+   try{return await Promise.race([value,cancelled]);}finally{controller.signal.removeEventListener('abort',stop);}
+  }
+  const options={cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal} as const;
+  const headers={Authorization:`Bearer ${credential}`};
+  const signedOut=()=>{signOut();return new BookingCancellationError('UNAUTHENTICATED','Sign in again to check the latest booking state.',sent?'rejected':'not_sent');};
+  const reject=(status:number,value:unknown)=>{
+   if(!exact(value,['ok','code'])||value.ok!==false)return unverified();
+   const delivery=sent?'rejected':'not_sent';
+   if(status===401&&value.code==='UNAUTHENTICATED')return signedOut();
+   if(status===403&&value.code==='FORBIDDEN')return new BookingCancellationError('FORBIDDEN','Only a verified owner of this business can use booking cancellation.',delivery);
+   if(status===404&&value.code==='NOT_AVAILABLE')return new BookingCancellationError('NOT_AVAILABLE','This booking is unavailable.',delivery);
+   if(status===422&&value.code==='UNSUPPORTED_CONFIG')return new BookingCancellationError('UNSUPPORTED_CONFIG','Cancellation is unavailable for this booking.',delivery);
+   if(status===409&&value.code==='CONFLICT')return new BookingCancellationError('CONFLICT','Check the latest booking state before another explicit attempt.',delivery);
+   if(status===429&&value.code==='RATE_LIMITED')return new BookingCancellationError('RATE_LIMITED','Too many requests. Check the booking again shortly.',delivery);
+   return unverified();
+  };
+  const record=(value:unknown)=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:undefined;
+  async function requestBooking(path:string,init:RequestInit){
+   ensure();const response=await wait(transport(bookingApiOrigin+path,{...options,...init}));ensure();
+   if(response.redirected)throw unverified();
+   const value:unknown=await wait(response.json());ensure();
+   if(response.status!==200)throw reject(response.status,value);
+   if(!exact(value,['ok','data'])||value.ok!==true)throw unverified();
+   return value.data;
+  }
+  try{
+   ensure();const membership=await wait(transport(base.origin+`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,{...options,method:'GET',headers:{...headers,apikey:config.publishableKey}}));ensure();
+   if(membership.redirected)throw unverified();
+   if(membership.status===401)throw signedOut();
+   if(!membership.ok)throw unverified();
+   const members=rows(await wait(membership.json()));ensure();
+   if(!members.every(member=>exact(member,['tenant_id','role'])&&uuid(member.tenant_id)&&typeof member.role==='string'))throw unverified();
+   if(!members.some(member=>String(member.tenant_id).toLowerCase()===tenantId&&member.role==='BUSINESS_OWNER'))throw new BookingCancellationError('FORBIDDEN','Only a verified owner of this business can use booking cancellation.');
+   const query='?tenantId='+encodeURIComponent(tenantId);
+   const detail=record(await requestBooking('/api/bookings/detail'+query+'&bookingId='+encodeURIComponent(bookingId),{method:'GET',headers}));
+   const booking=record(detail?.booking),state=BookingState.safeParse(booking?.state);
+   if(!detail||detail.tenantId!==tenantId||detail.bookingId!==bookingId||booking?.id!==bookingId||!state.success)throw unverified();
+   const available=Object.hasOwn(detail,'cancellation');
+   if(available&&(state.data!=='confirmed'||!exact(detail.cancellation,['expectedState'])||detail.cancellation.expectedState!=='confirmed'))throw unverified();
+   if(operation==='read'){
+    const result:OwnerBookingCancellationAvailability={tenantId,bookingId,state:state.data,...(available?{cancellation:Object.freeze({expectedState:'confirmed' as const})}:{})};
+    return Object.freeze(result);
+   }
+   if(state.data!=='confirmed')throw new BookingCancellationError('CONFLICT','The booking state changed. Check the latest booking before another explicit attempt.');
+   if(!available)throw new BookingCancellationError('UNSUPPORTED_CONFIG','Cancellation is unavailable for this booking.');
+   ensure();sent=true;
+   const receipt=await requestBooking('/api/bookings/cancel'+query,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({bookingId,expectedState:'confirmed'})});
+   if(!exact(receipt,['schemaVersion','tenantId','bookingId','state','cancelledAt','paymentState','refundIssued','replayed'])||receipt.schemaVersion!==1||receipt.tenantId!==tenantId||receipt.bookingId!==bookingId||receipt.state!=='cancelled'||receipt.refundIssued!==false||typeof receipt.replayed!=='boolean')throw unverified();
+   const {cancelledAt,replayed}=receipt;
+   if(typeof cancelledAt!=='string'||!Number.isFinite(Date.parse(cancelledAt))||new Date(cancelledAt).toISOString()!==cancelledAt)throw unverified();
+   const paymentState=PaymentState.nullable().safeParse(receipt.paymentState);
+   if(!paymentState.success)throw unverified();
+   const result:OwnerBookingCancellationReceipt={schemaVersion:1,tenantId,bookingId,state:'cancelled',cancelledAt,paymentState:paymentState.data,refundIssued:false,replayed};
+   return Object.freeze(result);
+  }catch(error){if(error instanceof BookingCancellationError)throw error;if(!current()||controller.signal.aborted)throw interrupted();throw unverified();}
+  finally{
+   clearTimeout(deadline);signal?.removeEventListener('abort',cancel);bookingAnswerReads.delete(controller);
+   if(operation==='cancel')pendingBookingCancellations.delete(key);
+  }
+ }
+ async function cancelOwnerBooking(tenantId:string,bookingId:string,expectedState:'confirmed'):Promise<OwnerBookingCancellationReceipt>{
+  if(expectedState!=='confirmed')throw new BookingCancellationError('INVALID_REQUEST','Only a confirmed booking can be cancelled.');
+  return bookingCancellation(tenantId,bookingId,'cancel');
+ }
  async function readPaymentAttention(tenantId:string,query:{limit?:number;cursor?:string|null}={},signal?:AbortSignal):Promise<PaymentAttentionPage>{
   if(!token||!userId||!bookingApiOrigin)throw new PaymentAttentionError('UNAUTHENTICATED','Sign in with the configured booking service.');
   if(!uuid(tenantId)||Object.keys(query).some(k=>!['limit','cursor'].includes(k))||!Number.isInteger(query.limit??25)||(query.limit??25)<1||(query.limit??25)>100||(query.cursor!=null&&(typeof query.cursor!=='string'||query.cursor.length<1||query.cursor.length>200||/[\x00-\x20\x7f]/.test(query.cursor))))throw new PaymentAttentionError('INVALID_REQUEST','Select a valid business and page.');
@@ -2128,6 +2224,8 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   acknowledgePaymentAttention,
   readPaymentAttention,
   readBookingFormAnswers,
+  readBookingCancellation:(tenantId:string,bookingId:string,signal?:AbortSignal)=>bookingCancellation(tenantId,bookingId,'read',signal),
+  cancelOwnerBooking,
   saveBusinessImportDraft,discoverBusinessImportDraft,readBusinessImportDraft,
   readConfirmationReceiptStatus,
   readConfirmationReceiptHistory,
