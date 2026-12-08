@@ -13,6 +13,23 @@ import {ConnectedBusinessOnboarding} from './ConnectedBusinessOnboarding';
 import {ConnectedBusinessImportDraft} from './ConnectedBusinessImportDraft';
 import {ConnectedWebsiteDiscovery} from './ConnectedWebsiteDiscovery';
 import type {BusinessProfile} from '@lumin/contracts';
+const noReadFailures={bookings:false,services:false};
+const readDeadlineMs=15_000;
+const sessionExpiredMessage='Please sign in again to view your business records.';
+type ReadOutcome<T>={status:'fulfilled';value:T}|{status:'unavailable'};
+
+function readByDeadline<T>(request:Promise<T>,onSettled:()=>void):Promise<ReadOutcome<T>>{
+ return new Promise(resolve=>{
+  const finish=(outcome:ReadOutcome<T>)=>{
+   clearTimeout(deadline);
+   // A late reply cannot change the resolved data, but a 401 can still invalidate this session.
+   onSettled();
+   resolve(outcome);
+  };
+  const deadline=setTimeout(()=>resolve({status:'unavailable'}),readDeadlineMs);
+  void request.then(value=>finish({status:'fulfilled',value}),()=>finish({status:'unavailable'}));
+ });
+}
 const googleOAuthStateKey='booking-lumin-google-oauth-state',googleOAuthVerifierKey='booking-lumin-google-oauth-verifier',googleOAuthRedirectStateParam='booking_lumin_google_oauth_state';
 function readGoogleOAuthValue(key:string):string|null{
  try{return sessionStorage.getItem(key)??localStorage.getItem(key)}catch{
@@ -29,7 +46,21 @@ function removeGoogleOAuthValue(key:string):void{
  try{sessionStorage.removeItem(key)}catch{}
  try{localStorage.removeItem(key)}catch{}
 }
-export function ConnectedPortal({config,staging=false}:{config:RuntimeConfig;staging?:boolean}){
+type PublicationFlags=Readonly<{customerFields:string|undefined;conditionalCustomerFields:string|undefined}>;
+const buildPublicationFlags:PublicationFlags={
+ customerFields:import.meta.env.VITE_CUSTOMER_FIELD_PUBLICATION_STAGING,
+ conditionalCustomerFields:import.meta.env.VITE_CONDITIONAL_CUSTOMER_FIELD_PUBLICATION_STAGING,
+};
+
+export function ConnectedPortal({
+ config,
+ staging=false,
+ publicationFlags=buildPublicationFlags,
+}:{
+ config:RuntimeConfig;
+ staging?:boolean;
+ publicationFlags?:PublicationFlags;
+}){
  const attentionAcknowledgmentEnabled=import.meta.env.VITE_PAYMENT_ATTENTION_ACKNOWLEDGMENT==='true';
  const location=useLocation();
  const setupRoute=location.pathname.replace(/\/+$/,'')==='/settings/business-type';
@@ -37,7 +68,9 @@ export function ConnectedPortal({config,staging=false}:{config:RuntimeConfig;sta
  const [,setCreationRevision]=useState(0);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[members,setMembers]=useState<Membership[]>([]),[tenant,setTenant]=useState('');
  const [drafts,setDrafts]=useState<BookingRow[]>([]),[services,setServices]=useState<ServiceRow[]>([]),[signedIn,setSignedIn]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');const generation=useRef(0),sessionGeneration=useRef(0),lastPath=useRef(location.pathname);
- useEffect(()=>{generation.current++;sessionGeneration.current++;setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setEmail('');setPassword('');setError('');setBusy(false);return()=>{generation.current++;sessionGeneration.current++;client?.signOut();}},[client]);
+ const [readFailures,setReadFailures]=useState(noReadFailures);
+ const verifiedAuth=useRef<number|undefined>(undefined);
+ useEffect(()=>{generation.current++;sessionGeneration.current++;verifiedAuth.current=undefined;setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setReadFailures(noReadFailures);setEmail('');setPassword('');setError('');setBusy(false);return()=>{generation.current++;sessionGeneration.current++;client?.signOut();}},[client]);
  // Defer consuming the one-use callback until the effect survives StrictMode's setup/cleanup probe.
  useEffect(()=>{
   if(!client||signedIn)return;
@@ -63,7 +96,7 @@ export function ConnectedPortal({config,staging=false}:{config:RuntimeConfig;sta
    void client.finishOAuthCode(code!,verifier).then(async()=>{
     if(!active||at!==sessionGeneration.current)return;
     const own=await client.memberships();if(!active||at!==sessionGeneration.current)return;
-    setMembers(own);setSignedIn(true);
+    verifiedAuth.current=client.authContextRevision();setMembers(own);setSignedIn(true);
     const recovery=staging&&config.bookingApiOrigin?client.simpleOfferRecoveryTenant():undefined;
     const first=(recovery&&own.some(member=>member.tenant_id===recovery&&member.role==='BUSINESS_OWNER')?recovery:own[0]?.tenant_id)??'';
     setTenant(first);if(first)await load(first);
@@ -71,13 +104,41 @@ export function ConnectedPortal({config,staging=false}:{config:RuntimeConfig;sta
   });
   return()=>{active=false;};
  },[client,signedIn,staging,config.bookingApiOrigin]);
- async function load(id:string){if(!client)return;const current=++generation.current;setBusy(true);setError('');setDrafts([]);setServices([]);try{const [d,s]=await Promise.all([client.bookings(id),client.services(id,true)]);if(current===generation.current){setDrafts(d);setServices(s)}}catch(e){if(current===generation.current)setError(e instanceof Error?e.message:'Unable to refresh.')}finally{if(current===generation.current)setBusy(false)}}
+ async function load(id:string){
+  if(!client)return;
+  const session=sessionGeneration.current;
+  const auth=verifiedAuth.current;
+  const hasCurrentAuth=()=>{
+   if(session!==sessionGeneration.current)return false;
+   if(auth===client.authContextRevision())return true;
+   endSession(sessionExpiredMessage);
+   return false;
+  };
+  if(!hasCurrentAuth())return;
+  const current=++generation.current;
+  setBusy(true);
+  setError('');
+  setDrafts([]);
+  setServices([]);
+  setReadFailures(noReadFailures);
+
+  const [bookings,catalog]=await Promise.all([
+   readByDeadline(client.bookings(id),hasCurrentAuth),
+   readByDeadline(client.services(id,true),hasCurrentAuth),
+  ]);
+  if(current!==generation.current||!hasCurrentAuth())return;
+
+  if(bookings.status==='fulfilled')setDrafts(bookings.value);
+  if(catalog.status==='fulfilled')setServices(catalog.value);
+  setReadFailures({bookings:bookings.status==='unavailable',services:catalog.status==='unavailable'});
+  setBusy(false);
+ }
  useEffect(()=>{
   const previous=lastPath.current;lastPath.current=location.pathname;
   if(!signedIn||!tenant||!['/','/bookings'].includes(location.pathname)||previous===location.pathname)return;
   void load(tenant);
  },[location.pathname,signedIn,tenant]);
- async function login(e:FormEvent){e.preventDefault();if(!client||busy)return;const at=++sessionGeneration.current;setBusy(true);setError('');try{await client.signIn(email,password);const own=await client.memberships();if(at!==sessionGeneration.current)return;setMembers(own);setSignedIn(true);const recovery=staging&&config.bookingApiOrigin?client.simpleOfferRecoveryTenant():undefined;const first=(recovery&&own.some(member=>member.tenant_id===recovery&&member.role==='BUSINESS_OWNER')?recovery:own[0]?.tenant_id)??'';setTenant(first);if(first)await load(first)}catch(e){if(at===sessionGeneration.current){client.signOut();setError(e instanceof Error?e.message:'Unable to sign in.')}}finally{if(at===sessionGeneration.current){setPassword('');setBusy(false)}}}
+ async function login(e:FormEvent){e.preventDefault();if(!client||busy)return;const at=++sessionGeneration.current;setBusy(true);setError('');try{await client.signIn(email,password);const own=await client.memberships();if(at!==sessionGeneration.current)return;verifiedAuth.current=client.authContextRevision();setMembers(own);setSignedIn(true);const recovery=staging&&config.bookingApiOrigin?client.simpleOfferRecoveryTenant():undefined;const first=(recovery&&own.some(member=>member.tenant_id===recovery&&member.role==='BUSINESS_OWNER')?recovery:own[0]?.tenant_id)??'';setTenant(first);if(first)await load(first)}catch(e){if(at===sessionGeneration.current){client.signOut();setError(e instanceof Error?e.message:'Unable to sign in.')}}finally{if(at===sessionGeneration.current){setPassword('');setBusy(false)}}}
  async function googleLogin(){
   if(!client||busy)return;
   const at=++sessionGeneration.current;setBusy(true);setError('');
@@ -93,7 +154,22 @@ export function ConnectedPortal({config,staging=false}:{config:RuntimeConfig;sta
    window.location.assign(authorize);
   }catch{if(at===sessionGeneration.current){removeGoogleOAuthValue(googleOAuthStateKey);removeGoogleOAuthValue(googleOAuthVerifierKey);setError('Google sign-in is unavailable.');setBusy(false);}}
  }
- function logout(){generation.current++;sessionGeneration.current++;client?.signOut();setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setEmail('');setPassword('');setError('');setBusy(false)}
+ function endSession(message=''){
+  generation.current++;
+  sessionGeneration.current++;
+  verifiedAuth.current=undefined;
+  client?.signOut();
+  setSignedIn(false);
+  setMembers([]);
+  setTenant('');
+  setDrafts([]);
+  setServices([]);
+  setReadFailures(noReadFailures);
+  setEmail('');
+  setPassword('');
+  setError(message);
+  setBusy(false);
+ }
  async function toggle(s:ServiceRow){if(!client||busy||creationLocked)return;const current=generation.current;setBusy(true);setError('');try{await client.setServiceActive(tenant,s.id,!s.active);if(current===generation.current)await load(tenant)}catch(e){if(current===generation.current)setError(e instanceof Error?e.message:'Unable to update service.')}finally{if(current===generation.current)setBusy(false)}}
  const creation=signedIn&&staging&&config.bookingApiOrigin?client?.businessCreationState():undefined,creationLocked=creation?.phase==='checking'||creation?.phase==='creating'||creation?.phase==='unknown'||(creation&&client?.simpleOfferLocked());
  async function openCreatedBusiness(profile:BusinessProfile){if(!client)return;const at=sessionGeneration.current,context=generation.current;const own=await client.memberships();if(context!==generation.current)throw Error('The selected business changed. Open the created business again after reviewing its receipt.');if(at!==sessionGeneration.current)throw Error('The signed-in account changed. Sign in again before opening the created business.');if(!own.some(member=>member.tenant_id===profile.tenantId&&member.role==='BUSINESS_OWNER'))throw Error('The created business owner membership could not be verified. The creation receipt is retained. Refresh it before opening.');setMembers(own);setTenant(profile.tenantId);await load(profile.tenantId);}
@@ -103,10 +179,10 @@ export function ConnectedPortal({config,staging=false}:{config:RuntimeConfig;sta
  const setupSchedule=setupState?.offer.phase==='created'?client?.offerSchedulingState(tenant,setupState.offer.receipt.service.id):undefined;
  const retainedSetup=!!creation&&['checking','creating','unknown','created'].includes(creation.phase)||!!setupState&&(['checking','initializing','unknown'].includes(setupState.profile.phase)||['checking','creating','unknown'].includes(setupState.offer.phase))||!!setupSchedule&&['checking','creating','unknown'].includes(setupSchedule.phase);
  const setupPanel=client?<><span id="connected-business-setup" tabIndex={-1}/><ConnectedBusinessOnboarding key={client.authContextRevision()} client={client} tenantId={tenant} role={role} firstBusinessEligible={firstBusinessEligible} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)} onOpen={openCreatedBusiness}/></>:undefined;
- const bookingList=<section className="connected-bookings"><div className="page-header"><div><h1>Bookings</h1><p className="page-subtitle">Review recent bookings and requests from your business.</p></div><span className="workspace-chip">Connected records</span></div><div className="panel"><div className="panel-header"><h2>Recent bookings and requests</h2><span className="muted">Up to 100 records</span></div>{busy?<p role="status" className="workspace-empty">Loading.</p>:error?<p role="status" className="workspace-empty">Booking records could not be verified.</p>:drafts.length===0?<p className="workspace-empty">No bookings found.</p>:<BookingRecords bookings={drafts}/>}<p className="panel-footnote">Status comes from the business database. Unconfirmed requests do not guarantee an appointment.</p></div></section>;
+ const bookingList=<section className="connected-bookings"><div className="page-header"><div><h1>Bookings</h1><p className="page-subtitle">Review recent bookings and requests from your business.</p></div><span className="workspace-chip">Connected records</span></div><div className="panel"><div className="panel-header"><h2>Recent bookings and requests</h2><span className="muted">Up to 100 records</span></div>{busy?<p role="status" className="workspace-empty">Loading.</p>:readFailures.bookings?<p role="status" className="workspace-empty">Booking records could not be verified.</p>:drafts.length===0?<p className="workspace-empty">No bookings found.</p>:<BookingRecords bookings={drafts}/>}<p className="panel-footnote">Status comes from the business database. Unconfirmed requests do not guarantee an appointment.</p></div></section>;
  const serviceList = <section><h1>Services</h1><h2>Service catalog</h2>
-  {busy ? <p role="status">Loading…</p> : services.length === 0 ?
-    (error ? <p role="status">The service catalog could not be verified. Refresh to try again.</p> : <p>No simple services found.</p>) :
+  {busy ? <p role="status">Loading…</p> : readFailures.services ?
+    <p role="status">The service catalog could not be verified. Refresh to try again.</p> : services.length === 0 ? <p>No simple services found.</p> :
    <ul>{services.map(s => <li key={s.id}>{s.name}  -  {s.active ? "Active" : "Inactive"} <button disabled={busy||creationLocked} onClick={() => void toggle(s)}>{s.active ? "Deactivate" : "Activate"}</button></li>)}</ul>}
   <p>Only the connected simple-service catalog is available here. Editing and resource inventory are not available yet.</p>
   {client&&<ConnectedBusinessImportDraft key={tenant} client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} capabilityConfigured={import.meta.env.VITE_BUSINESS_IMPORT_STAGING==='true'} contextBusy={busy}/>}
@@ -121,11 +197,11 @@ export function ConnectedPortal({config,staging=false}:{config:RuntimeConfig;sta
      <button>{busy ? "Signing in…" : "Sign in"}</button>
     </fieldset>
    </form><button type="button" className="google-signin" onClick={()=>void googleLogin()} disabled={busy}>Continue with Google</button><p>Use an existing authorized account. A verified staging account with no memberships can create its first business. Sessions stay in memory and end when this page reloads.</p></section> :
-   <><div className="workspace-session"><span className="workspace-session-label">Business workspace</span><button className="btn btn-secondary" onClick={logout}>Sign out</button>
+   <><div className="workspace-session"><span className="workspace-session-label">Business workspace</span><button className="btn btn-secondary" onClick={()=>endSession()}>Sign out</button>
     {members.length > 0 && <><label>Business<select disabled={busy||creationLocked} value={tenant} onChange={e => {setTenant(e.target.value); void load(e.target.value)}}>
      {members.map(m => <option key={m.tenant_id} value={m.tenant_id}>{m.tenant_id}  -  {m.role}</option>)}
     </select></label><button disabled={busy} onClick={() => void load(tenant)}>Refresh</button></>}
-   </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} <ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/> {members.length === 0 ? <p>No business membership is assigned to this account.</p> : <PortalRoutes mode="connected" dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} error={!!error}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={<ConnectedSettings client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={<ConnectedBookingDetail client={client} tenantId={tenant} services={services}/>} services={serviceList} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&import.meta.env.VITE_CUSTOMER_FIELD_PUBLICATION_STAGING==='true'} conditionalPublicationAvailable={staging&&import.meta.env.VITE_CONDITIONAL_CUSTOMER_FIELD_PUBLICATION_STAGING==='true'} catalogLoading={busy}/>):undefined} />}</>}
+   </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} <ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/> {members.length === 0 ? <p>No business membership is assigned to this account.</p> : <PortalRoutes mode="connected" dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} error={readFailures.bookings||readFailures.services}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={<ConnectedSettings client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={<ConnectedBookingDetail client={client} tenantId={tenant} services={services}/>} services={serviceList} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
   {error && <p role="alert">{error}</p>}
  </PortalShell>;
 }
