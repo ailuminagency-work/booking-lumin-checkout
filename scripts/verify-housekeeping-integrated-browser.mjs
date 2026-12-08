@@ -263,6 +263,7 @@ async function verify(fixture, playwrightEntry, flag) {
   let acceptedHold;
   let acceptedCancellation;
   let recoveredStatus;
+  let scheduledCounts;
   const blocked = [];
   const pageErrors = [];
   const observed = [];
@@ -336,6 +337,9 @@ async function verify(fixture, playwrightEntry, flag) {
       }
       if (url.origin === origins.api && method === 'GET' && response.ok() && url.pathname === paths.status) {
         recoveredStatus = (await response.json()).data;
+      }
+      if (url.origin === origins.api && method === 'GET' && response.ok() && url.pathname === '/api/bookings/dashboard-counts') {
+        scheduledCounts = (await response.json()).data;
       }
       return route.fulfill({ response });
     });
@@ -547,6 +551,13 @@ async function verify(fixture, playwrightEntry, flag) {
       const card = portal.locator('section').filter({ has: portal.getByRole('heading', { name: label, exact: true }) });
       await card.getByText(String(overviewTotals[key]), { exact: true }).waitFor();
     }
+    const scheduled = portal.getByRole('table', {name:/^By scheduled start in /});
+    await scheduled.waitFor();
+    assert.equal(scheduledCounts?.tenantId, tenantId);
+    for (const [period, label] of [['today','Today'],['week','This week'],['month','This month']]) {
+      const {confirmed,completed,cancelled}=scheduledCounts[period];
+      await scheduled.getByRole('row',{name:label+' '+confirmed+' '+completed+' '+cancelled,exact:true}).waitFor();
+    }
     await portal.getByRole('link', { name: 'View bookings', exact: true }).click();
     await referenceLink.waitFor();
     record('Dashboard counts match the PostgreSQL-backed loaded rows and View bookings opens the list with the confirmed reference');
@@ -564,6 +575,7 @@ async function verify(fixture, playwrightEntry, flag) {
       ownerSavedAnswer: { beforeReload: answersBeforeReload, afterReload: answersAfterReload },
       reference: receipt.reference, slotStart: format(acceptedHold.slot.start),
       dashboardLoaded: overviewTotals,
+      dashboardScheduled: scheduledCounts,
       appRequests: observed,
     };
   } catch (error) {

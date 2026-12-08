@@ -20,6 +20,8 @@ import {SavePaidJourneyDraft} from './paid-journey-draft';
 import {OwnerBookingFormAnswers,type BookingFormAnswersReader} from './booking-form-answers';
 import {OwnerBookingPaymentSummary,type OwnerBookingPaymentSummaryReader} from './owner-booking-payment-summary';
 import {OwnerBookingsList,OwnerBookingDetail,type OwnerBookingsListReader,type OwnerBookingDetailReader} from './owner-bookings';
+import {OwnerBookingPeriodCounts} from '@lumin/contracts';
+import type {OwnerBookingPeriodCountsReader} from './owner-booking-period-counts';
 import {OwnerPaymentReviews,type OwnerPaymentReviewsReader} from './owner-payment-reviews';
 import {OwnerPaymentConnections,type OwnerPaymentConnectionsReader} from './owner-payment-connections';
 import {OwnerBookingCancelReceipt,type OwnerBookingCancelWriter} from './owner-booking-cancel';
@@ -91,6 +93,7 @@ export interface FlowHttpOptions{
  notificationPlannerConfig?:NotificationPlannerConfigApi;
  bookingFormAnswers?:BookingFormAnswersReader;
  ownerBookings?:OwnerBookingsListReader;
+ ownerBookingPeriodCounts?:OwnerBookingPeriodCountsReader;
  ownerBookingDetail?:OwnerBookingDetailReader;
  ownerBookingPaymentSummary?:OwnerBookingPaymentSummaryReader;
  ownerPaymentReviews?:OwnerPaymentReviewsReader;
@@ -545,6 +548,14 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     send(res,200,{ok:true,data});return;
    }
 
+   if(url.pathname==='/api/bookings/dashboard-counts'){
+    if(!options.ownerBookingPeriodCounts)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(req.method!=='GET'||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+    const tenantId=tenant.toLowerCase();
+    const counts=OwnerBookingPeriodCounts.safeParse(await options.ownerBookingPeriodCounts(actor,tenantId));
+    if(!counts.success||counts.data.tenantId!==tenantId)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:counts.data});return;
+   }
    if(url.pathname==='/api/bookings/payment-summary'){
     if(!options.ownerBookingPaymentSummary)throw new FlowError('UNSUPPORTED_CONFIG');
     if(req.method!=='GET'||url.searchParams.getAll('bookingId').length!==1||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');

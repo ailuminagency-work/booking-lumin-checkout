@@ -145,10 +145,12 @@ for harness in \
   src/phase-a-http-golden.integration.ts \
   src/housekeeping-persisted.integration.ts \
   src/housekeeping-cancellation.integration.ts \
+  src/owner-booking-period-counts.integration.ts \
   src/phase-a-health.integration.ts \
   src/phase-a-rental-concurrency.integration.ts \
   src/phase-a-detailing-flow.integration.ts \
   src/phase-a-detailing-http.integration.ts \
+  src/detailing-fulfillment-reservation.integration.ts \
   src/phase-a-rental-http.integration.ts \
   src/rental-confirmation.integration.ts \
   src/draft.integration.ts \
@@ -162,6 +164,10 @@ do
   DB="lumin_r2a_$$_${n}"
   if [[ "$harness" == src/housekeeping-persisted.integration.ts || "$harness" == src/housekeeping-cancellation.integration.ts ]]; then
     DB="lumin_housekeeping_$$_${n}"
+  elif [[ "$harness" == src/owner-booking-period-counts.integration.ts ]]; then
+    DB="lumin_dashboard_counts_$$_${n}"
+  elif [[ "$harness" == src/detailing-fulfillment-reservation.integration.ts ]]; then
+    DB="lumin_detailing_0146_$$_${n}"
   fi
   CREATED+=("${DB}")
   psql -q -d postgres -c "create database ${DB} template ${TEMPLATE}"
@@ -169,7 +175,7 @@ do
   # Every harness runs to completion even after one fails, so a single red
   # harness still reports the others.
   runner=("${TSX}")
-  if [[ "$harness" == src/phase-a-http-golden.integration.ts || "$harness" == src/housekeeping-persisted.integration.ts || "$harness" == src/housekeeping-cancellation.integration.ts ]]; then
+  if [[ "$harness" == src/phase-a-http-golden.integration.ts || "$harness" == src/housekeeping-persisted.integration.ts || "$harness" == src/housekeeping-cancellation.integration.ts || "$harness" == src/owner-booking-period-counts.integration.ts || "$harness" == src/detailing-fulfillment-reservation.integration.ts ]]; then
     # Guard fresh-process journeys. Authentication and payment remain synthetic.
     runner=(node --import "${ROOT}/apps/api/scripts/deny-external-network.mjs" --import tsx)
   fi
