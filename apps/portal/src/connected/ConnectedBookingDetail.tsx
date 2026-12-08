@@ -5,6 +5,8 @@ import {Link,useParams} from 'react-router-dom';
 import {formatMoney} from '@lumin/contracts';
 import type {RuntimeClient,ConnectedBookingDetail,ServiceRow} from '@lumin/runtime-client';
 
+const bookingReadDeadlineMs=15_000;
+
 // Conservative actionable subset only; unsupported saved values stay readable.
 // Encode only a recipient, never mailto headers, and never add a country code.
 function emailLink(value:string):string|undefined{
@@ -27,7 +29,27 @@ export function ConnectedBookingRecord({client,tenantId,bookingId,services}:{cli
  const [result,setResult]=useState<{client:typeof client;tenant:string;id:string;auth:number;revision:number;data:ConnectedBookingDetail|null;error:string}|null>(null);
  const [retry,setRetry]=useState(0);
  const readPending=useRef(true);
- useEffect(()=>{let active=true;readPending.current=true;setResult(null);void client.bookingDetail(tenantId,bookingId).then(data=>{if(active){readPending.current=false;setResult({client,tenant:tenantId,id:bookingId,auth,revision:retry,data,error:''});}},()=>{if(active){readPending.current=false;setResult({client,tenant:tenantId,id:bookingId,auth,revision:retry,data:null,error:'Booking details could not be loaded. Check your connection or sign in again.'});}});return()=>{active=false}},[client,tenantId,bookingId,retry,auth]);
+ useEffect(()=>{
+  let active=true;
+  readPending.current=true;
+  setResult(null);
+  const finish=(data:ConnectedBookingDetail|null,error:string)=>{
+   if(!active)return;
+   active=false;
+   clearTimeout(deadline);
+   readPending.current=false;
+   setResult({client,tenant:tenantId,id:bookingId,auth,revision:retry,data,error});
+  };
+  const deadline=setTimeout(()=>finish(null,'Booking details took too long to load. Try again.'),bookingReadDeadlineMs);
+  void client.bookingDetail(tenantId,bookingId).then(
+   data=>finish(data,''),
+   ()=>finish(null,'Booking details could not be loaded. Check your connection or sign in again.'),
+  );
+  return()=>{
+   active=false;
+   clearTimeout(deadline);
+  };
+ },[client,tenantId,bookingId,retry,auth]);
  // Withhold the old connection's private record and error before passive effects.
  const current=result?.client===client&&result.tenant===tenantId&&result.id===bookingId&&result.auth===auth&&result.revision===retry?result:null;
  const refresh=()=>{if(!current||readPending.current)return;readPending.current=true;setRetry(n=>n+1);};

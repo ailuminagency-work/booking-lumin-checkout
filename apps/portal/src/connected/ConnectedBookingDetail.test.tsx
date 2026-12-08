@@ -1,6 +1,6 @@
 import {useLayoutEffect} from 'react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import type {ConnectedBookingDetail,RuntimeClient} from '@lumin/runtime-client';
 import {ConnectedBookingRecord} from './ConnectedBookingDetail';
@@ -218,6 +218,37 @@ it('allows explicit rechecking of a missing booking and removes an old record on
  fireEvent.click(screen.getByRole('button',{name:'Refresh booking'}));await screen.findByRole('alert');
  expect(screen.queryByText('RECOVERED_BOOKING')).toBeNull();expect(document.body.textContent).not.toContain('PRIVATE_REFRESH_ERROR');
  expect(bookingDetail).toHaveBeenCalledTimes(3);
+});
+it('offers Retry when a booking read stalls and keeps its late reply from replacing the retry result',async()=>{
+ vi.useFakeTimers();
+ try{
+  let finishStalled!:(data:ConnectedBookingDetail)=>void;
+  let finishRetry!:(data:ConnectedBookingDetail)=>void;
+  const bookingDetail=vi.fn()
+   .mockImplementationOnce(()=>new Promise<ConnectedBookingDetail>(resolve=>finishStalled=resolve))
+   .mockImplementationOnce(()=>new Promise<ConnectedBookingDetail>(resolve=>finishRetry=resolve));
+  render(view({bookingDetail},[]));
+  const refresh=screen.getByRole('button',{name:'Refresh booking'});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(14_999);});
+  expect(screen.getByRole('status')).toHaveTextContent('Loading booking');
+  expect(refresh).toBeDisabled();
+
+  await act(async()=>{await vi.advanceTimersByTimeAsync(1);});
+  const alert=screen.getByRole('alert');
+  expect(alert).toHaveTextContent('Booking details took too long to load');
+  const retry=within(alert).getByRole('button',{name:'Retry'});
+  fireEvent.click(retry);
+  expect(refresh).toBeDisabled();
+  expect(bookingDetail.mock.calls).toEqual([[tenant,booking],[tenant,booking]]);
+
+  await act(async()=>{finishRetry(fixture('CURRENT_BOOKING'));});
+  expect(screen.getByText('CURRENT_BOOKING')).toBeVisible();
+  expect(screen.queryByRole('button',{name:/refund/i})).toBeNull();
+  expect(refresh).toBeEnabled();
+  await act(async()=>{finishStalled(fixture('LATE_STALLED_BOOKING'));});
+  expect(screen.queryByText('LATE_STALLED_BOOKING')).toBeNull();
+  expect(screen.getByText('CURRENT_BOOKING')).toBeVisible();
+ }finally{vi.useRealTimers();}
 });
 it('does not restore a booking from a late refresh after switching business',async()=>{
  let finish!:(data:ConnectedBookingDetail)=>void;
