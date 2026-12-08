@@ -140,7 +140,8 @@ describe("Portal navigation migration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("LIVE-REQUEST")).toBeInTheDocument();
     expect(screen.getByText("CONFIRMED-BOOKING")).toBeInTheDocument();
-    expect(screen.getByText("Confirmed")).toBeInTheDocument();
+    const confirmedBooking = screen.getByRole("row", { name: /CONFIRMED-BOOKING/ });
+    expect(within(confirmedBooking).getByRole("cell", { name: "Confirmed" })).toBeInTheDocument();
     expect(runtime.bookings).toHaveBeenCalledWith(tenant);
     const navigation = screen.getByRole("navigation", { name: "Portal sections" });
     fireEvent.click(within(navigation).getByRole("link", { name: /Services & Pricing/ }));

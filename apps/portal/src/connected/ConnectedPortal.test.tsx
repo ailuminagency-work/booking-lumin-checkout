@@ -414,3 +414,83 @@ it.each([
  expect(count('Active services loaded')).toHaveTextContent('1');
  expect(screen.queryByText('Unavailable')).toBeNull();
 });
+
+it('filters only loaded bookings, distinguishes no matches from failed or empty reads, and can reset',async()=>{
+ let result:'loaded'|'failed'|'empty'='loaded';
+ const awaiting={...recoveryBooking,id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',reference:'LMN-AWAITING-PAYMENT',state:'pending_payment'};
+ const requests=renderReadRecovery(
+  '/bookings',
+  async()=>result==='failed'?new Response('unavailable',{status:503}):json(result==='empty'?[]:[recoveryBooking,awaiting]),
+  async()=>catalog(),
+ );
+ await login();
+ await screen.findByRole('link',{name:awaiting.reference});
+ const filter=screen.getByRole('combobox',{name:'Booking status'});
+ expect(filter).toHaveAccessibleDescription('Filters up to 100 recent records loaded for this business.');
+ expect(screen.getByRole('option',{name:'Awaiting payment'})).toHaveValue('pending_payment');
+ const callsBeforeFiltering=requests.mock.calls.length;
+
+ fireEvent.change(filter,{target:{value:'confirmed'}});
+ expect(screen.getByRole('link',{name:recoveryBooking.reference})).toBeVisible();
+ expect(screen.queryByRole('link',{name:awaiting.reference})).toBeNull();
+
+ fireEvent.change(filter,{target:{value:'cancelled'}});
+ expect(screen.getByText('No loaded bookings match this status.')).toBeVisible();
+ expect(screen.queryByText('No bookings found.')).toBeNull();
+ expect(requests.mock.calls).toHaveLength(callsBeforeFiltering);
+
+ result='failed';
+ fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+ await screen.findByText('Booking records could not be verified.');
+ expect(screen.queryByText('No loaded bookings match this status.')).toBeNull();
+ expect(filter).toHaveValue('cancelled');
+ expect(screen.getByRole('button',{name:'Reset status filter'})).toBeEnabled();
+
+ result='empty';
+ fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+ await screen.findByText('No bookings found.');
+ expect(screen.queryByText('No loaded bookings match this status.')).toBeNull();
+ expect(filter).toHaveValue('cancelled');
+
+ result='loaded';
+ fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
+ await screen.findByText('No loaded bookings match this status.');
+ fireEvent.click(screen.getByRole('button',{name:'Reset status filter'}));
+ expect(filter).toHaveFocus();
+ expect(screen.getByRole('option',{name:'All statuses',selected:true})).toBeInTheDocument();
+ expect(screen.getByRole('link',{name:recoveryBooking.reference})).toBeVisible();
+ expect(screen.getByRole('link',{name:awaiting.reference})).toBeVisible();
+});
+
+it('resets the status filter across business selection and sign-in sessions',async()=>{
+ const secondBusiness='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+ const secondBooking={...recoveryBooking,tenant_id:secondBusiness,id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',reference:'LMN-SECOND-BUSINESS',state:'pending_payment'};
+ const requests=vi.fn<typeof fetch>(async input=>{
+  const url=new URL(String(input));
+  if(url.pathname==='/auth/v1/token')return json({access_token:'synthetic-booking-filter-owner'});
+  if(url.pathname==='/auth/v1/user')return json({id:user});
+  if(url.pathname==='/rest/v1/tenant_members')return json([tenant,secondBusiness].map(tenant_id=>({tenant_id,role:'BUSINESS_OWNER'})));
+  if(url.pathname==='/rest/v1/services')return json([]);
+  if(url.pathname==='/rest/v1/bookings')return json([url.searchParams.get('tenant_id')==='eq.'+secondBusiness?secondBooking:recoveryBooking]);
+  throw Error('Unexpected filter scope fixture request');
+ });
+ vi.stubGlobal('fetch',requests);
+ render(<MemoryRouter initialEntries={['/bookings']}><ConnectedPortal config={config}/></MemoryRouter>);
+ await login();
+ await screen.findByRole('link',{name:recoveryBooking.reference});
+ fireEvent.change(screen.getByRole('combobox',{name:'Booking status'}),{target:{value:'confirmed'}});
+
+ fireEvent.change(screen.getByRole('combobox',{name:'Business'}),{target:{value:secondBusiness}});
+ expect(await screen.findByRole('link',{name:secondBooking.reference})).toBeVisible();
+ expect(screen.getByRole('option',{name:'All statuses',selected:true})).toBeInTheDocument();
+ expect(screen.queryByRole('link',{name:recoveryBooking.reference})).toBeNull();
+ fireEvent.change(screen.getByRole('combobox',{name:'Booking status'}),{target:{value:'cancelled'}});
+ expect(screen.getByText('No loaded bookings match this status.')).toBeVisible();
+
+ fireEvent.click(screen.getByRole('button',{name:'Sign out'}));
+ expect(screen.queryByRole('combobox',{name:'Booking status'})).toBeNull();
+ await login();
+ expect(await screen.findByRole('link',{name:recoveryBooking.reference})).toBeVisible();
+ expect(screen.getByRole('option',{name:'All statuses',selected:true})).toBeInTheDocument();
+ expect(screen.queryByRole('link',{name:secondBooking.reference})).toBeNull();
+});
