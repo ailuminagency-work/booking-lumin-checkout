@@ -64,6 +64,7 @@ export interface PaidJourneyRollbackInput {readonly expectedCurrentVersionId:str
 export interface PaidJourneyRollbackReceipt extends PaidJourneyVersionInstallation {readonly schemaVersion:1;readonly tenantId:string;readonly flowId:string;readonly draftRevision:number}
 export type PaidJourneyRollbackState=Readonly<{phase:'ready'}>|Readonly<{phase:'rolling_back'|'unknown';flowId:string;expectedCurrentVersionId:string;targetVersionId:string}>|Readonly<{phase:'verified';receipt:PaidJourneyRollbackReceipt}>;
 import {OwnerBookingFormAnswers} from '@lumin/contracts';
+import {Slot} from '@lumin/contracts';
 export type {OwnerBookingFormAnswers} from '@lumin/contracts';
 export class BookingFormAnswersError extends Error {constructor(readonly code:'INVALID_REQUEST'|'UNAUTHENTICATED'|'FORBIDDEN'|'NOT_AVAILABLE'|'UNSUPPORTED_CONFIG'|'STALE_CONTEXT'|'ABORTED'|'UNVERIFIED',message:string){super(message);}}
 import {ConfirmationReceiptHistory} from '@lumin/contracts';
@@ -116,6 +117,17 @@ export type BusinessCreationState={phase:'ready'}|{phase:'checking'|'creating'|'
 export type SimpleOfferState={phase:'ready'}|{phase:'checking'|'creating'|'unknown';attempt:CreateSimpleOffer}|{phase:'created';attempt:CreateSimpleOffer;receipt:SimpleOfferReceipt};
 export interface SimpleOfferContext {readonly tenantId:string;readonly currency:string;readonly timezone:string}
 export interface OwnerBusinessContext {readonly tenantId:string;readonly name:string;readonly slug:string;readonly timezone:string;readonly currency:string;readonly status:'active'}
+export type OwnerAvailabilityService=Readonly<{id:string;name:string}>;
+export interface OwnerServiceAvailability {
+ readonly tenantId:string;
+ readonly serviceId:string;
+ readonly utcDate:string;
+ readonly durationMinutes:number;
+ readonly slots:readonly Readonly<Slot>[];
+}
+export class OwnerServiceAvailabilityError extends Error {
+ constructor(readonly code:'UNAUTHENTICATED'|'INVALID_DATE'|'EXPIRED'|'UNVERIFIED'|'TIMEOUT'|'ABORTED',message:string){super(message);}
+}
 export type OfferSchedulingState={phase:'ready'}|{phase:'checking'|'creating'|'unknown';attempt:CreateOfferScheduling}|{phase:'configured';attempt:CreateOfferScheduling;receipt:OfferSchedulingReceipt};
 export type {CreateOfferScheduling,OfferSchedulingReceipt,CreateSimpleOffer,SimpleOfferReceipt} from '@lumin/contracts';
 export type BusinessProfileInitializationInput=InitializeBusinessProfile;
@@ -280,16 +292,19 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
  const savedDraftPublications=new Map<string,Exclude<PaidSimpleSavedDraftPublicationState,{phase:'ready'}>>();
  const uncertainFieldDrafts=new Map<string,{flowId:string;input:PaidSimpleFieldDraftInput|PaidSimpleConditionalDraftInput}>();
  const ownerDrafts=new Map<string,Exclude<PaidSimpleDraftState,{phase:'ready'}>>();
- async function request(path:string, method='GET', body?:unknown, authenticated=false):Promise<unknown> {
+ async function request(path:string, method='GET', body?:unknown, authenticated=false, signal?:AbortSignal):Promise<unknown> {
+  if(signal?.aborted)return fail('The read was cancelled.');
   if(method!=='GET'&&path!=='/auth/v1/token?grant_type=password'&&(!!journeyFieldHoldAttempt||!!journeyFieldSessionAttempt||journeyFieldLocked()||journeyRollbackLocked()||journeyPublicationAttempts.size>0||journeyAttempts.size>0))return fail('Journey save or rollback status is pending or unverified. Do not replace this attempt with another writer.');
   if(authenticated&&!token)return fail('Please sign in again.');
   const current=generation;
   let response:Response;
-  try{response=await transport(base.origin+path,{method,headers:{apikey:config.publishableKey,...(token?{Authorization:`Bearer ${token}`}:{ }), 'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})})}catch{return fail('Connection unavailable. Check your connection and retry.')}
+  try{response=await transport(base.origin+path,{method,headers:{apikey:config.publishableKey,...(token?{Authorization:`Bearer ${token}`}:{ }), 'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),...(signal?{signal}:{})})}catch{return fail('Connection unavailable. Check your connection and retry.')}
+  if(signal?.aborted)return fail('The read was cancelled.');
   if(current!==generation)return fail('Session changed. Please sign in again.');
   if(!response.ok){if(response.status===401){token=undefined;userId=undefined;generation++;abortBookingAnswerReads();publications.clear();recovering.clear();customerPublications.clear();customerPublicationReads.clear();conditionalPublications.clear();conditionalPublicationReads.clear();ownerDrafts.clear();journeyDrafts.clear();journeyPublications.clear();uncertainFieldDrafts.clear();savedDraftPublications.clear();rollbacks.clear();rollbackReads.clear();histories.clear();fieldRollbacks.clear();fieldRollbackReads.clear();fieldHistories.clear();fieldHistoryReads.clear();conditionalRollbacks.clear();conditionalRollbackReads.clear();conditionalHistories.clear();conditionalHistoryReads.clear();businessCreation={phase:'ready'};offers.clear();detailingOffers.clear();detailingScheduling.clear();scheduling.clear();return fail('Please sign in again.')}return fail(response.status===403?'Access denied for this account.':'The request was not accepted. Please check your details and retry.')}
   if(response.status===204)return null;
   let parsed:unknown;try{parsed=await response.json()}catch{return fail('The server returned an invalid response.')}
+  if(signal?.aborted)return fail('The read was cancelled.');
   if(current!==generation)return fail('Session changed. Please sign in again.');
   return parsed;
  }
@@ -1712,17 +1727,133 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(response.status!==200||!exact(profile,['id','name','slug','timezone','currency','status'])||typeof profile.id!=='string'||profile.id.toLowerCase()!==tenantId||typeof profile.name!=='string'||!profile.name.trim()||typeof profile.slug!=='string'||!profile.slug||!BusinessTimezone.safeParse(profile.timezone).success||!CurrencyCode.safeParse(profile.currency).success||profile.status!=='active')throw new BusinessOnboardingError('not_sent','The active business profile could not be verified.');
   return Object.freeze({tenantId,name:profile.name,slug:profile.slug,timezone:profile.timezone as string,currency:profile.currency as string,status:'active'});
  }
- async function simpleOfferContext(tenantId:string):Promise<SimpleOfferContext>{
+ async function withAvailabilityRead<T>(signal:AbortSignal|undefined,run:(context:{signal:AbortSignal;credential:string;ensure:()=>void;requireOwner:(tenantId:string)=>Promise<void>})=>Promise<T>):Promise<T>{
+  const authError=()=>new OwnerServiceAvailabilityError('UNAUTHENTICATED','Your sign-in changed or expired. Sign in again to check open times.');
+  if(!token||!userId)throw authError();
+  const actor=userId,credential=token,authAt=generation,controller=new AbortController();
+  let timedOut=false,stop:()=>void=()=>{};
+  const current=()=>authAt===generation&&actor===userId&&credential===token;
+  const stopped=()=>!current()?authError():timedOut?
+   new OwnerServiceAvailabilityError('TIMEOUT','The server did not respond in time. Try again.'):
+   new OwnerServiceAvailabilityError('ABORTED','The availability check was cancelled.');
+  const ensure=()=>{if(!current()||controller.signal.aborted)throw stopped();};
+  const cancel=()=>controller.abort();
+  const deadline=setTimeout(()=>{timedOut=true;cancel();},15000);
+  signal?.addEventListener('abort',cancel,{once:true});
+  if(signal?.aborted)cancel();
+  bookingAnswerReads.add(controller);
+  async function requireOwner(tenantId:string){
+   ensure();
+   const memberships=rows(await request(`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,'GET',undefined,true,controller.signal));
+   ensure();
+   if(!memberships.every(member=>exact(member,['tenant_id','role'])&&uuid(member.tenant_id)&&typeof member.role==='string')||
+      !memberships.some(member=>String(member.tenant_id).toLowerCase()===tenantId&&member.role==='BUSINESS_OWNER')){
+    throw new OwnerServiceAvailabilityError('UNVERIFIED','Fresh owner membership for this business could not be verified.');
+   }
+  }
+  try{
+   ensure();
+   const cancelled=new Promise<never>((_resolve,reject)=>{stop=()=>reject(stopped());controller.signal.addEventListener('abort',stop,{once:true});});
+   return await Promise.race([run({signal:controller.signal,credential,ensure,requireOwner}),cancelled]);
+  }catch(error){
+   ensure();
+   if(error instanceof OwnerServiceAvailabilityError)throw error;
+   throw new OwnerServiceAvailabilityError('UNVERIFIED','Open times could not be verified. Try again.');
+  }finally{
+   clearTimeout(deadline);
+   signal?.removeEventListener('abort',cancel);
+   controller.signal.removeEventListener('abort',stop);
+   bookingAnswerReads.delete(controller);
+  }
+ }
+
+ async function readOwnerAvailabilityServices(tenantId:string,signal?:AbortSignal):Promise<readonly OwnerAvailabilityService[]>{
+  if(!uuid(tenantId)||!bookingApiOrigin)throw new OwnerServiceAvailabilityError('UNVERIFIED','Choose a verified business before loading active services.');
+  tenantId=tenantId.toLowerCase();
+  return withAvailabilityRead(signal,async context=>{
+   try{await simpleOfferContext(tenantId,context.signal);}catch{
+    context.ensure();
+    throw new OwnerServiceAvailabilityError('UNVERIFIED','Open times require a verified Housekeeping business and owner. Verify your business and try again.');
+   }
+   context.ensure();
+   const catalog=rows(await request(`/rest/v1/services?select=id,tenant_id,name&tenant_id=eq.${tenant(tenantId)}&archetype=eq.simple&active=eq.true&order=name`,'GET',undefined,true,context.signal));
+   context.ensure();
+   const seen=new Set<string>();
+   const services=catalog.map(row=>{
+    if(!exact(row,['id','tenant_id','name'])||row.tenant_id!==tenantId||!uuid(row.id)||typeof row.name!=='string'||!row.name.trim()||seen.has(row.id)){
+     throw new OwnerServiceAvailabilityError('UNVERIFIED','The active service catalog could not be verified. Try again.');
+    }
+    seen.add(row.id);
+    return {id:row.id,name:row.name};
+   });
+   await context.requireOwner(tenantId);
+   context.ensure();
+   return services;
+  });
+ }
+
+ async function readOwnerServiceAvailability(tenantId:string,serviceId:string,utcDate:string,signal?:AbortSignal):Promise<OwnerServiceAvailability>{
+  const unverified=()=>new OwnerServiceAvailabilityError('UNVERIFIED','Open times could not be verified for this service. Check again.');
+  if(!uuid(tenantId)||!uuid(serviceId)||!bookingApiOrigin)throw unverified();
+  const api=bookingApiOrigin;
+  tenantId=tenantId.toLowerCase();
+  serviceId=serviceId.toLowerCase();
+  const start=typeof utcDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(utcDate)?Date.parse(utcDate+'T00:00:00.000Z'):NaN;
+  if(!Number.isFinite(start)||new Date(start).toISOString().slice(0,10)!==utcDate)throw new OwnerServiceAvailabilityError('INVALID_DATE','Choose a valid UTC date.');
+  const end=start+86_400_000;
+  const requireOpenDay=()=>{
+   if(end<=Date.now())throw new OwnerServiceAvailabilityError('EXPIRED','This UTC date has ended. Choose today or a future date.');
+  };
+  return withAvailabilityRead(signal,async context=>{
+   requireOpenDay();
+   try{await simpleOfferContext(tenantId,context.signal);}catch{
+    context.ensure();
+    throw new OwnerServiceAvailabilityError('UNVERIFIED','An active Housekeeping business and verified owner membership are required.');
+   }
+   context.ensure();
+   requireOpenDay();
+   // The server compares slot starts to an inclusive end. This bound keeps results on the chosen UTC day.
+   const query=new URLSearchParams({tenantId,serviceId,from:new Date(start).toISOString(),to:new Date(end-1).toISOString()});
+   const response=await transport(api+'/api/availability?'+query,{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${context.credential}`},signal:context.signal});
+   context.ensure();
+   if(response.status===401){signOut();context.ensure();}
+   if(response.status!==200)throw unverified();
+   const data:unknown=await response.json();
+   context.ensure();
+   const result=exact(data,['ok','data'])&&data.ok===true?data.data:undefined;
+   if(!exact(result,['schemaVersion','serviceId','durationMinutes','slots'])||result.schemaVersion!==1||
+      result.serviceId!==serviceId||typeof result.durationMinutes!=='number'||!Number.isSafeInteger(result.durationMinutes)||result.durationMinutes<5||
+      !Array.isArray(result.slots)||result.slots.length>1440)throw unverified();
+   const durationMinutes=result.durationMinutes,slots:Slot[]=[],slotSchema=Slot.strict();
+   let previous=start-1;
+   for(const row of result.slots){
+    const slot=slotSchema.safeParse(row);
+    if(!slot.success)throw unverified();
+    const slotStart=Date.parse(slot.data.start),slotEnd=Date.parse(slot.data.end);
+    if(slotStart<=previous||slotStart>=end||slotStart%60_000!==0||slotEnd-slotStart!==durationMinutes*60_000)throw unverified();
+    previous=slotStart;
+    // The reader only checks capacity consumers up to the UTC-day bound.
+    if(slotEnd<end)slots.push(slot.data);
+   }
+   // The endpoint also serves members. Recheck the owner role before releasing its result to Settings.
+   await context.requireOwner(tenantId);
+   context.ensure();
+   requireOpenDay();
+   return {tenantId,serviceId,utcDate,durationMinutes,slots};
+  });
+ }
+ async function simpleOfferContext(tenantId:string,signal?:AbortSignal):Promise<SimpleOfferContext>{
   if(!token||!userId||!bookingApiOrigin||!uuid(tenantId))throw new BusinessOnboardingError('not_sent','Sign in and choose a verified business.');
   tenantId=tenantId.toLowerCase();const at=generation,actor=userId,credential=token;
-  const memberships=rows(await request(`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,'GET',undefined,true));
+  const memberships=rows(await request(`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,'GET',undefined,true,signal));
   if(!memberships.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string'))throw new BusinessOnboardingError('not_sent','Owner membership data is invalid.');
   if(!memberships.some(member=>String(member.tenant_id).toLowerCase()===tenantId&&member.role==='BUSINESS_OWNER'))throw new BusinessOnboardingError('not_sent','Fresh owner membership for this exact business is required.');
-  const business=await businessProfile(tenantId);
+  const business=await businessProfile(tenantId,signal);
   if(business.status!=='initialized'||business.profile.businessType!=='HOUSEKEEPING')throw new BusinessOnboardingError('not_sent','The current housekeeping profile could not be verified.');
+  if(signal?.aborted)throw new BusinessOnboardingError('not_sent','The read was cancelled.');
   let response:Response,value:unknown;
-  try{response=await transport(bookingApiOrigin+'/api/profile?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});value=await response.json();}catch{throw new BusinessOnboardingError('not_sent','Business currency remains unverified.');}
-  if(at!==generation||actor!==userId)throw new BusinessOnboardingError('not_sent','The signed-in account changed. Check the business again.');
+  try{response=await transport(bookingApiOrigin+'/api/profile?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`},...(signal?{signal}:{})});value=await response.json();}catch{throw new BusinessOnboardingError('not_sent','Business currency remains unverified.');}
+  if(signal?.aborted||at!==generation||actor!==userId)throw new BusinessOnboardingError('not_sent','The signed-in account changed. Check the business again.');
   if(response.status===401){signOut();throw new BusinessOnboardingError('not_sent','Please sign in again.');}
   const data=exact(value,['ok','data'])&&value.ok===true?value.data:undefined,profile=exact(data,['schemaVersion','profile'])&&data.schemaVersion===1?data.profile:undefined;
   if(response.status!==200||!exact(profile,['id','name','slug','timezone','currency','status'])||typeof profile.id!=='string'||profile.id.toLowerCase()!==tenantId||typeof profile.name!=='string'||!profile.name.trim()||typeof profile.slug!=='string'||!profile.slug||!BusinessTimezone.safeParse(profile.timezone).success||profile.status!=='active'||!CurrencyCode.safeParse(profile.currency).success)throw new BusinessOnboardingError('not_sent','The active business currency profile could not be verified.');
@@ -1878,11 +2009,11 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(entry.actor!==userId)return ['checking','initializing','unknown'].includes(entry.state.phase)?{phase:'blocked'}:{phase:'ready'};
   return JSON.parse(JSON.stringify(entry.state)) as BusinessProfileInitializationState;
  }
- async function businessProfile(tenantId:string):Promise<BusinessProfileRead>{
-  if(!token||!userId||!bookingApiOrigin)throw new BusinessOnboardingError('not_sent','Sign in with the configured business profile service.');
+ async function businessProfile(tenantId:string,signal?:AbortSignal):Promise<BusinessProfileRead>{
+  if(signal?.aborted||!token||!userId||!bookingApiOrigin)throw new BusinessOnboardingError('not_sent','Sign in with the configured business profile service.');
   if(!uuid(tenantId))throw new BusinessOnboardingError('not_sent','Choose a valid business.');const at=generation,credential=token;let response:Response,value:unknown;
-  try{response=await transport(bookingApiOrigin+'/api/business-profile?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});value=await response.json();}catch{throw new BusinessOnboardingError('not_sent','The current business type could not be checked.');}
-  if(at!==generation)throw new BusinessOnboardingError('not_sent','The signed-in account changed. Check this business again.');
+  try{response=await transport(bookingApiOrigin+'/api/business-profile?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`},...(signal?{signal}:{})});value=await response.json();}catch{throw new BusinessOnboardingError('not_sent','The current business type could not be checked.');}
+  if(signal?.aborted||at!==generation)throw new BusinessOnboardingError('not_sent','The signed-in account changed. Check this business again.');
   const result=exact(value,['ok','data'])&&value.ok===true&&response.status===200?BusinessProfile.safeParse(value.data):undefined;
   if(result?.success&&result.data.tenantId===tenantId.toLowerCase())return Object.freeze({status:'initialized',profile:Object.freeze({...result.data})});
   if(exact(value,['ok','code'])&&value.ok===false){
@@ -2001,7 +2132,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   readConfirmationReceiptStatus,
   readConfirmationReceiptHistory,
   readNotificationPlannerConfig,saveNotificationPlannerConfig,
-  ownerBusinessContext,simpleOfferContext,createSimpleOffer,createOfferScheduling,detailingOfferContext,createDetailingOffer,readDetailingOffer,
+  ownerBusinessContext,simpleOfferContext,readOwnerAvailabilityServices,readOwnerServiceAvailability,createSimpleOffer,createOfferScheduling,detailingOfferContext,createDetailingOffer,readDetailingOffer,
   detailingOfferState(tenantId:string):DetailingOfferState {if(!uuid(tenantId))return fail('Invalid business selection.');const state=detailingOffers.get(tenantId.toLowerCase());return state?JSON.parse(JSON.stringify(state)) as DetailingOfferState:{phase:'ready'};},
   offerSchedulingState(tenantId:string,serviceId:string):OfferSchedulingState {const state=scheduling.get(tenantId.toLowerCase()+':'+serviceId.toLowerCase());return state?JSON.parse(JSON.stringify(state)) as OfferSchedulingState:{phase:'ready'};},
   simpleOfferState(tenantId:string):SimpleOfferState {const state=offers.get(tenantId.toLowerCase());return state?JSON.parse(JSON.stringify(state)) as SimpleOfferState:{phase:'ready'};},

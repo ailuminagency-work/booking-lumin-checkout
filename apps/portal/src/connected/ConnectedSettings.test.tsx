@@ -8,7 +8,7 @@ const tenant='11111111-1111-4111-8111-111111111111',foreign='33333333-3333-4333-
 const context={tenantId:tenant,name:'Verified business',slug:'verified-business',timezone:'America/Los_Angeles',currency:'USD',status:'active' as const};
 const profile={status:'initialized' as const,profile:{schemaVersion:1 as const,tenantId:tenant,businessType:'HOUSEKEEPING' as const,templateVersion:1 as const}};
 type Client=ComponentProps<typeof ConnectedSettings>['client'];
-function fixture():Client{return{authContextRevision:vi.fn(()=>0),memberships:vi.fn(async()=>[{tenant_id:tenant,role:'BUSINESS_OWNER'}]),ownerBusinessContext:vi.fn(async()=>context),businessProfile:vi.fn(async()=>profile),readNotificationPlannerConfig:vi.fn(async()=>null),saveNotificationPlannerConfig:vi.fn(async()=>{throw Error("not configured");})};}
+function fixture():Client{return{authContextRevision:vi.fn(()=>0),memberships:vi.fn(async()=>[{tenant_id:tenant,role:'BUSINESS_OWNER'}]),ownerBusinessContext:vi.fn(async()=>context),businessProfile:vi.fn(async()=>profile),readNotificationPlannerConfig:vi.fn(async()=>null),saveNotificationPlannerConfig:vi.fn(async()=>{throw Error("not configured");}),readOwnerAvailabilityServices:vi.fn(async()=>[]),readOwnerServiceAvailability:vi.fn(async()=>{throw Error('not configured');})};}
 function settings(client=fixture(),path='/settings',props:Partial<ComponentProps<typeof ConnectedSettings>>={}){return render(<MemoryRouter initialEntries={[path]}><ConnectedSettings client={client} tenantId={tenant} role="BUSINESS_OWNER" setupAvailable {...props}/></MemoryRouter>);}
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 it.each(CONNECTED_SETTINGS_SECTIONS)('resolves exact nested %s deep link with13 native keyboard-accessible section links and no automatic request',async(id,label)=>{const client=fixture();settings(client,'/settings/'+id);expect(screen.getByRole('heading',{level:2,name:label})).toBeTruthy();const links=screen.getByRole('navigation',{name:'Settings sections'}).querySelectorAll('a');expect(links).toHaveLength(13);expect([...links].map(link=>link.textContent)).toEqual(CONNECTED_SETTINGS_SECTIONS.map(([,name])=>name));const active=screen.getByRole('link',{name:label});expect(active).toHaveAttribute('href','/settings/'+id);expect(active).toHaveAttribute('aria-current','page');active.focus();expect(active).toHaveFocus();expect(client.memberships).not.toHaveBeenCalled();expect(client.ownerBusinessContext).not.toHaveBeenCalled();expect(client.businessProfile).not.toHaveBeenCalled();if(id!=='business'&&id!=='business-type'&&id!=='notifications'&&id!=='availability'){expect(screen.getByRole('status')).toHaveTextContent('not available yet');expect(screen.queryByRole('button')).toBeNull();}});
@@ -62,5 +62,16 @@ it.each([
 
  expect(screen.getByRole('status')).toHaveTextContent('not available');
  expect(screen.queryByRole('link',{name:'Open staging business setup'})).toBeNull();
+ expect(screen.queryByRole('button',{name:'Load active services'})).toBeNull();
  expect(client.memberships).not.toHaveBeenCalled();
+});
+
+it('opens an existing-service check on the eligible Availability route without automatically requesting data',()=>{
+ const client=fixture();
+ settings(client,'/settings/availability');
+ expect(screen.getByRole('region',{name:'Check availability for an existing service'})).toBeVisible();
+ expect(screen.getByRole('button',{name:'Load active services'})).toBeEnabled();
+ expect(screen.getByRole('link',{name:'Open staging business setup'})).toHaveAttribute('href','/settings/business-type#connected-business-setup');
+ expect(client.readOwnerAvailabilityServices).not.toHaveBeenCalled();
+ expect(client.readOwnerServiceAvailability).not.toHaveBeenCalled();
 });
