@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { money } from "@lumin/contracts";
+import { formatMoney, minorUnitFactor, money } from "@lumin/contracts";
 import { formatMoneyLocalized, toMinorUnits, parseMinorUnits } from "../src/currency";
 
 /**
@@ -38,6 +38,45 @@ describe("formatMoneyLocalized — one integer, many locales", () => {
     expect(formatMoneyLocalized(money(1999, "USD"), "en-US")).toBe("$19.99");
     expect(formatMoneyLocalized(money(1999, "USD"), "nl-NL")).toBe("US$ 19,99");
     expect(formatMoneyLocalized(money(1500, "JPY"), "ja-JP")).toBe("￥1,500");
+  });
+
+  it("displays actual three-decimal BHD minor units and preserves local separators", () => {
+    const bhd = money(1234, "BHD");
+    expect(formatMoneyLocalized(bhd, "en-US")).toBe("BHD 1.234");
+    expect(formatMoneyLocalized(bhd, "nl-NL")).toBe("BHD 1,234");
+    expect(bhd.amount).toBe(1234);
+  });
+
+  it("keeps negative fractional values and localized digit shapes", () => {
+    const expected = new Intl.NumberFormat("ar-EG", {
+      style: "currency", currency: "BHD", minimumFractionDigits: 3, maximumFractionDigits: 3,
+    }).format(-0.001);
+    expect(formatMoney(money(-1, "BHD"), "ar-EG")).toBe(expected);
+    expect(formatMoneyLocalized(money(-5, "USD"), "en-US")).toBe("-$0.05");
+  });
+
+  it("preserves the last minor unit throughout the safe integer range", () => {
+    expect(formatMoneyLocalized(money(Number.MAX_SAFE_INTEGER, "USD"), "en-US")).toBe("$90,071,992,547,409.91");
+    expect(formatMoneyLocalized(money(-Number.MAX_SAFE_INTEGER, "USD"), "en-US")).toBe("-$90,071,992,547,409.91");
+    expect(formatMoneyLocalized(money(Number.MAX_SAFE_INTEGER, "BHD"), "en-US")).toBe("BHD 9,007,199,254,740.991");
+    expect(formatMoneyLocalized(money(Number.MAX_SAFE_INTEGER, "CLF"), "en-US")).toBe("CLF 900,719,925,474.0991");
+  });
+});
+
+describe("ISO 4217 minor-unit factors", () => {
+  it.each([
+    [1, "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF"],
+    [1000, "BHD IQD JOD KWD LYD OMR TND"],
+    [10000, "CLF UYW"],
+  ] as const)("uses the registered factor %s", (factor, codes) => {
+    for (const code of codes.split(" ")) expect(minorUnitFactor(code), code).toBe(factor);
+  });
+
+  it("retains the two-digit fallback for historical, unspecified, and unknown codes", () => {
+    for (const code of ["BGN", "XAU", "ZZZ"]) {
+      expect(minorUnitFactor(code), code).toBe(100);
+      expect(toMinorUnits("12.34", code)).toBe(1234);
+    }
   });
 });
 
@@ -90,9 +129,22 @@ describe("parseMinorUnits — integer minor units to a machine decimal string", 
       [5, "USD"],
       [199_900, "MXN"],
       [1500, "JPY"],
+      [Number.MAX_SAFE_INTEGER, "USD"],
+      [Number.MAX_SAFE_INTEGER, "BHD"],
+      [-Number.MAX_SAFE_INTEGER, "CLF"],
     ] as const) {
       expect(toMinorUnits(parseMinorUnits(minor, cur), cur)).toBe(minor);
     }
+  });
+
+  it("round-trips three- and four-digit entry and rejects excess precision", () => {
+    expect(toMinorUnits("1.234", "BHD")).toBe(1234);
+    expect(parseMinorUnits(1234, "BHD")).toBe("1.234");
+    expect(parseMinorUnits(-1, "TND")).toBe("-0.001");
+    expect(toMinorUnits("-1.0001", "UYW")).toBe(-10_001);
+    expect(parseMinorUnits(-10_001, "UYW")).toBe("-1.0001");
+    expect(() => toMinorUnits("1.2345", "BHD")).toThrow(/fractional digits/);
+    expect(() => toMinorUnits("1.00001", "CLF")).toThrow(/fractional digits/);
   });
 
   it("rejects a non-integer minor-unit amount", () => {
