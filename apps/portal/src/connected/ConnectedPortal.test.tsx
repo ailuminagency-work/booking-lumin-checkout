@@ -494,3 +494,186 @@ it('resets the status filter across business selection and sign-in sessions',asy
  expect(screen.getByRole('option',{name:'All statuses',selected:true})).toBeInTheDocument();
  expect(screen.queryByRole('link',{name:secondBooking.reference})).toBeNull();
 });
+
+function businessDatePortal({
+ memberships=[{tenant_id:tenant,role:'BUSINESS_OWNER'}],
+ bookings=()=>[recoveryBooking],
+ profile,
+}:{
+ memberships?:Array<{tenant_id:string;role:string}>;
+ bookings?:(businessId:string)=>typeof recoveryBooking[];
+ profile:(businessId:string)=>Promise<Response>;
+}){
+ const requests=vi.fn<typeof fetch>(async input=>{
+  const url=new URL(String(input));
+  const businessId=url.searchParams.get('tenant_id')?.replace(/^eq\./,'')??'';
+  if(url.pathname==='/auth/v1/token')return json({access_token:'synthetic-business-date-owner'});
+  if(url.pathname==='/auth/v1/user')return json({id:user});
+  if(url.pathname==='/rest/v1/tenant_members')return json(memberships);
+  if(url.pathname==='/rest/v1/services')return json([]);
+  if(url.pathname==='/rest/v1/bookings')return json(bookings(businessId));
+  if(url.pathname==='/api/profile')return profile(url.searchParams.get('tenantId')??'');
+  throw Error('Unexpected date fixture request');
+ });
+ vi.stubGlobal('fetch',requests);
+ render(<MemoryRouter initialEntries={['/bookings']}><ConnectedPortal config={config}/></MemoryRouter>);
+ return requests;
+}
+
+function verifiedBusinessTimezone(id:string,timezone:string){
+ return json({ok:true,data:{schemaVersion:1,profile:{
+  id,name:'Verified business',slug:'verified-business',timezone,currency:'USD',status:'active',
+ }}});
+}
+
+it('filters scheduled dates in the verified business timezone across a DST change and combines with status',async()=>{
+ const rows=[
+  {...recoveryBooking,reference:'LMN-PREVIOUS-DAY',slot_start:'2026-03-08T07:59:00.000Z'},
+  {...recoveryBooking,id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',reference:'LMN-BEFORE-CLOCK-CHANGE',slot_start:'2026-03-08T09:30:00.000Z'},
+  {...recoveryBooking,id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',reference:'LMN-AFTER-CLOCK-CHANGE',state:'pending_payment',slot_start:'2026-03-08T10:30:00.000Z'},
+  {...recoveryBooking,id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',reference:'LMN-NEXT-DAY',slot_start:'2026-03-09T07:00:00.000Z'},
+ ];
+ const requests=businessDatePortal({
+  bookings:()=>rows,
+  profile:async id=>verifiedBusinessTimezone(id,'America/Los_Angeles'),
+ });
+ await login();
+ await screen.findByRole('link',{name:'LMN-PREVIOUS-DAY'});
+ expect(screen.queryByLabelText('Scheduled date')).toBeNull();
+ expect(requests.mock.calls.some(([url])=>String(url).includes('/api/profile?'))).toBe(false);
+
+ fireEvent.click(screen.getByRole('button',{name:'Filter by scheduled date'}));
+ const date=await screen.findByLabelText('Scheduled date');
+ expect(date).toHaveAccessibleDescription('Date filtering uses America/Los_Angeles. The table shows times in your device timezone.');
+ expect(requests.mock.calls.filter(([url])=>String(url).includes('/api/profile?tenantId='+tenant))).toHaveLength(1);
+ const requestsBeforeFiltering=requests.mock.calls.length;
+
+ fireEvent.change(date,{target:{value:'2026-03-08'}});
+ expect(screen.getByRole('link',{name:'LMN-BEFORE-CLOCK-CHANGE'})).toBeVisible();
+ expect(screen.getByRole('link',{name:'LMN-AFTER-CLOCK-CHANGE'})).toBeVisible();
+ expect(screen.queryByRole('link',{name:'LMN-PREVIOUS-DAY'})).toBeNull();
+ expect(screen.queryByRole('link',{name:'LMN-NEXT-DAY'})).toBeNull();
+ fireEvent.change(screen.getByRole('combobox',{name:'Booking status'}),{target:{value:'confirmed'}});
+ expect(screen.getByRole('link',{name:'LMN-BEFORE-CLOCK-CHANGE'})).toBeVisible();
+ expect(screen.queryByRole('link',{name:'LMN-AFTER-CLOCK-CHANGE'})).toBeNull();
+
+ fireEvent.change(date,{target:{value:'2026-03-10'}});
+ expect(screen.getByText('No loaded bookings match the selected status and date.')).toBeVisible();
+ fireEvent.click(screen.getByRole('button',{name:'Reset scheduled date'}));
+ expect(date).toHaveFocus();
+ expect(date).toHaveValue('');
+ expect(screen.getByRole('combobox',{name:'Booking status'})).toHaveValue('confirmed');
+ expect(screen.getByRole('link',{name:'LMN-NEXT-DAY'})).toBeVisible();
+ expect(requests.mock.calls).toHaveLength(requestsBeforeFiltering);
+});
+
+it('keeps bookings available when business timezone verification fails and retries only on request',async()=>{
+ let profileCalls=0;
+ businessDatePortal({profile:async id=>{
+  profileCalls++;
+  if(profileCalls===1)return new Response('private-error',{status:503});
+  return verifiedBusinessTimezone(id,profileCalls===2?'UTC':'America/Chicago');
+ }});
+ await login();
+ await screen.findByRole('link',{name:recoveryBooking.reference});
+ fireEvent.click(screen.getByRole('button',{name:'Filter by scheduled date'}));
+
+ expect(await screen.findByText('The business timezone could not be verified. Status filtering is still available.')).toBeVisible();
+ expect(screen.queryByLabelText('Scheduled date')).toBeNull();
+ expect(screen.getByRole('link',{name:recoveryBooking.reference})).toBeVisible();
+ expect(screen.getByRole('combobox',{name:'Booking status'})).toBeEnabled();
+ expect(screen.queryByText('private-error')).toBeNull();
+ expect(profileCalls).toBe(1);
+
+ fireEvent.click(screen.getByRole('button',{name:'Retry business timezone'}));
+ const date=await screen.findByLabelText('Scheduled date');
+ expect(date).toHaveAccessibleDescription('Date filtering uses UTC. The table shows times in your device timezone.');
+ expect(profileCalls).toBe(2);
+
+ fireEvent.change(date,{target:{value:'2030-02-20'}});
+ expect(screen.getByText('No loaded bookings match this scheduled date.')).toBeVisible();
+ fireEvent.click(screen.getByRole('button',{name:'Refresh business timezone'}));
+ const refreshedDate=await screen.findByLabelText('Scheduled date');
+ expect(refreshedDate).toHaveAccessibleDescription('Date filtering uses America/Chicago. The table shows times in your device timezone.');
+ expect(refreshedDate).toHaveValue('');
+ expect(screen.getByRole('link',{name:recoveryBooking.reference})).toBeVisible();
+ expect(profileCalls).toBe(3);
+});
+
+it('does not carry a date or a late verified timezone into another business or sign-in session',async()=>{
+ const secondBusiness='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+ const secondBooking={...recoveryBooking,tenant_id:secondBusiness,id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',reference:'LMN-CURRENT-BUSINESS-DATE'};
+ let finishOld!:(response:Response)=>void;
+ businessDatePortal({
+  memberships:[tenant,secondBusiness].map(tenant_id=>({tenant_id,role:'BUSINESS_OWNER'})),
+  bookings:id=>id===secondBusiness?[secondBooking]:[recoveryBooking],
+  profile:id=>id===tenant?new Promise(resolve=>{finishOld=resolve;}):Promise.resolve(verifiedBusinessTimezone(id,'UTC')),
+ });
+ await login();
+ await screen.findByRole('link',{name:recoveryBooking.reference});
+ fireEvent.click(screen.getByRole('button',{name:'Filter by scheduled date'}));
+ await waitFor(()=>expect(finishOld).toBeTypeOf('function'));
+ expect(screen.getByRole('button',{name:'Filter by scheduled date'})).toBeDisabled();
+
+ fireEvent.change(screen.getByRole('combobox',{name:'Business'}),{target:{value:secondBusiness}});
+ await screen.findByRole('link',{name:secondBooking.reference});
+ fireEvent.click(screen.getByRole('button',{name:'Filter by scheduled date'}));
+ const date=await screen.findByLabelText('Scheduled date');
+ expect(date).toHaveValue('');
+ await act(async()=>{finishOld(verifiedBusinessTimezone(tenant,'America/Los_Angeles'));});
+ expect(date).toHaveAccessibleDescription('Date filtering uses UTC. The table shows times in your device timezone.');
+ expect(screen.queryByText(/America\/Los_Angeles/)).toBeNull();
+
+ fireEvent.change(date,{target:{value:'2030-02-18'}});
+ fireEvent.click(screen.getByRole('button',{name:'Sign out'}));
+ expect(screen.queryByLabelText('Scheduled date')).toBeNull();
+ await login();
+ await screen.findByRole('link',{name:recoveryBooking.reference});
+ expect(screen.getByRole('button',{name:'Filter by scheduled date'})).toBeEnabled();
+ expect(screen.queryByLabelText('Scheduled date')).toBeNull();
+});
+
+it('does not offer business date filtering to a non-owner without verified timezone authority',async()=>{
+ const profile=vi.fn(async id=>verifiedBusinessTimezone(id,'UTC'));
+ businessDatePortal({memberships:[{tenant_id:tenant,role:'BUSINESS_STAFF'}],profile});
+ await login();
+ await screen.findByRole('link',{name:recoveryBooking.reference});
+ expect(screen.getByRole('combobox',{name:'Booking status'})).toBeEnabled();
+ expect(screen.queryByRole('button',{name:'Filter by scheduled date'})).toBeNull();
+ expect(profile).not.toHaveBeenCalled();
+});
+
+it('returns to sign-in when the authoritative business timezone read invalidates the current session',async()=>{
+ businessDatePortal({profile:async()=>new Response(JSON.stringify({ok:false,code:'UNAUTHENTICATED',message:'private-session-detail'}),{status:401})});
+ await login();
+ await screen.findByRole('link',{name:recoveryBooking.reference});
+ fireEvent.click(screen.getByRole('button',{name:'Filter by scheduled date'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent('Please sign in again to view your business records.');
+ expect(screen.getByRole('button',{name:'Sign in'})).toBeEnabled();
+ expect(screen.queryByRole('link',{name:recoveryBooking.reference})).toBeNull();
+ expect(screen.queryByText('private-session-detail')).toBeNull();
+});
+
+it('withholds the business timezone when the selected business role changes while its profile is loading',async()=>{
+ const memberships=[{tenant_id:tenant,role:'BUSINESS_OWNER'}];
+ let finishProfile!:()=>void;
+ const requests=businessDatePortal({
+  memberships,
+  profile:id=>new Promise(resolve=>{finishProfile=()=>resolve(verifiedBusinessTimezone(id,'America/Chicago'));}),
+ });
+ await login();
+ await screen.findByRole('link',{name:recoveryBooking.reference});
+ fireEvent.click(screen.getByRole('button',{name:'Filter by scheduled date'}));
+ await waitFor(()=>expect(finishProfile).toBeTypeOf('function'));
+ expect(requests.mock.calls.filter(([url])=>String(url).includes('/tenant_members?'))).toHaveLength(2);
+
+ memberships[0]!.role='BUSINESS_STAFF';
+ await act(async()=>{finishProfile();});
+
+ expect(await screen.findByText('The business timezone could not be verified. Status filtering is still available.')).toBeVisible();
+ expect(requests.mock.calls.filter(([url])=>String(url).includes('/tenant_members?'))).toHaveLength(3);
+ expect(screen.queryByText(/America\/Chicago/)).toBeNull();
+ expect(screen.queryByLabelText('Scheduled date')).toBeNull();
+ expect(screen.getByRole('combobox',{name:'Booking status'})).toBeEnabled();
+ expect(screen.getByRole('link',{name:recoveryBooking.reference})).toBeVisible();
+});
