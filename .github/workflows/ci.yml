@@ -29,6 +29,8 @@ jobs:
           node --test scripts/serve-frontend.test.mjs
       - name: Hosted readiness preflight safety regressions
         run: npm run readiness:phase-a:self-test
+      - name: System 100 Reservation Runtime readiness regressions
+        run: node --test scripts/reservation-readiness.test.mjs
       - name: Mock-only staging observability verifier regressions
         run: |
           node scripts/phase-a-staging-observability.mjs --selftest

@@ -1,0 +1,19 @@
+{
+  "Interval Correctness": ["rental-duration-units", "non-overlap", "partial-overlap-start", "partial-overlap-end", "requested-contained", "requested-contains", "same-start", "same-end", "same-interval", "adjacent-intervals", "occupied-turnaround", "timezone-boundary", "daylight-saving-transition"],
+  "Resource Exclusivity": ["rental-simultaneous-customers", "resource-maintenance", "location-conflict", "transfer-occupation", "category-underlying-allocation", "category-all-exhausted", "authoritative-alternate-resource"],
+  "Capacity Correctness": ["housekeeping-multiple-crews", "housekeeping-last-slot", "housekeeping-varied-duration", "tour-party-capacity", "tour-last-seat", "tour-concurrent-parties", "tour-extras-capacity", "detailing-bay-and-technician-capacity"],
+  "Availability Authority": ["service-disabled", "resource-disabled", "resource-moved", "new-maintenance-block", "closure-added", "schedule-changed", "capacity-reduced", "provider-unavailable", "departure-cancelled"],
+  "Hold Correctness": ["atomic-hold-and-server-expiry", "hold-refresh-keeps-expiration", "hold-expires-during-request", "hold-resource-change", "occupied-interval-preserved", "hold-browser-recovery"],
+  "Quote/Pricing Authority": ["stale-quote", "repricing-dates-duration-location", "repricing-resource-and-extras", "repricing-discount-and-tax", "server-total-and-currency", "ambiguous-pricing-needs-clarification"],
+  "Customer Requirement Validation": ["invalid-contact", "age-and-driver-eligibility", "missing-required-document", "unsupported-service-address", "invalid-custom-answer", "published-version-question-change"],
+  "Booking Commit": ["valid-hold-commits", "expired-hold-denied", "lost-capacity-does-not-commit", "one-authoritative-confirmation", "commit-transaction-rollback", "confirmed-booking-persistence"],
+  "Payment Coordination": ["server-merchant-and-payment-identity", "processing-prevents-double-submit", "failure-is-not-success", "callback-before-browser", "duplicate-callback", "stale-hold-during-payment", "test-payment-confirmation"],
+  "Idempotency": ["same-customer-two-tabs", "same-account-two-devices", "exact-key-replay", "material-input-new-operation", "confirmation-replay"],
+  "Failure Recovery": ["network-fails-before-payment", "network-fails-after-provider-receives", "browser-reload-or-close", "lost-payment-response", "database-unavailable-after-payment", "unknown-payment-reconciles-without-recharge", "recovery-ui-accurate"],
+  "Reschedule": ["reschedule-available-interval", "reschedule-conflicting-interval", "reschedule-retains-authority-and-history"],
+  "Extension": ["extend-available-interval", "extension-overlaps-future-booking", "extension-reprices-and-reconciles"],
+  "Cancellation Semantics": ["owner-cancellation-releases-reservation", "customer-cancellation-policy", "cancellation-notification-and-refund-reconciliation"],
+  "Post-Booking Integrity": ["booking-shortened", "resource-replacement", "maintenance-after-booking", "service-removed", "closure-after-booking", "resource-relocated", "external-refund-observed", "customer-data-update-preserves-history"],
+  "Cross-Vertical Generalization": ["housekeeping-address-property-addons", "detailing-package-vehicle-modes", "detailing-addons-and-duration", "rental-extras-eligibility-and-allocated-resource", "tour-passenger-category", "equipment-quantity-and-delivery"],
+  "AI Implementation Compatibility": ["capability-manifest", "blueprint-to-journey", "sdk-only-reference-website", "ai-free-customer-transaction", "missing-operation-assurance", "non-authoritative-availability-assurance", "missing-hold-assurance", "non-authoritative-price-assurance", "unsupported-request-boundary", "stale-binding-and-journey-health"]
+}

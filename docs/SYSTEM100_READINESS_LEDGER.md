@@ -1,5 +1,9 @@
 # System 100 functional readiness ledger
 
+## Reservation Runtime readiness
+
+The [scenario inventory](SYSTEM100_RESERVATION_SCENARIOS.json) and [evidence ledger](SYSTEM100_RESERVATION_EVIDENCE.json) use the existing System-100 integration line. Run `node scripts/reservation-readiness.mjs <exact-source-sha>` to list missing and failed receipts for all 17 subscores and ten assurance checks. Add `--require-complete` to require a complete ledger on that exact source. A complete ledger qualifies for independent artifact and identity review. The Release Governor verifies the underlying evidence before assigning scores. The target is 100 in every subscore, and the overall target requires every subscore and assurance check to pass. Live human and provider certification remains a separate release requirement.
+
 ## 2026-12-07 functional control audit
 
 - The audit enumerated 690 frontend declarations across 88 source files, plus 83 API-routing candidates. Its behavior matrix checks the destination, authority, persistence, failure result and recovery for named workflows. Dynamic instances, demo paths and private flows need their own verification. A source declaration carries no pass by itself.
