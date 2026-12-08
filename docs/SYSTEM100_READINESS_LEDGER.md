@@ -1,5 +1,14 @@
 # System 100 functional readiness ledger
 
+## 2026-12-07 functional control audit
+
+- The audit enumerated 690 frontend declarations across 88 source files, plus 83 API-routing candidates. Its behavior matrix checks the destination, authority, persistence, failure result and recovery for named workflows. Dynamic instances, demo paths and private flows need their own verification. A source declaration carries no pass by itself.
+- On the audited Railway frontend and Render API source `549fbb3051d300eb619a11ae71228f28ffefc7dd`, Chrome verified the five Portal links, deep-link reload, skip link, mobile drawer keyboard focus, five Command Center sign-in gates and the Google OAuth handoff. The handoff navigates the current tab, uses staging Supabase PKCE and retains the Booking Form return path. Personal consent and the latest authenticated owner return are pending.
+- Three malformed publication URLs displayed the generic customer request form. The corrective candidate rejects invalid publication paths before loading a service or issuing a session and keeps valid deployed path aliases. The paid Journey v8 formatter now uses the shared currency exponent for service, hold and confirmation values with payment authority unchanged.
+- Chrome submitted one synthetic Housekeeping request through the issued Railway link, selected a server-returned slot, reserved it and completed the user-facing test payment. Read-only isolated Supabase reconciliation matched `LMN-D990C7BF91684EA4908EE0B65C6D6139` to one confirmed booking, one consumed hold on the selected service and slot, one $125 USD `staging_mock` payment, and Draft → Pending payment → Confirmed. The fresh owner-side readback has not run.
+- The Portal corrective candidate makes Availability lead to staging business setup without promising a scheduling action before profile verification. Established schedule editing is still missing. It also tells the owner when catalog data could not be verified and restores truthful empty state on a successful Refresh. The Command Center corrective candidate returns expired sessions or revoked admins to sign-in and preserves retry on transient failures.
+- Connected provider controls and final production readiness remain open. A correct Google identity handoff does not verify a Google Calendar connection. Live test provider delivery, the current private owner loop, cross-tenant browser evidence, and managed isolated recovery remain separate gates.
+
 Updated 2026-12-07. Functional readiness and later live-business certification are separate gates. The figures marked `~` below are the user's starting estimates, **not independently certified current scores**. No subsystem was rescored from this batch. A green source test or CI run alone never yields 100.
 
 | Subsystem | Current score | Target | Missing behaviors | Scenarios passing | Scenarios failing | Blockers | Integration status | Review status |
