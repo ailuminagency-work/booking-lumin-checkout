@@ -67,14 +67,15 @@ export type Resource = z.infer<typeof Resource>;
  *   consumed → the booking was confirmed; the unit is locked in for it
  *   released → the checkout failed/cancelled; the unit returned to the pool
  *   expired  → TTL elapsed without confirm; treated as non-consuming
- * Only 'held' (not past `expiresAt`) and 'consumed' reservations consume a unit.
+ * Only 'held' (not past `expiresAt`) and 'consumed' reservations count toward capacity.
  */
 export const ReservationStatus = z.enum(["held", "consumed", "released", "expired"]);
 export type ReservationStatus = z.infer<typeof ReservationStatus>;
 
 /**
- * One reservation of one resource for one booking over a [slotStart, slotEnd)
- * window. `expiresAt` is the hold TTL (ignored once `status` is 'consumed').
+ * A reservation uses one or more units of one resource for one booking over
+ * a [slotStart, slotEnd) window. `expiresAt` is the hold TTL (ignored once
+ * `status` is 'consumed').
  * All instants are UTC ISO strings, exchanged the same way availability slots
  * are (never read from a wall clock inside the engine — `now` is injected).
  */
@@ -87,6 +88,8 @@ export const ResourceReservation = z.object({
   slotEnd: z.string().datetime(),
   status: ReservationStatus,
   expiresAt: z.string().datetime(),
+  /** PostgreSQL integer units. A legacy reservation without a quantity uses one. */
+  quantity: z.number().int().min(1).max(2_147_483_647).optional(),
 });
 export type ResourceReservation = z.infer<typeof ResourceReservation>;
 
