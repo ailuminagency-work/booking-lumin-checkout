@@ -33,6 +33,28 @@ function readByDeadline<T>(request:Promise<T>,onSettled:()=>void,onTimeout?:()=>
   void request.then(value=>finish({status:'fulfilled',value}),()=>finish({status:'unavailable'}));
  });
 }
+
+function HousekeepingSetupLink({client,tenantId}:{client:ReturnType<typeof createRuntimeClient>;tenantId:string}){
+ const [verified,setVerified]=useState(false);
+ useEffect(()=>{
+  const controller=new AbortController(), revision=client.authContextRevision(),id=tenantId.toLowerCase();
+  const current=()=>!controller.signal.aborted&&client.authContextRevision()===revision;
+  const deadline=setTimeout(()=>controller.abort(),readDeadlineMs);
+  const read=async()=>{
+   const profile=await client.businessProfile(tenantId,controller.signal);
+   if(!current()||profile.status!=='initialized'||profile.profile.tenantId!==id||profile.profile.businessType!=='HOUSEKEEPING')return false;
+   const memberships=await client.memberships(controller.signal);
+   return memberships.some(member=>member.tenant_id.toLowerCase()===id&&member.role==='BUSINESS_OWNER');
+  };
+  setVerified(false);
+  void read().then(allowed=>{
+   if(current())setVerified(allowed);
+  },()=>{}).finally(()=>clearTimeout(deadline));
+  return ()=>{clearTimeout(deadline);controller.abort();};
+ },[client,tenantId]);
+ return verified?<Link className="btn btn-secondary" to="/settings/business-type#connected-business-setup">Housekeeping service setup</Link>:null;
+}
+
 const googleOAuthStateKey='booking-lumin-google-oauth-state',googleOAuthVerifierKey='booking-lumin-google-oauth-verifier',googleOAuthRedirectStateParam='booking_lumin_google_oauth_state';
 function readGoogleOAuthValue(key:string):string|null{
  try{return sessionStorage.getItem(key)??localStorage.getItem(key)}catch{
@@ -237,10 +259,12 @@ export function ConnectedPortal({
   rememberedFilters={bookingFilterMemory}
   onRetry={()=>void load(tenant)}
  />;
- const serviceList = <section><ConnectedServiceCatalog key={tenant} services={services} loading={busy} readFailed={readFailures.services}
-  locked={busy||!!creationLocked} onToggle={service=>void toggle(service)} onRetry={()=>void load(tenant)}/>
-  {client&&<ConnectedBusinessImportDraft key={tenant} client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} capabilityConfigured={import.meta.env.VITE_BUSINESS_IMPORT_STAGING==='true'} contextBusy={busy}/>}
-  {client&&import.meta.env.VITE_WEBSITE_DISCOVERY_STAGING==='true'&&<ConnectedWebsiteDiscovery key={tenant} client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} capabilityConfigured contextBusy={busy}/>}
+ const serviceList = <section><ConnectedServiceCatalog key={'catalog:'+tenant} services={services} loading={busy} readFailed={readFailures.services}
+  locked={busy||!!creationLocked} onToggle={service=>void toggle(service)} onRetry={()=>void load(tenant)}
+  setupLink={client&&staging&&config.bookingApiOrigin&&role==='BUSINESS_OWNER'&&tenant?
+   <HousekeepingSetupLink key={authRevision+':'+tenant} client={client} tenantId={tenant}/>:undefined}/>
+  {client&&<ConnectedBusinessImportDraft key={'import:'+tenant} client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} capabilityConfigured={import.meta.env.VITE_BUSINESS_IMPORT_STAGING==='true'} contextBusy={busy}/>}
+  {client&&import.meta.env.VITE_WEBSITE_DISCOVERY_STAGING==='true'&&<ConnectedWebsiteDiscovery key={'discovery:'+tenant} client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} capabilityConfigured contextBusy={busy}/>}
  </section>;
  return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" showNavigation={signedIn} tenantName={tenant ? `Business ${tenant}` : "Business Portal"} roleLabel={signedIn ? (role === "BUSINESS_OWNER" ? "Owner" : role === "BUSINESS_STAFF" ? "Staff" : "Member") : "Signed out"}>
   {signedIn && import.meta.env.VITE_RUNTIME_ENV === "staging" && <p className="note-banner" role="note">STAGING / TEST — connected workspace. Use test data only.</p>}
