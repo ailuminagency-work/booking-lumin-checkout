@@ -20,7 +20,8 @@ const evidence = () => ({
   scenarios: ['mobile', 'shop'].map(mode => ({
     mode, confirmed: true, holdStatus: 'consumed', addressVerified: true, payments: 1,
     confirmationTransitions: 1, outboxRecords: 1, layout: [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920],
-    lostAcknowledgementRecovered: mode === 'mobile',
+    lostAcknowledgementRecovered: mode === 'mobile', readOnlyRecoveryAfterReload: mode === 'mobile',
+    keyboardReviewWidths: [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920], keyboardReviewNonMutating: true,
     ownerPortal: {
       bookingLink: true, matchedAuthorizedBooking: true, exactLocation: true, reloadedWithFreshSignIn: true, viewport320: true,
     },
@@ -58,4 +59,18 @@ test('does not certify activity outside the isolated accepted flow', () => {
   const ownerWrite = evidence();
   ownerWrite.ownerWriteAttempts.push('POST');
   assert.throws(() => summarizeAcceptance(ownerWrite, exact, '154'));
+});
+
+test('requires distinct keyboard-open receipts at every reported layout width and read-only reload evidence', () => {
+  const missingKeyboardProof = evidence();
+  missingKeyboardProof.scenarios[0].keyboardReviewWidths = [1920];
+  assert.throws(() => summarizeAcceptance(missingKeyboardProof, exact, '154'));
+
+  const mutated = evidence();
+  mutated.scenarios[1].keyboardReviewNonMutating = false;
+  assert.throws(() => summarizeAcceptance(mutated, exact, '154'));
+
+  const replayOnly = evidence();
+  replayOnly.scenarios[0].readOnlyRecoveryAfterReload = false;
+  assert.throws(() => summarizeAcceptance(replayOnly, exact, '154'));
 });

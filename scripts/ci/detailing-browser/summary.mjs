@@ -32,6 +32,8 @@ export function summarizeAcceptance(result, head, migrationCount) {
     assert.equal(scenario.confirmationTransitions, 1);
     assert.equal(scenario.outboxRecords, 1);
     assert.deepEqual(scenario.layout, checked);
+    assert.deepEqual(scenario.keyboardReviewWidths, checked);
+    assert.equal(scenario.keyboardReviewNonMutating, true);
     assert.deepEqual(scenario.ownerPortal, {
       bookingLink: true,
       matchedAuthorizedBooking: true,
@@ -41,6 +43,7 @@ export function summarizeAcceptance(result, head, migrationCount) {
     });
   }
   assert.equal(result.scenarios[0].lostAcknowledgementRecovered, true);
+  assert.equal(result.scenarios[0].readOnlyRecoveryAfterReload, true);
 
   // Publish only fixed labels and verified evidence fields, never the raw browser report.
   return [
@@ -52,10 +55,10 @@ export function summarizeAcceptance(result, head, migrationCount) {
     '',
     '| Scenario | Checkout | Owner re-login and booking detail |',
     '| --- | --- | --- |',
-    '| Mobile service | Confirmed in test mode after lost response | Passed |',
+    '| Mobile service | Same-attempt replay and read-only confirmation after reload | Passed |',
     '| Shop appointment | Confirmed in test mode | Passed |',
     '',
-    'Checkout fit and keyboard progression passed at ' + checked.join(', ') + ' pixels. Owner booking detail fit at 320 pixels.',
+    'Checkout fit and keyboard review without submitting the request passed at ' + checked.join(', ') + ' pixels. Owner booking detail fit at 320 pixels.',
     '',
     'The synthetic tenant has exactly 2 bookings, 2 consumed holds, 2 simulated payments, 2 confirmation transitions, and 2 confirmation outbox records.',
     '',

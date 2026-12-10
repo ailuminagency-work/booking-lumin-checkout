@@ -250,6 +250,8 @@ try {
   ] as const) {
     const trace: Array<{operation: string; status: number; method: string}> = [];
     const paymentBodies: string[] = [];
+    const customerRoutes: Array<{operation:string;method:string}> = [];
+    let readOnlyRecoveryAfterReload = false;
     const confirmations = [];
     const context = await browser.newContext({viewport: {width, height: 920}, locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block'});
     await context.route('**/*', async route => {
@@ -259,6 +261,9 @@ try {
         proof.blockedExternal.push(url.origin);
         return route.abort();
       }
+      if (url.origin === apiOrigin && route.request().method() !== 'OPTIONS') {
+        customerRoutes.push({operation:url.pathname.split('/').at(-1)!,method:route.request().method()});
+      }
       const response = await route.fetch({url: destination + url.pathname + url.search, maxRedirects: 0, maxRetries: 0, timeout: 12000});
       if (url.origin === apiOrigin) {
         const operation = url.pathname.split('/').at(-1);
@@ -267,7 +272,7 @@ try {
           paymentBodies.push(route.request().postData() ?? '');
           const result = await response.json();
           if (result.ok) confirmations.push(result.data);
-          if (loseResponse && paymentBodies.length === 1) {
+          if (loseResponse && paymentBodies.length <= 2) {
             assert.equal(result.ok, true, 'Drop only the already committed response');
             return route.abort();
           }
@@ -321,11 +326,27 @@ try {
     } else {
       assert.equal(await page.getByLabel('Street address').count(), 0);
     }
+    const beforeReview = customerRoutes.length;
+    const customerName = 'Synthetic ' + mode + ' customer';
+    const nameInput = page.getByLabel('Your name');
+    const reviewHeading = page.getByRole('heading', {name: 'Review your request'});
+    const submitRequest = button('Send unconfirmed request');
+    const reviewButton = button('Review request');
+    const previousControl = page.getByLabel(mode === 'mobile' ? 'Two-letter country code' : 'Email', {exact:true});
     const layout = [];
+    const keyboardReviewWidths = [];
+    stage = mode + ' keyboard review and form fit at nine widths';
     for (const viewportWidth of [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({width: viewportWidth, height: 920});
+      if (layout.length) {
+        await nameInput.fill(customerName + ' review');
+        await reviewHeading.waitFor({state:'hidden'});
+        await nameInput.fill(customerName);
+      }
+      assert.equal(await reviewHeading.count(), 0);
+      assert.equal(await submitRequest.count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      const box = await button('Review request').boundingBox();
+      const box = await reviewButton.boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= viewportWidth);
       const clipped=await page.locator('button,input,select,textarea').evaluateAll(elements=>elements.filter(el=>{
         const rect=el.getBoundingClientRect();
@@ -333,11 +354,18 @@ try {
       }).map(el=>el.getAttribute('aria-label')||el.tagName));
       assert.deepEqual(clipped,[],'All visible form controls must fit at '+viewportWidth);
       layout.push(viewportWidth);
+
+      await previousControl.focus();
+      await page.keyboard.press('Tab');
+      assert.equal(await reviewButton.evaluate(element => document.activeElement === element), true);
+      await page.keyboard.press('Enter');
+      await reviewHeading.waitFor();
+      await submitRequest.waitFor();
+      assert.deepEqual(customerRoutes.slice(beforeReview), [], 'Review must open without an API operation');
+      keyboardReviewWidths.push(viewportWidth);
     }
-    await button('Review request').focus();
-    assert.equal(await button('Review request').evaluate(element => document.activeElement === element), true);
-    await page.keyboard.press('Enter');
-    await page.getByRole('heading', {name: 'Review your request'}).waitFor();
+    assert.equal((await pool.query('select count(*)::int as count from public.bookings where tenant_id=$1',[tenant])).rows[0].count,
+      mode==='mobile'?0:1,'Review must not persist a booking');
     stage = mode + ' make request, hold, and verify readiness';
     await button('Send unconfirmed request').click();
     await page.getByRole('heading', {name: 'Request saved, unconfirmed'}).waitFor();
@@ -352,7 +380,34 @@ try {
       await page.getByRole('heading', {name: 'Test payment result unverified'}).waitFor();
       assert.equal(paymentBodies.length, 1);
       assert.equal(await page.getByRole('heading', {name: 'Booking confirmed (test)'}).count(), 0);
+      const replayLoss = page.waitForEvent('requestfailed', {predicate: request =>
+        new URL(request.url()).origin === apiOrigin && new URL(request.url()).pathname.endsWith('/mock-payment')});
       await button('Retry this same test payment').click();
+      await replayLoss;
+      await page.getByRole('heading', {name: 'Test payment result unverified'}).waitFor();
+      assert.equal(paymentBodies.length, 2);
+      assert.equal(await page.getByRole('heading', {name: 'Booking confirmed (test)'}).count(), 0);
+
+      stage = mode + ' reload and read the exact saved test confirmation';
+      const beforeReload = customerRoutes.length;
+      await page.reload({waitUntil:'domcontentloaded'});
+      const checkResult = button('Check test payment result');
+      await checkResult.waitFor();
+      assert.equal(await button('Complete test payment').count(), 0);
+      assert.deepEqual(customerRoutes.slice(beforeReload), [], 'Reload must not open a session, reserve or pay');
+      const recovery = responseFor('payment-recovery');
+      await checkResult.click();
+      const recovered = await recovery;
+      assert.equal(recovered.status(), 200);
+      const authoritative = confirmations[0];
+      const receipt = await recovered.json();
+      assert.deepEqual(receipt, {ok:true, data:{
+        schemaVersion:2, status:'confirmed', simulated:true, installationId:authoritative.installationId,
+        versionId:authoritative.versionId, serviceId:authoritative.serviceId, reference:authoritative.reference,
+        slot:authoritative.slot, total:authoritative.total,
+      }});
+      assert.deepEqual(customerRoutes.slice(beforeReload), [{operation:'payment-recovery',method:'GET'}]);
+      readOnlyRecoveryAfterReload = true;
     }
     const confirmationView = page.getByRole('region', {name: 'Verified test confirmation'});
     await confirmationView.getByRole('heading', {name: 'Booking confirmed (test)'}).waitFor();
@@ -404,7 +459,7 @@ try {
     }
     proof.scenarios.push({mode, locationId, amount: persisted.amount, addressVerified: true, slot: slot.start,
       confirmed: true, holdStatus: persisted.hold.status, payments: persisted.payments, confirmationTransitions: persisted.confirmations,
-      outboxRecords: persisted.notifications, lostAcknowledgementRecovered: loseResponse, layout, trace,
+      outboxRecords: persisted.notifications, lostAcknowledgementRecovered: loseResponse, readOnlyRecoveryAfterReload, layout, keyboardReviewWidths, keyboardReviewNonMutating: true, trace,
       ...(ownerPortal?{ownerPortal}:{}),});
   }
   const totals = (await pool.query(`select
