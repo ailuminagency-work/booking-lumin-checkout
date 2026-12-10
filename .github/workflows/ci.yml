@@ -84,7 +84,7 @@ jobs:
 
   detailing-browser:
     name: Detailing browser acceptance (exact PR head)
-    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'system100/active-source-integration' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && (github.event.pull_request.base.ref == 'system100/active-source-integration' || github.event.pull_request.base.ref == 'system100/owner-experience-review') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

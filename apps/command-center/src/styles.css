@@ -45,6 +45,18 @@ button:focus-visible {
   border-radius: 4px;
 }
 
+.connected-economics-table {
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.connected-economics-table :is(th, td) {
+  vertical-align: top;
+  padding: 4px 6px 4px 0;
+}
+
 /* Shell layout */
 .shell {
   display: flex;

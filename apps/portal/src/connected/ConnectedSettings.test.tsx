@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {createRuntimeClient} from '@lumin/runtime-client';
 import {ConnectedSettings,CONNECTED_SETTINGS_SECTIONS} from './ConnectedSettings';
@@ -11,7 +11,18 @@ type Client=ComponentProps<typeof ConnectedSettings>['client'];
 function fixture():Client{return{authContextRevision:vi.fn(()=>0),memberships:vi.fn(async()=>[{tenant_id:tenant,role:'BUSINESS_OWNER'}]),ownerBusinessContext:vi.fn(async()=>context),businessProfile:vi.fn(async()=>profile),readNotificationPlannerConfig:vi.fn(async()=>null),saveNotificationPlannerConfig:vi.fn(async()=>{throw Error("not configured");}),readOwnerAvailabilityServices:vi.fn(async()=>[]),readOwnerServiceAvailability:vi.fn(async()=>{throw Error('not configured');})};}
 function settings(client=fixture(),path='/settings',props:Partial<ComponentProps<typeof ConnectedSettings>>={}){return render(<MemoryRouter initialEntries={[path]}><ConnectedSettings client={client} tenantId={tenant} role="BUSINESS_OWNER" setupAvailable {...props}/></MemoryRouter>);}
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
-it.each(CONNECTED_SETTINGS_SECTIONS)('resolves exact nested %s deep link with13 native keyboard-accessible section links and no automatic request',async(id,label)=>{const client=fixture();settings(client,'/settings/'+id);expect(screen.getByRole('heading',{level:2,name:label})).toBeTruthy();const links=screen.getByRole('navigation',{name:'Settings sections'}).querySelectorAll('a');expect(links).toHaveLength(13);expect([...links].map(link=>link.textContent)).toEqual(CONNECTED_SETTINGS_SECTIONS.map(([,name])=>name));const active=screen.getByRole('link',{name:label});expect(active).toHaveAttribute('href','/settings/'+id);expect(active).toHaveAttribute('aria-current','page');active.focus();expect(active).toHaveFocus();expect(client.memberships).not.toHaveBeenCalled();expect(client.ownerBusinessContext).not.toHaveBeenCalled();expect(client.businessProfile).not.toHaveBeenCalled();if(id!=='business'&&id!=='business-type'&&id!=='notifications'&&id!=='availability'){expect(screen.getByRole('status')).toHaveTextContent('not available yet');expect(screen.queryByRole('button')).toBeNull();}});
+it.each(CONNECTED_SETTINGS_SECTIONS)('resolves the %s deep link and exposes only sections with connected controls',async(id,label)=>{
+ const client=fixture();settings(client,'/settings/'+id);expect(screen.getByRole('heading',{level:2,name:label})).toBeTruthy();
+ const nav=screen.getByRole('navigation',{name:'Settings sections'}),links=[...nav.querySelectorAll('a')];
+ expect(links.map(a=>a.getAttribute('href'))).toEqual(['/settings/business','/settings/business-type','/settings/availability','/settings/notifications']);
+ if(['business','business-type','notifications','availability'].includes(id)){
+  const active=screen.getByRole('link',{name:label});expect(active).toHaveAttribute('aria-current','page');active.focus();expect(active).toHaveFocus();
+ }else{
+  expect(links.some(a=>a.getAttribute('aria-current')==='page')).toBe(false);expect(screen.getByRole('status')).toHaveTextContent('not available yet');expect(screen.queryByRole('button')).toBeNull();
+ }
+ expect(nav.querySelectorAll('details li')).toHaveLength(9);expect(client.memberships).not.toHaveBeenCalled();expect(client.ownerBusinessContext).not.toHaveBeenCalled();expect(client.businessProfile).not.toHaveBeenCalled();
+});
+
 it('refreshes fresh exact owner metadata and immutable type without inputs, writes, mock members or provider claims',async()=>{const client=fixture();settings(client);fireEvent.click(screen.getByRole('button',{name:'Refresh verified business settings'}));await screen.findByText('Verified business');expect(screen.getByText('America/Los_Angeles')).toBeTruthy();expect(screen.getByText('USD')).toBeTruthy();expect(screen.getByText(/Verified permanent business type: Housekeeping/)).toBeTruthy();expect(client.memberships).toHaveBeenCalledTimes(2);expect(client.ownerBusinessContext).toHaveBeenCalledWith(tenant);expect(client.businessProfile).toHaveBeenCalledWith(tenant);expect(screen.queryByRole('textbox')).toBeNull();expect(screen.queryByRole('combobox')).toBeNull();expect(screen.queryByRole('table')).toBeNull();expect(document.body.textContent).not.toMatch(/connected successfully|healthy|revenue/i);fireEvent.click(screen.getByRole('link',{name:'BUSINESS TYPE & TEMPLATE'}));expect(screen.getByText('Unapplied template description')).toBeTruthy();expect(screen.getByRole('link',{name:'Go to existing business setup controls'})).toHaveAttribute('href','#connected-business-setup');expect(client.memberships).toHaveBeenCalledTimes(2);});
 it.each(['HOUSEKEEPING','AUTO_DETAILING','VEHICLE_RENTAL','EQUIPMENT_RENTAL','EVENT_RENTAL','JUNK_REMOVAL'] as const)('uses only verified %s profile for unapplied template description',async(businessType)=>{const client=fixture();vi.mocked(client.businessProfile).mockResolvedValue({status:'initialized',profile:{...profile.profile,businessType}});settings(client,'/settings/business-type');fireEvent.click(screen.getByRole('button',{name:'Refresh verified business settings'}));await screen.findByText('Unapplied template description');expect(screen.getByText(/These structural defaults are descriptive only/)).toBeTruthy();expect(screen.queryByRole('combobox')).toBeNull();expect(screen.queryByRole('button',{name:/apply|publish|save|initialize/i})).toBeNull();});
 it('uninitialized is a truthful read result with no inferred template or automatic initialization',async()=>{const client=fixture();vi.mocked(client.businessProfile).mockResolvedValue({status:'uninitialized',tenantId:tenant});settings(client,'/settings/business-type');fireEvent.click(screen.getByRole('button',{name:'Refresh verified business settings'}));await screen.findByText(/This existing business is uninitialized/);expect(screen.queryByText('Unapplied template description')).toBeNull();expect(screen.queryByText(/Verified permanent business type/)).toBeNull();expect(screen.queryByRole('combobox')).toBeNull();});
@@ -21,7 +32,17 @@ it('staff and signed-out selection do not read settings even when a client objec
 it('profile capability unavailable does not invent a type or hide independently verified business locale',async()=>{const client=fixture();vi.mocked(client.businessProfile).mockRejectedValue(Error('private-server-error'));settings(client);fireEvent.click(screen.getByRole('button',{name:'Refresh verified business settings'}));await screen.findByText('Verified business');expect(screen.getByRole('alert')).toHaveTextContent('type and template remain unverified or unavailable');expect(screen.getByText('USD')).toBeTruthy();expect(screen.queryByText(/Verified permanent business type/)).toBeNull();expect(document.body.textContent).not.toContain('private-server-error');});
 it('rejects widened or foreign business identity receipt without granting local defaults',async()=>{const client=fixture();vi.mocked(client.ownerBusinessContext).mockResolvedValue({...context,tenantId:foreign});vi.mocked(client.businessProfile).mockResolvedValue({status:'initialized',profile:{...profile.profile,tenantId:foreign}});settings(client);fireEvent.click(screen.getByRole('button',{name:'Refresh verified business settings'}));await screen.findAllByRole('alert');expect(screen.queryByText('Verified business')).toBeNull();expect(screen.queryByText(/Verified permanent business type/)).toBeNull();});
 it('client/business replacement drops late metadata and synchronously hides the prior business',async()=>{const client=fixture();let finish!:(value:typeof context)=>void;vi.mocked(client.ownerBusinessContext).mockImplementation(()=>new Promise(resolve=>finish=resolve));const view=settings(client);fireEvent.click(screen.getByRole('button',{name:'Refresh verified business settings'}));await waitFor(()=>expect(finish).toBeTypeOf('function'));const other=fixture();view.rerender(<MemoryRouter><ConnectedSettings client={other} tenantId={foreign} role="BUSINESS_OWNER"/></MemoryRouter>);finish(context);await waitFor(()=>expect(screen.queryByText(/Checking fresh owner/)).toBeNull());expect(screen.queryByText('Verified business')).toBeNull();expect(screen.queryByText('USD')).toBeNull();expect(other.ownerBusinessContext).not.toHaveBeenCalled();});
-it('unknown nested addresses stay closed and narrow container navigation wraps without fixed widths',()=>{settings(fixture(),'/settings/unknown-section');expect(screen.getByRole('heading',{name:'Settings section not found'})).toBeTruthy();expect(screen.queryByRole('button')).toBeNull();const root=screen.getByRole('region',{name:'Connected settings'});expect(root).toHaveStyle({minWidth:'0',maxWidth:'100%',overflowWrap:'anywhere'});expect(screen.getByRole('navigation',{name:'Settings sections'}).querySelector('ul')).toHaveStyle({flexWrap:'wrap',maxWidth:'100%'});});
+it('unknown settings addresses are bounded and the informational directory contains no inactive links',()=>{
+ settings(fixture(),'/settings/unknown-section');
+ expect(screen.getByRole('heading',{name:'Settings section not found'})).toBeVisible();
+ expect(screen.queryByRole('button')).toBeNull();
+ const details=screen.getByRole('navigation',{name:'Settings sections'}).querySelector('details');
+ if(!details)throw new Error('The directory must expose a native disclosure');
+ expect(details.querySelectorAll('a,button,input')).toHaveLength(0);
+ const summary=details.querySelector('summary');if(!summary)throw Error('Missing disclosure control');
+ fireEvent.click(summary);expect(details.open).toBe(true);
+ fireEvent.click(summary);expect(details.open).toBe(false);
+});
 
 it('render-time scope guard removes already verified prior-business metadata before passive cleanup on client replacement',async()=>{
  const old=fixture(),next=fixture();let observed='';
@@ -74,4 +95,44 @@ it('opens an existing-service check on the eligible Availability route without a
  expect(screen.getByRole('link',{name:'Open staging business setup'})).toHaveAttribute('href','/settings/business-type#connected-business-setup');
  expect(client.readOwnerAvailabilityServices).not.toHaveBeenCalled();
  expect(client.readOwnerServiceAvailability).not.toHaveBeenCalled();
+});
+
+it('recovers a stalled profile read while showing only independently verified identity and ignoring its late reply',async()=>{
+ vi.useFakeTimers();
+ try{
+  const client=fixture();let release:(value:typeof profile)=>void=()=>{throw Error('Profile read has not started');};
+  vi.mocked(client.businessProfile).mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
+  settings(client,'/settings/business');const retry=screen.getByRole('button',{name:'Refresh verified business settings'});
+  await act(async()=>{fireEvent.click(retry);});expect(retry).toBeDisabled();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(10000);});expect(retry).toBeEnabled();
+  expect(screen.getByText('Verified business')).toBeVisible();expect(screen.getByText(/Business type and template remain unverified/)).toBeVisible();
+  await act(async()=>{release(profile)});expect(screen.queryByText(/Verified permanent business type:/)).toBeNull();
+  await act(async()=>{fireEvent.click(retry);});expect(screen.getByText(/Verified permanent business type:/)).toBeVisible();
+ }finally{vi.useRealTimers();}
+});
+it('withholds all identity data when the final owner check stalls and allows a fresh read',async()=>{
+ vi.useFakeTimers();
+ try{
+  const client=fixture();vi.mocked(client.memberships).mockResolvedValueOnce([{tenant_id:tenant,role:'BUSINESS_OWNER'}]).mockImplementationOnce(()=>new Promise(()=>{}));
+  settings(client,'/settings/business');const retry=screen.getByRole('button',{name:'Refresh verified business settings'});
+  await act(async()=>{fireEvent.click(retry);});await act(async()=>{await vi.advanceTimersByTimeAsync(10000);});
+  expect(retry).toBeEnabled();expect(screen.queryByText('Verified business')).toBeNull();expect(screen.getByRole('alert')).toHaveTextContent('Fresh owner membership');
+  await act(async()=>{fireEvent.click(retry);});expect(screen.getByText('Verified business')).toBeVisible();
+ }finally{vi.useRealTimers();}
+});
+
+it.each([
+ {role:'BUSINESS_STAFF',setupAvailable:true,tenantId:tenant,count:0},
+ {role:'BUSINESS_OWNER',setupAvailable:false,tenantId:tenant,count:3},
+ {role:'BUSINESS_OWNER',setupAvailable:true,tenantId:'',count:0}
+])('limits the settings directory to usable actions for the current selection (%j)',({count,...props})=>{
+ settings(fixture(),'/settings/business',props);const nav=screen.getByRole('navigation',{name:'Settings sections'});
+ expect(nav.querySelectorAll('a')).toHaveLength(count);expect(nav.querySelectorAll('details li')).toHaveLength(13-count);
+ expect(nav.querySelector('a[href="/settings/availability"]')).toBeNull();
+});
+
+it('lists the recorded payment check for an owner with the supported read operation and never checks automatically',()=>{
+ const read=vi.fn();const client={...fixture(),readOwnerPaymentConnectionEvidence:read};
+ settings(client,'/settings/payments');expect(screen.getByRole('link',{name:'PAYMENTS'})).toHaveAttribute('aria-current','page');
+ expect(screen.getByRole('button',{name:'Check recorded payment status'})).toBeVisible();expect(read).not.toHaveBeenCalled();
 });

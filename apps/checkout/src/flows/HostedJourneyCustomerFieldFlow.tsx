@@ -183,7 +183,7 @@ export function HostedJourneyCustomerFieldFlow({installationId,config}:{installa
   const details=customer.context===context?customer:{name:'',email:''};
   const clean=(value:string,max:number)=>value.length>0&&value.length<=max&&value===value.trim()&&!/[\u0000-\u001f\u007f-\u009f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/u.test(value);
   if(!clean(details.name,200)||!clean(details.email,254)||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(details.email)){setHoldMessage('Enter a name and valid email before requesting a draft reservation.');return;}
-  let validated:Readonly<Record<string,string>>;try{validated=validatePaidJourneyCustomerFieldAnswers(published,answers);}catch{setHoldMessage('Complete the required published questions before requesting a draft reservation.');return;}
+  let validated:Readonly<Record<string,string>>;try{validated=validatePaidJourneyCustomerFieldAnswers(published,answers);}catch{setHoldMessage('Complete the required published questions before requesting a draft reservation. Go back to review your answers.');return;}
   const captured=context,run=epoch.current,controller=new AbortController(),key='v9_checkout_'+crypto.randomUUID();
   holdAttempted.current=true;holdBusy.current=true;holdController.current=controller;setHoldPhase('holding');setHoldMessage('Requesting a draft reservation. Payment and confirmation remain unavailable.');
   const active=()=>current.current===captured&&epoch.current===run&&!controller.signal.aborted;
@@ -293,6 +293,8 @@ export function HostedJourneyCustomerFieldFlow({installationId,config}:{installa
   }
  }
  const slots=availability?.context===context&&availability.day===day?availability.value.slots:[];
+ const reviewSlot=slots.find(slot=>slot.start===chosen);
+ const scheduleStep=stages.findIndex(step=>step.kind==='schedule');
  const canCheck=storageReadable&&!holdLocked&&(sessionPhase==='idle'||sessionPhase==='issued');
  const price=published?formatMoney(published.service.price):'';
  return <section aria-label="Published booking form preview" style={{...bounded,padding:'clamp(12px,3vw,24px)',margin:'0 auto',maxWidth:published?.form.presentation.layout==='compact'?560:760}}>
@@ -330,16 +332,18 @@ export function HostedJourneyCustomerFieldFlow({installationId,config}:{installa
      {chosen&&!holdLocked&&<p>Selected locally: {chosen}. No reservation, booking or payment was made.</p>}
     </div>
    </div>}
-   {selected.kind==='schedule'&&<form aria-label="Draft reservation details" onSubmit={event=>{event.preventDefault();void requestHold();}} style={bounded}>
+   {selected.kind==='review_payment'&&<form aria-label="Draft reservation details" onSubmit={event=>{event.preventDefault();void requestHold();}} style={bounded}>
     <h3>Customer details for a draft reservation</h3>
+    {reviewSlot&&!holdLocked&&<p>Selected time (UTC): <time dateTime={reviewSlot.start}>{reviewSlot.start.slice(0,10)+' '+reviewSlot.start.slice(11,16)}</time> to <time dateTime={reviewSlot.end}>{reviewSlot.end.slice(11,16)}</time>.</p>}
+    {!reviewSlot&&!holdLocked&&scheduleStep>=0&&<p>Choose an available time before requesting a draft reservation. <button type="button" onClick={()=>move(scheduleStep)}>Return to scheduling</button></p>}
     <label htmlFor={fieldPrefix+'-customer-name'}>Customer name</label><input id={fieldPrefix+'-customer-name'} autoComplete="name" required maxLength={200} disabled={holdLocked} value={customer.context===context?customer.name:''} onChange={event=>{if(!holdAttempted.current&&!holdBusy.current)setCustomer(value=>({...value,context,name:event.target.value}));}} style={bounded}/>
     <label htmlFor={fieldPrefix+'-customer-email'}>Customer email</label><input id={fieldPrefix+'-customer-email'} autoComplete="email" type="email" required maxLength={254} disabled={holdLocked} value={customer.context===context?customer.email:''} onChange={event=>{if(!holdAttempted.current&&!holdBusy.current)setCustomer(value=>({...value,context,email:event.target.value}));}} style={bounded}/>
     <p>Submitting sends these details and the visible published answers to create a temporary draft hold. It does not request payment or confirm a booking.</p>
-    <button type="submit" disabled={holdLocked||!chosen||sessionPhase!=='issued'}>{holdPhase==='holding'?'Requesting draft reservation':'Request draft reservation'}</button>
+    <button type="submit" disabled={holdLocked||!reviewSlot||sessionPhase!=='issued'}>{holdPhase==='holding'?'Requesting draft reservation':'Request draft reservation'}</button>
    </form>}
    {(holdMessage||holdPhase==='blocked')&&<div ref={holdResult} tabIndex={-1} aria-label="Draft reservation result" style={bounded}>
     {holdMessage&&<p role="status">{holdMessage}</p>}
-    {holdPhase==='rejected'&&<button type="button" onClick={()=>{if(holdPhase!=='rejected'||holdBusy.current||capability.current?.context!==context||Date.parse(capability.current.value.expiresAt)<=Date.now())return;holdAttempted.current=false;setHoldPhase('idle');setHoldMessage('');void checkTimes();}}>Check other available times</button>}
+    {holdPhase==='rejected'&&scheduleStep>=0&&<button type="button" onClick={()=>{if(holdPhase!=='rejected'||holdBusy.current||capability.current?.context!==context||Date.parse(capability.current.value.expiresAt)<=Date.now())return;holdAttempted.current=false;setHoldPhase('idle');setHoldMessage('');move(scheduleStep);void checkTimes();}}>Check other available times</button>}
     {holdPhase==='blocked'&&<p>An earlier reservation attempt remains blocked. Reloading information does not resolve or repeat it.</p>}
     {holdReceipt?.context===context&&<dl><dt>Draft booking reference</dt><dd>{holdReceipt.value.reference}</dd><dt>Status</dt><dd>Draft - not confirmed</dd><dt>Payment</dt><dd>TEST simulation available by explicit action only</dd><dt>Held time (UTC)</dt><dd>{holdReceipt.value.slot.start} to {holdReceipt.value.slot.end}</dd><dt>Hold receipt expires</dt><dd>{holdReceipt.value.expiresAt}</dd></dl>}
    </div>}
@@ -353,7 +357,6 @@ export function HostedJourneyCustomerFieldFlow({installationId,config}:{installa
     <button type="button" disabled={stage===0} onClick={()=>move(stage-1)}>Previous preview step</button>
     <button type="button" disabled={stage===stages.length-1} onClick={()=>move(stage+1)}>Next preview step</button>
    </nav>
-   <button type="button" disabled style={{...bounded,marginBlock:16}}>{holdAttempted.current?'Real payment unavailable':'Booking submission not connected yet'}</button>
   </>}
    {paymentViewContext.current===context&&(paymentMessage||paymentPhase==='blocked')&&<div ref={paymentResult} tabIndex={-1} aria-label="TEST payment result" style={bounded}>
     {paymentMessage&&<p role="status">{paymentMessage}</p>}

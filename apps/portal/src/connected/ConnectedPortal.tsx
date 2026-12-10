@@ -1,5 +1,5 @@
 import {ConnectedOverview} from './ConnectedOverview';
-import {ConnectedBookingList} from './ConnectedBookingList';
+import {ConnectedBookingList,type BookingFilterMemory} from './ConnectedBookingList';
 import {ConnectedPaymentAttention} from './ConnectedPaymentAttention';
 import {ConnectedSettings} from './ConnectedSettings';
 import {ConnectedSignIn} from './ConnectedSignIn';
@@ -227,12 +227,15 @@ export function ConnectedPortal({
  const setupSchedule=setupState?.offer.phase==='created'?client?.offerSchedulingState(tenant,setupState.offer.receipt.service.id):undefined;
  const retainedSetup=!!creation&&['checking','creating','unknown','created'].includes(creation.phase)||!!setupState&&(['checking','initializing','unknown'].includes(setupState.profile.phase)||['checking','creating','unknown'].includes(setupState.offer.phase))||!!setupSchedule&&['checking','creating','unknown'].includes(setupSchedule.phase);
  const setupPanel=client?<><span id="connected-business-setup" tabIndex={-1}/><ConnectedBusinessOnboarding key={client.authContextRevision()} client={client} tenantId={tenant} role={role} firstBusinessEligible={firstBusinessEligible} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)} onOpen={openCreatedBusiness}/></>:undefined;
+ const bookingFilterMemory=useMemo<BookingFilterMemory>(()=>({status:'',requestedDate:'',dateEnabled:false}),[client,tenant,signedIn,authRevision]);
  const bookingList=<ConnectedBookingList
-  key={tenant+':'+verifiedAuth.current}
+  key={tenant+':'+authRevision}
   bookings={drafts}
   loading={busy}
   readFailed={readFailures.bookings}
   readBusinessTimezone={readBusinessTimezone}
+  rememberedFilters={bookingFilterMemory}
+  onRetry={()=>void load(tenant)}
  />;
  const serviceList = <section><ConnectedServiceCatalog key={tenant} services={services} loading={busy} readFailed={readFailures.services}
   locked={busy||!!creationLocked} onToggle={service=>void toggle(service)} onRetry={()=>void load(tenant)}/>

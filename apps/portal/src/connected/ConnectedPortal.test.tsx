@@ -651,7 +651,7 @@ it('filters scheduled dates in the verified business timezone across a DST chang
 
  fireEvent.click(screen.getByRole('button',{name:'Filter by scheduled date'}));
  const date=await screen.findByLabelText('Scheduled date');
- expect(date).toHaveAccessibleDescription('Date filtering uses America/Los_Angeles. The table shows times in your device timezone.');
+ expect(date).toHaveAccessibleDescription('Date filtering uses America/Los_Angeles. The list shows times in your device timezone.');
  expect(requests.mock.calls.filter(([url])=>String(url).includes('/api/profile?tenantId='+tenant))).toHaveLength(1);
  const requestsBeforeFiltering=requests.mock.calls.length;
 
@@ -694,14 +694,14 @@ it('keeps bookings available when business timezone verification fails and retri
 
  fireEvent.click(screen.getByRole('button',{name:'Retry business timezone'}));
  const date=await screen.findByLabelText('Scheduled date');
- expect(date).toHaveAccessibleDescription('Date filtering uses UTC. The table shows times in your device timezone.');
+ expect(date).toHaveAccessibleDescription('Date filtering uses UTC. The list shows times in your device timezone.');
  expect(profileCalls).toBe(2);
 
  fireEvent.change(date,{target:{value:'2030-02-20'}});
  expect(screen.getByText('No loaded bookings match this scheduled date.')).toBeVisible();
  fireEvent.click(screen.getByRole('button',{name:'Refresh business timezone'}));
  const refreshedDate=await screen.findByLabelText('Scheduled date');
- expect(refreshedDate).toHaveAccessibleDescription('Date filtering uses America/Chicago. The table shows times in your device timezone.');
+ expect(refreshedDate).toHaveAccessibleDescription('Date filtering uses America/Chicago. The list shows times in your device timezone.');
  expect(refreshedDate).toHaveValue('');
  expect(screen.getByRole('link',{name:recoveryBooking.reference})).toBeVisible();
  expect(profileCalls).toBe(3);
@@ -728,7 +728,7 @@ it('does not carry a date or a late verified timezone into another business or s
  const date=await screen.findByLabelText('Scheduled date');
  expect(date).toHaveValue('');
  await act(async()=>{finishOld(verifiedBusinessTimezone(tenant,'America/Los_Angeles'));});
- expect(date).toHaveAccessibleDescription('Date filtering uses UTC. The table shows times in your device timezone.');
+ expect(date).toHaveAccessibleDescription('Date filtering uses UTC. The list shows times in your device timezone.');
  expect(screen.queryByText(/America\/Los_Angeles/)).toBeNull();
 
  fireEvent.change(date,{target:{value:'2030-02-18'}});

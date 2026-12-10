@@ -75,6 +75,8 @@ import {createOwnerServiceRescheduleOperations,OwnerServiceSlotRescheduleError} 
 import {readBookingTestReceiptBody,BookingTestReceiptError,type BookingTestReceipt} from './booking-test-receipt';
 import {BookingTestInvoiceError,parseBookingTestInvoice} from './booking-test-invoice';
 export {BookingTestInvoiceError} from './booking-test-invoice';
+import {PaymentConnectionEvidenceError,parsePaymentConnectionEvidence,type PaymentConnectionEvidence} from './payment-connection-evidence';
+export {PaymentConnectionEvidence,PaymentConnectionEvidenceError} from './payment-connection-evidence';
 export {BookingTestReceiptError,bookingTestReceiptContentType,bookingTestReceiptMaximumBytes,type BookingTestReceipt} from './booking-test-receipt';
 export {BookingPaymentSummaryError} from './booking-payment-summary';
 export {createRentalHoldReferenceClient,RentalHoldReferenceError} from './rental-hold-reference';
@@ -2165,6 +2167,46 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   }
  }
 
+ async function readOwnerPaymentConnectionEvidence(tenantId:string,signal?:AbortSignal):Promise<PaymentConnectionEvidence>{
+  if(!uuid(tenantId))throw new PaymentConnectionEvidenceError('NOT_AVAILABLE');
+  const bookingOrigin=bookingApiOrigin;
+  if(!bookingOrigin)throw new PaymentConnectionEvidenceError('UNSUPPORTED_CONFIG');
+  tenantId=tenantId.toLowerCase();
+  try{
+   const result=await withAvailabilityRead(signal,async context=>{
+    await context.requireOwner(tenantId);
+    context.ensure();
+    const query=new URLSearchParams({tenantId});
+    const response=await transport(bookingOrigin+'/api/payment-connections?'+query,{
+     method:'GET',headers:{Authorization:'Bearer '+context.credential},cache:'no-store',
+     credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:context.signal,
+    });
+    context.ensure();
+    if(response.redirected)return {error:'UNVERIFIED'} as const;
+    if(response.status===401){invalidateAuthenticatedSession();return {error:'AUTH_REQUIRED'} as const;}
+    if(response.status===403||response.status===404)return {error:'NOT_AVAILABLE'} as const;
+    const value:unknown=await response.json();
+    context.ensure();
+    if(response.status===422&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNSUPPORTED_CONFIG')
+      return {error:'UNSUPPORTED_CONFIG'} as const;
+    if(response.status!==200)return {error:'UNVERIFIED'} as const;
+    const evidence=parsePaymentConnectionEvidence(value,tenantId);
+    await context.requireOwner(tenantId);
+    context.ensure();
+    return {evidence};
+   });
+   if(result.evidence)return result.evidence;
+   throw new PaymentConnectionEvidenceError(result.error);
+  }catch(error){
+   if(error instanceof PaymentConnectionEvidenceError)throw error;
+   if(error instanceof OwnerServiceAvailabilityError){
+    if(error.code==='UNAUTHENTICATED')throw new PaymentConnectionEvidenceError('AUTH_REQUIRED');
+    if(error.code==='TIMEOUT')throw new PaymentConnectionEvidenceError('TIMEOUT');
+   }
+   throw new PaymentConnectionEvidenceError('UNVERIFIED');
+  }
+ }
+
  async function readOwnerAvailabilityServices(tenantId:string,signal?:AbortSignal):Promise<readonly OwnerAvailabilityService[]>{
   if(!uuid(tenantId)||!bookingApiOrigin)throw new OwnerServiceAvailabilityError('UNVERIFIED','Choose a verified business before loading active services.');
   tenantId=tenantId.toLowerCase();
@@ -2602,7 +2644,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   readConfirmationReceiptStatus,
   readConfirmationReceiptHistory,
   readNotificationPlannerConfig,saveNotificationPlannerConfig,
-  ownerBusinessContext,simpleOfferContext,readOwnerAvailabilityServices,readOwnerServiceAvailability,createSimpleOffer,createOfferScheduling,detailingOfferContext,createDetailingOffer,readDetailingOffer,
+  ownerBusinessContext,simpleOfferContext,readOwnerPaymentConnectionEvidence,readOwnerAvailabilityServices,readOwnerServiceAvailability,createSimpleOffer,createOfferScheduling,detailingOfferContext,createDetailingOffer,readDetailingOffer,
   detailingOfferState(tenantId:string):DetailingOfferState {if(!uuid(tenantId))return fail('Invalid business selection.');const state=detailingOffers.get(tenantId.toLowerCase());return state?JSON.parse(JSON.stringify(state)) as DetailingOfferState:{phase:'ready'};},
   offerSchedulingState(tenantId:string,serviceId:string):OfferSchedulingState {const state=scheduling.get(tenantId.toLowerCase()+':'+serviceId.toLowerCase());return state?JSON.parse(JSON.stringify(state)) as OfferSchedulingState:{phase:'ready'};},
   simpleOfferState(tenantId:string):SimpleOfferState {const state=offers.get(tenantId.toLowerCase());return state?JSON.parse(JSON.stringify(state)) as SimpleOfferState:{phase:'ready'};},
