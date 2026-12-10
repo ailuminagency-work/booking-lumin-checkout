@@ -79,3 +79,33 @@ export function detailingFulfillmentSelectionMatches(left: DetailingFulfillmentS
     left.locationId === right.locationId && left.addonIds.length === right.addonIds.length &&
     left.addonIds.every(id => right.addonIds.includes(id));
 }
+
+export const DetailingFulfillmentRecoveryToken = z.string().regex(/^dvr_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
+export const PrepareDetailingFulfillmentPaymentRecovery = z.object({
+  recoveryDigest: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+export const DetailingFulfillmentPaymentRecoveryReceipt = z.object({
+  schemaVersion: z.literal(2),
+  installationId: Id,
+  versionId: Id,
+  serviceId: Id,
+  sessionExpiresAt: Instant,
+  expiresAt: Instant,
+}).strict().refine(receipt => Date.parse(receipt.expiresAt) - Date.parse(receipt.sessionExpiresAt) === 1_800_000);
+export type DetailingFulfillmentPaymentRecoveryReceipt = z.infer<typeof DetailingFulfillmentPaymentRecoveryReceipt>;
+
+export const DetailingFulfillmentPaymentRecoveryStatus = z.discriminatedUnion('status', [
+  z.object({schemaVersion: z.literal(2), status: z.literal('unverified')}).strict(),
+  z.object({
+    schemaVersion: z.literal(2),
+    status: z.literal('confirmed'),
+    installationId: Id,
+    versionId: Id,
+    serviceId: Id,
+    reference: RequestReceipt.shape.reference,
+    slot: RequestReceipt.shape.slot,
+    total: DetailingFulfillmentTestPaymentReadiness.shape.total,
+    simulated: z.literal(true),
+  }).strict(),
+]).refine(receipt => receipt.status === 'unverified' || Date.parse(receipt.slot.end) > Date.parse(receipt.slot.start));
+export type DetailingFulfillmentPaymentRecoveryStatus = z.infer<typeof DetailingFulfillmentPaymentRecoveryStatus>;

@@ -146,6 +146,8 @@ for harness in \
   src/housekeeping-persisted.integration.ts \
   src/housekeeping-cancellation.integration.ts \
   src/owner-booking-service-reschedule.integration.ts \
+  src/owner-booking-service-reschedule-discovery.integration.ts \
+  src/confirmation-queue-recovery.integration.ts \
   src/owner-booking-test-receipt.integration.ts \
   src/paid-journey-customer-field-payment-recovery.integration.ts \
   src/owner-booking-period-counts.integration.ts \
@@ -171,6 +173,10 @@ do
       DB="lumin_housekeeping_$$_${n}" ;;
     src/owner-booking-period-counts.integration.ts)
       DB="lumin_dashboard_counts_$$_${n}" ;;
+    src/confirmation-queue-recovery.integration.ts)
+      DB="lumin_notify_receipt_$$_${n}" ;;
+    src/owner-booking-service-reschedule-discovery.integration.ts)
+      DB="lumin_housekeeping_service_move_discovery_$$_${n}" ;;
     src/owner-booking-service-reschedule.integration.ts)
       DB="lumin_housekeeping_service_move_$$_${n}" ;;
     src/detailing-fulfillment-reservation.integration.ts)
@@ -185,7 +191,7 @@ do
   # harness still reports the others.
   runner=("${TSX}")
   case "$harness" in
-    src/owner-booking-service-reschedule.integration.ts)
+    src/owner-booking-service-reschedule-discovery.integration.ts|src/owner-booking-service-reschedule.integration.ts|src/confirmation-queue-recovery.integration.ts)
       runner=(node --import "${ROOT}/apps/api/scripts/deny-external-network.mjs" --import tsx) ;;
     src/phase-a-http-golden.integration.ts|src/housekeeping-persisted.integration.ts|src/housekeeping-cancellation.integration.ts|src/owner-booking-test-receipt.integration.ts|src/owner-booking-period-counts.integration.ts|src/detailing-fulfillment-reservation.integration.ts|src/detailing-fulfillment-hold.integration.ts|src/paid-journey-customer-field-payment-recovery.integration.ts)
       # Guard fresh-process journeys. Authentication and payment remain synthetic.

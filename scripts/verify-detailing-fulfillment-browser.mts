@@ -12,19 +12,28 @@ import {createFlowRepository} from '../apps/api/src/repository';
 import {createDetailingFulfillmentCustomerApi} from '../apps/api/src/detailing-fulfillment-http';
 import {createDetailingPublicationApi} from '../apps/api/src/detailing-publication';
 import {createFrontendServer} from './serve-frontend.mjs';
+import {createOwnerBookingDetailReader} from '../apps/api/src/owner-bookings';
+import {createBookingFormAnswersReader} from '../apps/api/src/booking-form-answers';
+import {createOwnerBookingPaymentSummaryReader} from '../apps/api/src/owner-booking-payment-summary';
+import {createDetailingFixtureIdentity,detailingFixtureIdentityOrigin,verifyDetailingOwnerBooking} from './detailing-owner-portal-fixture.mts';
 
 // Build: node --import tsx scripts/verify-detailing-fulfillment-browser.mts build
 // Verify with an existing Playwright module, Chrome stable and a NEW report path.
 // PowerShell: $env:LOCAL_DETAILING_BROWSER='1'
 // POSIX: export LOCAL_DETAILING_BROWSER=1
 // node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/verify-detailing-fulfillment-browser.mts verify <absolute-playwright-index.mjs> <new-report.json> <fixture-port> <fixture-db> <pgdata>
+// Use build-owner and verify-owner with the same arguments to add Portal re-login and persisted booking readback.
+// Both verification modes require their own empty fixture database and report.
 // Pre-provision the local harness and all repository migrations in an empty fixture database.
 // This runner verifies the payment readiness witness and Detailing RPC, not a complete migration replay.
 // Use a dedicated booking-lumin-detailing-browser-<32 hex>/pgdata cluster under the host temp directory.
 const [mode, playwrightPath, evidencePath, portText, database, expectedDirectory] = process.argv.slice(2);
 const git = (...args: string[]) => execFileSync('git', args, {encoding: 'utf8'}).trim();
-assert.ok(mode === 'build' || mode === 'verify');
-if (mode === 'verify') {
+const building=mode==='build'||mode==='build-owner';
+const verifying=mode==='verify'||mode==='verify-owner';
+const ownerMode=mode==='build-owner'||mode==='verify-owner';
+assert.ok(building||verifying);
+if (verifying) {
   assert.ok(evidencePath);
   const destination = relative(resolve('.'),resolve(evidencePath));
   if (destination && !isAbsolute(destination) && destination !== '..' && !destination.startsWith('..'+sep)) {
@@ -58,22 +67,26 @@ async function servedDigest(root: string) {
   return digest.digest('hex');
 }
 const exclusions: string[] = [];
-if (mode === 'verify' && evidencePath) {
+if (verifying && evidencePath) {
   const rel = relative(resolve('.'),resolve(evidencePath));
   // Only the brand new report we exclusively created above may be untracked.
   if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..'+sep))
     exclusions.push(':(exclude,literal)'+rel.split(sep).join('/'));
 }
 assert.equal(git('status','--porcelain','--untracked-files=all','--','.',...exclusions), '', 'Use a clean, committed acceptance worktree');
-for (const file of ['.env','.env.local','.env.production','.env.production.local']) {
-  try { await lstat(resolve('apps/checkout',file)); }
-  catch (failure) { if ((failure as NodeJS.ErrnoException).code==='ENOENT') continue; throw failure; }
-  throw Error('Build with the synthetic configuration only. Remove local Checkout environment overrides from the fixture worktree.');
+const apps=ownerMode?['checkout','portal']:['checkout'];
+for(const app of apps){
+  for(const file of ['.env','.env.local','.env.production','.env.production.local']){
+    try { await lstat(resolve('apps',app,file)); }
+    catch (failure) { if ((failure as NodeJS.ErrnoException).code==='ENOENT') continue; throw failure; }
+    throw Error('Build with the synthetic configuration only. Remove local frontend environment overrides from the fixture worktree.');
+  }
 }
 const origin = 'https://detailing-checkout.example.test';
 const apiOrigin = 'https://detailing-api.example.test';
 const ownerOrigin = 'https://detailing-portal.example.test';
 const dist = resolve('apps/checkout/dist');
+const ownerDist=resolve('apps/portal/dist');
 const identity = async () => ({
   commit: git('rev-parse', 'HEAD'),
   tree: git('rev-parse', 'HEAD^{tree}'),
@@ -81,18 +94,22 @@ const identity = async () => ({
   frontendTree: git('rev-parse', 'HEAD:apps/checkout'),
   runtimeTree: git('rev-parse', 'HEAD:packages/runtime-client'),
   apiTree: git('rev-parse', 'HEAD:apps/api'),
+  ...(ownerMode?{portalTree:git('rev-parse','HEAD:apps/portal'),portalServedTreeSha256:await servedDigest(ownerDist)}:{}),
   buildSha256: createHash('sha256').update(await readFile(resolve(dist, 'index.html'))).digest('hex'),
 });
-if (mode === 'build') {
+if (building) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('VITE_')));
   Object.assign(env, {VITE_RUNTIME_ENV: 'staging', VITE_RUNTIME_MODE: 'supabase', VITE_BASE_PATH: '/',
     VITE_API_ORIGIN: apiOrigin, VITE_FLOW_API_URL: apiOrigin});
-  execFileSync(process.execPath, [resolve('node_modules/vite/bin/vite.js'), 'build'], {cwd: resolve('apps/checkout'), env, stdio: 'inherit'});
+  if(ownerMode)Object.assign(env,{VITE_CHECKOUT_ORIGIN:origin,VITE_SUPABASE_URL:detailingFixtureIdentityOrigin,
+    VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_detailing_browser_fixture'});
+  for(const app of apps)execFileSync(process.execPath,[resolve('node_modules/vite/bin/vite.js'),'build'],
+    {cwd:resolve('apps',app),env,stdio:'inherit'});
   await writeFile(resolve(dist, 'detailing-v2-synthetic-build.json'), JSON.stringify(await identity()));
   process.exit(0);
 }
 
-assert.equal(mode, 'verify');
+assert.ok(verifying);
 assert.equal(process.env.LOCAL_DETAILING_BROWSER, '1');
 assert.ok(playwrightPath && evidencePath);
 for (const key of ['DATABASE_URL','PGHOST','PGHOSTADDR','PGSERVICE','PGSERVICEFILE','PGPASSFILE','PGOPTIONS','PGPORT','PGDATABASE','PGUSER','PGPASSWORD']) {
@@ -115,12 +132,14 @@ const tenant = randomUUID();
 const flow = randomUUID();
 let installationId: string;
 const ownerToken = randomUUID();
+const ownerIdentity={actor,tenant,email:'owner-'+actor+'@example.test',password:randomUUID(),token:ownerToken,ownerOrigin};
 const name = 'Synthetic Detailing appointments';
 const address = {line1: '10 Example Road', city: 'Vancouver', country: 'CA', postalCode: 'V6B 2W9'};
 const env = {BOOKING_LUMIN_ENV: 'staging', BOOKING_LUMIN_FAKE_PAYMENTS: '1', BOOKING_LUMIN_DETAILING_PUBLICATION: '1', BOOKING_LUMIN_DETAILING_FULFILLMENT: '1'};
 let checkoutPath: string;
 const {chromium} = await import(pathToFileURL(playwrightPath).href);
-const proof: Record<string, any> = {...build, scope: 'Built Chrome with real loopback HTTP API and disposable PostgreSQL', blockedExternal: [], errors: [], scenarios: []};
+const proof: Record<string, any> = {...build, scope: 'Built Chrome with real loopback HTTP API and disposable PostgreSQL',
+  mode, blockedExternal: [], errors: [], scenarios: [], ...(ownerMode?{ownerIdentity:'synthetic',ownerWriteAttempts:[]}:{})};
 const servers = [];
 let browser;
 let stage = 'Verify disposable PostgreSQL and initialize fixture';
@@ -131,15 +150,28 @@ try {
   assert.equal(db.host, '127.0.0.1');
   assert.equal(db.port, port);
   assert.equal(db.actor, 'postgres');
-  assert.deepEqual((await pool.query('select exists(select 1 from public.tenants) as tenants, exists(select 1 from auth.users) as users')).rows[0],
-    {tenants:false, users:false}, 'Use a freshly migrated fixture with no businesses or users');
   const schema = (await pool.query("select migration_head, evidence, lumin.payment_readiness_contract() as payment_ready, to_regprocedure('public.resolve_detailing_fulfillment_offer(text,text,jsonb,text)') is not null as offer_ready from public.booking_lumin_schema_attestation where id=true")).rows;
   assert.deepEqual(schema,[{migration_head:'0151_detailing_payment_authority_attestation', evidence:'core_schema_contract', payment_ready:true, offer_ready:true}]);
   proof.verifiedSchema = schema[0];
   proof.postgres = db.version;
-  await pool.query('insert into auth.users(id,email) values($1,$2)', [actor, 'owner-' + actor + '@example.test']);
-  await pool.query("select public.create_staging_business($1,$2,'Synthetic Detailing',$3,'UTC','USD','AUTO_DETAILING',$4)",
-    [actor, tenant, tenant, 'detailing-browser-' + tenant]);
+  if(ownerMode)assert.equal((await pool.query(
+    "select to_regprocedure('public.owner_detailing_booking_location(uuid,uuid,uuid)') is not null as available",
+  )).rows[0].available,true,'Apply the owner location migration before browser acceptance');
+  const seed=await pool.connect();
+  try{
+    await seed.query('begin');
+    const lock=await seed.query("select pg_try_advisory_xact_lock(hashtextextended('booking-lumin:detail-browser-fixture',0)) as acquired");
+    assert.equal(lock.rows[0].acquired,true,'Another verification is seeding this disposable database');
+    assert.deepEqual((await seed.query('select exists(select 1 from public.tenants) as tenants, exists(select 1 from auth.users) as users')).rows[0],
+      {tenants:false,users:false},'Use a freshly migrated fixture with no businesses or users');
+    await seed.query('insert into auth.users(id,email) values($1,$2)',[actor,ownerIdentity.email]);
+    await seed.query("select public.create_staging_business($1,$2,'Synthetic Detailing',$3,'UTC','USD','AUTO_DETAILING',$4)",
+      [actor,tenant,tenant,'detailing-browser-'+tenant]);
+    await seed.query('commit');
+  }catch(error){
+    await seed.query('rollback').catch(()=>{});
+    throw error;
+  }finally{seed.release();}
   const offer = {
     name, currency: 'USD', durationMinutes: 60, description: 'Controlled Mobile and Shop fixture.',
     packages: [{id: 'basic', label: 'Basic package', amount: 15000}],
@@ -161,6 +193,8 @@ try {
     ownerOrigins: [ownerOrigin], customerOrigins: [origin],
     detailingPublication: true, detailingPublicationApi: publisher, detailingFulfillmentOwner: publisher,
     detailingFulfillmentCustomer: createDetailingFulfillmentCustomerApi(pool, [origin], env),
+    ...(ownerMode?{ownerBookingDetail:createOwnerBookingDetailReader(pool),
+      bookingFormAnswers:createBookingFormAnswersReader(pool),ownerBookingPaymentSummary:createOwnerBookingPaymentSummaryReader(pool)}:{}),
   });
   const frontend = await createFrontendServer('checkout', dist);
   servers.push(api, frontend);
@@ -198,6 +232,15 @@ try {
     proof.legacyPublicationRefused = true;
   }
   const destinations = new Map([[origin, webLocal], [apiOrigin, apiLocal]]);
+  const ownerDestinations=new Map([[apiOrigin,apiLocal]]);
+  if(ownerMode){
+    const portalServer=await createFrontendServer('portal',ownerDist);
+    const identityServer=createDetailingFixtureIdentity(pool,ownerIdentity);
+    servers.push(portalServer,identityServer);
+    const [portalLocal,identityLocal]=await Promise.all([listen(portalServer),listen(identityServer)]);
+    ownerDestinations.set(ownerOrigin,portalLocal);
+    ownerDestinations.set(detailingFixtureIdentityOrigin,identityLocal);
+  }
   browser = await chromium.launch({channel: 'chrome', headless: true, chromiumSandbox: true});
   proof.chrome = browser.version();
 
@@ -207,6 +250,8 @@ try {
   ] as const) {
     const trace: Array<{operation: string; status: number; method: string}> = [];
     const paymentBodies: string[] = [];
+    const customerRoutes: Array<{operation:string;method:string}> = [];
+    let readOnlyRecoveryAfterReload = false;
     const confirmations = [];
     const context = await browser.newContext({viewport: {width, height: 920}, locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block'});
     await context.route('**/*', async route => {
@@ -216,6 +261,9 @@ try {
         proof.blockedExternal.push(url.origin);
         return route.abort();
       }
+      if (url.origin === apiOrigin && route.request().method() !== 'OPTIONS') {
+        customerRoutes.push({operation:url.pathname.split('/').at(-1)!,method:route.request().method()});
+      }
       const response = await route.fetch({url: destination + url.pathname + url.search, maxRedirects: 0, maxRetries: 0, timeout: 12000});
       if (url.origin === apiOrigin) {
         const operation = url.pathname.split('/').at(-1);
@@ -224,7 +272,7 @@ try {
           paymentBodies.push(route.request().postData() ?? '');
           const result = await response.json();
           if (result.ok) confirmations.push(result.data);
-          if (loseResponse && paymentBodies.length === 1) {
+          if (loseResponse && paymentBodies.length <= 2) {
             assert.equal(result.ok, true, 'Drop only the already committed response');
             return route.abort();
           }
@@ -234,7 +282,7 @@ try {
     });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
-    page.on('pageerror', error => proof.errors.push(error.message));
+    page.on('pageerror', error => proof.errors.push(ownerMode?error.name:error.message));
     const button = name => page.getByRole('button', {name, exact: true});
     const responseFor = operation => page.waitForResponse(res => new URL(res.url()).origin === apiOrigin &&
       new URL(res.url()).pathname.endsWith('/' + operation) && res.request().method() !== 'OPTIONS');
@@ -278,11 +326,27 @@ try {
     } else {
       assert.equal(await page.getByLabel('Street address').count(), 0);
     }
+    const beforeReview = customerRoutes.length;
+    const customerName = 'Synthetic ' + mode + ' customer';
+    const nameInput = page.getByLabel('Your name');
+    const reviewHeading = page.getByRole('heading', {name: 'Review your request'});
+    const submitRequest = button('Send unconfirmed request');
+    const reviewButton = button('Review request');
+    const previousControl = page.getByLabel(mode === 'mobile' ? 'Two-letter country code' : 'Email', {exact:true});
     const layout = [];
+    const keyboardReviewWidths = [];
+    stage = mode + ' keyboard review and form fit at nine widths';
     for (const viewportWidth of [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({width: viewportWidth, height: 920});
+      if (layout.length) {
+        await nameInput.fill(customerName + ' review');
+        await reviewHeading.waitFor({state:'hidden'});
+        await nameInput.fill(customerName);
+      }
+      assert.equal(await reviewHeading.count(), 0);
+      assert.equal(await submitRequest.count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      const box = await button('Review request').boundingBox();
+      const box = await reviewButton.boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= viewportWidth);
       const clipped=await page.locator('button,input,select,textarea').evaluateAll(elements=>elements.filter(el=>{
         const rect=el.getBoundingClientRect();
@@ -290,11 +354,18 @@ try {
       }).map(el=>el.getAttribute('aria-label')||el.tagName));
       assert.deepEqual(clipped,[],'All visible form controls must fit at '+viewportWidth);
       layout.push(viewportWidth);
+
+      await previousControl.focus();
+      await page.keyboard.press('Tab');
+      assert.equal(await reviewButton.evaluate(element => document.activeElement === element), true);
+      await page.keyboard.press('Enter');
+      await reviewHeading.waitFor();
+      await submitRequest.waitFor();
+      assert.deepEqual(customerRoutes.slice(beforeReview), [], 'Review must open without an API operation');
+      keyboardReviewWidths.push(viewportWidth);
     }
-    await button('Review request').focus();
-    assert.equal(await button('Review request').evaluate(element => document.activeElement === element), true);
-    await page.keyboard.press('Enter');
-    await page.getByRole('heading', {name: 'Review your request'}).waitFor();
+    assert.equal((await pool.query('select count(*)::int as count from public.bookings where tenant_id=$1',[tenant])).rows[0].count,
+      mode==='mobile'?0:1,'Review must not persist a booking');
     stage = mode + ' make request, hold, and verify readiness';
     await button('Send unconfirmed request').click();
     await page.getByRole('heading', {name: 'Request saved, unconfirmed'}).waitFor();
@@ -309,7 +380,34 @@ try {
       await page.getByRole('heading', {name: 'Test payment result unverified'}).waitFor();
       assert.equal(paymentBodies.length, 1);
       assert.equal(await page.getByRole('heading', {name: 'Booking confirmed (test)'}).count(), 0);
+      const replayLoss = page.waitForEvent('requestfailed', {predicate: request =>
+        new URL(request.url()).origin === apiOrigin && new URL(request.url()).pathname.endsWith('/mock-payment')});
       await button('Retry this same test payment').click();
+      await replayLoss;
+      await page.getByRole('heading', {name: 'Test payment result unverified'}).waitFor();
+      assert.equal(paymentBodies.length, 2);
+      assert.equal(await page.getByRole('heading', {name: 'Booking confirmed (test)'}).count(), 0);
+
+      stage = mode + ' reload and read the exact saved test confirmation';
+      const beforeReload = customerRoutes.length;
+      await page.reload({waitUntil:'domcontentloaded'});
+      const checkResult = button('Check test payment result');
+      await checkResult.waitFor();
+      assert.equal(await button('Complete test payment').count(), 0);
+      assert.deepEqual(customerRoutes.slice(beforeReload), [], 'Reload must not open a session, reserve or pay');
+      const recovery = responseFor('payment-recovery');
+      await checkResult.click();
+      const recovered = await recovery;
+      assert.equal(recovered.status(), 200);
+      const authoritative = confirmations[0];
+      const receipt = await recovered.json();
+      assert.deepEqual(receipt, {ok:true, data:{
+        schemaVersion:2, status:'confirmed', simulated:true, installationId:authoritative.installationId,
+        versionId:authoritative.versionId, serviceId:authoritative.serviceId, reference:authoritative.reference,
+        slot:authoritative.slot, total:authoritative.total,
+      }});
+      assert.deepEqual(customerRoutes.slice(beforeReload), [{operation:'payment-recovery',method:'GET'}]);
+      readOnlyRecoveryAfterReload = true;
     }
     const confirmationView = page.getByRole('region', {name: 'Verified test confirmation'});
     await confirmationView.getByRole('heading', {name: 'Booking confirmed (test)'}).waitFor();
@@ -348,10 +446,21 @@ try {
     assert.equal(persisted.payments, 1);
     assert.equal(persisted.confirmations, 1);
     assert.equal(persisted.notifications, 1);
+    await context.close();
+    let ownerPortal;
+    if(ownerMode){
+      stage=mode+' authenticated owner booking detail and fresh sign-in';
+      ownerPortal=await verifyDetailingOwnerBooking(browser,{
+        destinations:ownerDestinations,apiOrigin,identity:ownerIdentity,blockedExternal:proof.blockedExternal,
+        errors:proof.errors,ownerWriteAttempts:proof.ownerWriteAttempts,
+        booking:{id:confirmation.bookingId,reference:confirmation.reference,mode,serviceId,
+          customerName:'Synthetic '+mode+' customer',address:mode==='mobile'?address:null,amount:expectedAmount},
+      });
+    }
     proof.scenarios.push({mode, locationId, amount: persisted.amount, addressVerified: true, slot: slot.start,
       confirmed: true, holdStatus: persisted.hold.status, payments: persisted.payments, confirmationTransitions: persisted.confirmations,
-      outboxRecords: persisted.notifications, lostAcknowledgementRecovered: loseResponse, layout, trace});
-    await context.close();
+      outboxRecords: persisted.notifications, lostAcknowledgementRecovered: loseResponse, readOnlyRecoveryAfterReload, layout, keyboardReviewWidths, keyboardReviewNonMutating: true, trace,
+      ...(ownerPortal?{ownerPortal}:{}),});
   }
   const totals = (await pool.query(`select
     (select count(*)::int from public.bookings where tenant_id=$1) bookings,
@@ -361,13 +470,19 @@ try {
     (select count(*)::int from public.durable_outbox where tenant_id=$1 and event_type='booking.confirmed') notifications`,[tenant])).rows[0];
   assert.deepEqual(totals,{bookings:2, holds:2, payments:2, confirmations:2, notifications:2});
   proof.allTenantRecords=totals;
+  if(ownerMode){
+    assert.deepEqual(proof.ownerWriteAttempts,[]);
+    const owners=(await pool.query('select (select count(*)::int from public.tenants) tenants,(select count(*)::int from auth.users) users')).rows[0];
+    assert.deepEqual(owners,{tenants:1,users:1});
+    proof.fixtureIdentities=owners;
+  }
   assert.deepEqual(proof.errors, []);
   assert.deepEqual(proof.blockedExternal, []);
   proof.status = 'PASS';
 } catch (error) {
   proof.status = 'FAIL';
   proof.stage = stage;
-  proof.failure = error instanceof Error ? error.message : String(error);
+  proof.failure = error instanceof Error ? (ownerMode?error.name:error.message) : (ownerMode?'Unknown error':String(error));
   throw error;
 } finally {
   await browser?.close();
