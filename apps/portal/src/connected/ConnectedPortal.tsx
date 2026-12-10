@@ -2,6 +2,8 @@ import {ConnectedOverview} from './ConnectedOverview';
 import {ConnectedBookingList} from './ConnectedBookingList';
 import {ConnectedPaymentAttention} from './ConnectedPaymentAttention';
 import {ConnectedSettings} from './ConnectedSettings';
+import {ConnectedSignIn} from './ConnectedSignIn';
+import {ConnectedServiceCatalog} from './ConnectedServiceCatalog';
 import {ConnectedDetailingCatalog} from './ConnectedDetailingCatalog';
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {createRuntimeClient,type RuntimeConfig,type Membership,type BookingRow,type ServiceRow} from '@lumin/runtime-client';
@@ -111,7 +113,7 @@ export function ConnectedPortal({
   endSession(sessionExpiredMessage);
   return false;
  }
- async function load(id:string){
+ async function load(id:string,expectedService?:{id:string;active:boolean}){
   if(!client)return;
   const session=sessionGeneration.current;
   const auth=verifiedAuth.current;
@@ -131,7 +133,12 @@ export function ConnectedPortal({
   if(current!==generation.current||!hasCurrentAuth())return;
 
   if(bookings.status==='fulfilled')setDrafts(bookings.value);
-  if(catalog.status==='fulfilled')setServices(catalog.value);
+  if(catalog.status==='fulfilled'){
+   setServices(catalog.value);
+   if(expectedService&&!catalog.value.some(row=>row.tenant_id===id&&row.id===expectedService.id&&row.active===expectedService.active)){
+    setError('The requested service status was not verified. The catalog shows the latest recorded status. Refresh before trying again.');
+   }
+  }else if(expectedService)setError('The service update could not be verified. Refresh the catalog before trying again.');
   setReadFailures({bookings:bookings.status==='unavailable',services:catalog.status==='unavailable'});
   setBusy(false);
  }
@@ -172,7 +179,7 @@ export function ConnectedPortal({
   setError(message);
   setBusy(false);
  }
- async function toggle(s:ServiceRow){if(!client||busy||creationLocked)return;const current=generation.current;setBusy(true);setError('');try{await client.setServiceActive(tenant,s.id,!s.active);if(current===generation.current)await load(tenant)}catch(e){if(current===generation.current)setError(e instanceof Error?e.message:'Unable to update service.')}finally{if(current===generation.current)setBusy(false)}}
+ async function toggle(s:ServiceRow){if(!client||busy||creationLocked)return;const current=generation.current;setBusy(true);setError('');try{await client.setServiceActive(tenant,s.id,!s.active);if(current===generation.current)await load(tenant,{id:s.id,active:!s.active})}catch(e){if(current===generation.current)setError(e instanceof Error?e.message:'Unable to update service.')}finally{if(current===generation.current)setBusy(false)}}
  const creation=signedIn&&staging&&config.bookingApiOrigin?client?.businessCreationState():undefined,creationLocked=creation?.phase==='checking'||creation?.phase==='creating'||creation?.phase==='unknown'||(creation&&client?.simpleOfferLocked());
  async function openCreatedBusiness(profile:BusinessProfile){if(!client)return;const at=sessionGeneration.current,context=generation.current;const own=await client.memberships();if(context!==generation.current)throw Error('The selected business changed. Open the created business again after reviewing its receipt.');if(at!==sessionGeneration.current)throw Error('The signed-in account changed. Sign in again before opening the created business.');if(!own.some(member=>member.tenant_id===profile.tenantId&&member.role==='BUSINESS_OWNER'))throw Error('The created business owner membership could not be verified. The creation receipt is retained. Refresh it before opening.');setMembers(own);setTenant(profile.tenantId);await load(profile.tenantId);}
  const role = members.find(member => member.tenant_id === tenant)?.role;
@@ -209,28 +216,21 @@ export function ConnectedPortal({
   readFailed={readFailures.bookings}
   readBusinessTimezone={readBusinessTimezone}
  />;
- const serviceList = <section><h1>Services</h1><h2>Service catalog</h2>
-  {busy ? <p role="status">Loading…</p> : readFailures.services ?
-    <p role="status">The service catalog could not be verified. Refresh to try again.</p> : services.length === 0 ? <p>No simple services found.</p> :
-   <ul>{services.map(s => <li key={s.id}>{s.name}  -  {s.active ? "Active" : "Inactive"} <button disabled={busy||creationLocked} onClick={() => void toggle(s)}>{s.active ? "Deactivate" : "Activate"}</button></li>)}</ul>}
-  <p>Only the connected simple-service catalog is available here. Editing and resource inventory are not available yet.</p>
+ const serviceList = <section><ConnectedServiceCatalog key={tenant} services={services} loading={busy} readFailed={readFailures.services}
+  locked={busy||!!creationLocked} onToggle={service=>void toggle(service)} onRetry={()=>void load(tenant)}/>
   {client&&<ConnectedBusinessImportDraft key={tenant} client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} capabilityConfigured={import.meta.env.VITE_BUSINESS_IMPORT_STAGING==='true'} contextBusy={busy}/>}
   {client&&import.meta.env.VITE_WEBSITE_DISCOVERY_STAGING==='true'&&<ConnectedWebsiteDiscovery key={tenant} client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} capabilityConfigured contextBusy={busy}/>}
  </section>;
- return <PortalShell mode="connected" tenantName={tenant ? `Business ${tenant}` : "Business Portal"} roleLabel={signedIn ? (role === "BUSINESS_OWNER" ? "Owner" : role === "BUSINESS_STAFF" ? "Staff" : "Member") : "Signed out"}>
-  {import.meta.env.VITE_RUNTIME_ENV === "staging" && <p className="note-banner" role="note">STAGING / TEST — connected workspace. Use test data only.</p>}
+ return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" showNavigation={signedIn} tenantName={tenant ? `Business ${tenant}` : "Business Portal"} roleLabel={signedIn ? (role === "BUSINESS_OWNER" ? "Owner" : role === "BUSINESS_STAFF" ? "Staff" : "Member") : "Signed out"}>
+  {signedIn && import.meta.env.VITE_RUNTIME_ENV === "staging" && <p className="note-banner" role="note">STAGING / TEST — connected workspace. Use test data only.</p>}
   {!client ? <section><h1>Business Portal</h1><p role="alert">Connected mode configuration is missing or invalid.</p></section> : !signedIn ?
-   <section className="workspace-signin panel"><span className="workspace-eyebrow">YOUR BUSINESS WORKSPACE</span><h1>Sign in to your business</h1><p className="page-subtitle">Bookings, services and business settings. One connected workspace.</p><form onSubmit={login}>
-    <fieldset disabled={busy} className="form-stack"><label>Email<input type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required /></label>
-     <label>Password<input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
-     <button>{busy ? "Signing in…" : "Sign in"}</button>
-    </fieldset>
-   </form><button type="button" className="google-signin" onClick={()=>void googleLogin()} disabled={busy}>Continue with Google</button><p>Use an existing authorized account. A verified staging account with no memberships can create its first business. Sessions stay in memory and end when this page reloads.</p></section> :
+   <ConnectedSignIn email={email} password={password} busy={busy} error={error} staging={staging}
+    onEmailChange={setEmail} onPasswordChange={setPassword} onEmailSignIn={login} onGoogleSignIn={googleLogin}/> :
    <><div className="workspace-session"><span className="workspace-session-label">Business workspace</span><button className="btn btn-secondary" onClick={()=>endSession()}>Sign out</button>
     {members.length > 0 && <><label>Business<select disabled={busy||creationLocked} value={tenant} onChange={e => {setTenant(e.target.value); void load(e.target.value)}}>
      {members.map(m => <option key={m.tenant_id} value={m.tenant_id}>{m.tenant_id}  -  {m.role}</option>)}
     </select></label><button disabled={busy} onClick={() => void load(tenant)}>Refresh</button></>}
-   </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} <ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/> {members.length === 0 ? <p>No business membership is assigned to this account.</p> : <PortalRoutes mode="connected" dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={<ConnectedSettings client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={<ConnectedBookingDetail client={client} tenantId={tenant} services={services}/>} services={serviceList} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
-  {error && <p role="alert">{error}</p>}
+   </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} <ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/> {members.length === 0 ? <p>No business membership is assigned to this account.</p> : <PortalRoutes mode="connected" dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} onRefresh={()=>void load(tenant)}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={<ConnectedSettings client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={<ConnectedBookingDetail client={client} tenantId={tenant} services={services}/>} services={serviceList} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
+  {signedIn && error && <p role="alert">{error}</p>}
  </PortalShell>;
 }
