@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {OwnerDetailingBookingLocation} from '@lumin/contracts';
 import type {Pool, PoolClient} from 'pg';
 import {Uuid} from './contracts';
 import {FlowError} from './repository';
@@ -190,6 +191,7 @@ export const OwnerBookingDetail = z.object({
   refunds: z.array(RefundView).max(50),
   activity: z.array(ActivityItem).max(100),
   cancellation: OwnerBookingCancellation.optional(),
+  detailingLocation: OwnerDetailingBookingLocation.optional(),
 }).strict();
 export type OwnerBookingDetail = z.infer<typeof OwnerBookingDetail>;
 export type OwnerBookingDetailReader = (actor: string, tenant: string, booking: string, cancellationEnabled?: boolean) => Promise<OwnerBookingDetail>;
@@ -204,7 +206,8 @@ const DETAIL_SQL = `select jsonb_build_object(
  'customer', case when c.id is null then null else jsonb_build_object('id',c.id,'name',c.name,'email',c.email,'phone',c.phone) end,
  'payment', case when p.id is null then null else jsonb_build_object('provider',p.provider,'state',p.state,'amount',p.amount,'currency',p.currency,
    'createdAt',to_char(p.created_at at time zone 'UTC',${ISO})) end
- ) as result
+ ) as result,
+ b.idempotency_key like 'paid-journey:detailing-fulfillment:%' as detailing_fulfillment
  from public.bookings b
  left join public.customers c on c.id = b.customer_id and c.tenant_id = b.tenant_id
  left join public.payments p on p.id = b.payment_id and p.tenant_id = b.tenant_id
@@ -226,6 +229,19 @@ const HISTORY_SQL = `select h.id, h.from_state, h.to_state, h.reason,
  where h.booking_id = $2::uuid
  order by h.at, h.id
  limit 50`;
+
+async function readDetailingLocation(client: PoolClient, actor: string, tenant: string, booking: string): Promise<OwnerDetailingBookingLocation> {
+  const installation = await client.query<{installed: boolean}>(
+    "select to_regprocedure('public.owner_detailing_booking_location(uuid,uuid,uuid)') is not null as installed",
+  );
+  if (installation.rows[0]?.installed !== true) return {mode: 'unverified'};
+  const read = await client.query<{location: unknown}>(
+    'select public.owner_detailing_booking_location($1::uuid,$2::uuid,$3::uuid) as location',
+    [actor, tenant, booking],
+  );
+  const parsed = OwnerDetailingBookingLocation.safeParse(read.rows[0]?.location);
+  return parsed.success ? parsed.data : {mode: 'unverified'};
+}
 
 export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailReader {
   return async (actor, tenant, booking, cancellationEnabled = false) => {
@@ -256,6 +272,9 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
         [tenant, actor],
       );
       const owner = membership.rows[0]?.role === 'BUSINESS_OWNER';
+      const detailingLocation = owner && core.rows[0]!.detailing_fulfillment === true
+        ? await readDetailingLocation(client, actor, tenant, booking)
+        : undefined;
       const receipts = owner
         ? (await client.query(RECEIPTS_SQL, [tenant, booking])).rows
         : [];
@@ -323,6 +342,7 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
         customer, payment, refunds: refundRows,
         activity: activity.slice(0, 100).map(({kind, at, detail}) => ({kind, at, detail})),
         ...(canCancel ? {cancellation: {expectedState: OWNER_BOOKING_CANCELLABLE_STATE}} : {}),
+        ...(detailingLocation ? {detailingLocation} : {}),
       });
       if (!parsed.success || parsed.data.tenantId !== tenant || parsed.data.bookingId !== booking || parsed.data.booking.id !== booking) throw new FlowError('INTERNAL_ERROR');
       return parsed.data;

@@ -74,6 +74,7 @@ export * from './notification-planner';
 export * from './confirmation-receipts';
 
 export * from './confirmation-receipt-history';
+export * from './owner-detailing-booking-location';
 
 
 // Saved informational answers are separate from priced booking selections.
