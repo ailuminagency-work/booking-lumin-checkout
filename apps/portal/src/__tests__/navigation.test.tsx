@@ -56,19 +56,23 @@ beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("VITE_RUNTIME_MODE", "mock"); 
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); window.history.replaceState({}, "", "/"); });
 
 describe("Portal navigation migration", () => {
-  it.each(["mock", "supabase"])("uses exactly five ordered primary destinations in %s mode", async mode => {
-    vi.stubEnv("VITE_RUNTIME_MODE", mode);
-    vi.stubEnv("VITE_SUPABASE_URL", "");
-    if (mode === "supabase") await import("../connected/ConnectedPortal");
+  it("uses exactly five ordered primary destinations in demo mode", () => {
     portal();
-    const links = within(await screen.findByRole("navigation", { name: "Portal sections" })).getAllByRole("link");
+    const links = within(screen.getByRole("navigation", { name: "Portal sections" })).getAllByRole("link");
     expect(links).toHaveLength(5);
     labels.forEach((label, index) => expect(links[index]).toHaveTextContent(label));
-    if (mode === "supabase") {
-      expect(screen.getByRole("alert")).toHaveTextContent("configuration is missing or invalid");
-      expect(screen.queryByTestId("stat-week-revenue")).not.toBeInTheDocument();
-      expect(screen.queryByText(/sample data stays/)).not.toBeInTheDocument();
-    }
+  });
+
+  it("keeps private destinations off the invalid connected configuration page", async () => {
+    connected();
+    vi.stubEnv("VITE_SUPABASE_URL", "");
+    await import("../connected/ConnectedPortal");
+    portal();
+    expect(await screen.findByRole("alert")).toHaveTextContent("configuration is missing or invalid");
+    expect(screen.queryByRole("navigation", { name: "Portal sections" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Menu" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("stat-week-revenue")).not.toBeInTheDocument();
+    expect(screen.queryByText(/sample data stays/)).not.toBeInTheDocument();
   });
 
   it.each([
@@ -135,6 +139,8 @@ describe("Portal navigation migration", () => {
     runtime.services.mockResolvedValue([{ id: "service", tenant_id: tenant, name: "Connected service", active: true }]);
     runtime.setServiceActive.mockResolvedValue(undefined);
     portal("/bookings");
+    expect(await screen.findByRole("heading", { name: "Sign in to your business" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Portal sections" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "owner@example.test" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "synthetic-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -144,6 +150,9 @@ describe("Portal navigation migration", () => {
     expect(within(confirmedBooking).getByRole("cell", { name: "Confirmed" })).toBeInTheDocument();
     expect(runtime.bookings).toHaveBeenCalledWith(tenant);
     const navigation = screen.getByRole("navigation", { name: "Portal sections" });
+    expect(within(navigation).getAllByRole("link").map(link => link.textContent)).toEqual([
+      "Home", "Bookings", "Booking Form", "Services & Pricing", "Settings",
+    ]);
     fireEvent.click(within(navigation).getByRole("link", { name: /Services & Pricing/ }));
     expect(await screen.findByText(/Connected service/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Deactivate" }));
@@ -162,6 +171,7 @@ describe("Portal navigation migration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(runtime.signOut).toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Sign in to your business" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Portal sections" })).not.toBeInTheDocument();
     expect(screen.queryByText("LIVE-REQUEST")).not.toBeInTheDocument();
     expect(screen.queryByText("CONFIRMED-BOOKING")).not.toBeInTheDocument();
   });

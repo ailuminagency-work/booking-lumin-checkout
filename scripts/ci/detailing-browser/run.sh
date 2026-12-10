@@ -26,6 +26,15 @@ case "${1:-detailing}" in
     guard=LOCAL_RENTAL_HOLD_BROWSER
     summary=rental-summary
     ;;
+  catalog)
+    fixture_kind=catalog
+    db_prefix=lumin_catalog_
+    script=scripts/verify-owner-service-catalog.mts
+    build_mode=build
+    verify_mode=verify
+    guard=LOCAL_CATALOG_BROWSER
+    summary=catalog-summary
+    ;;
   invoice)
     fixture_kind=invoice
     db_prefix=lumin_phase_a_invoice_
