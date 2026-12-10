@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {CreateBusinessImportDraft} from '@lumin/contracts';
+import {CreateBusinessImportDraft,formatMoney,minorUnitFactor,type BusinessImportCandidate} from '@lumin/contracts';
 import {BusinessImportDraftError,type BusinessImportDraftDetails,type BusinessImportDraftInput,type BusinessImportDraftReceipt,type RuntimeClient} from '@lumin/runtime-client';
 
 export type BusinessImportClient=Pick<RuntimeClient,'authContextRevision'|'businessImportActor'|'saveBusinessImportDraft'|'readBusinessImportDraft'>;
@@ -38,10 +38,72 @@ function clearRecovery(value:Recovery):boolean{
   storage.removeItem(key);return storage.getItem(key)===null;
  }catch{return false;}
 }
+type ProposedPrice=Extract<BusinessImportCandidate,{kind:'price'}>['value'];
+const exactQuote=/^(?:([A-Z]{3}) +([0-9]+(?:\.[0-9]+)?)|([0-9]+(?:\.[0-9]+)?) +([A-Z]{3}))$/i;
+// SIX ISO 4217 List One, 2026-09-17. Review currency scales only when the list defines numeric minor units.
+// https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml
+const reviewableCurrencies=new Set((`
+ AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP
+ BYN BZD CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN
+ ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK
+ JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD
+ MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP
+ PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP
+ SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI UYU UYW UZS VED VES VND VUV
+ WST XAD XAF XCD XCG XOF XPF YER ZAR ZMW ZWG
+`).trim().split(/\s+/));
+const priceMismatch='The proposed amount or currency differs from the supplied quote.';
+const priceClarification='The supplied quote needs clarification before saving this numeric proposal.';
+const priceReviewMessages={
+ missing:'Supply both a proposed amount and currency to compare them with the quote.',
+ ambiguous:'This wording does not establish a single fixed amount and currency.',
+ mismatch:priceMismatch,
+ match:'The proposed amount and currency match the supplied quote. This fact is pending owner review.',
+};
+
+function comparePriceQuote({quotedText,proposedMinorUnits,currency}:ProposedPrice):keyof typeof priceReviewMessages{
+ if(proposedMinorUnits===undefined||currency===undefined)return 'missing';
+ if(!reviewableCurrencies.has(currency))return 'ambiguous';
+ // A range, rate, currency symbol alone, or locale-specific number remains evidence for the owner to interpret.
+ const quote=exactQuote.exec(quotedText);
+ if(!quote)return 'ambiguous';
+ const [,prefixCurrency,prefixAmount,suffixAmount,suffixCurrency]=quote;
+ const quotedCurrency=(prefixCurrency??suffixCurrency)?.toUpperCase();
+ const quotedAmount=prefixAmount??suffixAmount;
+ if(!quotedCurrency||!quotedAmount||!reviewableCurrencies.has(quotedCurrency))return 'ambiguous';
+ const [whole='',fraction='']=quotedAmount.split('.');
+ // Without a source locale, one dot can also group thousands, even when a proposed currency is supplied.
+ if(whole!=='0'&&whole.length<=3&&fraction.length===3)return 'ambiguous';
+ if(quotedCurrency!==currency)return 'mismatch';
+ const significantFraction=fraction.replace(/0+$/,'');
+ const digits=String(minorUnitFactor(currency)).length-1;
+ if(significantFraction.length>digits)return 'mismatch';
+ const quotedMinorUnits=BigInt(whole+significantFraction.padEnd(digits,'0'));
+ return quotedMinorUnits===BigInt(proposedMinorUnits)?'match':'mismatch';
+}
+
+function PriceFacts({price}:{price:ProposedPrice}){
+ const {proposedMinorUnits,currency}=price;
+ let proposal='Unresolved amount or currency';
+ if(proposedMinorUnits!==undefined&&currency!==undefined){
+  if(reviewableCurrencies.has(currency)){
+   const formatted=formatMoney({amount:proposedMinorUnits,currency});
+   proposal=formatted.includes(currency)?formatted:formatted+' '+currency;
+  }else proposal=proposedMinorUnits+' minor units ('+currency+'; currency scale unverified)';
+ }
+ return <>
+  <dt>Offer reference</dt><dd>{price.subjectKey}</dd>
+  <dt>Supplied quote</dt><dd>{price.quotedText}</dd>
+  <dt>Proposed amount</dt><dd>{proposal}</dd>
+  <dt>Quote comparison</dt><dd>{priceReviewMessages[comparePriceQuote(price)]}</dd>
+ </>;
+}
+
 function CandidateFacts({draft}:{draft:CreateBusinessImportDraft}){
  return <ul>{draft.candidates.map(candidate=><li key={candidate.id} style={{minWidth:0,overflowWrap:'anywhere'}}>
-  <strong>{candidate.kind}</strong> — {candidate.kind==='price'?candidate.value.quotedText+' (proposed '+(candidate.value.proposedMinorUnits??'unknown')+' minor units '+(candidate.value.currency??'unknown currency')+' for '+candidate.value.subjectKey+')':candidate.value}
-  <dl><dt>Fact key</dt><dd>{candidate.fieldKey}</dd><dt>Source</dt><dd>{candidate.source.url}</dd><dt>Observed</dt><dd>{candidate.source.observedAt}</dd><dt>Source excerpt</dt><dd>{candidate.source.excerpt??'No excerpt supplied'}</dd><dt>Confidence</dt><dd>{Math.round(candidate.confidence*100)}%</dd><dt>Validation</dt><dd>{candidate.validation.state}{candidate.validation.reason?': '+candidate.validation.reason:''}</dd><dt>Decision</dt><dd>pending</dd></dl>
+  <strong>{candidate.kind}</strong>{candidate.kind!=='price'&&<> — {candidate.value}</>}
+  <dl>{candidate.kind==='price'&&<PriceFacts price={candidate.value}/>}
+   <dt>Fact key</dt><dd>{candidate.fieldKey}</dd><dt>Source</dt><dd>{candidate.source.url}</dd><dt>Observed</dt><dd>{candidate.source.observedAt}</dd><dt>Source excerpt</dt><dd>{candidate.source.excerpt??'No excerpt supplied'}</dd><dt>Confidence</dt><dd>{Math.round(candidate.confidence*100)}%</dd><dt>Validation</dt><dd>{candidate.validation.state}{candidate.validation.reason?': '+candidate.validation.reason:''}</dd><dt>Decision</dt><dd>pending</dd></dl>
  </li>)}</ul>;
 }
 export function ConnectedBusinessImportDraft({client,tenantId,role,staging,apiConfigured,capabilityConfigured,contextBusy=false}:Props){
@@ -64,6 +126,12 @@ export function ConnectedBusinessImportDraft({client,tenantId,role,staging,apiCo
  const enabled=staging&&apiConfigured&&capabilityConfigured&&role==='BUSINESS_OWNER'&&draftIdPattern.test(tenantId)&&!!actorId&&draftIdPattern.test(actorId);
  const current=(at:number,auth:number)=>at===generation.current&&auth===client.authContextRevision()&&enabled&&scope.current.client===client&&scope.current.tenantId===tenantId&&scope.current.role==='BUSINESS_OWNER'&&scope.current.staging&&scope.current.apiConfigured&&scope.current.capabilityConfigured&&scope.current.authRevision===auth&&scope.current.actorId===actorId;
  const frozen=phase==='saving'||phase==='unknown'||phase==='saved';
+ const priceChecks=phase==='ready'?review?.attempt.draft.candidates.flatMap(candidate=>
+  candidate.kind==='price'&&candidate.validation.state==='unverified'?[comparePriceQuote(candidate.value)]:[])??[]:[];
+ const priceIssues=[
+  ...(priceChecks.includes('mismatch')?[priceMismatch]:[]),
+  ...(priceChecks.includes('ambiguous')?[priceClarification]:[]),
+ ];
 
  function prepare(event:FormEvent){
   event.preventDefault();if(!enabled||!actorId||contextBusy||inFlight.current||frozen||storageFault)return;
@@ -89,6 +157,7 @@ export function ConnectedBusinessImportDraft({client,tenantId,role,staging,apiCo
  }
  async function save(){
   if(!enabled||!actorId||storageFault||contextBusy||inFlight.current||!review||review.client!==client||review.tenantId!==tenantId||review.actorId!==actorId||review.authRevision!==client.authContextRevision()||!['ready','unknown'].includes(phase))return;
+  if(priceIssues.length)return;
   const frozenAttempt:Recovery={schemaVersion:1,tenantId:tenantId.toLowerCase(),actorId,sourceUrl:review.attempt.draft.websiteUrl,attempt:review.attempt,...(recovery?.draftId?{draftId:recovery.draftId}:{})};
   if(!writeRecovery(frozenAttempt)){setStorageFault(true);setError('Recovery storage could not preserve this exact attempt. No save was sent.');return;}
   setRecovery(frozenAttempt);
@@ -138,8 +207,9 @@ export function ConnectedBusinessImportDraft({client,tenantId,role,staging,apiCo
     {review&&review.client===client&&review.tenantId===tenantId&&review.authRevision===client.authContextRevision()&&<div role="region" aria-label="Reviewed pending website facts">
      <h3>Review before saving</h3><p>Business: {tenantId}. Website: {review.attempt.draft.websiteUrl}. {review.attempt.draft.candidates.length} proposed facts. All decisions: pending.</p>
      <CandidateFacts draft={review.attempt.draft}/>
+     {priceIssues.length>0&&<p role="alert">{priceIssues.join(' ')} Edit the draft to correct the proposal or mark it as needing clarification.</p>}
      {recovery&&<p role="status">Recovery for {recovery.sourceUrl}: exact attempt key {recovery.attempt.idempotencyKey}. {recovery.draftId?'Known server draft ID '+recovery.draftId:'No server draft ID was captured.'} This tab retains the attempt through reload and re-login. Copy the identifiers before closing the tab.</p>}
-     {phase==='ready'&&<><button type="button" disabled={contextBusy} onClick={()=>{setReview(null);setError('');}}>Edit structured draft</button><button type="button" disabled={contextBusy} onClick={()=>void save()}>Save pending import draft</button></>}
+     {phase==='ready'&&<><button type="button" disabled={contextBusy} onClick={()=>{setReview(null);setError('');}}>Edit structured draft</button><button type="button" disabled={contextBusy||priceIssues.length>0} onClick={()=>void save()}>Save pending import draft</button></>}
      {phase==='saving'&&<p role="status">Saving this reviewed pending draft...</p>}
      {phase==='unknown'&&<><p role="alert">Save outcome is unverified. The reviewed facts and attempt key are frozen. Retry only the same attempt; do not paste or save a replacement.</p><button type="button" disabled={contextBusy} onClick={()=>void save()}>Retry exact pending draft attempt</button></>}
      {phase==='conflict'&&<p role="alert">This exact attempt key conflicts with different saved facts. Do not retry or create another import until the owner can reconcile this key and source.</p>}
