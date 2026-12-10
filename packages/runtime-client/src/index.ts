@@ -71,9 +71,11 @@ export type PaidJourneyRollbackState=Readonly<{phase:'ready'}>|Readonly<{phase:'
 import {BookingState,OwnerBookingFormAnswers,OwnerDetailingBookingLocation,PaymentState} from '@lumin/contracts';
 import {OwnerBookingPeriodCounts} from '@lumin/contracts';
 import {parseBookingPaymentSummary,BookingPaymentSummaryError,type BookingPaymentSummary} from './booking-payment-summary';
+import {createOwnerServiceRescheduleOperations,OwnerServiceSlotRescheduleError} from './owner-service-reschedule';
 import {readBookingTestReceiptBody,BookingTestReceiptError,type BookingTestReceipt} from './booking-test-receipt';
 export {BookingTestReceiptError,bookingTestReceiptContentType,bookingTestReceiptMaximumBytes,type BookingTestReceipt} from './booking-test-receipt';
 export {BookingPaymentSummaryError} from './booking-payment-summary';
+export {OwnerServiceSlotRescheduleError} from './owner-service-reschedule';
 
 export interface BookingDetailingLocation {
  readonly tenantId:string;
@@ -2511,8 +2513,39 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    throw new DetailingBookingFormError('UNVERIFIED');
   }
  });
+ const ownerServiceReschedule=createOwnerServiceRescheduleOperations(async({tenantId,query,body,signal})=>{
+  if(!bookingApiOrigin)throw new OwnerServiceSlotRescheduleError('UNSUPPORTED_CONFIG');
+  if(!token||!userId)throw new OwnerServiceSlotRescheduleError('UNAUTHENTICATED');
+  let writeDispatched=false;
+  try{
+   return await withAvailabilityRead(signal,async context=>{
+    await context.requireOwner(tenantId);
+    context.ensure();
+    const params=new URLSearchParams({tenantId,...query});
+    writeDispatched=body!==undefined;
+    const response=await transport(bookingApiOrigin+'/api/bookings/reschedule?'+params,{
+     method:body===undefined?'GET':'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+     signal:context.signal,headers:{Authorization:'Bearer '+context.credential,...(body===undefined?{}:{'Content-Type':'application/json'})},
+     ...(body===undefined?{}:{body:JSON.stringify(body)}),
+    });
+    context.ensure();
+    if(response.redirected)throw Error('Redirected owner result');
+    if(response.status===401){writeDispatched=false;signOut();}
+    const value:unknown=await response.json();
+    context.ensure();
+    if(response.status===200)await context.requireOwner(tenantId);
+    context.ensure();
+    return {status:response.status,value};
+   });
+  }catch(error){
+   if(writeDispatched)throw new OwnerServiceSlotRescheduleError('UNVERIFIED','unverified');
+   if(error instanceof OwnerServiceAvailabilityError&&error.code==='UNAUTHENTICATED')throw new OwnerServiceSlotRescheduleError('UNAUTHENTICATED');
+   throw new OwnerServiceSlotRescheduleError('UNVERIFIED');
+  }
+ });
  return {
   ...detailingBookingForms,
+  ...ownerServiceReschedule,
   paidJourneyVersionHistory,rollbackPaidJourney,paidJourneyRollbackState,publishPaidJourneyDraft,readPaidJourneyRender,loadPaidJourneyCustomerFieldRender,issuePaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldAvailability,holdPaidJourneyCustomerFieldSlot,paidJourneyCustomerFieldHoldState,mockPayPaidJourneyCustomerField,readPaidJourneyCustomerFieldPaymentStatus,paidJourneyCustomerFieldPaymentState,paidJourneyCustomerFieldSessionState,readPaidJourneyOwnerPublication,issuePaidJourneySession,readPaidJourneyAvailability,holdPaidJourneySlot,recoverPaidJourneyHold,paidJourneyHoldState,mockPayPaidJourney,paidJourneyPaymentState,paidJourneyPublicationState,
   /** Opaque local auth epoch for dropping read snapshots; grants no identity or writer authority. */
   authContextRevision():number{return generation;},

@@ -3,7 +3,7 @@ import {ConnectedBookingList} from './ConnectedBookingList';
 import {ConnectedPaymentAttention} from './ConnectedPaymentAttention';
 import {ConnectedSettings} from './ConnectedSettings';
 import {ConnectedDetailingCatalog} from './ConnectedDetailingCatalog';
-import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {createRuntimeClient,type RuntimeConfig,type Membership,type BookingRow,type ServiceRow} from '@lumin/runtime-client';
 import { PortalShell } from "../components/Layout";
 import { PortalRoutes } from "../components/PortalRoutes";
@@ -167,7 +167,7 @@ export function ConnectedPortal({
    window.location.assign(authorize);
   }catch{if(at===sessionGeneration.current){removeGoogleOAuthValue(googleOAuthStateKey);removeGoogleOAuthValue(googleOAuthVerifierKey);setError('Google sign-in is unavailable.');setBusy(false);}}
  }
- function endSession(message=''){
+ const endSession=useCallback((message='')=>{
   generation.current++;
   sessionGeneration.current++;
   verifiedAuth.current=undefined;
@@ -184,7 +184,10 @@ export function ConnectedPortal({
   setPassword('');
   setError(message);
   setBusy(false);
- }
+ },[client]);
+ const rescheduleSessionExpired=useCallback((expiredAuth:number)=>{
+  if(client&&verifiedAuth.current===expiredAuth&&client.authContextRevision()!==expiredAuth)endSession(sessionExpiredMessage);
+ },[client,endSession]);
  async function toggle(s:ServiceRow){if(!client||busy||creationLocked)return;const current=generation.current;setBusy(true);setError('');try{await client.setServiceActive(tenant,s.id,!s.active);if(current===generation.current)await load(tenant)}catch(e){if(current===generation.current)setError(e instanceof Error?e.message:'Unable to update service.')}finally{if(current===generation.current)setBusy(false)}}
  const creation=signedIn&&staging&&config.bookingApiOrigin?client?.businessCreationState():undefined,creationLocked=creation?.phase==='checking'||creation?.phase==='creating'||creation?.phase==='unknown'||(creation&&client?.simpleOfferLocked());
  async function openCreatedBusiness(profile:BusinessProfile){if(!client)return;const at=sessionGeneration.current,context=generation.current;const own=await client.memberships();if(context!==generation.current)throw Error('The selected business changed. Open the created business again after reviewing its receipt.');if(at!==sessionGeneration.current)throw Error('The signed-in account changed. Sign in again before opening the created business.');if(!own.some(member=>member.tenant_id===profile.tenantId&&member.role==='BUSINESS_OWNER'))throw Error('The created business owner membership could not be verified. The creation receipt is retained. Refresh it before opening.');setMembers(own);setTenant(profile.tenantId);await load(profile.tenantId);}
@@ -245,7 +248,7 @@ export function ConnectedPortal({
     {members.length > 0 && <><label>Business<select disabled={busy||creationLocked} value={tenant} onChange={e => {setTenant(e.target.value); void load(e.target.value)}}>
      {members.map(m => <option key={m.tenant_id} value={m.tenant_id}>{m.tenant_id}  -  {m.role}</option>)}
     </select></label><button disabled={busy} onClick={() => void load(tenant)}>Refresh</button></>}
-   </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} <ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/> {members.length === 0 ? <p>No business membership is assigned to this account.</p> : <PortalRoutes mode="connected" dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={<ConnectedSettings client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={<ConnectedBookingDetail client={client} tenantId={tenant} services={services} canReadPaymentSummary={role==='BUSINESS_OWNER'&&!!config.bookingApiOrigin}/>} services={serviceList} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
+   </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} <ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/> {members.length === 0 ? <p>No business membership is assigned to this account.</p> : <PortalRoutes mode="connected" dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={<ConnectedSettings client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={<ConnectedBookingDetail client={client} tenantId={tenant} services={services} canReadPaymentSummary={role==='BUSINESS_OWNER'&&!!config.bookingApiOrigin} canRescheduleService={staging&&role==='BUSINESS_OWNER'&&!!config.bookingApiOrigin} onRescheduleSessionExpired={rescheduleSessionExpired}/>} services={serviceList} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
   {error && <p role="alert">{error}</p>}
  </PortalShell>;
 }

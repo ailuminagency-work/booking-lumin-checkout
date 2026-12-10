@@ -16,6 +16,8 @@ import {createPaidJourneyHoldWriter} from './paid-journey-hold';
 import {createPaidJourneyHoldReader} from './paid-journey-hold-read';
 import {createBookingFormAnswersReader} from './booking-form-answers';
 import {createOwnerBookingPaymentSummaryReader} from './owner-booking-payment-summary';
+import {createOwnerServiceSlotRescheduler} from './owner-booking-service-reschedule';
+import {createOwnerServiceSlotRescheduleDiscovery} from './owner-booking-service-reschedule-discovery';
 import {createOwnerBookingTestReceiptReader} from './owner-booking-test-receipt';
 import {createNotificationPlannerConfigApi} from './notification-planner-config';
 import {createConfirmationReceiptStatusReader} from './confirmation-receipt-status';
@@ -212,6 +214,9 @@ function main(): void {
     ...(paymentAttentionVisibilityEnabled(process.env)?{ownerPaymentAttention:createOwnerPaymentAttentionReader(pool)}:{}),
     ...(paymentAttentionAcknowledgmentEnabled(process.env)?{ownerPaymentAttentionAcknowledger:createOwnerPaymentAttentionAcknowledger(pool)}:{}),
     ...(ownerBookingOperationsEnabled(process.env)?{bookingFormAnswers:createBookingFormAnswersReader(pool),ownerBookings:createOwnerBookingsListReader(pool),ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),ownerPaymentReviews:createOwnerPaymentReviewsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerBookingPaymentSummary:createOwnerBookingPaymentSummaryReader(pool),ownerBookingTestReceipt:createOwnerBookingTestReceiptReader(pool),ownerBookingCancel:createOwnerBookingCancelWriter(pool)}:{}),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_SERVICE_RESCHEDULE==='1'&&ownerBookingOperationsEnabled(process.env)&&mockPaymentsEnabled(process.env)?{
+     ownerServiceReschedule:{discover:createOwnerServiceSlotRescheduleDiscovery(pool),move:createOwnerServiceSlotRescheduler(pool)},
+    }:{}),
     // Its OWN flag: a deployment may want the booking surfaces on before any
     // payment connection exists to look at, and this one is read-only.
     ...(paymentConnectionVisibilityEnabled(process.env)?{ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool)}:{}),
