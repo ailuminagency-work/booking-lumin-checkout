@@ -16,12 +16,13 @@ it('validates draft receipt before commit and rejects forged saved revision',asy
 it('feature is default-closed and production-legal, independent from fake payment',()=>{expect(detailingPublicationEnabled({})).toBe(false);expect(detailingPublicationEnabled({BOOKING_LUMIN_ENV:'production',BOOKING_LUMIN_DETAILING_PUBLICATION:'1'})).toBe(true);expect(detailingPublicationEnabled({BOOKING_LUMIN_ENV:'staging',BOOKING_LUMIN_DETAILING_PUBLICATION:'1'})).toBe(true);expect(detailingPublicationEnabled({BOOKING_LUMIN_ENV:'staging',BOOKING_LUMIN_FAKE_PAYMENTS:'1'})).toBe(false);});
 const fulfillmentInput={schemaVersion:2 as const,expectedDraftRevision:1,allowedOrigins:[customerOrigin],
  fulfillmentPolicy:{schemaVersion:1 as const,locations:[{locationId:'van-service',mode:'mobile' as const},{locationId:'at-studio',mode:'shop' as const}]}};
-it('binds explicit fulfillment classifications through the versioned publication operation and returns the unchanged publication receipt',async()=>{
+it('binds explicit fulfillment classifications through the versioned publication operation and returns the matching versioned Checkout link',async()=>{
  const fixture=db((_sql:string,args:unknown[])=>({
   publication:{flowId:flow,draftRevision:1,versionId:args[4],installationId:args[5],renderSchemaVersion:7,replayed:false},
   fulfillmentPolicy:{...fulfillmentInput.fulfillmentPolicy,locations:[...fulfillmentInput.fulfillmentPolicy.locations].reverse()},
  }));
  const {publication}=await fixture.api.publishWithFulfillment(actor,tenant,flow,fulfillmentInput);
+ expect(publication.hostedPath).toBe('/checkout/detailing/flow/'+publication.installationId);
  expect(Object.keys(publication)).toEqual(['versionId','installationId','renderSchemaVersion','hostedPath']);
  expect(fixture.query).toHaveBeenCalledWith(expect.stringContaining('public.publish_detailing_draft_with_fulfillment'),
   [actor,tenant,flow,1,publication.versionId,publication.installationId,JSON.stringify([customerOrigin]),JSON.stringify(fulfillmentInput.fulfillmentPolicy)]);

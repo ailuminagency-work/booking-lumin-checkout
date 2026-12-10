@@ -3,7 +3,7 @@ import {capabilityEnabled} from './capability-flags';
 import {isDeepStrictEqual} from 'node:util';
 import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod';
-import {SaveDetailingDraft,DetailingDraft,PublishDetailingDraft,PublishDetailingDraftWithFulfillment,DetailingFulfillmentPolicy,DetailingPublicationReceipt,DetailingOfferReceipt,buildDetailingService,DetailingQuoteInput,DetailingQuoteReceipt,DetailingSchedulingReceipt,Selection,Service} from '@lumin/contracts';
+import {SaveDetailingDraft,DetailingDraft,PublishDetailingDraft,PublishDetailingDraftWithFulfillment,DetailingFulfillmentPolicy,DetailingPublicationReceipt,DetailingFulfillmentPublicationReceipt,DetailingOfferReceipt,buildDetailingService,DetailingQuoteInput,DetailingQuoteReceipt,DetailingSchedulingReceipt,Selection,Service} from '@lumin/contracts';
 import {DetailingCatalogRender} from '@lumin/workflow';
 import {createPricingEngine} from '@lumin/core';
 import {FlowError} from './repository';
@@ -14,22 +14,27 @@ export const DetailingSessionResult=z.object({expiresAt:z.string().datetime({off
 export {DetailingQuoteReceipt};
 export const detailingPublicationEnabled=(env:Record<string,string|undefined>)=>capabilityEnabled(env,'BOOKING_LUMIN_DETAILING_PUBLICATION');
 export interface DetailingPublicationApi{save(actor:string,tenant:string,flow:string,input:SaveDetailingDraft):Promise<DetailingDraft>;read(actor:string,tenant:string,flow:string):Promise<DetailingDraft>;publish(actor:string,tenant:string,flow:string,input:PublishDetailingDraft):Promise<DetailingPublicationReceipt>;recover(actor:string,tenant:string,flow:string):Promise<DetailingPublicationReceipt>;session(installation:string,hash:string,origin:string):Promise<z.infer<typeof DetailingSessionResult>>;quote(hash:string,origin:string,input:DetailingQuoteInput):Promise<DetailingQuoteReceipt>;}
-type DetailingFulfillmentPublisher=DetailingPublicationApi&{
- publishWithFulfillment(actor:string,tenant:string,flow:string,input:PublishDetailingDraftWithFulfillment):Promise<DetailingPublicationReceipt>;
+export type DetailingFulfillmentPublisher=DetailingPublicationApi&{
+ publishWithFulfillment(actor:string,tenant:string,flow:string,input:PublishDetailingDraftWithFulfillment):Promise<DetailingFulfillmentPublicationReceipt>;
+ recoverWithFulfillment(actor:string,tenant:string,flow:string):Promise<DetailingFulfillmentPublicationReceipt>;
 };
 function invalid():never{throw new FlowError('INVALID_REQUEST');}
 function parse<T extends z.ZodTypeAny>(schema:T,value:unknown):z.output<T>{const p=schema.safeParse(value);if(!p.success)invalid();return p.data;}
 function validate<T extends z.ZodTypeAny>(schema:T,value:unknown):z.output<T>{const p=schema.safeParse(value);if(!p.success)throw new FlowError('INTERNAL_ERROR');return p.data;}
-function receipt(r:z.infer<typeof Publication>):DetailingPublicationReceipt{return DetailingPublicationReceipt.parse({flowId:r.flowId,draftRevision:r.draftRevision,publication:{versionId:r.versionId,installationId:r.installationId,renderSchemaVersion:7,hostedPath:`/checkout/flow/${r.installationId}`}});}
+function receipt(r:z.infer<typeof Publication>, fulfillment=false):DetailingPublicationReceipt {
+ const schema=fulfillment?DetailingFulfillmentPublicationReceipt:DetailingPublicationReceipt;
+ const prefix=fulfillment?'/checkout/detailing/flow/':'/checkout/flow/';
+ return schema.parse({flowId:r.flowId,draftRevision:r.draftRevision,publication:{versionId:r.versionId,installationId:r.installationId,renderSchemaVersion:7,hostedPath:prefix+r.installationId}});
+}
 export function createDetailingPublicationApi(pool:Pool,approvedInput:readonly string[],clock=()=>Date.now()):DetailingFulfillmentPublisher{
  const approved=parse(Origins,[...approvedInput]);
  async function tx<T>(fn:(client:PoolClient)=>Promise<T>):Promise<T>{const c=await pool.connect();let broken=false;try{await c.query('begin isolation level read committed');await c.query("set local statement_timeout='5s'");await c.query("set local lock_timeout='3s'");await c.query('set local role service_role');const r=await fn(c);await c.query('commit');return r;}catch(e){try{await c.query('rollback');}catch{broken=true;}if(e instanceof FlowError)throw e;const code=(e as {code?:string}).code;throw new FlowError(code==='42501'?'FORBIDDEN':code==='P0002'?'NOT_AVAILABLE':code==='0A000'?'UNSUPPORTED_CONFIG':code==='22023'?'INVALID_REQUEST':['23505','40001','40P01','55P03','57014'].includes(code??'')?'CONFLICT':'INTERNAL_ERROR');}finally{c.release(broken);}}
  async function rpc(c:PoolClient,sql:string,args:unknown[]){const r=await c.query(sql,args);if(r.rows.length!==1)throw new FlowError('INTERNAL_ERROR');return r.rows[0]?.result;}
  const ids=(a:string,t:string,f:string)=>parse(z.tuple([Id,Id,Id]),[a,t,f]);
- const checkedReceipt=(publication:z.infer<typeof Publication>,flow:string,revision:number,version:string,installation:string)=>{
+ const checkedReceipt=(publication:z.infer<typeof Publication>,flow:string,revision:number,version:string,installation:string,fulfillment=false)=>{
   if(publication.flowId!==flow||publication.draftRevision!==revision||typeof publication.replayed!=='boolean'||
      (!publication.replayed&&(publication.versionId!==version||publication.installationId!==installation)))throw new FlowError('INTERNAL_ERROR');
-  return receipt(publication);
+  return receipt(publication,fulfillment);
  };
  const renderCheck=(value:unknown)=>{const v=validate(DetailingSessionResult,value);if(Date.parse(v.expiresAt)<=clock())throw new FlowError('FORBIDDEN');return v;};
  const Context=z.object({service:DetailingOfferReceipt.shape.service,catalog:DetailingCatalogRender.shape.catalog,scheduling:DetailingSchedulingReceipt,render:DetailingCatalogRender,installationId:Id,expiresAt:z.string().datetime({offset:true})}).strict();
@@ -37,7 +42,13 @@ export function createDetailingPublicationApi(pool:Pool,approvedInput:readonly s
  return{
  save:async(a,t,f,input)=>{[a,t,f]=ids(a,t,f);const b=parse(SaveDetailingDraft,input);return tx(async c=>{const r=validate(DetailingDraft,await rpc(c,'select public.save_detailing_draft($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::bigint,$6::text,$7::text,$8::text) result',[a,t,f,b.serviceId,b.expectedRevision,b.name,b.presentation.accentColor,b.presentation.layout]));if(r.flowId!==f||r.revision!==b.expectedRevision+1||r.serviceId!==b.serviceId||r.name!==b.name||!isDeepStrictEqual(r.presentation,b.presentation))throw new FlowError('INTERNAL_ERROR');return r;});},
  read:async(a,t,f)=>{[a,t,f]=ids(a,t,f);return tx(async c=>{const r=validate(DetailingDraft,await rpc(c,'select public.get_detailing_draft($1::uuid,$2::uuid,$3::uuid) result',[a,t,f]));if(r.flowId!==f)throw new FlowError('INTERNAL_ERROR');return r;});},
- publish:async(a,t,f,input)=>{[a,t,f]=ids(a,t,f);const b=parse(PublishDetailingDraft,input);if(b.allowedOrigins.some(o=>!approved.includes(o)))throw new FlowError('FORBIDDEN');const version=randomUUID(),installation=randomUUID();return tx(async c=>{const r=validate(Publication,await rpc(c,'select public.publish_detailing_draft($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::uuid,$6::uuid,$7::jsonb) result',[a,t,f,b.expectedDraftRevision,version,installation,JSON.stringify(b.allowedOrigins)]));return checkedReceipt(r,f,b.expectedDraftRevision,version,installation);});},
+ publish:async(a,t,f,input)=>{[a,t,f]=ids(a,t,f);const b=parse(PublishDetailingDraft,input);if(b.allowedOrigins.some(o=>!approved.includes(o)))throw new FlowError('FORBIDDEN');const version=randomUUID(),installation=randomUUID();return tx(async c=>{const r=validate(Publication,await rpc(c,'select public.publish_detailing_draft($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::uuid,$6::uuid,$7::jsonb) result',[a,t,f,b.expectedDraftRevision,version,installation,JSON.stringify(b.allowedOrigins)]));const saved=checkedReceipt(r,f,b.expectedDraftRevision,version,installation);
+  if(r.replayed){
+   // The shared issuer can replay either policy. Only the legacy owner read verifies a usable V1 link.
+   const active=validate(Publication,await rpc(c,'select public.owner_detailing_publication($1::uuid,$2::uuid,$3::uuid,$4::jsonb) result',[a,t,f,JSON.stringify(approved)]));
+   if(!isDeepStrictEqual(receipt(active),saved))throw new FlowError('CONFLICT');
+  }
+  return saved;});},
  // The current HTTP publisher still uses the v1 method. Opt-in publication awaits an address-aware request path.
  publishWithFulfillment:async(a,t,f,input)=>{
   [a,t,f]=ids(a,t,f);
@@ -51,7 +62,15 @@ export function createDetailingPublicationApi(pool:Pool,approvedInput:readonly s
    const expected=new Map(body.fulfillmentPolicy.locations.map(({locationId,mode})=>[locationId,mode]));
    if(bound.fulfillmentPolicy.locations.length!==expected.size||
       bound.fulfillmentPolicy.locations.some(({locationId,mode})=>expected.get(locationId)!==mode))throw new FlowError('INTERNAL_ERROR');
-   return checkedReceipt(bound.publication,f,body.expectedDraftRevision,version,installation);
+   return checkedReceipt(bound.publication,f,body.expectedDraftRevision,version,installation,true);
+  });
+ },
+ recoverWithFulfillment:async(a,t,f)=>{
+  [a,t,f]=ids(a,t,f);
+  return tx(async c=>{
+   const r=validate(Publication,await rpc(c,'select public.owner_detailing_fulfillment_publication($1::uuid,$2::uuid,$3::uuid,$4::jsonb) result',[a,t,f,JSON.stringify(approved)]));
+   if(r.flowId!==f)throw new FlowError('INTERNAL_ERROR');
+   return receipt(r,true);
   });
  },
  recover:async(a,t,f)=>{[a,t,f]=ids(a,t,f);return tx(async c=>{const r=validate(Publication,await rpc(c,'select public.owner_detailing_publication($1::uuid,$2::uuid,$3::uuid,$4::jsonb) result',[a,t,f,JSON.stringify(approved)]));if(r.flowId!==f)throw new FlowError('INTERNAL_ERROR');return receipt(r);});},

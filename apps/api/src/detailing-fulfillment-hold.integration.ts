@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
+import {createDetailingFulfillmentCustomerClient, DetailingFulfillmentCustomerError} from '../../../packages/runtime-client/src/detailing-fulfillment-customer';
 import {createFlowHttpServer} from './http';
 import {createAvailabilityReader, createFlowRepository} from './repository';
 import {localPool, LOCAL_FIXTURE as fixture} from './fixtures';
@@ -12,6 +13,7 @@ import {createDetailingFulfillmentReservationApi} from './detailing-fulfillment-
 import {createDetailingFulfillmentHoldApi} from './detailing-fulfillment-hold';
 import {createDetailingFulfillmentTestPaymentReadiness} from './detailing-fulfillment-payment-readiness';
 import {createDetailingFulfillmentTestPayment} from './detailing-fulfillment-test-payment';
+import {createDetailingFulfillmentCustomerApi} from './detailing-fulfillment-http';
 import {createBookingConfirmation} from './confirmation';
 import {createReservationWriter} from './reservation';
 import {createMockPaymentWriter} from './mock-payment';
@@ -20,7 +22,7 @@ assert.equal(process.env.LOCAL_HARNESS, '1');
 assert.equal(process.env.FLOW_TEST_DISPOSABLE, '1');
 assert.equal(process.env.PGHOST, '127.0.0.1');
 assert.equal(process.env.PGUSER, 'postgres');
-assert.match(process.env.PGDATABASE ?? '', /^lumin_detailing_014[79]_[a-z0-9_]+$/);
+assert.match(process.env.PGDATABASE ?? '', /^lumin_detailing_01(?:47|49|54)_[a-z0-9_]+$/);
 assert.match(process.env.PGPORT ?? '', /^\d{4,5}$/);
 for (const key of ['DATABASE_URL', 'PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGPASSFILE', 'PGOPTIONS']) {
   assert.equal(process.env[key], undefined);
@@ -32,7 +34,8 @@ const actor = randomUUID();
 const ownerToken = randomUUID();
 const origin = fixture.customerOrigin;
 const origins = [origin];
-const env = {BOOKING_LUMIN_ENV: 'staging', BOOKING_LUMIN_FAKE_PAYMENTS: '1', BOOKING_LUMIN_DETAILING_PUBLICATION: '1'};
+const env = {BOOKING_LUMIN_ENV: 'staging', BOOKING_LUMIN_FAKE_PAYMENTS: '1', BOOKING_LUMIN_DETAILING_PUBLICATION: '1',
+  BOOKING_LUMIN_DETAILING_FULFILLMENT: '1'};
 const sessionApi = createDetailingFulfillmentSessionApi(pool, origins);
 const drafts = createDetailingFulfillmentReservationApi(pool, origins);
 const holds = createDetailingFulfillmentHoldApi(pool, origins);
@@ -43,8 +46,10 @@ const server = createFlowHttpServer({
   ownerOrigins: [fixture.ownerOrigin], customerOrigins: origins,
   availability: createAvailabilityReader(pool), detailingPublication: true,
   detailingPublicationApi: createDetailingPublicationApi(pool, origins),
+  detailingFulfillmentOwner: createDetailingPublicationApi(pool, origins),
   detailingReservationApi: createDetailingReservationApi(pool, origins),
   detailingPaymentApi: createDetailingPaymentApi(pool, origins, env),
+  detailingFulfillmentCustomer: createDetailingFulfillmentCustomerApi(pool, origins, env),
   reservation: createReservationWriter(pool), mockPayment: createMockPaymentWriter(pool, env),
   confirmation: createBookingConfirmation(pool),
 });
@@ -158,9 +163,44 @@ async function seedOffer() {
 }
 
 try {
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const service = await seedOffer();
   const legacy = await createPublication(service, false);
   const policy = await createPublication(service, true);
+  const publications = createDetailingPublicationApi(pool, origins);
+  const published = await publications.publishWithFulfillment(actor, tenant, policy.flow, {
+    schemaVersion: 2, expectedDraftRevision: 1, allowedOrigins: origins,
+    fulfillmentPolicy: {schemaVersion: 1, locations: [
+      {locationId: 'mobile', mode: 'mobile'}, {locationId: 'shop', mode: 'shop'},
+    ]},
+  });
+  assert.equal(published.publication.hostedPath, '/checkout/detailing/flow/' + policy.installation);
+  const legacyInput={expectedDraftRevision:1,allowedOrigins:origins};
+  await assert.rejects(publications.publish(actor,tenant,policy.flow,legacyInput),{code:'UNSUPPORTED_CONFIG'});
+  const legacyPublication=await publications.publish(actor,tenant,legacy.flow,legacyInput);
+  assert.equal(legacyPublication.publication.hostedPath,'/checkout/flow/'+legacy.installation);
+  assert.deepEqual(await publications.recoverWithFulfillment(actor, tenant, policy.flow), published);
+  const path='/api/detailing-flows/'+policy.flow+'/fulfillment-publication?tenantId='+tenant;
+  const saved=await request(path, {schemaVersion: 2, expectedDraftRevision: 1, allowedOrigins: origins,
+    fulfillmentPolicy: {schemaVersion: 1, locations: [{locationId:'mobile',mode:'mobile'},{locationId:'shop',mode:'shop'}]}});
+  assert.equal(saved.status,200);
+  assert.deepEqual(saved.body.data,published);
+  const read=await request(path,undefined);
+  assert.equal(read.status,200);
+  assert.deepEqual(read.body.data,published);
+  assert.equal((await request(path,undefined,fixture.ownerOrigin,'signed-out-test')).status,401);
+  assert.equal((await request(path,undefined,fixture.customerOrigin)).status,403);
+  const stale=await createPublication(service,true);
+  await publications.save(actor,tenant,stale.flow,{
+    expectedRevision: 1, serviceId:service, name:'Revised Detailing menu',
+    presentation:{accentColor:'#4f46e5',layout:'stacked'},
+  });
+  await assert.rejects(publications.recoverWithFulfillment(actor,tenant,stale.flow),{code:'NOT_AVAILABLE'});
+  assert.equal((await publications.recover(actor, tenant, legacy.flow)).publication.hostedPath,
+    '/checkout/flow/' + legacy.installation);
+  await assert.rejects(publications.recoverWithFulfillment(actor, tenant, legacy.flow), {code: 'UNSUPPORTED_CONFIG'});
+  await assert.rejects(publications.recoverWithFulfillment(randomUUID(), tenant, policy.flow), {code: 'NOT_AVAILABLE'});
+  await assert.rejects(publications.recoverWithFulfillment(actor, randomUUID(), policy.flow), {code: 'NOT_AVAILABLE'});
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const {rows} = await pool.query(`select
       has_table_privilege($1,'lumin.detailing_fulfillment_hold_permits','SELECT,INSERT,UPDATE,DELETE') permits,
@@ -168,7 +208,6 @@ try {
       has_function_privilege($1,'public.reserve_detailing_fulfillment_hold(text,text,jsonb,text,jsonb,jsonb,timestamptz,jsonb)','EXECUTE') writer`, [role]);
     assert.deepEqual(rows[0], {permits: false, leaf: false, writer: role === 'service_role'});
   }
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const ownerPath = (route: string) => `/api/${route}?tenantId=${tenant}`;
   const day = new Date();
   day.setUTCDate(day.getUTCDate() + 1);
@@ -401,6 +440,79 @@ try {
     has_function_privilege('service_role','payment_internal.confirm_scoped_payment(uuid)','EXECUTE') direct`);
   assert.deepEqual(locks, {permits: 0, accessible: false, direct: false});
   console.log('PASS Detailing V2 evidence/confirmation, exact rollback and uncertain commit replay, V1 compatibility, hold deadlines, and read-only readiness');
+
+  const v2Install = '/api/detailing-fulfillment-installations/';
+  const v2Flow = '/api/detailing-fulfillment-flow-sessions/';
+  assert.equal((await request(v2Install+legacy.installation+'/sessions', {}, origin, '')).status, 422);
+  assert.equal((await request('/api/detailing-installations/'+policy.installation+'/sessions', {}, origin, '')).status, 422);
+  assert.equal((await request(v2Install+policy.installation+'/sessions', {}, fixture.ownerOrigin, '')).status, 403);
+  assert.equal((await request(v2Flow+'location?locationId=mobile', undefined, origin, independentLegacyToken)).status, 401);
+  const active = await request(v2Install+policy.installation+'/sessions', {}, origin, '');
+  assert.equal(active.status, 200);
+  assert.equal((await request(v2Flow+'location?locationId=mobile&locationId=shop', undefined, origin, active.body.data.sessionToken)).status, 400);
+  const serverBase = 'http://127.0.0.1:'+(server.address() as {port:number}).port;
+  let loseAcknowledgement = true;
+  const checkoutFetch: typeof fetch = async (target, options) => {
+    const headers = new Headers(options?.headers);
+    headers.set('Origin',origin);
+    const response = await fetch(target, {...options,headers});
+    assert.equal(response.headers.get('access-control-allow-origin'), origin);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    if (loseAcknowledgement && String(target).endsWith('/mock-payment') && response.ok) {
+      loseAcknowledgement = false;
+      await response.arrayBuffer();
+      throw Error('Synthetic browser acknowledgement loss');
+    }
+    return response;
+  };
+  const range = {from:day.toISOString(),to:new Date(day.getTime()+86_400_000-1).toISOString()};
+  const shopInstallation = (await createPublication(service, true)).installation;
+  for (const mode of ['mobile','shop'] as const) {
+    const installation = mode === 'mobile' ? policy.installation : shopInstallation;
+    const sdk = createDetailingFulfillmentCustomerClient(serverBase,true,checkoutFetch);
+    const issued = await sdk.session(installation);
+    assert.equal(issued.schemaVersion,2);
+    assert.equal(issued.installationId,installation);
+    assert.ok(!('sessionToken' in issued));
+    const location = await sdk.readLocation(mode);
+    assert.equal(location.mode,mode);
+    assert.equal(location.addressRequired,mode==='mobile');
+    const selection = {...shop.selection, locationId:mode};
+    const quote = await sdk.quote(selection);
+    const amount = mode === 'mobile' ? 17000 : 15000;
+    assert.deepEqual(quote.pricing.total,{amount,currency:'USD'});
+    const offered = await sdk.availability(range);
+    assert.equal(offered.locationId,mode);
+    assert.ok(offered.slots.length > 0);
+    const booked = await sdk.request({
+      schemaVersion:2,idempotencyKey:'detail-http-route-'+mode,selection,customer,
+      requestedStart:offered.slots[0]!.start,...(location.addressRequired?{address}:{}),
+    });
+    const held = await sdk.hold();
+    assert.equal(held.bookingId,booked.bookingId);
+    assert.equal((await sdk.readiness()).holdId,held.holdId);
+    let paymentClient = sdk;
+    if (mode === 'mobile') {
+      await assert.rejects(() => sdk.mockPayment(), error => error instanceof DetailingFulfillmentCustomerError && error.delivery === 'unverified');
+      assert.equal(sdk.operation().phase, 'payment_unknown');
+      const remount = createDetailingFulfillmentCustomerClient(serverBase,true,checkoutFetch);
+      await assert.rejects(() => remount.session(shopInstallation),{code:'CONFLICT'});
+      sdk.invalidate();
+      assert.deepEqual(await remount.session(installation),issued);
+      assert.equal(remount.operation().phase,'payment_unknown');
+      paymentClient = remount;
+    }
+    const paid = await (mode === 'mobile' ? paymentClient.retryMockPayment() : paymentClient.mockPayment());
+    assert.equal(paid.replayed,mode === 'mobile');
+    assert.equal(paid.reference,booked.reference);
+    assert.deepEqual(paid.total,{amount,currency:'USD'});
+    await assertOneConfirmation(booked.bookingId,paid.paymentId,held.holdId,amount);
+  }
+  for (const role of ['anon','authenticated','service_role']) {
+    const scope = await pool.query("select has_function_privilege($1,'public.resolve_detailing_fulfillment_offer(text,text,jsonb,text)','EXECUTE') as allowed",[role]);
+    assert.equal(scope.rows[0]?.allowed,role==='service_role');
+  }
+  console.log('PASS routed Detailing V2 Mobile and Shop SDK/API quote, availability, hold and simulated confirmation with V1 separation');
 } finally {
   server.closeAllConnections();
   if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

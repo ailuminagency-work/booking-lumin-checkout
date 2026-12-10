@@ -2558,3 +2558,4 @@ export { readPublicRuntimeConfig, type PublicRuntimeConfig, type RuntimeEnvironm
 
 
 export * from './detailing-customer';
+export * from './detailing-fulfillment-customer';

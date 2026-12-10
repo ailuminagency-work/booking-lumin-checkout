@@ -25,7 +25,14 @@ export const PublishDetailingDraftWithFulfillment=PublishDetailingDraft.extend({
  fulfillmentPolicy:DetailingFulfillmentPolicy,
 }).strict();
 export type PublishDetailingDraftWithFulfillment=z.infer<typeof PublishDetailingDraftWithFulfillment>;
-export const DetailingPublicationReceipt=z.object({flowId:Id,draftRevision:Revision,publication:z.object({versionId:Id,installationId:Id,renderSchemaVersion:z.literal(7),hostedPath:z.string()}).strict().refine(r=>r.hostedPath===`/checkout/flow/${r.installationId}`)}).strict();
+function publicationReceipt(pathPrefix: '/checkout/flow/' | '/checkout/detailing/flow/') {
+ const publication=z.object({versionId:Id,installationId:Id,renderSchemaVersion:z.literal(7),hostedPath:z.string()}).strict()
+  .refine(value=>value.hostedPath===pathPrefix+value.installationId);
+ return z.object({flowId:Id,draftRevision:Revision,publication}).strict();
+}
+export const DetailingPublicationReceipt=publicationReceipt('/checkout/flow/');
+export const DetailingFulfillmentPublicationReceipt=publicationReceipt('/checkout/detailing/flow/');
+export type DetailingFulfillmentPublicationReceipt=z.infer<typeof DetailingFulfillmentPublicationReceipt>;
 export type DetailingPublicationReceipt=z.infer<typeof DetailingPublicationReceipt>;
 
 export const DetailingQuoteInput=z.object({packageId:CatalogKey,vehicleId:CatalogKey,addonIds:z.array(CatalogKey).max(5).refine(a=>new Set(a).size===a.length),locationId:CatalogKey.optional()}).strict();
