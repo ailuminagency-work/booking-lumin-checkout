@@ -17,7 +17,13 @@ function fixture(signedInActor=actor){
 function setup(client:BusinessImportClient,props:{tenantId?:string;role?:string;staging?:boolean;apiConfigured?:boolean;capabilityConfigured?:boolean}={}){
  return render(<ConnectedBusinessImportDraft client={client} tenantId={tenant} role="BUSINESS_OWNER" staging apiConfigured capabilityConfigured {...props}/>);
 }
-function prepare(){fireEvent.change(screen.getByLabelText('Structured website draft JSON'),{target:{value:JSON.stringify(draft)}});fireEvent.click(screen.getByRole('button',{name:'Review pending website facts'}));}
+function prepare(input=draft){fireEvent.change(screen.getByLabelText('Structured website draft JSON'),{target:{value:JSON.stringify(input)}});fireEvent.click(screen.getByRole('button',{name:'Review pending website facts'}));}
+function priceDraft(quotedText:string,proposedMinorUnits:number,currency='USD'){
+ return CreateBusinessImportDraft.parse({...draft,candidates:[{
+  ...draft.candidates[0]!,id:'quoted-cleaning-price',fieldKey:'price.cleaning',kind:'price',
+  value:{subjectKey:'service.cleaning',quotedText,proposedMinorUnits,currency},
+ }]});
+}
 afterEach(()=>{cleanup();sessionStorage.clear();vi.restoreAllMocks();});
 
 it('keeps disabled or non-owner staging contexts truthful and without import controls',()=>{
@@ -41,6 +47,119 @@ it('reviews source and confidence, saves only after explicit action, then verifi
  expect(f.client.saveBusinessImportDraft).toHaveBeenCalledOnce();expect(f.client.readBusinessImportDraft).toHaveBeenCalledWith(tenant,draftId);
  const [bound,input]=vi.mocked(f.client.saveBusinessImportDraft).mock.calls[0]!;expect(bound).toBe(tenant);expect(input.draft).toEqual(draft);expect(input.idempotencyKey).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
  expect(screen.getByRole('button',{name:'Read saved pending draft'})).toBeEnabled();expect(screen.queryByRole('button',{name:'Save pending import draft'})).toBeNull();
+});
+it('requires correction of a definite source mismatch before saving a new pending price',async()=>{
+ const f=fixture();setup(f.client);prepare(priceDraft('USD 125.00',20_000));
+ const review=screen.getByRole('region',{name:'Reviewed pending website facts'});
+ expect(within(review).getByText('USD 125.00')).toBeTruthy();
+ expect(within(review).getByText('$200.00 USD')).toBeTruthy();
+ expect(within(review).getByRole('alert')).toHaveTextContent('The proposed amount or currency differs from the supplied quote');
+ const save=within(review).getByRole('button',{name:'Save pending import draft'});
+ expect(save).toBeDisabled();fireEvent.click(save);
+ expect(f.client.saveBusinessImportDraft).not.toHaveBeenCalled();expect(sessionStorage.length).toBe(0);
+
+ const corrected=priceDraft('USD 125.00',12_500);
+ vi.mocked(f.client.readBusinessImportDraft).mockResolvedValue({...receipt,draft:corrected});
+ fireEvent.click(within(review).getByRole('button',{name:'Edit structured draft'}));prepare(corrected);
+ expect(f.client.saveBusinessImportDraft).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Save pending import draft'}));
+ await screen.findByText(/Saved facts verified:/);
+ expect(vi.mocked(f.client.saveBusinessImportDraft).mock.calls[0]![1].draft).toEqual(corrected);
+});
+it.each([
+ ['USD 125',12_500,'USD'],['125.00 USD',12_500,'USD'],
+ ['1.2340 BHD',1_234,'BHD'],['0.123 BHD',123,'BHD'],['JPY 125.0',125,'JPY'],
+ ['CLF 1.2345',12_345,'CLF'],['12 UYI',12,'UYI'],
+ ['USD 90071992547409.91',Number.MAX_SAFE_INTEGER,'USD'],
+])('recognizes equivalent exact amounts without approving %s', (quote,amount,currency)=>{
+ const f=fixture();setup(f.client);prepare(priceDraft(quote,amount,currency));
+ expect(screen.getByText('The proposed amount and currency match the supplied quote. This fact is pending owner review.')).toBeTruthy();
+ expect(screen.getByRole('button',{name:'Save pending import draft'})).toBeEnabled();
+ expect(f.client.saveBusinessImportDraft).not.toHaveBeenCalled();
+});
+it.each(['Starting at USD 125', 'USD 125 per hour', 'USD 125–175', '$125', 'USD 1,250'])(
+ 'requires clarification before saving a numeric proposal with wording %s',quote=>{
+  const f=fixture();setup(f.client);prepare(priceDraft(quote,12_500));
+  expect(screen.getByText(quote)).toBeTruthy();
+  expect(screen.getByText('This wording does not establish a single fixed amount and currency.')).toBeTruthy();
+  expect(screen.getByRole('alert')).toHaveTextContent('The supplied quote needs clarification before saving this numeric proposal.');
+  expect(screen.getByRole('button',{name:'Save pending import draft'})).toBeDisabled();
+  expect(f.client.saveBusinessImportDraft).not.toHaveBeenCalled();
+ });
+it.each([
+ ['EUR 1.250',125,'EUR'],['1.250 EUR',125_000,'EUR'],
+ ['USD 123.000',12_300,'USD'],['BHD 1.234',1_234,'BHD'],
+])('requires locale clarification for grouping-shaped %s', (quote,amount,currency)=>{
+ const f=fixture();setup(f.client);prepare(priceDraft(quote,amount,currency));
+ expect(screen.getByText('Supplied quote',{exact:true}).nextElementSibling?.textContent).toBe(quote);
+ expect(screen.getByRole('alert')).toHaveTextContent('The supplied quote needs clarification before saving this numeric proposal.');
+ expect(screen.getByRole('button',{name:'Save pending import draft'})).toBeDisabled();
+ expect(f.client.saveBusinessImportDraft).not.toHaveBeenCalled();
+});
+it.each(['ZZZ','XXX','XDR','XSU','XAU'])('does not infer a scale or match for %s',currency=>{
+ const f=fixture();setup(f.client);prepare(priceDraft(currency+' 125.00',12_500,currency));
+ expect(screen.getByText('12500 minor units ('+currency+'; currency scale unverified)')).toBeTruthy();
+ expect(screen.getByRole('alert')).toHaveTextContent('The supplied quote needs clarification before saving this numeric proposal.');
+ expect(screen.getByRole('button',{name:'Save pending import draft'})).toBeDisabled();
+ expect(f.client.saveBusinessImportDraft).not.toHaveBeenCalled();
+});
+it('allows an hourly quote to remain pending when the owner marks the proposal for clarification',async()=>{
+ const f=fixture(),original=priceDraft('USD 125 per hour',12_500);
+ const unresolved=CreateBusinessImportDraft.parse({...original,candidates:[{
+  ...original.candidates[0]!,validation:{state:'needs_clarification',reason:'Confirm the billing basis'},
+ }]});
+ vi.mocked(f.client.readBusinessImportDraft).mockResolvedValue({...receipt,draft:unresolved});
+ setup(f.client);prepare(unresolved);
+ expect(screen.getByText('This wording does not establish a single fixed amount and currency.')).toBeTruthy();
+ expect(f.client.saveBusinessImportDraft).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Save pending import draft'}));
+ await screen.findByText(/Saved facts verified:/);
+ expect(vi.mocked(f.client.saveBusinessImportDraft).mock.calls[0]![1].draft).toEqual(unresolved);
+});
+it.each(['EUR 125', 'USD 125.0001'])('holds a definite incompatible amount or currency %s for correction',quote=>{
+ const f=fixture();setup(f.client);prepare(priceDraft(quote,12_500));
+ expect(screen.getByRole('button',{name:'Save pending import draft'})).toBeDisabled();
+ expect(f.client.saveBusinessImportDraft).not.toHaveBeenCalled();
+});
+it('preserves access to an older saved pending draft even when its price differs from the website wording',async()=>{
+ const f=fixture();const oldDraft=priceDraft('USD 125.00',20_000);
+ vi.mocked(f.client.readBusinessImportDraft).mockResolvedValue({...receipt,draft:oldDraft});setup(f.client);
+ fireEvent.change(screen.getByLabelText('Read saved pending draft ID'),{target:{value:draftId}});
+ fireEvent.click(screen.getByRole('button',{name:'Read saved pending draft'}));
+ const saved=await screen.findByRole('region',{name:'Saved pending website facts'});
+ expect(within(saved).getByText('USD 125.00')).toBeTruthy();
+ expect(within(saved).getByText('$200.00 USD')).toBeTruthy();
+ expect(within(saved).getByText(/The proposed amount or currency differs/)).toBeTruthy();
+ expect(f.client.saveBusinessImportDraft).not.toHaveBeenCalled();
+});
+it('lets an owner save a mismatch as explicitly unresolved, without changing the evidence',async()=>{
+ const f=fixture();
+ const quoted=priceDraft('USD 125.00',20_000);
+ const unresolved=CreateBusinessImportDraft.parse({...quoted,candidates:[{
+  ...quoted.candidates[0]!,validation:{state:'needs_clarification',reason:'Website quote and proposal disagree'},
+ }]});
+ vi.mocked(f.client.readBusinessImportDraft).mockResolvedValue({...receipt,draft:unresolved});
+ setup(f.client);prepare(unresolved);
+ expect(screen.getByText('The proposed amount or currency differs from the supplied quote.')).toBeTruthy();
+ expect(screen.getByText('needs_clarification: Website quote and proposal disagree')).toBeTruthy();
+ expect(f.client.saveBusinessImportDraft).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Save pending import draft'}));
+ await screen.findByText(/Saved facts verified:/);
+ expect(vi.mocked(f.client.saveBusinessImportDraft).mock.calls[0]![1].draft).toEqual(unresolved);
+});
+it('replays a frozen earlier mismatch with the exact old key and original pending evidence',async()=>{
+ const f=fixture();
+ const oldDraft=priceDraft('USD 125.00',20_000);
+ const oldAttempt={idempotencyKey:'import-price-attempt-0001',draft:oldDraft};
+ sessionStorage.setItem('booking-lumin-business-import-v1:'+actor+':'+tenant,JSON.stringify({
+  schemaVersion:1,tenantId:tenant,actorId:actor,sourceUrl:oldDraft.websiteUrl,attempt:oldAttempt,
+ }));
+ vi.mocked(f.client.readBusinessImportDraft).mockResolvedValue({...receipt,draft:oldDraft});setup(f.client);
+ const replay=await screen.findByRole('button',{name:'Retry exact pending draft attempt'});
+ expect(f.client.saveBusinessImportDraft).not.toHaveBeenCalled();
+ fireEvent.click(replay);
+ await screen.findByText(/Saved facts verified:/);
+ expect(f.client.saveBusinessImportDraft).toHaveBeenCalledExactlyOnceWith(tenant,oldAttempt);
 });
 it('reports server-disabled capability without a false saved receipt',async()=>{
  const f=fixture();vi.mocked(f.client.saveBusinessImportDraft).mockRejectedValue(new BusinessImportDraftError('UNAVAILABLE','Business import drafts are unavailable in this staging API. Nothing was saved.'));
