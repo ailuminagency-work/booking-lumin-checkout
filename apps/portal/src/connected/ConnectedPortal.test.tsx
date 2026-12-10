@@ -9,7 +9,24 @@ beforeEach(()=>{window.sessionStorage.clear();window.localStorage.clear();});
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();window.sessionStorage.clear();window.localStorage.clear();});
 const catalog=()=>json([{id:service,tenant_id:tenant,name:'Housekeeping',currency:'USD',duration_minutes:60,base_price:12500,active:true}]);
 function setup(role:string,publish:()=>Promise<Response>,readCatalog:()=>Promise<Response>=async()=>catalog()){
- const fetcher=vi.fn(async(input:RequestInfo|URL,_options?:RequestInit)=>{const url=String(input);if(url.includes('/auth/v1/token'))return json({access_token:'synthetic-owner-private-token'});if(url.includes('/auth/v1/user'))return json({id:user});if(url.includes('/tenant_members'))return json([{tenant_id:tenant,role}]);if(url.includes('/services?'))return readCatalog();if(url.includes('/bookings?'))return json([]);if(url.includes('/publish?'))return publish();throw Error('unexpected');});
+ const fetcher=vi.fn(async(input:RequestInfo|URL,options?:RequestInit)=>{
+  const url=new URL(String(input));
+  if(url.pathname==='/auth/v1/token')return json({access_token:'synthetic-owner-private-token'});
+  if(url.pathname==='/auth/v1/user')return json({id:user});
+  if(url.pathname==='/rest/v1/tenant_members')return json([{tenant_id:tenant,role}]);
+  if(url.pathname==='/rest/v1/services')return readCatalog();
+  if(url.pathname==='/rest/v1/bookings')return json([]);
+  if(url.pathname==='/api/business-profile'){
+   expect(role).toBe('BUSINESS_OWNER');
+   expect(url.origin).toBe(config.bookingApiOrigin);
+   expect(url.search).toBe('?tenantId='+tenant);
+   expect(options?.method).toBe('GET');
+   expect(options?.headers).toMatchObject({Authorization:'Bearer synthetic-owner-private-token'});
+   return json({ok:true,data:{schemaVersion:1,tenantId:tenant,businessType:'HOUSEKEEPING',templateVersion:1}});
+  }
+  if(url.href.includes('/publish?'))return publish();
+  throw Error('unexpected');
+ });
  vi.stubGlobal('fetch',fetcher);render(<MemoryRouter initialEntries={['/embed']}><ConnectedPortal config={config} staging/></MemoryRouter>);return fetcher;
 }
 async function login(){fireEvent.change(screen.getByLabelText('Email'),{target:{value:'owner@example.test'}});fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fixture-only'}});fireEvent.click(screen.getByText('Sign in'));await screen.findByText('Sign out');}
@@ -72,7 +89,7 @@ it.each(['Bookings','Dashboard'])('refreshes connected bookings when the owner r
 async function showPublication(){
  // Await the actual lazy module before the default DOM assertion deadline.
  // Compilation speed is not the owner/token behavior this integration asserts.
- await import('./PaidSimplePublisher');
+ await import('./ConnectedOwnerBookingForm');
  await act(async()=>{});
  await screen.findByRole('tab',{name:'Publish'});
  await act(async()=>{});
