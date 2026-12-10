@@ -24,7 +24,7 @@ assert.equal(process.env.LOCAL_HARNESS, '1');
 assert.equal(process.env.FLOW_TEST_DISPOSABLE, '1');
 assert.equal(process.env.PGHOST, '127.0.0.1');
 assert.equal(process.env.PGUSER, 'postgres');
-assert.match(process.env.PGDATABASE ?? '', /^lumin_detailing_01(?:47|49|54|55)_[a-z0-9_]+$/);
+assert.match(process.env.PGDATABASE ?? '', /^lumin_detailing_01(?:47|49|54|55|56)_[a-z0-9_]+$/);
 assert.match(process.env.PGPORT ?? '', /^\d{4,5}$/);
 for (const key of ['DATABASE_URL', 'PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGPASSFILE', 'PGOPTIONS']) {
   assert.equal(process.env[key], undefined);
@@ -542,22 +542,65 @@ try {
   await assertOneConfirmation(independentLegacyDraft.body.data.bookingId, legacyPay.body.data.paymentId,
     independentLegacyHold.body.data.holdId, 15000);
 
-  // A normal scoped session with a short remaining lifetime, seeded only in
-  // the disposable database, exercises actual PostgreSQL deadline enforcement.
+  // Put the original write session near expiry using the disposable setup only.
+  // The two attempts remain normal PostgreSQL draft/hold/checkout operations.
   const shortToken = 'detailing-v2.' + randomBytes(32).toString('base64url');
-  await pool.query(`with deadline as (select clock_timestamp()+interval '7 seconds' expires)
+  const confirmationToken = 'detailing-v2.' + randomBytes(32).toString('base64url');
+  await pool.query(`with deadline as (select clock_timestamp()+interval '12 seconds' expires)
     insert into public.detailing_fulfillment_sessions
       (token_hash,tenant_id,flow_id,version_id,installation_id,service_id,origin,issued_at,expires_at)
-    select $1,$2,$3,$4,$5,$6,$7,expires-interval '15 minutes',expires from deadline`, [
-    createHash('sha256').update(shortToken).digest('hex'), tenant, policy.flow, policy.version, policy.installation, service, origin,
+    select digest,$2,$3,$4,$5,$6,$7,expires-interval '15 minutes',expires
+    from deadline cross join unnest($1::text[]) digest`, [
+    [shortToken, confirmationToken].map(token => createHash('sha256').update(token).digest('hex')),
+    tenant, policy.flow, policy.version, policy.installation, service, origin,
   ]);
   const shortInput = {...shop, requestedStart: slots[10]!.start};
   const shortDraft = await drafts.request(shortToken, origin, shortInput);
   await holds.hold(shortToken, origin, shortInput);
   const beforeExpiry = await draftSnapshot(shortDraft.bookingId);
-  await new Promise(resolve => setTimeout(resolve, 7200));
+  const nextAvailability = await request(ownerPath('availability')+'&'+query, undefined);
+  assert.equal(nextAvailability.status, 200);
+  const recoverySlot = (nextAvailability.body.data.slots as typeof slots)[0];
+  assert.ok(recoverySlot);
+  const recoveryInput = {...shop, requestedStart: recoverySlot.start};
+  const recoveryDraft = await drafts.request(confirmationToken, origin, recoveryInput);
+  const recoveryHold = await holds.hold(confirmationToken, origin, recoveryInput);
+  const recoveryPath = '/api/detailing-fulfillment-installations/'+policy.installation+'/payment-recovery';
+  const recoveryToken = 'dvr_' + randomBytes(32).toString('base64url');
+  const recoveryDigest = createHash('sha256').update(recoveryToken).digest('hex');
+  const recoveryBody = {recoveryDigest};
+  const prepared = await request(recoveryPath, recoveryBody, origin, confirmationToken);
+  assert.equal(prepared.status, 200, JSON.stringify(prepared.body));
+  assert.deepEqual(await request(recoveryPath, recoveryBody, origin, confirmationToken), prepared);
+  assert.equal(Date.parse(prepared.body.data.expiresAt)-Date.parse(prepared.body.data.sessionExpiresAt), 1_800_000);
+  assert.equal((await request(recoveryPath, {recoveryDigest:'b'.repeat(64)}, origin, confirmationToken)).status, 409);
+  assert.deepEqual(await request(recoveryPath, undefined, origin, recoveryToken),
+    {status:200, body:{ok:true, data:{schemaVersion:2, status:'unverified'}}});
+  assert.equal((await request(recoveryPath, undefined, origin, confirmationToken)).status, 401);
+  assert.equal((await request(recoveryPath, recoveryBody, origin, recoveryToken)).status, 401);
+  assert.equal((await request(recoveryPath, undefined, fixture.ownerOrigin, recoveryToken)).status, 403);
+  assert.equal((await request(recoveryPath.replace(policy.installation, legacy.installation), undefined, origin, recoveryToken)).status, 404);
+  const paymentPath = '/api/detailing-fulfillment-flow-sessions/mock-payment';
+  const payment = await request(paymentPath, recoveryInput, origin, confirmationToken);
+  assert.equal(payment.status, 200);
+  assert.equal(payment.body.data.reference, recoveryDraft.reference);
+  await new Promise(resolve => setTimeout(resolve, Math.max(1, Date.parse(prepared.body.data.sessionExpiresAt) - Date.now() + 100)));
   await assert.rejects(() => payTest(shortToken, origin, shortInput), {code: 'FORBIDDEN', delivery: 'rejected'});
   assert.deepEqual(await draftSnapshot(shortDraft.bookingId), beforeExpiry);
+  assert.equal((await request(paymentPath, recoveryInput, origin, confirmationToken)).status, 403);
+  assert.equal((await request(paymentPath, recoveryInput, origin, recoveryToken)).status, 401);
+  const recoveredAfterExpiry = await request(recoveryPath, undefined, origin, recoveryToken);
+  assert.deepEqual(recoveredAfterExpiry, {status:200, body:{ok:true, data:{
+    schemaVersion:2, status:'confirmed', simulated:true, installationId:policy.installation, versionId:policy.version,
+    serviceId:service, reference:recoveryDraft.reference, slot:recoveryDraft.slot, total:{amount:15000,currency:'USD'},
+  }}});
+  await assertOneConfirmation(recoveryDraft.bookingId,payment.body.data.paymentId,recoveryHold.holdId,15000);
+  const recoveryPrivileges = await pool.query(`select
+    has_table_privilege('service_role','public.detailing_fulfillment_payment_recoveries','SELECT') raw,
+    has_function_privilege('anon','public.read_detailing_fulfillment_payment_recovery(text,uuid,text,jsonb)','EXECUTE') anon,
+    has_function_privilege('authenticated','public.read_detailing_fulfillment_payment_recovery(text,uuid,text,jsonb)','EXECUTE') authenticated`);
+  assert.deepEqual(recoveryPrivileges.rows,[{raw:false,anon:false,authenticated:false}]);
+  console.log('PASS Detailing expiry recovery reads one exact committed result without a second payment or customer data');
   const {rows: [locks]} = await pool.query(`select
     (select count(*)::int from lumin.detailing_fulfillment_confirmation_permits) permits,
     has_table_privilege('service_role','lumin.detailing_fulfillment_confirmation_permits','SELECT,INSERT,UPDATE,DELETE') accessible,

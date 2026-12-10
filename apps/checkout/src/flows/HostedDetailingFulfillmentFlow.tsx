@@ -11,6 +11,8 @@ import {
 import {
   createDetailingFulfillmentCustomerClient,
   DetailingFulfillmentCustomerError,
+  parseDetailingPaymentRecoveryCredential,
+  type DetailingPaymentRecoveryCredential,
 } from '@lumin/runtime-client';
 
 type CustomerClient = ReturnType<typeof createDetailingFulfillmentCustomerClient>;
@@ -64,25 +66,29 @@ type Attempt =
   | {kind: 'held'; request: DetailingFulfillmentRequestReceipt; hold: DetailingFulfillmentHoldReceipt}
   | {kind: 'payment-unknown'; request: DetailingFulfillmentRequestReceipt; hold: DetailingFulfillmentHoldReceipt}
   | {kind: 'existing-request'}
-  | {kind: 'confirmed'; payment: DetailingFulfillmentTestPaymentReceipt};
+  | {kind: 'confirmed'; payment: Pick<DetailingFulfillmentTestPaymentReceipt, 'reference' | 'slot' | 'total'>};
 
 function definitelyUnsent(error: unknown) {
   return error instanceof DetailingFulfillmentCustomerError &&
     (error.delivery === 'not_sent' || error.delivery === 'rejected');
 }
 
-function needsPaymentVerification(key: string) {
+function storedPaymentAttempt(key: string): {pending: boolean; credential?: DetailingPaymentRecoveryCredential} {
   try {
-    return sessionStorage.getItem(key) === 'pending';
+    const value = sessionStorage.getItem(key);
+    if (value === null) return {pending: false};
+    if (value === 'pending') return {pending: true};
+    return {pending: true, credential: parseDetailingPaymentRecoveryCredential(JSON.parse(value))};
   } catch {
-    return false;
+    return {pending: true};
   }
 }
 
-function recordPaymentAttempt(key: string) {
+function recordPaymentAttempt(key: string, credential: DetailingPaymentRecoveryCredential) {
   try {
-    sessionStorage.setItem(key, 'pending');
-    return needsPaymentVerification(key);
+    const value = JSON.stringify(credential);
+    sessionStorage.setItem(key, value);
+    return sessionStorage.getItem(key) === value;
   } catch {
     return false;
   }
@@ -111,10 +117,13 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
   localHarness?: boolean;
 }) {
   const paymentKey = 'lumin:detailing-test-payment:v2:' + JSON.stringify([apiUrl, installationId]);
-  const [previousPaymentUnverified] = useState(() => needsPaymentVerification(paymentKey));
+  const [previousPayment] = useState(() => storedPaymentAttempt(paymentKey));
+  const previousPaymentUnverified = previousPayment.pending;
+  const [recovery, setRecovery] = useState(previousPayment.credential);
+  const recoveryExpired = useExpiry(recovery?.expiresAt);
   const [client] = useState(() => {
     try {
-      return !previousPaymentUnverified && location.protocol === 'https:'
+      return location.protocol === 'https:'
         ? createDetailingFulfillmentCustomerClient(apiUrl, localHarness)
         : undefined;
     } catch {
@@ -122,7 +131,7 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
     }
   });
   const [session, setSession] = useState<Session>();
-  const [opening, setOpening] = useState(!!client);
+  const [opening, setOpening] = useState(!!client && !previousPaymentUnverified);
   const [selection, setSelection] = useState<Selection>(emptySelection);
   const [requirement, setRequirement] = useState<Requirement>();
   const [quote, setQuote] = useState<Quote>();
@@ -148,12 +157,17 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
 
   useEffect(() => {
     if (!client) return;
+    if (previousPaymentUnverified) return () => {
+      requestEpoch.current++;
+      client.invalidate();
+    };
     const controller = new AbortController();
     void client.session(installationId, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       setSession(result);
       const original = client.operation();
-      if (original.payment) setAttempt({kind: 'confirmed', payment: original.payment});
+      const confirmation = original.payment ?? original.recovered;
+      if (confirmation) setAttempt({kind: 'confirmed', payment: confirmation});
       else if (original.phase !== 'ready') setAttempt({kind: 'existing-request'});
     }).catch(error => {
       if (controller.signal.aborted) return;
@@ -168,7 +182,7 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
       requestEpoch.current++;
       client.invalidate();
     };
-  }, [client, installationId]);
+  }, [client, installationId, previousPaymentUnverified]);
 
   useEffect(() => {
     if (sessionExpired) client?.invalidate();
@@ -314,15 +328,51 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
     }, 'Test payment availability could not be verified. No payment was submitted by this check.');
   }
 
+  async function checkPaymentResult() {
+    if (!client || !recovery || recoveryExpired || Date.parse(recovery.expiresAt) <= Date.now() || busyRef.current) return;
+    const epoch = requestEpoch.current;
+    busyRef.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await client.readPaymentRecovery(installationId, recovery);
+      if (requestEpoch.current !== epoch) return;
+      if (result.status === 'confirmed') {
+        clearPaymentAttempt(paymentKey);
+        setAttempt({kind: 'confirmed', payment: result});
+      } else setError('The test payment is still unverified. Keep this booking and check again.');
+    } catch {
+      if (requestEpoch.current === epoch) {
+        setError('The test payment result could not be checked. Keep this booking and try again.');
+      }
+    } finally {
+      if (requestEpoch.current === epoch) {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
   function pay() {
     if (!client || busyRef.current || !sessionIsCurrent()) return;
     const retry = attempt.kind === 'payment-unknown';
     if (!retry && (attempt.kind !== 'held' || !readiness || Date.parse(attempt.hold.expiresAt) <= Date.now())) return;
     const {request, hold} = attempt;
     void perform(async isCurrent => {
-      if (!recordPaymentAttempt(paymentKey)) {
-        setError('This tab could not safely keep track of a test payment attempt. No payment was submitted by this action.');
-        return;
+      if (!retry) {
+        let prepared: DetailingPaymentRecoveryCredential;
+        try {
+          prepared = await client.preparePaymentRecovery();
+        } catch {
+          if (isCurrent()) setError('Test payment recovery could not be prepared. No payment was submitted by this action. Try again.');
+          return;
+        }
+        if (!isCurrent()) return;
+        if (!recordPaymentAttempt(paymentKey, prepared)) {
+          setError('This tab could not safely keep track of a test payment attempt. No payment was submitted by this action.');
+          return;
+        }
+        setRecovery(prepared);
       }
       setReadiness(undefined);
       setAttempt({kind: 'payment-unknown', request, hold});
@@ -350,8 +400,12 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
 
   return <div className="checkout-root"><main className="checkout-card detailing-fulfillment" style={{minWidth: 0, overflowWrap: 'anywhere', ...accent} as CSSProperties}>
     <h1>{session?.render.publication.name ?? 'Auto Detailing booking'}</h1>
-    {previousPaymentUnverified ? <p role="alert">A previous test payment in this tab needs verification. Contact the business before starting another booking.</p>
-      : !client && <p role="alert">{location.protocol === 'https:' ? 'This Detailing service is unavailable.' : 'Open this Detailing form on its published HTTPS site.'}</p>}
+    {previousPaymentUnverified && attempt.kind !== 'confirmed' ? <section aria-label="Check earlier test payment">
+      <p role="alert">A previous test payment in this tab needs verification. Keep this booking before starting another.</p>
+      {recovery && !recoveryExpired ?
+        <button type="button" disabled={busy} onClick={checkPaymentResult}>Check test payment result</button>
+        : <p>The online recovery check is unavailable. Contact the business about the earlier booking.</p>}
+    </section> : !client && <p role="alert">{location.protocol === 'https:' ? 'This Detailing service is unavailable.' : 'Open this Detailing form on its published HTTPS site.'}</p>}
     {opening && <p role="status">Opening Detailing form…</p>}
     {error && <p role="alert">{error}</p>}
     {sessionExpired && attempt.kind !== 'confirmed' && <p role="alert">
@@ -482,7 +536,8 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
       </>}
       {attempt.kind === 'payment-unknown' && <section aria-label="Test payment status">
         <h3>{busy ? 'Verifying test payment…' : 'Test payment result unverified'}</h3>
-        <p>Do not reload or start another booking while this result is unverified. Keep your reference and contact the business if verification is unavailable.</p>
+        <p>Keep this booking and your reference while the result is unverified. If the online check expires, contact the business.</p>
+        {recovery && !recoveryExpired && <button type="button" disabled={busy} onClick={checkPaymentResult}>Check test payment result</button>}
         {!sessionExpired && <button type="button" disabled={busy} onClick={pay}>Retry this same test payment</button>}
       </section>}
     </section>}

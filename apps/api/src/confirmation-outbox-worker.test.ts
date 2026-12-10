@@ -1,3 +1,5 @@
+import type {Pool} from 'pg';
+import {createConfirmationOutboxQueue} from './confirmation-outbox-queue.js';
 import {describe,expect,it,vi} from 'vitest';
 import {planNotifications} from '../../../packages/notifications/src/index.js';
 import {baseConfig,bookingContext} from '../../../packages/notifications/test/fixtures.js';
@@ -40,6 +42,24 @@ function setup(rows:unknown[]=[lease()]) {
 }
 
 describe('bounded confirmation consumer (mock dependencies, no hosted delivery)',()=>{
+  it('never delivers on an unreadable database receipt and resumes from the verified receipts',async()=>{
+    const h=setup();
+    let readable=false;
+    const pool={connect:async()=>({query:async(sql:string)=>({
+      rows:sql.includes('outbox_confirmation_delivered') ? [{result:readable ? true : null}] : [],
+    }), release:()=>{}})} as unknown as Pool;
+    h.queue.isDelivered=createConfirmationOutboxQueue(pool,tenant).isDelivered;
+    expect(await h.worker.runBatch(tenant)).toEqual({outcomes:['retry']});
+    expect(h.provider.send).not.toHaveBeenCalled();
+    expect(h.queue.ack).not.toHaveBeenCalled();
+    expect(h.queue.recordDelivered).not.toHaveBeenCalled();
+    readable=true;
+    h.reclaim();
+    expect(await h.worker.runBatch(tenant)).toEqual({outcomes:['completed']});
+    expect(h.provider.send).not.toHaveBeenCalled();
+    expect(h.queue.recordDelivered).not.toHaveBeenCalled();
+    expect(h.queue.ack).toHaveBeenCalledOnce();
+  });
   it('sends configured required channels with stable keys before fenced acknowledgement',async()=>{
     const h=setup();
     expect(await h.worker.runBatch(tenant)).toEqual({outcomes:['completed']});

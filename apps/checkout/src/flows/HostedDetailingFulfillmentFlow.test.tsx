@@ -1,3 +1,4 @@
+import {createHash,webcrypto} from 'node:crypto';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import type {DetailingFulfillmentReservationInput} from '@lumin/contracts';
@@ -25,7 +26,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function backingApi(options: {payment?: 'lose-first' | 'wait'; location?: 'denied'} = {}) {
+function backingApi(options: {payment?: 'lose-first' | 'wait'; location?: 'denied'; recovery?: 'unavailable'|'unverified-first'} = {}) {
   const installationId = '19000000-0000-4000-8000-' + String(++installationNumber).padStart(12, '0');
   const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const expiresAt = new Date(Date.now() + 600000).toISOString();
@@ -52,6 +53,8 @@ function backingApi(options: {payment?: 'lose-first' | 'wait'; location?: 'denie
   const hold = {...bound, bookingId, holdId, status: 'active', expiresAt, slot};
   const requests: DetailingFulfillmentReservationInput[] = [];
   const payments: unknown[] = [];
+  const recoveryCalls: {method:string; authorization:string|null; body:unknown}[] = [];
+  let recoveryReads = 0;
   let finishPayment: (() => void) | undefined;
 
   const fetcher = vi.fn(async (target: string | URL, init?: RequestInit) => {
@@ -80,6 +83,18 @@ function backingApi(options: {payment?: 'lose-first' | 'wait'; location?: 'denie
         return envelop(hold);
       case 'payment-readiness':
         return envelop({...hold, bookingState: 'draft', testPaymentEligible: true, provider: 'staging_mock', simulated: true, total: pricing.total});
+      case 'payment-recovery': {
+        recoveryCalls.push({method: init!.method!, authorization: new Headers(init?.headers).get('authorization'), body});
+        if (init?.method === 'POST') {
+          if (options.recovery === 'unavailable') return Response.json({ok:false, code:'UNSUPPORTED_CONFIG'}, {status:422});
+          return envelop({...bound, sessionExpiresAt:expiresAt, expiresAt:new Date(Date.parse(expiresAt)+1_800_000).toISOString()});
+        }
+        recoveryReads++;
+        if (!payments.length || (options.recovery === 'unverified-first' && recoveryReads === 1)) {
+          return envelop({schemaVersion:2, status:'unverified'});
+        }
+        return envelop({...bound, status:'confirmed', simulated:true, reference, total:pricing.total, slot});
+      }
       case 'mock-payment': {
         payments.push(body);
         if (options.payment === 'lose-first' && payments.length === 1) throw new TypeError('Controlled response loss');
@@ -93,7 +108,7 @@ function backingApi(options: {payment?: 'lose-first' | 'wait'; location?: 'denie
         throw new Error('Unexpected transport call: ' + String(key));
     }
   });
-  return {installationId, fetcher, requests, payments, slot, tomorrow, finishPayment: () => finishPayment?.()};
+  return {installationId, fetcher, requests, payments, recoveryCalls, slot, tomorrow, finishPayment: () => finishPayment?.()};
 }
 
 function click(name: string) {
@@ -113,6 +128,7 @@ function fillAddress() {
 async function open(api: ReturnType<typeof backingApi>, locationId = 'driveway') {
   vi.stubGlobal('location', {protocol: 'https:'});
   vi.stubGlobal('fetch', api.fetcher);
+  vi.stubGlobal('crypto', webcrypto);
   const view = render(<HostedDetailingFulfillmentFlow installationId={api.installationId} apiUrl={apiUrl} />);
   await screen.findByRole('heading', {name: 'Published Detailing'});
   change('Detail package', 'basic');
@@ -215,7 +231,7 @@ it('requires an explicit identical retry after uncertainty and never opens a new
   expect(screen.queryByRole('heading', {name: 'Booking confirmed (test)'})).toBeNull();
   expect(screen.queryByRole('button', {name: 'Complete test payment'})).toBeNull();
   expect(api.payments).toHaveLength(1);
-  expect(Object.values(sessionStorage)).toEqual(['pending']);
+  expect(JSON.parse(Object.values(sessionStorage)[0]!).recoveryToken).toMatch(/^dvr_/);
   click('Retry this same test payment');
   await screen.findByRole('heading', {name: 'Booking confirmed (test)'});
   expect(api.payments).toHaveLength(2);
@@ -229,7 +245,7 @@ it('stops the payment before a write when the tab cannot retain the pending mark
   await readyForPayment(api);
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {throw new Error('Storage disabled');});
   click('Complete test payment');
-  expect(screen.getByRole('alert')).toHaveTextContent('No payment was submitted by this action.');
+  await screen.findByText(/No payment was submitted by this action/);
   expect(api.payments).toHaveLength(0);
 });
 
@@ -237,7 +253,7 @@ it('discards a late payment response across links and closes the original after 
   const api = backingApi({payment: 'wait'});
   await readyForPayment(api);
   click('Complete test payment');
-  expect(screen.getByRole('button', {name: 'Retry this same test payment'})).toBeDisabled();
+  expect(await screen.findByRole('button', {name: 'Retry this same test payment'})).toBeDisabled();
   expect(api.payments).toHaveLength(1);
   cleanup();
   const next = render(<HostedDetailingFulfillmentFlow installationId={otherInstallation} apiUrl={apiUrl} />);
@@ -247,5 +263,45 @@ it('discards a late payment response across links and closes the original after 
   next.rerender(<HostedDetailingFulfillmentFlow installationId={api.installationId} apiUrl={apiUrl} />);
   expect(screen.getByRole('alert')).toHaveTextContent('A previous test payment in this tab needs verification.');
   expect(screen.queryByRole('button', {name: 'Complete test payment'})).toBeNull();
+  click('Check test payment result');
+  await screen.findByRole('heading', {name: 'Booking confirmed (test)'});
   expect(api.payments).toHaveLength(1);
+});
+
+it('reopens only the read route after reload and original session expiry, then verifies the same confirmed booking', async () => {
+  const api = backingApi({payment:'lose-first', recovery:'unverified-first'});
+  await readyForPayment(api);
+  click('Complete test payment');
+  await screen.findByRole('heading', {name:'Test payment result unverified'});
+  const raw = Object.values(sessionStorage)[0]!;
+  const credential = JSON.parse(raw);
+  expect(api.recoveryCalls).toEqual([{method:'POST', authorization:'Bearer '+sessionToken,
+    body:{recoveryDigest:createHash('sha256').update(credential.recoveryToken).digest('hex')}}]);
+  expect(raw).not.toContain(sessionToken);
+  expect(raw).not.toContain('Example Road');
+  expect(raw).not.toContain('customer');
+  vi.spyOn(Date,'now').mockReturnValue(Date.parse(credential.sessionExpiresAt)+1_000);
+  cleanup();
+  render(<HostedDetailingFulfillmentFlow installationId={api.installationId} apiUrl={apiUrl} />);
+  expect(screen.queryByRole('button',{name:'Complete test payment'})).toBeNull();
+  click('Check test payment result');
+  await screen.findByText('The test payment is still unverified. Keep this booking and check again.');
+  expect(sessionStorage).toHaveLength(1);
+  click('Check test payment result');
+  await screen.findByRole('heading', {name:'Booking confirmed (test)'});
+  expect(screen.getByText(reference)).toBeVisible();
+  expect(api.payments).toHaveLength(1);
+  expect(api.fetcher.mock.calls.filter(([endpoint])=>String(endpoint).endsWith('/sessions'))).toHaveLength(1);
+  expect(api.recoveryCalls.slice(1)).toEqual(Array.from({length:2},()=>
+    ({method:'GET', authorization:'Bearer '+credential.recoveryToken, body:undefined})));
+  expect(sessionStorage).toHaveLength(0);
+});
+
+it('does not submit a test payment if the server cannot prepare the recovery claim', async () => {
+  const api = backingApi({recovery:'unavailable'});
+  await readyForPayment(api);
+  click('Complete test payment');
+  await screen.findByText('Test payment recovery could not be prepared. No payment was submitted by this action. Try again.');
+  expect(api.payments).toHaveLength(0);
+  expect(sessionStorage).toHaveLength(0);
 });

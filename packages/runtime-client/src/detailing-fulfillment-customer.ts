@@ -3,6 +3,7 @@ import {
   DetailingAvailabilityQuery, DetailingFulfillmentAvailabilityReceipt, DetailingFulfillmentHoldReceipt,
   DetailingFulfillmentQuoteReceipt, DetailingFulfillmentRequestReceipt, DetailingFulfillmentReservationInput,
   DetailingFulfillmentSelection, DetailingFulfillmentTestPaymentReadiness, DetailingFulfillmentTestPaymentReceipt,
+  DetailingFulfillmentPaymentRecoveryReceipt, DetailingFulfillmentPaymentRecoveryStatus, DetailingFulfillmentRecoveryToken,
   detailingFulfillmentSelectionMatches,
 } from '@lumin/contracts';
 import {DetailingFulfillmentSession, DetailingLocationAddressRequirement} from '@lumin/workflow';
@@ -38,6 +39,24 @@ function requireInput<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.success ? parsed.data : fail('INVALID_REQUEST');
 }
 
+export type DetailingPaymentRecoveryCredential = DetailingFulfillmentPaymentRecoveryReceipt & {recoveryToken: string};
+const RecoveryCredential = z.strictObject({
+  ...DetailingFulfillmentPaymentRecoveryReceipt.shape,
+  recoveryToken: DetailingFulfillmentRecoveryToken,
+}).refine(({recoveryToken: _token, ...receipt}) => DetailingFulfillmentPaymentRecoveryReceipt.safeParse(receipt).success);
+
+export function parseDetailingPaymentRecoveryCredential(value: unknown): DetailingPaymentRecoveryCredential | undefined {
+  const parsed = RecoveryCredential.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+async function recoveryClaim() {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  const token = 'dvr_' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return {token, digest: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')};
+}
+
 type Context = {
   session: DetailingFulfillmentSession;
   location?: DetailingLocationAddressRequirement;
@@ -56,9 +75,12 @@ type Attempt = {
   hold?: DetailingFulfillmentHoldReceipt;
   readiness?: DetailingFulfillmentTestPaymentReadiness;
   payment?: DetailingFulfillmentTestPaymentReceipt;
+  recovered?: Extract<DetailingFulfillmentPaymentRecoveryStatus,{status:'confirmed'}>;
+  recoveryClaim?: Awaited<ReturnType<typeof recoveryClaim>>;
+  recoveryPreparing?: boolean;
 };
 export type DetailingFulfillmentCustomerOperation = {phase: 'ready'|Phase} &
-  Partial<Pick<Attempt, 'request'|'hold'|'readiness'|'payment'>>;
+  Partial<Pick<Attempt, 'request'|'hold'|'readiness'|'payment'|'recovered'>>;
 // Preserve any exact attempt through component remount, in page memory only.
 const attempts = new Map<string, Attempt>();
 const pending = (attempt: Attempt) => attempt.phase.endsWith('_pending');
@@ -135,7 +157,7 @@ export function createDetailingFulfillmentCustomerClient(base: string, localHarn
       return fail(rejected.data.code, delivery);
     }
     const result = z.object({ok:z.literal(true),data:schema}).strict().safeParse(value);
-    if (response.status !== 200 || !result.success) return fail('INTERNAL_ERROR', unknown);
+    if (response.status !== 200 || response.redirected || !result.success) return fail('INTERNAL_ERROR', unknown);
     return result.data.data;
   }
   function activeAttempt() {
@@ -171,11 +193,55 @@ export function createDetailingFulfillmentCustomerClient(base: string, localHarn
   }
 
   return {
+    async preparePaymentRecovery(signal?: AbortSignal): Promise<DetailingPaymentRecoveryCredential> {
+      const a = activeAttempt(), c = a.context;
+      if (a.phase !== 'payment_ready' || !a.request || !a.hold || !a.readiness ||
+          !valid(a.readiness.expiresAt) || signal?.aborted || a.recoveryPreparing) return fail('CONFLICT');
+      a.recoveryPreparing = true;
+      try {
+        a.recoveryClaim ??= await recoveryClaim();
+        checkContext(c);
+        const {token, digest} = a.recoveryClaim;
+        const proof = await call(installationPath+c.session.installationId+'/payment-recovery',
+          DetailingFulfillmentPaymentRecoveryReceipt, {recoveryDigest:digest}, c.session.sessionToken, signal);
+        checkContext(c);
+        checkScope(proof, c, 'rejected');
+        if (Date.parse(proof.sessionExpiresAt) !== Date.parse(c.session.expiresAt) ||
+            !valid(a.readiness.expiresAt) || !valid(proof.expiresAt)) return fail('CONFLICT');
+        return {...proof, recoveryToken:token};
+      } finally {
+        a.recoveryPreparing = false;
+      }
+    },
+    async readPaymentRecovery(installation: string, retained: unknown, signal?: AbortSignal) {
+      const installationId = requireInput(id, installation);
+      const proof = parseDetailingPaymentRecoveryCredential(retained);
+      if (!proof || proof.installationId !== installationId || !valid(proof.expiresAt) ||
+          Date.parse(proof.expiresAt) > Date.now()+2_701_000) return fail('NOT_AVAILABLE');
+      const result = await call(installationPath+installationId+'/payment-recovery',
+        DetailingFulfillmentPaymentRecoveryStatus, undefined, proof.recoveryToken, signal);
+      if (!valid(proof.expiresAt)) return fail('NOT_AVAILABLE');
+      if (result.status === 'confirmed') {
+        if (result.installationId !== installationId || result.versionId !== proof.versionId ||
+            result.serviceId !== proof.serviceId) return fail('INTERNAL_ERROR');
+        const original = attempts.get(installationId);
+        if (original?.phase === 'payment_unknown' && original.base === base &&
+            original.recoveryClaim?.token === proof.recoveryToken) {
+          if (!original.request || result.reference !== original.request.reference ||
+              !same(result.total, original.request.pricing.total) || !same(result.slot, original.request.slot)) {
+            return fail('INTERNAL_ERROR');
+          }
+          original.recovered = structuredClone(result);
+          original.phase = 'confirmed';
+        }
+      }
+      return result;
+    },
     invalidate() { generation++; readRevision++; context = undefined; },
     operation(): DetailingFulfillmentCustomerOperation {
       const a = context && attempts.get(context.session.installationId);
       if (!a || a.owner !== owner) return {phase:'ready'};
-      return structuredClone({phase:a.phase, request:a.request, hold:a.hold, readiness:a.readiness, payment:a.payment});
+      return structuredClone({phase:a.phase, request:a.request, hold:a.hold, readiness:a.readiness, payment:a.payment, recovered:a.recovered});
     },
     clearSelection() {
       const c = readContext();

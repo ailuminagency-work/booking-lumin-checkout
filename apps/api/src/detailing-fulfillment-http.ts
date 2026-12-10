@@ -5,11 +5,12 @@ import {
   DetailingAvailabilityQuery, DetailingFulfillmentAvailabilityReceipt, DetailingFulfillmentHoldReceipt,
   DetailingFulfillmentQuoteReceipt, DetailingFulfillmentRequestReceipt, DetailingFulfillmentReservationInput,
   DetailingFulfillmentSelection, DetailingFulfillmentTestPaymentReadiness, DetailingFulfillmentTestPaymentReceipt,
-  detailingFulfillmentSelectionMatches,
+  DetailingFulfillmentRecoveryToken, PrepareDetailingFulfillmentPaymentRecovery, detailingFulfillmentSelectionMatches,
 } from '@lumin/contracts';
 import {DetailingFulfillmentSession, DetailingFulfillmentSessionToken, DetailingLocationAddressRequirement} from '@lumin/workflow';
 import {createDetailingFulfillmentHoldApi} from './detailing-fulfillment-hold';
 import {createDetailingFulfillmentOfferApi} from './detailing-fulfillment-offer';
+import {createDetailingFulfillmentPaymentRecovery} from './detailing-fulfillment-payment-recovery';
 import {createDetailingFulfillmentTestPaymentReadiness} from './detailing-fulfillment-payment-readiness';
 import {createDetailingFulfillmentReservationApi} from './detailing-fulfillment-reservation';
 import {createDetailingFulfillmentSessionApi} from './detailing-fulfillment-session';
@@ -36,6 +37,7 @@ export function createDetailingFulfillmentCustomerApi(pool: Pool, origins: reado
     ...sessions, ...offers, request: requests.request, hold: holds.hold,
     readiness: createDetailingFulfillmentTestPaymentReadiness(pool, origins, env),
     mockPayment: createDetailingFulfillmentTestPayment(pool, origins, env),
+    paymentRecovery: createDetailingFulfillmentPaymentRecovery(pool, origins),
   };
 }
 export type DetailingFulfillmentCustomerApi = ReturnType<typeof createDetailingFulfillmentCustomerApi>;
@@ -59,6 +61,21 @@ export async function handleDetailingFulfillmentCustomer(
 ) {
   if (!api) throw new FlowError('UNSUPPORTED_CONFIG');
   if (url.pathname.startsWith(installationPath)) {
+    const recovery = url.pathname.slice(installationPath.length).match(/^([^/]+)\/payment-recovery$/);
+    if (recovery) {
+      if (req.url?.includes('?')) throw new FlowError('INVALID_REQUEST');
+      const id = DetailingFulfillmentSession.shape.installationId.parse(recovery[1]);
+      if (req.method === 'POST') {
+        const token = readBearer();
+        if (!DetailingFulfillmentSessionToken.safeParse(token).success) throw new FlowError('UNAUTHENTICATED');
+        const {recoveryDigest} = PrepareDetailingFulfillmentPaymentRecovery.parse(await readBody());
+        return api.paymentRecovery.prepare(token, id, origin, recoveryDigest);
+      }
+      if (req.method !== 'GET' || !noBody(req)) throw new FlowError('INVALID_REQUEST');
+      const token = readBearer();
+      if (!DetailingFulfillmentRecoveryToken.safeParse(token).success) throw new FlowError('UNAUTHENTICATED');
+      return api.paymentRecovery.read(token, id, origin);
+    }
     const session = url.pathname.slice(installationPath.length).match(/^([^/]+)\/sessions$/);
     if (!session || req.method !== 'POST') throw new FlowError('NOT_AVAILABLE');
     if (req.url?.includes('?')) throw new FlowError('INVALID_REQUEST');
