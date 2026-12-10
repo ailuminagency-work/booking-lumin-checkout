@@ -57,6 +57,33 @@ button:focus-visible {
   padding: 4px 6px 4px 0;
 }
 
+.connected-economics-table th {
+  overflow-wrap: normal;
+}
+
+.connected-connections-scroll {
+  overflow-x: auto;
+}
+
+.connected-connections-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.connected-connections-table {
+  width: 100%;
+  border-spacing: 0;
+  text-align: left;
+}
+
+.connected-connections-table :is(th, td) {
+  padding: 4px 6px 4px 0;
+}
+
+.connected-connections-table td {
+  white-space: nowrap;
+}
+
 /* Shell layout */
 .shell {
   display: flex;

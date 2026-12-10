@@ -3,7 +3,7 @@ import {createRuntimeClient,PlatformAggregateAccessError,type RuntimeConfig} fro
 type Tables=Awaited<ReturnType<ReturnType<typeof createRuntimeClient>['aggregates']>>;
 const columns={platform_business_stats:['month','status','tenants_created','tenants_total_to_date'],platform_booking_stats:['month','state','booking_count'],platform_economics:['month','currency','merchant_gmv','refunded_amount'],platform_integration_health:['kind','provider','status','connection_count']} as const;
 const titles={platform_business_stats:'Business growth',platform_booking_stats:'Requests by state',platform_economics:'Economics by currency',platform_integration_health:'Connection records'};
-const columnLabels:Partial<Record<(typeof columns)[keyof Tables][number],string>>={merchant_gmv:'Booked value',refunded_amount:'Recorded refunds'};
+const columnLabels:Partial<Record<(typeof columns)[keyof Tables][number],string>>={merchant_gmv:'Booked value',refunded_amount:'Refunds',connection_count:'Count'};
 const requestDeadlineMs = 15_000;
 class CommandCenterDeadlineError extends Error {}
 
@@ -93,16 +93,21 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
    {busy&&<p role="status">Loading aggregates…</p>}
    {tables&&(Object.keys(columns) as (keyof Tables)[]).map(key=>{
     const economics=key==='platform_economics';
-    return <section key={key} style={{overflowX:'auto'}}>
-     <h2>{titles[key]}</h2>
-     {economics&&<p id="connected-economics-scope">Booked value covers confirmed and completed bookings. Amounts use each currency’s minor units. Platform revenue is unavailable in this view.</p>}
-     {tables[key].length===0?<p>No recorded data.</p>:<table className={economics?'connected-economics-table':undefined}
+    const connections=key==='platform_integration_health';
+    const titleId=connections?'connected-connections-title':undefined;
+    const tableClass=economics?'connected-economics-table':connections?'connected-connections-table':undefined;
+    const table=<table className={tableClass}
       aria-describedby={economics?'connected-economics-scope':undefined}>
       <thead><tr>{columns[key].map(column=><th key={column} scope="col">{columnLabels[column]??column.replaceAll('_',' ')}</th>)}</tr></thead>
       <tbody>{tables[key].map((row,index)=><tr key={index}>{columns[key].map(column=><td key={column}>
        {typeof row[column]==='string'||typeof row[column]==='number'?String(row[column]):'—'}
       </td>)}</tr>)}</tbody>
-     </table>}
+     </table>;
+    return <section key={key} style={connections?undefined:{overflowX:'auto'}}>
+     <h2 id={titleId}>{titles[key]}</h2>
+     {economics&&<p id="connected-economics-scope">Booked value covers confirmed and completed bookings. Refunds reflect recorded amounts. Amounts use each currency’s minor units. Platform revenue is unavailable in this view.</p>}
+     {tables[key].length===0?<p>No recorded data.</p>:connections?
+      <div className="connected-connections-scroll" role="region" aria-labelledby={titleId} tabIndex={0}>{table}</div>:table}
     </section>;
    })}
    <p>Recorded connection statuses do not confirm provider availability. Each view is limited to 1,000 rows.</p>

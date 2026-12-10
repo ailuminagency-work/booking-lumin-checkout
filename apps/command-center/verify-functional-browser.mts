@@ -59,7 +59,7 @@ const administrator=makeIdentity('synthetic-administrator'),member=makeIdentity(
 const people=[administrator,member],servers=[];
 let browser,reads=0,outage=false;const browserErrors:string[]=[],checks:string[]=[],screenshots=[];
 async function listen(server){servers.push(server);server.listen(0,'127.0.0.1');await once(server,'listening');return 'http://127.0.0.1:'+server.address().port;}
-const proof={...built,status:'INCOMPLETE',scope:'Synthetic platform identity and exact PostgreSQL RLS reporting views',checks,screenshots,reads:0,layout:[],economics:[],demo:[]};
+const proof={...built,status:'INCOMPLETE',scope:'Synthetic platform identity and exact PostgreSQL RLS reporting views',checks,screenshots,reads:0,layout:[],connectionsLayout:[],economics:[],demo:[]};
 try{
  const meta=(await pool.query("select current_database() db, host(inet_server_addr()) host, inet_server_port() port,current_user actor,current_setting('data_directory') dir")).rows[0];
  assert.deepEqual([meta.db,meta.host,meta.port,meta.actor,await realpath(meta.dir)],[database,'127.0.0.1',port,'postgres',directory]);
@@ -148,6 +148,68 @@ try{
   assert.equal(await economics.getByRole('cell',{name:'0',exact:true}).count(),1);
   assert.equal(await economics.getByRole('cell',{name:'12500',exact:true}).count(),1);
   assert.ok(proof.layout[0].scroll<=proof.layout[0].client+1);
+
+  const connections=page.getByRole('region',{name:'Connection records'});
+  const connectionHeaders=connections.getByRole('columnheader');
+  const economicsHeaders=economics.getByRole('columnheader');
+  assert.ok((await economics.innerText()).includes('Refunds reflect recorded amounts. Amounts use each currency’s minor units.'));
+  for(const width of [320,390,1440]){
+   await page.setViewportSize({width,height:950});
+   assert.deepEqual(await connectionHeaders.allTextContents(),['kind','provider','status','Count']);
+   assert.deepEqual(await connections.getByRole('cell').allTextContents(),['payment','staging_mock','connected','1']);
+   assert.deepEqual(await economicsHeaders.allTextContents(),['month','currency','Booked value','Refunds']);
+   assert.ok(await economicsHeaders.evaluateAll(headers=>headers.every(header=>{
+    const text=header.firstChild;
+    if(!text||text.nodeType!==Node.TEXT_NODE)return false;
+    const range=document.createRange(),box=header.getBoundingClientRect();
+    return [...(text.textContent??'').matchAll(/\S+/g)].every(word=>{
+     range.setStart(text,word.index!);range.setEnd(text,word.index!+word[0].length);
+     const pieces=range.getClientRects();
+     return pieces.length===1&&pieces[0].right<=box.right+1;
+    });
+   })), 'Economics headings preserve whole readable words at '+width+'px');
+   const geometry=await connections.evaluate(region=>{
+    const viewport=document.documentElement.clientWidth;
+    const bounds=region.getBoundingClientRect(),right=bounds.left+region.clientWidth;
+    const allCellsVisible=[...region.querySelectorAll('th,td')].every(cell=>{
+     const box=cell.getBoundingClientRect();
+     return box.left>=bounds.left-1&&box.right<=right+1;
+    });
+    return {viewport,page:document.documentElement.scrollWidth,client:region.clientWidth,scroll:region.scrollWidth,allCellsVisible};
+   });
+   assert.equal(geometry.viewport,width);
+   assert.ok(geometry.page<=width+1&&geometry.scroll<=geometry.client+1&&geometry.allCellsVisible,
+    'All Connection records cells fit for standard data at '+width+'px');
+   proof.connectionsLayout.push(geometry);
+   if(width===390)await capture('connected-390.png');
+  }
+  checks.push('Connection records columns and whole Economics heading words fit at 320, 390 and 1440px');
+
+  const longProvider='calendar_fixture_'+'extended_label_'.repeat(8);
+  await pool.query("insert into public.calendar_connections(tenant_id,provider,status) values($1,$2,'not_connected')",[tenant,longProvider]);
+  await page.setViewportSize({width:320,height:780});
+  const refresh=page.getByRole('button',{name:'Refresh',exact:true});
+  await refresh.click();
+  await connections.getByRole('cell',{name:longProvider,exact:true}).waitFor();
+  assert.deepEqual(await connectionHeaders.allTextContents(),['kind','provider','status','Count']);
+  const overflow=await connections.evaluate(region=>({viewport:document.documentElement.clientWidth,
+   page:document.documentElement.scrollWidth,client:region.clientWidth,scroll:region.scrollWidth}));
+  assert.ok(overflow.page<=overflow.viewport+1&&overflow.scroll>overflow.client);
+  await refresh.focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await connections.evaluate(region=>document.activeElement===region),true);
+  for(let i=0;i<Math.ceil(overflow.scroll/30);i++)await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(()=>{
+   const element=document.querySelector('.connected-connections-scroll');
+   return element&&element.scrollLeft>=element.scrollWidth-element.clientWidth-1;
+  });
+  const lastColumn=connectionHeaders.last();
+  assert.ok(await lastColumn.evaluate(cell=>{
+   const region=cell.closest('.connected-connections-scroll')!;
+   return cell.getBoundingClientRect().right<=region.getBoundingClientRect().right+1;
+  }));
+  proof.connectionsLayout.push({...overflow,keyboardReachedFinalColumn:true});
+  checks.push('a long recorded provider scrolls within the table and the last column is reachable from the keyboard');
  }
  outage=true;await page.getByRole('button',{name:'Refresh',exact:true}).click();await page.getByText(/Unable to load aggregates/).waitFor();
  assert.equal(await page.getByRole('heading',{name:'Business growth'}).count(),0);
