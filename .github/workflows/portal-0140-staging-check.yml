@@ -1,0 +1,57 @@
+name: Portal staging 0140 compatibility
+
+on:
+  pull_request:
+    branches: [staging/portal-0140-review-base]
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  exact-portal-head:
+    name: Portal 0140 compatibility (exact PR head)
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'staging/portal-0140-interface-review' &&
+      github.event.pull_request.base.ref == 'staging/portal-0140-review-base'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the reviewed Portal commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify the checked-out SHA
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          actual="$(git rev-parse HEAD)"
+          if [[ "$actual" != "$CANDIDATE_SHA" ]]; then
+            printf 'Expected PR head %s but checked out %s\n' "$CANDIDATE_SHA" "$actual" >&2
+            exit 1
+          fi
+          printf 'Verified PR head %s\n' "$actual"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck --workspace @lumin/portal
+      - run: npm run test --workspace @lumin/portal -- --maxWorkers=2
+      - name: Build Portal with synthetic staging configuration
+        env:
+          VITE_RUNTIME_ENV: staging
+          VITE_RUNTIME_MODE: supabase
+          VITE_API_ORIGIN: https://portal-api.example.test
+          VITE_FLOW_API_URL: https://portal-api.example.test
+          VITE_SUPABASE_URL: https://portal-identity.example.test
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_portalci
+          VITE_TENANT_ID: a3100000-0000-4000-8000-000000000001
+          VITE_CHECKOUT_ORIGIN: https://portal-checkout.example.test
+          VITE_BASE_PATH: /
+          VITE_CUSTOMER_FIELD_PUBLICATION_STAGING: 'true'
+          VITE_BUSINESS_IMPORT_STAGING: 'true'
+        run: npm run build --workspace @lumin/portal
