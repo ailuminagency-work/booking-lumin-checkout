@@ -57,6 +57,23 @@ body {
   }
 }
 
+.detailing-fulfillment fieldset {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}
+
+.detailing-fulfillment fieldset label {
+  display: block;
+}
+
+.detailing-fulfillment fieldset select,
+.detailing-fulfillment fieldset input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
 /* Header / branding */
 .checkout-header {
   display: flex;

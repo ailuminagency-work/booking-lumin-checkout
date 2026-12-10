@@ -18,13 +18,14 @@ const BookingAddress=Address.extend({
  line1:addressText(300),line2:addressText(300).optional(),city:addressText(100),region:addressText(100).optional(),
  postalCode:addressText(30).optional(),country:addressText(2).refine(value=>/^[A-Za-z]{2}$/.test(value)).transform(value=>value.toUpperCase()),
 }).strict();
-const FulfillmentSelection=DetailingQuoteInput.extend({locationId:DetailingQuoteInput.shape.locationId.unwrap()}).strict();
+export const DetailingFulfillmentSelection=DetailingQuoteInput.extend({locationId:DetailingQuoteInput.shape.locationId.unwrap()}).strict();
+export type DetailingFulfillmentSelection=z.infer<typeof DetailingFulfillmentSelection>;
 export const DetailingFulfillmentReservationInput=DetailingReservationInput.extend({
- schemaVersion:z.literal(2),selection:FulfillmentSelection,address:BookingAddress.optional(),
+ schemaVersion:z.literal(2),selection:DetailingFulfillmentSelection,address:BookingAddress.optional(),
 }).strict();
 export type DetailingFulfillmentReservationInput=z.infer<typeof DetailingFulfillmentReservationInput>;
 export const DetailingFulfillmentRequestReceipt=z.object({
- schemaVersion:z.literal(2),...RequestReceipt.shape,selection:FulfillmentSelection,
+ schemaVersion:z.literal(2),...RequestReceipt.shape,selection:DetailingFulfillmentSelection,
 }).strict().refine(verifiedQuote);
 export type DetailingFulfillmentRequestReceipt=z.infer<typeof DetailingFulfillmentRequestReceipt>;
 export const DetailingHoldReceipt=z.object({schemaVersion:z.literal(1),versionId:Id,installationId:Id,serviceId:Id,bookingId:Id,holdId:Id,status:z.literal('active'),expiresAt:Instant}).strict();
@@ -65,3 +66,16 @@ export const DetailingFulfillmentTestPaymentReceipt = z.object({
   total: DetailingFulfillmentTestPaymentReadiness.shape.total,
 }).strict().refine(receipt => Date.parse(receipt.slot.end) > Date.parse(receipt.slot.start));
 export type DetailingFulfillmentTestPaymentReceipt = z.infer<typeof DetailingFulfillmentTestPaymentReceipt>;
+
+export const DetailingFulfillmentQuoteReceipt = z.object({
+  ...DetailingQuoteReceipt.shape,
+  schemaVersion: z.literal(2),
+  selection: DetailingFulfillmentSelection,
+}).strict().refine(receipt => DetailingQuoteReceipt.safeParse({...receipt, schemaVersion: 1}).success);
+export type DetailingFulfillmentQuoteReceipt = z.infer<typeof DetailingFulfillmentQuoteReceipt>;
+
+export function detailingFulfillmentSelectionMatches(left: DetailingFulfillmentSelection, right: DetailingFulfillmentSelection): boolean {
+  return left.packageId === right.packageId && left.vehicleId === right.vehicleId &&
+    left.locationId === right.locationId && left.addonIds.length === right.addonIds.length &&
+    left.addonIds.every(id => right.addonIds.includes(id));
+}

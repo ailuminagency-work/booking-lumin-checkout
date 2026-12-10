@@ -21,6 +21,7 @@ import {createNotificationPlannerConfigApi} from './notification-planner-config'
 import {createConfirmationReceiptStatusReader} from './confirmation-receipt-status';
 import {createConfirmationReceiptHistoryReader} from './confirmation-receipt-history';
 import {createDetailingPaymentApi} from './detailing-payment';
+import {createDetailingFulfillmentCustomerApi,detailingFulfillmentCustomerEnabled} from './detailing-fulfillment-http';
 import {createDetailingReservationApi} from './detailing-reservation';
 import {createDetailingAvailabilityReader} from './detailing-availability';
 import {createDetailingOfferCreator,createDetailingOfferReader} from './detailing-catalog';
@@ -221,6 +222,10 @@ function main(): void {
     ...(catalogAuthoringEnabled(process.env)?{catalogAuthoring:true,simpleOfferCreate:createSimpleOfferCreator(pool),detailingOfferCreate:createDetailingOfferCreator(pool),detailingOfferRead:createDetailingOfferReader(pool)}:{}),
     ...(schedulingAuthoringEnabled(process.env)?{schedulingAuthoring:true,offerSchedulingCreate:createOfferSchedulingCreator(pool),detailingSchedulingCreate:createDetailingSchedulingCreator(pool)}:{}),
     ...(detailingPublicationEnabled(process.env)?{detailingPublication:true,detailingPublicationApi:createDetailingPublicationApi(pool,customerOrigins),detailingAvailability:createDetailingAvailabilityReader(pool,customerOrigins),detailingReservationApi:createDetailingReservationApi(pool,customerOrigins)}:{}),
+    ...(detailingFulfillmentCustomerEnabled(process.env)?{
+      detailingFulfillmentCustomer:createDetailingFulfillmentCustomerApi(pool,customerOrigins,process.env),
+      detailingFulfillmentOwner:createDetailingPublicationApi(pool,customerOrigins),
+    }:{}),
     availability: createAvailabilityReader(pool),
     customerConfirmation: createCustomerConfirmation(pool),
     customerHold: createCustomerHoldWriter(pool),

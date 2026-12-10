@@ -31,11 +31,14 @@ import {NotificationPlannerReceipt,SaveNotificationPlannerConfig,type Notificati
 import {ConfirmationReceiptStatus,type ConfirmationReceiptStatusReader} from './confirmation-receipt-status';
 import {ConfirmationReceiptHistory,type ConfirmationReceiptHistoryReader} from './confirmation-receipt-history';
 import {DetailingPaymentReceipt,DetailingPaymentReadiness,type DetailingPaymentApi} from './detailing-payment';
+import {handleDetailingFulfillmentCustomer,isDetailingFulfillmentPath,type DetailingFulfillmentCustomerApi} from './detailing-fulfillment-http';
+import {DetailingFulfillmentTestPaymentError} from './detailing-fulfillment-test-payment';
 import {DetailingReservationInput,DetailingRequestReceipt,DetailingHoldReceipt} from '@lumin/contracts';
 import type {DetailingReservationApi} from './detailing-reservation';
 import {DetailingAvailabilityQuery,DetailingAvailabilityReceipt} from '@lumin/contracts';
 import type {DetailingAvailabilityReader} from './detailing-availability';
-import {SaveDetailingDraft,DetailingDraft,PublishDetailingDraft,DetailingPublicationReceipt,DetailingQuoteInput} from '@lumin/contracts';
+import type {DetailingFulfillmentPublisher} from './detailing-publication';
+import {SaveDetailingDraft,DetailingDraft,PublishDetailingDraft,PublishDetailingDraftWithFulfillment,DetailingPublicationReceipt,DetailingFulfillmentPublicationReceipt,DetailingQuoteInput} from '@lumin/contracts';
 import {DetailingSessionResult,DetailingQuoteReceipt,type DetailingPublicationApi} from './detailing-publication';
 import {CreateDetailingOffer,DetailingOfferReceipt,buildDetailingService} from '@lumin/contracts';
 import {isDeepStrictEqual} from 'node:util';
@@ -112,9 +115,11 @@ export interface FlowHttpOptions{
  repository:FlowRepository;
  detailingPublication?:boolean;
  detailingPaymentApi?:DetailingPaymentApi;
+ detailingFulfillmentCustomer?:DetailingFulfillmentCustomerApi;
  detailingReservationApi?:DetailingReservationApi;
  detailingAvailability?:DetailingAvailabilityReader;
  detailingPublicationApi?:DetailingPublicationApi;
+ detailingFulfillmentOwner?:Pick<DetailingFulfillmentPublisher,'publishWithFulfillment'|'recoverWithFulfillment'>;
  schedulingAuthoring?:boolean;
  offerSchedulingCreate?:OfferSchedulingCreator;
  detailingSchedulingCreate?:DetailingSchedulingCreator;
@@ -217,7 +222,8 @@ export function createFlowHttpServer(options:FlowHttpOptions){
    const url=new URL(req.url??"/","http://127.0.0.1");
    if(serveReleaseMetadata(req,res,url.pathname,releaseMetadata))return;
    if(url.pathname==="/health"&&req.method==="GET"){send(res,200,{ok:true,data:{mode:"LOCAL_HARNESS",providerConnections:false}});return;}
-   const customer=url.pathname.startsWith('/api/public/paid-journey-customer-field-flow-sessions/')||url.pathname.startsWith('/api/public/paid-journey-customer-field-installations/')||url.pathname.startsWith('/api/paid-journey-flow-sessions/')||url.pathname.startsWith('/api/paid-journey-installations/')||url.pathname.startsWith("/api/detailing-installations/")||url.pathname.startsWith("/api/detailing-flow-sessions/")||url.pathname.startsWith("/api/installations/")||url.pathname.startsWith("/api/flow-sessions/");
+   const detailingFulfillment=isDetailingFulfillmentPath(url.pathname);
+   const customer=detailingFulfillment||url.pathname.startsWith('/api/public/paid-journey-customer-field-flow-sessions/')||url.pathname.startsWith('/api/public/paid-journey-customer-field-installations/')||url.pathname.startsWith('/api/paid-journey-flow-sessions/')||url.pathname.startsWith('/api/paid-journey-installations/')||url.pathname.startsWith("/api/detailing-installations/")||url.pathname.startsWith("/api/detailing-flow-sessions/")||url.pathname.startsWith("/api/installations/")||url.pathname.startsWith("/api/flow-sessions/");
    const origin=originHeader(req,customer?customerOrigins:ownerOrigins);
    res.setHeader("Access-Control-Allow-Origin",origin);res.setHeader("Vary","Origin");
    if(req.method==="OPTIONS"){
@@ -229,6 +235,16 @@ export function createFlowHttpServer(options:FlowHttpOptions){
    const owner=async()=>{if(!options.authenticateOwner)throw new FlowError("UNAUTHENTICATED");let id:unknown;try{id=await options.authenticateOwner(bearer(req));}catch{throw new FlowError("UNAUTHENTICATED");}if(!Uuid.safeParse(id).success)throw new FlowError("UNAUTHENTICATED");return id as string;};
    const call=async(name:FlowRpc,params:readonly unknown[])=>{const value=await options.repository.call(name,params);try{return RpcResults[name].parse(value);}catch{throw new FlowError("INTERNAL_ERROR");}};
    if(customer){
+    if(detailingFulfillment){
+     try{
+      const data=await handleDetailingFulfillmentCustomer(options.detailingFulfillmentCustomer,req,url,origin,()=>bearer(req),()=>jsonBody(req));
+      send(res,200,{ok:true,data});
+     }catch(error){
+      if(!(error instanceof DetailingFulfillmentTestPaymentError))throw error;
+      send(res,statuses[error.code],{ok:false,code:error.code,delivery:error.delivery});
+     }
+     return;
+    }
     const recoveryRoute = url.pathname.match(/^\/api\/public\/paid-journey-customer-field-installations\/([^/]+)\/payment-recovery$/);
     if (recoveryRoute) {
      const recovery = options.paidJourneyCustomerFieldPaymentRecovery;
@@ -777,6 +793,25 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     const data=HoldReceipt.parse(await options.reservation(actor,tenant,body.bookingId));
     if(data.bookingId!==body.bookingId)throw new FlowError("INTERNAL_ERROR");
     send(res,200,{ok:true,data:{schemaVersion:1,...data}});return;
+   }
+   const fulfillmentLink=url.pathname.match(/^\/api\/detailing-flows\/([^/]+)\/fulfillment-publication$/);
+   if(fulfillmentLink) {
+    const publisher=options.detailingFulfillmentOwner;
+    if(!options.detailingPublication||!publisher)throw new FlowError('UNSUPPORTED_CONFIG');
+    const flow=Uuid.parse(fulfillmentLink[1]).toLowerCase();
+    let receipt;
+    if(req.method==='GET') {
+     if(req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+     receipt=await publisher.recoverWithFulfillment(actor,tenant,flow);
+    } else if(req.method==='POST') {
+     const input=PublishDetailingDraftWithFulfillment.parse(await jsonBody(req));
+     if(input.allowedOrigins.some(origin=>!customerOrigins.includes(origin)))throw new FlowError('FORBIDDEN');
+     receipt=await publisher.publishWithFulfillment(actor,tenant,flow,input);
+     if(receipt.draftRevision!==input.expectedDraftRevision)throw new FlowError('INTERNAL_ERROR');
+    } else throw new FlowError('NOT_AVAILABLE');
+    const checked=DetailingFulfillmentPublicationReceipt.safeParse(receipt);
+    if(!checked.success||checked.data.flowId!==flow)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:checked.data});return;
    }
    const detailingFlow=url.pathname.match(/^\/api\/detailing-flows\/([^/]+)\/(draft|publish-draft|publication)$/);
    if(detailingFlow){

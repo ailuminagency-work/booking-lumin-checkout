@@ -15,6 +15,10 @@ it.each([
   ['/checkout//journey/flow/' + id, '/', 'demo'],
   ['/checkout/journey//flow/' + id, '/', 'supabase'],
   ['/checkout//journey-fields/flow/' + id, '/', 'supabase'],
+  ['/checkout/detailing', '/', 'demo'],
+  ['/checkout//detailing/flow/' + id, '/', 'demo'],
+  ['/checkout/detailing/flow/not-an-installation', '/', 'supabase'],
+  ['/checkout/detailing/flow/' + id + '/extra', '/checkout/', 'supabase'],
   ['/journey/flow', '/', 'supabase'],
   ['/journey/flow/', '/checkout/', 'demo'],
   ['/checkout/journey/flow', '/', 'demo'],
@@ -41,6 +45,24 @@ it.each([
   expect(screen.queryByRole('navigation', { name: 'Checkout progress' })).toBeNull();
   expect(screen.queryByRole('button')).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['/detailing/flow/' + id, '/'],
+  ['/checkout/detailing/flow/' + id + '/', '/checkout/'],
+])('opens only the V2 Detailing route for %s at base %s', async (pathname, base) => {
+  vi.stubGlobal('location', {protocol: 'https:', pathname});
+  vi.stubEnv('BASE_URL', base);
+  vi.stubEnv('VITE_FLOW_API_URL', 'https://api.example');
+  const fetcher = vi.fn(async (_url: string) => denial('UNSUPPORTED_CONFIG'));
+  vi.stubGlobal('fetch', fetcher);
+  const {default: App} = await import('./App');
+  render(<App />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Ask the business for its current booking link.');
+  expect(fetcher.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    '/api/detailing-fulfillment-installations/' + id + '/sessions',
+  ]);
+  expect(screen.queryByRole('button')).toBeNull();
 });
 
 it.each([
