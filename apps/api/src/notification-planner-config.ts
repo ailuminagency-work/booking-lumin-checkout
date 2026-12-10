@@ -3,7 +3,7 @@ import type {Pool} from 'pg';
 import {NotificationPlannerReceipt,SaveNotificationPlannerConfig} from '@lumin/contracts';
 export {StrictNotificationPlannerConfig,SaveNotificationPlannerConfig,NotificationPlannerReceipt} from '@lumin/contracts';
 import {FlowError} from './repository';
-const uuid=z.string().uuid().transform(value=>value.toLowerCase());
+const uuid=z.string().guid().transform(value=>value.toLowerCase());
 export type NotificationPlannerReader=(actor:string,tenant:string)=>Promise<NotificationPlannerReceipt|null>;
 export type NotificationPlannerSaver=(actor:string,tenant:string,input:SaveNotificationPlannerConfig)=>Promise<NotificationPlannerReceipt>;
 const errorCode=(error:unknown)=>{if(error instanceof FlowError)return error;const code=(error as {code?:string})?.code;return new FlowError(code==='42501'?'FORBIDDEN':code==='22023'?'INVALID_REQUEST':code==='P0002'?'NOT_AVAILABLE':['40001','23505','40P01','55P03','57014'].includes(code??'')?'CONFLICT':'INTERNAL_ERROR');};

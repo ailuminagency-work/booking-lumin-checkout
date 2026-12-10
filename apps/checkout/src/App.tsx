@@ -15,9 +15,13 @@ import { SlotPicker } from "./steps/SlotPicker";
 import { Summary } from "./steps/Summary";
 
 const HostedDetailingFlow = lazy(() => import("./flows/HostedDetailingFlow").then(module => ({ default: module.HostedDetailingFlow })));
+const HostedDetailingFulfillmentFlow = lazy(() => import("./flows/HostedDetailingFulfillmentFlow").then(module => ({ default: module.HostedDetailingFulfillmentFlow })));
+const HostedRentalHoldReference = lazy(() => import("./flows/HostedRentalHoldReference").then(module => ({ default: module.HostedRentalHoldReference })));
 const HostedJourneyCustomerFieldFlow = lazy(() => import("./flows/HostedJourneyCustomerFieldFlow").then(module => ({ default: module.HostedJourneyCustomerFieldFlow })));
 const HostedJourneyFlow = lazy(() => import("./flows/HostedJourneyFlow").then(module => ({ default: module.HostedJourneyFlow })));
 const ConnectedCheckout = lazy(() => import("./connected/ConnectedCheckout").then(module => ({ default: module.ConnectedCheckout })));
+// Keep malformed paths within the published-link error boundary.
+const publishedRoutePrefix = /^\/*(?:flow|journey\/+flow|journey-fields|detailing|rental)(?:\/|$)/;
 
 // A missing route chunk says nothing about an earlier booking or payment attempt.
 class RouteLoadingBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -108,14 +112,32 @@ export function HostedInstallationFlow(props:{installationId:string;apiUrl:strin
 
 export default function App() {
   const runtime = readPublicRuntimeConfig(import.meta.env);
-  const relativePath = location.pathname.startsWith("/checkout/flow/") || location.pathname.startsWith("/checkout/journey/flow/") || location.pathname.startsWith("/checkout/journey-fields/") || location.pathname === "/checkout/journey-fields" ? location.pathname.slice("/checkout/".length) : location.pathname.startsWith(import.meta.env.BASE_URL) ? location.pathname.slice(import.meta.env.BASE_URL.length) : location.pathname.replace(/^\/checkout\//, "");
-  const hostedMatch = /^flow\/([^/]+)\/?$/.exec(relativePath.replace(/^\//, ""));
-  const journeyMatch = /^journey\/flow\/([^/]+)\/?$/.exec(relativePath.replace(/^\//, ""));
-  const customerFieldsMatch = /^journey-fields\/flow\/([^/]+)\/?$/.exec(relativePath.replace(/^\//, ""));
+  const { pathname } = location;
+  const base = import.meta.env.BASE_URL;
+  const checkoutAlias = pathname.replace(/^\/checkout\//, "");
+  const basePath = pathname.startsWith(base) ? pathname.slice(base.length) : pathname.replace(/^\//, "");
+  const relativePath = checkoutAlias !== pathname && publishedRoutePrefix.test(checkoutAlias)
+    ? checkoutAlias
+    : basePath;
+  const hostedMatch = /^flow\/([^/]+)\/?$/.exec(relativePath);
+  const journeyMatch = /^journey\/flow\/([^/]+)\/?$/.exec(relativePath);
+  const customerFieldsMatch = /^journey-fields\/flow\/([^/]+)\/?$/.exec(relativePath);
+  const detailingMatch = /^detailing\/flow\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/.exec(relativePath);
+  const rentalMatch = /^rental\/flow\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/.exec(relativePath);
+  if (rentalMatch && runtime.environment === "staging" && runtime.mode === "supabase")
+    return <ErrorBoundary><RouteLoadingBoundary><Suspense fallback={<RouteLoading />}><HostedRentalHoldReference key={rentalMatch[1]!+runtime.flowApiOrigin}
+      installationId={rentalMatch[1]!} apiOrigin={runtime.flowApiOrigin ?? ""}/></Suspense></RouteLoadingBoundary></ErrorBoundary>;
+  if (detailingMatch) return <ErrorBoundary><RouteLoadingBoundary><Suspense fallback={<RouteLoading />}><HostedDetailingFulfillmentFlow installationId={detailingMatch[1]!} apiUrl={runtime.flowApiOrigin ?? ""} localHarness={import.meta.env.VITE_FLOW_LOCAL_HARNESS === "true"} /></Suspense></RouteLoadingBoundary></ErrorBoundary>;
   if (customerFieldsMatch) return <ErrorBoundary><RouteLoadingBoundary><Suspense fallback={<RouteLoading />}><HostedJourneyCustomerFieldFlow key={customerFieldsMatch[1]!+runtime.flowApiOrigin} installationId={customerFieldsMatch[1]!} config={runtime} /></Suspense></RouteLoadingBoundary></ErrorBoundary>;
-  if (relativePath.replace(/^\//, "") === "journey-fields" || relativePath.replace(/^\//, "").startsWith("journey-fields/")) return <main className="checkout-card" role="alert"><h1>Published form preview unavailable</h1><p>This staging presentation URL is invalid. Booking and payment status have not been checked.</p></main>;
+  if (relativePath === "journey-fields" || relativePath.startsWith("journey-fields/")) return <main className="checkout-card" role="alert"><h1>Published form preview unavailable</h1><p>This staging presentation URL is invalid. Booking and payment status have not been checked.</p></main>;
   if (journeyMatch) return <ErrorBoundary><RouteLoadingBoundary><Suspense fallback={<RouteLoading />}><HostedJourneyFlow key={journeyMatch[1]!+runtime.flowApiOrigin} installationId={journeyMatch[1]!} config={runtime} /></Suspense></RouteLoadingBoundary></ErrorBoundary>;
   if (hostedMatch) return <ErrorBoundary><HostedInstallationFlow key={hostedMatch[1]!+runtime.flowApiOrigin} installationId={hostedMatch[1]!} apiUrl={runtime.flowApiOrigin ?? ""} localHarness={import.meta.env.VITE_FLOW_LOCAL_HARNESS === "true"} /></ErrorBoundary>;
+  if (publishedRoutePrefix.test(relativePath)) return <main className="checkout-card">
+    <div role="alert">
+      <h1>Booking link unavailable</h1>
+      <p>This booking link is invalid. Ask the business for its current booking link.</p>
+    </div>
+  </main>;
   if (runtime.mode === "supabase") {
     return <ErrorBoundary><RouteLoadingBoundary><Suspense fallback={<RouteLoading />}><ConnectedCheckout config={{
       url: runtime.supabaseUrl,

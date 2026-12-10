@@ -8,7 +8,7 @@ export function createRosterClient(base:string,localHarness=false,fetcher:typeof
  let url:URL;try{url=new URL(base);}catch{throw new RosterError('INVALID_REQUEST');}
  if(url.origin!==base||url.username||url.password||!(url.protocol==='https:'||(localHarness&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname))))throw new RosterError('INVALID_REQUEST');
  let generation=0;
- const uuid=(value:string)=>{const result=z.string().uuid().safeParse(value);if(!result.success)throw new RosterError('INVALID_REQUEST');return result.data;};
+ const uuid=(value:string)=>{const result=z.string().guid().safeParse(value);if(!result.success)throw new RosterError('INVALID_REQUEST');return result.data;};
  const tenant=(value:string)=>'?tenantId='+encodeURIComponent(uuid(value));
  function input<T>(schema:z.ZodType<T>,value:unknown):T{const result=schema.safeParse(value);if(!result.success)throw new RosterError('INVALID_REQUEST');return result.data;}
  async function call(path:string,token:string,body?:unknown):Promise<unknown>{

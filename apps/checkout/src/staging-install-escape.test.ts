@@ -27,6 +27,14 @@ it('forwards only the fixed Escape string to the two exact approved Portal targe
     ['booking-lumin-staging:escape','https://deploy-preview-97--booking-lumin-portal-staging.netlify.app']
   ]);
 });
+it('forwards a Railway frame Escape only to the matched Railway Portal origin',()=>{
+ const {post}=start({origin:'https://booking-lumin-checkout-staging-staging.up.railway.app'});
+ key();
+ vi.runAllTimers();
+ expect(post.mock.calls).toEqual([
+  ['booking-lumin-staging:escape','https://booking-lumin-portal-staging-staging.up.railway.app']
+ ]);
+});
 it.each([
   {origin:'https://deploy-preview-97--booking-lumin-checkout-staging.netlify.app'},
   {origin:origin+'.evil.test'},{origin:'http://booking-lumin-checkout-staging.netlify.app'},

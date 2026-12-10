@@ -2,7 +2,7 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {FlowError,readAvailabilitySlots,type AvailabilityReader} from './repository';
 
-const Scope=z.object({tenantId:z.string().uuid(),serviceId:z.string().uuid(),timezone:z.string().min(1),durationMinutes:z.number().int().positive()}).strict();
+const Scope=z.object({tenantId:z.string().guid(),serviceId:z.string().guid(),timezone:z.string().min(1),durationMinutes:z.number().int().positive()}).strict();
 export type CustomerAvailabilityReader=(tokenHash:string,origin:string,from:string,to:string)=>ReturnType<AvailabilityReader>;
 /** Capability validation and scheduling reads share a transaction and row locks. */
 export function createCustomerAvailabilityReader(pool:Pool,clock=()=>new Date().toISOString()):CustomerAvailabilityReader {

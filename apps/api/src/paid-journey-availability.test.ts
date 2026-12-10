@@ -17,5 +17,16 @@ describe('dedicated V8 availability',()=>{
  it('rejects a body-bearing GET before resolving any customer scope',async()=>{const f=await fixture();const status=await new Promise<number>((resolve,reject)=>{const r=request(f.url+query,{method:'GET',headers:{origin,authorization:`Bearer ${token}`,'content-length':'2'}},response=>{response.resume();response.on('end',()=>resolve(response.statusCode!));});r.on('error',reject);r.end('{}');});expect(status).toBe(400);expect(f.read).not.toHaveBeenCalled();});
  it.each([{...receipt,tenantId:service},{...receipt,price:1},{...receipt,slots:[{...receipt.slots[0],tokenHash:'private'}]},{...receipt,slots:[{...receipt.slots[0],end:'2030-01-01T12:00:00.000Z'}]},{...receipt,slots:[{...receipt.slots[0],remainingCapacity:0}]},{...receipt,slots:[{...receipt.slots[0],start:'2029-12-31T10:00:00.000Z',end:'2029-12-31T11:00:00.000Z'}]}])('rejects malformed/private/unbounded result',async bad=>{const f=await fixture(bad);expect((await fetch(f.url+query,{headers:{origin,authorization:`Bearer ${token}`}})).status).toBe(500);});
  it('transaction rejects expiry at final resolution before commit',async()=>{let checks=0;const statements:string[]=[];const c={query:async(sql:string)=>{statements.push(sql);if(sql.includes('paid_journey_availability_scope')){if(++checks===2)throw Object.assign(Error('private'),{code:'42501'});return{rows:[{scope:{tenantId:service,serviceId:service,timezone:'UTC',durationMinutes:60}}]};}return{rows:[]};},release:vi.fn()};await expect(createPaidJourneyAvailabilityReader({connect:async()=>c} as never,()=> '2030-01-01T00:00:00Z')('a'.repeat(64),origin,{from:'2030-01-01T00:00:00Z',to:'2030-01-02T00:00:00Z'})).rejects.toMatchObject({code:'FORBIDDEN',message:'FORBIDDEN'});expect(statements).toContain('rollback');expect(statements).not.toContain('commit');});
+ it('returns only complete slots in a short customer window, including an exact end',async()=>{
+  const query=vi.fn(async(sql:string)=>{
+   if(sql.includes('paid_journey_availability_scope'))return {rows:[{scope:{tenantId:service,serviceId:service,timezone:'UTC',durationMinutes:60}}]};
+   if(sql.includes('public.availability_rules'))return {rows:[{id:service,tenantId:service,serviceId:service,weekday:2,startMinute:600,endMinute:780,capacity:1}]};
+   return {rows:[]};
+  });
+  const reader=createPaidJourneyAvailabilityReader({connect:async()=>({query,release:vi.fn()})} as never,()=> '2030-01-01T00:00:00Z');
+  const from='2030-01-01T10:00:00Z';
+  await expect(reader('a'.repeat(64),origin,{from,to:'2030-01-01T11:00:00Z'})).resolves.toEqual(receipt);
+  await expect(reader('a'.repeat(64),origin,{from,to:'2030-01-01T10:30:00Z'})).resolves.toMatchObject({slots:[]});
+ });
  it('schemas reject duplicates and unsafe private scope before database use',async()=>{expect(PaidJourneyAvailabilityReceipt.safeParse({...receipt,slots:[receipt.slots[0],receipt.slots[0]]}).success).toBe(false);expect(PaidJourneyAvailabilityQuery.safeParse({from:'2030-01-01T00:00:00Z',to:'2030-01-02T00:00:00Z',tenantId:service}).success).toBe(false);const connect=vi.fn();await expect(createPaidJourneyAvailabilityReader({connect} as never)('bad',origin,{from:'x',to:'y'})).rejects.toMatchObject({code:'INVALID_REQUEST'});expect(connect).not.toHaveBeenCalled();});
 });

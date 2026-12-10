@@ -5,7 +5,7 @@ import {createPricingEngine} from '@lumin/core';
 import {FlowError} from './repository';
 import {ConfirmationInput,ConfirmationReceipt} from './confirmation';
 
-const Uuid=z.string().uuid().transform(value=>value.toLowerCase());
+const Uuid=z.string().guid().transform(value=>value.toLowerCase());
 const CanonicalRentalSelection=Selection.strict().superRefine((value,ctx)=>{
   if(value.rentalPeriods===undefined)ctx.addIssue({code:z.ZodIssueCode.custom,message:'rentalPeriods is required'});
   if(Object.keys(value.itemQuantities).length||value.addonIds.length||Object.keys(value.answers).length)
@@ -121,7 +121,9 @@ export function createRentalMockPaymentWriter(pool:Pool,env:Record<string,string
       const s=serviceResult.rows[0] as ServiceRow;
       const links=(await c.query(`select sr.resource_id,sr.quantity_required,r.tenant_id resource_tenant_id,r.active resource_active,r.capacity resource_capacity from public.service_resources sr join public.resources r on r.id=sr.resource_id and r.tenant_id=sr.tenant_id where sr.tenant_id=$1::uuid and sr.service_id=$2::uuid order by sr.resource_id`,[tenant,s.id])).rows as LinkRow[];
       if(links.length===0||links.some(x=>Number(x.quantity_required)!==1||x.resource_tenant_id.toLowerCase()!==tenant.toLowerCase()||x.resource_active!==true||Number(x.resource_capacity)<1))throw new FlowError('UNSUPPORTED_CONFIG');
-      const reservations=(await c.query(`select rr.resource_id,rr.tenant_id,rr.status,(isfinite(rr.expires_at) and rr.expires_at>clock_timestamp()) as unexpired,sr.quantity_required as required_quantity,rr.quantity as reservation_quantity,r.capacity as resource_capacity,(rr.slot_start is not distinct from booked.slot_start and rr.slot_end is not distinct from booked.slot_end) as slot_matches from public.resource_reservations rr join public.bookings booked on booked.id=rr.booking_id left join public.service_resources sr on sr.resource_id=rr.resource_id and sr.service_id=$2::uuid and sr.tenant_id=$3::uuid left join public.resources r on r.id=rr.resource_id and r.tenant_id=$3::uuid where rr.booking_id=$1::uuid for update`,[booking,s.id,tenant])).rows as (ReservationRow & {slot_matches:boolean})[];
+      // service_role can read reservations. The confirmation function locks and
+      // revalidates them before consuming capacity in this same transaction.
+      const reservations=(await c.query(`select rr.resource_id,rr.tenant_id,rr.status,(isfinite(rr.expires_at) and rr.expires_at>clock_timestamp()) as unexpired,sr.quantity_required as required_quantity,rr.quantity as reservation_quantity,r.capacity as resource_capacity,(rr.slot_start is not distinct from booked.slot_start and rr.slot_end is not distinct from booked.slot_end) as slot_matches from public.resource_reservations rr join public.bookings booked on booked.id=rr.booking_id left join public.service_resources sr on sr.resource_id=rr.resource_id and sr.service_id=$2::uuid and sr.tenant_id=$3::uuid left join public.resources r on r.id=rr.resource_id and r.tenant_id=$3::uuid where rr.booking_id=$1::uuid`,[booking,s.id,tenant])).rows as (ReservationRow & {slot_matches:boolean})[];
       const required=new Set(links.map(x=>x.resource_id.toLowerCase()));
       const expectedStatus=b.state==='confirmed'?'consumed':'held';
       if(b.state!=='draft'&&b.state!=='pending_payment'&&b.state!=='confirmed')throw new FlowError('CONFLICT');
@@ -134,11 +136,11 @@ export function createRentalMockPaymentWriter(pool:Pool,env:Record<string,string
       if(payments.length){
         const p=payments[0] as {id:string;tenant_id:string;booking_id:string;provider:string;provider_intent_id:string;state:string;amount:number|string;currency:string};
         if(payments.length!==1||p.provider!=='staging_mock'||p.provider_intent_id!==`staging_mock:${booking}`||p.tenant_id.toLowerCase()!==tenant.toLowerCase()||p.booking_id.toLowerCase()!==booking||p.id!==b.payment_id||p.state!=='succeeded'||Number(p.amount)!==amount||p.currency!==s.currency||canonicalJson(b.pricing)!==canonicalJson(pricing))throw new FlowError('CONFLICT');
-        paymentId=z.string().uuid().parse(p.id);
+        paymentId=z.string().guid().parse(p.id);
       }else{
         if(b.state!=='draft'||b.payment_id!==null||canonicalJson(b.pricing)!=='{}')throw new FlowError('CONFLICT');
         const inserted=await c.query(`insert into public.payments(tenant_id,booking_id,provider,provider_intent_id,state,amount,currency) values($1::uuid,$2::uuid,'staging_mock',$3,'succeeded',$4::bigint,$5) returning id`,[tenant,booking,`staging_mock:${booking}`,amount,s.currency]);
-        paymentId=z.string().uuid().parse(inserted.rows[0]?.id);
+        paymentId=z.string().guid().parse(inserted.rows[0]?.id);
         await c.query('update public.bookings set pricing=$1::jsonb,payment_id=$2::uuid where id=$3::uuid',[JSON.stringify(pricing),paymentId,booking]);
       }
       const confirmed=await c.query('select public.confirm_succeeded_payment($1::uuid) result',[paymentId]);

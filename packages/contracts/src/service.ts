@@ -72,7 +72,7 @@ export const RentalConfig = z.object({
 export type RentalConfig = z.infer<typeof RentalConfig>;
 
 export const Service = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   tenantId: TenantId,
   archetype: ServiceArchetype,
   name: z.string().min(1),
@@ -98,7 +98,7 @@ export type Service = z.infer<typeof Service>;
  * (Security Invariant 1: never trust client-submitted prices).
  */
 export const Selection = z.object({
-  serviceId: z.string().uuid(),
+  serviceId: z.string().guid(),
   itemQuantities: z.record(z.string(), z.number().int().min(0)).default({}),
   addonIds: z.array(z.string()).default([]),
   answers: z

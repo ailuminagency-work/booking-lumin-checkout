@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {ConfirmationReceipt} from './confirmation';
 import {MockPaymentReceipt,mockPaymentInTransaction,mockPaymentsEnabled} from './mock-payment';
 import {FlowError} from './repository';
-const Target=z.object({tenantId:z.string().uuid(),serviceId:z.string().uuid(),bookingId:z.string().uuid(),paymentId:z.string().uuid().nullable()}).strict();
+const Target=z.object({tenantId:z.string().guid(),serviceId:z.string().guid(),bookingId:z.string().guid(),paymentId:z.string().guid().nullable()}).strict();
 export type CustomerConfirmation=(hash:string,origin:string)=>Promise<z.infer<typeof ConfirmationReceipt>>;
 export type CustomerMockPayment=(hash:string,origin:string)=>Promise<z.infer<typeof MockPaymentReceipt>>;
 async function target(c:PoolClient,hash:string,origin:string){return Target.parse((await c.query('select public.customer_flow_payment_target($1,$2) target',[hash,origin])).rows[0]?.target);}

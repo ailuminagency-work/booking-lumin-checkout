@@ -1,14 +1,17 @@
+import {OwnerPaymentAttention,AttentionCursor,OwnerPaymentAttentionAcknowledgment,type OwnerPaymentAttentionAcknowledger,type OwnerPaymentAttentionReader} from './owner-payment-attention';
 import {SavePaidJourneyCustomerFieldDraft,PaidJourneyCustomerFieldDraftReceipt,PaidJourneyCustomerFieldDraft,type PaidJourneyCustomerFieldDraftReader,type PaidJourneyCustomerFieldDraftWriter} from './paid-journey-customer-field-draft';
 import {PublishPaidJourneyCustomerFieldDraft,PaidJourneyCustomerFieldPublicationReceipt,PaidJourneyCustomerFieldOwnerPublication,type createPaidJourneyCustomerFieldPublicationOperations} from './paid-journey-customer-field-publication';
 import type {createPaidJourneyCustomerFieldPublicReader} from './paid-journey-customer-field-public-reader';
 import {PaidJourneyCustomerFieldSessionResult,paidJourneyCustomerFieldSessionExpiryValid,type PaidJourneyCustomerFieldSessionIssuer} from './paid-journey-customer-field-session';
 import {PaidJourneyCustomerFieldSessionContext,type PaidJourneyCustomerFieldSessionReader} from './paid-journey-customer-field-session-read';
 import {PaidJourneyCustomerFieldAvailabilityQuery,PaidJourneyCustomerFieldAvailabilityReceipt,type PaidJourneyCustomerFieldAvailabilityReader} from './paid-journey-customer-field-availability';
-import {PaidJourneyCustomerFieldRender} from '@lumin/workflow';
+import {PaidJourneyCustomerFieldPaymentRecoveryReceipt,PaidJourneyCustomerFieldPaymentStatus,PaidJourneyCustomerFieldRecoveryToken,PaidJourneyCustomerFieldRender,PreparePaidJourneyCustomerFieldPaymentRecovery} from '@lumin/workflow';
 import {PaidJourneyHistory,PaidJourneyRollbackInput,PaidJourneyRollbackReceipt,type PaidJourneyHistoryReader,type PaidJourneyRollback} from './paid-journey-history-rollback';
 import {PaidJourneyMockPaymentReceipt,type PaidJourneyMockPaymentWriter} from './paid-journey-payment';
 import {PaidJourneyCustomerFieldHoldInput,PaidJourneyCustomerFieldHoldReceipt,type PaidJourneyCustomerFieldHoldWriter} from './paid-journey-customer-field-hold';
 import {PaidJourneyCustomerFieldMockPaymentReceipt,type PaidJourneyCustomerFieldMockPaymentWriter} from './paid-journey-customer-field-payment';
+import type {PaidJourneyCustomerFieldPaymentStatusReader} from './paid-journey-customer-field-payment-status';
+import type {PaidJourneyCustomerFieldPaymentRecoveryApi} from './paid-journey-customer-field-payment-recovery';
 import type {PaidJourneyHoldReader} from './paid-journey-hold-read';
 import {PaidJourneyHoldInput,PaidJourneyHoldReceipt,type PaidJourneyHoldWriter} from './paid-journey-hold';
 import {PaidJourneyAvailabilityQuery,PaidJourneyAvailabilityReceipt,type PaidJourneyAvailabilityReader} from './paid-journey-availability';
@@ -16,19 +19,35 @@ import {paidJourneySessionExpiryValid} from './paid-journey-session';
 import {PublishPaidJourneyDraft} from './paid-journey-publication';
 import {SavePaidJourneyDraft} from './paid-journey-draft';
 import {OwnerBookingFormAnswers,type BookingFormAnswersReader} from './booking-form-answers';
+import {OwnerBookingPaymentSummary,type OwnerBookingPaymentSummaryReader} from './owner-booking-payment-summary';
+import type {createOwnerBookingTestReceiptReader} from './owner-booking-test-receipt';
+import type {createOwnerBookingTestInvoiceRepository} from './owner-booking-test-invoice';
+import {BookingTestInvoiceView} from '@lumin/contracts';
 import {OwnerBookingsList,OwnerBookingDetail,type OwnerBookingsListReader,type OwnerBookingDetailReader} from './owner-bookings';
+import {OwnerBookingPeriodCounts} from '@lumin/contracts';
+import type {OwnerBookingPeriodCountsReader} from './owner-booking-period-counts';
 import {OwnerPaymentReviews,type OwnerPaymentReviewsReader} from './owner-payment-reviews';
 import {OwnerPaymentConnections,type OwnerPaymentConnectionsReader} from './owner-payment-connections';
 import {OwnerBookingCancelReceipt,type OwnerBookingCancelWriter} from './owner-booking-cancel';
+import type {createOwnerServiceSlotRescheduler} from './owner-booking-service-reschedule';
+import type {createOwnerServiceSlotRescheduleDiscovery} from './owner-booking-service-reschedule-discovery';
+import {
+ OwnerServiceSlotReschedule, OwnerServiceSlotRescheduleReceipt,
+ OwnerServiceSlotRescheduleDiscoveryQuery, OwnerServiceSlotRescheduleDiscoveryReceipt,
+ ownerServiceRescheduleReadMatches, ownerServiceRescheduleMoveMatches,
+} from '@lumin/contracts';
 import {NotificationPlannerReceipt,SaveNotificationPlannerConfig,type NotificationPlannerConfigApi} from './notification-planner-config';
 import {ConfirmationReceiptStatus,type ConfirmationReceiptStatusReader} from './confirmation-receipt-status';
 import {ConfirmationReceiptHistory,type ConfirmationReceiptHistoryReader} from './confirmation-receipt-history';
 import {DetailingPaymentReceipt,DetailingPaymentReadiness,type DetailingPaymentApi} from './detailing-payment';
+import {handleDetailingFulfillmentCustomer,isDetailingFulfillmentPath,type DetailingFulfillmentCustomerApi} from './detailing-fulfillment-http';
+import {DetailingFulfillmentTestPaymentError} from './detailing-fulfillment-test-payment';
 import {DetailingReservationInput,DetailingRequestReceipt,DetailingHoldReceipt} from '@lumin/contracts';
 import type {DetailingReservationApi} from './detailing-reservation';
 import {DetailingAvailabilityQuery,DetailingAvailabilityReceipt} from '@lumin/contracts';
 import type {DetailingAvailabilityReader} from './detailing-availability';
-import {SaveDetailingDraft,DetailingDraft,PublishDetailingDraft,DetailingPublicationReceipt,DetailingQuoteInput} from '@lumin/contracts';
+import type {DetailingFulfillmentPublisher} from './detailing-publication';
+import {SaveDetailingDraft,DetailingDraft,PublishDetailingDraft,PublishDetailingDraftWithFulfillment,DetailingPublicationReceipt,DetailingFulfillmentPublicationReceipt,DetailingBookingFormWorkspace,DetailingQuoteInput} from '@lumin/contracts';
 import {DetailingSessionResult,DetailingQuoteReceipt,type DetailingPublicationApi} from './detailing-publication';
 import {CreateDetailingOffer,DetailingOfferReceipt,buildDetailingService} from '@lumin/contracts';
 import {isDeepStrictEqual} from 'node:util';
@@ -56,7 +75,7 @@ import {CreateDetailingScheduling,DetailingSchedulingReceipt,detailingScheduling
 import type {DetailingSchedulingCreator} from './detailing-scheduling';
 import {CreateSimpleOffer,SimpleOfferReceipt} from '@lumin/contracts';
 import type {SimpleOfferCreator} from './owner-catalog';
-import {BusinessProfile,CreateBusiness} from '@lumin/contracts';
+import {BusinessProfile,BusinessImportWebsiteUrl,CreateBusinessImportDraft,CreateBusiness} from '@lumin/contracts';
 import type {BusinessCreator,BusinessProfileReader} from './business';
 import {BusinessImportDraftDetails,BusinessImportDraftReceipt,SaveBusinessImportDraft,type BusinessImportDraftApi} from './business-import-drafts';
 import {PaidRollbackInput,PaidRollbackReceipt,type PaidPublicationRollback} from './paid-publication-rollback';
@@ -66,6 +85,7 @@ import {PaidPublicationList,PaidPublicationReceipt,type PaidPublicationReader,ty
 import {type CustomerConfirmation,type CustomerMockPayment} from './customer-payment';
 import {MockPaymentInput,MockPaymentReceipt,type MockPaymentWriter} from './mock-payment';
 import {RentalMockPaymentInput,RentalMockPaymentReceipt,type RentalMockPaymentWriter} from './rental-mock-payment';
+import {handleRentalHoldReference,isRentalHoldReferencePath,type RentalHoldReferenceApi} from './rental-hold-reference';
 import {DraftInput,DraftReceipt,type DraftWriter} from './draft';
 import { ConfirmationInput,ConfirmationReceipt,type BookingConfirmation } from './confirmation';
 import { HoldInput,HoldReceipt,type ReservationWriter } from './reservation';
@@ -79,15 +99,29 @@ import { normalizeConfigurablePublication } from "@lumin/workflow";
 import { ConditionalCustomerFieldRequestInput,SavePaidConditionalCustomerFieldDraft,CustomerFieldRequestInput,PublishPaidOption,PaidSimpleDraftList,Uuid,PublishPaidSimpleDraft,SavePaidCustomerFieldDraft,SavePaidSimpleDraft,PublishPaidSimple,SaveConfigurableDraft,postgresV2Strings,SaveDraft,PublishDraft,RequestInput,RpcResults,OwnerBookingCancelInput,type FlowRpc } from "./contracts";
 import { FlowError,type FlowCode,type FlowRepository,type TenantProfileReader,type AvailabilityReader } from "./repository";
 const statuses:Record<FlowCode,number>={ROSTER_NOT_INITIALIZED:409,ROSTER_TOO_LARGE:422,ROSTER_UNSUPPORTED_TIME:422,INVALID_REQUEST:400,UNAUTHENTICATED:401,FORBIDDEN:403,CONFLICT:409,NOT_AVAILABLE:404,UNSUPPORTED_CONFIG:422,INTERNAL_ERROR:500,RATE_LIMITED:429};
+const DiscoverBusinessImportInput=z.object({
+ idempotencyKey:SaveBusinessImportDraft.shape.idempotencyKey,
+ websiteUrl:BusinessImportWebsiteUrl,
+}).strict();
 export interface FlowHttpOptions{
  notificationAuthoring?:boolean;
  notificationPlannerConfig?:NotificationPlannerConfigApi;
  bookingFormAnswers?:BookingFormAnswersReader;
  ownerBookings?:OwnerBookingsListReader;
+ ownerBookingPeriodCounts?:OwnerBookingPeriodCountsReader;
+ ownerBookingTestReceipt?:ReturnType<typeof createOwnerBookingTestReceiptReader>;
+ ownerBookingTestInvoice?:Pick<ReturnType<typeof createOwnerBookingTestInvoiceRepository>,'inspect'|'issue'>;
  ownerBookingDetail?:OwnerBookingDetailReader;
+ ownerBookingPaymentSummary?:OwnerBookingPaymentSummaryReader;
  ownerPaymentReviews?:OwnerPaymentReviewsReader;
+ ownerPaymentAttention?:OwnerPaymentAttentionReader;
+ ownerPaymentAttentionAcknowledger?:OwnerPaymentAttentionAcknowledger;
  ownerPaymentConnections?:OwnerPaymentConnectionsReader;
  ownerBookingCancel?:OwnerBookingCancelWriter;
+ ownerServiceReschedule?:{
+  discover:ReturnType<typeof createOwnerServiceSlotRescheduleDiscovery>;
+  move:ReturnType<typeof createOwnerServiceSlotRescheduler>;
+ };
  confirmationReceiptStatus?:ConfirmationReceiptStatusReader;
  confirmationReceiptHistory?:ConfirmationReceiptHistoryReader;
  detailingOfferCreate?:DetailingOfferCreator;
@@ -96,9 +130,11 @@ export interface FlowHttpOptions{
  repository:FlowRepository;
  detailingPublication?:boolean;
  detailingPaymentApi?:DetailingPaymentApi;
+ detailingFulfillmentCustomer?:DetailingFulfillmentCustomerApi;
  detailingReservationApi?:DetailingReservationApi;
  detailingAvailability?:DetailingAvailabilityReader;
  detailingPublicationApi?:DetailingPublicationApi;
+ detailingFulfillmentOwner?:Pick<DetailingFulfillmentPublisher,'publishWithFulfillment'|'recoverWithFulfillment'>&Partial<Pick<DetailingFulfillmentPublisher,'workspace'>>;
  schedulingAuthoring?:boolean;
  offerSchedulingCreate?:OfferSchedulingCreator;
  detailingSchedulingCreate?:DetailingSchedulingCreator;
@@ -109,6 +145,8 @@ export interface FlowHttpOptions{
  businessCreate?:BusinessCreator;
  businessProfile?:BusinessProfileReader;
  businessImportDrafts?:BusinessImportDraftApi;
+ businessImportDiscovery?:(websiteUrl:string)=>Promise<z.infer<typeof CreateBusinessImportDraft>>;
+ businessImportOwnerProfile?:BusinessProfileReader;
  tenantProfile?:TenantProfileReader;
  availability?:AvailabilityReader;
  customerAvailability?:CustomerAvailabilityReader;
@@ -130,6 +168,8 @@ export interface FlowHttpOptions{
  paidJourneyCustomerFieldAvailability?:PaidJourneyCustomerFieldAvailabilityReader;
  paidJourneyCustomerFieldHold?:PaidJourneyCustomerFieldHoldWriter;
  paidJourneyCustomerFieldMockPayment?:PaidJourneyCustomerFieldMockPaymentWriter;
+ paidJourneyCustomerFieldPaymentStatus?:PaidJourneyCustomerFieldPaymentStatusReader;
+ paidJourneyCustomerFieldPaymentRecovery?:PaidJourneyCustomerFieldPaymentRecoveryApi;
  /** Separate V8 publication/read capability. No customer session issuance. */
  paidJourneyPublication?:boolean;
  /** Dedicated V8 sessions only; no booking or financial capabilities. */
@@ -159,6 +199,7 @@ export interface FlowHttpOptions{
  draft?:DraftWriter;
  mockPayment?:MockPaymentWriter;
  rentalMockPayment?:RentalMockPaymentWriter;
+ rentalHoldReference?:RentalHoldReferenceApi;
  /** Fresh verified user identity only. SQL rechecks current tenant membership. */
  authenticateOwner?:(credential:string)=>Promise<string|null>;
  ownerOrigins:readonly string[];
@@ -188,6 +229,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
  const ownerOrigins=[...options.ownerOrigins],customerOrigins=[...options.customerOrigins];
  const trustProxy=options.trustProxy===true;
  const now=options.now??Date.now;const limits=new Map<string,{start:number;count:number}>();
+ const discoveryLimits=new Map<string,{start:number;count:number}>();
  const server=createServer({maxHeaderSize:16384},async(req,res)=>{
   attachRequestId(req,res);
   try{
@@ -196,7 +238,9 @@ export function createFlowHttpServer(options:FlowHttpOptions){
    const url=new URL(req.url??"/","http://127.0.0.1");
    if(serveReleaseMetadata(req,res,url.pathname,releaseMetadata))return;
    if(url.pathname==="/health"&&req.method==="GET"){send(res,200,{ok:true,data:{mode:"LOCAL_HARNESS",providerConnections:false}});return;}
-   const customer=url.pathname.startsWith('/api/public/paid-journey-customer-field-flow-sessions/')||url.pathname.startsWith('/api/public/paid-journey-customer-field-installations/')||url.pathname.startsWith('/api/paid-journey-flow-sessions/')||url.pathname.startsWith('/api/paid-journey-installations/')||url.pathname.startsWith("/api/detailing-installations/")||url.pathname.startsWith("/api/detailing-flow-sessions/")||url.pathname.startsWith("/api/installations/")||url.pathname.startsWith("/api/flow-sessions/");
+   const detailingFulfillment=isDetailingFulfillmentPath(url.pathname);
+   const rentalHoldReference=isRentalHoldReferencePath(url.pathname);
+   const customer=detailingFulfillment||rentalHoldReference||url.pathname.startsWith('/api/public/paid-journey-customer-field-flow-sessions/')||url.pathname.startsWith('/api/public/paid-journey-customer-field-installations/')||url.pathname.startsWith('/api/paid-journey-flow-sessions/')||url.pathname.startsWith('/api/paid-journey-installations/')||url.pathname.startsWith("/api/detailing-installations/")||url.pathname.startsWith("/api/detailing-flow-sessions/")||url.pathname.startsWith("/api/installations/")||url.pathname.startsWith("/api/flow-sessions/");
    const origin=originHeader(req,customer?customerOrigins:ownerOrigins);
    res.setHeader("Access-Control-Allow-Origin",origin);res.setHeader("Vary","Origin");
    if(req.method==="OPTIONS"){
@@ -208,6 +252,63 @@ export function createFlowHttpServer(options:FlowHttpOptions){
    const owner=async()=>{if(!options.authenticateOwner)throw new FlowError("UNAUTHENTICATED");let id:unknown;try{id=await options.authenticateOwner(bearer(req));}catch{throw new FlowError("UNAUTHENTICATED");}if(!Uuid.safeParse(id).success)throw new FlowError("UNAUTHENTICATED");return id as string;};
    const call=async(name:FlowRpc,params:readonly unknown[])=>{const value=await options.repository.call(name,params);try{return RpcResults[name].parse(value);}catch{throw new FlowError("INTERNAL_ERROR");}};
    if(customer){
+    if(rentalHoldReference){
+     const data=await handleRentalHoldReference(options.rentalHoldReference,req,url,origin,()=>bearer(req),()=>jsonBody(req));
+     if(req.method==='POST'&&'status' in data&&data.status==='unavailable'){
+      send(res,409,{ok:false,code:'CONFLICT',outcome:'unavailable',installationId:data.installationId,versionId:data.versionId});return;
+     }
+     send(res,200,{ok:true,data});return;
+    }
+    if(detailingFulfillment){
+     try{
+      const data=await handleDetailingFulfillmentCustomer(options.detailingFulfillmentCustomer,req,url,origin,()=>bearer(req),()=>jsonBody(req));
+      send(res,200,{ok:true,data});
+     }catch(error){
+      if(!(error instanceof DetailingFulfillmentTestPaymentError))throw error;
+      send(res,statuses[error.code],{ok:false,code:error.code,delivery:error.delivery});
+     }
+     return;
+    }
+    const recoveryRoute = url.pathname.match(/^\/api\/public\/paid-journey-customer-field-installations\/([^/]+)\/payment-recovery$/);
+    if (recoveryRoute) {
+     const recovery = options.paidJourneyCustomerFieldPaymentRecovery;
+     if (!recovery) throw new FlowError('UNSUPPORTED_CONFIG');
+     if (req.method !== 'GET' && req.method !== 'POST') throw new FlowError('NOT_AVAILABLE');
+     if (req.url?.includes('?')) throw new FlowError('INVALID_REQUEST');
+     const installation = Uuid.parse(recoveryRoute[1]);
+     if (installation !== installation.toLowerCase()) throw new FlowError('INVALID_REQUEST');
+     const credential = bearer(req);
+     if (req.method === 'POST') {
+      if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(credential)) throw new FlowError('UNAUTHENTICATED');
+      const {recoveryDigest} = PreparePaidJourneyCustomerFieldPaymentRecovery.parse(await jsonBody(req, 128));
+      const prepared = PaidJourneyCustomerFieldPaymentRecoveryReceipt.safeParse(
+       await recovery.prepare(tokenHash(credential), installation, origin, recoveryDigest),
+      );
+      if (!prepared.success || prepared.data.installationId !== installation ||
+          !paidJourneyCustomerFieldSessionExpiryValid(prepared.data, now())) throw new FlowError('INTERNAL_ERROR');
+      send(res, 200, {ok: true, data: prepared.data});
+      return;
+     }
+     if (!PaidJourneyCustomerFieldRecoveryToken.safeParse(credential).success) throw new FlowError('UNAUTHENTICATED');
+     if (req.headers['transfer-encoding'] !== undefined ||
+         (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0')) throw new FlowError('INVALID_REQUEST');
+     const readback = PaidJourneyCustomerFieldPaymentStatus.safeParse(await recovery.read(tokenHash(credential), installation, origin));
+     if (!readback.success || (readback.data.status === 'confirmed' && readback.data.installationId !== installation)) {
+      throw new FlowError('INTERNAL_ERROR');
+     }
+     send(res, 200, {ok: true, data: readback.data});
+     return;
+    }
+    if(url.pathname==='/api/public/paid-journey-customer-field-flow-sessions/payment-status'){
+     if(!options.paidJourneyCustomerFieldPaymentStatus)throw new FlowError('UNSUPPORTED_CONFIG');
+     if(req.method!=='GET')throw new FlowError('NOT_AVAILABLE');
+     if(req.url?.includes('?')||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+     const token=bearer(req);
+     if(!/^[A-Za-z0-9_-]{43}$/.test(token)||Buffer.from(token,'base64url').length!==32||Buffer.from(token,'base64url').toString('base64url')!==token)throw new FlowError('UNAUTHENTICATED');
+     const result=PaidJourneyCustomerFieldPaymentStatus.safeParse(await options.paidJourneyCustomerFieldPaymentStatus(tokenHash(token),origin));
+     if(!result.success)throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:result.data});return;
+    }
     if(url.pathname==='/api/public/paid-journey-customer-field-flow-sessions/mock-payment'){
      if(!options.paidJourneyCustomerFieldMockPayment)throw new FlowError('UNSUPPORTED_CONFIG');
      if(req.method!=='POST')throw new FlowError('NOT_AVAILABLE');
@@ -419,9 +520,28 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!result.success||result.data.businessType!==body.businessType)throw new FlowError("INTERNAL_ERROR");
     send(res,200,{ok:true,data:result.data});return;
    }
-   const allowed=url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:["tenantId"];
+   const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail','/api/bookings/payment-summary','/api/bookings/test-receipt','/api/bookings/test-invoice'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:url.pathname==='/api/detailing-booking-form-workspace'?['tenantId','cursor','flowId']:url.pathname==='/api/bookings/reschedule'&&req.method==='GET'?['tenantId','bookingId','from','to']:["tenantId"];
    if([...url.searchParams.keys()].some(k=>!allowed.includes(k))||url.searchParams.getAll("tenantId").length!==1)throw new FlowError("INVALID_REQUEST");
    const tenant=Uuid.parse(url.searchParams.get("tenantId"));
+   if(url.pathname==='/api/business-import-discovery'){
+    if(req.method!=='POST')throw new FlowError('NOT_AVAILABLE');
+    if(!options.businessImportDiscovery||!options.businessImportDrafts||!options.businessImportOwnerProfile)throw new FlowError('UNSUPPORTED_CONFIG');
+    const body=DiscoverBusinessImportInput.parse(await jsonBody(req));
+    // The existing owner-only RPC checks active tenant and BUSINESS_OWNER before fetch.
+    const rawProfile=await options.businessImportOwnerProfile(actor,tenant);
+    if(!rawProfile)throw new FlowError('FORBIDDEN');
+    const profile=BusinessProfile.safeParse(rawProfile);
+    if(!profile.success||profile.data.tenantId!==tenant.toLowerCase())throw new FlowError('INTERNAL_ERROR');
+    const key=`${actor}|${tenant}`;const instant=now();
+    let rate=discoveryLimits.get(key);
+    if(!rate||instant-rate.start>=60000){rate={start:instant,count:0};discoveryLimits.set(key,rate);}
+    if(++rate.count>5)throw new FlowError('RATE_LIMITED');
+    const discovered=CreateBusinessImportDraft.safeParse(await options.businessImportDiscovery(body.websiteUrl));
+    if(!discovered.success||discovered.data.websiteUrl!==body.websiteUrl)throw new FlowError('INTERNAL_ERROR');
+    const receipt=BusinessImportDraftReceipt.safeParse(await options.businessImportDrafts.save(actor,tenant,{idempotencyKey:body.idempotencyKey,draft:discovered.data}));
+    if(!receipt.success||receipt.data.tenantId!==tenant.toLowerCase()||receipt.data.candidateCount!==discovered.data.candidates.length)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:receipt.data});return;
+   }
    if(url.pathname==='/api/business-import-drafts'){
     if(!options.businessImportDrafts)throw new FlowError('UNSUPPORTED_CONFIG');
     if(req.method==='POST'){
@@ -502,6 +622,56 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     send(res,200,{ok:true,data});return;
    }
 
+   if(url.pathname==='/api/bookings/dashboard-counts'){
+    if(!options.ownerBookingPeriodCounts)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(req.method!=='GET'||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+    const tenantId=tenant.toLowerCase();
+    const counts=OwnerBookingPeriodCounts.safeParse(await options.ownerBookingPeriodCounts(actor,tenantId));
+    if(!counts.success||counts.data.tenantId!==tenantId)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:counts.data});return;
+   }
+   if(url.pathname==='/api/bookings/payment-summary'){
+    if(!options.ownerBookingPaymentSummary)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(req.method!=='GET'||url.searchParams.getAll('bookingId').length!==1||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+    const tenantId=tenant.toLowerCase(),bookingId=Uuid.parse(url.searchParams.get('bookingId')).toLowerCase();
+    const result=OwnerBookingPaymentSummary.safeParse(await options.ownerBookingPaymentSummary(actor,tenantId,bookingId));
+    if(!result.success||result.data.tenantId!==tenantId||result.data.bookingId!==bookingId)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:result.data});return;
+   }
+   if(url.pathname==='/api/bookings/test-invoice'){
+    const operations=options.ownerBookingTestInvoice;
+    if(!operations)throw new FlowError('UNSUPPORTED_CONFIG');
+    if((req.method!=='GET'&&req.method!=='POST')||url.searchParams.getAll('bookingId').length!==1)throw new FlowError('INVALID_REQUEST');
+    const tenantId=tenant.toLowerCase(),bookingId=Uuid.parse(url.searchParams.get('bookingId')).toLowerCase();
+    if(req.method==='GET'){
+     if(req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+    }else{
+     z.object({}).strict().parse(await jsonBody(req,128));
+    }
+    const result=BookingTestInvoiceView.safeParse(await (req.method==='GET'
+     ?operations.inspect(actor,tenantId,bookingId):operations.issue(actor,tenantId,bookingId)));
+    if(!result.success||(req.method==='POST'&&result.data.status==='eligible'))throw new FlowError('INTERNAL_ERROR');
+    const scope=result.data.status==='issued'?result.data.invoice:result.data;
+    if(scope.tenantId!==tenantId||scope.bookingId!==bookingId)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:result.data});return;
+   }
+   if(url.pathname==='/api/bookings/test-receipt'){
+    if(!options.ownerBookingTestReceipt)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(req.method!=='GET'||url.searchParams.getAll('bookingId').length!==1||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+    const tenantId=tenant.toLowerCase(),bookingId=Uuid.parse(url.searchParams.get('bookingId')).toLowerCase();
+    const receipt=await options.ownerBookingTestReceipt(actor,tenantId,bookingId);
+    if(receipt.tenantId!==tenantId||receipt.bookingId!==bookingId)throw new FlowError('INTERNAL_ERROR');
+    if(receipt.status==='unavailable')throw new FlowError('NOT_AVAILABLE');
+    const filename='booking-test-receipt-'+bookingId+'.txt';
+    const size=Buffer.byteLength(receipt.content,'utf8');
+    if(receipt.filename!==filename||receipt.contentType!=='text/plain; charset=utf-8'||size===0||size>96*1024)throw new FlowError('INTERNAL_ERROR');
+    res.writeHead(200,{
+     'Content-Type':receipt.contentType,'Content-Disposition':'attachment; filename="'+filename+'"',
+     'Content-Length':size,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+     'Access-Control-Expose-Headers':'Content-Disposition',
+    });
+    res.end(receipt.content);return;
+   }
    if(url.pathname==='/api/booking-form-answers'){
     if(!options.bookingFormAnswers)throw new FlowError('UNSUPPORTED_CONFIG');
     if(req.method!=='GET'||url.searchParams.getAll('bookingId').length!==1||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
@@ -521,6 +691,27 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     const tenantId=tenant.toLowerCase();
     const result=OwnerBookingsList.safeParse(await options.ownerBookings(actor,tenantId,{limit,before}));
     if(!result.success||result.data.tenantId!==tenantId)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:result.data});return;
+   }
+   const acknowledgment=url.pathname.match(/^\/api\/payment-attention\/([^/]+)\/acknowledgment$/);
+   if(acknowledgment){
+    if(!options.ownerPaymentAttentionAcknowledger)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(req.method!=='POST')throw new FlowError('NOT_AVAILABLE');
+    const receipt=Uuid.parse(acknowledgment[1]).toLowerCase(),tenantId=tenant.toLowerCase();
+    z.object({}).strict().parse(await jsonBody(req));
+    const result=OwnerPaymentAttentionAcknowledgment.safeParse(await options.ownerPaymentAttentionAcknowledger(actor,tenantId,receipt));
+    if(!result.success||result.data.tenantId!==tenantId||result.data.receiptId!==receipt)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:result.data});return;
+   }
+   if(url.pathname==='/api/payment-attention'){
+    if(!options.ownerPaymentAttention)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(req.method!=='GET'||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+    if(url.searchParams.getAll('limit').length>1||url.searchParams.getAll('cursor').length>1)throw new FlowError('INVALID_REQUEST');
+    const raw=url.searchParams.get('limit');if(raw!==null&&!/^[1-9][0-9]{0,2}$/.test(raw))throw new FlowError('INVALID_REQUEST');
+    const limit=raw===null?25:Number(raw),cursor=url.searchParams.get('cursor');
+    if(limit>100||cursor!==null&&!AttentionCursor.safeParse(cursor).success)throw new FlowError('INVALID_REQUEST');
+    const tenantId=tenant.toLowerCase(),result=OwnerPaymentAttention.safeParse(await options.ownerPaymentAttention(actor,tenantId,{limit,cursor}));
+    if(!result.success||result.data.tenantId!==tenantId||result.data.items.length>limit)throw new FlowError('INTERNAL_ERROR');
     send(res,200,{ok:true,data:result.data});return;
    }
    if(url.pathname==='/api/payment-reviews'){
@@ -551,6 +742,28 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!result.success||result.data.tenantId!==tenantId)throw new FlowError('INTERNAL_ERROR');
     send(res,200,{ok:true,data:result.data});return;
    }
+   if(url.pathname==='/api/bookings/reschedule'){
+    const operation=options.ownerServiceReschedule;
+    if(!operation)throw new FlowError('UNSUPPORTED_CONFIG');
+    const tenantId=tenant.toLowerCase();
+    if(req.method==='GET'){
+     if(['bookingId','from','to'].some(key=>url.searchParams.getAll(key).length!==1)||
+        req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+     const query=OwnerServiceSlotRescheduleDiscoveryQuery.parse({
+      bookingId:url.searchParams.get('bookingId'),from:url.searchParams.get('from'),to:url.searchParams.get('to'),
+     });
+     const result=OwnerServiceSlotRescheduleDiscoveryReceipt.safeParse(await operation.discover(actor,tenantId,query));
+     if(!result.success||!ownerServiceRescheduleReadMatches(result.data,tenantId,query))throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:result.data});return;
+    }
+    if(req.method==='POST'){
+     const body=OwnerServiceSlotReschedule.parse(await jsonBody(req));
+     const receipt=OwnerServiceSlotRescheduleReceipt.safeParse(await operation.move(actor,tenantId,body));
+     if(!receipt.success||!ownerServiceRescheduleMoveMatches(receipt.data,tenantId,body))throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:receipt.data});return;
+    }
+    throw new FlowError('NOT_AVAILABLE');
+   }
    if(url.pathname==='/api/bookings/cancel'){
     if(req.method!=='POST')throw new FlowError('NOT_AVAILABLE');
     const body=OwnerBookingCancelInput.parse(await jsonBody(req));
@@ -564,9 +777,12 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!options.ownerBookingDetail)throw new FlowError('UNSUPPORTED_CONFIG');
     if(req.method!=='GET'||url.searchParams.getAll('bookingId').length!==1||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
     const tenantId=tenant.toLowerCase(),bookingId=Uuid.parse(url.searchParams.get('bookingId')).toLowerCase();
-    const result=OwnerBookingDetail.safeParse(await options.ownerBookingDetail(actor,tenantId,bookingId));
-    if(!result.success||result.data.tenantId!==tenantId||result.data.bookingId!==bookingId)throw new FlowError('INTERNAL_ERROR');
-    send(res,200,{ok:true,data:result.data});return;
+    const cancellationEnabled=typeof options.ownerBookingCancel==='function';
+    const result=OwnerBookingDetail.safeParse(await options.ownerBookingDetail(actor,tenantId,bookingId,cancellationEnabled));
+    if(!result.success||result.data.tenantId!==tenantId||result.data.bookingId!==bookingId||result.data.booking.id!==bookingId)throw new FlowError('INTERNAL_ERROR');
+    const {cancellation,...detail}=result.data;
+    const canOfferCancellation=cancellationEnabled&&cancellation?.expectedState===detail.booking.state;
+    send(res,200,{ok:true,data:{...detail,...(canOfferCancellation?{cancellation}:{})}});return;
    }
    if(url.pathname==='/api/confirmation-receipt-history'){
     if(!options.notificationAuthoring||!options.confirmationReceiptHistory)throw new FlowError('UNSUPPORTED_CONFIG');
@@ -640,6 +856,37 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     const data=HoldReceipt.parse(await options.reservation(actor,tenant,body.bookingId));
     if(data.bookingId!==body.bookingId)throw new FlowError("INTERNAL_ERROR");
     send(res,200,{ok:true,data:{schemaVersion:1,...data}});return;
+   }
+   if(url.pathname==='/api/detailing-booking-form-workspace'){
+    if(req.method!=='GET')throw new FlowError('NOT_AVAILABLE');
+    if(req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+    const publisher=options.detailingFulfillmentOwner;
+    if(!options.detailingPublication||!publisher?.workspace)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(url.searchParams.getAll('cursor').length>1||url.searchParams.getAll('flowId').length>1)throw new FlowError('INVALID_REQUEST');
+    const result=DetailingBookingFormWorkspace.safeParse(await publisher.workspace(actor,tenant,{
+     cursor:url.searchParams.get('cursor')??undefined,flowId:url.searchParams.get('flowId')??undefined,
+    }));
+    if(!result.success||result.data.tenantId!==tenant.toLowerCase())throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:result.data});return;
+   }
+   const fulfillmentLink=url.pathname.match(/^\/api\/detailing-flows\/([^/]+)\/fulfillment-publication$/);
+   if(fulfillmentLink) {
+    const publisher=options.detailingFulfillmentOwner;
+    if(!options.detailingPublication||!publisher)throw new FlowError('UNSUPPORTED_CONFIG');
+    const flow=Uuid.parse(fulfillmentLink[1]).toLowerCase();
+    let receipt;
+    if(req.method==='GET') {
+     if(req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+     receipt=await publisher.recoverWithFulfillment(actor,tenant,flow);
+    } else if(req.method==='POST') {
+     const input=PublishDetailingDraftWithFulfillment.parse(await jsonBody(req));
+     if(input.allowedOrigins.some(origin=>!customerOrigins.includes(origin)))throw new FlowError('FORBIDDEN');
+     receipt=await publisher.publishWithFulfillment(actor,tenant,flow,input);
+     if(receipt.draftRevision!==input.expectedDraftRevision)throw new FlowError('INTERNAL_ERROR');
+    } else throw new FlowError('NOT_AVAILABLE');
+    const checked=DetailingFulfillmentPublicationReceipt.safeParse(receipt);
+    if(!checked.success||checked.data.flowId!==flow)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:checked.data});return;
    }
    const detailingFlow=url.pathname.match(/^\/api\/detailing-flows\/([^/]+)\/(draft|publish-draft|publication)$/);
    if(detailingFlow){

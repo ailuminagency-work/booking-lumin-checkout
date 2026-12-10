@@ -1,16 +1,17 @@
-import type {
-  Resource,
+import { z } from "zod";
+import {
   ResourceReservation,
-  ResourceSlot,
-  ServiceResourceRequirement,
+  type Resource,
+  type ResourceSlot,
+  type ServiceResourceRequirement,
 } from "./types";
 
 /**
  * Resource availability — a PURE, deterministic reader that composes with the
  * W6 capacity engine under IDENTICAL overlap semantics.
  *
- * A reservation CONSUMES a unit of its resource for a slot iff it OVERLAPS the
- * slot and is "active":
+ * A reservation consumes its units for a slot if it overlaps the slot and
+ * is active:
  *   * status 'consumed'                      → always counts (confirmed unit)
  *   * status 'held' AND expiresAt > now      → counts (in-flight hold)
  *   * status 'held' AND expiresAt <= now     → does NOT count (expired hold)
@@ -24,15 +25,28 @@ import type {
  * the AvailabilityContract, so results are reproducible and fail-closed.
  */
 
-/** Epoch ms for an ISO instant; NaN if unparseable (callers treat NaN as unsafe). */
-function toMs(iso: string): number {
-  return new Date(iso).getTime();
+const IntervalEndpoint = z.string().datetime({ offset: true });
+
+/** Preserve the full precision of a PostgreSQL timestamp, including instants before 1970. */
+function parseIntervalEndpoint(iso: string): bigint | undefined {
+  if (!IntervalEndpoint.safeParse(iso).success) return undefined;
+  const fractionalPart = /\.(\d+)/;
+  const fraction = fractionalPart.exec(iso)?.[1] ?? "";
+  // A finer instant cannot be compared to database records without a rounding policy.
+  if (/[1-9]/.test(fraction.slice(6))) return undefined;
+  const millis = Date.parse(fraction ? iso.replace(fractionalPart, "." + fraction.padEnd(3, "0").slice(0, 3)) : iso);
+  if (!Number.isSafeInteger(millis)) return undefined;
+  return BigInt(millis) * 1000n + BigInt(fraction.slice(3, 6).padEnd(3, "0"));
+}
+
+function isValidInterval(start: bigint | undefined, end: bigint | undefined): boolean {
+  return start !== undefined && end !== undefined && start < end;
 }
 
 /**
  * Half-open overlap: [aStart, aEnd) intersects [bStart, bEnd) iff aStart < bEnd
  * and bStart < aEnd. Touching at an endpoint (aEnd === bStart) does NOT overlap.
- * Fails CLOSED: any unparseable/degenerate instant is treated as overlapping so
+ * Fails CLOSED: any unparseable or degenerate interval is treated as overlapping so
  * an unverifiable reservation can never silently free a unit.
  */
 export function overlaps(
@@ -41,16 +55,16 @@ export function overlaps(
   bStart: string,
   bEnd: string,
 ): boolean {
-  const as = toMs(aStart);
-  const ae = toMs(aEnd);
-  const bs = toMs(bStart);
-  const be = toMs(bEnd);
-  if ([as, ae, bs, be].some((n) => Number.isNaN(n))) return true; // fail closed
+  const as = parseIntervalEndpoint(aStart);
+  const ae = parseIntervalEndpoint(aEnd);
+  const bs = parseIntervalEndpoint(bStart);
+  const be = parseIntervalEndpoint(bEnd);
+  if (as === undefined || ae === undefined || bs === undefined || be === undefined || as >= ae || bs >= be) return true;
   return as < be && bs < ae;
 }
 
 /**
- * Does a reservation currently consume a unit of its resource for `slot`, at
+ * Does a reservation currently consume capacity for `slot`, at
  * instant `now`? See the module header for the (status, expiry, overlap) rule.
  */
 export function reservationConsumes(
@@ -58,10 +72,12 @@ export function reservationConsumes(
   slot: ResourceSlot,
   now: string,
 ): boolean {
-  const active =
-    reservation.status === "consumed" ||
-    (reservation.status === "held" && toMs(reservation.expiresAt) > toMs(now));
-  if (!active) return false;
+  if (reservation.status === "released" || reservation.status === "expired") return false;
+  if (reservation.status === "held") {
+    const expires = parseIntervalEndpoint(reservation.expiresAt);
+    const current = parseIntervalEndpoint(now);
+    if (expires !== undefined && current !== undefined && expires <= current) return false;
+  }
   return overlaps(reservation.slotStart, reservation.slotEnd, slot.start, slot.end);
 }
 
@@ -71,9 +87,9 @@ export function effectiveCapacity(resource: Resource): number {
 }
 
 /**
- * Remaining units of `resource` for `slot` at `now`, given the resource's
- * reservations. Exclusive → 0 or 1; pooled → capacity − overlapping active
- * reservations, floored at 0. An inactive resource yields 0 (fail closed).
+ * Remaining units of `resource` for `slot` at `now`: capacity minus units
+ * from overlapping active reservations, floored at 0. A legacy reservation
+ * uses one unit. Inactive resources and invalid requested intervals yield 0.
  *
  * `reservations` may contain rows for OTHER resources; only those whose
  * `resourceId` matches are counted, so callers can pass a tenant-wide list.
@@ -84,20 +100,23 @@ export function resourceAvailability(
   slot: ResourceSlot,
   now: string,
 ): number {
-  if (!resource.active) return 0;
+  if (!resource.active || parseIntervalEndpoint(now) === undefined ||
+      !isValidInterval(parseIntervalEndpoint(slot.start), parseIntervalEndpoint(slot.end))) return 0;
   const capacity = effectiveCapacity(resource);
   let consumed = 0;
   for (const r of reservations) {
-    if (r.resourceId !== resource.id) continue;
-    if (reservationConsumes(r, slot, now)) consumed += 1;
+    if (r.resourceId !== resource.id || !reservationConsumes(r, slot, now)) continue;
+    const quantity = ResourceReservation.shape.quantity.safeParse(r.quantity);
+    if (!quantity.success) return 0;
+    consumed += quantity.data ?? 1;
   }
   return Math.max(0, capacity - consumed);
 }
 
 /**
  * Can `quantity` units of `resource` be reserved for `slot` at `now`?
- * True iff remaining availability is at least `quantity` (default 1). For an
- * exclusive resource the only meaningful quantity is 1.
+ * True iff remaining availability is at least the requested positive integer
+ * `quantity` (default 1), within the persisted reservation quantity range.
  */
 export function canReserve(
   resource: Resource,
@@ -106,7 +125,7 @@ export function canReserve(
   now: string,
   quantity = 1,
 ): boolean {
-  if (quantity < 1) return false;
+  if (!ResourceReservation.shape.quantity.safeParse(quantity).success) return false;
   return resourceAvailability(resource, reservations, slot, now) >= quantity;
 }
 

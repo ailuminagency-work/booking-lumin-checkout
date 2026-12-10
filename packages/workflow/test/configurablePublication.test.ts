@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import fixture from "./fixtures/configurable-publication-v2.json";
-import {normalizeConfigurablePublication as normalize,validateConfigurableAnswers as answers,ConfigurablePublicationError} from "../src/configurablePublication";
+import {normalizeConfigurablePublication as normalize,validateConfigurableAnswers as answers,ConfigurablePublicationError,ConfigurableAuthoringV2} from "../src/configurablePublication";
 const fresh=()=>structuredClone(fixture);
 function rejects(run:()=>unknown,code:string){try{run();throw Error("expected rejection");}catch(error){expect(error).toBeInstanceOf(ConfigurablePublicationError);expect((error as ConfigurablePublicationError).code).toBe(code);}}
 describe("shared configurable publication V2 parity",()=>{
@@ -40,6 +40,16 @@ describe("shared configurable publication V2 parity",()=>{
   const f=fresh();let called=false;Object.defineProperty(f.authoring,"secret",{enumerable:true,get(){called=true;throw Error("secret");}});rejects(()=>normalize(f.catalog,f.authoring),"INVALID_CONFIG");expect(called).toBe(false);
   const g=fresh();(g.authoring as any).big="x".repeat(65537);rejects(()=>normalize(g.catalog,g.authoring),"CONFIG_BUDGET");
   rejects(()=>normalize(fixture.catalog,JSON.parse('{"authoringVersion":2,"config":{"key":"x","steps":[]},"questionOverrides":{"__proto__":{}}}')),"INVALID_CONFIG");
+ });
+ it('rejects reserved authoring map keys before schema parsing can strip them',()=>{
+  for(const key of ['__proto__','constructor','prototype']){
+   const f=fresh();
+   f.authoring.questionOverrides={...f.authoring.questionOverrides,...JSON.parse(`{"${key}":{"prompt":"unsafe"}}`)};
+   expect(ConfigurableAuthoringV2.safeParse(f.authoring).success).toBe(false);
+   const g=fresh();
+   g.authoring.questionOverrides.mode.choiceLabels={...g.authoring.questionOverrides.mode.choiceLabels,...JSON.parse(`{"${key}":"unsafe"}`)};
+   expect(ConfigurableAuthoringV2.safeParse(g.authoring).success).toBe(false);
+  }
  });
  it("never changes a V1 object or accepts author-supplied snapshot authority",()=>{
   const f=fresh();(f.authoring as any).authoringVersion=1;rejects(()=>normalize(f.catalog,f.authoring),"INVALID_CONFIG");

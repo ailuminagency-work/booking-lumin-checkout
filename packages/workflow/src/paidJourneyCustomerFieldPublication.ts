@@ -22,7 +22,7 @@ const DataOnly=z.custom<unknown>(input=>{
   seen.delete(value);return true;
  };return visit(input,0);
 },'Expected plain data-only JSON.');
-const canonicalUuid=z.string().uuid().refine(value=>value===value.toLowerCase(),'Expected a canonical published identity.');
+const canonicalUuid=z.string().guid().refine(value=>value===value.toLowerCase(),'Expected a canonical published identity.');
 const Service=PaidSimpleService.refine(service=>service.id===service.id.toLowerCase()&&service.name.trim().length>0&&validCustomerFieldText(service.name),'Invalid pinned service identity or name.');
 const FieldBinding=z.object({fieldId:ConditionalCustomerTextField.shape.id,stageId:z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)}).strict();
 

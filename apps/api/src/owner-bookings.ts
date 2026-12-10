@@ -1,7 +1,9 @@
 import {z} from 'zod';
+import {OwnerDetailingBookingLocation} from '@lumin/contracts';
 import type {Pool, PoolClient} from 'pg';
 import {Uuid} from './contracts';
 import {FlowError} from './repository';
+import {OWNER_BOOKING_CANCELLABLE_STATE, OwnerBookingCancellation, readOwnerBookingCancellationEligibility} from './owner-booking-cancel';
 
 /**
  * Owner booking visibility — read-only list of a tenant's bookings.
@@ -188,9 +190,11 @@ export const OwnerBookingDetail = z.object({
   payment: PaymentView.nullable(),
   refunds: z.array(RefundView).max(50),
   activity: z.array(ActivityItem).max(100),
+  cancellation: OwnerBookingCancellation.optional(),
+  detailingLocation: OwnerDetailingBookingLocation.optional(),
 }).strict();
 export type OwnerBookingDetail = z.infer<typeof OwnerBookingDetail>;
-export type OwnerBookingDetailReader = (actor: string, tenant: string, booking: string) => Promise<OwnerBookingDetail>;
+export type OwnerBookingDetailReader = (actor: string, tenant: string, booking: string, cancellationEnabled?: boolean) => Promise<OwnerBookingDetail>;
 
 const DETAIL_SQL = `select jsonb_build_object(
  'booking', jsonb_build_object('id',b.id,'reference',b.reference,'state',b.state,
@@ -202,14 +206,17 @@ const DETAIL_SQL = `select jsonb_build_object(
  'customer', case when c.id is null then null else jsonb_build_object('id',c.id,'name',c.name,'email',c.email,'phone',c.phone) end,
  'payment', case when p.id is null then null else jsonb_build_object('provider',p.provider,'state',p.state,'amount',p.amount,'currency',p.currency,
    'createdAt',to_char(p.created_at at time zone 'UTC',${ISO})) end
- ) as result
+ ) as result,
+ b.idempotency_key like 'paid-journey:detailing-fulfillment:%' as detailing_fulfillment
  from public.bookings b
  left join public.customers c on c.id = b.customer_id and c.tenant_id = b.tenant_id
  left join public.payments p on p.id = b.payment_id and p.tenant_id = b.tenant_id
  where b.tenant_id = $1::uuid and b.id = $2::uuid`;
-const RECEIPTS_SQL = `select channel, to_char(delivered_at at time zone 'UTC',${ISO}) as delivered_at
- from public.confirmation_delivery_receipts where tenant_id = $1::uuid and booking_id = $2::uuid
- order by delivered_at, channel limit 10`;
+// The owner-only membership check precedes this scoped service-only read. The
+// receipt ledger itself intentionally grants no direct access to service_role.
+const RECEIPTS_SQL = `select channel, to_char(recorded_at at time zone 'UTC',${ISO}) as delivered_at
+ from public.outbox_confirmation_receipt_history($1::uuid,$2::uuid)
+ order by recorded_at, channel limit 10`;
 const REFUNDS_SQL = `select amount, currency, reason, provider, to_char(created_at at time zone 'UTC',${ISO}) as created_at
  from public.refunds where tenant_id = $1::uuid and booking_id = $2::uuid
  order by created_at, id limit 50`;
@@ -223,8 +230,21 @@ const HISTORY_SQL = `select h.id, h.from_state, h.to_state, h.reason,
  order by h.at, h.id
  limit 50`;
 
+async function readDetailingLocation(client: PoolClient, actor: string, tenant: string, booking: string): Promise<OwnerDetailingBookingLocation> {
+  const installation = await client.query<{installed: boolean}>(
+    "select to_regprocedure('public.owner_detailing_booking_location(uuid,uuid,uuid)') is not null as installed",
+  );
+  if (installation.rows[0]?.installed !== true) return {mode: 'unverified'};
+  const read = await client.query<{location: unknown}>(
+    'select public.owner_detailing_booking_location($1::uuid,$2::uuid,$3::uuid) as location',
+    [actor, tenant, booking],
+  );
+  const parsed = OwnerDetailingBookingLocation.safeParse(read.rows[0]?.location);
+  return parsed.success ? parsed.data : {mode: 'unverified'};
+}
+
 export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailReader {
-  return async (actor, tenant, booking) => {
+  return async (actor, tenant, booking, cancellationEnabled = false) => {
     if (![actor, tenant, booking].every((id) => Uuid.safeParse(id).success)) throw new FlowError('INVALID_REQUEST');
     actor = actor.toLowerCase();
     tenant = tenant.toLowerCase();
@@ -245,12 +265,26 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
       await client.query('select lumin.flow_actor($1::uuid,$2::uuid,false)', [actor, tenant]);
       const core = await client.query(DETAIL_SQL, [tenant, booking]);
       if (core.rows.length !== 1) throw new FlowError('NOT_AVAILABLE');
-      const receipts = await client.query(RECEIPTS_SQL, [tenant, booking]);
+      // flow_actor locks the active tenant and this actor's membership for this
+      // transaction. Staff may read the core booking without owner-only receipts.
+      const membership = await client.query<{role: string}>(
+        'select role from public.tenant_members where tenant_id=$1::uuid and user_id=$2::uuid',
+        [tenant, actor],
+      );
+      const owner = membership.rows[0]?.role === 'BUSINESS_OWNER';
+      const detailingLocation = owner && core.rows[0]!.detailing_fulfillment === true
+        ? await readDetailingLocation(client, actor, tenant, booking)
+        : undefined;
+      const receipts = owner
+        ? (await client.query(RECEIPTS_SQL, [tenant, booking])).rows
+        : [];
       const refunds = await client.query(REFUNDS_SQL, [tenant, booking]);
       const history = await client.query(HISTORY_SQL, [tenant, booking]);
-      await client.query('commit');
       const value = core.rows[0]!.result as {booking: Record<string, unknown>; customer: Record<string, unknown> | null; payment: Record<string, unknown> | null};
       const b = value.booking;
+      const canCancel = cancellationEnabled && owner && b.state === OWNER_BOOKING_CANCELLABLE_STATE
+        && await readOwnerBookingCancellationEligibility(client, actor, tenant, booking) === true;
+      await client.query('commit');
       const total = b.total && typeof b.total === 'object' && (b.total as {amount?: unknown}).amount !== undefined
         ? {amount: Number((b.total as {amount: unknown}).amount), currency: String((b.total as {currency: unknown}).currency)}
         : null;
@@ -293,7 +327,7 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
       // Defensive: a booking predating the trail still reports its creation.
       if (!activity.some((entry) => entry.kind === 'booking.created')) activity.push({kind: 'booking.created', at: String(b.createdAt), detail: null, seq: -1});
       if (payment) activity.push({kind: `payment.${payment.state}`, at: payment.createdAt, detail: `${payment.provider}`, seq: 0});
-      for (const row of receipts.rows) activity.push({kind: `confirmation.delivered.${String(row.channel)}`, at: String(row.delivered_at), detail: null, seq: 0});
+      for (const row of receipts) activity.push({kind: `confirmation.delivered.${String(row.channel)}`, at: String(row.delivered_at), detail: null, seq: 0});
       for (const refund of refundRows) activity.push({kind: 'refund.recorded', at: refund.createdAt, detail: refund.reason, seq: 0});
       activity.sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : y.seq - x.seq));
       const parsed = OwnerBookingDetail.safeParse({
@@ -307,6 +341,8 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
         },
         customer, payment, refunds: refundRows,
         activity: activity.slice(0, 100).map(({kind, at, detail}) => ({kind, at, detail})),
+        ...(canCancel ? {cancellation: {expectedState: OWNER_BOOKING_CANCELLABLE_STATE}} : {}),
+        ...(detailingLocation ? {detailingLocation} : {}),
       });
       if (!parsed.success || parsed.data.tenantId !== tenant || parsed.data.bookingId !== booking || parsed.data.booking.id !== booking) throw new FlowError('INTERNAL_ERROR');
       return parsed.data;

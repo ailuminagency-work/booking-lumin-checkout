@@ -1,3 +1,4 @@
+import {createOwnerPaymentAttentionReader,createOwnerPaymentAttentionAcknowledger} from './owner-payment-attention';
 import {createPaidJourneyCustomerFieldDraftOperations} from './paid-journey-customer-field-draft';
 import {createPaidJourneyCustomerFieldPublicationOperations} from './paid-journey-customer-field-publication';
 import {createPaidJourneyCustomerFieldPublicReader} from './paid-journey-customer-field-public-reader';
@@ -9,13 +10,21 @@ import {createPaidJourneyHistoryRollback} from './paid-journey-history-rollback'
 import {createPaidJourneyAvailabilityReader} from './paid-journey-availability';
 import {createPaidJourneyCustomerFieldHoldWriter} from './paid-journey-customer-field-hold';
 import {createPaidJourneyCustomerFieldMockPaymentWriter} from './paid-journey-customer-field-payment';
+import {createPaidJourneyCustomerFieldPaymentStatusReader} from './paid-journey-customer-field-payment-status';
+import {createPaidJourneyCustomerFieldPaymentRecoveryApi} from './paid-journey-customer-field-payment-recovery';
 import {createPaidJourneyHoldWriter} from './paid-journey-hold';
 import {createPaidJourneyHoldReader} from './paid-journey-hold-read';
 import {createBookingFormAnswersReader} from './booking-form-answers';
+import {createOwnerBookingPaymentSummaryReader} from './owner-booking-payment-summary';
+import {createOwnerServiceSlotRescheduler} from './owner-booking-service-reschedule';
+import {createOwnerServiceSlotRescheduleDiscovery} from './owner-booking-service-reschedule-discovery';
+import {createOwnerBookingTestReceiptReader} from './owner-booking-test-receipt';
+import {createOwnerBookingTestInvoiceRepository} from './owner-booking-test-invoice';
 import {createNotificationPlannerConfigApi} from './notification-planner-config';
 import {createConfirmationReceiptStatusReader} from './confirmation-receipt-status';
 import {createConfirmationReceiptHistoryReader} from './confirmation-receipt-history';
 import {createDetailingPaymentApi} from './detailing-payment';
+import {createDetailingFulfillmentCustomerApi,detailingFulfillmentCustomerEnabled} from './detailing-fulfillment-http';
 import {createDetailingReservationApi} from './detailing-reservation';
 import {createDetailingAvailabilityReader} from './detailing-availability';
 import {createDetailingOfferCreator,createDetailingOfferReader} from './detailing-catalog';
@@ -28,6 +37,7 @@ import {createBusinessProfileInitializer} from './existing-business-profile';
 import {attachRequestId} from './request-id';
 import {createRequestTelemetry} from './request-telemetry';
 import {readReleaseMetadata,serveReleaseMetadata} from './release-metadata';
+import {createMigrationAttestationHandler,createMigrationAttestationReader} from './migration-attestation';
 import {createCustomerFieldRollbackReceiptReader} from './customer-field-rollback-receipt';
 import {createCustomerFieldRollback} from './customer-field-rollback';
 import {createCustomerFieldVersionHistoryReader} from './customer-field-version-history';
@@ -40,6 +50,7 @@ import {detailingPublicationEnabled,createDetailingPublicationApi} from './detai
 import {catalogAuthoringEnabled,createSimpleOfferCreator} from './owner-catalog';
 import {businessOnboardingEnabled,createBusinessApi} from './business';
 import {businessImportEnabled,createBusinessImportDraftApi} from './business-import-drafts';
+import {createWebsiteDiscovery,websiteDiscoveryEnabled} from './website-discovery';
 import {createPaidPublicationRollback} from './paid-publication-rollback';
 import {createPaidVersionHistoryReader} from './paid-version-history-reader';
 import {createPaidDraftListReader} from './paid-draft-list-reader';
@@ -49,6 +60,7 @@ import {createMockPaymentWriter,mockPaymentsEnabled} from './mock-payment';
 import {createCustomerHoldWriter} from './customer-hold';
 import {createCustomerAvailabilityReader} from './customer-availability';
 import {createRentalMockPaymentWriter} from './rental-mock-payment';
+import {createRentalHoldReference,rentalHoldReferenceEnabled} from './rental-hold-reference';
 import {createDraftWriter} from './draft';
 import {readinessFailure} from './readiness-error';
 import { createBookingConfirmation } from './confirmation';
@@ -56,10 +68,11 @@ import { createReservationWriter } from './reservation';
 import { createPoolConfirmationOutboxDriver, type ConfirmationOutboxDriver } from './confirmation-outbox-driver';
 import { createStagingConfirmationDeliveryProvider } from './confirmation-delivery-provider';
 import { createOwnerBookingsListReader, createOwnerBookingDetailReader } from './owner-bookings';
+import { createOwnerBookingPeriodCountsReader } from './owner-booking-period-counts';
 import { createOwnerPaymentReviewsReader } from './owner-payment-reviews';
 import { createOwnerPaymentConnectionsReader } from './owner-payment-connections';
 import { createOwnerBookingCancelWriter } from './owner-booking-cancel';
-import { paidPublicationEnabled, ownerBookingOperationsEnabled, paymentConnectionVisibilityEnabled } from './capability-flags';
+import { paidPublicationEnabled, ownerBookingOperationsEnabled, paymentConnectionVisibilityEnabled, paymentAttentionVisibilityEnabled, paymentAttentionAcknowledgmentEnabled } from './capability-flags';
 import { createSimulatedPaymentGuard } from './simulated-payment-readiness';
 /**
  * @lumin/api â€” production entrypoint for the hostable Booking Lumin API service.
@@ -162,6 +175,20 @@ function main(): void {
   pool.on("error", () => {
     // Never log connection error detail (may embed the connection string).
   });
+  const readMigrationAttestation = createMigrationAttestationReader(pool);
+  const migrationAttestationHandler = createMigrationAttestationHandler({
+    environment: process.env.BOOKING_LUMIN_ENV,
+    verifyIdentity: async token => {
+      try {
+        const evidence = await verifyIdentity(`Bearer ${token}`);
+        return evidence ? { userId: evidence.userId } : null;
+      } catch {
+        return null;
+      }
+    },
+    read: readMigrationAttestation,
+    onFailure: () => console.warn(JSON.stringify({ event: "migration_attestation_failed", category: "schema_unavailable" })),
+  });
 
   // ---- Payment-provenance pairing (app-side half of migration 0088) ------
   // The in-database allowlist refuses to confirm a provider this deployment
@@ -177,21 +204,38 @@ function main(): void {
 
   const flowServer = createFlowHttpServer({
     repository: createFlowRepository(pool),
-    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_AUTHORING==='1'&&process.env.BOOKING_LUMIN_JOURNEY_PUBLICATION==='1'?{paidJourneyCustomerFieldPublication:createPaidJourneyCustomerFieldPublicationOperations(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldPublicRead:createPaidJourneyCustomerFieldPublicReader(pool,customerOrigins),paidJourneyCustomerFieldSessionIssue:createPaidJourneyCustomerFieldSessionIssuer(pool,customerOrigins),paidJourneyCustomerFieldSessionRead:createPaidJourneyCustomerFieldSessionReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldAvailability:createPaidJourneyCustomerFieldAvailabilityReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldHold:createPaidJourneyCustomerFieldHoldWriter(pool,{configuredCustomerOrigins:customerOrigins}),...(mockPaymentsEnabled(process.env)?{paidJourneyCustomerFieldMockPayment:createPaidJourneyCustomerFieldMockPaymentWriter(pool,process.env,{configuredCustomerOrigins:customerOrigins})}:{})}:{}),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_AUTHORING==='1'&&process.env.BOOKING_LUMIN_JOURNEY_PUBLICATION==='1'?{paidJourneyCustomerFieldPublication:createPaidJourneyCustomerFieldPublicationOperations(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldPublicRead:createPaidJourneyCustomerFieldPublicReader(pool,customerOrigins),paidJourneyCustomerFieldSessionIssue:createPaidJourneyCustomerFieldSessionIssuer(pool,customerOrigins),paidJourneyCustomerFieldSessionRead:createPaidJourneyCustomerFieldSessionReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldAvailability:createPaidJourneyCustomerFieldAvailabilityReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldHold:createPaidJourneyCustomerFieldHoldWriter(pool,{configuredCustomerOrigins:customerOrigins}),...(mockPaymentsEnabled(process.env)?{
+      paidJourneyCustomerFieldMockPayment:createPaidJourneyCustomerFieldMockPaymentWriter(pool,process.env,{configuredCustomerOrigins:customerOrigins}),
+      paidJourneyCustomerFieldPaymentStatus:createPaidJourneyCustomerFieldPaymentStatusReader(pool,{configuredCustomerOrigins:customerOrigins}),
+      paidJourneyCustomerFieldPaymentRecovery:createPaidJourneyCustomerFieldPaymentRecoveryApi(pool,{configuredCustomerOrigins:customerOrigins}),
+    }:{})}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_AUTHORING==='1'?{paidJourneyDrafts:true,...(()=>{const operations=createPaidJourneyCustomerFieldDraftOperations(pool);return{paidJourneyCustomerFieldDraftRead:operations.read,paidJourneyCustomerFieldDraftSave:operations.save};})()}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_PUBLICATION==='1'?{paidJourneyPublication:true,...(()=>{const operations=createPaidJourneyHistoryRollback(pool,customerOrigins);return{paidJourneyHistory:operations.history,paidJourneyRollback:operations.rollback};})()}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_SESSIONS==='1'?{paidJourneySessions:true,paidJourneyAvailability:createPaidJourneyAvailabilityReader(pool),paidJourneyHold:createPaidJourneyHoldWriter(pool),paidJourneyHoldRead:createPaidJourneyHoldReader(pool),...(mockPaymentsEnabled(process.env)?{paidJourneyMockPayment:createPaidJourneyMockPaymentWriter(pool,process.env)}:{})}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_NOTIFICATION_AUTHORING==='1'?{notificationAuthoring:true,notificationPlannerConfig:createNotificationPlannerConfigApi(pool),confirmationReceiptStatus:createConfirmationReceiptStatusReader(pool),confirmationReceiptHistory:createConfirmationReceiptHistoryReader(pool)}:{}),
-    ...(ownerBookingOperationsEnabled(process.env)?{bookingFormAnswers:createBookingFormAnswersReader(pool),ownerBookings:createOwnerBookingsListReader(pool),ownerPaymentReviews:createOwnerPaymentReviewsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerBookingCancel:createOwnerBookingCancelWriter(pool)}:{}),
+    ...(paymentAttentionVisibilityEnabled(process.env)?{ownerPaymentAttention:createOwnerPaymentAttentionReader(pool)}:{}),
+    ...(paymentAttentionAcknowledgmentEnabled(process.env)?{ownerPaymentAttentionAcknowledger:createOwnerPaymentAttentionAcknowledger(pool)}:{}),
+    ...(ownerBookingOperationsEnabled(process.env)?{bookingFormAnswers:createBookingFormAnswersReader(pool),ownerBookings:createOwnerBookingsListReader(pool),ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),ownerPaymentReviews:createOwnerPaymentReviewsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerBookingPaymentSummary:createOwnerBookingPaymentSummaryReader(pool),ownerBookingTestReceipt:createOwnerBookingTestReceiptReader(pool),ownerBookingCancel:createOwnerBookingCancelWriter(pool)}:{}),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_TEST_INVOICES==='1'&&ownerBookingOperationsEnabled(process.env)&&mockPaymentsEnabled(process.env)?{
+     ownerBookingTestInvoice:createOwnerBookingTestInvoiceRepository(pool),
+    }:{}),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_SERVICE_RESCHEDULE==='1'&&ownerBookingOperationsEnabled(process.env)&&mockPaymentsEnabled(process.env)?{
+     ownerServiceReschedule:{discover:createOwnerServiceSlotRescheduleDiscovery(pool),move:createOwnerServiceSlotRescheduler(pool)},
+    }:{}),
     // Its OWN flag: a deployment may want the booking surfaces on before any
     // payment connection exists to look at, and this one is read-only.
     ...(paymentConnectionVisibilityEnabled(process.env)?{ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool)}:{}),
     tenantProfile: createTenantProfileReader(pool),
     ...(businessOnboardingEnabled(process.env)?{businessOnboarding:true,businessCreate:createBusinessApi(pool).create,businessProfile:createBusinessApi(pool).read,businessProfileInitialize:createBusinessProfileInitializer(pool)}:{}),
     ...(businessImportEnabled(process.env)?{businessImportDrafts:createBusinessImportDraftApi(pool)}:{}),
+    ...(websiteDiscoveryEnabled(process.env)?{businessImportDiscovery:createWebsiteDiscovery(),businessImportOwnerProfile:createBusinessApi(pool).read}:{}),
     ...(catalogAuthoringEnabled(process.env)?{catalogAuthoring:true,simpleOfferCreate:createSimpleOfferCreator(pool),detailingOfferCreate:createDetailingOfferCreator(pool),detailingOfferRead:createDetailingOfferReader(pool)}:{}),
     ...(schedulingAuthoringEnabled(process.env)?{schedulingAuthoring:true,offerSchedulingCreate:createOfferSchedulingCreator(pool),detailingSchedulingCreate:createDetailingSchedulingCreator(pool)}:{}),
     ...(detailingPublicationEnabled(process.env)?{detailingPublication:true,detailingPublicationApi:createDetailingPublicationApi(pool,customerOrigins),detailingAvailability:createDetailingAvailabilityReader(pool,customerOrigins),detailingReservationApi:createDetailingReservationApi(pool,customerOrigins)}:{}),
+    ...(detailingFulfillmentCustomerEnabled(process.env)?{
+      detailingFulfillmentCustomer:createDetailingFulfillmentCustomerApi(pool,customerOrigins,process.env),
+      detailingFulfillmentOwner:createDetailingPublicationApi(pool,customerOrigins),
+    }:{}),
     availability: createAvailabilityReader(pool),
     customerConfirmation: createCustomerConfirmation(pool),
     customerHold: createCustomerHoldWriter(pool),
@@ -208,6 +252,7 @@ function main(): void {
     // publish or even read a publication in a production-mode deploy (gap G1).
     ...(paidPublicationEnabled(process.env)?{paidSimplePublication:true,paidInstallHealth:createPaidInstallHealthReader(pool,customerOrigins),customerFieldInstallHealth:createCustomerFieldInstallHealthReader(pool,customerOrigins),conditionalCustomerFieldInstallHealth:createConditionalCustomerFieldInstallHealthReader(pool,customerOrigins),paidPublication:createPaidPublicationReader(pool),paidCustomerFieldPublication:createCustomerFieldPublicationReader(pool,customerOrigins),paidConditionalCustomerFieldPublication:createConditionalCustomerFieldPublicationReader(pool,customerOrigins),paidPublications:createPaidPublicationListReader(pool),paidDrafts:createPaidDraftListReader(pool),paidVersionHistory:createPaidVersionHistoryReader(pool,customerOrigins),paidCustomerFieldVersionHistory:createCustomerFieldVersionHistoryReader(pool,customerOrigins),paidConditionalCustomerFieldVersionHistory:createConditionalCustomerFieldVersionHistoryReader(pool,customerOrigins),paidRollback:createPaidPublicationRollback(pool,customerOrigins),paidCustomerFieldRollback:createCustomerFieldRollback(pool,customerOrigins),paidConditionalCustomerFieldRollback:createConditionalCustomerFieldRollback(pool,customerOrigins),paidCustomerFieldRollbackReceipt:createCustomerFieldRollbackReceiptReader(pool,customerOrigins),paidConditionalCustomerFieldRollbackReceipt:createConditionalCustomerFieldRollbackReceiptReader(pool,customerOrigins)}:{}),
     ...(mockPaymentsEnabled(process.env)?{rentalMockPayment:createRentalMockPaymentWriter(pool,process.env)}:{}),
+    ...(rentalHoldReferenceEnabled(process.env)?{rentalHoldReference:createRentalHoldReference(pool,customerOrigins)}:{}),
     authenticateOwner,
     ownerOrigins,
     customerOrigins,
@@ -224,7 +269,7 @@ function main(): void {
     res.end(JSON.stringify(body));
   };
 
-  const server = createServer({ maxHeaderSize: 16384 }, (req: IncomingMessage, res: ServerResponse) => {
+  const server = createServer({ maxHeaderSize: 16384 }, async (req: IncomingMessage, res: ServerResponse) => {
     attachRequestId(req, res);
     observeRequest(req, res);
     // Mispaired with a simulated-money database: serve nothing, not even the
@@ -256,6 +301,11 @@ function main(): void {
         });
       return;
     }
+    // Staging-only, authenticated schema attestation. This is deliberately
+    // separate from public /version: deployment metadata can be forged by a
+    // stale environment value, while this reader proves the live database ran
+    // the attestation migration through the server-side connection.
+    if (await migrationAttestationHandler(req, res, path)) return;
     // Everything else is served by the authenticated flow BFF. The flow server
     // is never `.listen()`ed itself; we drive its request handler directly.
     flowServer.emit("request", req, res);

@@ -27,4 +27,66 @@ describe("availability reader capacity inputs",()=>{
   expect(consumerSql).toContain("(b.selection ->> 'serviceId')::uuid=$4::uuid");
   expect(consumerSql).toContain("not exists");
  });
+
+ it.each([
+  {
+   label:"a commitment overlapping the last selected-day start",
+   from:"2035-07-15T00:00:00.000Z",
+   to:"2035-07-15T23:59:59.999Z",
+   durationMinutes:60,
+   commitmentStart:"2035-07-16T00:00:00.000Z",
+   expectedStarts:["2035-07-15T22:30:00.000Z","2035-07-15T23:00:00.000Z"],
+  },
+  {
+   label:"a commitment beginning exactly at the last slot end",
+   from:"2035-07-15T00:00:00.000Z",
+   to:"2035-07-15T16:30:00.000-07:00",
+   durationMinutes:45,
+   commitmentStart:"2035-07-16T00:15:00.000Z",
+   expectedStarts:["2035-07-15T22:30:00.000Z","2035-07-15T23:00:00.000Z","2035-07-15T23:30:00.000Z"],
+  },
+  {
+   label:"a valid four-digit date outside the scheduling horizon",
+   from:"9999-12-31T00:00:00.000Z",
+   to:"9999-12-31T23:59:59.999Z",
+   durationMinutes:60,
+   commitmentStart:"2035-07-16T00:00:00.000Z",
+   expectedStarts:[],
+  },
+ ])("handles $label without extending the returned start window",async({from,to,durationMinutes,commitmentStart,expectedStarts})=>{
+  const commitment={
+   start:commitmentStart,
+   end:new Date(Date.parse(commitmentStart)+durationMinutes*60_000).toISOString(),
+   booking_id:"b3100000-0000-4000-8000-000000000004",
+  };
+  let consumerParams:unknown[]|undefined;
+  const client={
+   query:async(statement:string,params?:unknown[])=>{
+    if(statement.startsWith("select t.timezone"))return {rows:[{timezone:"America/Los_Angeles",duration_minutes:durationMinutes}]};
+    if(statement.includes("from public.availability_rules"))return {rows:[{
+     id:"a3100000-0000-4000-8000-000000000010",tenantId:tenant,serviceId:null,
+     weekday:0,startMinute:930,endMinute:1110,capacity:1,
+    }]};
+    if(statement.includes("from public.scheduling_policies"))return {rows:[{
+     leadTimeMinutes:0,horizonDays:60,slotIntervalMinutes:30,
+    }]};
+    if(statement.includes("from public.capacity_holds")){
+     const bound="($2::timestamptz + $5::integer * interval '1 minute')";
+     expect(statement).toContain(`slot_start < ${bound} and slot_end > $3::timestamptz`);
+     expect(statement).toContain(`b.slot_start < ${bound} and b.slot_end > $3::timestamptz`);
+     consumerParams=params;
+     const consumerUpper=Date.parse(String(params?.[1]))+Number(params?.[4])*60_000;
+     const intersectsQuery=Date.parse(commitment.start)<consumerUpper&&
+      Date.parse(commitment.end)>Date.parse(String(params?.[2]));
+     return {rows:intersectsQuery?[commitment]:[]};
+    }
+    return {rows:[]};
+   },
+   release:()=>{},
+  };
+  const reader=createAvailabilityReader({connect:async()=>client} as never,()=>"2035-07-15T00:00:00.000Z");
+  const result=await reader(actor,tenant,service,from,to);
+  expect(result?.slots.map(slot=>slot.start)).toEqual(expectedStarts);
+  expect(consumerParams).toEqual([tenant,to,from,service,durationMinutes]);
+ });
 });

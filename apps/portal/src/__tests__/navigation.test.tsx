@@ -41,7 +41,7 @@ vi.mock("@lumin/runtime-client", async importOriginal => {
 };
 });
 
-const labels = ["Home", "Bookings", "Booking Form", "Services & Pricing", "Settings"];
+const labels = ["Dashboard", "Bookings", "Booking Form", "Services & Pricing", "Settings"];
 const tenant = "11111111-1111-4111-8111-111111111111";
 function portal(path = "/") {
   return render(<MemoryRouter initialEntries={[path]}><PortalApplication /></MemoryRouter>);
@@ -59,6 +59,7 @@ describe("Portal navigation migration", () => {
   it.each(["mock", "supabase"])("uses exactly five ordered primary destinations in %s mode", async mode => {
     vi.stubEnv("VITE_RUNTIME_MODE", mode);
     vi.stubEnv("VITE_SUPABASE_URL", "");
+    if (mode === "supabase") await import("../connected/ConnectedPortal");
     portal();
     const links = within(await screen.findByRole("navigation", { name: "Portal sections" })).getAllByRole("link");
     expect(links).toHaveLength(5);
@@ -139,7 +140,8 @@ describe("Portal navigation migration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("LIVE-REQUEST")).toBeInTheDocument();
     expect(screen.getByText("CONFIRMED-BOOKING")).toBeInTheDocument();
-    expect(screen.getByText("Confirmed")).toBeInTheDocument();
+    const confirmedBooking = screen.getByRole("row", { name: /CONFIRMED-BOOKING/ });
+    expect(within(confirmedBooking).getByRole("cell", { name: "Confirmed" })).toBeInTheDocument();
     expect(runtime.bookings).toHaveBeenCalledWith(tenant);
     const navigation = screen.getByRole("navigation", { name: "Portal sections" });
     fireEvent.click(within(navigation).getByRole("link", { name: /Services & Pricing/ }));

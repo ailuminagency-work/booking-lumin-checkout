@@ -4,7 +4,7 @@ import {z} from 'zod';
 import {CreateOfferScheduling,OfferSchedulingReceipt,schedulingReceiptMatches} from '@lumin/contracts';
 import {FlowError} from './repository';
 export function schedulingAuthoringEnabled(env:Record<string,string|undefined>):boolean{return capabilityEnabled(env,'BOOKING_LUMIN_SCHEDULING_AUTHORING');}
-const Uuid=z.string().uuid().transform(s=>s.toLowerCase());
+const Uuid=z.string().guid().transform(s=>s.toLowerCase());
 export type OfferSchedulingCreator=(actor:string,tenant:string,service:string,input:CreateOfferScheduling)=>Promise<OfferSchedulingReceipt>;
 export function createOfferSchedulingCreator(pool:Pool):OfferSchedulingCreator{return async(actor,tenant,service,input)=>{
  const ids=z.tuple([Uuid,Uuid,Uuid]).safeParse([actor,tenant,service]),body=CreateOfferScheduling.safeParse(input);if(!ids.success||!body.success)throw new FlowError('INVALID_REQUEST');[actor,tenant,service]=ids.data;

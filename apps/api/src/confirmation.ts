@@ -2,7 +2,7 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {FlowError} from './repository';
 
-const Uuid=z.string().uuid().transform(value=>value.toLowerCase());
+const Uuid=z.string().guid().transform(value=>value.toLowerCase());
 export const ConfirmationInput=z.object({bookingId:Uuid}).strict();
 export const ConfirmationReceipt=z.object({bookingId:Uuid,paymentId:Uuid,state:z.literal('confirmed'),replayed:z.boolean()}).strict();
 export type BookingConfirmation=(actor:string,tenant:string,booking:string)=>Promise<z.infer<typeof ConfirmationReceipt>>;

@@ -5,7 +5,7 @@ import {z} from 'zod';
 import {CreateSimpleOffer,SimpleOfferReceipt} from '@lumin/contracts';
 import {FlowError} from './repository';
 export function catalogAuthoringEnabled(env:Record<string,string|undefined>):boolean{return capabilityEnabled(env,'BOOKING_LUMIN_CATALOG_AUTHORING');}
-const Uuid=z.string().uuid().transform(s=>s.toLowerCase());
+const Uuid=z.string().guid().transform(s=>s.toLowerCase());
 export type SimpleOfferCreator=(actor:string,tenant:string,input:CreateSimpleOffer)=>Promise<SimpleOfferReceipt>;
 export function createSimpleOfferCreator(pool:Pool):SimpleOfferCreator{return async(actor,tenant,input)=>{
  const ids=z.tuple([Uuid,Uuid]).safeParse([actor,tenant]),body=CreateSimpleOffer.safeParse(input);if(!ids.success||!body.success)throw new FlowError('INVALID_REQUEST');[actor,tenant]=ids.data;

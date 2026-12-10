@@ -3,15 +3,25 @@
 (() => {
   'use strict';
   const script = document.currentScript;
-  const origin = 'https://booking-lumin-checkout-staging.netlify.app';
-  const previewParent = 'https://deploy-preview-97--booking-lumin-portal-staging.netlify.app';
-  const previewSource = 'https://deploy-preview-97--booking-lumin-checkout-staging.netlify.app/booking-lumin-staging.js';
-  const parents = new Set([origin, 'https://booking-lumin-portal-staging.netlify.app', previewParent]);
-  if (!script || !parents.has(location.origin)) return;
+  const netlifyCheckout = 'https://booking-lumin-checkout-staging.netlify.app';
+  const railwayCheckout = 'https://booking-lumin-checkout-staging-staging.up.railway.app';
+  const targets = new Map([
+    [netlifyCheckout, { scriptOrigin: netlifyCheckout, checkoutOrigin: netlifyCheckout }],
+    ['https://booking-lumin-portal-staging.netlify.app', { scriptOrigin: netlifyCheckout, checkoutOrigin: netlifyCheckout }],
+    ['https://deploy-preview-97--booking-lumin-portal-staging.netlify.app', {
+      scriptOrigin: 'https://deploy-preview-97--booking-lumin-checkout-staging.netlify.app',
+      checkoutOrigin: netlifyCheckout,
+    }],
+    ['https://booking-lumin-portal-staging-staging.up.railway.app', {
+      scriptOrigin: railwayCheckout,
+      checkoutOrigin: railwayCheckout,
+    }],
+  ]);
+  const target = targets.get(location.origin);
+  if (!script || !target) return;
   let source;
   try { source = new URL(script.src); } catch { return; }
-  const expectedSource = location.origin === previewParent ? previewSource : origin + '/booking-lumin-staging.js';
-  if (source.href !== expectedSource) return;
+  if (source.href !== target.scriptOrigin + '/booking-lumin-staging.js') return;
   const id = script.getAttribute('data-installation');
   const mode = script.getAttribute('data-mode') || 'inline';
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id || '') ||
@@ -24,7 +34,7 @@
   const note = document.createElement('p');
   note.textContent = 'STAGING / TEST — payment is simulated. No real money is charged.';
   host.append(note);
-  const url = origin + '/checkout/flow/' + id;
+  const url = target.checkoutOrigin + '/checkout/flow/' + id;
   const fallback = document.createElement('a');
   fallback.href = url;
   fallback.target = '_blank';
@@ -61,7 +71,7 @@
     close.addEventListener('click', () => { dialog.close(); });
     dialog.addEventListener('close', finish);
     window.addEventListener('message', event => {
-      if (!dialog.open || !frame || event.origin !== origin || event.source !== frame.contentWindow ||
+      if (!dialog.open || !frame || event.origin !== target.checkoutOrigin || event.source !== frame.contentWindow ||
           event.data !== 'booking-lumin-staging:escape') return;
       if (dialog.dispatchEvent(new Event('cancel', {cancelable:true}))) dialog.close();
     });

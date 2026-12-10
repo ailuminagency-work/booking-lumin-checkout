@@ -5,7 +5,7 @@ import {z} from 'zod';
 import {BusinessProfile,CreateBusiness} from '@lumin/contracts';
 import {FlowError} from './repository';
 export function businessOnboardingEnabled(env:Record<string,string|undefined>):boolean{return capabilityEnabled(env,'BOOKING_LUMIN_BUSINESS_ONBOARDING');}
-const Uuid=z.string().uuid().transform(s=>s.toLowerCase());
+const Uuid=z.string().guid().transform(s=>s.toLowerCase());
 export type BusinessCreator=(actor:string,input:CreateBusiness)=>Promise<BusinessProfile>;
 export type BusinessProfileReader=(actor:string,tenant:string)=>Promise<BusinessProfile>;
 /** Fixed staging RPCs; no generic tenant, service, or financial writer. */

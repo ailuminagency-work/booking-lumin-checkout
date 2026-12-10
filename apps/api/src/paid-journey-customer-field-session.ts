@@ -2,7 +2,7 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {PaidJourneyCustomerFieldRender} from '@lumin/workflow';
 import {FlowError} from './repository';
-const Uuid=z.string().uuid().refine(value=>value===value.toLowerCase());
+const Uuid=z.string().guid().refine(value=>value===value.toLowerCase());
 const Origin=z.string().max(2048).refine(value=>{try{return new URL(value).protocol==='https:'&&new URL(value).origin===value&&!value.includes('*');}catch{return false;}});
 const Origins=z.array(Origin).min(1).max(20).refine(values=>new Set(values).size===values.length);
 export const PaidJourneyCustomerFieldSessionResult=z.object({schemaVersion:z.literal(2),installationId:Uuid,expiresAt:z.string().datetime({offset:true}),render:PaidJourneyCustomerFieldRender}).strict();

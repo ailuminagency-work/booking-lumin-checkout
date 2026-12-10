@@ -1,17 +1,54 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-const target='https://booking-lumin-api-staging.onrender.com',owner='https://booking-lumin-portal-staging.netlify.app';
+import {activeMigrationHead} from './phase-a-hosted-readiness.mjs';
+
+const target='https://booking-lumin-api-staging.onrender.com';
+const owner='https://booking-lumin-portal-staging-staging.up.railway.app';
+const migrationHead=await activeMigrationHead(fileURLToPath(new URL('../',import.meta.url)));
 const sha='0123456789abcdef0123456789abcdef01234567';
 const config=()=>({optIn:true,environment:'staging',target,expectedReleaseSha:sha});
 const identifier=n=>`10000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
-function fixture(mutate){let count=0;const calls=[];return{calls,fetchImpl:async(url,options)=>{calls.push({url,options});const index=count++;let body=index===0?{status:'ok'}:index===1?{status:'ready'}:index===2?{schemaVersion:1,service:'booking-lumin-api',environment:'staging',releaseSha:sha}:index===3?{ok:false,code:'UNAUTHENTICATED'}:{ok:false,code:'FORBIDDEN'};let status=index<3?200:index===3?401:403;const headers={'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff','x-request-id':identifier(index+1),...(index===3?{'access-control-allow-origin':owner,vary:'Origin'}:{})};let response=new Response(JSON.stringify(body),{status,headers});if(mutate)response=await mutate({index,response,body,status,headers});return response;}};}
+function fixture(mutate){
+ let count=0;
+ const calls=[];
+ const bodies=[
+  {status:'ok'},
+  {status:'ready'},
+  {schemaVersion:1,service:'booking-lumin-api',environment:'staging',releaseSha:sha,migrationHead},
+  {ok:false,code:'UNAUTHENTICATED'},
+  {ok:false,code:'FORBIDDEN'},
+ ];
+ return {calls,fetchImpl:async(url,options)=>{
+  calls.push({url,options});
+  const index=count++;
+  const body=bodies[index];
+  const status=index<3?200:index===3?401:403;
+  const headers={'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff','x-request-id':identifier(index+1),...(index===3?{'access-control-allow-origin':owner,vary:'Origin'}:{})};
+  const response=new Response(JSON.stringify(body),{status,headers});
+  return mutate?mutate({index,response,body,status,headers}):response;
+ }};
+}
 const rejected=async(task,code,check)=>{await assert.rejects(task,error=>{assert.equal(error.code,code);if(check)assert.equal(error.check,check);assert.equal(error.message,'Staging observability probe failed.');assert(!JSON.stringify(error).includes('PRIVATE'));return true;});};
 export async function runSelfTest(module){const {runObservabilityProbe,parseObservabilityArgs}=module??await import('./phase-a-staging-observability.mjs');let checks=0;
  const f=fixture(),result=await runObservabilityProbe(config(),{fetchImpl:f.fetchImpl});checks++;
  assert.equal(f.calls.length,5);assert.deepEqual(result.checks.map(x=>[x.check,x.status]),[['health',200],['ready',200],['version',200],['anonymous_owner_history',401],['foreign_owner_history',403]]);assert.equal(new Set(result.checks.map(x=>x.requestId)).size,5);assert.deepEqual(result.checks.map(x=>x.requestId),[1,2,3,4,5].map(identifier));assert.equal(result.authenticatedOwnerAcceptance,false);assert.equal(result.providerDeliveryProof,false);assert(Object.isFrozen(result)&&Object.isFrozen(result.checks)&&result.checks.every(Object.isFrozen));
  for(const call of f.calls){assert.equal(call.options.method,'GET');assert.equal(call.options.credentials,'omit');assert.equal(call.options.cache,'no-store');assert.equal(call.options.redirect,'error');assert.equal(call.options.referrerPolicy,'no-referrer');assert(!('body' in call.options));assert(!Object.keys(call.options.headers).some(key=>/authorization|cookie/i.test(key)));assert(call.url.startsWith(target+'/'));}
  assert.equal(f.calls[3].options.headers.Origin,owner);assert.equal(f.calls[4].options.headers.Origin,'https://observability-foreign.example.test');assert(f.calls[3].url.includes('lumin_observability_query_canary'));assert.equal(f.calls[3].options.headers['X-Observability-Canary'],'lumin_observability_header_canary');assert.equal(f.calls[3].options.headers['X-Request-Id'],'00000000-0000-4000-8000-000000000001');assert(!/canary|https:|query|headers|00000000-0000-4000-8000-000000000001/.test(JSON.stringify(result)));
+ for(const wrongHead of [undefined,null,140,`${migrationHead}_drift`,'PRIVATE',`${migrationHead}\n`]){
+  const x=fixture(({index,response,body,headers})=>index===2
+   ?new Response(JSON.stringify({...body,migrationHead:wrongHead}),{headers})
+   :response);
+  await rejected(()=>runObservabilityProbe(config(),{fetchImpl:x.fetchImpl}),'RESPONSE','version');
+  assert.equal(x.calls.length,3);
+  checks++;
+ }
+ const obsoleteOrigin=fixture(({index,response,body,headers,status})=>index===3
+  ?new Response(JSON.stringify(body),{status,headers:{...headers,'access-control-allow-origin':'https://booking-lumin-portal-staging.netlify.app'}})
+  :response);
+ await rejected(()=>runObservabilityProbe(config(),{fetchImpl:obsoleteOrigin.fetchImpl}),'RESPONSE','anonymous_owner_history');
+ assert.equal(obsoleteOrigin.calls.length,4);
+ checks++;
  const invalid=[null,{}, {...config(),optIn:false},{...config(),optIn:'true'},...['production','demo','STAGING',' staging','staging\n'].map(environment=>({...config(),environment})),...['https://leadgate.example.test','https://booking-lumin-api.onrender.com',target+'/',target+'/version',target+'?query=PRIVATE',target+'#PRIVATE',target+':443','http://booking-lumin-api-staging.onrender.com','https://PRIVATE@booking-lumin-api-staging.onrender.com','https://booking-lumin-api-staging.onrender.com.evil.test','https://BOOKING-LUMIN-API-STAGING.onrender.com'].map(value=>({...config(),target:value})),...['',sha.toUpperCase(),sha.slice(1),'PRIVATE',sha+'\n',sha+'0'].map(expectedReleaseSha=>({...config(),expectedReleaseSha})),...['token','authorization','headers','path','query','tenantId','bookingId','retry','mutations'].map(key=>({...config(),[key]:'PRIVATE'}))];
  for(const bad of invalid){let requested=false;await rejected(()=>runObservabilityProbe(bad,{fetchImpl:async()=>{requested=true;throw Error('PRIVATE');}}),'CONFIGURATION','configuration');assert(!requested);checks++;}
  for(const options of [null,[],{timeoutMs:0},{timeoutMs:10001},{timeoutMs:NaN},{fetchImpl:'PRIVATE'},{headers:{authorization:'PRIVATE'}},{target:'https://leadgate.example.test'},{retry:1}]){await rejected(()=>runObservabilityProbe(config(),options),'CONFIGURATION','configuration');checks++;}
