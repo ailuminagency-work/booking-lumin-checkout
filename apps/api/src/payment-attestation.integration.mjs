@@ -10,9 +10,18 @@ if(process.env.FLOW_TEST_DISPOSABLE!=='1'||process.env.PGHOST!=='127.0.0.1'||!/^
 for(const k of ['DATABASE_URL','PGHOSTADDR','PGSERVICE','PGSERVICEFILE','PGPASSFILE','PGOPTIONS'])if(process.env[k])throw Error(`Unexpected ${k}`);
 const pool=new pg.Pool({host:process.env.PGHOST,port:Number(process.env.PGPORT),user:process.env.PGUSER??'postgres',database:process.env.PGDATABASE,max:2});
 const read=createMigrationAttestationReader(pool);
-const migration=fs.readFileSync(new URL('../../../supabase/migrations/0139_charge_reconciliation_assessment_attestation.sql',import.meta.url),'utf8');
+const migration=fs.readFileSync(new URL('../../../supabase/migrations/0151_detailing_payment_authority_attestation.sql',import.meta.url),'utf8');
 const guard=migration.match(/do \$check\$[\s\S]*?end \$check\$;/)[0];
 const changes=[
+ ['Detailing mock authority missing','drop function public.pay_detailing_fulfillment_mock(text,text,jsonb,text,jsonb,jsonb,timestamptz,jsonb)'],
+ ['Detailing mock service execute revoked','revoke execute on function public.pay_detailing_fulfillment_mock(text,text,jsonb,text,jsonb,jsonb,timestamptz,jsonb) from service_role'],
+ ['Detailing hold guard disabled','alter table public.capacity_holds disable trigger guard_detailing_fulfillment_hold'],
+ ['Detailing hold guard invocation drift','alter function lumin.guard_unactivated_detailing_fulfillment_hold() security invoker'],
+ ['Detailing confirmation permit RLS disabled','alter table lumin.detailing_fulfillment_confirmation_permits disable row level security'],
+ ['Detailing confirmation permit column grant','grant select(booking_id) on lumin.detailing_fulfillment_confirmation_permits to service_role'],
+ ['Detailing request link relation renamed','alter table public.detailing_fulfillment_requests rename to synthetic_renamed_detailing_request'],
+ ['Detailing request booking identity column renamed','alter table public.detailing_fulfillment_requests rename column booking_id to synthetic_renamed_booking_id'],
+ ['Detailing request identity immutability disabled','alter table public.detailing_fulfillment_requests disable trigger detailing_fulfillment_requests_immutable'],
  ["assessment body replaced", "create or replace function payment_internal.assess_charge_reconciliation(p_charge_anchor_id uuid) returns jsonb language plpgsql stable security definer set search_path='' as $$begin return '{}'::jsonb;end$$"],
  ["assessment strict", "alter function payment_internal.assess_charge_reconciliation(uuid) strict"],
  ["assessment client grant", "grant execute on function payment_internal.assess_charge_reconciliation(uuid) to authenticated"],
@@ -246,6 +255,9 @@ const changes=[
  ['source table absent','alter table public.booking_payment_attempt_sources rename to synthetic_missing_source_table'],
  ['review identity body altered',"create or replace function lumin.guard_payment_review_writer() returns trigger language plpgsql security definer set search_path='' as $$begin return NEW;end$$"],
 ];
+const previousConfirmation=fs.readFileSync(new URL('../../../supabase/migrations/0126_dormant_scoped_success_receipts.sql',import.meta.url),'utf8')
+ .match(/create or replace function public\.confirm_succeeded_payment\(p_payment_id uuid\)[\s\S]*?\$fn\$;/)[0];
+changes.push(['generic confirmation reverted to pre-Detailing definition',previousConfirmation]);
 const denialMigration=fs.readFileSync(new URL('../../../supabase/migrations/0120_reject_scoped_legacy_financial_rpcs.sql',import.meta.url),'utf8').replace(/\r/g,'');
 for(const name of ['confirm_succeeded_payment','succeed_payment_webhook','fail_payment_webhook','park_payment_webhook','record_refund_webhook']){
  const definition=denialMigration.match(new RegExp('create or replace function public\\.'+name+'\\([\\s\\S]*?\\$fn\\$;'))[0];

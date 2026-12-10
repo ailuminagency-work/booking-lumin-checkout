@@ -1,18 +1,17 @@
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import type {Pool} from 'pg';
 
-export const MIGRATION_ATTESTATION_HEAD='0139_charge_reconciliation_assessment_attestation' as const;
+export const MIGRATION_ATTESTATION_HEAD='0151_detailing_payment_authority_attestation' as const;
 export const MIGRATION_ATTESTATION_EVIDENCE='core_schema_contract' as const;
 export type MigrationAttestation=Readonly<{schemaVersion:1;migrationHead:typeof MIGRATION_ATTESTATION_HEAD;evidence:typeof MIGRATION_ATTESTATION_EVIDENCE}>;
 type IdentityVerifier=(token:string)=>Promise<{userId:string}|null>;
 
 /**
  * Reads the attestation row and a small core-schema contract through the
- * server-side service role. This proves the 0113 sentinel and the bounded 0101/0102/0104/0106/0108/0110/0112 payment contract and the listed
- * booking/payment objects are present; it deliberately does NOT claim that
- * every historical migration is present or unmodified. Full-chain replay
- * remains a separate disposable-Postgres/CI evidence gate. No tenant,
- * timestamp, or database detail is returned to the HTTP boundary.
+ * server-side service role. The 0151 witness pins the payment authority's
+ * bounded catalog, including the Detailing test-only confirmation boundary,
+ * and the listed booking/payment objects. Full-chain replay is a separate CI
+ * check. The HTTP response includes no tenant, timestamp, or database detail.
  */
 export function createMigrationAttestationReader(pool:Pool):()=>Promise<MigrationAttestation>{
  return async()=>{
