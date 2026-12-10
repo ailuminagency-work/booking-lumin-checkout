@@ -75,7 +75,7 @@ function fixturePool() {
   if (env.GITHUB_ACTIONS === 'true') {
     assert.equal(env.CI, 'true');
     assert.equal(env.PGPORT, '5432');
-    assert.match(env.PGDATABASE ?? '', /^lumin_housekeeping_[0-9]+_[0-9]+$/);
+    assert.match(env.PGDATABASE ?? '', /^lumin_housekeeping_(?:service_move_)?[0-9]+_[0-9]+$/);
     serverHost = env.HOUSEKEEPING_FIXTURE_CI_DATABASE_HOST ?? '';
     assert.equal(isIP(serverHost), 4);
     assert.match(serverHost, /^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)/);

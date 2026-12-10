@@ -2,6 +2,7 @@ import {lookup} from 'node:dns/promises';
 import {request as httpsRequest} from 'node:https';
 import type {ClientRequest,IncomingMessage} from 'node:http';
 import type {RequestOptions} from 'node:https';
+import {defaultTreeAdapter,parse} from 'parse5';
 import {BusinessImportWebsiteUrl,CreateBusinessImportDraft,type CreateBusinessImportDraft as Draft} from '@lumin/contracts';
 import {FlowError} from './repository';
 
@@ -24,35 +25,30 @@ function publicIPv4(address:string):boolean{
     ||(a===203&&b===0&&c===113));
 }
 
-function decodeEntities(value:string):string{
-  return value.replace(/&(#(?:x[0-9a-f]+|[0-9]+)|amp|lt|gt|quot|apos|nbsp);/gi,(_,entity:string)=>{
-    const key=entity.toLowerCase();
-    if(key[0]==='#'){
-      const code=key[1]==='x'?Number.parseInt(key.slice(2),16):Number.parseInt(key.slice(1),10);
-      return Number.isInteger(code)&&code>0&&code<=0x10ffff&&!((code>=0xd800&&code<=0xdfff))?String.fromCodePoint(code):' ';
-    }
-    return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '} as Record<string,string>)[key]??' ';
-  });
-}
-
-function cleanText(value:string,max=400):string{
-  const text=decodeEntities(value.replace(/<[^>]*>/g,' ')).replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').replace(/\s+/g,' ').trim();
-  const limited=text.slice(0,max);
-  return /[\ud800-\udbff]$/.test(limited)?limited.slice(0,-1).trim():limited.trim();
-}
-
-function metaAttribute(tag:string,name:string):string|undefined{
-  const match=tag.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`,'i'));
-  return match?.[1]??match?.[2];
+function cleanText(value:string):string{
+  return value.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').replace(/\s+/g,' ').trim();
 }
 
 /** A page title or site-name is tentative evidence, never a catalog or price instruction. */
 export function extractPendingWebsiteDraft(websiteUrl:string,html:string,observedAt:string):Draft{
   const canonical=BusinessImportWebsiteUrl.parse(websiteUrl);
-  const siteName=[...html.matchAll(/<meta\b[^>]*>/gi)]
-    .find(tag=>metaAttribute(tag[0],'property')?.toLowerCase()==='og:site_name');
-  const title=html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1];
-  const name=cleanText(siteName?metaAttribute(siteName[0],'content')??'':title??'',400);
+  // Parse document structure without executing scripts or loading subresources.
+  const document=parse(html,{sourceCodeLocationInfo:true});
+  const htmlElement=document.childNodes.filter(defaultTreeAdapter.isElementNode).find(element=>element.tagName==='html');
+  const head=htmlElement?.childNodes.filter(defaultTreeAdapter.isElementNode).find(element=>element.tagName==='head');
+  const metadata=head?.childNodes.filter(defaultTreeAdapter.isElementNode)??[];
+  const siteNames=new Set<string>();
+  for(const element of metadata){
+    if(element.tagName!=='meta'||element.attrs.find(attr=>attr.name==='property')?.value.toLowerCase()!=='og:site_name')continue;
+    const candidate=cleanText(element.attrs.find(attr=>attr.name==='content')?.value??'');
+    if(candidate)siteNames.add(candidate);
+    if(siteNames.size>1)throw new FlowError('NOT_AVAILABLE');
+  }
+  const [siteName]=siteNames;
+  const title=metadata.find(element=>element.tagName==='title'&&element.sourceCodeLocation?.endTag)?.childNodes
+    .filter(defaultTreeAdapter.isTextNode).map(node=>node.value).join('');
+  const limited=(siteName??cleanText(title??'')).slice(0,400);
+  const name=limited.replace(/[\ud800-\udbff]$/,'').trim();
   if(!name)throw new FlowError('NOT_AVAILABLE');
   return CreateBusinessImportDraft.parse({schemaVersion:1,websiteUrl:canonical,candidates:[{
     id:'website-business-name',fieldKey:'business.name',kind:'business_name',value:name,

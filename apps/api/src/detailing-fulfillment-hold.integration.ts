@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
-import {createHash, randomUUID} from 'node:crypto';
+import {createHash, randomBytes, randomUUID} from 'node:crypto';
+import type {Pool} from 'pg';
 import {createFlowHttpServer} from './http';
 import {createAvailabilityReader, createFlowRepository} from './repository';
 import {localPool, LOCAL_FIXTURE as fixture} from './fixtures';
 import {createDetailingPublicationApi} from './detailing-publication';
 import {createDetailingReservationApi} from './detailing-reservation';
+import {createDetailingPaymentApi} from './detailing-payment';
 import {createDetailingFulfillmentSessionApi} from './detailing-fulfillment-session';
 import {createDetailingFulfillmentReservationApi} from './detailing-fulfillment-reservation';
 import {createDetailingFulfillmentHoldApi} from './detailing-fulfillment-hold';
+import {createDetailingFulfillmentTestPaymentReadiness} from './detailing-fulfillment-payment-readiness';
+import {createDetailingFulfillmentTestPayment} from './detailing-fulfillment-test-payment';
+import {createBookingConfirmation} from './confirmation';
 import {createReservationWriter} from './reservation';
 import {createMockPaymentWriter} from './mock-payment';
 
@@ -15,7 +20,7 @@ assert.equal(process.env.LOCAL_HARNESS, '1');
 assert.equal(process.env.FLOW_TEST_DISPOSABLE, '1');
 assert.equal(process.env.PGHOST, '127.0.0.1');
 assert.equal(process.env.PGUSER, 'postgres');
-assert.match(process.env.PGDATABASE ?? '', /^lumin_detailing_0147_[a-z0-9_]+$/);
+assert.match(process.env.PGDATABASE ?? '', /^lumin_detailing_014[79]_[a-z0-9_]+$/);
 assert.match(process.env.PGPORT ?? '', /^\d{4,5}$/);
 for (const key of ['DATABASE_URL', 'PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGPASSFILE', 'PGOPTIONS']) {
   assert.equal(process.env[key], undefined);
@@ -27,17 +32,21 @@ const actor = randomUUID();
 const ownerToken = randomUUID();
 const origin = fixture.customerOrigin;
 const origins = [origin];
-const env = {BOOKING_LUMIN_ENV: 'staging', BOOKING_LUMIN_FAKE_PAYMENTS: '1'};
+const env = {BOOKING_LUMIN_ENV: 'staging', BOOKING_LUMIN_FAKE_PAYMENTS: '1', BOOKING_LUMIN_DETAILING_PUBLICATION: '1'};
 const sessionApi = createDetailingFulfillmentSessionApi(pool, origins);
 const drafts = createDetailingFulfillmentReservationApi(pool, origins);
 const holds = createDetailingFulfillmentHoldApi(pool, origins);
+const paymentReadiness = createDetailingFulfillmentTestPaymentReadiness(pool, origins, env);
+const payTest = createDetailingFulfillmentTestPayment(pool, origins, env);
 const server = createFlowHttpServer({
   repository: createFlowRepository(pool), authenticateOwner: async token => token === ownerToken ? actor : null,
   ownerOrigins: [fixture.ownerOrigin], customerOrigins: origins,
   availability: createAvailabilityReader(pool), detailingPublication: true,
   detailingPublicationApi: createDetailingPublicationApi(pool, origins),
   detailingReservationApi: createDetailingReservationApi(pool, origins),
+  detailingPaymentApi: createDetailingPaymentApi(pool, origins, env),
   reservation: createReservationWriter(pool), mockPayment: createMockPaymentWriter(pool, env),
+  confirmation: createBookingConfirmation(pool),
 });
 
 async function request(path: string, body: unknown, origin = fixture.ownerOrigin, token: string = ownerToken) {
@@ -62,7 +71,7 @@ async function createPublication(service: string, policy: boolean) {
   } else {
     await pool.query('select public.publish_detailing_draft($1,$2,$3,1,$4,$5,$6)', args);
   }
-  return {installation, version};
+  return {installation, version, flow};
 }
 async function persisted() {
   return (await pool.query(`select
@@ -70,6 +79,49 @@ async function persisted() {
     (select count(*)::int from public.bookings where tenant_id=$1 and state <> 'draft') moved,
     (select count(*)::int from public.payments where tenant_id=$1) payments,
     (select count(*)::int from lumin.detailing_fulfillment_hold_permits where tenant_id=$1) permits`, [tenant])).rows[0];
+}
+
+async function draftSnapshot(bookingId: string) {
+  return (await pool.query(`select to_jsonb(b) booking, to_jsonb(h) hold,
+      (select count(*)::int from public.payments p where p.booking_id=b.id) payments,
+      (select count(*)::int from public.durable_outbox o where o.booking_id=b.id) jobs,
+      (select count(*)::int from public.booking_state_history s where s.booking_id=b.id) transitions
+    from public.bookings b left join public.capacity_holds h on h.tenant_id=b.tenant_id and h.booking_id=b.id
+    where b.tenant_id=$1 and b.id=$2`, [tenant, bookingId])).rows[0];
+}
+
+function withPaymentTransportFailure(afterCommit: boolean, receiptFunction = 'public.pay_detailing_fulfillment_mock'): Pool {
+  return {
+    async connect() {
+      const client = await pool.connect();
+      return {
+        async query(sql: string, values?: unknown[]) {
+          const result = await client.query(sql, values);
+          if (!afterCommit && sql.startsWith('select ' + receiptFunction + '(')) return {rows: []};
+          if (afterCommit && sql === 'commit') throw Error('Synthetic acknowledgement loss');
+          return result;
+        },
+        release(broken: boolean) { client.release(broken); },
+      };
+    },
+  } as unknown as Pool;
+}
+
+async function assertOneConfirmation(bookingId: string, paymentId: string, holdId: string, amount: number) {
+  const {rows} = await pool.query(`select b.state, b.payment_id, h.id hold_id, h.status hold_status,
+      (select count(*)::int from public.payments p where p.booking_id=b.id) payments,
+      (select count(*)::int from public.booking_state_history s where s.booking_id=b.id
+       and s.to_state='confirmed') confirmations,
+      (select count(*)::int from public.durable_outbox o where o.booking_id=b.id
+       and o.event_type='booking.confirmed') jobs,
+      (select count(*)::int from public.refunds r where r.booking_id=b.id) refunds,
+      p.provider,p.amount::int amount,p.currency,p.state payment_state
+    from public.bookings b join public.payments p on p.tenant_id=b.tenant_id and p.booking_id=b.id and p.id=b.payment_id
+    join public.capacity_holds h on h.tenant_id=b.tenant_id and h.booking_id=b.id
+    where b.id=$1 and b.tenant_id=$2`, [bookingId, tenant]);
+  assert.deepEqual(rows, [{state: 'confirmed', payment_id: paymentId, hold_id: holdId, hold_status: 'consumed',
+    payments: 1, confirmations: 1, jobs: 1, refunds: 0, provider: 'staging_mock', amount, currency: 'USD',
+    payment_state: 'succeeded'}]);
 }
 
 async function seedOffer() {
@@ -138,6 +190,13 @@ try {
   };
   const {sessionToken} = await sessionApi.issue(policy.installation, origin);
   const draft = await drafts.request(sessionToken, origin, input);
+  await assert.rejects(() => paymentReadiness(sessionToken, origin, input), {code: 'NOT_AVAILABLE'});
+  await assert.rejects(() => paymentReadiness(sessionToken, 'https://other-checkout.example.test', input), {code: 'FORBIDDEN'});
+  for (const disabled of [{...env, BOOKING_LUMIN_FAKE_PAYMENTS: '0'}, {...env, BOOKING_LUMIN_DETAILING_PUBLICATION: '0'}]) {
+    const reader = createDetailingFulfillmentTestPaymentReadiness(pool, origins, disabled);
+    await assert.rejects(() => reader(sessionToken, origin, input), {code: 'UNSUPPORTED_CONFIG'});
+  }
+  assert.throws(() => createDetailingFulfillmentTestPaymentReadiness(pool, origins, {...env, BOOKING_LUMIN_ENV: 'production'}));
   await assert.rejects(() => holds.hold(sessionToken, origin, {...input, address: undefined}), {code: 'INVALID_REQUEST'});
   await assert.rejects(() => holds.hold(sessionToken, origin, {...input, address: {...address, line1: '20 Example Road'}}), {code: 'CONFLICT'});
   await assert.rejects(() => holds.hold(sessionToken, origin, {...input, requestedStart: race.start}), {code: 'CONFLICT'});
@@ -157,6 +216,20 @@ try {
   assert.deepEqual(held.slot, {start: first.start, end: first.end});
   assert.ok(Date.parse(held.expiresAt) <= Date.now() + 300_000);
   assert.ok(!JSON.stringify(held).includes('Example Road'));
+  const beforeReadiness = await draftSnapshot(held.bookingId);
+  const check = await paymentReadiness(sessionToken, origin, input);
+  assert.deepEqual(check, {
+    ...held, bookingState: 'draft', testPaymentEligible: true, provider: 'staging_mock',
+    simulated: true, total: {amount: 17000, currency: 'USD'},
+  });
+  assert.deepEqual(await paymentReadiness(sessionToken, origin, {
+    ...input, address: {line1: '10 Example Road', city: 'Montréal', country: 'CA'},
+  }), check);
+  await assert.rejects(() => paymentReadiness(sessionToken, origin, {
+    ...input, address: {...address, line1: '20 Example Road'},
+  }), {code: 'CONFLICT'});
+  assert.ok(!JSON.stringify(check).includes('Example Road'));
+  assert.deepEqual(await draftSnapshot(held.bookingId), beforeReadiness);
   assert.equal((await generic('reservations/hold')).status, 422);
   assert.equal((await generic('bookings/mock-payment')).status, 422);
   assert.equal((await request('/api/detailing-flow-sessions/hold', {}, origin, sessionToken)).status, 401);
@@ -217,6 +290,7 @@ try {
   assert.equal(released.rows[0]?.status, 'released');
   assert.equal(released.rows[0]?.expires_at.toISOString(), held.expiresAt);
   await assert.rejects(() => holds.hold(sessionToken, origin, input), {code: 'CONFLICT'});
+  await assert.rejects(() => paymentReadiness(sessionToken, origin, input), {code: 'CONFLICT'});
   assert.deepEqual(await persisted(), {holds: 2, moved: 0, payments: 0, permits: 0});
 
   const independentShop = {...shop, requestedStart: slots[8]!.start};
@@ -224,6 +298,7 @@ try {
   const shopDraft = await drafts.request(independentShopToken, origin, independentShop);
   const shopHold = await holds.hold(independentShopToken, origin, independentShop);
   assert.equal(shopHold.bookingId, shopDraft.bookingId);
+  assert.deepEqual((await paymentReadiness(independentShopToken, origin, independentShop)).total, {amount: 15000, currency: 'USD'});
   const shopAddress = await pool.query('select address from public.bookings where id=$1 and tenant_id=$2', [shopHold.bookingId, tenant]);
   assert.equal(shopAddress.rows[0]?.address, null);
 
@@ -240,7 +315,92 @@ try {
   assert.equal(independentLegacyHold.body.data.schemaVersion, 1);
   assert.equal(independentLegacyHold.body.data.bookingId, independentLegacyDraft.body.data.bookingId);
   assert.deepEqual(await persisted(), {holds: 4, moved: 0, payments: 0, permits: 0});
-  console.log('PASS Detailing V2 exact address hold/replay, terminal release, closed generic paths, V1/V2 capacity race, and permit rollback');
+
+  await assert.rejects(() => payTest(sessionToken, origin, input), {code: 'CONFLICT', delivery: 'rejected'});
+
+  const payable = {...mobile, requestedStart: slots[6]!.start};
+  const payableToken = (await sessionApi.issue(policy.installation, origin)).sessionToken;
+  const payableDraft = await drafts.request(payableToken, origin, payable);
+  const payableHold = await holds.hold(payableToken, origin, payable);
+  const draftBeforePayment = await draftSnapshot(payableDraft.bookingId);
+  await assert.rejects(() => payTest(payableToken, origin, {
+    ...payable, address: {...address, line1: '20 Example Road'},
+  }), {code: 'CONFLICT', delivery: 'rejected'});
+  await assert.rejects(() => payTest(payableToken, origin, {...payable, requestedStart: first.start}),
+    {code: 'CONFLICT', delivery: 'rejected'});
+  await assert.rejects(() => payTest(payableToken, 'https://other-checkout.example.test', payable),
+    {code: 'FORBIDDEN', delivery: 'not_sent'});
+  const disabled = createDetailingFulfillmentTestPayment(pool, origins, {...env, BOOKING_LUMIN_FAKE_PAYMENTS: '0'});
+  await assert.rejects(() => disabled(payableToken, origin, payable), {code: 'UNSUPPORTED_CONFIG', delivery: 'not_sent'});
+  const unverifiedBeforeCommit = createDetailingFulfillmentTestPayment(withPaymentTransportFailure(false), origins, env);
+  await assert.rejects(() => unverifiedBeforeCommit(payableToken, origin, payable), {code: 'INTERNAL_ERROR', delivery: 'rejected'});
+  assert.deepEqual(await draftSnapshot(payableDraft.bookingId), draftBeforePayment);
+
+  const concurrent = await Promise.all([
+    payTest(payableToken, origin, payable),
+    payTest(payableToken, origin, {...payable, address: {line1: '10 Example Road', city: 'Montréal', country: 'CA'}}),
+  ]);
+  const [original,replay] = [...concurrent].sort((a,b) => Number(a.replayed) - Number(b.replayed));
+  assert.equal(original?.replayed, false); assert.equal(replay?.replayed, true);
+  assert.deepEqual(replay, {...original, replayed: true});
+  assert.equal(original?.bookingId, payableDraft.bookingId);
+  assert.equal(original?.holdId, payableHold.holdId);
+  assert.equal(original?.reference, payableDraft.reference);
+  assert.deepEqual(original?.total, {amount: 17000, currency: 'USD'});
+  assert.equal(original?.realPayment, false);
+  assert.equal(original?.productionMoney, false);
+  assert.ok(!JSON.stringify(original).includes('Example Road'));
+  assert.equal((await request(ownerPath('bookings/confirm'), {bookingId: payableDraft.bookingId})).status, 403);
+  await assertOneConfirmation(payableDraft.bookingId, original!.paymentId, payableHold.holdId, 17000);
+
+  const lostCommit = createDetailingFulfillmentTestPayment(withPaymentTransportFailure(true), origins, env);
+  await assert.rejects(() => lostCommit(independentShopToken, origin, independentShop),
+    {code: 'INTERNAL_ERROR', delivery: 'unverified'});
+  const recovered = await payTest(independentShopToken, origin, independentShop);
+  assert.equal(recovered.replayed, true);
+  assert.equal(recovered.bookingId, shopDraft.bookingId);
+  assert.deepEqual(recovered.total, {amount: 15000, currency: 'USD'});
+  await assertOneConfirmation(shopDraft.bookingId, recovered.paymentId, shopHold.holdId, 15000);
+
+  const legacyDraftId = independentLegacyDraft.body.data.bookingId as string;
+  const legacyBefore = await draftSnapshot(legacyDraftId);
+  const legacyRollback = createDetailingPaymentApi(withPaymentTransportFailure(false, 'public.confirm_succeeded_payment'), origins, env);
+  await assert.rejects(() => legacyRollback.mockPayment(createHash('sha256').update(independentLegacyToken).digest('hex'), origin),
+    {code: 'INTERNAL_ERROR'});
+  assert.deepEqual(await draftSnapshot(legacyDraftId), legacyBefore);
+  const legacyPay = await request('/api/detailing-flow-sessions/mock-payment', {}, origin, independentLegacyToken);
+  assert.equal(legacyPay.status, 200);
+  assert.equal(legacyPay.body.data.state, 'confirmed');
+  assert.equal(legacyPay.body.data.schemaVersion, 1);
+  const legacyReplay = await request(ownerPath('bookings/confirm'), {bookingId: legacyDraftId});
+  assert.equal(legacyReplay.status, 200);
+  assert.equal(legacyReplay.body.data.replayed, true);
+  assert.equal(legacyReplay.body.data.paymentId, legacyPay.body.data.paymentId);
+  await assertOneConfirmation(independentLegacyDraft.body.data.bookingId, legacyPay.body.data.paymentId,
+    independentLegacyHold.body.data.holdId, 15000);
+
+  // A normal scoped session with a short remaining lifetime, seeded only in
+  // the disposable database, exercises actual PostgreSQL deadline enforcement.
+  const shortToken = 'detailing-v2.' + randomBytes(32).toString('base64url');
+  await pool.query(`with deadline as (select clock_timestamp()+interval '7 seconds' expires)
+    insert into public.detailing_fulfillment_sessions
+      (token_hash,tenant_id,flow_id,version_id,installation_id,service_id,origin,issued_at,expires_at)
+    select $1,$2,$3,$4,$5,$6,$7,expires-interval '15 minutes',expires from deadline`, [
+    createHash('sha256').update(shortToken).digest('hex'), tenant, policy.flow, policy.version, policy.installation, service, origin,
+  ]);
+  const shortInput = {...shop, requestedStart: slots[10]!.start};
+  const shortDraft = await drafts.request(shortToken, origin, shortInput);
+  await holds.hold(shortToken, origin, shortInput);
+  const beforeExpiry = await draftSnapshot(shortDraft.bookingId);
+  await new Promise(resolve => setTimeout(resolve, 7200));
+  await assert.rejects(() => payTest(shortToken, origin, shortInput), {code: 'FORBIDDEN', delivery: 'rejected'});
+  assert.deepEqual(await draftSnapshot(shortDraft.bookingId), beforeExpiry);
+  const {rows: [locks]} = await pool.query(`select
+    (select count(*)::int from lumin.detailing_fulfillment_confirmation_permits) permits,
+    has_table_privilege('service_role','lumin.detailing_fulfillment_confirmation_permits','SELECT,INSERT,UPDATE,DELETE') accessible,
+    has_function_privilege('service_role','payment_internal.confirm_scoped_payment(uuid)','EXECUTE') direct`);
+  assert.deepEqual(locks, {permits: 0, accessible: false, direct: false});
+  console.log('PASS Detailing V2 evidence/confirmation, exact rollback and uncertain commit replay, V1 compatibility, hold deadlines, and read-only readiness');
 } finally {
   server.closeAllConnections();
   if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
