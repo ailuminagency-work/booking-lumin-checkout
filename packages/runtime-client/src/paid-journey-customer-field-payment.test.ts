@@ -107,3 +107,47 @@ describe('V9 uncertain test payment status',()=>{
   expect(f.transport.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
  });
 });
+
+describe('V9 reload recovery runtime entry points',()=>{
+ const route='https://api.example.test/api/public/paid-journey-customer-field-installations/'+I+'/payment-recovery';
+ it('retains the same recovery claim across a lost prepare response and never sends payment while preparing',async()=>{
+  const f=await fixture();
+  f.transport.mockRejectedValueOnce(Error('lost prepare response'));
+  await expect(f.c.preparePaidJourneyCustomerFieldPaymentRecovery(f.s as never,{origin})).rejects.toThrow();
+  f.transport.mockResolvedValueOnce(json({ok:true,data:{schemaVersion:2,installationId:I,expiresAt:f.s.expiresAt}}));
+  const claim=await f.c.preparePaidJourneyCustomerFieldPaymentRecovery(f.s as never,{origin});
+  expect(claim).toMatchObject({installationId:I,expiresAt:f.s.expiresAt,token:expect.stringMatching(/^v9r_/)});
+  expect(f.transport.mock.calls.map(([url])=>url)).toEqual([route,route]);
+  expect(f.transport.mock.calls[0]![1]?.body).toBe(f.transport.mock.calls[1]![1]?.body);
+  expect(JSON.parse(String(f.transport.mock.calls[0]![1]?.body))).toEqual({recoveryDigest:expect.stringMatching(/^[a-f0-9]{64}$/)});
+  expect(String(f.transport.mock.calls[0]![1]?.body)).not.toContain(claim.token);
+  expect(f.c.paidJourneyCustomerFieldPaymentState()).toEqual({phase:'ready'});
+ });
+ it('blocks payment while recovery preparation is pending after the caller opts in',async()=>{
+  const f=await fixture();
+  let entered!:()=>void;
+  let complete!:(response:Response)=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  f.transport.mockImplementationOnce(()=>new Promise<Response>(resolve=>{complete=resolve;entered();}));
+  const preparing=f.c.preparePaidJourneyCustomerFieldPaymentRecovery(f.s as never,{origin});
+  await started;
+  await expect(f.c.mockPayPaidJourneyCustomerField(f.s as never,{origin})).rejects.toMatchObject({delivery:'not_sent'});
+  expect(f.transport.mock.calls.map(([url])=>url)).toEqual([route]);
+  complete(json({ok:true,data:{schemaVersion:2,installationId:I,expiresAt:f.s.expiresAt}}));
+  await expect(preparing).resolves.toMatchObject({installationId:I});
+  await expect(f.c.mockPayPaidJourneyCustomerField(f.s as never,{origin})).resolves.toEqual(payment());
+ });
+ it('requires the original held session before dispatch, and permits a read-only restored runtime',async()=>{
+  const f=await fixture();
+  const alternate={...f.s,installationId:B};
+  await expect(f.c.preparePaidJourneyCustomerFieldPaymentRecovery(alternate as never,{origin})).rejects.toMatchObject({delivery:'not_sent'});
+  expect(f.transport).not.toHaveBeenCalled();
+  const transport=vi.fn<typeof fetch>().mockResolvedValue(json({ok:true,data:{schemaVersion:2,status:'unverified'}}));
+  const restored=createRuntimeClient({url:'https://example.supabase.co',publishableKey:'sb_publishable_fixture',tenantId:T,bookingApiOrigin:'https://api.example.test'},transport);
+  const token='v9r_'+f.s.sessionToken;
+  await expect(restored.readPaidJourneyCustomerFieldPaymentRecovery(I,{origin,token,expiresAt:f.s.expiresAt})).resolves.toEqual({schemaVersion:2,status:'unverified'});
+  expect(transport.mock.calls[0]).toEqual([route,expect.objectContaining({method:'GET',headers:{Origin:origin,Authorization:'Bearer '+token}})]);
+  expect(transport.mock.calls[0]?.[1]?.body).toBeUndefined();
+  expect(restored.paidJourneyCustomerFieldPaymentState()).toEqual({phase:'ready'});
+ });
+});

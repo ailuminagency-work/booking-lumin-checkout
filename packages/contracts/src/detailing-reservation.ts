@@ -28,3 +28,10 @@ export const DetailingFulfillmentRequestReceipt=z.object({
 export type DetailingFulfillmentRequestReceipt=z.infer<typeof DetailingFulfillmentRequestReceipt>;
 export const DetailingHoldReceipt=z.object({schemaVersion:z.literal(1),versionId:Id,installationId:Id,serviceId:Id,bookingId:Id,holdId:Id,status:z.literal('active'),expiresAt:Instant}).strict();
 export type DetailingHoldReceipt=z.infer<typeof DetailingHoldReceipt>;
+
+export const DetailingFulfillmentHoldReceipt = DetailingHoldReceipt.extend({
+  schemaVersion: z.literal(2),
+  slot: RequestReceipt.shape.slot,
+}).strict().refine(hold => Date.parse(hold.slot.end) > Date.parse(hold.slot.start) &&
+  Date.parse(hold.expiresAt) <= Date.parse(hold.slot.start));
+export type DetailingFulfillmentHoldReceipt = z.infer<typeof DetailingFulfillmentHoldReceipt>;

@@ -11,10 +11,12 @@ import {createPaidJourneyAvailabilityReader} from './paid-journey-availability';
 import {createPaidJourneyCustomerFieldHoldWriter} from './paid-journey-customer-field-hold';
 import {createPaidJourneyCustomerFieldMockPaymentWriter} from './paid-journey-customer-field-payment';
 import {createPaidJourneyCustomerFieldPaymentStatusReader} from './paid-journey-customer-field-payment-status';
+import {createPaidJourneyCustomerFieldPaymentRecoveryApi} from './paid-journey-customer-field-payment-recovery';
 import {createPaidJourneyHoldWriter} from './paid-journey-hold';
 import {createPaidJourneyHoldReader} from './paid-journey-hold-read';
 import {createBookingFormAnswersReader} from './booking-form-answers';
 import {createOwnerBookingPaymentSummaryReader} from './owner-booking-payment-summary';
+import {createOwnerBookingTestReceiptReader} from './owner-booking-test-receipt';
 import {createNotificationPlannerConfigApi} from './notification-planner-config';
 import {createConfirmationReceiptStatusReader} from './confirmation-receipt-status';
 import {createConfirmationReceiptHistoryReader} from './confirmation-receipt-history';
@@ -200,6 +202,7 @@ function main(): void {
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_AUTHORING==='1'&&process.env.BOOKING_LUMIN_JOURNEY_PUBLICATION==='1'?{paidJourneyCustomerFieldPublication:createPaidJourneyCustomerFieldPublicationOperations(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldPublicRead:createPaidJourneyCustomerFieldPublicReader(pool,customerOrigins),paidJourneyCustomerFieldSessionIssue:createPaidJourneyCustomerFieldSessionIssuer(pool,customerOrigins),paidJourneyCustomerFieldSessionRead:createPaidJourneyCustomerFieldSessionReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldAvailability:createPaidJourneyCustomerFieldAvailabilityReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldHold:createPaidJourneyCustomerFieldHoldWriter(pool,{configuredCustomerOrigins:customerOrigins}),...(mockPaymentsEnabled(process.env)?{
       paidJourneyCustomerFieldMockPayment:createPaidJourneyCustomerFieldMockPaymentWriter(pool,process.env,{configuredCustomerOrigins:customerOrigins}),
       paidJourneyCustomerFieldPaymentStatus:createPaidJourneyCustomerFieldPaymentStatusReader(pool,{configuredCustomerOrigins:customerOrigins}),
+      paidJourneyCustomerFieldPaymentRecovery:createPaidJourneyCustomerFieldPaymentRecoveryApi(pool,{configuredCustomerOrigins:customerOrigins}),
     }:{})}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_AUTHORING==='1'?{paidJourneyDrafts:true,...(()=>{const operations=createPaidJourneyCustomerFieldDraftOperations(pool);return{paidJourneyCustomerFieldDraftRead:operations.read,paidJourneyCustomerFieldDraftSave:operations.save};})()}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_PUBLICATION==='1'?{paidJourneyPublication:true,...(()=>{const operations=createPaidJourneyHistoryRollback(pool,customerOrigins);return{paidJourneyHistory:operations.history,paidJourneyRollback:operations.rollback};})()}:{}),
@@ -207,7 +210,7 @@ function main(): void {
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_NOTIFICATION_AUTHORING==='1'?{notificationAuthoring:true,notificationPlannerConfig:createNotificationPlannerConfigApi(pool),confirmationReceiptStatus:createConfirmationReceiptStatusReader(pool),confirmationReceiptHistory:createConfirmationReceiptHistoryReader(pool)}:{}),
     ...(paymentAttentionVisibilityEnabled(process.env)?{ownerPaymentAttention:createOwnerPaymentAttentionReader(pool)}:{}),
     ...(paymentAttentionAcknowledgmentEnabled(process.env)?{ownerPaymentAttentionAcknowledger:createOwnerPaymentAttentionAcknowledger(pool)}:{}),
-    ...(ownerBookingOperationsEnabled(process.env)?{bookingFormAnswers:createBookingFormAnswersReader(pool),ownerBookings:createOwnerBookingsListReader(pool),ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),ownerPaymentReviews:createOwnerPaymentReviewsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerBookingPaymentSummary:createOwnerBookingPaymentSummaryReader(pool),ownerBookingCancel:createOwnerBookingCancelWriter(pool)}:{}),
+    ...(ownerBookingOperationsEnabled(process.env)?{bookingFormAnswers:createBookingFormAnswersReader(pool),ownerBookings:createOwnerBookingsListReader(pool),ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),ownerPaymentReviews:createOwnerPaymentReviewsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerBookingPaymentSummary:createOwnerBookingPaymentSummaryReader(pool),ownerBookingTestReceipt:createOwnerBookingTestReceiptReader(pool),ownerBookingCancel:createOwnerBookingCancelWriter(pool)}:{}),
     // Its OWN flag: a deployment may want the booking surfaces on before any
     // payment connection exists to look at, and this one is read-only.
     ...(paymentConnectionVisibilityEnabled(process.env)?{ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool)}:{}),

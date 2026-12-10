@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {DetailingFulfillmentReservationInput, DetailingReservationInput} from './detailing-reservation';
+import {DetailingFulfillmentHoldReceipt, DetailingFulfillmentReservationInput, DetailingHoldReceipt, DetailingReservationInput} from './detailing-reservation';
 
 const legacy = {
   schemaVersion: 1, idempotencyKey: 'detailing-address-request-01',
@@ -32,5 +32,26 @@ describe('Detailing fulfillment request contract', () => {
     {country: 'UXX'}, {region: null}, {lat: 1}, {postalCode: 'a'.repeat(31)},
   ])('rejects invalid address fields %j', override => {
     expect(DetailingFulfillmentReservationInput.safeParse({...input, address: {...address, ...override}}).success).toBe(false);
+  });
+});
+
+describe('Detailing fulfillment hold receipt', () => {
+  const id = (suffix: number) => `69000000-0000-4000-8000-${String(suffix).padStart(12, '0')}`;
+  const hold = {
+    schemaVersion: 2, versionId: id(1), installationId: id(2), serviceId: id(3), bookingId: id(4), holdId: id(5),
+    status: 'active', expiresAt: '2030-01-01T08:55:00.000Z',
+    slot: {start: input.requestedStart, end: '2030-01-01T10:00:00.000Z'},
+  };
+  it('requires the bound slot and leaves the prior receipt shape intact', () => {
+    expect(DetailingFulfillmentHoldReceipt.parse(hold)).toEqual(hold);
+    const {slot, ...legacy} = hold;
+    expect(DetailingHoldReceipt.parse({...legacy, schemaVersion: 1})).toEqual({...legacy, schemaVersion: 1});
+    expect(DetailingHoldReceipt.safeParse({...legacy, schemaVersion: 1, slot}).success).toBe(false);
+  });
+  it.each([
+    {address}, {requestDigest: 'private'}, {status: 'consumed'}, {expiresAt: '2030-01-01T09:00:01.000Z'},
+    {slot: undefined}, {slot: {start: hold.slot.end, end: hold.slot.start}},
+  ])('rejects mismatched hold receipts %j', override => {
+    expect(DetailingFulfillmentHoldReceipt.safeParse({...hold, ...override}).success).toBe(false);
   });
 });

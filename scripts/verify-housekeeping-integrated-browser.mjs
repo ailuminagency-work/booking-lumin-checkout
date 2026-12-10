@@ -250,7 +250,7 @@ async function verify(fixture, playwrightEntry, flag) {
   const sessionPath = '/api/public/paid-journey-customer-field-flow-sessions';
   const paths = {
     availability: sessionPath + '/availability', hold: sessionPath + '/hold', pay: sessionPath + '/mock-payment',
-    status: sessionPath + '/payment-status', cancellation: '/api/bookings/cancel',
+    cancellation: '/api/bookings/cancel',
   };
   const exerciseCancellation = flag === '--cancel-booking';
   const exercisePaymentStatus = flag === '--reconcile-payment';
@@ -263,6 +263,7 @@ async function verify(fixture, playwrightEntry, flag) {
   let acceptedHold;
   let acceptedCancellation;
   let recoveredStatus;
+  let originalSessionToken;
   let scheduledCounts;
   const blocked = [];
   const pageErrors = [];
@@ -328,6 +329,7 @@ async function verify(fixture, playwrightEntry, flag) {
         changes.publicRender = (await response.json()).data;
       }
       if (url.origin === origins.api && method === 'POST' && response.ok()) {
+        if (url.pathname === paths.issue) originalSessionToken = (await response.json()).data.sessionToken;
         if (url.pathname === paths.hold) acceptedHold = (await response.json()).data;
         if (url.pathname === paths.pay) {
           receipt = (await response.json()).data;
@@ -360,6 +362,7 @@ async function verify(fixture, playwrightEntry, flag) {
     const installPath = '/api/public/paid-journey-customer-field-installations/' + authored.publication.installationId;
     paths.preview = installPath + '/render';
     paths.issue = installPath + '/sessions';
+    paths.status = installPath + '/payment-recovery';
     proof.ownerPublication = {
       flowId: authored.publication.flowId,
       versionId: authored.publication.versionId,
@@ -417,8 +420,26 @@ async function verify(fixture, playwrightEntry, flag) {
       const checkStatus = checkout.getByRole('button', { name: 'Check payment status', exact: true });
       await checkStatus.waitFor();
       assert.equal(count(origins.api, 'POST', paths.pay), 1);
+      assert.equal(count(origins.api, 'POST', paths.status), 1);
       assert.equal(count(origins.api, 'GET', paths.status), 0);
       if (await testPayment.count()) assert.equal(await testPayment.isEnabled(), false);
+      assert.equal(typeof originalSessionToken, 'string');
+      const originalStored = await checkout.evaluate(token => Object.values(sessionStorage).some(value => value.includes(token)), originalSessionToken);
+      assert.equal(originalStored, false);
+      await checkout.reload({waitUntil:'domcontentloaded'});
+      await checkStatus.waitFor();
+      assert.equal(count(origins.api, 'POST', paths.issue), 1);
+      assert.equal(count(origins.api, 'POST', paths.hold), 1);
+      assert.equal(count(origins.api, 'POST', paths.pay), 1);
+      assert.equal(count(origins.api, 'GET', paths.status), 0);
+      const independentTab = await context.newPage();
+      try {
+        await independentTab.goto(checkout.url(),{waitUntil:'domcontentloaded'});
+        await independentTab.getByRole('heading',{name:authored.formName,exact:true}).waitFor();
+        assert.equal(await independentTab.getByRole('button',{name:'Check payment status',exact:true}).count(),0);
+      } finally {
+        await independentTab.close();
+      }
       await checkStatus.click();
       await checkout.getByText('TEST confirmation verified. No real money moved.', { exact: true }).waitFor();
       assert.deepEqual(recoveredStatus, {
@@ -427,7 +448,8 @@ async function verify(fixture, playwrightEntry, flag) {
         amount: receipt.amount, currency: receipt.currency, simulated: true,
       });
       assert.equal(count(origins.api, 'GET', paths.status), 1);
-      proof.paymentStatusRead = { droppedConfirmedResponse: true, explicitStatusReads: 1, paymentWrites: 1 };
+      proof.paymentStatusRead = { droppedConfirmedResponse: true, recoveredAfterReload: true, explicitStatusReads: 1,
+        paymentWrites: 1, originalSessionInStorage: false, independentTabHasRecovery: false };
     }
     await checkout.getByText('Confirmed TEST / SIMULATED', { exact: true }).waitFor();
     assert.match(receipt?.bookingId, uuid);
@@ -443,10 +465,15 @@ async function verify(fixture, playwrightEntry, flag) {
     const paidAmount = new Intl.NumberFormat('en-US', { style: 'currency', currency: receipt.currency }).format(receipt.amount / 100);
     await checkout.getByText(paidAmount + ' USD', { exact: true }).waitFor();
     await checkout.getByText(receipt.reference, { exact: true }).last().waitFor();
-    await forward.click();
-    await checkout.getByText(/The server confirmed this TEST booking with a SIMULATED payment/).waitFor();
     proof.step = 'verify Checkout confirmation across viewports';
-    await checkViewport(checkout, 'Checkout confirmation', backward, proof.viewports, false);
+    if (exercisePaymentStatus) {
+      await checkViewport(checkout, 'Checkout confirmation recovered after reload',
+        checkout.locator('[aria-label="TEST payment result"]'), proof.viewports, false);
+    } else {
+      await forward.click();
+      await checkout.getByText(/The server confirmed this TEST booking with a SIMULATED payment/).waitFor();
+      await checkViewport(checkout, 'Checkout confirmation', backward, proof.viewports, false);
+    }
     assert.equal(count(origins.api, 'POST', paths.issue), 1);
     assert.equal(count(origins.api, 'GET', paths.availability), 1);
     assert.equal(count(origins.api, 'POST', paths.hold), 1);
@@ -480,12 +507,27 @@ async function verify(fixture, playwrightEntry, flag) {
       if (await answers.getByText(/No separate customer form answers were recorded/).isVisible()) return 'not-recorded';
       return 'unverified';
     };
+    const downloadReceipt = async () => {
+      const action = portal.getByRole('button',{name:'Download test receipt',exact:true});
+      const [download] = await Promise.all([portal.waitForEvent('download'),action.click()]);
+      assert.equal(download.suggestedFilename(),'booking-test-receipt-'+receipt.bookingId+'.txt');
+      const path = await download.path();
+      assert.ok(path);
+      const contents = await readFile(path);
+      assert.match(contents.toString('utf8'),/^BOOKING TEST RECEIPT\nSTAGING \/ SIMULATED PAYMENT\n/);
+      assert.ok(contents.toString('utf8').includes('Recorded simulated payment: '+paidAmount));
+      return {filename:download.suggestedFilename(),bytes:contents.length,sha256:fingerprint(contents)};
+    };
     const answersBeforeReload = await readRecord();
+    const receiptBeforeReload = await downloadReceipt();
 
     await portal.reload({ waitUntil: 'domcontentloaded' });
     assert.equal(new URL(portal.url()).pathname, '/bookings/' + receipt.bookingId);
     await activateOwner(portal, tenantId);
     const answersAfterReload = await readRecord();
+    const receiptAfterReload = await downloadReceipt();
+    assert.deepEqual(receiptAfterReload,receiptBeforeReload);
+    proof.testReceiptDownload = {...receiptAfterReload,verifiedAfterOwnerSignIn:true};
     proof.step = 'verify the persisted booking detail across viewports';
     await checkViewport(portal, 'Portal booking detail',
       portal.getByRole('button', { name: 'Refresh booking', exact: true }), proof.viewports);
