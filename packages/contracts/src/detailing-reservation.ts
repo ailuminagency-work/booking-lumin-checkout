@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {Address} from './booking';
 import {DetailingQuoteInput,DetailingQuoteReceipt,SaveDetailingDraft} from './detailing-publication';
+import {Money} from './money';
 const Id=z.string().guid().regex(/^[0-9a-f-]+$/);
 const Instant=z.string().datetime().refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v);
 export const DetailingReservationInput=z.object({schemaVersion:z.literal(1),idempotencyKey:z.string().min(16).max(128).regex(/^[A-Za-z0-9_-]+$/),selection:DetailingQuoteInput,customer:z.object({name:SaveDetailingDraft.shape.name,email:z.string().max(254).email().refine(s=>s===s.trim()&&!/[\u0000-\u001f\u007f]/.test(s))}).strict(),requestedStart:Instant}).strict();
@@ -35,3 +36,32 @@ export const DetailingFulfillmentHoldReceipt = DetailingHoldReceipt.extend({
 }).strict().refine(hold => Date.parse(hold.slot.end) > Date.parse(hold.slot.start) &&
   Date.parse(hold.expiresAt) <= Date.parse(hold.slot.start));
 export type DetailingFulfillmentHoldReceipt = z.infer<typeof DetailingFulfillmentHoldReceipt>;
+
+export const DetailingFulfillmentTestPaymentReadiness = DetailingFulfillmentHoldReceipt.safeExtend({
+  bookingState: z.literal('draft'),
+  testPaymentEligible: z.literal(true),
+  provider: z.literal('staging_mock'),
+  simulated: z.literal(true),
+  total: Money.strict().refine(total => total.amount > 0),
+}).strict();
+export type DetailingFulfillmentTestPaymentReadiness = z.infer<typeof DetailingFulfillmentTestPaymentReadiness>;
+
+export const DetailingFulfillmentTestPaymentReceipt = z.object({
+  schemaVersion: z.literal(2),
+  versionId: Id,
+  installationId: Id,
+  serviceId: Id,
+  bookingId: Id,
+  paymentId: Id,
+  holdId: Id,
+  reference: RequestReceipt.shape.reference,
+  slot: RequestReceipt.shape.slot,
+  state: z.literal('confirmed'),
+  replayed: z.boolean(),
+  provider: z.literal('staging_mock'),
+  simulated: z.literal(true),
+  realPayment: z.literal(false),
+  productionMoney: z.literal(false),
+  total: DetailingFulfillmentTestPaymentReadiness.shape.total,
+}).strict().refine(receipt => Date.parse(receipt.slot.end) > Date.parse(receipt.slot.start));
+export type DetailingFulfillmentTestPaymentReceipt = z.infer<typeof DetailingFulfillmentTestPaymentReceipt>;

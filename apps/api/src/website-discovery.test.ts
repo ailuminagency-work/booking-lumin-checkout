@@ -45,6 +45,76 @@ it('never invents evidence from a blank page',()=>{
     .toThrowError('NOT_AVAILABLE');
 });
 
+it('declines conflicting structured site names regardless of their order',()=>{
+  const siteNames=['Green Home Cleaning','Blue Home Cleaning'];
+  for(const names of [siteNames,[...siteNames].reverse()]){
+    const metadata=names.map(name=>`<meta property="og:site_name" content="${name}">`).join('');
+    expect(()=>extractPendingWebsiteDraft(url,`<head>${metadata}<title>Services</title></head>`,clock().toISOString()))
+      .toThrowError('NOT_AVAILABLE');
+  }
+});
+
+it('compares complete site-name observations before applying the draft display bound',async()=>{
+  const sharedNamePrefix='Green Home Cleaning '.repeat(24);
+  const html=`<head><meta property="og:site_name" content="${sharedNamePrefix}North">
+    <meta property="og:site_name" content="${sharedNamePrefix}South"></head>`;
+  const t=transport(200,{'content-type':'text/html'},html);
+  const discover=createWebsiteDiscovery({resolve:async()=>['93.184.215.14'],request:t.request,now:clock});
+  await expect(discover(url)).rejects.toMatchObject({code:'NOT_AVAILABLE'});
+  expect(t.calls).toHaveLength(1);
+});
+
+it('uses the document title when structured site-name content is blank',()=>{
+  const draft=extractPendingWebsiteDraft(url,
+    '<head><meta property="og:site_name" content=" &nbsp; "><title>Green Home Cleaning</title></head>',
+    clock().toISOString());
+  expect(draft.candidates[0]).toMatchObject({
+    value:'Green Home Cleaning',confidence:0.3,decision:'pending',validation:{state:'unverified'},
+  });
+});
+
+it('ignores blank site-name fields and treats equivalent repeated names as one observation',()=>{
+  const draft=extractPendingWebsiteDraft(url,
+    '<head><meta property="og:site_name" content=""><meta property="og:site_name" content="Green &amp; Clean">'
+    +'<meta property="og:site_name" content=" Green   &#38; Clean "><title>Services</title></head>',
+    clock().toISOString());
+  expect(draft.candidates).toHaveLength(1);
+  expect(draft.candidates[0]).toMatchObject({
+    value:'Green & Clean',confidence:0.55,decision:'pending',validation:{state:'unverified'},
+  });
+});
+
+it('ignores retired site metadata in HTML comments in either order',()=>{
+  const current='<meta property="og:site_name" content="Green Home Cleaning">';
+  const retired='<!-- <meta property="og:site_name" content="Old Home Cleaning"> -->';
+  for(const metadata of [current+retired,retired+current]){
+    const draft=extractPendingWebsiteDraft(url,`<!doctype html><head>${metadata}<title>Services</title></head>`,clock().toISOString());
+    expect(draft.candidates[0]).toMatchObject({value:'Green Home Cleaning',confidence:0.55,decision:'pending'});
+  }
+});
+
+it.each([
+  '<!-- <title>Old Cleaning Title</title> -->',
+  '<script type="application/json">{"markup":"<meta property=\'og:site_name\' content=\'Old Script Preview\'>"}</script>',
+  '<template><meta property="og:site_name" content="Draft Template"></template>',
+  '<noscript><meta property="og:site_name" content="Fallback Site"></noscript>',
+])('does not count inert head content as website evidence (%s)',metadata=>{
+  const html=`<!doctype html><head>${metadata}</head><body><h1>Our Services</h1></body>`;
+  expect(()=>extractPendingWebsiteDraft(url,html,clock().toISOString())).toThrowError('NOT_AVAILABLE');
+});
+
+it('recognizes valid site metadata when head tags are omitted or an attribute includes a greater-than sign',()=>{
+  const draft=extractPendingWebsiteDraft(url,
+    '<!doctype html><meta content="Green > Clean" property="og:site_name"><title>Cleaning Services</title><body><h1>Services</h1>',
+    clock().toISOString());
+  expect(draft.candidates[0]).toMatchObject({value:'Green > Clean',confidence:0.55,decision:'pending'});
+});
+
+it('declines a truncated title when there is no complete site-name observation',()=>{
+  expect(()=>extractPendingWebsiteDraft(url,'<!doctype html><title>Incomplete form <body>Leftover page text',
+    clock().toISOString())).toThrowError('NOT_AVAILABLE');
+});
+
 it('pins a public A record, sends no credentials, and rejects query-bearing URLs',async()=>{
   const t=transport();const resolve=vi.fn(async()=>['93.184.215.14']);
   const discover=createWebsiteDiscovery({resolve,request:t.request,now:clock});

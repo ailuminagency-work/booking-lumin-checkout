@@ -18,6 +18,7 @@
     "@lumin/core": "*",
     "@lumin/contracts": "*",
     "@lumin/workflow": "*",
+    "parse5": "7.3.0",
     "pg": "^8.13.1",
     "tsx": "^4.19.2"
   },

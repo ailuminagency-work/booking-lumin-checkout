@@ -1,5 +1,9 @@
 import {describe, expect, it} from 'vitest';
-import {DetailingFulfillmentHoldReceipt, DetailingFulfillmentReservationInput, DetailingHoldReceipt, DetailingReservationInput} from './detailing-reservation';
+import {
+  DetailingFulfillmentHoldReceipt, DetailingFulfillmentReservationInput,
+  DetailingFulfillmentTestPaymentReadiness, DetailingFulfillmentTestPaymentReceipt,
+  DetailingHoldReceipt, DetailingReservationInput,
+} from './detailing-reservation';
 
 const legacy = {
   schemaVersion: 1, idempotencyKey: 'detailing-address-request-01',
@@ -53,5 +57,33 @@ describe('Detailing fulfillment hold receipt', () => {
     {slot: undefined}, {slot: {start: hold.slot.end, end: hold.slot.start}},
   ])('rejects mismatched hold receipts %j', override => {
     expect(DetailingFulfillmentHoldReceipt.safeParse({...hold, ...override}).success).toBe(false);
+  });
+  it('admits only verified held drafts with a positive minor-unit simulated total', () => {
+    const readiness = {
+      ...hold, bookingState: 'draft', testPaymentEligible: true, provider: 'staging_mock', simulated: true,
+      total: {amount: 15000, currency: 'USD'},
+    };
+    expect(DetailingFulfillmentTestPaymentReadiness.parse(readiness)).toEqual(readiness);
+    for (const fields of [
+      {provider: 'stripe'}, {bookingState: 'confirmed'}, {address}, {total: {amount: 0, currency: 'USD'}},
+      {total: {amount: 100.5, currency: 'USD'}}, {paymentId: id(6)},
+      {expiresAt: '2030-01-01T09:00:01.000Z'},
+    ]) {
+      expect(DetailingFulfillmentTestPaymentReadiness.safeParse({...readiness, ...fields}).success).toBe(false);
+    }
+  });
+  it('accepts only a complete, positively identified simulated confirmation', () => {
+    const {expiresAt, status, ...identity} = hold;
+    const confirmed = {
+      ...identity, paymentId: id(6), reference: 'LMN-ABC123', state: 'confirmed', replayed: false,
+      provider: 'staging_mock', simulated: true, realPayment: false, productionMoney: false, total: {amount: 15000, currency: 'USD'},
+    };
+    expect(DetailingFulfillmentTestPaymentReceipt.parse(confirmed)).toEqual(confirmed);
+    for (const fields of [
+      {status}, {expiresAt}, {productionMoney: true}, {realPayment: true}, {address},
+      {paymentId: undefined}, {replayed: 'false'}, {total: {amount: 0, currency: 'USD'}},
+    ]) {
+      expect(DetailingFulfillmentTestPaymentReceipt.safeParse({...confirmed, ...fields}).success).toBe(false);
+    }
   });
 });
