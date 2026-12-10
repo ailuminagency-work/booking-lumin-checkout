@@ -68,12 +68,25 @@ export interface PaidJourneyVersionHistory {readonly schemaVersion:1;readonly te
 export interface PaidJourneyRollbackInput {readonly expectedCurrentVersionId:string;readonly targetVersionId:string}
 export interface PaidJourneyRollbackReceipt extends PaidJourneyVersionInstallation {readonly schemaVersion:1;readonly tenantId:string;readonly flowId:string;readonly draftRevision:number}
 export type PaidJourneyRollbackState=Readonly<{phase:'ready'}>|Readonly<{phase:'rolling_back'|'unknown';flowId:string;expectedCurrentVersionId:string;targetVersionId:string}>|Readonly<{phase:'verified';receipt:PaidJourneyRollbackReceipt}>;
-import {BookingState,OwnerBookingFormAnswers,PaymentState} from '@lumin/contracts';
+import {BookingState,OwnerBookingFormAnswers,OwnerDetailingBookingLocation,PaymentState} from '@lumin/contracts';
 import {OwnerBookingPeriodCounts} from '@lumin/contracts';
 import {parseBookingPaymentSummary,BookingPaymentSummaryError,type BookingPaymentSummary} from './booking-payment-summary';
 import {readBookingTestReceiptBody,BookingTestReceiptError,type BookingTestReceipt} from './booking-test-receipt';
 export {BookingTestReceiptError,bookingTestReceiptContentType,bookingTestReceiptMaximumBytes,type BookingTestReceipt} from './booking-test-receipt';
 export {BookingPaymentSummaryError} from './booking-payment-summary';
+
+export interface BookingDetailingLocation {
+ readonly tenantId:string;
+ readonly bookingId:string;
+ readonly location:OwnerDetailingBookingLocation|null;
+}
+
+export class BookingDetailingLocationError extends Error {
+ constructor(readonly code:ConstructorParameters<typeof BookingPaymentSummaryError>[0]){
+  super('The saved Detailing location could not be loaded.');
+ }
+}
+
 export type {BookingPaymentSummary} from './booking-payment-summary';
 import {Slot} from '@lumin/contracts';
 export type {OwnerBookingFormAnswers} from '@lumin/contracts';
@@ -97,6 +110,7 @@ import {NotificationPlannerReceipt,SaveNotificationPlannerConfig} from '@lumin/c
 export type {NotificationPlannerReceipt,SaveNotificationPlannerConfig,StrictNotificationPlannerConfig} from '@lumin/contracts';
 export class NotificationPlannerError extends Error {constructor(readonly delivery:'not_sent'|'rejected'|'conflict'|'unavailable'|'unknown',message:string){super(message);}}
 import {CreateDetailingScheduling,DetailingSchedulingReceipt,detailingSchedulingReceiptMatches,CreateDetailingOffer,DetailingOfferReceipt,buildDetailingService} from '@lumin/contracts';
+import {createDetailingBookingFormOperations,DetailingBookingFormError} from './detailing-booking-form';
 export type {CreateDetailingScheduling,DetailingSchedulingReceipt,CreateDetailingOffer,DetailingOfferReceipt} from '@lumin/contracts';
 export type DetailingOfferState={phase:'ready'}|{phase:'checking'|'creating'|'unknown';attempt:CreateDetailingOffer}|{phase:'created';attempt:CreateDetailingOffer;receipt:DetailingOfferReceipt};
 export type DetailingOfferContext=SimpleOfferContext;
@@ -1875,7 +1889,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
  }
  async function withOwnerBookingRead<T>(
   tenantId:string,bookingId:string,signal:AbortSignal|undefined,
-  ReadError:typeof BookingPaymentSummaryError|typeof BookingTestReceiptError,
+  ReadError:typeof BookingPaymentSummaryError|typeof BookingTestReceiptError|typeof BookingDetailingLocationError,
   readResult:(response:Response,tenant:string,booking:string,read:<Value>(pending:Promise<Value>)=>Promise<Value>)=>Promise<T>,
   path:string,
  ):Promise<T>{
@@ -1941,6 +1955,22 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    signal?.removeEventListener('abort',cancel);
    bookingAnswerReads.delete(controller);
   }
+ }
+ function readBookingDetailingLocation(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingDetailingLocation>{
+  return withOwnerBookingRead(tenantId,bookingId,signal,BookingDetailingLocationError,async(response,tenant,booking,read)=>{
+   const value:unknown=await read(response.json());
+   if(response.redirected||response.status!==200||!exact(value,['ok','data'])||value.ok!==true){
+    throw new BookingDetailingLocationError('UNVERIFIED');
+   }
+   const data=value.data as {tenantId?:unknown;bookingId?:unknown;booking?:{id?:unknown};detailingLocation?:unknown}|null;
+   if(!data||data.tenantId!==tenant||data.bookingId!==booking||data.booking?.id!==booking){
+    throw new BookingDetailingLocationError('UNVERIFIED');
+   }
+   if(!Object.hasOwn(data,'detailingLocation'))return Object.freeze({tenantId:tenant,bookingId:booking,location:null});
+   const parsed=OwnerDetailingBookingLocation.safeParse(data.detailingLocation);
+   if(!parsed.success)throw new BookingDetailingLocationError('UNVERIFIED');
+   return immutableDetailing({tenantId:tenant,bookingId:booking,location:parsed.data});
+  },'/api/bookings/detail');
  }
  function readBookingPaymentSummary(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingPaymentSummary>{
   return withOwnerBookingRead(tenantId,bookingId,signal,BookingPaymentSummaryError,async(response,tenant,booking,read)=>{
@@ -2452,7 +2482,37 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   }
   throw new BusinessImportDraftError('UNVERIFIED','Saved import facts could not be verified.');
  }
+ const detailingBookingForms=createDetailingBookingFormOperations(async({tenantId,path,body,signal,query})=>{
+  if(!bookingApiOrigin)throw new DetailingBookingFormError('UNSUPPORTED_CONFIG');
+  if(!token||!userId)throw new DetailingBookingFormError('UNAUTHENTICATED');
+  let writeDispatched=false;
+  try{
+   return await withAvailabilityRead(signal,async context=>{
+    await context.requireOwner(tenantId);
+    context.ensure();
+    writeDispatched=body!==undefined;
+    const response=await transport(bookingApiOrigin+path+'?'+new URLSearchParams({tenantId,...query}),{
+     method:body===undefined?'GET':'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+     signal:context.signal,headers:{Authorization:'Bearer '+context.credential,...(body===undefined?{}:{'Content-Type':'application/json'})},
+     ...(body===undefined?{}:{body:JSON.stringify(body)}),
+    });
+    context.ensure();
+    if(response.redirected)throw Error('Redirected owner result');
+    if(response.status===401){writeDispatched=false;signOut();}
+    const value:unknown=await response.json();
+    context.ensure();
+    if(response.status===200)await context.requireOwner(tenantId);
+    context.ensure();
+    return {status:response.status,value};
+   });
+  }catch(error){
+   if(writeDispatched)throw new DetailingBookingFormError('UNVERIFIED','unverified');
+   if(error instanceof OwnerServiceAvailabilityError&&error.code==='UNAUTHENTICATED')throw new DetailingBookingFormError('UNAUTHENTICATED');
+   throw new DetailingBookingFormError('UNVERIFIED');
+  }
+ });
  return {
+  ...detailingBookingForms,
   paidJourneyVersionHistory,rollbackPaidJourney,paidJourneyRollbackState,publishPaidJourneyDraft,readPaidJourneyRender,loadPaidJourneyCustomerFieldRender,issuePaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldAvailability,holdPaidJourneyCustomerFieldSlot,paidJourneyCustomerFieldHoldState,mockPayPaidJourneyCustomerField,readPaidJourneyCustomerFieldPaymentStatus,paidJourneyCustomerFieldPaymentState,paidJourneyCustomerFieldSessionState,readPaidJourneyOwnerPublication,issuePaidJourneySession,readPaidJourneyAvailability,holdPaidJourneySlot,recoverPaidJourneyHold,paidJourneyHoldState,mockPayPaidJourney,paidJourneyPaymentState,paidJourneyPublicationState,
   /** Opaque local auth epoch for dropping read snapshots; grants no identity or writer authority. */
   authContextRevision():number{return generation;},
@@ -2467,7 +2527,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   acknowledgePaymentAttention,
   readPaymentAttention,
   readBookingFormAnswers,
-  readBookingPaymentSummary,readBookingTestReceipt,readOwnerBookingPeriodCounts,
+  readBookingPaymentSummary,readBookingTestReceipt,readOwnerBookingPeriodCounts,readBookingDetailingLocation,
   preparePaidJourneyCustomerFieldPaymentRecovery,readPaidJourneyCustomerFieldPaymentRecovery,
   readBookingCancellation:(tenantId:string,bookingId:string,signal?:AbortSignal)=>bookingCancellation(tenantId,bookingId,'read',signal),
   cancelOwnerBooking,
@@ -2559,3 +2619,4 @@ export { readPublicRuntimeConfig, type PublicRuntimeConfig, type RuntimeEnvironm
 
 export * from './detailing-customer';
 export * from './detailing-fulfillment-customer';
+export {DetailingBookingFormError} from './detailing-booking-form';

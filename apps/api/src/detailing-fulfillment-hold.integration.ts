@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
 import {createDetailingFulfillmentCustomerClient, DetailingFulfillmentCustomerError} from '../../../packages/runtime-client/src/detailing-fulfillment-customer';
+import {createRuntimeClient} from '../../../packages/runtime-client/src/index';
 import {createFlowHttpServer} from './http';
 import {createAvailabilityReader, createFlowRepository} from './repository';
 import {localPool, LOCAL_FIXTURE as fixture} from './fixtures';
@@ -15,6 +16,7 @@ import {createDetailingFulfillmentTestPaymentReadiness} from './detailing-fulfil
 import {createDetailingFulfillmentTestPayment} from './detailing-fulfillment-test-payment';
 import {createDetailingFulfillmentCustomerApi} from './detailing-fulfillment-http';
 import {createBookingConfirmation} from './confirmation';
+import {createOwnerBookingDetailReader} from './owner-bookings';
 import {createReservationWriter} from './reservation';
 import {createMockPaymentWriter} from './mock-payment';
 
@@ -22,7 +24,7 @@ assert.equal(process.env.LOCAL_HARNESS, '1');
 assert.equal(process.env.FLOW_TEST_DISPOSABLE, '1');
 assert.equal(process.env.PGHOST, '127.0.0.1');
 assert.equal(process.env.PGUSER, 'postgres');
-assert.match(process.env.PGDATABASE ?? '', /^lumin_detailing_01(?:47|49|54)_[a-z0-9_]+$/);
+assert.match(process.env.PGDATABASE ?? '', /^lumin_detailing_01(?:47|49|54|55)_[a-z0-9_]+$/);
 assert.match(process.env.PGPORT ?? '', /^\d{4,5}$/);
 for (const key of ['DATABASE_URL', 'PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGPASSFILE', 'PGOPTIONS']) {
   assert.equal(process.env[key], undefined);
@@ -32,6 +34,9 @@ const pool = localPool();
 const tenant = randomUUID();
 const actor = randomUUID();
 const ownerToken = randomUUID();
+const staff = randomUUID(), staffToken = randomUUID();
+const foreign = randomUUID(), foreignToken = randomUUID();
+const secondOwner = randomUUID(), secondOwnerToken = randomUUID();
 const origin = fixture.customerOrigin;
 const origins = [origin];
 const env = {BOOKING_LUMIN_ENV: 'staging', BOOKING_LUMIN_FAKE_PAYMENTS: '1', BOOKING_LUMIN_DETAILING_PUBLICATION: '1',
@@ -42,7 +47,10 @@ const holds = createDetailingFulfillmentHoldApi(pool, origins);
 const paymentReadiness = createDetailingFulfillmentTestPaymentReadiness(pool, origins, env);
 const payTest = createDetailingFulfillmentTestPayment(pool, origins, env);
 const server = createFlowHttpServer({
-  repository: createFlowRepository(pool), authenticateOwner: async token => token === ownerToken ? actor : null,
+  repository: createFlowRepository(pool),
+  authenticateOwner: async token => token === ownerToken ? actor : token === staffToken ? staff
+    : token === foreignToken ? foreign : token === secondOwnerToken ? secondOwner : null,
+  ownerBookingDetail: createOwnerBookingDetailReader(pool),
   ownerOrigins: [fixture.ownerOrigin], customerOrigins: origins,
   availability: createAvailabilityReader(pool), detailingPublication: true,
   detailingPublicationApi: createDetailingPublicationApi(pool, origins),
@@ -61,6 +69,120 @@ async function request(path: string, body: unknown, origin = fixture.ownerOrigin
     ...(body === undefined ? {} : {body: JSON.stringify(body)}),
   });
   return {status: response.status, body: await response.json()};
+}
+
+async function ownerBookingForm(service: string, legacyFlow: string, currentFlow: string, staleFlow: string) {
+  await pool.query("insert into auth.users(id,email) values($1,'co-owner@example.test'),($2,'staff@example.test')", [secondOwner,staff]);
+  await pool.query("insert into public.tenant_members(tenant_id,user_id,role) values($1,$2,'BUSINESS_OWNER'),($1,$3,'BUSINESS_STAFF')",[tenant,secondOwner,staff]);
+  const path='/api/detailing-booking-form-workspace?tenantId='+tenant;
+  assert.equal((await request(path,undefined,fixture.ownerOrigin,'signed-out-owner')).status,401);
+  assert.equal((await request(path,undefined,origin)).status,403);
+  assert.equal((await request(path,undefined,fixture.ownerOrigin,staffToken)).status,403);
+  assert.equal((await request('/api/detailing-booking-form-workspace?tenantId='+randomUUID(),undefined)).status,403);
+  const coOwner=await request(path,undefined,fixture.ownerOrigin,secondOwnerToken);
+  assert.equal(coOwner.status,200);
+  assert.deepEqual(coOwner.body.data,{schemaVersion:1,tenantId:tenant,offers:[],drafts:[],installations:[],nextCursor:null});
+  const {rows}=await pool.query(
+    "select has_function_privilege('anon','public.owner_detailing_booking_form_workspace(uuid,uuid,text,uuid)','execute') anon, has_function_privilege('authenticated','public.owner_detailing_booking_form_workspace(uuid,uuid,text,uuid)','execute') authenticated, has_function_privilege('service_role','public.owner_detailing_booking_form_workspace(uuid,uuid,text,uuid)','execute') service",
+  );
+  assert.deepEqual(rows,[{anon:false,authenticated:false,service:true}]);
+  const apiOrigin='https://booking-api.owner-fixture.test', authOrigin='https://auth.owner-fixture.test';
+  const localOrigin='http://127.0.0.1:'+(server.address() as {port:number}).port;
+  let loseSaveAcknowledgment=true;
+  const ownerTransport:typeof fetch=async(target,options)=>{
+    const url=new URL(String(target));
+    if(url.origin===authOrigin){
+      if(url.pathname==='/auth/v1/token')return Response.json({access_token:ownerToken});
+      if(url.pathname==='/auth/v1/user')return Response.json({id:actor});
+      if(url.pathname==='/rest/v1/tenant_members')return Response.json([{tenant_id:tenant,role:'BUSINESS_OWNER'}]);
+      throw Error('Unexpected synthetic owner identity request');
+    }
+    assert.equal(url.origin,apiOrigin);
+    const headers=new Headers(options?.headers);
+    headers.set('Origin',fixture.ownerOrigin);
+    const response=await fetch(localOrigin+url.pathname+url.search,{...options,headers});
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    if(loseSaveAcknowledgment&&options?.method==='POST'&&url.pathname.endsWith('/draft')&&response.ok){
+      loseSaveAcknowledgment=false;
+      await response.arrayBuffer();
+      throw Error('Synthetic owner draft acknowledgment loss');
+    }
+    return response;
+  };
+  async function signInOwner(){
+    const client=createRuntimeClient({url:authOrigin,bookingApiOrigin:apiOrigin,tenantId:tenant,publishableKey:'sb_publishable_owner_fixture'},ownerTransport);
+    await client.signIn('owner@example.test','only-a-synthetic-fixture');
+    return client;
+  }
+  const editor=await signInOwner();
+  const initial=await editor.readDetailingBookingFormWorkspace(tenant);
+  assert.deepEqual(initial.offers,[{serviceId:service,name:'Auto Detailing appointment',locations:[
+    {id:'mobile',label:'Vehicle visit'},{id:'shop',label:'Studio'},
+  ]}]);
+  assert.ok(initial.drafts.some(draft=>draft.flowId===legacyFlow));
+  assert.deepEqual(initial.installations.map(item=>item.flowId),[currentFlow]);
+  assert.equal(initial.drafts.find(draft=>draft.flowId===staleFlow)?.revision,2);
+  assert.equal(initial.nextCursor,null);
+  const seeder=await pool.connect();
+  try {
+    await seeder.query('begin');
+    await seeder.query("set local statement_timeout='30s'");
+    await seeder.query(
+      "select public.save_detailing_draft($1,$2,gen_random_uuid(),$3,0,'Earlier Booking Form '||n,'#4f46e5','stacked') from generate_series(1,103) as sequence(n)",
+      [actor,tenant,service],
+    );
+    await seeder.query('commit');
+  } catch(error) {
+    await seeder.query('rollback');
+    throw error;
+  } finally {
+    seeder.release();
+  }
+  // Intentionally sorts after the first page, even though the UI never asks for IDs.
+  const flowId='ffffffff-ffff-4fff-bfff-ffffffffffff';
+  const draft={serviceId:service,expectedRevision:0,name:'Owner-created Mobile and Shop',presentation:{accentColor:'#0e7490',layout:'compact'}} as const;
+  await assert.rejects(()=>editor.saveDetailingBookingFormDraft(tenant,flowId,draft),{delivery:'unverified'});
+  editor.signOut();
+  const reloaded=await signInOwner();
+  const firstPage=await reloaded.readDetailingBookingFormWorkspace(tenant);
+  assert.equal(firstPage.offers.length+firstPage.drafts.length,100);
+  assert.ok(firstPage.nextCursor);
+  assert.ok(!firstPage.drafts.some(item=>item.flowId===flowId));
+  const secondPage=await reloaded.readDetailingBookingFormWorkspace(tenant,undefined,firstPage.nextCursor);
+  assert.equal(secondPage.nextCursor,null);
+  const discovered=[...firstPage.drafts,...secondPage.drafts];
+  assert.equal(discovered.length,107);
+  assert.equal(new Set(discovered.map(item=>item.flowId)).size,discovered.length);
+  const saved=secondPage.drafts.find(item=>item.flowId===flowId);
+  assert.ok(saved);
+  assert.deepEqual((await reloaded.readDetailingBookingFormDraftWorkspace(tenant,flowId)).drafts,[saved]);
+  assert.deepEqual(await reloaded.readDetailingBookingFormDraft(tenant,flowId),saved);
+  assert.equal(saved.revision,1);
+  assert.equal(saved.name,draft.name);
+  assert.deepEqual(saved.presentation,draft.presentation);
+  assert.equal(await reloaded.readDetailingBookingFormPublication(tenant,flowId),null);
+
+  const publication=await reloaded.publishDetailingBookingForm(tenant,flowId,{
+    schemaVersion:2,expectedDraftRevision:saved.revision,allowedOrigins:origins,
+    fulfillmentPolicy:{schemaVersion:1,locations:[{locationId:'mobile',mode:'mobile'},{locationId:'shop',mode:'shop'}]},
+  });
+  reloaded.signOut();
+  const recoveredOwner=await signInOwner();
+  const recoveredWorkspace=await recoveredOwner.readDetailingBookingFormDraftWorkspace(tenant,flowId);
+  assert.deepEqual(await recoveredOwner.readDetailingBookingFormPublication(tenant,flowId),publication);
+  assert.deepEqual(recoveredWorkspace.installations.find(item=>item.flowId===flowId),{
+    flowId,draftRevision:1,versionId:publication.publication.versionId,
+    installationId:publication.publication.installationId,allowedOrigins:origins,
+  });
+  assert.equal(recoveredWorkspace.nextCursor,null);
+  assert.deepEqual((await request(path+'&flowId='+flowId,undefined,fixture.ownerOrigin,secondOwnerToken)).body.data.drafts,[]);
+  assert.equal((await request(path+'&flowId='+flowId+'&cursor='+encodeURIComponent(firstPage.nextCursor),undefined)).status,400);
+  assert.equal(publication.publication.hostedPath,'/checkout/detailing/flow/'+publication.publication.installationId);
+  const customer=await request('/api/detailing-fulfillment-installations/'+publication.publication.installationId+'/sessions',{},origin,'');
+  assert.equal(customer.status,200);
+  assert.equal(customer.body.data.render.publication.name,draft.name);
+  assert.deepEqual(customer.body.data.render.publication.presentation,draft.presentation);
+  console.log('PASS lossless paged owner Detailing discovery, late-page lost save recovery, staged publication and customer installation');
 }
 async function createPublication(service: string, policy: boolean) {
   const flow = randomUUID();
@@ -201,12 +323,14 @@ try {
   await assert.rejects(publications.recoverWithFulfillment(actor, tenant, legacy.flow), {code: 'UNSUPPORTED_CONFIG'});
   await assert.rejects(publications.recoverWithFulfillment(randomUUID(), tenant, policy.flow), {code: 'NOT_AVAILABLE'});
   await assert.rejects(publications.recoverWithFulfillment(actor, randomUUID(), policy.flow), {code: 'NOT_AVAILABLE'});
+  await ownerBookingForm(service,legacy.flow,policy.flow,stale.flow);
   for (const role of ['anon', 'authenticated', 'service_role']) {
     const {rows} = await pool.query(`select
       has_table_privilege($1,'lumin.detailing_fulfillment_hold_permits','SELECT,INSERT,UPDATE,DELETE') permits,
       has_function_privilege($1,'lumin.reserve_capacity_nonplanning(uuid,uuid,timestamptz,timestamptz,uuid,integer,interval)','EXECUTE') leaf,
-      has_function_privilege($1,'public.reserve_detailing_fulfillment_hold(text,text,jsonb,text,jsonb,jsonb,timestamptz,jsonb)','EXECUTE') writer`, [role]);
-    assert.deepEqual(rows[0], {permits: false, leaf: false, writer: role === 'service_role'});
+      has_function_privilege($1,'public.reserve_detailing_fulfillment_hold(text,text,jsonb,text,jsonb,jsonb,timestamptz,jsonb)','EXECUTE') writer,
+      has_function_privilege($1,'public.owner_detailing_booking_location(uuid,uuid,uuid)','EXECUTE') owner_location`, [role]);
+    assert.deepEqual(rows[0], {permits: false, leaf: false, writer: role === 'service_role', owner_location: role === 'service_role'});
   }
   const ownerPath = (route: string) => `/api/${route}?tenantId=${tenant}`;
   const day = new Date();
@@ -439,6 +563,32 @@ try {
     has_table_privilege('service_role','lumin.detailing_fulfillment_confirmation_permits','SELECT,INSERT,UPDATE,DELETE') accessible,
     has_function_privilege('service_role','payment_internal.confirm_scoped_payment(uuid)','EXECUTE') direct`);
   assert.deepEqual(locks, {permits: 0, accessible: false, direct: false});
+  await pool.query('insert into auth.users(id,email) values($1,$2)', [foreign,`foreign-${foreign}@example.test`]);
+  const readLocation = (id: string, token: string = ownerToken) => request(
+    `${ownerPath('bookings/detail')}&bookingId=${id}`, undefined, fixture.ownerOrigin, token,
+  );
+  const beforeRead = await draftSnapshot(payableDraft.bookingId);
+  const expectedMobile = {mode: 'mobile', serviceId: service, address: {line1: '10 Example Road', city: 'Montréal', country: 'CA'}};
+  const expectedShop = {mode: 'shop', serviceId: service, address: null};
+  const mobileRead = await readLocation(payableDraft.bookingId);
+  assert.equal(mobileRead.status, 200);
+  assert.equal(mobileRead.body.data.tenantId, tenant);
+  assert.equal(mobileRead.body.data.booking.id, payableDraft.bookingId);
+  assert.equal(mobileRead.body.data.booking.state, 'confirmed');
+  assert.deepEqual(mobileRead.body.data.detailingLocation, expectedMobile);
+  assert.ok(!JSON.stringify(mobileRead.body.data.detailingLocation).includes(payableToken));
+  const shopRead = await readLocation(shopDraft.bookingId);
+  assert.equal(shopRead.status, 200);
+  assert.deepEqual(shopRead.body.data.detailingLocation, expectedShop);
+  const staffRead = await readLocation(payableDraft.bookingId, staffToken);
+  assert.equal(staffRead.status, 200);
+  assert.equal(staffRead.body.data.booking.id, payableDraft.bookingId);
+  assert.equal(Object.hasOwn(staffRead.body.data, 'detailingLocation'), false);
+  assert.equal((await readLocation(payableDraft.bookingId, foreignToken)).status, 403);
+  assert.equal((await readLocation(payableDraft.bookingId, '')).status, 401);
+  const legacyRead = await readLocation(legacyDraftId);
+  assert.equal(legacyRead.status, 200);
+  assert.equal(Object.hasOwn(legacyRead.body.data, 'detailingLocation'), false);
   console.log('PASS Detailing V2 evidence/confirmation, exact rollback and uncertain commit replay, V1 compatibility, hold deadlines, and read-only readiness');
 
   const v2Install = '/api/detailing-fulfillment-installations/';
@@ -513,6 +663,13 @@ try {
     assert.equal(scope.rows[0]?.allowed,role==='service_role');
   }
   console.log('PASS routed Detailing V2 Mobile and Shop SDK/API quote, availability, hold and simulated confirmation with V1 separation');
+
+  // Archive only after the browser-equivalent customer tests have exercised the active offer.
+  await pool.query('update public.services set active=false where id=$1 and tenant_id=$2', [service,tenant]);
+  assert.deepEqual((await readLocation(shortDraft.bookingId)).body.data.detailingLocation, expectedShop);
+  assert.deepEqual((await readLocation(payableDraft.bookingId)).body.data.detailingLocation, expectedMobile);
+  assert.deepEqual(await draftSnapshot(payableDraft.bookingId), beforeRead);
+  console.log('PASS owner sees exact Mobile and Shop location, including archived catalog and expired customer session; staff core preserved and foreign/guest rejected');
 } finally {
   server.closeAllConnections();
   if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

@@ -35,6 +35,35 @@ export const DetailingFulfillmentPublicationReceipt=publicationReceipt('/checkou
 export type DetailingFulfillmentPublicationReceipt=z.infer<typeof DetailingFulfillmentPublicationReceipt>;
 export type DetailingPublicationReceipt=z.infer<typeof DetailingPublicationReceipt>;
 
+const DetailingAuthoringLocation=z.object({
+ id:CatalogKey,label:CreateDetailingOffer.shape.locations.element.shape.label,
+}).strict();
+const DetailingAuthoringOffer=z.object({
+ serviceId:Id,name:CreateDetailingOffer.shape.name,
+ locations:z.array(DetailingAuthoringLocation).min(1).max(3).refine(value=>new Set(value.map(location=>location.id)).size===value.length),
+}).strict();
+const DetailingAuthoringInstallation=z.object({
+ flowId:Id,draftRevision:Revision,versionId:Id,installationId:Id,allowedOrigins:PublishDetailingDraft.shape.allowedOrigins,
+}).strict();
+export const DetailingBookingFormCursor=z.string().regex(/^(offer|draft):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+export const DetailingBookingFormWorkspace=z.object({
+ schemaVersion:z.literal(1),tenantId:Id,offers:z.array(DetailingAuthoringOffer).max(100),
+ drafts:z.array(DetailingDraft).max(100),installations:z.array(DetailingAuthoringInstallation).max(100),
+ nextCursor:DetailingBookingFormCursor.nullable().optional(),
+}).strict().refine(workspace=>{
+ const revisions=new Map(workspace.drafts.map(draft=>[draft.flowId,draft.revision]));
+ const lastDraft=workspace.drafts.at(-1),lastOffer=workspace.offers.at(-1);
+ const expectedCursor=lastDraft?'draft:'+lastDraft.flowId:lastOffer?'offer:'+lastOffer.serviceId:undefined;
+ return workspace.drafts.length+workspace.offers.length<=100 &&
+  (!workspace.nextCursor||(workspace.drafts.length+workspace.offers.length===100&&workspace.nextCursor===expectedCursor)) &&
+  revisions.size===workspace.drafts.length &&
+  new Set(workspace.offers.map(offer=>offer.serviceId)).size===workspace.offers.length &&
+  new Set(workspace.installations.map(installation=>installation.flowId)).size===workspace.installations.length &&
+  new Set(workspace.installations.map(installation=>installation.installationId)).size===workspace.installations.length &&
+  workspace.installations.every(installation=>revisions.get(installation.flowId)===installation.draftRevision);
+});
+export type DetailingBookingFormWorkspace=z.infer<typeof DetailingBookingFormWorkspace>;
+
 export const DetailingQuoteInput=z.object({packageId:CatalogKey,vehicleId:CatalogKey,addonIds:z.array(CatalogKey).max(5).refine(a=>new Set(a).size===a.length),locationId:CatalogKey.optional()}).strict();
 export type DetailingQuoteInput=z.infer<typeof DetailingQuoteInput>;
 

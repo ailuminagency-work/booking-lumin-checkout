@@ -3,7 +3,7 @@ import {capabilityEnabled} from './capability-flags';
 import {isDeepStrictEqual} from 'node:util';
 import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod';
-import {SaveDetailingDraft,DetailingDraft,PublishDetailingDraft,PublishDetailingDraftWithFulfillment,DetailingFulfillmentPolicy,DetailingPublicationReceipt,DetailingFulfillmentPublicationReceipt,DetailingOfferReceipt,buildDetailingService,DetailingQuoteInput,DetailingQuoteReceipt,DetailingSchedulingReceipt,Selection,Service} from '@lumin/contracts';
+import {SaveDetailingDraft,DetailingDraft,PublishDetailingDraft,PublishDetailingDraftWithFulfillment,DetailingFulfillmentPolicy,DetailingPublicationReceipt,DetailingFulfillmentPublicationReceipt,DetailingBookingFormCursor,DetailingBookingFormWorkspace,DetailingOfferReceipt,buildDetailingService,DetailingQuoteInput,DetailingQuoteReceipt,DetailingSchedulingReceipt,Selection,Service} from '@lumin/contracts';
 import {DetailingCatalogRender} from '@lumin/workflow';
 import {createPricingEngine} from '@lumin/core';
 import {FlowError} from './repository';
@@ -15,6 +15,7 @@ export {DetailingQuoteReceipt};
 export const detailingPublicationEnabled=(env:Record<string,string|undefined>)=>capabilityEnabled(env,'BOOKING_LUMIN_DETAILING_PUBLICATION');
 export interface DetailingPublicationApi{save(actor:string,tenant:string,flow:string,input:SaveDetailingDraft):Promise<DetailingDraft>;read(actor:string,tenant:string,flow:string):Promise<DetailingDraft>;publish(actor:string,tenant:string,flow:string,input:PublishDetailingDraft):Promise<DetailingPublicationReceipt>;recover(actor:string,tenant:string,flow:string):Promise<DetailingPublicationReceipt>;session(installation:string,hash:string,origin:string):Promise<z.infer<typeof DetailingSessionResult>>;quote(hash:string,origin:string,input:DetailingQuoteInput):Promise<DetailingQuoteReceipt>;}
 export type DetailingFulfillmentPublisher=DetailingPublicationApi&{
+ workspace(actor:string,tenant:string,query?:{cursor?:string;flowId?:string}):Promise<DetailingBookingFormWorkspace>;
  publishWithFulfillment(actor:string,tenant:string,flow:string,input:PublishDetailingDraftWithFulfillment):Promise<DetailingFulfillmentPublicationReceipt>;
  recoverWithFulfillment(actor:string,tenant:string,flow:string):Promise<DetailingFulfillmentPublicationReceipt>;
 };
@@ -40,6 +41,19 @@ export function createDetailingPublicationApi(pool:Pool,approvedInput:readonly s
  const Context=z.object({service:DetailingOfferReceipt.shape.service,catalog:DetailingCatalogRender.shape.catalog,scheduling:DetailingSchedulingReceipt,render:DetailingCatalogRender,installationId:Id,expiresAt:z.string().datetime({offset:true})}).strict();
  async function resolve(c:PoolClient,hash:string,origin:string){const r=validate(Context,await rpc(c,'select public.resolve_detailing_flow_session($1::text,$2::text,$3::jsonb) result',[hash,origin,JSON.stringify(approved)]));if(r.service.id!==r.render.serviceId||r.scheduling.serviceId!==r.service.id||r.scheduling.tenantId!==r.service.tenantId||!isDeepStrictEqual(r.catalog,r.render.catalog)||!isDeepStrictEqual(buildDetailingService(r.service.id,r.service.tenantId,{...r.catalog,idempotencyKey:'catalog-validation-0001'}),r.service)||Date.parse(r.expiresAt)<=clock())throw new FlowError('FORBIDDEN');return r;}
  return{
+ workspace:async(actor,tenantId,query={})=>{
+  const [a,t]=parse(z.tuple([Id,Id]),[actor,tenantId]);
+  const {cursor,flowId}=parse(z.object({cursor:DetailingBookingFormCursor.optional(),flowId:Id.optional()})
+   .strict().refine(value=>!value.cursor||!value.flowId),query);
+  return tx(async c=>{
+   const result=validate(DetailingBookingFormWorkspace,await rpc(c,
+    'select public.owner_detailing_booking_form_workspace($1::uuid,$2::uuid,$3::text,$4::uuid) result',
+    [a,t,cursor??null,flowId??null]));
+   if(result.tenantId!==t||result.nextCursor===undefined||
+      (flowId&&(result.offers.length||result.nextCursor||result.drafts.some(draft=>draft.flowId!==flowId))))throw new FlowError('INTERNAL_ERROR');
+   return result;
+  });
+ },
  save:async(a,t,f,input)=>{[a,t,f]=ids(a,t,f);const b=parse(SaveDetailingDraft,input);return tx(async c=>{const r=validate(DetailingDraft,await rpc(c,'select public.save_detailing_draft($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::bigint,$6::text,$7::text,$8::text) result',[a,t,f,b.serviceId,b.expectedRevision,b.name,b.presentation.accentColor,b.presentation.layout]));if(r.flowId!==f||r.revision!==b.expectedRevision+1||r.serviceId!==b.serviceId||r.name!==b.name||!isDeepStrictEqual(r.presentation,b.presentation))throw new FlowError('INTERNAL_ERROR');return r;});},
  read:async(a,t,f)=>{[a,t,f]=ids(a,t,f);return tx(async c=>{const r=validate(DetailingDraft,await rpc(c,'select public.get_detailing_draft($1::uuid,$2::uuid,$3::uuid) result',[a,t,f]));if(r.flowId!==f)throw new FlowError('INTERNAL_ERROR');return r;});},
  publish:async(a,t,f,input)=>{[a,t,f]=ids(a,t,f);const b=parse(PublishDetailingDraft,input);if(b.allowedOrigins.some(o=>!approved.includes(o)))throw new FlowError('FORBIDDEN');const version=randomUUID(),installation=randomUUID();return tx(async c=>{const r=validate(Publication,await rpc(c,'select public.publish_detailing_draft($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::uuid,$6::uuid,$7::jsonb) result',[a,t,f,b.expectedDraftRevision,version,installation,JSON.stringify(b.allowedOrigins)]));const saved=checkedReceipt(r,f,b.expectedDraftRevision,version,installation);

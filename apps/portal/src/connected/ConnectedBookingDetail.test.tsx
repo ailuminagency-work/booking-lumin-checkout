@@ -11,6 +11,12 @@ import {ConnectedBookingRecord} from './ConnectedBookingDetail';
 const tenant='11111111-1111-4111-8111-111111111111',booking='22222222-2222-4222-8222-222222222222',other='33333333-3333-4333-8333-333333333333';
 type Client=Pick<RuntimeClient,'bookingDetail'>;
 const fixture=(name:string):ConnectedBookingDetail=>({id:booking,tenantId:tenant,reference:name,state:'confirmed',slotStart:'2026-10-24T17:00:00Z',slotEnd:'2026-10-24T18:00:00Z',createdAt:'2026-10-04T18:00:00Z',serviceId:other,customer:{name,email:name+'@example.test',phone:null},selection:{serviceId:other},address:null,notes:null,total:{amount:12500,currency:'USD'},deposit:{amount:0,currency:'USD'},payment:{id:other,state:'succeeded',amount:{amount:12500,currency:'USD'},provider:'staging_mock'},history:[]});
+const detailingFixture=(name:string):ConnectedBookingDetail=>({
+ ...fixture(name),
+ selection:{serviceId:other,answers:{
+  package:{choiceIds:['basic']},vehicle:{choiceIds:['suv']},location:{choiceIds:['studio']},
+ }},
+});
 afterEach(cleanup);
 function Observed({client,tenantId=tenant,bookingId=booking,observations}:{client:Client;tenantId?:string;bookingId?:string;observations:string[]}){
  // Observe the committed screen before the record's passive reset/fetch effect.
@@ -563,4 +569,108 @@ it('does not restore a booking from a late refresh after switching business',asy
  fireEvent.click(screen.getByRole('button',{name:'Refresh booking'}));await waitFor(()=>expect(bookingDetail).toHaveBeenCalledTimes(2));
  mounted.rerender(view(client,[],other));await screen.findByText('CURRENT_BUSINESS');finish(fixture('LATE_PRIVATE_BOOKING'));
  await waitFor(()=>expect(screen.queryByText('LATE_PRIVATE_BOOKING')).toBeNull());expect(screen.getByText('CURRENT_BUSINESS')).toBeVisible();
+});
+
+it.each(['mobile','shop'] as const)('uses the owner-verified %s location rather than inferring it from a generic address',async mode=>{
+ const detail=detailingFixture('DETAIL_LOCATION');
+ const address={line1:'42 Example Road',line2:'Suite 8',city:'Austin',region:'TX',postalCode:'78701',country:'US'};
+ if(mode==='mobile')detail.address={line1:'Older display-only address'};
+ const readBookingDetailingLocation=vi.fn(async()=>({
+  tenantId:tenant,bookingId:booking,location:mode==='mobile'
+   ?{mode:'mobile' as const,serviceId:other,address}
+   :{mode:'shop' as const,serviceId:other,address:null},
+ }));
+ const client={bookingDetail:vi.fn(async()=>detail),authContextRevision:()=>1,readBookingDetailingLocation};
+ render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking}
+  services={[]} canReadPaymentSummary/></MemoryRouter>);
+ if(mode==='mobile'){
+  await screen.findByText('Mobile service');
+  expect(screen.getByText('42 Example Road')).toBeVisible();
+  expect(screen.getByText('42 Example Road').closest('address')).toHaveStyle({overflowWrap:'anywhere'});
+  expect(screen.getByText('Suite 8')).toBeVisible();
+  expect(screen.getByText('Austin, TX 78701')).toBeVisible();
+  expect(screen.getByText('US')).toBeVisible();
+  expect(screen.queryByText('Older display-only address')).toBeNull();
+ }else{
+  await screen.findByText('Shop appointment');
+  expect(screen.getByText('The service takes place at the shop.')).toBeVisible();
+  expect(screen.queryByText('No address was provided.')).toBeNull();
+ }
+ expect(readBookingDetailingLocation).toHaveBeenCalledExactlyOnceWith(tenant,booking,expect.any(AbortSignal));
+});
+
+it('keeps the authorized generic address and skips the owner projection for non-owner access',async()=>{
+ const detail=detailingFixture('STAFF_LOCATION');
+ detail.address={line1:'Generic authorized address'};
+ const readBookingDetailingLocation=vi.fn();
+ const client={bookingDetail:vi.fn(async()=>detail),authContextRevision:()=>1,readBookingDetailingLocation};
+ render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking} services={[]}/></MemoryRouter>);
+ expect(await screen.findByText('Generic authorized address')).toBeVisible();
+ expect(readBookingDetailingLocation).not.toHaveBeenCalled();
+});
+
+it('withholds the mutable address for an unverified Detailing location and refreshes when requested',async()=>{
+ const detail=detailingFixture('UNVERIFIED_DETAIL_LOCATION');
+ detail.address={line1:'Unverified private address'};
+ const readBookingDetailingLocation=vi.fn()
+  .mockResolvedValueOnce({tenantId:tenant,bookingId:booking,location:{mode:'unverified'}})
+  .mockResolvedValueOnce({tenantId:tenant,bookingId:booking,location:{mode:'shop',serviceId:other,address:null}});
+ const client={bookingDetail:vi.fn(async()=>detail),authContextRevision:()=>1,readBookingDetailingLocation};
+ render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking}
+  services={[]} canReadPaymentSummary/></MemoryRouter>);
+ expect(await screen.findByText('The saved Detailing location could not be verified.')).toBeVisible();
+ expect(screen.queryByText('Unverified private address')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Refresh booking'}));
+ expect(await screen.findByText('Shop appointment')).toBeVisible();
+ expect(readBookingDetailingLocation).toHaveBeenCalledTimes(2);
+});
+
+it('withholds a late address after switching businesses and refuses a mismatched service identity',async()=>{
+ const privateAddress={line1:'Old private address',city:'Austin',region:'TX',postalCode:'78701',country:'US'};
+ let completeOld!:(receipt:unknown)=>void;
+ const readBookingDetailingLocation=vi.fn()
+  .mockImplementationOnce(()=>new Promise(resolve=>{completeOld=resolve;}))
+  .mockResolvedValueOnce({tenantId:other,bookingId:booking,location:{mode:'mobile',serviceId:tenant,address:privateAddress}});
+ const bookingDetail=vi.fn().mockResolvedValueOnce(detailingFixture('OLD_DETAIL_LOCATION'))
+  .mockResolvedValueOnce({...detailingFixture('CURRENT_DETAIL_LOCATION'),tenantId:other});
+ const client={bookingDetail,authContextRevision:()=>1,readBookingDetailingLocation};
+ const page=(tenantId:string)=><MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenantId} bookingId={booking}
+  services={[]} canReadPaymentSummary/></MemoryRouter>;
+ const mounted=render(page(tenant));await waitFor(()=>expect(readBookingDetailingLocation).toHaveBeenCalledTimes(1));
+ const oldSignal=readBookingDetailingLocation.mock.calls[0]![2] as AbortSignal;
+ mounted.rerender(page(other));
+ await screen.findByText('The saved Detailing location could not be verified.');
+ expect(oldSignal.aborted).toBe(true);
+ await act(async()=>{completeOld({tenantId:tenant,bookingId:booking,location:{mode:'mobile',serviceId:other,address:privateAddress}});});
+ expect(screen.queryByText('Old private address')).toBeNull();
+});
+
+
+it('keeps an ordinary owner address on screen without starting the Detailing projection',async()=>{
+ const detail=fixture('ORDINARY_LOCATION');
+ detail.address={line1:'Housekeeping address'};
+ const readBookingDetailingLocation=vi.fn();
+ const client={bookingDetail:vi.fn(async()=>detail),authContextRevision:()=>1,readBookingDetailingLocation};
+ render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking}
+  services={[]} canReadPaymentSummary/></MemoryRouter>);
+ expect(await screen.findByText('Housekeeping address')).toBeVisible();
+ expect(readBookingDetailingLocation).not.toHaveBeenCalled();
+ expect(screen.queryByText('Checking saved booking location…')).toBeNull();
+});
+
+it('keeps a separately saved address if a plausible Detailing lookup is pending or fails',async()=>{
+ const detail=detailingFixture('UNRELATED_SAVED_LOCATION');
+ detail.address={line1:'Existing authorized address'};
+ let rejectLookup!:(reason:Error)=>void;
+ const readBookingDetailingLocation=vi.fn(()=>new Promise<never>((_,reject)=>{rejectLookup=reject;}));
+ const client={bookingDetail:vi.fn(async()=>detail),authContextRevision:()=>1,readBookingDetailingLocation};
+ render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking}
+  services={[]} canReadPaymentSummary/></MemoryRouter>);
+ await screen.findByText('Checking saved booking location…');
+ expect(screen.getByText('Existing authorized address')).toBeVisible();
+ await act(async()=>{rejectLookup(new Error('Temporary read failure'));});
+ expect(await screen.findByText('The Detailing location could not be checked. Refresh the booking to try again.')).toBeVisible();
+ expect(screen.getByText('Existing authorized address')).toBeVisible();
+ expect(screen.queryByText('Mobile service')).toBeNull();
+ expect(screen.queryByText('Shop appointment')).toBeNull();
 });

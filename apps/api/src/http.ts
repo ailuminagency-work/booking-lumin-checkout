@@ -38,7 +38,7 @@ import type {DetailingReservationApi} from './detailing-reservation';
 import {DetailingAvailabilityQuery,DetailingAvailabilityReceipt} from '@lumin/contracts';
 import type {DetailingAvailabilityReader} from './detailing-availability';
 import type {DetailingFulfillmentPublisher} from './detailing-publication';
-import {SaveDetailingDraft,DetailingDraft,PublishDetailingDraft,PublishDetailingDraftWithFulfillment,DetailingPublicationReceipt,DetailingFulfillmentPublicationReceipt,DetailingQuoteInput} from '@lumin/contracts';
+import {SaveDetailingDraft,DetailingDraft,PublishDetailingDraft,PublishDetailingDraftWithFulfillment,DetailingPublicationReceipt,DetailingFulfillmentPublicationReceipt,DetailingBookingFormWorkspace,DetailingQuoteInput} from '@lumin/contracts';
 import {DetailingSessionResult,DetailingQuoteReceipt,type DetailingPublicationApi} from './detailing-publication';
 import {CreateDetailingOffer,DetailingOfferReceipt,buildDetailingService} from '@lumin/contracts';
 import {isDeepStrictEqual} from 'node:util';
@@ -119,7 +119,7 @@ export interface FlowHttpOptions{
  detailingReservationApi?:DetailingReservationApi;
  detailingAvailability?:DetailingAvailabilityReader;
  detailingPublicationApi?:DetailingPublicationApi;
- detailingFulfillmentOwner?:Pick<DetailingFulfillmentPublisher,'publishWithFulfillment'|'recoverWithFulfillment'>;
+ detailingFulfillmentOwner?:Pick<DetailingFulfillmentPublisher,'publishWithFulfillment'|'recoverWithFulfillment'>&Partial<Pick<DetailingFulfillmentPublisher,'workspace'>>;
  schedulingAuthoring?:boolean;
  offerSchedulingCreate?:OfferSchedulingCreator;
  detailingSchedulingCreate?:DetailingSchedulingCreator;
@@ -496,7 +496,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!result.success||result.data.businessType!==body.businessType)throw new FlowError("INTERNAL_ERROR");
     send(res,200,{ok:true,data:result.data});return;
    }
-   const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail','/api/bookings/payment-summary','/api/bookings/test-receipt'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:["tenantId"];
+   const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail','/api/bookings/payment-summary','/api/bookings/test-receipt'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:url.pathname==='/api/detailing-booking-form-workspace'?['tenantId','cursor','flowId']:["tenantId"];
    if([...url.searchParams.keys()].some(k=>!allowed.includes(k))||url.searchParams.getAll("tenantId").length!==1)throw new FlowError("INVALID_REQUEST");
    const tenant=Uuid.parse(url.searchParams.get("tenantId"));
    if(url.pathname==='/api/business-import-discovery'){
@@ -793,6 +793,18 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     const data=HoldReceipt.parse(await options.reservation(actor,tenant,body.bookingId));
     if(data.bookingId!==body.bookingId)throw new FlowError("INTERNAL_ERROR");
     send(res,200,{ok:true,data:{schemaVersion:1,...data}});return;
+   }
+   if(url.pathname==='/api/detailing-booking-form-workspace'){
+    if(req.method!=='GET')throw new FlowError('NOT_AVAILABLE');
+    if(req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+    const publisher=options.detailingFulfillmentOwner;
+    if(!options.detailingPublication||!publisher?.workspace)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(url.searchParams.getAll('cursor').length>1||url.searchParams.getAll('flowId').length>1)throw new FlowError('INVALID_REQUEST');
+    const result=DetailingBookingFormWorkspace.safeParse(await publisher.workspace(actor,tenant,{
+     cursor:url.searchParams.get('cursor')??undefined,flowId:url.searchParams.get('flowId')??undefined,
+    }));
+    if(!result.success||result.data.tenantId!==tenant.toLowerCase())throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:result.data});return;
    }
    const fulfillmentLink=url.pathname.match(/^\/api\/detailing-flows\/([^/]+)\/fulfillment-publication$/);
    if(fulfillmentLink) {
