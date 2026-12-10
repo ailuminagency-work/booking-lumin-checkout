@@ -1,5 +1,6 @@
 import {ConnectedBookingFormAnswers,type BookingFormAnswersClient} from './ConnectedBookingFormAnswers';
 import {ConnectedBookingPaymentSummary,type BookingPaymentSummaryClient} from './ConnectedBookingPaymentSummary';
+import {ConnectedOwnerServiceReschedule,type OwnerServiceRescheduleClient} from './ConnectedOwnerServiceReschedule';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ConnectedConfirmationReceipts,type ConfirmationReceiptsClient} from './ConnectedConfirmationReceipts';
 import {Link,useParams} from 'react-router-dom';
@@ -31,7 +32,11 @@ function phoneLink(value:string|null):string|undefined{
  return `tel:${value.startsWith('+')?'+':''}${digits}`;
 }
 
-export function ConnectedBookingRecord({client,tenantId,bookingId,services,canReadPaymentSummary=false}:{client:Pick<RuntimeClient,'bookingDetail'>&Partial<ConfirmationReceiptsClient>&Partial<BookingFormAnswersClient>&Partial<BookingCancellationClient>&Partial<BookingPaymentSummaryClient>&Partial<Pick<RuntimeClient,'readBookingDetailingLocation'>>;tenantId:string;bookingId:string;services:ServiceRow[];canReadPaymentSummary?:boolean}){
+export function ConnectedBookingRecord({client,tenantId,bookingId,services,canReadPaymentSummary=false,canRescheduleService=false,onRescheduleSessionExpired}:{
+ client:Pick<RuntimeClient,'bookingDetail'>&Partial<ConfirmationReceiptsClient>&Partial<BookingFormAnswersClient>&Partial<BookingCancellationClient>&Partial<BookingPaymentSummaryClient>&Partial<Pick<RuntimeClient,'readBookingDetailingLocation'>>&Partial<OwnerServiceRescheduleClient>;
+ tenantId:string;bookingId:string;services:ServiceRow[];canReadPaymentSummary?:boolean;canRescheduleService?:boolean;
+ onRescheduleSessionExpired?:(expiredAuth:number)=>void;
+}){
  const auth=client.authContextRevision?.()??0;
  const [result,setResult]=useState<{client:typeof client;tenant:string;id:string;auth:number;revision:number;data:ConnectedBookingDetail|null;error:string}|null>(null);
  const [cancellation,setCancellation]=useState<{record:NonNullable<typeof result>;status:CancellationStatus}|null>(null);
@@ -40,6 +45,7 @@ export function ConnectedBookingRecord({client,tenantId,bookingId,services,canRe
  const cancelPending=useRef<typeof result>(null);
  const heading=useRef<HTMLHeadingElement>(null);
  const [retry,setRetry]=useState(0);
+ const [moved,setMoved]=useState<{client:typeof client;tenantId:string;bookingId:string;auth:number;start:string;timezone:string}|null>(null);
  const readPending=useRef(true);
  useEffect(()=>{
   let active=true;
@@ -153,6 +159,9 @@ export function ConnectedBookingRecord({client,tenantId,bookingId,services,canRe
  };
  return <section style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}><p><Link to="/bookings">Back to bookings</Link></p>
   <h1 ref={heading} tabIndex={-1}>{detail?`Booking ${detail.reference}`:'Booking detail'}</h1>
+  {moved?.client===client&&moved.tenantId===tenantId&&moved.bookingId===bookingId&&moved.auth===auth&&
+    (!current||(detail?.state==='confirmed'&&Date.parse(detail.slotStart)===Date.parse(moved.start)))&&
+    <p role="status">Appointment now recorded at {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone:moved.timezone}).format(new Date(moved.start))} ({moved.timezone}).</p>}
   <button type="button" disabled={!current||cancellationStatus==='saving'} onClick={refresh}>Refresh booking</button>
   {error?<p role="alert">{error} <button type="button" onClick={refresh}>Retry</button></p>:!current?<p role="status">Loading booking…</p>:!detail?<p>No booking is available for this business and reference.</p>:<>
    <p>Status: {detail.state.replaceAll('_',' ')}</p>
@@ -163,6 +172,15 @@ export function ConnectedBookingRecord({client,tenantId,bookingId,services,canRe
    {cancellationStatus==='uncertain'&&<p role="alert">Cancellation could not be verified. Refresh the booking to check its current status.</p>}
    <h2>Customer</h2>{detail.customer?<dl><dt>Name</dt><dd>{detail.customer.name}</dd><dt>Email</dt><dd>{emailHref?<a href={emailHref} aria-label="Email saved customer">{detail.customer.email}</a>:detail.customer.email}</dd><dt>Phone</dt><dd>{phoneHref?<a href={phoneHref} aria-label="Call saved customer">{detail.customer.phone}</a>:detail.customer.phone??'Not provided'}</dd></dl>:<p>No customer record is linked.</p>}
    <h2>Service and schedule</h2><dl><dt>Service</dt><dd>{services.find(s=>s.id===detail.serviceId&&s.tenant_id===tenantId)?.name??detail.serviceId}</dd><dt>Starts</dt><dd>{when(detail.slotStart)}</dd><dt>Ends</dt><dd>{when(detail.slotEnd)}</dd><dt>Timezone shown</dt><dd>{Intl.DateTimeFormat().resolvedOptions().timeZone}</dd><dt>Duration</dt><dd>{(Date.parse(detail.slotEnd)-Date.parse(detail.slotStart))/60000} minutes</dd></dl>
+   {canRescheduleService&&detail.state==='confirmed'&&Object.keys(detail.selection).length===1&&
+    detail.selection.serviceId===detail.serviceId&&client.readOwnerServiceReschedule&&client.rescheduleOwnerServiceSlot&&client.authContextRevision&&
+    <ConnectedOwnerServiceReschedule client={client as OwnerServiceRescheduleClient} tenantId={tenantId} bookingId={bookingId} serviceId={detail.serviceId}
+     currentSlot={{start:detail.slotStart,end:detail.slotEnd}} onRefreshBooking={refresh} onSessionExpired={onRescheduleSessionExpired}
+     onScheduleVerified={(slot,timezone)=>{
+      if(currentRecord.current!==current||client.authContextRevision?.()!==auth)return;
+      setMoved({client,tenantId,bookingId,auth,start:slot.start,timezone});
+      refresh();
+     }}/>}
    <h2>Payment</h2><dl><dt>Booking total</dt><dd>{detail.total?formatMoney(detail.total):'Not priced yet'}</dd><dt>Configured deposit</dt><dd>{detail.deposit?formatMoney(detail.deposit):'Not priced yet'}</dd><dt>Payment status</dt><dd>{detail.payment?.state.replaceAll('_',' ')??'No linked payment'}</dd>{detail.payment&&<><dt>Payment record amount</dt><dd>{formatMoney(detail.payment.amount)}</dd><dt>Provider</dt><dd>{['mock','staging_mock'].includes(detail.payment.provider)?'STAGING TEST — simulated payment':detail.payment.provider}</dd></>}</dl><p>Amounts come from the saved booking and payment records. Refund totals and outstanding balances are not available on this page yet.</p>
    {canReadPaymentSummary&&client.readBookingPaymentSummary&&client.authContextRevision&&<ConnectedBookingPaymentSummary client={client as BookingPaymentSummaryClient} tenantId={tenantId} bookingId={bookingId}/>}
    <h2>Location</h2>
@@ -185,4 +203,4 @@ export function ConnectedBookingRecord({client,tenantId,bookingId,services,canRe
   </>}
  </section>;
 }
-export function ConnectedBookingDetail(props:{client:RuntimeClient;tenantId:string;services:ServiceRow[];canReadPaymentSummary?:boolean}){const {bookingId=''}=useParams();return <ConnectedBookingRecord {...props} bookingId={bookingId}/>}
+export function ConnectedBookingDetail(props:{client:RuntimeClient;tenantId:string;services:ServiceRow[];canReadPaymentSummary?:boolean;canRescheduleService?:boolean;onRescheduleSessionExpired?:(expiredAuth:number)=>void}){const {bookingId=''}=useParams();return <ConnectedBookingRecord {...props} bookingId={bookingId}/>}

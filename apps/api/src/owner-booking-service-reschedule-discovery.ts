@@ -1,46 +1,12 @@
 import type {Pool, PoolClient} from 'pg';
-import {z} from 'zod';
-import {BusinessTimezone} from '@lumin/contracts';
-import {OwnerServiceSlotReschedule} from './owner-booking-service-reschedule';
+import {
+  OwnerServiceSlotReschedule, OwnerServiceSlotRescheduleDiscoveryQuery,
+  OwnerServiceSlotRescheduleDiscoveryReceipt, OwnerServiceSlotRescheduleScope,
+} from '@lumin/contracts';
 import {FlowError, readAvailabilitySlots} from './repository';
 
+export {OwnerServiceSlotRescheduleDiscoveryQuery, OwnerServiceSlotRescheduleDiscoveryReceipt};
 const Id = OwnerServiceSlotReschedule.shape.bookingId;
-const ServiceSlot = OwnerServiceSlotReschedule.shape.expectedSlot;
-const Instant = ServiceSlot.shape.start;
-const durationMatches = (slot: z.infer<typeof ServiceSlot>, durationMinutes: number) =>
-  Date.parse(slot.end) - Date.parse(slot.start) === durationMinutes * 60000;
-
-export const OwnerServiceSlotRescheduleDiscoveryQuery = z.object({
-  bookingId: Id,
-  from: Instant,
-  to: Instant,
-}).strict().refine(({from, to}) => {
-  const span = Date.parse(to) - Date.parse(from);
-  return span > 0 && span <= 7 * 86400000;
-});
-export type OwnerServiceSlotRescheduleDiscoveryQuery = z.infer<typeof OwnerServiceSlotRescheduleDiscoveryQuery>;
-
-const Identity = z.object({tenantId: Id, bookingId: Id});
-const Scope = Identity.extend({
-  serviceId: Id,
-  scheduleRevision: OwnerServiceSlotReschedule.shape.expectedScheduleRevision,
-  timezone: BusinessTimezone,
-  durationMinutes: z.number().int().min(5).safe(),
-  currentSlot: ServiceSlot,
-}).strict().refine(result => durationMatches(result.currentSlot, result.durationMinutes));
-
-export const OwnerServiceSlotRescheduleDiscoveryReceipt = z.discriminatedUnion('status', [
-  Identity.extend({schemaVersion: z.literal(1), status: z.literal('unavailable')}).strict(),
-  Scope.safeExtend({
-    schemaVersion: z.literal(1),
-    status: z.literal('eligible'),
-    slots: z.array(ServiceSlot).max(2016),
-  }).strict().refine(result => result.slots.every((slot, index) =>
-    slot.start !== result.currentSlot.start && durationMatches(slot, result.durationMinutes) &&
-    (index === 0 || result.slots[index - 1]!.start < slot.start),
-  )),
-]);
-export type OwnerServiceSlotRescheduleDiscoveryReceipt = z.infer<typeof OwnerServiceSlotRescheduleDiscoveryReceipt>;
 
 function readFailure(error: unknown) {
   if (error instanceof FlowError) return error;
@@ -82,7 +48,7 @@ export function createOwnerServiceSlotRescheduleDiscovery(pool: Pool, clock = ()
         await client.query('commit');
         return {schemaVersion: 1, status: 'unavailable', tenantId, bookingId};
       }
-      const parsed = Scope.safeParse(value);
+      const parsed = OwnerServiceSlotRescheduleScope.safeParse(value);
       if (!parsed.success || parsed.data.tenantId !== tenantId || parsed.data.bookingId !== bookingId) throw new FlowError('INTERNAL_ERROR');
       const scope = parsed.data;
       const now = clock();

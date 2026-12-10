@@ -24,6 +24,11 @@ import {createPaidJourneyCustomerFieldMockPaymentWriter} from './paid-journey-cu
 import {createPaidJourneyCustomerFieldPaymentStatusReader} from './paid-journey-customer-field-payment-status';
 import {createPaidJourneyCustomerFieldPaymentRecoveryApi} from './paid-journey-customer-field-payment-recovery';
 import {createOwnerBookingPeriodCountsReader} from './owner-booking-period-counts';
+import {createOwnerServiceSlotRescheduleDiscovery} from './owner-booking-service-reschedule-discovery';
+import {createOwnerServiceSlotRescheduler} from './owner-booking-service-reschedule';
+import {createDraftWriter} from './draft';
+import {createReservationWriter} from './reservation';
+import {createMockPaymentWriter} from './mock-payment';
 
 const local = LOCAL_FIXTURE;
 export const housekeeping = {
@@ -202,7 +207,26 @@ async function listen(server: Server) {
   return 'http://127.0.0.1:'+address.port;
 }
 
-export async function startHousekeepingFixture(enableOwnerCancellation = false) {
+async function seedOrdinaryPaidBooking(pool: Pool) {
+  const day = new Date(Date.now() + 86400000);
+  const at = (hour: number) => {
+    day.setUTCHours(hour, 0, 0, 0);
+    return day.toISOString();
+  };
+  const {tenantId, serviceId} = housekeeping;
+  const initialSlot = {start: at(10), end: at(11)};
+  const booking = await createDraftWriter(pool)(local.ownerA, tenantId, {
+    serviceId, slotStart: initialSlot.start, slotEnd: initialSlot.end,
+    idempotencyKey: 'housekeeping-ordinary-service-reschedule-browser',
+    customer: {name: 'Synthetic reschedule customer', email: 'service-reschedule-customer@example.test'},
+  });
+  await createReservationWriter(pool)(local.ownerA, tenantId, booking.bookingId);
+  const payment = await createMockPaymentWriter(pool, {BOOKING_LUMIN_ENV: 'staging', BOOKING_LUMIN_FAKE_PAYMENTS: '1'})(local.ownerA, tenantId, booking.bookingId);
+  assert.equal(payment.state, 'confirmed');
+  return {bookingId: booking.bookingId, reference: booking.reference, initialSlot, destination: at(12), competingDestination: at(14)};
+}
+
+export async function startHousekeepingFixture(enableOwnerCancellation = false, enableOwnerServiceReschedule = false) {
   const {pool, serverHost} = fixturePool();
   const ownerOrigins = [housekeeping.ownerOrigin];
   const customerOrigins = [housekeeping.checkoutOrigin];
@@ -225,6 +249,9 @@ export async function startHousekeepingFixture(enableOwnerCancellation = false) 
     ownerBookings: createOwnerBookingsListReader(pool), ownerBookingDetail: createOwnerBookingDetailReader(pool),
     ownerBookingPeriodCounts: createOwnerBookingPeriodCountsReader(pool),
     ...(enableOwnerCancellation ? {ownerBookingCancel: createOwnerBookingCancelWriter(pool)} : {}),
+    ...(enableOwnerServiceReschedule ? {ownerServiceReschedule: {
+      discover: createOwnerServiceSlotRescheduleDiscovery(pool), move: createOwnerServiceSlotRescheduler(pool),
+    }} : {}),
     bookingFormAnswers: createBookingFormAnswersReader(pool),
     ownerBookingPaymentSummary: createOwnerBookingPaymentSummaryReader(pool),
     ownerBookingTestReceipt: createOwnerBookingTestReceiptReader(pool),
@@ -239,9 +266,10 @@ export async function startHousekeepingFixture(enableOwnerCancellation = false) 
   }
   try {
     await seed(pool, serverHost);
+    const serviceMove = enableOwnerServiceReschedule ? await seedOrdinaryPaidBooking(pool) : undefined;
     const apiOrigin = await listen(api);
     const identityOrigin = await listen(identity);
-    return {pool, apiOrigin, identityOrigin, close};
+    return {pool, apiOrigin, identityOrigin, close, serviceMove};
   } catch (error) {
     await close();
     throw error;

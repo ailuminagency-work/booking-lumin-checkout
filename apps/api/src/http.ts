@@ -27,6 +27,13 @@ import type {OwnerBookingPeriodCountsReader} from './owner-booking-period-counts
 import {OwnerPaymentReviews,type OwnerPaymentReviewsReader} from './owner-payment-reviews';
 import {OwnerPaymentConnections,type OwnerPaymentConnectionsReader} from './owner-payment-connections';
 import {OwnerBookingCancelReceipt,type OwnerBookingCancelWriter} from './owner-booking-cancel';
+import type {createOwnerServiceSlotRescheduler} from './owner-booking-service-reschedule';
+import type {createOwnerServiceSlotRescheduleDiscovery} from './owner-booking-service-reschedule-discovery';
+import {
+ OwnerServiceSlotReschedule, OwnerServiceSlotRescheduleReceipt,
+ OwnerServiceSlotRescheduleDiscoveryQuery, OwnerServiceSlotRescheduleDiscoveryReceipt,
+ ownerServiceRescheduleReadMatches, ownerServiceRescheduleMoveMatches,
+} from '@lumin/contracts';
 import {NotificationPlannerReceipt,SaveNotificationPlannerConfig,type NotificationPlannerConfigApi} from './notification-planner-config';
 import {ConfirmationReceiptStatus,type ConfirmationReceiptStatusReader} from './confirmation-receipt-status';
 import {ConfirmationReceiptHistory,type ConfirmationReceiptHistoryReader} from './confirmation-receipt-history';
@@ -107,6 +114,10 @@ export interface FlowHttpOptions{
  ownerPaymentAttentionAcknowledger?:OwnerPaymentAttentionAcknowledger;
  ownerPaymentConnections?:OwnerPaymentConnectionsReader;
  ownerBookingCancel?:OwnerBookingCancelWriter;
+ ownerServiceReschedule?:{
+  discover:ReturnType<typeof createOwnerServiceSlotRescheduleDiscovery>;
+  move:ReturnType<typeof createOwnerServiceSlotRescheduler>;
+ };
  confirmationReceiptStatus?:ConfirmationReceiptStatusReader;
  confirmationReceiptHistory?:ConfirmationReceiptHistoryReader;
  detailingOfferCreate?:DetailingOfferCreator;
@@ -496,7 +507,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!result.success||result.data.businessType!==body.businessType)throw new FlowError("INTERNAL_ERROR");
     send(res,200,{ok:true,data:result.data});return;
    }
-   const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail','/api/bookings/payment-summary','/api/bookings/test-receipt'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:url.pathname==='/api/detailing-booking-form-workspace'?['tenantId','cursor','flowId']:["tenantId"];
+   const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail','/api/bookings/payment-summary','/api/bookings/test-receipt'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:url.pathname==='/api/detailing-booking-form-workspace'?['tenantId','cursor','flowId']:url.pathname==='/api/bookings/reschedule'&&req.method==='GET'?['tenantId','bookingId','from','to']:["tenantId"];
    if([...url.searchParams.keys()].some(k=>!allowed.includes(k))||url.searchParams.getAll("tenantId").length!==1)throw new FlowError("INVALID_REQUEST");
    const tenant=Uuid.parse(url.searchParams.get("tenantId"));
    if(url.pathname==='/api/business-import-discovery'){
@@ -700,6 +711,28 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     const result=OwnerPaymentConnections.safeParse(await options.ownerPaymentConnections(actor,tenantId));
     if(!result.success||result.data.tenantId!==tenantId)throw new FlowError('INTERNAL_ERROR');
     send(res,200,{ok:true,data:result.data});return;
+   }
+   if(url.pathname==='/api/bookings/reschedule'){
+    const operation=options.ownerServiceReschedule;
+    if(!operation)throw new FlowError('UNSUPPORTED_CONFIG');
+    const tenantId=tenant.toLowerCase();
+    if(req.method==='GET'){
+     if(['bookingId','from','to'].some(key=>url.searchParams.getAll(key).length!==1)||
+        req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+     const query=OwnerServiceSlotRescheduleDiscoveryQuery.parse({
+      bookingId:url.searchParams.get('bookingId'),from:url.searchParams.get('from'),to:url.searchParams.get('to'),
+     });
+     const result=OwnerServiceSlotRescheduleDiscoveryReceipt.safeParse(await operation.discover(actor,tenantId,query));
+     if(!result.success||!ownerServiceRescheduleReadMatches(result.data,tenantId,query))throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:result.data});return;
+    }
+    if(req.method==='POST'){
+     const body=OwnerServiceSlotReschedule.parse(await jsonBody(req));
+     const receipt=OwnerServiceSlotRescheduleReceipt.safeParse(await operation.move(actor,tenantId,body));
+     if(!receipt.success||!ownerServiceRescheduleMoveMatches(receipt.data,tenantId,body))throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:receipt.data});return;
+    }
+    throw new FlowError('NOT_AVAILABLE');
    }
    if(url.pathname==='/api/bookings/cancel'){
     if(req.method!=='POST')throw new FlowError('NOT_AVAILABLE');

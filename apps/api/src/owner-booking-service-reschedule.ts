@@ -1,26 +1,11 @@
 import type {Pool, PoolClient} from 'pg';
 import {z} from 'zod';
+import {OwnerServiceSlotReschedule, OwnerServiceSlotRescheduleReceipt} from '@lumin/contracts';
 import {FlowError} from './repository';
 import {findScheduledServiceSlot} from './reservation';
 
-const Id = z.string().guid().refine(value => value === value.toLowerCase());
-const Instant = z.iso.datetime({precision: 3});
-const Slot = z.object({start: Instant, end: Instant}).strict().refine(value => value.start < value.end);
-export const OwnerServiceSlotReschedule = z.object({
-  bookingId: Id,
-  expectedScheduleRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1),
-  expectedSlot: Slot,
-  destinationStart: Instant,
-}).strict().refine(value => value.destinationStart !== value.expectedSlot.start);
-export type OwnerServiceSlotReschedule = z.infer<typeof OwnerServiceSlotReschedule>;
-
-export const OwnerServiceSlotRescheduleReceipt = z.object({
-  schemaVersion: z.literal(1),
-  tenantId: Id, bookingId: Id, serviceId: Id,
-  state: z.literal('confirmed'),
-  originalSlot: Slot, slot: Slot,
-  scheduleRevision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), rescheduledAt: Instant,
-}).strict();
+export {OwnerServiceSlotReschedule, OwnerServiceSlotRescheduleReceipt};
+const Id = OwnerServiceSlotReschedule.shape.bookingId;
 
 function failure(error: unknown): FlowError {
   if (error instanceof FlowError) return error;
