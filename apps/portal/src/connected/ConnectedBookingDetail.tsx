@@ -1,5 +1,6 @@
 import {ConnectedBookingFormAnswers,type BookingFormAnswersClient} from './ConnectedBookingFormAnswers';
 import {ConnectedBookingPaymentSummary,type BookingPaymentSummaryClient} from './ConnectedBookingPaymentSummary';
+import {ConnectedBookingTestInvoice,type BookingTestInvoiceClient} from './ConnectedBookingTestInvoice';
 import {ConnectedOwnerServiceReschedule,type OwnerServiceRescheduleClient} from './ConnectedOwnerServiceReschedule';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ConnectedConfirmationReceipts,type ConfirmationReceiptsClient} from './ConnectedConfirmationReceipts';
@@ -33,7 +34,7 @@ function phoneLink(value:string|null):string|undefined{
 }
 
 export function ConnectedBookingRecord({client,tenantId,bookingId,services,canReadPaymentSummary=false,canRescheduleService=false,onRescheduleSessionExpired}:{
- client:Pick<RuntimeClient,'bookingDetail'>&Partial<ConfirmationReceiptsClient>&Partial<BookingFormAnswersClient>&Partial<BookingCancellationClient>&Partial<BookingPaymentSummaryClient>&Partial<Pick<RuntimeClient,'readBookingDetailingLocation'>>&Partial<OwnerServiceRescheduleClient>;
+ client:Pick<RuntimeClient,'bookingDetail'>&Partial<ConfirmationReceiptsClient>&Partial<BookingFormAnswersClient>&Partial<BookingCancellationClient>&Partial<BookingPaymentSummaryClient>&Partial<Pick<RuntimeClient,'readBookingDetailingLocation'>>&Partial<OwnerServiceRescheduleClient>&Partial<BookingTestInvoiceClient>;
  tenantId:string;bookingId:string;services:ServiceRow[];canReadPaymentSummary?:boolean;canRescheduleService?:boolean;
  onRescheduleSessionExpired?:(expiredAuth:number)=>void;
 }){
@@ -183,6 +184,9 @@ export function ConnectedBookingRecord({client,tenantId,bookingId,services,canRe
      }}/>}
    <h2>Payment</h2><dl><dt>Booking total</dt><dd>{detail.total?formatMoney(detail.total):'Not priced yet'}</dd><dt>Configured deposit</dt><dd>{detail.deposit?formatMoney(detail.deposit):'Not priced yet'}</dd><dt>Payment status</dt><dd>{detail.payment?.state.replaceAll('_',' ')??'No linked payment'}</dd>{detail.payment&&<><dt>Payment record amount</dt><dd>{formatMoney(detail.payment.amount)}</dd><dt>Provider</dt><dd>{['mock','staging_mock'].includes(detail.payment.provider)?'STAGING TEST — simulated payment':detail.payment.provider}</dd></>}</dl><p>Amounts come from the saved booking and payment records. Refund totals and outstanding balances are not available on this page yet.</p>
    {canReadPaymentSummary&&client.readBookingPaymentSummary&&client.authContextRevision&&<ConnectedBookingPaymentSummary client={client as BookingPaymentSummaryClient} tenantId={tenantId} bookingId={bookingId}/>}
+   {import.meta.env.VITE_RUNTIME_ENV==='staging'&&canReadPaymentSummary&&
+    client.readBookingTestInvoice&&client.issueBookingTestInvoice&&client.authContextRevision&&
+    <ConnectedBookingTestInvoice client={client as BookingTestInvoiceClient} tenantId={tenantId} bookingId={bookingId}/>}
    <h2>Location</h2>
    {savedLocation===null||savedLocation===undefined||savedLocation==='failed'?<>
     {detail.address?<dl>{Object.entries(detail.address).map(([key,value])=><div key={key}><dt>{key}</dt><dd style={{overflowWrap:'anywhere'}}>{show(value)}</dd></div>)}</dl>:

@@ -38,6 +38,10 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build
+      - name: Verify owner test invoice issue, recovery and download in Chrome and PostgreSQL
+        env:
+          EXPECTED_PR_HEAD: ${{ github.sha }}
+        run: bash scripts/ci/detailing-browser/run.sh invoice
       - run: bash scripts/contamination-check.sh
       - name: Never-auto-refund invariant
         run: |
@@ -99,6 +103,10 @@ jobs:
         env:
           EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/ci/detailing-browser/run.sh
+      - name: Verify competing rental holds and recovery in built Checkout
+        env:
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/ci/detailing-browser/run.sh rental
 
   database:
     name: database (migrations + RLS attack suite)
