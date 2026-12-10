@@ -40,7 +40,7 @@ const published=()=>({schemaVersion:2 as const,tenantId:tenant,flowId:flow,draft
 const ownerPublication=()=>{const {replayed:_,...metadata}=published();return {...metadata,allowedOrigins:[checkoutOrigin],render:{versionId:version,renderSchemaVersion:9 as const,submissionMode:'paid_journey_customer_field_request' as const,paymentMode:'staging_mock' as const,simulated:true as const,service:{id:service,name:'Cleaning',durationMinutes:60,price:{amount:12500,currency:'USD'}},form}};};
 function publicationFixture(){const result=fixture();result.client.publishPaidJourneyCustomerFieldDraft=vi.fn(async()=>published());result.client.readPaidJourneyCustomerFieldOwnerPublication=vi.fn(async()=>ownerPublication());result.client.paidJourneyCustomerFieldPublicationState=()=>({phase:'ready'});return result;}
 async function reviewPublication(){fireEvent.change(screen.getByLabelText('Approved customer questions Checkout origins'),{target:{value:checkoutOrigin}});fireEvent.click(screen.getByRole('button',{name:'Review customer questions publication'}));await screen.findByRole('region',{name:'Review customer questions publication'});}
-it('requires loaded clean revision, explicit review and one confirm before publication',async()=>{const {client}=publicationFixture();render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();expect(screen.getByRole('button',{name:'Review customer questions publication'})).toBeDisabled();await load();await reviewPublication();expect(client.publishPaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Cancel customer questions publication'}));expect(client.publishPaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();await reviewPublication();fireEvent.click(screen.getByRole('button',{name:'Confirm customer questions publication'}));await screen.findByText(/Published immutable customer questions revision 2/);expect(client.publishPaidJourneyCustomerFieldDraft).toHaveBeenCalledExactlyOnceWith(tenant,flow,{schemaVersion:2,expectedDraftRevision:2,allowedOrigins:[checkoutOrigin]});expect(screen.queryByRole('link')).toBeNull();expect(document.body.textContent).toContain('Booking submission is not connected yet');});
+it('requires loaded clean revision, explicit review and one confirm before publication',async()=>{const {client}=publicationFixture();render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();expect(screen.getByRole('button',{name:'Review customer questions publication'})).toBeDisabled();await load();await reviewPublication();expect(client.publishPaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Cancel customer questions publication'}));expect(client.publishPaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();await reviewPublication();fireEvent.click(screen.getByRole('button',{name:'Confirm customer questions publication'}));await screen.findByText(/Published immutable customer questions revision 2.*Open Install to read the verified staging booking link/);expect(client.publishPaidJourneyCustomerFieldDraft).toHaveBeenCalledExactlyOnceWith(tenant,flow,{schemaVersion:2,expectedDraftRevision:2,allowedOrigins:[checkoutOrigin]});expect(screen.queryByRole('link')).toBeNull();expect(document.body.textContent).not.toContain('Booking submission is not connected yet');});
 it.each(['*','http://localhost:3000',checkoutOrigin+'/',checkoutOrigin+','+checkoutOrigin])('rejects unapproved origin shape %s without dispatch',async origin=>{const {client}=publicationFixture();render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();await load();fireEvent.change(screen.getByLabelText('Approved customer questions Checkout origins'),{target:{value:origin}});fireEvent.click(screen.getByRole('button',{name:'Review customer questions publication'}));await screen.findByText(/Enter unique exact HTTPS/);expect(client.publishPaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();});
 it('editing after review removes authorization and requires a fresh saved revision',async()=>{const {client}=publicationFixture();render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();await load();await reviewPublication();fireEvent.change(screen.getByLabelText('Field 1 label'),{target:{value:'Changed question'}});expect(screen.queryByRole('button',{name:'Confirm customer questions publication'})).toBeNull();expect(screen.getByRole('button',{name:'Review customer questions publication'})).toBeDisabled();expect(client.publishPaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();});
 it('owner snapshot is immutable evidence and never replaces editable fields',async()=>{const {client}=publicationFixture();client.readPaidJourneyCustomerFieldOwnerPublication=vi.fn(async()=>({...ownerPublication(),render:{...ownerPublication().render,form:{...form,name:'Published original'}}}));render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();await load();fireEvent.change(screen.getByLabelText('Customer questions form name'),{target:{value:'Unsaved local name'}});fireEvent.click(screen.getByRole('button',{name:'Read current customer questions publication'}));await screen.findByRole('region',{name:'Immutable customer questions publication'});expect(screen.getByLabelText('Customer questions form name')).toHaveValue('Unsaved local name');expect(screen.getByText('Published original')).toBeVisible();expect(client.publishPaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();});
@@ -51,7 +51,7 @@ it('actual SDK stale publication CAS locks writers until explicit same-draft rel
 it('malformed typed publication receipt retains local fence without a success claim',async()=>{const {client}=publicationFixture();client.publishPaidJourneyCustomerFieldDraft=vi.fn(async()=>({...published(),tenantId:other}) as never);render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();await load();await reviewPublication();fireEvent.click(screen.getByRole('button',{name:'Confirm customer questions publication'}));await screen.findByText(/Publication outcome is unverified/);expect(screen.queryByText(/Published immutable customer questions/)).toBeNull();expect(screen.getByRole('button',{name:'Save customer questions draft'})).toBeDisabled();expect(client.publishPaidJourneyCustomerFieldDraft).toHaveBeenCalledTimes(1);});
 it.each([{allowedOrigins:[checkoutOrigin+' ']},{allowedOrigins:[checkoutOrigin,checkoutOrigin]},{allowedOrigins:['*']}])('rejects malformed exact owner origin evidence %j',async ({allowedOrigins})=>{const {client}=publicationFixture();client.readPaidJourneyCustomerFieldOwnerPublication=vi.fn(async()=>({...ownerPublication(),allowedOrigins}));render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();await load();fireEvent.click(screen.getByRole('button',{name:'Read current customer questions publication'}));await screen.findByText(/current publication could not be verified/);expect(screen.queryByRole('region',{name:'Immutable customer questions publication'})).toBeNull();});
 
-it('maps strictly read V9 owner publication origins to the explicit read-only route',async()=>{const {client}=publicationFixture();render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();await load();expect(screen.queryByRole('link')).toBeNull();fireEvent.click(screen.getByRole('button',{name:'Read current customer questions publication'}));const link=await screen.findByRole('link',{name:'Open published form preview (staging) - '+checkoutOrigin});expect(link).toHaveAttribute('href',checkoutOrigin+'/checkout/journey-fields/flow/'+installation);expect(link).toHaveAttribute('rel','noopener noreferrer');expect(screen.getByText(/Scheduling, reservations, payments and confirmation are not connected/)).toBeVisible();expect(client.publishPaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();});
+it('maps strictly read V9 owner publication origins to the explicit read-only route',async()=>{const {client}=publicationFixture();render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();await load();expect(screen.queryByRole('link')).toBeNull();fireEvent.click(screen.getByRole('button',{name:'Read current customer questions publication'}));const link=await screen.findByRole('link',{name:'Open published booking form (staging) - '+checkoutOrigin});expect(link).toHaveAttribute('href',checkoutOrigin+'/checkout/journey-fields/flow/'+installation);expect(link).toHaveAttribute('rel','noopener noreferrer');expect(screen.getByText('Checkout verifies availability and whether test booking is enabled when opened.')).toBeVisible();expect(client.publishPaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();});
 it.each(['https://foreign.example/path','https://foreign.example?token=private','https://foreign.example#private'])('rejects non-origin installation redirects %s',async origin=>{const {client}=publicationFixture();client.readPaidJourneyCustomerFieldOwnerPublication=vi.fn(async()=>({...ownerPublication(),allowedOrigins:[origin]}));render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();await load();fireEvent.click(screen.getByRole('button',{name:'Read current customer questions publication'}));await screen.findByText(/current publication could not be verified/);expect(screen.queryByRole('link')).toBeNull();});
 
 
@@ -169,10 +169,15 @@ it('duplicates within the source information step without moving existing field 
 it('respects the ten-field limit and blocks duplication while a save is pending',async()=>{
  const {client}=fixture();let finish!:(value:unknown)=>void;vi.mocked(client.savePaidJourneyCustomerFieldDraft).mockImplementation(()=>new Promise(resolve=>{finish=resolve as (value:unknown)=>void;}));
  render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();edit();fireEvent.click(screen.getByRole('button',{name:'Add customer text field'}));
- for(let n=1;n<10;n++)fireEvent.click(screen.getByRole('button',{name:'Duplicate field 1'}));
- expect(screen.getAllByRole('button',{name:/^Duplicate field/})).toHaveLength(10);expect(screen.getByRole('button',{name:'Duplicate field 1'})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'Duplicate field 1'}));expect(screen.getAllByRole('button',{name:/^Duplicate field/})).toHaveLength(10);
- fireEvent.click(screen.getByRole('button',{name:'Remove field 10'}));fireEvent.click(screen.getByRole('button',{name:'Save customer questions draft'}));expect(screen.getByRole('button',{name:'Duplicate field 1'})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'Duplicate field 1'}));expect(screen.getAllByRole('button',{name:/^Duplicate field/})).toHaveLength(9);
- finish({});await screen.findByText(/Save outcome is unverified. Do not repeat/);expect(screen.getByRole('button',{name:'Duplicate field 1'})).toBeDisabled();
+ const questions=within(screen.getByRole('region',{name:'Questions'}));
+ const duplicate=questions.getByRole('button',{name:'Duplicate field 1'});
+ const fieldCount=()=>questions.getAllByRole('button',{name:/^Duplicate field/}).length;
+ for(let n=1;n<10;n++)fireEvent.click(duplicate);
+ expect(fieldCount()).toBe(10);expect(duplicate).toBeDisabled();fireEvent.click(duplicate);expect(fieldCount()).toBe(10);
+ fireEvent.click(questions.getByRole('button',{name:'Remove field 10'}));
+ fireEvent.click(screen.getByRole('button',{name:'Save customer questions draft'}));
+ expect(duplicate).toBeDisabled();fireEvent.click(duplicate);expect(fieldCount()).toBe(9);
+ finish({});await screen.findByText(/Save outcome is unverified. Do not repeat/);expect(duplicate).toBeDisabled();
 });
 
 it('moves optional steps with their fields and bindings while preserving core stages and within-step order',async()=>{
@@ -256,7 +261,7 @@ it('copies only a verified saved locator, never local form content or an unverif
  await load();fireEvent.change(screen.getByLabelText('Field 1 label'),{target:{value:'Private unsaved question'}});
  fireEvent.click(screen.getByRole('button',{name:'Copy Saved customer questions draft ID'}));await screen.findByText('Copied Saved customer questions draft ID.');
  expect(write).toHaveBeenCalledExactlyOnceWith(flow);expect(client.savePaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();
- expect(screen.getByText(/It is not a customer form link and does not grant access/)).toBeVisible();
+ expect(screen.getByText(/The published customer form uses a separate link/)).toBeVisible();
 });
 it('offers the new locator only after a verified save and supports manual clipboard fallback',async()=>{
  const {client}=fixture();render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();edit();
@@ -440,4 +445,36 @@ it('never calls an uncertain save saved and removes prior revision on owner cont
  view.rerender(<ConnectedJourneyCustomerFieldDraft {...props} tenantId={other} client={client}/>);
  expect(screen.queryByRole('status',{name:'Customer questions draft save status'})).toBeNull();
  expect(client.savePaidJourneyCustomerFieldDraft).toHaveBeenCalledTimes(1);
+});
+
+it('jumps to an actual step title and updates the ordered journey without sending a write',async()=>{
+ const {client}=fixture();
+ render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);
+ await open();
+ const steps=screen.getByRole('navigation',{name:'Customer journey steps'});
+ fireEvent.click(within(steps).getByRole('button',{name:'schedule'}));
+ const title=screen.getByRole('textbox',{name:'schedule question step label'});
+ expect(title).toHaveFocus();
+ fireEvent.change(title,{target:{value:'Pick your appointment'}});
+ expect(within(steps).getByRole('button',{name:'Pick your appointment'})).toHaveAttribute('aria-current','step');
+ expect(client.savePaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();
+});
+
+it('focuses working editor sections and omits publication navigation without a publication capability',async()=>{
+ const {client}=fixture();
+ render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);
+ await open();
+ const nav=screen.getByRole('navigation',{name:'Customer questions workspace'});
+ const sections=within(nav).getAllByRole('button');
+ expect(sections.map(button=>button.textContent)).toEqual(['Build','Design','Preview']);
+ for(const button of sections){
+  fireEvent.click(button);
+  expect(button).toHaveAttribute('aria-current','location');
+  expect(document.getElementById(button.getAttribute('aria-controls')!)).toHaveFocus();
+  expect(sections.filter(item=>item.getAttribute('aria-current')==='location')).toEqual([button]);
+ }
+ fireEvent.focus(screen.getByRole('combobox',{name:'Customer questions accent'}));
+ expect(within(nav).getByRole('button',{name:'Design'})).toHaveAttribute('aria-current','location');
+ expect(within(nav).getByRole('button',{name:'Preview'})).not.toHaveAttribute('aria-current');
+ expect(client.savePaidJourneyCustomerFieldDraft).not.toHaveBeenCalled();
 });

@@ -107,6 +107,10 @@ jobs:
         env:
           EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/ci/detailing-browser/run.sh rental
+      - name: Verify owner service prices, changes, recovery and narrow layouts
+        env:
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/ci/detailing-browser/run.sh catalog
 
   database:
     name: database (migrations + RLS attack suite)

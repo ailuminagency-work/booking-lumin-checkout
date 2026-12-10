@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createFrontendServer } from './serve-frontend.mjs';
 
 // Run from a clean synthetic fixture. Usage:
 // node scripts/verify-housekeeping-integrated-browser.mjs build <tenant-id>
-// node scripts/verify-housekeeping-integrated-browser.mjs verify <fixture.json> <playwright-module> [--cancel-booking|--reconcile-payment]
+// node scripts/verify-housekeeping-integrated-browser.mjs verify <fixture.json> <playwright-module> [--booking-form-only|--cancel-booking|--reconcile-payment]
 // The fixture file contains loopback apiOrigin and identityOrigin, tenantId, serviceId, installationId,
 // serviceName, date (YYYY-MM-DD), and a published question { label, value }. Owner login uses
 // the disposable fixture password grant. This runner never connects to a hosted service.
@@ -126,7 +126,28 @@ async function checkViewport(page, surface, control, results, checkTab = true) {
   }
 }
 
-async function publishFromPortal(portal, fixture, changes, setStep, viewports) {
+async function captureEditor(portal, editor) {
+  const folder = process.env.HOUSEKEEPING_BOOKING_FORM_EVIDENCE_DIR;
+  if (!folder) return;
+  const destination = relative(root, resolve(folder));
+  assert.ok(isAbsolute(folder) && (isAbsolute(destination) || destination.startsWith('..' + sep)),
+    'Capture screenshots outside the source worktree');
+  const original = portal.viewportSize();
+  try {
+    for (const width of [1280, 390]) {
+      await portal.setViewportSize({ width, height: 940 });
+      await editor.evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
+      await portal.mouse.move(1, 1);
+      const image = await portal.screenshot({ animations: 'disabled' });
+      const file = await open(resolve(folder, 'booking-form-' + git('rev-parse', '--short=8', 'HEAD') + '-' + width + '.png'), 'wx');
+      try { await file.writeFile(image); } finally { await file.close(); }
+    }
+  } finally {
+    await portal.setViewportSize(original);
+  }
+}
+
+async function publishFromPortal(portal, fixture, changes, setStep, viewports, editorOnly) {
   const formName = 'Browser-published Housekeeping';
   const accent = '#2563eb';
   const editor = portal.getByRole('region', { name: 'Conditional journey draft', exact: true });
@@ -137,12 +158,34 @@ async function publishFromPortal(portal, fixture, changes, setStep, viewports) {
   setStep('verify the owner editor and mapped business');
   await button('Check customer questions editor').click();
   setStep('configure a new customer questions draft');
+  const workspace = editor.getByRole('navigation', { name: 'Customer questions workspace', exact: true });
+  async function goTo(area) {
+    if (!editorOnly) return;
+    const destination = workspace.getByRole('button', { name: area, exact: true });
+    await destination.click();
+    assert.equal(await destination.getAttribute('aria-current'), 'location');
+    assert.equal(await destination.getAttribute('aria-controls'), await portal.evaluate(() => document.activeElement?.id));
+    assert.equal(await workspace.locator('[aria-current="location"]').count(),1);
+    const activeColor=await destination.evaluate(element=>getComputedStyle(element).backgroundColor);
+    const inactive=workspace.getByRole('button',{name:area==='Build'?'Design':'Build',exact:true});
+    await inactive.hover();
+    assert.notEqual(await inactive.evaluate(element=>getComputedStyle(element).backgroundColor),activeColor);
+  }
+  await goTo('Build');
   const service = editor.getByRole('combobox', { name: /^Customer questions service/ });
   await service.selectOption({ label: fixture.serviceName });
   const serviceId = await service.inputValue();
   assert.match(serviceId, uuid);
   if (fixture.serviceId) assert.equal(serviceId, fixture.serviceId);
   await editor.getByLabel('Customer questions form name', { exact: true }).fill(formName);
+  if (editorOnly) {
+    const steps = editor.getByRole('navigation', { name: 'Customer journey steps', exact: true });
+    await steps.getByRole('button', { name: 'schedule', exact: true }).click();
+    const label = editor.getByLabel('schedule question step label', { exact: true });
+    assert.equal(await label.evaluate(input => document.activeElement===input), true);
+    await label.fill('Pick your appointment');
+    assert.equal(await steps.getByRole('button', { name: 'Pick your appointment', exact: true }).getAttribute('aria-current'), 'step');
+  }
   await button('Add customer text field').click();
   await editor.getByLabel('Field 1 label', { exact: true }).fill('Original entry instructions');
   await editor.getByLabel('Field 1 required', { exact: true }).check();
@@ -155,7 +198,9 @@ async function publishFromPortal(portal, fixture, changes, setStep, viewports) {
   assert.match(first.flowId, uuid);
 
   await editor.getByLabel('Field 1 label', { exact: true }).fill(fixture.question.label);
+  await goTo('Design');
   await editor.getByRole('combobox', { name: /^Customer questions accent/ }).selectOption(accent);
+  if (editorOnly) await editor.getByRole('combobox', { name: /^Customer questions layout/ }).selectOption('compact');
   assert.equal(await button('Review customer questions publication').isDisabled(), true);
   setStep('save the owner customer questions draft');
   await button('Save customer questions draft').click();
@@ -177,8 +222,14 @@ async function publishFromPortal(portal, fixture, changes, setStep, viewports) {
   assert.equal(changes.draftRead?.revision, 2);
   assert.equal(changes.draftRead?.flowId, first.flowId);
   assert.equal(changes.draftRead?.serviceId, serviceId);
+  if (editorOnly) {
+    assert.equal(await editor.getByLabel('schedule question step label', { exact: true }).inputValue(), 'Pick your appointment');
+    assert.equal(await editor.getByRole('combobox', { name: /^Customer questions layout/ }).inputValue(), 'compact');
+  }
+  await captureEditor(portal, editor);
 
   setStep('verify responsive draft previews');
+  await goTo('Preview');
   const preview = editor.getByRole('region', { name: 'Read-only customer questions preview', exact: true });
   for (const size of ['Tablet', 'Desktop', 'Mobile']) {
     const toggle = preview.getByRole('button', { name: size + ' customer questions preview', exact: true });
@@ -194,14 +245,22 @@ async function publishFromPortal(portal, fixture, changes, setStep, viewports) {
   await checkViewport(portal, 'Portal Booking Form', button('Check customer questions editor'), viewports);
   assert.equal(changes.draftWrites.length, 2);
   assert.equal(changes.publicationWrites.length, 0);
+  await goTo('Publish');
   await editor.getByLabel('Approved customer questions Checkout origins', { exact: true }).fill(origins.checkout);
   setStep('review and confirm publication');
   await button('Review customer questions publication').click();
   const review = editor.getByRole('region', { name: 'Review customer questions publication', exact: true });
   await review.getByRole('heading', { name: 'Publish saved revision 2', exact: true }).waitFor();
   assert.equal(changes.publicationWrites.length, 0);
+  if (editorOnly) {
+    await button('Cancel customer questions publication').click();
+    assert.equal(await review.count(), 0);
+    assert.equal(changes.publicationWrites.length, 0);
+    await button('Review customer questions publication').click();
+  }
   await button('Confirm customer questions publication').click();
   await editor.getByText(/Published immutable customer questions revision 2/).waitFor();
+  if (editorOnly) await editor.getByText(/Open Install to read the verified staging booking link/).waitFor();
   assert.equal(changes.publicationWrites.length, 1);
   const publication = changes.publicationWrites[0];
   assert.equal(publication.tenantId, fixture.tenantId);
@@ -213,6 +272,7 @@ async function publishFromPortal(portal, fixture, changes, setStep, viewports) {
   assert.match(publication.installationId, uuid);
   assert.notEqual(publication.installationId, fixture.installationId);
   setStep('read the published version and its Checkout link');
+  await goTo('Install');
   await button('Read current customer questions publication').click();
   const receipt = editor.getByRole('region', { name: 'Immutable customer questions publication', exact: true });
   await receipt.getByText('Version ' + publication.versionId, { exact: true }).waitFor();
@@ -221,7 +281,7 @@ async function publishFromPortal(portal, fixture, changes, setStep, viewports) {
   assert.equal(changes.publicationRead?.render.form.name, formName);
   assert.equal(changes.publicationRead?.render.form.presentation.accentColor, accent);
   assert.equal(changes.publicationRead?.render.form.customerFields[0].label, fixture.question.label);
-  const link = receipt.getByRole('link', { name: 'Open published form preview (staging) - ' + origins.checkout, exact: true });
+  const link = receipt.getByRole('link', { name: 'Open published booking form (staging) - ' + origins.checkout, exact: true });
   const checkoutPath = '/checkout/journey-fields/flow/' + publication.installationId;
   assert.equal(await link.getAttribute('href'), origins.checkout + checkoutPath);
   return {link, checkoutPath, publication, formName, accent};
@@ -252,6 +312,7 @@ async function verify(fixture, playwrightEntry, flag) {
     availability: sessionPath + '/availability', hold: sessionPath + '/hold', pay: sessionPath + '/mock-payment',
     cancellation: '/api/bookings/cancel',
   };
+  const editorOnly = flag === '--booking-form-only';
   const exerciseCancellation = flag === '--cancel-booking';
   const exercisePaymentStatus = flag === '--reconcile-payment';
   const changes = { draftWrites: [], publicationWrites: [] };
@@ -267,6 +328,9 @@ async function verify(fixture, playwrightEntry, flag) {
   let scheduledCounts;
   const blocked = [];
   const pageErrors = [];
+  const routeErrors = [];
+  const pendingRoutes = new Set();
+  let closing = false;
   const observed = [];
   const overviewTotals = {};
   const builds = {};
@@ -296,7 +360,7 @@ async function verify(fixture, playwrightEntry, flag) {
     context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
     // Preserve browser HTTPS origins and forward to the loopback services. These routes do
     // not replace availability, booking, payment, or owner results with mock responses.
-    await context.route('**/*', async route => {
+    async function proxyRoute(route) {
       const request = route.request();
       const url = new URL(request.url());
       const target = targets.get(url.origin);
@@ -344,6 +408,15 @@ async function verify(fixture, playwrightEntry, flag) {
         scheduledCounts = (await response.json()).data;
       }
       return route.fulfill({ response });
+    }
+    await context.route('**/*', route => {
+      const work=proxyRoute(route).catch(async error=>{
+        if (closing) return;
+        routeErrors.push(error.name);
+        await route.abort().catch(()=>{});
+      });
+      pendingRoutes.add(work);
+      return work.finally(()=>pendingRoutes.delete(work));
     });
     context.on('page', page => {
       page.setDefaultTimeout(15000);
@@ -358,7 +431,7 @@ async function verify(fixture, playwrightEntry, flag) {
     record('synthetic password sign-in opens the seeded owner business');
 
     proof.step = 'create, verify and publish the owner V9 draft';
-    const authored = await publishFromPortal(portal, fixture, changes, step => { proof.step = step; }, proof.viewports);
+    const authored = await publishFromPortal(portal, fixture, changes, step => { proof.step = step; }, proof.viewports, editorOnly);
     const installPath = '/api/public/paid-journey-customer-field-installations/' + authored.publication.installationId;
     paths.preview = installPath + '/render';
     paths.issue = installPath + '/sessions';
@@ -383,6 +456,26 @@ async function verify(fixture, playwrightEntry, flag) {
     await checkout.getByText(new RegExp(serviceName.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&'))).first().waitFor();
     assert.ok(count(origins.api, 'GET', paths.preview) >= 1);
     assert.equal(count(origins.api, 'POST', paths.issue), 0);
+    if (editorOnly) {
+      proof.step = 'return from the published staging form to the saved owner draft';
+      assert.equal(changes.publicRender?.form.presentation.layout, 'compact');
+      assert.equal(changes.publicRender?.form.journey.stages.find(step=>step.id==='schedule')?.label, 'Pick your appointment');
+      await checkout.close();
+      const workspace = portal.getByRole('navigation', { name: 'Customer questions workspace', exact: true });
+      await workspace.getByRole('button', { name: 'Build', exact: true }).click();
+      const draftStatus=portal.getByRole('status', { name: 'Customer questions draft save status', exact: true });
+      assert.match(await draftStatus.textContent(), /Saved draft revision 2/);
+      assert.deepEqual(blocked, []);
+      assert.deepEqual(pageErrors, []);
+      assert.deepEqual(routeErrors, []);
+      assert.ok(proof.viewports.every(viewport => viewport.pass));
+      assert.equal(changes.draftWrites.length, 2);
+      assert.equal(changes.publicationWrites.length, 1);
+      record('every editor section and actual step focus works, the saved design survives reload, and the public Checkout version matches');
+      record('dismissed publication review sent no write; confirmed publication opened in a separate page and returned to the saved draft');
+      proof.result = 'pass';
+      return proof;
+    }
     const forward = checkout.getByRole('button', { name: 'Next preview step', exact: true });
     const backward = checkout.getByRole('button', { name: 'Previous preview step', exact: true });
     const visitStep = async target => {
@@ -604,6 +697,7 @@ async function verify(fixture, playwrightEntry, flag) {
     await referenceLink.waitFor();
     record('Dashboard counts match the PostgreSQL-backed loaded rows and View bookings opens the list with the confirmed reference');
     assert.deepEqual(pageErrors, []);
+    assert.deepEqual(routeErrors, []);
     assert.ok(observed.every(call => call.status >= 200 && call.status < 300), 'Every recorded acceptance request must succeed.');
     assert.deepEqual(blocked, []);
     const answersPassed = answersBeforeReload === 'visible' && answersAfterReload === 'visible';
@@ -624,10 +718,12 @@ async function verify(fixture, playwrightEntry, flag) {
     const headings = await portal?.getByRole('heading').allTextContents().catch(() => []);
     const alerts = await portal?.getByRole('alert').allTextContents().catch(() => []);
     throw new Error(proof.step + ': ' + String(error.message).split('\n').slice(0, 4).join(' ') +
-      '. Visible Portal diagnostics: ' + JSON.stringify({ headings, alerts, pageErrors }) +
+      '. Visible Portal diagnostics: ' + JSON.stringify({ headings, alerts, pageErrors, routeErrors }) +
       '. Last fixture responses: ' + JSON.stringify(observed.slice(-6)));
   } finally {
+    closing = true;
     await context?.close();
+    await Promise.allSettled(pendingRoutes);
     await browser?.close();
     await Promise.all(ports.map(port => new Promise(resolve => port.server.close(resolve))));
   }
@@ -636,7 +732,7 @@ async function verify(fixture, playwrightEntry, flag) {
 const [action, input, playwrightEntry, flag] = process.argv.slice(2);
 if (action === 'build') build(input);
 else if (action === 'verify') {
-  assert.ok(!flag || ['--cancel-booking','--reconcile-payment'].includes(flag), 'Unknown browser acceptance option.');
+  assert.ok(!flag || ['--booking-form-only','--cancel-booking','--reconcile-payment'].includes(flag), 'Unknown browser acceptance option.');
   const proof = await verify(JSON.parse(await readFile(input, 'utf8')), playwrightEntry, flag);
   console.log(JSON.stringify(proof, null, 2));
   if (proof.result !== 'pass') process.exitCode = 1;
