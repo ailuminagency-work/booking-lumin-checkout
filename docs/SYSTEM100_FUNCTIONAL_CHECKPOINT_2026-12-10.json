@@ -1,0 +1,223 @@
+{
+  "program": "System functional readiness",
+  "assessedCommit": "1c5aa68e1a6dcfaf16da0e13e0c23588d096f634",
+  "assessmentDate": "2026-12-10",
+  "liveCertification": "excluded",
+  "overallScore": null,
+  "verifiedBehaviors": 72,
+  "listedBehaviors": 156,
+  "sourceInventory": {
+    "uiDeclarations": 768,
+    "apiRouteCandidates": 90
+  },
+  "areas": [
+    {
+      "area": "Navigation",
+      "verified": 9,
+      "listed": 9
+    },
+    {
+      "area": "Portal identity and access",
+      "verified": 5,
+      "listed": 7
+    },
+    {
+      "area": "Owner Home",
+      "verified": 1,
+      "listed": 6
+    },
+    {
+      "area": "Booking operations",
+      "verified": 5,
+      "listed": 7
+    },
+    {
+      "area": "Services and pricing",
+      "verified": 1,
+      "listed": 6
+    },
+    {
+      "area": "Availability and capacity",
+      "verified": 4,
+      "listed": 8
+    },
+    {
+      "area": "Booking Form and publication",
+      "verified": 7,
+      "listed": 9
+    },
+    {
+      "area": "Housekeeping checkout",
+      "verified": 6,
+      "listed": 7
+    },
+    {
+      "area": "Auto Detailing checkout",
+      "verified": 3,
+      "listed": 4
+    },
+    {
+      "area": "Rental and other verticals",
+      "verified": 1,
+      "listed": 4
+    },
+    {
+      "area": "Booking and payment authority",
+      "verified": 2,
+      "listed": 6
+    },
+    {
+      "area": "Connected Settings",
+      "verified": 1,
+      "listed": 6
+    },
+    {
+      "area": "Integrations and third-party",
+      "verified": 2,
+      "listed": 6
+    },
+    {
+      "area": "Notifications",
+      "verified": 3,
+      "listed": 6
+    },
+    {
+      "area": "Documents and invoices",
+      "verified": 0,
+      "listed": 4
+    },
+    {
+      "area": "Business Blueprint and onboarding",
+      "verified": 1,
+      "listed": 4
+    },
+    {
+      "area": "AI website and catalog",
+      "verified": 1,
+      "listed": 4
+    },
+    {
+      "area": "AI journey and validator",
+      "verified": 1,
+      "listed": 4
+    },
+    {
+      "area": "Runtime SDK",
+      "verified": 1,
+      "listed": 3
+    },
+    {
+      "area": "Command Center",
+      "verified": 2,
+      "listed": 5
+    },
+    {
+      "area": "Worker operations",
+      "verified": 0,
+      "listed": 4
+    },
+    {
+      "area": "Accessibility",
+      "verified": 3,
+      "listed": 4
+    },
+    {
+      "area": "Responsive and visual integrity",
+      "verified": 1,
+      "listed": 4
+    },
+    {
+      "area": "Database and tenant isolation",
+      "verified": 2,
+      "listed": 5
+    },
+    {
+      "area": "Bot protection and QR",
+      "verified": 1,
+      "listed": 3
+    },
+    {
+      "area": "Domains and installation",
+      "verified": 2,
+      "listed": 3
+    },
+    {
+      "area": "Entitlements and billing",
+      "verified": 0,
+      "listed": 3
+    },
+    {
+      "area": "Developer API, MCP and CLI",
+      "verified": 0,
+      "listed": 3
+    },
+    {
+      "area": "Internationalization",
+      "verified": 1,
+      "listed": 3
+    },
+    {
+      "area": "Observability and recovery",
+      "verified": 3,
+      "listed": 5
+    },
+    {
+      "area": "Deployment and release",
+      "verified": 3,
+      "listed": 4
+    }
+  ],
+  "executedEvidence": [
+    {
+      "workflow": "Housekeeping owner publication and customer booking",
+      "pullRequest": 330
+    },
+    {
+      "workflow": "Owner cancellation preserves the recorded payment",
+      "pullRequest": 331
+    },
+    {
+      "workflow": "Lost Housekeeping test payment response and owner test receipt",
+      "pullRequest": 338
+    },
+    {
+      "workflow": "Mobile and Shop customer booking",
+      "pullRequest": 340
+    },
+    {
+      "workflow": "Detailing owner publication and owner booking readback",
+      "pullRequest": 341,
+      "ciRun": 48627602936
+    },
+    {
+      "workflow": "Test payment readback, notification receipt recovery, nine-width Detailing keyboard Review",
+      "pullRequest": 342,
+      "ciRun": 48631100020,
+      "chromeJob": 149454935855
+    }
+  ],
+  "observedOpenAtAssessedCommit": [
+    {
+      "area": "Pricing",
+      "severity": "P0",
+      "finding": "Large valid domain tax and option amounts can round one minor unit incorrectly. No real charge was observed.",
+      "review": 344
+    },
+    {
+      "area": "Portal identity and access",
+      "severity": "P1",
+      "finding": "An expired credential during a pending owner import can leave the screen busy with prior owner content until reload."
+    },
+    {
+      "area": "Availability and capacity",
+      "severity": "P1",
+      "finding": "The resource preview can discard fractions of a millisecond when checking a hold or interval. The database remains authoritative."
+    }
+  ],
+  "coverageLimits": [
+    "Some evidence predates the assessed commit. A listed behavior with prior evidence is not a complete subsystem certification.",
+    "Source declarations are inventory candidates. They do not earn readiness credit by themselves.",
+    "The confirmed outbox counts in the booking browsers prove enqueueing only.",
+    "A simulated successful payment proves no production provider or money movement."
+  ]
+}

@@ -1,5 +1,13 @@
 # System 100 functional readiness ledger
 
+## December 10 functional checkpoint
+
+The [Program A inventory](SYSTEM100_FUNCTIONAL_CHECKPOINT_2026-12-10.json) records evidence for **72 of 156 named behaviors** across 31 areas at commit `1c5aa68e1a6dcfaf16da0e13e0c23588d096f634`. The source scan found 768 UI declarations and 90 API route candidates. Overall functional readiness remains uncertified. The December 7 estimates below are historical.
+
+[GitHub ran both Detailing journeys](https://github.com/ailuminagency-work/booking-lumin-checkout/actions/runs/48631100020/job/149454935855) in Chrome against a disposable PostgreSQL database. Both customer checkouts and fresh owner sign-ins reconciled to two bookings, two consumed holds, two simulated payments, two confirmations and two queued notices. Tab and Enter opened Review at nine viewport widths in each flow. A full reload after lost payment acknowledgements recovered the recorded confirmation with one explicit status read. This verifies the specified interactions. Live business and provider certification remains separate.
+
+The [canonical integration review](https://github.com/ailuminagency-work/booking-lumin-checkout/pull/305) tracks subsequent corrections and links to their checks. The dated inventory retains the revision it measured.
+
 ## Reservation Runtime readiness
 
 The [scenario inventory](SYSTEM100_RESERVATION_SCENARIOS.json) and [evidence ledger](SYSTEM100_RESERVATION_EVIDENCE.json) use the existing System-100 integration line. Run `node scripts/reservation-readiness.mjs <exact-source-sha>` to list missing and failed receipts for all 17 subscores and ten assurance checks. Add `--require-complete` to require a complete ledger on that exact source. A complete ledger qualifies for independent artifact and identity review. The Release Governor verifies the underlying evidence before assigning scores. The target is 100 in every subscore, and the overall target requires every subscore and assurance check to pass. Live human and provider certification remains a separate release requirement.

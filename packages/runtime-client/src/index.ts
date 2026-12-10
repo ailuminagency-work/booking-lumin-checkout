@@ -226,6 +226,9 @@ function publicKey(key:string) {
  if(key.startsWith('sb_publishable_'))return true;
  try{return JSON.parse(atob(key.split('.')[1]!.replace(/-/g,'+').replace(/_/g,'/'))).role==='anon'}catch{return false}
 }
+export type AuthenticatedSessionInvalidation = Readonly<{expiredRevision:number; revision:number}>;
+type AuthenticatedSessionInvalidationListener = (event:AuthenticatedSessionInvalidation)=>void;
+
 export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch=fetch) {
  let base:URL;
  try{base=new URL(config.url)}catch{return fail('Connected mode configuration is missing or invalid.')}
@@ -234,6 +237,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
  const bookingApiOrigin=config.bookingApiOrigin;
  if(bookingApiOrigin!==undefined&&!httpsOrigin(bookingApiOrigin))return fail('Connected mode configuration is missing or invalid.');
  let token:string|undefined;let generation=0;let userId:string|undefined;
+ const authInvalidationListeners=new Set<AuthenticatedSessionInvalidationListener>();
  const bookingAnswerReads=new Set<AbortController>();
  function abortBookingAnswerReads(){for(const read of bookingAnswerReads)read.abort();bookingAnswerReads.clear();}
  const pendingBookingCancellations=new Set<string>();
@@ -351,7 +355,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   try{response=await transport(base.origin+path,{method,headers:{apikey:config.publishableKey,...(token?{Authorization:`Bearer ${token}`}:{ }), 'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),...(signal?{signal}:{})})}catch{return fail('Connection unavailable. Check your connection and retry.')}
   if(signal?.aborted)return fail('The read was cancelled.');
   if(current!==generation)return fail('Session changed. Please sign in again.');
-  if(!response.ok){if(response.status===401){token=undefined;userId=undefined;generation++;abortBookingAnswerReads();publications.clear();recovering.clear();customerPublications.clear();customerPublicationReads.clear();conditionalPublications.clear();conditionalPublicationReads.clear();ownerDrafts.clear();journeyDrafts.clear();journeyPublications.clear();uncertainFieldDrafts.clear();savedDraftPublications.clear();rollbacks.clear();rollbackReads.clear();histories.clear();fieldRollbacks.clear();fieldRollbackReads.clear();fieldHistories.clear();fieldHistoryReads.clear();conditionalRollbacks.clear();conditionalRollbackReads.clear();conditionalHistories.clear();conditionalHistoryReads.clear();businessCreation={phase:'ready'};offers.clear();detailingOffers.clear();detailingScheduling.clear();scheduling.clear();return fail('Please sign in again.')}return fail(response.status===403?'Access denied for this account.':'The request was not accepted. Please check your details and retry.')}
+  if(!response.ok){if(response.status===401){if(authenticated)invalidateAuthenticatedSession();else signOut();return fail('Please sign in again.')}return fail(response.status===403?'Access denied for this account.':'The request was not accepted. Please check your details and retry.')}
   if(response.status===204)return null;
   let parsed:unknown;try{parsed=await response.json()}catch{return fail('The server returned an invalid response.')}
   if(signal?.aborted)return fail('The read was cancelled.');
@@ -391,6 +395,17 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const url=new URL(base.origin+'/auth/v1/authorize');url.searchParams.set('provider','google');url.searchParams.set('redirect_to',target.href);if(options?.state)url.searchParams.set('state',options.state);if(options?.codeChallenge){url.searchParams.set('code_challenge',options.codeChallenge);url.searchParams.set('code_challenge_method','S256');}return url.href;
  }
  function signOut(){token=undefined;userId=undefined;generation++;abortBookingAnswerReads();publications.clear();recovering.clear();customerPublications.clear();customerPublicationReads.clear();conditionalPublications.clear();conditionalPublicationReads.clear();ownerDrafts.clear();journeyDrafts.clear();journeyPublications.clear();uncertainFieldDrafts.clear();savedDraftPublications.clear();rollbacks.clear();rollbackReads.clear();histories.clear();fieldRollbacks.clear();fieldRollbackReads.clear();fieldHistories.clear();fieldHistoryReads.clear();conditionalRollbacks.clear();conditionalRollbackReads.clear();conditionalHistories.clear();conditionalHistoryReads.clear();businessCreation={phase:'ready'};offers.clear();detailingOffers.clear();detailingScheduling.clear();scheduling.clear()}
+ function invalidateAuthenticatedSession(){
+  const established=!!token&&!!userId,expiredRevision=generation;
+  signOut();
+  if(!established)return;
+  const event=Object.freeze({expiredRevision,revision:generation});
+  for(const listener of [...authInvalidationListeners]){
+   if(generation!==event.revision)break;
+   if(!authInvalidationListeners.has(listener))continue;
+   try{listener(event);}catch{/* An observer cannot alter authentication or an API result. */}
+  }
+ }
  const exact=(value:unknown,keys:string[]):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
  const publicationReceipt=(response:Response,value:unknown):PaidSimplePublicationReceipt|undefined=>{
   const data=exact(value,['ok','data'])&&value.ok===true?value.data:undefined;
@@ -413,7 +428,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const codes:Record<string,string>={INVALID_REQUEST:'Check the service, form name and Checkout origin.',UNAUTHENTICATED:'Please sign in again.',FORBIDDEN:'Only an authorized business owner can publish this form.',CONFLICT:'Publication was rejected because the saved data changed.',NOT_AVAILABLE:'The selected service is unavailable.',UNSUPPORTED_CONFIG:'This service does not support the staging paid form.',INTERNAL_ERROR:'The server rejected publication.',RATE_LIMITED:'Too many requests. Wait before publishing again.'};
   if(!response.ok&&exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&Object.hasOwn(codes,value.code)){
    if(response.status>=500||value.code==='INTERNAL_ERROR'){publications.set(tenantId,{phase:'unknown',flowId});throw new PublicationError('unknown','Publication status is unverified. The server could not verify the outcome. Use the explicit receipt lookup for this attempt; do not repeat publication.');}
-   publications.delete(tenantId);if(value.code==='UNAUTHENTICATED')signOut();throw new PublicationError('rejected',codes[value.code]!);
+   publications.delete(tenantId);if(value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();throw new PublicationError('rejected',codes[value.code]!);
   }
   const receipt=publicationReceipt(response,value);
   if(!receipt){publications.set(tenantId,{phase:'unknown',flowId});throw new PublicationError('unknown','Publication status is unverified. The receipt could not be validated. Use the explicit receipt lookup for this attempt; do not repeat publication.');}
@@ -439,7 +454,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    const receipt=publicationReceipt(response,value);
    if(receipt){publications.set(tenantId,{phase:'published',flowId,receipt});return receipt;}
    if(!response.ok&&exact(value,['ok','code'])&&value.ok===false){
-    if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new PublicationError('unknown','Please sign in again to check this same publication attempt.');}
+    if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new PublicationError('unknown','Please sign in again to check this same publication attempt.');}
     if(response.status===404&&value.code==='NOT_AVAILABLE')throw new PublicationError('unknown','No active receipt was found for this attempt in this business. Publication status remains unverified; this does not make publishing again safe.');
     if(response.status===403&&value.code==='FORBIDDEN')throw new PublicationError('unknown','Only an authorized business owner can check this receipt. Publication status remains unverified.');
     if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new PublicationError('unknown','Receipt lookup is unavailable in this workspace. Publication status remains unverified.');
@@ -458,7 +473,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   catch{throw new PublicationError('not_sent','Saved forms could not be checked. This does not verify a publication attempt or make publishing it again safe.');}
   if(current!==generation)throw new PublicationError('not_sent','The session changed. Sign in again before checking saved forms.');
   if(!response.ok&&exact(value,['ok','code'])&&value.ok===false){
-   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new PublicationError('not_sent','Please sign in again to check saved forms.');}
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new PublicationError('not_sent','Please sign in again to check saved forms.');}
    if(response.status===403&&value.code==='FORBIDDEN')throw new PublicationError('not_sent','Only an authorized owner of this active business can check saved forms.');
    if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new PublicationError('not_sent','Saved forms are unavailable in this workspace.');
    if(response.status===404&&value.code==='NOT_AVAILABLE')throw new PublicationError('not_sent','The saved form list could not be verified. Check a known attempt directly; this does not make publishing it again safe.');
@@ -496,7 +511,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(response.ok||!exact(value,['ok','code'])||value.ok!==false||typeof value.code!=='string')return undefined;
   if(response.status>=500)return new PaidSimpleDraftError('unknown','Draft status is unverified. Load this same draft before saving again.');
   if(response.status===409&&value.code==='CONFLICT')return new PaidSimpleDraftError('conflict','The draft revision changed. Your edits remain here; load the current draft before saving again.');
-  if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();return new PaidSimpleDraftError('rejected','Please sign in again to load this draft.');}
+  if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();return new PaidSimpleDraftError('rejected','Please sign in again to load this draft.');}
   const messages:Record<string,string>={INVALID_REQUEST:'Check the draft service, name and design choices.',FORBIDDEN:'Only an authorized owner of this active business can use this draft.',NOT_AVAILABLE:'This draft is unavailable. Load a known draft ID to verify its current state.',UNSUPPORTED_CONFIG:'This workspace or service does not support staging paid drafts.',RATE_LIMITED:'Too many requests. Wait before checking this draft again.'};
   const statuses:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
   return Object.hasOwn(messages,value.code)&&response.status===statuses[value.code]?new PaidSimpleDraftError('rejected',messages[value.code]!):undefined;
@@ -510,7 +525,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   catch{throw new PaidSimpleDraftError('not_sent','Saved drafts could not be checked. This does not verify an uncertain save or publication.');}
   if(current!==generation)throw new PaidSimpleDraftError('not_sent','The session changed. Sign in again before checking saved drafts.');
   if(!response.ok&&exact(value,['ok','code'])&&value.ok===false){
-   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new PaidSimpleDraftError('not_sent','Please sign in again to check saved drafts.');}
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new PaidSimpleDraftError('not_sent','Please sign in again to check saved drafts.');}
    if(response.status===403&&value.code==='FORBIDDEN')throw new PaidSimpleDraftError('not_sent','Only an authorized owner of this active business can check saved drafts.');
    if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new PaidSimpleDraftError('not_sent','This workspace or a saved service does not support staging paid drafts.');
    if(response.status===404&&value.code==='NOT_AVAILABLE')throw new PaidSimpleDraftError('not_sent','The saved draft list could not be verified. An unavailable list does not permit repeating an uncertain save or publication.');
@@ -534,7 +549,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   try{response=await transport(bookingApiOrigin+'/api/paid-simple-flows/'+flowId+'/health?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});value=await response.json();}catch{throw new PublicationError('not_sent','Install evidence could not be checked. Browser load health remains unverified.');}
   if(current!==generation)throw new PublicationError('not_sent','The session changed. Sign in again before checking install evidence.');
   if(!response.ok&&exact(value,['ok','code'])&&value.ok===false){
-   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new PublicationError('not_sent','Please sign in again to check install evidence.');}
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new PublicationError('not_sent','Please sign in again to check install evidence.');}
    if(response.status===403&&value.code==='FORBIDDEN')throw new PublicationError('not_sent','Only an authorized owner of this active business can check install evidence.');
    if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new PublicationError('not_sent','Install evidence is unavailable. The server staging capability is disabled.');
    if(response.status===404&&value.code==='NOT_AVAILABLE')throw new PublicationError('not_sent','Install evidence is unavailable for this publication. This does not verify an uncertain publication or authorize another attempt.');
@@ -553,7 +568,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   try{response=await transport(bookingApiOrigin+'/api/paid-customer-field-flows/'+flowId+'/health?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});value=await response.json();}catch{throw new PublicationError('not_sent','Install evidence could not be checked. Browser load health remains unverified.');}
   if(current!==generation)throw new PublicationError('not_sent','The session changed. Sign in again before checking install evidence.');
   if(!response.ok&&exact(value,['ok','code'])&&value.ok===false){
-   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new PublicationError('not_sent','Please sign in again to check install evidence.');}
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new PublicationError('not_sent','Please sign in again to check install evidence.');}
    if(response.status===403&&value.code==='FORBIDDEN')throw new PublicationError('not_sent','Only an authorized owner of this active business can check install evidence.');
    if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new PublicationError('not_sent','Install evidence is unavailable. The server staging capability is disabled.');
    if(response.status===404&&value.code==='NOT_AVAILABLE')throw new PublicationError('not_sent','Install evidence is unavailable for this publication. This does not verify an uncertain publication or authorize another attempt.');
@@ -573,7 +588,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   try{response=await transport(bookingApiOrigin+'/api/paid-conditional-customer-field-flows/'+flowId+'/health?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});value=await response.json();}catch{throw new PublicationError('not_sent','Install evidence could not be checked. Browser load health remains unverified.');}
   if(current!==generation)throw new PublicationError('not_sent','The session changed. Sign in again before checking install evidence.');
   if(!response.ok&&exact(value,['ok','code'])&&value.ok===false){
-   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new PublicationError('not_sent','Please sign in again to check install evidence.');}
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new PublicationError('not_sent','Please sign in again to check install evidence.');}
    if(response.status===403&&value.code==='FORBIDDEN')throw new PublicationError('not_sent','Only an authorized owner of this active business can check install evidence.');
    if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new PublicationError('not_sent','Install evidence is unavailable. The server staging capability is disabled.');
    if(response.status===404&&value.code==='NOT_AVAILABLE')throw new PublicationError('not_sent','Install evidence is unavailable for this publication. This does not verify an uncertain publication or authorize another attempt.');
@@ -594,7 +609,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   catch{throw new PublicationError('not_sent','Version history could not be checked. This does not verify an uncertain save or publication.');}
   if(current!==generation)throw new PublicationError('not_sent','The session changed. Sign in again before checking version history.');
   if(!response.ok&&exact(value,['ok','code'])&&value.ok===false){
-   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new PublicationError('not_sent','Please sign in again to check version history.');}
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new PublicationError('not_sent','Please sign in again to check version history.');}
    if(response.status===403&&value.code==='FORBIDDEN')throw new PublicationError('not_sent','Only an authorized owner of this active business can check version history.');
    if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new PublicationError('not_sent','Version history is unavailable in this workspace.');
    if(response.status===404&&value.code==='NOT_AVAILABLE')throw new PublicationError('not_sent','Version history is unavailable for this form. This does not permit repeating an uncertain save or publication.');
@@ -661,7 +676,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    let response:Response,value:unknown;try{response=await transport(bookingApiOrigin!+'/api/paid-journey-flows/'+flow+'/rollback?tenantId='+encodeURIComponent(tenant),{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:JSON.stringify({expectedCurrentVersionId:expected,targetVersionId:target}),...(signal?{signal}:{})});value=await response.json();}catch{throw new PublicationError('unknown','Rollback may have committed. Do not retry or replace this write.');}
    if(current!==generation||signal?.aborted||response.redirected||journeyRollbacks.get(tenant)!==attempt)throw new PublicationError('unknown','Rollback cannot be verified after the context changed. Do not repeat it.');
    const codes:Record<string,number>={INVALID_REQUEST:400,UNAUTHENTICATED:401,FORBIDDEN:403,CONFLICT:409,NOT_AVAILABLE:404,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
-   if(exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&Object.hasOwn(codes,value.code)&&response.status===codes[value.code]){journeyRollbacks.delete(tenant);if(value.code==='UNAUTHENTICATED')signOut();throw new PublicationError('rejected','Rollback was rejected. Read current history before another explicit action.');}
+   if(exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&Object.hasOwn(codes,value.code)&&response.status===codes[value.code]){journeyRollbacks.delete(tenant);if(value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();throw new PublicationError('rejected','Rollback was rejected. Read current history before another explicit action.');}
    const data=response.status===200&&exact(value,['ok','data'])&&value.ok===true?value.data:undefined;
    if(!exact(data,['schemaVersion','tenantId','flowId','draftRevision','versionId','installationId','renderSchemaVersion','hostedPath'])||data.schemaVersion!==1||data.tenantId!==tenant||data.flowId!==flow||data.draftRevision!==selected.draftRevision||data.versionId!==target||!journeyInstallation({versionId:data.versionId,installationId:data.installationId,renderSchemaVersion:data.renderSchemaVersion,hostedPath:data.hostedPath},target)||data.installationId!==selected.publication.installationId)throw new PublicationError('unknown','Rollback receipt could not be verified. Do not repeat or replace this write.');
    const receipt=immutableDetailing({...data}) as unknown as PaidJourneyRollbackReceipt;attempt.phase='verified';attempt.receipt=receipt;journeyPublications.delete(tenant);return receipt;
@@ -681,7 +696,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(response.ok||!exact(value,['ok','code'])||value.ok!==false||typeof value.code!=='string')return;
   if(response.status===409&&value.code==='CONFLICT')return new PaidJourneyDraftError('conflict','The journey draft revision changed. Load its current revision before editing again.');
   const codes:Record<string,number>={INVALID_REQUEST:400,UNAUTHENTICATED:401,FORBIDDEN:403,NOT_AVAILABLE:404,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
-  if(Object.hasOwn(codes,value.code)&&response.status===codes[value.code]){if(value.code==='UNAUTHENTICATED')signOut();return new PaidJourneyDraftError('rejected','The journey draft request was rejected. Check your owner access and draft configuration.');}
+  if(Object.hasOwn(codes,value.code)&&response.status===codes[value.code]){if(value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();return new PaidJourneyDraftError('rejected','The journey draft request was rejected. Check your owner access and draft configuration.');}
  }
  function journeyDraft(value:unknown,tenantId:string,flowId:string):PaidJourneyOwnerDraft|undefined{
   if(!exact(value,['schemaVersion','tenantId','flowId','serviceId','revision','name','presentation','journey'])||value.schemaVersion!==1||value.tenantId!==tenantId||value.flowId!==flowId||!uuid(value.serviceId)||value.serviceId!==value.serviceId.toLowerCase()||!draftRevision(value.revision)||typeof value.name!=='string'||!value.name.trim()||value.name!==value.name.trim()||value.name.length>200||!presentation(value.presentation))return;
@@ -708,7 +723,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    const codes:Record<string,number>={INVALID_REQUEST:400,UNAUTHENTICATED:401,FORBIDDEN:403,CONFLICT:409,NOT_AVAILABLE:404,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
    if(exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&Object.hasOwn(codes,value.code)&&response.status===codes[value.code]){
     journeyPublicationAttempts.delete(tenant);journeyPublications.set(tenant,{actor,state:{phase:'conflict',flowId:flow,draftRevision:attempt.draftRevision}});journeyDrafts.set(tenant,{actor,state:{phase:'conflict',flowId:flow}});
-    if(value.code==='UNAUTHENTICATED')signOut();throw new PublicationError('rejected','Journey publication was rejected. Recheck owner access and load the current saved revision.');
+    if(value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();throw new PublicationError('rejected','Journey publication was rejected. Recheck owner access and load the current saved revision.');
    }
    const d=exact(value,['ok','data'])&&value.ok===true?value.data:undefined;
    if(response.status!==200||!exact(d,['schemaVersion','tenantId','flowId','draftRevision','versionId','installationId','renderSchemaVersion','replayed'])||d.schemaVersion!==1||d.tenantId!==tenant||d.flowId!==flow||d.draftRevision!==attempt.draftRevision||!uuid(d.versionId)||d.versionId!==d.versionId.toLowerCase()||!uuid(d.installationId)||d.installationId!==d.installationId.toLowerCase()||d.renderSchemaVersion!==8||typeof d.replayed!=='boolean')throw new PublicationError('unknown','Journey publication receipt could not be verified. Do not repeat or replace this write.');
@@ -1004,7 +1019,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   try{response=await transport(bookingApiOrigin+'/api/public/paid-journey-customer-field-flow-sessions/mock-payment',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Origin:origin,Authorization:'Bearer '+credential,'Content-Type':'application/json'},body:'{}',...(signal?{signal}:{})});value=await response.json();}catch{throw unknown();}
   if(hold.generation!==generation||hold.expiry<=Date.now()||journeyFieldHoldAttempt!==hold||journeyFieldPaymentAttempt!==retained||(!retained.receipt&&Date.parse(held.expiresAt)<=Date.now())||signal?.aborted||response.redirected)throw unknown();
   if(own(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'){
-   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw unknown();}
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw unknown();}
    const codes:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,CONFLICT:409,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
    if(Object.hasOwn(codes,value.code)&&response.status===codes[value.code]&&!retained.receipt){journeyFieldPaymentAttempt=undefined;throw new PaidJourneyCustomerFieldPaymentError('rejected','The simulated payment was rejected. No confirmed receipt was accepted.');}
   }
@@ -1173,7 +1188,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    const codes:Record<string,number>={INVALID_REQUEST:400,UNAUTHENTICATED:401,FORBIDDEN:403,CONFLICT:409,NOT_AVAILABLE:404,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
    if(exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&Object.hasOwn(codes,value.code)&&response.status===codes[value.code]){
     journeyFieldPublicationAttempts.delete(tenant);journeyFieldPublications.set(tenant,{actor,generation:current,state:{phase:'conflict',flowId:flow,draftRevision:attempt.draftRevision}});journeyFieldDrafts.set(tenant,{actor,generation:current,state:{phase:'conflict',flowId:flow}});
-    if(value.code==='UNAUTHENTICATED')signOut();throw new PublicationError('rejected','Journey publication was rejected. Recheck owner access and load the current saved revision.');
+    if(value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();throw new PublicationError('rejected','Journey publication was rejected. Recheck owner access and load the current saved revision.');
    }
    const d=exact(value,['ok','data'])&&value.ok===true?value.data:undefined;
    if(response.status!==200||!exact(d,['schemaVersion','tenantId','flowId','draftRevision','versionId','installationId','renderSchemaVersion','replayed'])||d.schemaVersion!==2||d.tenantId!==tenant||d.flowId!==flow||d.draftRevision!==attempt.draftRevision||!uuid(d.versionId)||d.versionId!==d.versionId.toLowerCase()||!uuid(d.installationId)||d.installationId!==d.installationId.toLowerCase()||d.renderSchemaVersion!==9||typeof d.replayed!=='boolean')throw new PublicationError('unknown','Journey publication receipt could not be verified. Do not repeat or replace this write.');
@@ -1186,7 +1201,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(!bookingApiOrigin||!token||!userId||!uuid(tenantId)||!uuid(flowId))throw new PublicationError('not_sent','Sign in and choose a valid business and journey publication.');
   const tenant=tenantId.toLowerCase(),flow=flowId.toLowerCase(),current=generation,credential=token,sequence=++journeyFieldOwnerReadSequence,signal=options.signal;let response:Response,value:unknown;
   try{response=await transport(bookingApiOrigin+'/api/paid-journey-customer-field-flows/'+flow+'/publication?tenantId='+encodeURIComponent(tenant),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`},...(signal?{signal}:{})});value=await response.json();}catch{throw new PublicationError('not_sent','The owner publication could not be read. No writer was reconciled or retried.');}
-  if(current===generation&&sequence===journeyFieldOwnerReadSequence&&!signal?.aborted&&!response.redirected&&response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')signOut();
+  if(current===generation&&sequence===journeyFieldOwnerReadSequence&&!signal?.aborted&&!response.redirected&&response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();
   if(current!==generation||sequence!==journeyFieldOwnerReadSequence||signal?.aborted||response.redirected||response.status!==200||!exact(value,['ok','data'])||value.ok!==true)throw new PublicationError('not_sent','The owner publication could not be verified in this context. No writer was reconciled.');
   const data=value.data;
   if(!exact(data,['schemaVersion','tenantId','flowId','draftRevision','versionId','installationId','renderSchemaVersion','allowedOrigins','render'])||data.schemaVersion!==2||data.tenantId!==tenant||data.flowId!==flow||!draftRevision(data.draftRevision)||!uuid(data.versionId)||data.versionId!==data.versionId.toLowerCase()||!uuid(data.installationId)||data.installationId!==data.installationId.toLowerCase()||data.renderSchemaVersion!==9||!Array.isArray(data.allowedOrigins)||data.allowedOrigins.length<1||data.allowedOrigins.length>20||new Set(data.allowedOrigins).size!==data.allowedOrigins.length||data.allowedOrigins.some(o=>!httpsOrigin(o)||o.length>2048))throw new PublicationError('not_sent','The owner publication receipt is incompatible. No writer was reconciled.');
@@ -1360,7 +1375,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const data=exact(value,['ok','data'])&&value.ok===true?value.data:undefined;
   const receipt=exact(data,['flowId','draftRevision','publication'])&&data.flowId===flowId&&data.draftRevision===attempt.draftRevision?publicationReceipt(response,{ok:true,data:data.publication}):undefined;
   if(receipt){const result=Object.freeze({flowId,draftRevision:attempt.draftRevision,publication:receipt});savedDraftPublications.set(tenantId,{phase:'published',...attempt,receipt:result});publications.set(tenantId,{phase:'published',flowId,receipt});return result;}
-  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){signOut();throw new PublicationError('unknown','Sign in again to verify this same saved-draft publication.');}
+  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new PublicationError('unknown','Sign in again to verify this same saved-draft publication.');}
   const statuses:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,CONFLICT:409,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
   if(prior?.phase!=='unknown'&&exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===statuses[value.code]){
    if(prior?.phase==='published')savedDraftPublications.set(tenantId,prior);else savedDraftPublications.delete(tenantId);if(publication)publications.set(tenantId,publication);else publications.delete(tenantId);ownerDrafts.set(tenantId.toLowerCase(),{phase:'conflict',flowId});
@@ -1402,7 +1417,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(current!==generation)throw new PublicationError('unknown','The session changed. This publication outcome cannot be verified here.');
   const receipt=customerFieldReceipt(response,value,flowId,attempt.draftRevision);
   if(receipt&&matchesCustomerPublication(receipt,attempt.verifiedPublication)){customerPublicationAttempts.delete(key);customerPublications.set(tenantId,{phase:'published',...metadata,receipt});return receipt;}
-  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){signOut();throw new PublicationError('unknown','Sign in again to check this same publication attempt.');}
+  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new PublicationError('unknown','Sign in again to check this same publication attempt.');}
   const statuses:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,CONFLICT:409,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
   if(!frozen&&exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===statuses[value.code]){customerPublicationAttempts.delete(key);if(prior?.phase==='published')customerPublications.set(tenantId,prior);else customerPublications.delete(tenantId);ownerDrafts.set(tenantId,{phase:'conflict',flowId});throw new PublicationError('rejected',value.code==='UNSUPPORTED_CONFIG'?'Informational-field publication is unavailable in this workspace. The staging capability and service configuration must be supported.':'Publication was rejected. Load the current draft before reviewing another explicit publication.');}
   unknown();throw new PublicationError('unknown','Publication remains unverified. This response does not prove an earlier attempt failed; keep the same frozen revision and origin.');
@@ -1421,7 +1436,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    if(current!==generation)throw new PublicationError('unknown','The session changed. This publication outcome cannot be verified here.');
    const receipt=customerFieldReceipt(response,value,flowId,expectedDraftRevision);
    if(receipt&&matchesCustomerPublication(receipt,attempt.verifiedPublication)){customerPublicationAttempts.delete(key);customerPublications.set(tenantId,{phase:'published',...metadata,receipt});return receipt;}
-   if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')signOut();
+   if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();
    throw new PublicationError('unknown','No matching authoritative publication receipt was verified for this flow and revision. A missing, different or unavailable current pointer does not prove the attempt failed.');
   }finally{if(current===generation)customerPublicationReads.delete(tenantId);}
  }
@@ -1454,7 +1469,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(current!==generation)throw new PublicationError('unknown','The session changed. This publication outcome cannot be verified here.');
   const receipt=conditionalReceipt(response,value,flowId,attempt.draftRevision);
   if(receipt&&matchesConditionalPublication(receipt,attempt.verifiedPublication)){conditionalPublicationAttempts.delete(key);conditionalPublications.set(tenantId,{phase:'published',...metadata,receipt});return receipt;}
-  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){signOut();throw new PublicationError('unknown','Sign in again to check this same publication attempt.');}
+  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new PublicationError('unknown','Sign in again to check this same publication attempt.');}
   const statuses:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,CONFLICT:409,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
   if(!frozen&&exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===statuses[value.code]){conditionalPublicationAttempts.delete(key);if(prior?.phase==='published')conditionalPublications.set(tenantId,prior);else conditionalPublications.delete(tenantId);ownerDrafts.set(tenantId,{phase:'conflict',flowId});throw new PublicationError('rejected',value.code==='UNSUPPORTED_CONFIG'?'Informational-field publication is unavailable in this workspace. The staging capability and service configuration must be supported.':'Publication was rejected. Load the current draft before reviewing another explicit publication.');}
   unknown();throw new PublicationError('unknown','Publication remains unverified. This response does not prove an earlier attempt failed; keep the same frozen revision and origin.');
@@ -1473,7 +1488,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    if(current!==generation)throw new PublicationError('unknown','The session changed. This publication outcome cannot be verified here.');
    const receipt=conditionalReceipt(response,value,flowId,expectedDraftRevision);
    if(receipt&&matchesConditionalPublication(receipt,attempt.verifiedPublication)){conditionalPublicationAttempts.delete(key);conditionalPublications.set(tenantId,{phase:'published',...metadata,receipt});return receipt;}
-   if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')signOut();
+   if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();
    throw new PublicationError('unknown','No matching authoritative publication receipt was verified for this flow and revision. A missing, different or unavailable current pointer does not prove the attempt failed.');
   }finally{if(current===generation)conditionalPublicationReads.delete(tenantId);}
  }
@@ -1495,7 +1510,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const at=generation,credential=token!;let response:Response,value:unknown;
   try{response=await transport(bookingApiOrigin!+'/api/paid-customer-field-flows/'+flowId+'/versions?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});value=await response.json();}catch{throw new PublicationError('not_sent','Version history remains unverified. This read does not resolve any uncertain action.');}
   if(at!==generation||fieldHistoryReads.get(key)!==sequence)throw new PublicationError('not_sent','The session or history selection changed. Refresh the selected form history.');
-  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')signOut();
+  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();
   const data=response.status===200&&exact(value,['ok','data'])&&value.ok===true?value.data:undefined;
   if(!exact(data,['flowId','versions'])||data.flowId!==flowId||!Array.isArray(data.versions)||data.versions.length<1||data.versions.length>50)throw new PublicationError('not_sent','The mixed version history could not be validated.');
   const versions:CustomerFieldVersion[]=[],ids=new Set<string>(),installs=new Set<string>();let previous:number|undefined,currentCount=0,v5=false;
@@ -1528,7 +1543,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(receipt&&sameFieldInstallation(receipt,attempt.targetPublication)){fieldRollbackAttempts.delete(key);fieldRollbacks.set(tenantId,{phase:'verified',flowId,receipt});return receipt;}
   const codes:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,CONFLICT:409,UNSUPPORTED_CONFIG:422};
   if(exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===codes[value.code]){fieldRollbackAttempts.delete(key);if(previous?.phase==='verified')fieldRollbacks.set(tenantId,previous);else fieldRollbacks.delete(tenantId);throw new PublicationError('rejected','Rollback was rejected. Refresh history and review eligibility before any new explicit action.');}
-  unknown();if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')signOut();throw new PublicationError('unknown','Rollback outcome remains unverified. Check the frozen target receipt without repeating rollback.');
+  unknown();if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();throw new PublicationError('unknown','Rollback outcome remains unverified. Check the frozen target receipt without repeating rollback.');
  }
  async function reconcileCustomerFieldRollback(tenantId:string):Promise<CustomerFieldRollbackReceipt>{
   if(!uuid(tenantId)||!userId)throw new PublicationError('not_sent','Sign in with the same account and business.');tenantId=tenantId.toLowerCase();const key=userId.toLowerCase()+':'+tenantId,attempt=fieldRollbackAttempts.get(key),state=fieldRollbacks.get(tenantId);
@@ -1539,7 +1554,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    if(at!==generation||fieldRollbackAttempts.get(key)!==attempt)throw new PublicationError('unknown','The session changed. The rollback remains unverified.');
    const receipt=fieldRollbackReceipt(response,value,attempt.flowId);
    if(receipt&&sameFieldInstallation(receipt,attempt.targetPublication)){fieldRollbackAttempts.delete(key);fieldRollbacks.set(tenantId,{phase:'verified',flowId:attempt.flowId,receipt});return receipt;}
-   if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')signOut();throw new PublicationError('unknown','The current receipt does not verify the frozen target and installation. Rollback remains locked; do not repeat the writer.');
+   if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();throw new PublicationError('unknown','The current receipt does not verify the frozen target and installation. Rollback remains locked; do not repeat the writer.');
   }finally{if(at===generation)fieldRollbackReads.delete(tenantId);}
  }
  const conditionalInstallReceipt=(value:unknown):ConditionalInstallReceipt|undefined=>{
@@ -1559,7 +1574,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const at=generation,credential=token!;let response:Response,value:unknown;
   try{response=await transport(bookingApiOrigin!+'/api/paid-conditional-customer-field-flows/'+flowId+'/versions?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});value=await response.json();}catch{throw new PublicationError('not_sent','Version history remains unverified. This read does not resolve any uncertain action.');}
   if(at!==generation||conditionalHistoryReads.get(key)!==sequence)throw new PublicationError('not_sent','The session or history selection changed. Refresh the selected form history.');
-  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')signOut();
+  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();
   const data=response.status===200&&exact(value,['ok','data'])&&value.ok===true?value.data:undefined;
   if(!exact(data,['flowId','versions'])||data.flowId!==flowId||!Array.isArray(data.versions)||data.versions.length<1||data.versions.length>50)throw new PublicationError('not_sent','The mixed version history could not be validated.');
   const versions:ConditionalVersion[]=[],ids=new Set<string>(),installs=new Set<string>();let previous:number|undefined,currentCount=0,v6=false;
@@ -1593,7 +1608,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(receipt&&sameConditionalInstallation(receipt,attempt.targetPublication)){conditionalRollbackAttempts.delete(key);conditionalRollbacks.set(tenantId,{phase:'verified',flowId,receipt});return receipt;}
   const codes:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,CONFLICT:409,UNSUPPORTED_CONFIG:422};
   if(exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===codes[value.code]){conditionalRollbackAttempts.delete(key);if(previous?.phase==='verified')conditionalRollbacks.set(tenantId,previous);else conditionalRollbacks.delete(tenantId);throw new PublicationError('rejected','Rollback was rejected. Refresh history and review eligibility before any new explicit action.');}
-  unknown();if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')signOut();throw new PublicationError('unknown','Rollback outcome remains unverified. Check the frozen target receipt without repeating rollback.');
+  unknown();if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();throw new PublicationError('unknown','Rollback outcome remains unverified. Check the frozen target receipt without repeating rollback.');
  }
  async function reconcileConditionalRollback(tenantId:string):Promise<ConditionalRollbackReceipt>{
   if(!uuid(tenantId)||!userId)throw new PublicationError('not_sent','Sign in with the same account and business.');tenantId=tenantId.toLowerCase();const key=userId.toLowerCase()+':'+tenantId,attempt=conditionalRollbackAttempts.get(key),state=conditionalRollbacks.get(tenantId);
@@ -1604,7 +1619,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    if(at!==generation||conditionalRollbackAttempts.get(key)!==attempt)throw new PublicationError('unknown','The session changed. The rollback remains unverified.');
    const receipt=conditionalRollbackReceipt(response,value,attempt.flowId);
    if(receipt&&sameConditionalInstallation(receipt,attempt.targetPublication)){conditionalRollbackAttempts.delete(key);conditionalRollbacks.set(tenantId,{phase:'verified',flowId:attempt.flowId,receipt});return receipt;}
-   if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')signOut();throw new PublicationError('unknown','The current receipt does not verify the frozen target and installation. Rollback remains locked; do not repeat the writer.');
+   if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED')invalidateAuthenticatedSession();throw new PublicationError('unknown','The current receipt does not verify the frozen target and installation. Rollback remains locked; do not repeat the writer.');
   }finally{if(at===generation)conditionalRollbackReads.delete(tenantId);}
  }
  const rollbackAuthority=(tenantId:string,flowId:string)=>{
@@ -1633,7 +1648,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(receipt&&samePublication(receipt,attempt.targetPublication)){const result=Object.freeze({flowId,...receipt});rollbacks.set(tenantId,{phase:'verified',flowId,receipt:result});publications.set(tenantId,{phase:'published',flowId,receipt});return result;}
   const codes:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,CONFLICT:409,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
   if(exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===codes[value.code]){rollbacks.delete(tenantId);throw new PublicationError('rejected','Rollback was rejected. Refresh version history and review the current version and catalog eligibility before another explicit action.');}
-  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){signOut();throw new PublicationError('unknown','Sign in again to check this form current receipt.');}
+  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new PublicationError('unknown','Sign in again to check this form current receipt.');}
   unknown();throw new PublicationError('unknown','Rollback outcome is unverified. Its receipt could not be validated; check the current receipt without repeating rollback.');
  }
  async function reconcilePaidSimpleRollback(tenantId:string):Promise<PaidSimpleRollbackReceipt>{
@@ -1676,7 +1691,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(at!==generation||userId!==actor)throw new BusinessOnboardingError('unknown','The signed-in account changed. This creation outcome cannot be verified here.');
   const result=exact(value,['ok','data'])&&value.ok===true&&response.status===200?BusinessProfile.safeParse(value.data):undefined;
   if(result?.success&&result.data.businessType===body.businessType){const profile=Object.freeze({...result.data});businessCreation={phase:'created',attempt:body,profile};return profile;}
-  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessOnboardingError('unknown','Sign in again with the same account to verify this creation attempt.');}
+  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new BusinessOnboardingError('unknown','Sign in again with the same account to verify this creation attempt.');}
   const codes:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,CONFLICT:409,NOT_AVAILABLE:404,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
   if(prior.phase!=='unknown'&&exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===codes[value.code]){
    businessCreation=value.code==='UNSUPPORTED_CONFIG'?{phase:'unavailable'}:{phase:'ready'};
@@ -1702,12 +1717,12 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const readOptions={method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal} as const;
   try{
    ensure();let response=await wait(transport(base.origin+`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,{...readOptions,headers:{apikey:config.publishableKey,Authorization:`Bearer ${credential}`}}));ensure();
-   if(response.status===401){signOut();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
+   if(response.status===401){invalidateAuthenticatedSession();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
    if(!response.ok)throw new PaymentAttentionError('UNVERIFIED','Fresh owner membership could not be verified.');
    const memberships=rows(await wait(response.json()));ensure();
    if(!memberships.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string')||!memberships.some(row=>String(row.tenant_id).toLowerCase()===tenantId&&row.role==='BUSINESS_OWNER'))throw new PaymentAttentionError('FORBIDDEN','Only an active business owner can mark attention as reviewed.');
    response=await wait(transport(bookingApiOrigin+'/api/payment-attention/'+encodeURIComponent(receiptId)+'/acknowledgment?tenantId='+encodeURIComponent(tenantId),{...readOptions,method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:'{}'}));ensure();
-   if(response.status===401){signOut();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
+   if(response.status===401){invalidateAuthenticatedSession();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
    const value:unknown=await wait(response.json());ensure();
    if(response.status===200&&exact(value,['ok','data'])&&value.ok===true&&validPaymentAttentionAcknowledgment(value.data,tenantId,receiptId))return Object.freeze(value.data);
    if(exact(value,['ok','code'])&&value.ok===false){
@@ -1744,7 +1759,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   }
   const options={cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal} as const;
   const headers={Authorization:`Bearer ${credential}`};
-  const signedOut=()=>{signOut();return new BookingCancellationError('UNAUTHENTICATED','Sign in again to check the latest booking state.',sent?'rejected':'not_sent');};
+  const signedOut=()=>{invalidateAuthenticatedSession();return new BookingCancellationError('UNAUTHENTICATED','Sign in again to check the latest booking state.',sent?'rejected':'not_sent');};
   const reject=(status:number,value:unknown)=>{
    if(!exact(value,['ok','code'])||value.ok!==false)return unverified();
    const delivery=sent?'rejected':'not_sent';
@@ -1821,12 +1836,12 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const readOptions={method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal} as const;
   try{
    ensure();let response=await wait(transport(base.origin+`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,{...readOptions,headers:{apikey:config.publishableKey,Authorization:`Bearer ${credential}`}}));ensure();
-   if(response.status===401){signOut();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
+   if(response.status===401){invalidateAuthenticatedSession();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
    if(!response.ok)throw new PaymentAttentionError('UNVERIFIED','Fresh owner membership could not be verified.');
    const memberships=rows(await wait(response.json()));ensure();
    if(!memberships.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string')||!memberships.some(row=>String(row.tenant_id).toLowerCase()===tenantId&&['BUSINESS_OWNER','BUSINESS_STAFF'].includes(String(row.role))))throw new PaymentAttentionError('FORBIDDEN','An authenticated member of this business can load payment attention.');
    response=await wait(transport(bookingApiOrigin+'/api/payment-attention?tenantId='+encodeURIComponent(tenantId)+'&limit='+String(query.limit??25)+(query.cursor?'&cursor='+encodeURIComponent(query.cursor):''),{...readOptions,headers:{Authorization:`Bearer ${credential}`}}));ensure();
-   if(response.status===401){signOut();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
+   if(response.status===401){invalidateAuthenticatedSession();throw new PaymentAttentionError('UNAUTHENTICATED','Please sign in again before loading payment attention.');}
    const value:unknown=await wait(response.json());ensure();
    if(response.status===200&&exact(value,['ok','data'])&&value.ok===true&&validPaymentAttentionPage(value.data,tenantId)&&value.data.items.length<=(query.limit??25)){for(const item of value.data.items)Object.freeze(item);Object.freeze(value.data.items);return Object.freeze(value.data);}
    if(exact(value,['ok','code'])&&value.ok===false){
@@ -1854,12 +1869,12 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const readOptions={method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal} as const;
   try{
    ensure();let response=await wait(transport(base.origin+`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(actor)}`,{...readOptions,headers:{apikey:config.publishableKey,Authorization:`Bearer ${credential}`}}));ensure();
-   if(response.status===401){signOut();throw new BookingFormAnswersError('UNAUTHENTICATED','Please sign in again before loading saved answers.');}
+   if(response.status===401){invalidateAuthenticatedSession();throw new BookingFormAnswersError('UNAUTHENTICATED','Please sign in again before loading saved answers.');}
    if(!response.ok)throw new BookingFormAnswersError('UNVERIFIED','Fresh owner membership could not be verified.');
    const memberships=rows(await wait(response.json()));ensure();
    if(!memberships.every(row=>exact(row,['tenant_id','role'])&&uuid(row.tenant_id)&&typeof row.role==='string')||!memberships.some(row=>String(row.tenant_id).toLowerCase()===tenantId&&row.role==='BUSINESS_OWNER'))throw new BookingFormAnswersError('FORBIDDEN','Only an authenticated owner of this business can load saved answers.');
    response=await wait(transport(bookingApiOrigin+'/api/booking-form-answers?tenantId='+encodeURIComponent(tenantId)+'&bookingId='+encodeURIComponent(bookingId),{...readOptions,headers:{Authorization:`Bearer ${credential}`}}));ensure();
-   if(response.status===401){signOut();throw new BookingFormAnswersError('UNAUTHENTICATED','Please sign in again before loading saved answers.');}
+   if(response.status===401){invalidateAuthenticatedSession();throw new BookingFormAnswersError('UNAUTHENTICATED','Please sign in again before loading saved answers.');}
    const value:unknown=await wait(response.json());ensure();
    if(response.status===200&&exact(value,['ok','data'])&&value.ok===true){const result=OwnerBookingFormAnswers.safeParse(value.data);if(result.success&&result.data.tenantId===tenantId&&result.data.bookingId===bookingId){for(const answer of result.data.answers)Object.freeze(answer);Object.freeze(result.data.answers);if(result.data.provenance)Object.freeze(result.data.provenance);return Object.freeze(result.data);}}
    if(exact(value,['ok','code'])&&value.ok===false){
@@ -1881,7 +1896,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    headers:{Authorization:`Bearer ${token}`},...(signal?{signal}:{}),
   });
   if(signal?.aborted||context!==generation||response.redirected)throw unavailable();
-  if(response.status===401){signOut();throw unavailable();}
+  if(response.status===401){invalidateAuthenticatedSession();throw unavailable();}
   if(response.status!==200)throw unavailable();
   const body:unknown=await response.json();
   if(signal?.aborted||context!==generation||!exact(body,['ok','data'])||body.ok!==true)throw unavailable();
@@ -1922,7 +1937,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const readOptions={method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal} as const;
   const authorization={Authorization:`Bearer ${credential}`};
   const handleAuthentication=(response:Response)=>{
-   if(response.status===401){signOut();throw new ReadError('UNAUTHENTICATED');}
+   if(response.status===401){invalidateAuthenticatedSession();throw new ReadError('UNAUTHENTICATED');}
   };
   try{
    ensureCurrent();
@@ -2012,7 +2027,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   let response:Response,value:unknown;
   try{response=await transport(bookingApiOrigin+'/api/confirmation-receipts?tenantId='+encodeURIComponent(tenantId)+'&bookingId='+encodeURIComponent(bookingId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`},...(signal?{signal}:{})});}catch{requireCurrent();throw new ConfirmationReceiptStatusError('UNVERIFIED','Receipt recording status could not be verified.');}
   requireCurrent();
-  if(response.status===401){signOut();throw new ConfirmationReceiptStatusError('UNAUTHENTICATED','Please sign in again before checking recorded receipts.');}
+  if(response.status===401){invalidateAuthenticatedSession();throw new ConfirmationReceiptStatusError('UNAUTHENTICATED','Please sign in again before checking recorded receipts.');}
   try{value=await response.json();}catch{requireCurrent();throw new ConfirmationReceiptStatusError('UNVERIFIED','Receipt recording status could not be verified.');}
   requireCurrent();
   if(response.status===200&&exact(value,['ok','data'])&&value.ok===true){const receipt=ConfirmationReceiptStatus.safeParse(value.data);if(receipt.success&&receipt.data.tenantId===tenantId&&receipt.data.bookingId===bookingId)return receipt.data;}
@@ -2040,7 +2055,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   let response:Response,value:unknown;
   try{response=await transport(bookingApiOrigin+'/api/confirmation-receipt-history?tenantId='+encodeURIComponent(tenantId)+'&bookingId='+encodeURIComponent(bookingId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`},...(signal?{signal}:{})});}catch{requireCurrent();throw new ConfirmationReceiptHistoryError('UNVERIFIED','Receipt history could not be verified.');}
   requireCurrent();
-  if(response.status===401){signOut();throw new ConfirmationReceiptHistoryError('UNAUTHENTICATED','Please sign in again before checking recorded receipts.');}
+  if(response.status===401){invalidateAuthenticatedSession();throw new ConfirmationReceiptHistoryError('UNAUTHENTICATED','Please sign in again before checking recorded receipts.');}
   try{value=await response.json();}catch{requireCurrent();throw new ConfirmationReceiptHistoryError('UNVERIFIED','Receipt history could not be verified.');}
   requireCurrent();
   if(response.status===200&&exact(value,['ok','data'])&&value.ok===true){const receipt=ConfirmationReceiptHistory.safeParse(value.data);if(receipt.success&&receipt.data.tenantId===tenantId&&receipt.data.bookingId===bookingId){for(const row of receipt.data.receipts)Object.freeze(row);Object.freeze(receipt.data.receipts);return Object.freeze(receipt.data);}}
@@ -2065,7 +2080,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   let response:Response,value:unknown;
   try{response=await transport(bookingApiOrigin+'/api/notification-planner-config?tenantId='+encodeURIComponent(tenantId),{method:frozen?'POST':'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`,...(frozen?{'Content-Type':'application/json'}:{})},...(frozen?{body}:{})});}catch{throw new NotificationPlannerError(frozen?'unknown':'not_sent',frozen?'Save outcome is unverified. Explicitly read the current configuration; do not repeat the old revision.':'Notification settings could not be read.');}
   if(!current())throw new NotificationPlannerError(frozen?'unknown':'not_sent','The signed-in account changed. No planner receipt was accepted.');
-  if(response.status===401){signOut();throw new NotificationPlannerError(frozen?'unknown':'not_sent','Please sign in again before checking notification settings.');}
+  if(response.status===401){invalidateAuthenticatedSession();throw new NotificationPlannerError(frozen?'unknown':'not_sent','Please sign in again before checking notification settings.');}
   try{value=await response.json();}catch{throw new NotificationPlannerError(frozen?'unknown':'not_sent','The notification planner receipt could not be verified.');}
   if(!current())throw new NotificationPlannerError(frozen?'unknown':'not_sent','The signed-in account changed. No planner receipt was accepted.');
   if(exact(value,['ok','code'])&&value.ok===false){
@@ -2093,7 +2108,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   let response:Response,value:unknown;
   try{response=await transport(bookingApiOrigin+'/api/profile?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});value=await response.json();}catch{throw new BusinessOnboardingError('not_sent','The business profile could not be verified.');}
   if(!current())throw new BusinessOnboardingError('not_sent','The signed-in account changed. Check this business again.');
-  if(response.status===401){signOut();throw new BusinessOnboardingError('not_sent','Please sign in again.');}
+  if(response.status===401){invalidateAuthenticatedSession();throw new BusinessOnboardingError('not_sent','Please sign in again.');}
   const data=exact(value,['ok','data'])&&value.ok===true?value.data:undefined,profile=exact(data,['schemaVersion','profile'])&&data.schemaVersion===1?data.profile:undefined;
   if(response.status!==200||!exact(profile,['id','name','slug','timezone','currency','status'])||typeof profile.id!=='string'||profile.id.toLowerCase()!==tenantId||typeof profile.name!=='string'||!profile.name.trim()||typeof profile.slug!=='string'||!profile.slug||!BusinessTimezone.safeParse(profile.timezone).success||!CurrencyCode.safeParse(profile.currency).success||profile.status!=='active')throw new BusinessOnboardingError('not_sent','The active business profile could not be verified.');
   return Object.freeze({tenantId,name:profile.name,slug:profile.slug,timezone:profile.timezone as string,currency:profile.currency as string,status:'active'});
@@ -2187,7 +2202,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    const query=new URLSearchParams({tenantId,serviceId,from:new Date(start).toISOString(),to:new Date(end-1).toISOString()});
    const response=await transport(api+'/api/availability?'+query,{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${context.credential}`},signal:context.signal});
    context.ensure();
-   if(response.status===401){signOut();context.ensure();}
+   if(response.status===401){invalidateAuthenticatedSession();context.ensure();}
    if(response.status!==200)throw unverified();
    const data:unknown=await response.json();
    context.ensure();
@@ -2225,7 +2240,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   let response:Response,value:unknown;
   try{response=await transport(bookingApiOrigin+'/api/profile?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`},...(signal?{signal}:{})});value=await response.json();}catch{throw new BusinessOnboardingError('not_sent','Business currency remains unverified.');}
   if(signal?.aborted||at!==generation||actor!==userId)throw new BusinessOnboardingError('not_sent','The signed-in account changed. Check the business again.');
-  if(response.status===401){signOut();throw new BusinessOnboardingError('not_sent','Please sign in again.');}
+  if(response.status===401){invalidateAuthenticatedSession();throw new BusinessOnboardingError('not_sent','Please sign in again.');}
   const data=exact(value,['ok','data'])&&value.ok===true?value.data:undefined,profile=exact(data,['schemaVersion','profile'])&&data.schemaVersion===1?data.profile:undefined;
   if(response.status!==200||!exact(profile,['id','name','slug','timezone','currency','status'])||typeof profile.id!=='string'||profile.id.toLowerCase()!==tenantId||typeof profile.name!=='string'||!profile.name.trim()||typeof profile.slug!=='string'||!profile.slug||!BusinessTimezone.safeParse(profile.timezone).success||profile.status!=='active'||!CurrencyCode.safeParse(profile.currency).success)throw new BusinessOnboardingError('not_sent','The active business currency profile could not be verified.');
   return Object.freeze({tenantId,currency:profile.currency as string,timezone:profile.timezone as string});
@@ -2245,7 +2260,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(at!==generation||actor!==userId)throw new BusinessOnboardingError('unknown','The account changed. This offer outcome cannot be verified here.');
   const result=response.status===200&&exact(value,['ok','data'])&&value.ok===true?SimpleOfferReceipt.safeParse(value.data):undefined;
   if(result?.success&&result.data.tenantId===tenantId&&result.data.service.name===body.name&&result.data.service.description===body.description&&result.data.service.price.amount===body.price.amount&&result.data.service.price.currency===body.price.currency&&result.data.service.durationMinutes===body.durationMinutes){const receipt=Object.freeze({...result.data,service:Object.freeze({...result.data.service,price:Object.freeze({...result.data.service.price})})});uncertainOffers.delete(actor+':'+tenantId);offers.set(tenantId,{phase:'created',attempt:body,receipt});return receipt;}
-  if(response.status===401&&exact(value,['ok','code'])&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessOnboardingError('unknown','Sign in again with the same account to check the frozen attempt.');}
+  if(response.status===401&&exact(value,['ok','code'])&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new BusinessOnboardingError('unknown','Sign in again with the same account to check the frozen attempt.');}
   const codes:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,CONFLICT:409,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
   if(!prior&&exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===codes[value.code]){uncertainOffers.delete(actor+':'+tenantId);offers.delete(tenantId);throw new BusinessOnboardingError(value.code==='UNSUPPORTED_CONFIG'?'unavailable':'rejected',value.code==='UNSUPPORTED_CONFIG'?'Offer authoring is unavailable. The server staging capability is disabled.':'Offer creation was rejected. Check current owner access and reviewed details.');}
   offers.set(tenantId,{phase:'unknown',attempt:body});throw new BusinessOnboardingError('unknown','Offer creation remains unverified. This response does not prove an earlier attempt failed. Keep the original frozen details and key.');
@@ -2262,7 +2277,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   let response:Response,value:unknown;
   try{response=await transport(bookingApiOrigin+'/api/profile?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});value=await response.json();}catch{throw new BusinessOnboardingError('not_sent','Business currency remains unverified.');}
   if(at!==generation||actor!==userId)throw new BusinessOnboardingError('not_sent','The signed-in account changed. Check the business again.');
-  if(response.status===401){signOut();throw new BusinessOnboardingError('not_sent','Please sign in again.');}
+  if(response.status===401){invalidateAuthenticatedSession();throw new BusinessOnboardingError('not_sent','Please sign in again.');}
   const data=exact(value,['ok','data'])&&value.ok===true?value.data:undefined,profile=exact(data,['schemaVersion','profile'])&&data.schemaVersion===1?data.profile:undefined;
   if(response.status!==200||!exact(profile,['id','name','slug','timezone','currency','status'])||typeof profile.id!=='string'||profile.id.toLowerCase()!==tenantId||typeof profile.name!=='string'||!profile.name.trim()||typeof profile.slug!=='string'||!profile.slug||!BusinessTimezone.safeParse(profile.timezone).success||profile.status!=='active'||!CurrencyCode.safeParse(profile.currency).success)throw new BusinessOnboardingError('not_sent','The active business currency profile could not be verified.');
   return Object.freeze({tenantId,currency:profile.currency as string,timezone:profile.timezone as string});
@@ -2282,7 +2297,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(at!==generation||actor!==userId?.toLowerCase())throw new BusinessOnboardingError('unknown','The account changed. This offer outcome cannot be verified here.');
   const result=response.status===200&&exact(value,['ok','data'])&&value.ok===true?DetailingOfferReceipt.safeParse(value.data):undefined;
   if(result?.success&&result.data.tenantId===tenantId&&JSON.stringify(result.data.service)===JSON.stringify(buildDetailingService(result.data.service.id,tenantId,body))){const receipt=immutableDetailing(result.data);uncertainDetailing.delete(actor+':'+tenantId);detailingOffers.set(tenantId,{phase:'created',attempt:body,receipt});return receipt;}
-  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessOnboardingError('unknown','Sign in again with the same account to check the frozen attempt.');}
+  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new BusinessOnboardingError('unknown','Sign in again with the same account to check the frozen attempt.');}
   const codes:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,CONFLICT:409,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
   if(!prior&&exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===codes[value.code]){uncertainDetailing.delete(actor+':'+tenantId);detailingOffers.delete(tenantId);throw new BusinessOnboardingError(value.code==='UNSUPPORTED_CONFIG'?'unavailable':'rejected',value.code==='UNSUPPORTED_CONFIG'?'Offer authoring is unavailable. The server staging capability is disabled.':'Offer creation was rejected. Check current owner access and reviewed details.');}
   detailingOffers.set(tenantId,{phase:'unknown',attempt:body});throw new BusinessOnboardingError('unknown','Offer creation remains unverified. This response does not prove an earlier attempt failed. Keep the original frozen details and key.');
@@ -2294,7 +2309,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(at!==generation||actor!==userId)throw new BusinessOnboardingError('not_sent','The signed-in account changed.');let response:Response,value:unknown;
   try{response=await transport(bookingApiOrigin+'/api/catalog/detailing-offers/'+serviceId.toLowerCase()+'?tenantId='+context.tenantId,{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`}});value=await response.json();}catch{throw new BusinessOnboardingError('not_sent','Detailing catalog read remains unverified.');}
   if(at!==generation||actor!==userId)throw new BusinessOnboardingError('not_sent','The signed-in account changed.');
-  if(response.status===401){signOut();throw new BusinessOnboardingError('not_sent','Please sign in again.');}
+  if(response.status===401){invalidateAuthenticatedSession();throw new BusinessOnboardingError('not_sent','Please sign in again.');}
   const parsed=response.status===200&&exact(value,['ok','data'])&&value.ok===true?DetailingOfferReceipt.safeParse(value.data):undefined;
   if(!parsed?.success||parsed.data.tenantId!==context.tenantId||parsed.data.service.id!==serviceId.toLowerCase()||parsed.data.service.currency!==context.currency)throw new BusinessOnboardingError('not_sent','The current detailing catalog receipt could not be verified.');
   return immutableDetailing(parsed.data);
@@ -2319,7 +2334,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(at!==generation||actor!==userId)throw new BusinessOnboardingError('unknown','The account changed. This scheduling outcome cannot be verified here.');
   const result=response.status===200&&exact(value,['ok','data'])&&value.ok===true?OfferSchedulingReceipt.safeParse(value.data):undefined;
   if(result?.success&&result.data.tenantId===tenantId&&result.data.serviceId===serviceId&&schedulingReceiptMatches(result.data,body)){const receipt=result.data;uncertainScheduling.delete(actor+':'+key);scheduling.set(key,{phase:'configured',attempt:body,receipt:JSON.parse(JSON.stringify(receipt)) as OfferSchedulingReceipt});return JSON.parse(JSON.stringify(receipt)) as OfferSchedulingReceipt;}
-  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessOnboardingError('unknown','Sign in with the same account to check the frozen scheduling attempt.');}
+  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new BusinessOnboardingError('unknown','Sign in with the same account to check the frozen scheduling attempt.');}
   const codes:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,CONFLICT:409,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
   if(!prior&&exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===codes[value.code]){uncertainScheduling.delete(actor+':'+key);scheduling.delete(key);throw new BusinessOnboardingError(value.code==='UNSUPPORTED_CONFIG'?'unavailable':'rejected',value.code==='UNSUPPORTED_CONFIG'?'Scheduling authoring is unavailable. The server staging capability is disabled.':'Scheduling was rejected. Check current owner access, hours and existing configuration.');}
   scheduling.set(key,{phase:'unknown',attempt:body});throw new BusinessOnboardingError('unknown','Scheduling remains unverified. This response does not prove an earlier attempt failed. Keep the frozen key and settings.');
@@ -2342,7 +2357,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(at!==generation||actor!==userId?.toLowerCase())throw new BusinessOnboardingError('unknown','The account changed. This scheduling outcome cannot be verified here.');
   const result=response.status===200&&exact(value,['ok','data'])&&value.ok===true?DetailingSchedulingReceipt.safeParse(value.data):undefined;
   if(result?.success&&result.data.tenantId===tenantId&&result.data.serviceId===serviceId&&detailingSchedulingReceiptMatches(result.data,body)){const receipt=result.data;uncertainDetailingScheduling.delete(actor+':'+key);detailingScheduling.set(key,{phase:'configured',attempt:body,receipt:JSON.parse(JSON.stringify(receipt)) as DetailingSchedulingReceipt});return JSON.parse(JSON.stringify(receipt)) as DetailingSchedulingReceipt;}
-  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessOnboardingError('unknown','Sign in with the same account to check the frozen scheduling attempt.');}
+  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new BusinessOnboardingError('unknown','Sign in with the same account to check the frozen scheduling attempt.');}
   const codes:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,NOT_AVAILABLE:404,CONFLICT:409,UNSUPPORTED_CONFIG:422,RATE_LIMITED:429};
   if(!prior&&exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===codes[value.code]){uncertainDetailingScheduling.delete(actor+':'+key);detailingScheduling.delete(key);throw new BusinessOnboardingError(value.code==='UNSUPPORTED_CONFIG'?'unavailable':'rejected',value.code==='UNSUPPORTED_CONFIG'?'Scheduling authoring is unavailable. The server staging capability is disabled.':'Scheduling was rejected. Check current owner access, hours and existing configuration.');}
   detailingScheduling.set(key,{phase:'unknown',attempt:body});throw new BusinessOnboardingError('unknown','Scheduling remains unverified. This response does not prove an earlier attempt failed. Keep the frozen key and settings.');
@@ -2370,7 +2385,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const result=exact(value,['ok','data'])&&value.ok===true&&response.status===200?BusinessProfile.safeParse(value.data):undefined;
   if(result?.success&&result.data.tenantId===tenantId&&result.data.businessType===body.businessType){const profile=Object.freeze({...result.data});profileInitializations.set(tenantId,{actor,state:{phase:'initialized',attempt:body,profile}});return profile;}
   profileInitializations.set(tenantId,{actor,state:{phase:'unknown',attempt:body}});
-  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessOnboardingError('unknown','Sign in again with the same account to verify this frozen initialization.');}
+  if(response.status===401&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new BusinessOnboardingError('unknown','Sign in again with the same account to verify this frozen initialization.');}
   const codes:Record<string,number>={INVALID_REQUEST:400,FORBIDDEN:403,CONFLICT:409,UNSUPPORTED_CONFIG:422};
   if(prior?.state.phase!=='unknown'&&exact(value,['ok','code'])&&value.ok===false&&typeof value.code==='string'&&response.status===codes[value.code]){if(value.code==='UNSUPPORTED_CONFIG')profileInitializations.set(tenantId,{actor,state:{phase:'unavailable'}});else profileInitializations.delete(tenantId);throw new BusinessOnboardingError(value.code==='UNSUPPORTED_CONFIG'?'unavailable':'rejected','Business type initialization was rejected or is unavailable. Recheck the current business type before another reviewed attempt.');}
   throw new BusinessOnboardingError('unknown','Business type initialization remains unverified. A read or later rejection cannot prove which attempt succeeded. Keep the same frozen key and type.');
@@ -2389,7 +2404,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(result?.success&&result.data.tenantId===tenantId.toLowerCase())return Object.freeze({status:'initialized',profile:Object.freeze({...result.data})});
   if(exact(value,['ok','code'])&&value.ok===false){
    if(response.status===404&&value.code==='NOT_AVAILABLE')return Object.freeze({status:'uninitialized',tenantId:tenantId.toLowerCase()});
-   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessOnboardingError('not_sent','Please sign in again to check this business type.');}
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new BusinessOnboardingError('not_sent','Please sign in again to check this business type.');}
    if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new BusinessOnboardingError('unavailable','Business profile onboarding is unavailable in this workspace.');
    if(response.status===403&&value.code==='FORBIDDEN')throw new BusinessOnboardingError('not_sent','Only an authorized owner can check this business type.');
   }
@@ -2412,7 +2427,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   let response:Response,value:unknown;
   try{response=await transport(base.origin+'/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.'+encodeURIComponent(context.actor),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{apikey:config.publishableKey,Authorization:`Bearer ${context.credential}`}});}catch{context.ensure();throw new BusinessImportDraftError('UNVERIFIED','Current owner membership could not be checked.');}
   context.ensure();
-  if(response.status===401){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again to review business import drafts.');}
+  if(response.status===401){invalidateAuthenticatedSession();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again to review business import drafts.');}
   if(!response.ok)throw new BusinessImportDraftError('UNVERIFIED','Current owner membership could not be checked.');
   try{value=await response.json();}catch{throw new BusinessImportDraftError('UNVERIFIED','Current owner membership could not be checked.');}
   context.ensure();
@@ -2433,7 +2448,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const receipt=exact(value,['ok','data'])&&value.ok===true&&response.status===200?businessImportReceipt(value.data,context.tenantId):undefined;
   if(receipt&&receipt.candidateCount===parsed.data.candidates.length)return receipt;
   if(exact(value,['ok','code'])&&value.ok===false){
-   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again before saving an import draft.');}
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again before saving an import draft.');}
    if(response.status===403&&value.code==='FORBIDDEN')throw new BusinessImportDraftError('FORBIDDEN','Only a verified owner of this business can save an import draft.');
    if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new BusinessImportDraftError('UNAVAILABLE','Business import drafts are unavailable in this staging API. Nothing was saved.');
    if(response.status===400&&value.code==='INVALID_REQUEST')throw new BusinessImportDraftError('INVALID_REQUEST','The pending draft was rejected. Review its fields and source evidence.');
@@ -2454,7 +2469,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   const receipt=exact(value,['ok','data'])&&value.ok===true&&response.status===200?businessImportReceipt(value.data,context.tenantId):undefined;
   if(receipt)return receipt;
   if(exact(value,['ok','code'])&&value.ok===false){
-   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again before discovering website facts.');}
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again before discovering website facts.');}
    if(response.status===403&&value.code==='FORBIDDEN')throw new BusinessImportDraftError('FORBIDDEN','Only a verified owner of this business can discover website facts.');
    if(response.status===400&&value.code==='INVALID_REQUEST')throw new BusinessImportDraftError('INVALID_REQUEST','The website page URL was rejected. Use a public HTTPS page without a query or custom port.');
    if(response.status===404&&value.code==='NOT_AVAILABLE')throw new BusinessImportDraftError('NOT_AVAILABLE','No usable public page metadata was found. Nothing was saved.');
@@ -2477,7 +2492,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    if(receipt&&receipt.draftId===draftId&&parsed.success&&receipt.candidateCount===parsed.data.candidates.length)return immutableDetailing({...receipt,draft:parsed.data}) as BusinessImportDraftDetails;
   }
   if(exact(value,['ok','code'])&&value.ok===false){
-   if(response.status===401&&value.code==='UNAUTHENTICATED'){signOut();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again to read this import draft.');}
+   if(response.status===401&&value.code==='UNAUTHENTICATED'){invalidateAuthenticatedSession();throw new BusinessImportDraftError('UNAUTHENTICATED','Sign in again to read this import draft.');}
    if(response.status===403&&value.code==='FORBIDDEN')throw new BusinessImportDraftError('FORBIDDEN','Only a verified owner of this business can read this import draft.');
    if(response.status===404&&value.code==='NOT_AVAILABLE')throw new BusinessImportDraftError('NOT_AVAILABLE','No pending import draft was found for this business and ID.');
    if(response.status===422&&value.code==='UNSUPPORTED_CONFIG')throw new BusinessImportDraftError('UNAVAILABLE','Business import drafts are unavailable in this staging API.');
@@ -2500,7 +2515,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
     });
     context.ensure();
     if(response.redirected)throw Error('Redirected owner result');
-    if(response.status===401){writeDispatched=false;signOut();}
+    if(response.status===401){writeDispatched=false;invalidateAuthenticatedSession();}
     const value:unknown=await response.json();
     context.ensure();
     if(response.status===200)await context.requireOwner(tenantId);
@@ -2530,7 +2545,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
     });
     context.ensure();
     if(response.redirected)throw Error('Redirected owner result');
-    if(response.status===401){writeDispatched=false;signOut();}
+    if(response.status===401){writeDispatched=false;invalidateAuthenticatedSession();}
     const value:unknown=await response.json();
     context.ensure();
     if(response.status===200)await context.requireOwner(tenantId);
@@ -2549,6 +2564,11 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   paidJourneyVersionHistory,rollbackPaidJourney,paidJourneyRollbackState,publishPaidJourneyDraft,readPaidJourneyRender,loadPaidJourneyCustomerFieldRender,issuePaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldAvailability,holdPaidJourneyCustomerFieldSlot,paidJourneyCustomerFieldHoldState,mockPayPaidJourneyCustomerField,readPaidJourneyCustomerFieldPaymentStatus,paidJourneyCustomerFieldPaymentState,paidJourneyCustomerFieldSessionState,readPaidJourneyOwnerPublication,issuePaidJourneySession,readPaidJourneyAvailability,holdPaidJourneySlot,recoverPaidJourneyHold,paidJourneyHoldState,mockPayPaidJourney,paidJourneyPaymentState,paidJourneyPublicationState,
   /** Opaque local auth epoch for dropping read snapshots; grants no identity or writer authority. */
   authContextRevision():number{return generation;},
+  /** Reports rejection of an established credential, without exposing the account or token. */
+  onAuthenticatedSessionInvalidated(listener:AuthenticatedSessionInvalidationListener){
+   authInvalidationListeners.add(listener);
+   return ()=>{authInvalidationListeners.delete(listener);};
+  },
   /** Identity binding for session-only import recovery; the server still verifies owner authority. */
   businessImportActor():string|undefined{return userId?.toLowerCase();},
   publishPaidJourneyCustomerFieldDraft,readPaidJourneyCustomerFieldOwnerPublication,paidJourneyCustomerFieldPublicationState,savePaidJourneyCustomerFieldDraft,loadPaidJourneyCustomerFieldDraft,paidJourneyCustomerFieldDraftState,savePaidJourneyDraft,loadPaidJourneyDraft,
