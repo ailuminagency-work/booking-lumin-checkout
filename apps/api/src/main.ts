@@ -19,6 +19,7 @@ import {createOwnerBookingPaymentSummaryReader} from './owner-booking-payment-su
 import {createOwnerServiceSlotRescheduler} from './owner-booking-service-reschedule';
 import {createOwnerServiceSlotRescheduleDiscovery} from './owner-booking-service-reschedule-discovery';
 import {createOwnerBookingTestReceiptReader} from './owner-booking-test-receipt';
+import {createOwnerBookingTestInvoiceRepository} from './owner-booking-test-invoice';
 import {createNotificationPlannerConfigApi} from './notification-planner-config';
 import {createConfirmationReceiptStatusReader} from './confirmation-receipt-status';
 import {createConfirmationReceiptHistoryReader} from './confirmation-receipt-history';
@@ -59,6 +60,7 @@ import {createMockPaymentWriter,mockPaymentsEnabled} from './mock-payment';
 import {createCustomerHoldWriter} from './customer-hold';
 import {createCustomerAvailabilityReader} from './customer-availability';
 import {createRentalMockPaymentWriter} from './rental-mock-payment';
+import {createRentalHoldReference,rentalHoldReferenceEnabled} from './rental-hold-reference';
 import {createDraftWriter} from './draft';
 import {readinessFailure} from './readiness-error';
 import { createBookingConfirmation } from './confirmation';
@@ -214,6 +216,9 @@ function main(): void {
     ...(paymentAttentionVisibilityEnabled(process.env)?{ownerPaymentAttention:createOwnerPaymentAttentionReader(pool)}:{}),
     ...(paymentAttentionAcknowledgmentEnabled(process.env)?{ownerPaymentAttentionAcknowledger:createOwnerPaymentAttentionAcknowledger(pool)}:{}),
     ...(ownerBookingOperationsEnabled(process.env)?{bookingFormAnswers:createBookingFormAnswersReader(pool),ownerBookings:createOwnerBookingsListReader(pool),ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),ownerPaymentReviews:createOwnerPaymentReviewsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerBookingPaymentSummary:createOwnerBookingPaymentSummaryReader(pool),ownerBookingTestReceipt:createOwnerBookingTestReceiptReader(pool),ownerBookingCancel:createOwnerBookingCancelWriter(pool)}:{}),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_TEST_INVOICES==='1'&&ownerBookingOperationsEnabled(process.env)&&mockPaymentsEnabled(process.env)?{
+     ownerBookingTestInvoice:createOwnerBookingTestInvoiceRepository(pool),
+    }:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_SERVICE_RESCHEDULE==='1'&&ownerBookingOperationsEnabled(process.env)&&mockPaymentsEnabled(process.env)?{
      ownerServiceReschedule:{discover:createOwnerServiceSlotRescheduleDiscovery(pool),move:createOwnerServiceSlotRescheduler(pool)},
     }:{}),
@@ -247,6 +252,7 @@ function main(): void {
     // publish or even read a publication in a production-mode deploy (gap G1).
     ...(paidPublicationEnabled(process.env)?{paidSimplePublication:true,paidInstallHealth:createPaidInstallHealthReader(pool,customerOrigins),customerFieldInstallHealth:createCustomerFieldInstallHealthReader(pool,customerOrigins),conditionalCustomerFieldInstallHealth:createConditionalCustomerFieldInstallHealthReader(pool,customerOrigins),paidPublication:createPaidPublicationReader(pool),paidCustomerFieldPublication:createCustomerFieldPublicationReader(pool,customerOrigins),paidConditionalCustomerFieldPublication:createConditionalCustomerFieldPublicationReader(pool,customerOrigins),paidPublications:createPaidPublicationListReader(pool),paidDrafts:createPaidDraftListReader(pool),paidVersionHistory:createPaidVersionHistoryReader(pool,customerOrigins),paidCustomerFieldVersionHistory:createCustomerFieldVersionHistoryReader(pool,customerOrigins),paidConditionalCustomerFieldVersionHistory:createConditionalCustomerFieldVersionHistoryReader(pool,customerOrigins),paidRollback:createPaidPublicationRollback(pool,customerOrigins),paidCustomerFieldRollback:createCustomerFieldRollback(pool,customerOrigins),paidConditionalCustomerFieldRollback:createConditionalCustomerFieldRollback(pool,customerOrigins),paidCustomerFieldRollbackReceipt:createCustomerFieldRollbackReceiptReader(pool,customerOrigins),paidConditionalCustomerFieldRollbackReceipt:createConditionalCustomerFieldRollbackReceiptReader(pool,customerOrigins)}:{}),
     ...(mockPaymentsEnabled(process.env)?{rentalMockPayment:createRentalMockPaymentWriter(pool,process.env)}:{}),
+    ...(rentalHoldReferenceEnabled(process.env)?{rentalHoldReference:createRentalHoldReference(pool,customerOrigins)}:{}),
     authenticateOwner,
     ownerOrigins,
     customerOrigins,

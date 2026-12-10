@@ -16,11 +16,12 @@ import { Summary } from "./steps/Summary";
 
 const HostedDetailingFlow = lazy(() => import("./flows/HostedDetailingFlow").then(module => ({ default: module.HostedDetailingFlow })));
 const HostedDetailingFulfillmentFlow = lazy(() => import("./flows/HostedDetailingFulfillmentFlow").then(module => ({ default: module.HostedDetailingFulfillmentFlow })));
+const HostedRentalHoldReference = lazy(() => import("./flows/HostedRentalHoldReference").then(module => ({ default: module.HostedRentalHoldReference })));
 const HostedJourneyCustomerFieldFlow = lazy(() => import("./flows/HostedJourneyCustomerFieldFlow").then(module => ({ default: module.HostedJourneyCustomerFieldFlow })));
 const HostedJourneyFlow = lazy(() => import("./flows/HostedJourneyFlow").then(module => ({ default: module.HostedJourneyFlow })));
 const ConnectedCheckout = lazy(() => import("./connected/ConnectedCheckout").then(module => ({ default: module.ConnectedCheckout })));
 // Keep malformed paths within the published-link error boundary.
-const publishedRoutePrefix = /^\/*(?:flow|journey\/+flow|journey-fields|detailing)(?:\/|$)/;
+const publishedRoutePrefix = /^\/*(?:flow|journey\/+flow|journey-fields|detailing|rental)(?:\/|$)/;
 
 // A missing route chunk says nothing about an earlier booking or payment attempt.
 class RouteLoadingBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -122,6 +123,10 @@ export default function App() {
   const journeyMatch = /^journey\/flow\/([^/]+)\/?$/.exec(relativePath);
   const customerFieldsMatch = /^journey-fields\/flow\/([^/]+)\/?$/.exec(relativePath);
   const detailingMatch = /^detailing\/flow\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/.exec(relativePath);
+  const rentalMatch = /^rental\/flow\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/.exec(relativePath);
+  if (rentalMatch && runtime.environment === "staging" && runtime.mode === "supabase")
+    return <ErrorBoundary><RouteLoadingBoundary><Suspense fallback={<RouteLoading />}><HostedRentalHoldReference key={rentalMatch[1]!+runtime.flowApiOrigin}
+      installationId={rentalMatch[1]!} apiOrigin={runtime.flowApiOrigin ?? ""}/></Suspense></RouteLoadingBoundary></ErrorBoundary>;
   if (detailingMatch) return <ErrorBoundary><RouteLoadingBoundary><Suspense fallback={<RouteLoading />}><HostedDetailingFulfillmentFlow installationId={detailingMatch[1]!} apiUrl={runtime.flowApiOrigin ?? ""} localHarness={import.meta.env.VITE_FLOW_LOCAL_HARNESS === "true"} /></Suspense></RouteLoadingBoundary></ErrorBoundary>;
   if (customerFieldsMatch) return <ErrorBoundary><RouteLoadingBoundary><Suspense fallback={<RouteLoading />}><HostedJourneyCustomerFieldFlow key={customerFieldsMatch[1]!+runtime.flowApiOrigin} installationId={customerFieldsMatch[1]!} config={runtime} /></Suspense></RouteLoadingBoundary></ErrorBoundary>;
   if (relativePath === "journey-fields" || relativePath.startsWith("journey-fields/")) return <main className="checkout-card" role="alert"><h1>Published form preview unavailable</h1><p>This staging presentation URL is invalid. Booking and payment status have not been checked.</p></main>;

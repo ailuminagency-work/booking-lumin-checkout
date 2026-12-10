@@ -73,8 +73,11 @@ import {OwnerBookingPeriodCounts} from '@lumin/contracts';
 import {parseBookingPaymentSummary,BookingPaymentSummaryError,type BookingPaymentSummary} from './booking-payment-summary';
 import {createOwnerServiceRescheduleOperations,OwnerServiceSlotRescheduleError} from './owner-service-reschedule';
 import {readBookingTestReceiptBody,BookingTestReceiptError,type BookingTestReceipt} from './booking-test-receipt';
+import {BookingTestInvoiceError,parseBookingTestInvoice} from './booking-test-invoice';
+export {BookingTestInvoiceError} from './booking-test-invoice';
 export {BookingTestReceiptError,bookingTestReceiptContentType,bookingTestReceiptMaximumBytes,type BookingTestReceipt} from './booking-test-receipt';
 export {BookingPaymentSummaryError} from './booking-payment-summary';
+export {createRentalHoldReferenceClient,RentalHoldReferenceError} from './rental-hold-reference';
 export {OwnerServiceSlotRescheduleError} from './owner-service-reschedule';
 
 export interface BookingDetailingLocation {
@@ -1904,11 +1907,11 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   if(!parsed.success||parsed.data.tenantId!==scopedTenant)throw unavailable();
   return parsed.data;
  }
- async function withOwnerBookingRead<T>(
+ async function withOwnerBookingScope<T>(
   tenantId:string,bookingId:string,signal:AbortSignal|undefined,
-  ReadError:typeof BookingPaymentSummaryError|typeof BookingTestReceiptError|typeof BookingDetailingLocationError,
+  ReadError:typeof BookingPaymentSummaryError|typeof BookingTestReceiptError|typeof BookingDetailingLocationError|typeof BookingTestInvoiceError,
   readResult:(response:Response,tenant:string,booking:string,read:<Value>(pending:Promise<Value>)=>Promise<Value>)=>Promise<T>,
-  path:string,
+  path:string, method:'GET'|'POST'='GET',
  ):Promise<T>{
   if(!token||!userId)throw new ReadError('UNAUTHENTICATED');
   if(!bookingApiOrigin)throw new ReadError('UNSUPPORTED_CONFIG');
@@ -1955,7 +1958,9 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    }
 
    const query=new URLSearchParams({tenantId:scopedTenant,bookingId:scopedBooking});
-   const response=await read(transport(bookingApiOrigin+path+'?'+query,{...readOptions,headers:authorization}));
+   const response=await read(transport(bookingApiOrigin+path+'?'+query,method==='GET'
+    ? {...readOptions,headers:authorization}
+    : {...readOptions,method,headers:{...authorization,'Content-Type':'application/json'},body:'{}'}));
    ensureCurrent();
    handleAuthentication(response);
    if(response.status===403)throw new ReadError('FORBIDDEN');
@@ -1973,8 +1978,15 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    bookingAnswerReads.delete(controller);
   }
  }
+ function accessBookingTestInvoice(tenantId:string,bookingId:string,signal:AbortSignal|undefined,issue:boolean){
+  return withOwnerBookingScope(tenantId,bookingId,signal,BookingTestInvoiceError,async(response,tenant,booking,read)=>{
+   if(response.redirected)throw new BookingTestInvoiceError('UNVERIFIED');
+   const value:unknown=await read(response.json());
+   return parseBookingTestInvoice(response.status,value,tenant,booking,issue);
+  },'/api/bookings/test-invoice',issue?'POST':'GET');
+ }
  function readBookingDetailingLocation(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingDetailingLocation>{
-  return withOwnerBookingRead(tenantId,bookingId,signal,BookingDetailingLocationError,async(response,tenant,booking,read)=>{
+  return withOwnerBookingScope(tenantId,bookingId,signal,BookingDetailingLocationError,async(response,tenant,booking,read)=>{
    const value:unknown=await read(response.json());
    if(response.redirected||response.status!==200||!exact(value,['ok','data'])||value.ok!==true){
     throw new BookingDetailingLocationError('UNVERIFIED');
@@ -1990,7 +2002,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   },'/api/bookings/detail');
  }
  function readBookingPaymentSummary(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingPaymentSummary>{
-  return withOwnerBookingRead(tenantId,bookingId,signal,BookingPaymentSummaryError,async(response,tenant,booking,read)=>{
+  return withOwnerBookingScope(tenantId,bookingId,signal,BookingPaymentSummaryError,async(response,tenant,booking,read)=>{
    const value:unknown=await read(response.json());
    if(response.status===422&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNSUPPORTED_CONFIG'){
     throw new BookingPaymentSummaryError('UNSUPPORTED_CONFIG');
@@ -2003,7 +2015,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   },'/api/bookings/payment-summary');
  }
  function readBookingTestReceipt(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingTestReceipt>{
-  return withOwnerBookingRead(tenantId,bookingId,signal,BookingTestReceiptError,async(response,tenant,booking,read)=>{
+  return withOwnerBookingScope(tenantId,bookingId,signal,BookingTestReceiptError,async(response,tenant,booking,read)=>{
    if(response.status===422)throw new BookingTestReceiptError('UNSUPPORTED_CONFIG');
    if(response.status!==200)throw new BookingTestReceiptError('UNVERIFIED');
    const bytes=await readBookingTestReceiptBody(response,booking,read);
@@ -2581,6 +2593,8 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   readPaymentAttention,
   readBookingFormAnswers,
   readBookingPaymentSummary,readBookingTestReceipt,readOwnerBookingPeriodCounts,readBookingDetailingLocation,
+  readBookingTestInvoice:(tenantId:string,bookingId:string,signal?:AbortSignal)=>accessBookingTestInvoice(tenantId,bookingId,signal,false),
+  issueBookingTestInvoice:(tenantId:string,bookingId:string,signal?:AbortSignal)=>accessBookingTestInvoice(tenantId,bookingId,signal,true),
   preparePaidJourneyCustomerFieldPaymentRecovery,readPaidJourneyCustomerFieldPaymentRecovery,
   readBookingCancellation:(tenantId:string,bookingId:string,signal?:AbortSignal)=>bookingCancellation(tenantId,bookingId,'read',signal),
   cancelOwnerBooking,
