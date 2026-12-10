@@ -169,10 +169,15 @@ it('duplicates within the source information step without moving existing field 
 it('respects the ten-field limit and blocks duplication while a save is pending',async()=>{
  const {client}=fixture();let finish!:(value:unknown)=>void;vi.mocked(client.savePaidJourneyCustomerFieldDraft).mockImplementation(()=>new Promise(resolve=>{finish=resolve as (value:unknown)=>void;}));
  render(<ConnectedJourneyCustomerFieldDraft {...props} client={client}/>);await open();edit();fireEvent.click(screen.getByRole('button',{name:'Add customer text field'}));
- for(let n=1;n<10;n++)fireEvent.click(screen.getByRole('button',{name:'Duplicate field 1'}));
- expect(screen.getAllByRole('button',{name:/^Duplicate field/})).toHaveLength(10);expect(screen.getByRole('button',{name:'Duplicate field 1'})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'Duplicate field 1'}));expect(screen.getAllByRole('button',{name:/^Duplicate field/})).toHaveLength(10);
- fireEvent.click(screen.getByRole('button',{name:'Remove field 10'}));fireEvent.click(screen.getByRole('button',{name:'Save customer questions draft'}));expect(screen.getByRole('button',{name:'Duplicate field 1'})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'Duplicate field 1'}));expect(screen.getAllByRole('button',{name:/^Duplicate field/})).toHaveLength(9);
- finish({});await screen.findByText(/Save outcome is unverified. Do not repeat/);expect(screen.getByRole('button',{name:'Duplicate field 1'})).toBeDisabled();
+ const questions=within(screen.getByRole('region',{name:'Questions'}));
+ const duplicate=questions.getByRole('button',{name:'Duplicate field 1'});
+ const fieldCount=()=>questions.getAllByRole('button',{name:/^Duplicate field/}).length;
+ for(let n=1;n<10;n++)fireEvent.click(duplicate);
+ expect(fieldCount()).toBe(10);expect(duplicate).toBeDisabled();fireEvent.click(duplicate);expect(fieldCount()).toBe(10);
+ fireEvent.click(questions.getByRole('button',{name:'Remove field 10'}));
+ fireEvent.click(screen.getByRole('button',{name:'Save customer questions draft'}));
+ expect(duplicate).toBeDisabled();fireEvent.click(duplicate);expect(fieldCount()).toBe(9);
+ finish({});await screen.findByText(/Save outcome is unverified. Do not repeat/);expect(duplicate).toBeDisabled();
 });
 
 it('moves optional steps with their fields and bindings while preserving core stages and within-step order',async()=>{
