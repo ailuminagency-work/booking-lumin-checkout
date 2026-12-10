@@ -5,8 +5,9 @@ import {ConnectedPortal} from './ConnectedPortal';
 const tenant='11111111-1111-4111-8111-111111111111',user='22222222-2222-4222-8222-222222222222',service='33333333-3333-4333-8333-333333333333';
 const config={url:'https://example.supabase.co',publishableKey:'sb_publishable_synthetic',tenantId:'',bookingApiOrigin:'https://api.example.test'};
 const json=(value:unknown)=>new Response(JSON.stringify(value));
+const initialImportCapability=import.meta.env.VITE_BUSINESS_IMPORT_STAGING;
 beforeEach(()=>{window.sessionStorage.clear();window.localStorage.clear();});
-afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();window.sessionStorage.clear();window.localStorage.clear();});
+afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();vi.stubEnv('VITE_BUSINESS_IMPORT_STAGING',initialImportCapability);window.sessionStorage.clear();window.localStorage.clear();});
 const catalog=()=>json([{id:service,tenant_id:tenant,name:'Housekeeping',currency:'USD',duration_minutes:60,base_price:12500,active:true}]);
 function setup(role:string,publish:()=>Promise<Response>,readCatalog:()=>Promise<Response>=async()=>catalog()){
  const fetcher=vi.fn(async(input:RequestInfo|URL,options?:RequestInit)=>{
@@ -30,6 +31,60 @@ function setup(role:string,publish:()=>Promise<Response>,readCatalog:()=>Promise
  vi.stubGlobal('fetch',fetcher);render(<MemoryRouter initialEntries={['/embed']}><ConnectedPortal config={config} staging/></MemoryRouter>);return fetcher;
 }
 async function login(){fireEvent.change(screen.getByLabelText('Email'),{target:{value:'owner@example.test'}});fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fixture-only'}});fireEvent.click(screen.getByText('Sign in'));await screen.findByText('Sign out');}
+it.each(['save','read'])('returns to sign-in after an expired pending import %s and keeps exact scope for recovery',async(boundary)=>{
+ vi.stubEnv('VITE_BUSINESS_IMPORT_STAGING','true');
+ const draftId='44444444-4444-4444-8444-444444444444';
+ const draft={
+  schemaVersion:1,websiteUrl:'https://seeded-studio.example.test/',
+  candidates:[{id:'business-name',fieldKey:'business.name',kind:'business_name',value:'Synthetic Studio',
+   source:{type:'website_page',url:'https://seeded-studio.example.test/about',observedAt:'2026-12-03T00:00:00.000Z',excerpt:'Synthetic Studio'},
+   confidence:0.8,validation:{state:'unverified'},decision:'pending'}],
+ };
+ const receipt={schemaVersion:1,tenantId:tenant,draftId,status:'pending',candidateCount:1};
+ const writes:string[]=[];
+ let denied=false,reads=0,signIns=0;
+ const fetcher=vi.fn<typeof fetch>(async(input,options)=>{
+  const url=new URL(String(input));
+  if(url.pathname==='/auth/v1/token')return json({access_token:'synthetic-owner-token-'+(++signIns)});
+  if(url.pathname==='/auth/v1/user')return json({id:user});
+  if(url.pathname==='/rest/v1/tenant_members')return json([{tenant_id:tenant,role:'BUSINESS_OWNER'}]);
+  if(url.pathname==='/rest/v1/services')return catalog();
+  if(url.pathname==='/rest/v1/bookings')return json([]);
+  if(url.pathname==='/api/business-import-drafts'){
+   const isSave=options?.method==='POST';
+   if(isSave)writes.push(String(options?.body));
+   else{expect(url.searchParams.get('draftId')).toBe(draftId);reads++;}
+   if(!denied&&signIns===1&&(isSave?boundary==='save':boundary==='read')){
+    denied=true;
+    return new Response(JSON.stringify({ok:false,code:'UNAUTHENTICATED'}),{status:401});
+   }
+   return json({ok:true,data:isSave?receipt:{...receipt,draft}});
+  }
+  throw Error('Unexpected fixture request');
+ });
+ vi.stubGlobal('fetch',fetcher);
+ render(<MemoryRouter initialEntries={['/services']}><ConnectedPortal config={config} staging/></MemoryRouter>);
+ await login();
+ const region=await screen.findByRole('region',{name:'Pending website import drafts'});
+ const entry=within(region).getByLabelText('Structured website draft JSON');
+ await waitFor(()=>expect(entry).toBeEnabled());
+ fireEvent.change(entry,{target:{value:JSON.stringify(draft)}});
+ fireEvent.click(within(region).getByRole('button',{name:'Review pending website facts'}));
+ fireEvent.click(within(region).getByRole('button',{name:'Save pending import draft'}));
+ await screen.findByRole('heading',{name:'Sign in to your business'});
+ expect(screen.getByText('Please sign in again to view your business records.')).toBeVisible();
+ expect(screen.queryByRole('region',{name:'Pending website import drafts'})).toBeNull();
+ expect(screen.queryByText(/Synthetic Studio/)).toBeNull();
+ expect(writes).toHaveLength(1);
+ expect(reads).toBe(boundary==='read'?1:0);
+ await login();
+ await screen.findByText(/A prior pending import attempt was recovered/);
+ if(boundary==='read')fireEvent.click(screen.getByRole('button',{name:'Read saved pending draft'}));
+ else fireEvent.click(screen.getByRole('button',{name:'Retry exact pending draft attempt'}));
+ await screen.findByText(/Saved facts verified:/);
+ expect(writes).toEqual(boundary==='read'?[writes[0]]:[writes[0],writes[0]]);
+ expect(reads).toBe(boundary==='read'?2:1);
+});
 it('refreshes actual scheduled counts without treating unavailable or wrong-business totals as zero',async()=>{
  let countsResponse=()=>new Response('{}',{status:503});
  const fetcher=vi.fn<typeof fetch>(async(input,options)=>{
@@ -412,7 +467,7 @@ it.each([200,401])('ignores timed-out data but still handles late authentication
  }
 });
 
-it('recognizes an authentication context already cleared by a private booking detail read',async()=>{
+it('returns immediately to sign-in when a private booking detail read expires the owner session',async()=>{
  const fetcher=renderReadRecovery(
   '/bookings',
   async url=>url.searchParams.has('id')?new Response('private-detail-auth-error',{status:401}):json([recoveryBooking]),
@@ -422,12 +477,11 @@ it('recognizes an authentication context already cleared by a private booking de
  const booking=await screen.findByRole('link',{name:recoveryBooking.reference});
  await act(async()=>{fireEvent.click(booking);});
  expect(fetcher.mock.calls.some(([input])=>new URL(String(input)).searchParams.has('id'))).toBe(true);
- const calls=fetcher.mock.calls.length;
-
- await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Refresh'}));});
+ await screen.findByRole('heading',{name:'Sign in to your business'});
  expect(screen.getByRole('alert')).toHaveTextContent('Please sign in again to view your business records.');
  expect(screen.getByRole('button',{name:'Sign in'})).toBeEnabled();
- expect(fetcher.mock.calls).toHaveLength(calls);
+ expect(fetcher.mock.calls.filter(([input])=>new URL(String(input)).searchParams.has('id'))).toHaveLength(1);
+ expect(screen.queryByRole('heading',{name:'Booking '+recoveryBooking.reference})).toBeNull();
  expect(screen.queryByText('private-detail-auth-error')).toBeNull();
 });
 

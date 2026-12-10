@@ -27,13 +27,20 @@ import {
 
 const IntervalEndpoint = z.string().datetime({ offset: true });
 
-/** Check the calendar date before converting to epoch milliseconds. */
-function parseIntervalEndpoint(iso: string): number {
-  return IntervalEndpoint.safeParse(iso).success ? Date.parse(iso) : NaN;
+/** Preserve the full precision of a PostgreSQL timestamp, including instants before 1970. */
+function parseIntervalEndpoint(iso: string): bigint | undefined {
+  if (!IntervalEndpoint.safeParse(iso).success) return undefined;
+  const fractionalPart = /\.(\d+)/;
+  const fraction = fractionalPart.exec(iso)?.[1] ?? "";
+  // A finer instant cannot be compared to database records without a rounding policy.
+  if (/[1-9]/.test(fraction.slice(6))) return undefined;
+  const millis = Date.parse(fraction ? iso.replace(fractionalPart, "." + fraction.padEnd(3, "0").slice(0, 3)) : iso);
+  if (!Number.isSafeInteger(millis)) return undefined;
+  return BigInt(millis) * 1000n + BigInt(fraction.slice(3, 6).padEnd(3, "0"));
 }
 
-function isValidInterval(start: number, end: number): boolean {
-  return Number.isFinite(start) && Number.isFinite(end) && start < end;
+function isValidInterval(start: bigint | undefined, end: bigint | undefined): boolean {
+  return start !== undefined && end !== undefined && start < end;
 }
 
 /**
@@ -52,7 +59,7 @@ export function overlaps(
   const ae = parseIntervalEndpoint(aEnd);
   const bs = parseIntervalEndpoint(bStart);
   const be = parseIntervalEndpoint(bEnd);
-  if (!isValidInterval(as, ae) || !isValidInterval(bs, be)) return true;
+  if (as === undefined || ae === undefined || bs === undefined || be === undefined || as >= ae || bs >= be) return true;
   return as < be && bs < ae;
 }
 
@@ -65,10 +72,12 @@ export function reservationConsumes(
   slot: ResourceSlot,
   now: string,
 ): boolean {
-  const active =
-    reservation.status === "consumed" ||
-    (reservation.status === "held" && Date.parse(reservation.expiresAt) > Date.parse(now));
-  if (!active) return false;
+  if (reservation.status === "released" || reservation.status === "expired") return false;
+  if (reservation.status === "held") {
+    const expires = parseIntervalEndpoint(reservation.expiresAt);
+    const current = parseIntervalEndpoint(now);
+    if (expires !== undefined && current !== undefined && expires <= current) return false;
+  }
   return overlaps(reservation.slotStart, reservation.slotEnd, slot.start, slot.end);
 }
 
@@ -91,7 +100,8 @@ export function resourceAvailability(
   slot: ResourceSlot,
   now: string,
 ): number {
-  if (!resource.active || !isValidInterval(parseIntervalEndpoint(slot.start), parseIntervalEndpoint(slot.end))) return 0;
+  if (!resource.active || parseIntervalEndpoint(now) === undefined ||
+      !isValidInterval(parseIntervalEndpoint(slot.start), parseIntervalEndpoint(slot.end))) return 0;
   const capacity = effectiveCapacity(resource);
   let consumed = 0;
   for (const r of reservations) {
