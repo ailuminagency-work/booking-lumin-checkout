@@ -3,10 +3,11 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {
- BookingPaymentSummaryError,bookingTestReceiptContentType,type BookingTestReceipt,
+ BookingPaymentSummaryError,BookingScheduleActivityError,bookingTestReceiptContentType,type BookingTestReceipt,
  type BookingPaymentSummary,type ConnectedBookingDetail,type RuntimeClient,
 } from '@lumin/runtime-client';
 import {ConnectedBookingRecord} from './ConnectedBookingDetail';
+import type {OwnerBookingScheduleActivity} from '@lumin/contracts';
 
 const tenant='11111111-1111-4111-8111-111111111111',booking='22222222-2222-4222-8222-222222222222',other='33333333-3333-4333-8333-333333333333';
 type Client=Pick<RuntimeClient,'bookingDetail'>;
@@ -33,6 +34,54 @@ const summaryFixture=(tenantId=tenant,label='Housekeeping service'):BookingPayme
   payment:{state:'succeeded',amount:total,simulated:true},
  };
 };
+
+it('loads recorded schedule changes in Activity after opening a saved booking, without replacing status history',async()=>{
+ const saved:OwnerBookingScheduleActivity={schemaVersion:1,tenantId:tenant,bookingId:booking,hasOlderEvents:false,events:[{
+  revision:1,previousStart:'2026-10-24T15:00:00.000Z',newStart:'2026-10-24T17:00:00.000Z',recordedAt:'2026-10-07T18:00:00.000Z',
+ }]};
+ const client={
+  bookingDetail:vi.fn(async()=>({...fixture('MOVED-BOOKING'),history:[{from:'awaiting_payment' as const,to:'confirmed' as const,at:'2026-10-04T18:00:00Z',reason:null}]})),
+  authContextRevision:()=>1,
+  readBookingScheduleActivity:vi.fn(async()=>saved),
+ };
+ const detail=<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant}
+  bookingId={booking} services={[]} canReadScheduleActivity/></MemoryRouter>;
+ const mounted=render(detail);
+ const moves=await screen.findByRole('list',{name:'Saved appointment moves'});
+ expect(within(moves).getAllByRole('listitem')).toHaveLength(1);
+ expect(within(moves).getByRole('listitem')).toHaveTextContent(/Rescheduled from .* to .* Recorded/);
+ expect(Array.from(moves.querySelectorAll('time')).map(node=>node.dateTime)).toEqual([
+  saved.events[0]?.previousStart,saved.events[0]?.newStart,saved.events[0]?.recordedAt,
+ ]);
+ expect(screen.getByText(/Status changed from Awaiting payment to Confirmed/)).toBeVisible();
+ mounted.unmount();
+ render(detail);
+ await screen.findByRole('list',{name:'Saved appointment moves'});
+ expect(client.readBookingScheduleActivity).toHaveBeenCalledTimes(2);
+});
+
+it('keeps an unverified schedule read distinct from verified empty history and retries with focus preserved',async()=>{
+ const empty:OwnerBookingScheduleActivity={schemaVersion:1,tenantId:tenant,bookingId:booking,hasOlderEvents:false,events:[]};
+ const client={bookingDetail:vi.fn(async()=>fixture('MOVES-READ')),authContextRevision:()=>1,
+  readBookingScheduleActivity:vi.fn(async()=>empty).mockRejectedValueOnce(Error('synthetic read outage'))};
+ render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking} services={[]} canReadScheduleActivity/></MemoryRouter>);
+ const alert=await screen.findByRole('alert');
+ expect(alert).toHaveTextContent('Saved schedule changes could not be verified.');
+ expect(screen.queryByText('No appointment moves recorded.')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Retry schedule history'}));
+ await screen.findByText('No appointment moves recorded.');
+ expect(screen.getByRole('heading',{name:'Schedule changes'})).toHaveFocus();
+ expect(client.readBookingScheduleActivity).toHaveBeenCalledTimes(2);
+});
+
+it('keeps an unavailable companion read local and does not imply empty history',async()=>{
+ const client={bookingDetail:vi.fn(async()=>fixture('LEGACY-MOVES')),authContextRevision:()=>1,
+  readBookingScheduleActivity:vi.fn(async()=>{throw new BookingScheduleActivityError('UNSUPPORTED_CONFIG');})};
+ render(<MemoryRouter><ConnectedBookingRecord client={client} tenantId={tenant} bookingId={booking} services={[]} canReadScheduleActivity/></MemoryRouter>);
+ expect(await screen.findByText('Saved schedule changes are unavailable for this booking.')).toBeVisible();
+ expect(screen.getByRole('heading',{name:'Booking LEGACY-MOVES'})).toBeVisible();
+ expect(screen.queryByText('No appointment moves recorded.')).not.toBeInTheDocument();
+});
 
 function receiptDownloadFixture() {
  const blob=new Blob(['Server-verified test receipt'],{type:bookingTestReceiptContentType});

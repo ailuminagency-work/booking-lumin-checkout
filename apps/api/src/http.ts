@@ -20,6 +20,8 @@ import {PublishPaidJourneyDraft} from './paid-journey-publication';
 import {SavePaidJourneyDraft} from './paid-journey-draft';
 import {OwnerBookingFormAnswers,type BookingFormAnswersReader} from './booking-form-answers';
 import {OwnerBookingPaymentSummary,type OwnerBookingPaymentSummaryReader} from './owner-booking-payment-summary';
+import {OwnerBookingScheduleActivity} from '@lumin/contracts';
+import type {OwnerBookingScheduleActivityReader} from './owner-booking-schedule-activity';
 import type {createOwnerBookingTestReceiptReader} from './owner-booking-test-receipt';
 import type {createOwnerBookingTestInvoiceRepository} from './owner-booking-test-invoice';
 import {BookingTestInvoiceView} from '@lumin/contracts';
@@ -113,6 +115,7 @@ export interface FlowHttpOptions{
  ownerBookingTestInvoice?:Pick<ReturnType<typeof createOwnerBookingTestInvoiceRepository>,'inspect'|'issue'>;
  ownerBookingDetail?:OwnerBookingDetailReader;
  ownerBookingPaymentSummary?:OwnerBookingPaymentSummaryReader;
+ ownerBookingScheduleActivity?:OwnerBookingScheduleActivityReader;
  ownerPaymentReviews?:OwnerPaymentReviewsReader;
  ownerPaymentAttention?:OwnerPaymentAttentionReader;
  ownerPaymentAttentionAcknowledger?:OwnerPaymentAttentionAcknowledger;
@@ -520,7 +523,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!result.success||result.data.businessType!==body.businessType)throw new FlowError("INTERNAL_ERROR");
     send(res,200,{ok:true,data:result.data});return;
    }
-   const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail','/api/bookings/payment-summary','/api/bookings/test-receipt','/api/bookings/test-invoice'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:url.pathname==='/api/detailing-booking-form-workspace'?['tenantId','cursor','flowId']:url.pathname==='/api/bookings/reschedule'&&req.method==='GET'?['tenantId','bookingId','from','to']:["tenantId"];
+   const allowed=url.pathname==="/api/payment-attention"?["tenantId","limit","cursor"]:url.pathname==="/api/availability"?["tenantId","serviceId","from","to"]:url.pathname==="/api/bookings"?["tenantId","limit","before"]:url.pathname==="/api/payment-reviews"?["tenantId","limit","before","status"]:['/api/confirmation-receipts','/api/confirmation-receipt-history','/api/booking-form-answers','/api/bookings/detail','/api/bookings/payment-summary','/api/bookings/test-receipt','/api/bookings/test-invoice','/api/bookings/schedule-activity'].includes(url.pathname)?['tenantId','bookingId']:url.pathname==='/api/business-import-drafts'&&req.method==='GET'?['tenantId','draftId']:url.pathname==='/api/detailing-booking-form-workspace'?['tenantId','cursor','flowId']:url.pathname==='/api/bookings/reschedule'&&req.method==='GET'?['tenantId','bookingId','from','to']:["tenantId"];
    if([...url.searchParams.keys()].some(k=>!allowed.includes(k))||url.searchParams.getAll("tenantId").length!==1)throw new FlowError("INVALID_REQUEST");
    const tenant=Uuid.parse(url.searchParams.get("tenantId"));
    if(url.pathname==='/api/business-import-discovery'){
@@ -629,6 +632,14 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     const counts=OwnerBookingPeriodCounts.safeParse(await options.ownerBookingPeriodCounts(actor,tenantId));
     if(!counts.success||counts.data.tenantId!==tenantId)throw new FlowError('INTERNAL_ERROR');
     send(res,200,{ok:true,data:counts.data});return;
+   }
+   if(url.pathname==='/api/bookings/schedule-activity'){
+    if(!options.ownerBookingScheduleActivity)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(req.method!=='GET'||url.searchParams.getAll('bookingId').length!==1||req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))throw new FlowError('INVALID_REQUEST');
+    const tenantId=tenant.toLowerCase(),bookingId=Uuid.parse(url.searchParams.get('bookingId')).toLowerCase();
+    const result=OwnerBookingScheduleActivity.safeParse(await options.ownerBookingScheduleActivity(actor,tenantId,bookingId));
+    if(!result.success||result.data.tenantId!==tenantId||result.data.bookingId!==bookingId)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:result.data});return;
    }
    if(url.pathname==='/api/bookings/payment-summary'){
     if(!options.ownerBookingPaymentSummary)throw new FlowError('UNSUPPORTED_CONFIG');

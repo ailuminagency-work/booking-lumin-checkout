@@ -28,11 +28,13 @@ import {PaidJourneyCustomerFieldPublicationReceipt}
   from '../../../apps/api/src/paid-journey-customer-field-publication';
 import {PaidJourneyCustomerFieldSessionResult}
   from '../../../apps/api/src/paid-journey-customer-field-session';
+import {verifyScheduleActivityUpgrade} from './schedule-activity.mts';
 
 const env = process.env;
 const ci = env.GITHUB_ACTIONS === 'true';
 const baseMigration = '0140_business_import_drafts.sql';
 const finalMigration = '0159_rental_hold_reference.sql';
+const activityMigration = '0160_owner_booking_schedule_activity.sql';
 const baselineWitness = '0139_charge_reconciliation_assessment_attestation';
 const upgradedWitness = '0151_detailing_payment_authority_attestation';
 
@@ -73,7 +75,8 @@ if (ci) {
 const repository = new URL('../../../', import.meta.url);
 const git = (...args: string[]) => execFileSync('git', args, {cwd: fileURLToPath(repository), encoding: 'utf8'}).trim();
 assert.equal(git('status', '--porcelain', '--untracked-files=no'), '', 'Use an exact committed source tree');
-git('ls-files', '--error-unmatch', 'scripts/ci/staging-schema-upgrade/verify.mts', 'scripts/ci/staging-schema-upgrade/catalog.sql');
+git('ls-files', '--error-unmatch', 'scripts/ci/staging-schema-upgrade/verify.mts',
+  'scripts/ci/staging-schema-upgrade/catalog.sql', 'scripts/ci/staging-schema-upgrade/schedule-activity.mts');
 const source = git('rev-parse', 'HEAD');
 const tree = git('rev-parse', 'HEAD^{tree}');
 const migrationDirectory = new URL('supabase/migrations/', repository);
@@ -81,6 +84,7 @@ const names = (await readdir(migrationDirectory)).filter(name => /^\d{4}_.+\.sql
 const baseIndex = names.indexOf(baseMigration);
 const finalIndex = names.indexOf(finalMigration);
 assert.ok(baseIndex > 0 && finalIndex > baseIndex, 'The candidate must contain both exact migration boundaries');
+assert.equal(names[finalIndex + 1], activityMigration, 'The 0160 activity migration must immediately follow the 0159 checkpoint');
 const baseline = names.slice(0, baseIndex + 1);
 const upgrade = names.slice(baseIndex + 1, finalIndex + 1);
 assert.equal(upgrade[0], '0141_v9_owner_booking_form_answers.sql');
@@ -159,6 +163,15 @@ async function recordSnapshot(database: pg.Client) {
     await database.query('rollback');
     throw error;
   }
+}
+
+async function compareCatalogs(populated: pg.Client, fresh: pg.Client) {
+  const upgraded = (await populated.query(comparison)).rows;
+  const rebuilt = (await fresh.query(comparison)).rows;
+  assert.ok(upgraded.length > 100);
+  const sha256 = digest(upgraded);
+  assert.equal(sha256, digest(rebuilt), 'Fresh and upgraded catalogs must match');
+  return {witness: upgradedWitness, checkedCatalogRecords: upgraded.length, sha256, sameAsFreshReplay: true};
 }
 
 const populated = client(populatedName);
@@ -285,11 +298,18 @@ try {
   await fresh.query(harness);
   await apply(fresh, [...baseline, ...upgrade]);
   await witness(fresh, upgradedWitness);
-  const upgradedSchema = (await populated.query(comparison)).rows;
-  const freshSchema = (await fresh.query(comparison)).rows;
-  assert.ok(upgradedSchema.length > 100);
-  const upgradedDigest = digest(upgradedSchema);
-  assert.equal(upgradedDigest, digest(freshSchema), 'Fresh and upgraded catalogs must match');
+  const schema = await compareCatalogs(populated, fresh);
+  const activity = await verifyScheduleActivityUpgrade(fixture.pool, async () => {
+    const savedAt0159 = await recordSnapshot(populated);
+    await apply(populated, [activityMigration]);
+    await apply(fresh, [activityMigration]);
+    assert.equal((await populated.query('select oid::text from pg_database where datname=current_database()')).rows[0].oid, populatedOid);
+    await witness(populated, upgradedWitness);
+    await witness(fresh, upgradedWitness);
+    assert.deepEqual(await recordSnapshot(populated), savedAt0159, '0160 must preserve the prior booking and payment rows');
+    assert.deepEqual(await request(bookingPath('/api/bookings/detail'), OwnerBookingDetail, owner), saved);
+    return {migration: activityMigration, ...await compareCatalogs(populated, fresh)};
+  });
   console.log(JSON.stringify({
     source, tree, status: 'PASS',
     migrations: {from: baseMigration, to: finalMigration, baselineCount: baseline.length, upgradeCount: upgrade.length},
@@ -299,8 +319,8 @@ try {
       state: saved.booking.state, paymentState: saved.payment?.state, price},
     api: {bookingDetail: 'unchanged', publication: 'unchanged', answers: 'not_recorded → recorded',
       simulatedPaymentStatus: 'confirmed', readOnly: true},
-    schema: {witness: upgradedWitness, checkedCatalogRecords: upgradedSchema.length,
-      sha256: upgradedDigest, sameAsFreshReplay: true},
+    schema,
+    activityCheckpoint: activity,
   }, null, 2));
 } finally {
   await fixture?.close();

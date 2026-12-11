@@ -74,6 +74,8 @@ import {parseBookingPaymentSummary,BookingPaymentSummaryError,type BookingPaymen
 import {createOwnerServiceRescheduleOperations,OwnerServiceSlotRescheduleError} from './owner-service-reschedule';
 import {readBookingTestReceiptBody,BookingTestReceiptError,type BookingTestReceipt} from './booking-test-receipt';
 import {BookingTestInvoiceError,parseBookingTestInvoice} from './booking-test-invoice';
+import {OwnerBookingScheduleActivity} from '@lumin/contracts';
+export type {OwnerBookingScheduleActivity} from '@lumin/contracts';
 export {BookingTestInvoiceError} from './booking-test-invoice';
 import {PaymentConnectionEvidenceError,parsePaymentConnectionEvidence,type PaymentConnectionEvidence} from './payment-connection-evidence';
 export {PaymentConnectionEvidence,PaymentConnectionEvidenceError} from './payment-connection-evidence';
@@ -91,6 +93,12 @@ export interface BookingDetailingLocation {
 export class BookingDetailingLocationError extends Error {
  constructor(readonly code:ConstructorParameters<typeof BookingPaymentSummaryError>[0]){
   super('The saved Detailing location could not be loaded.');
+ }
+}
+
+export class BookingScheduleActivityError extends Error {
+ constructor(readonly code:ConstructorParameters<typeof BookingPaymentSummaryError>[0]){
+  super('Saved schedule changes could not be loaded.');
  }
 }
 
@@ -1911,7 +1919,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
  }
  async function withOwnerBookingScope<T>(
   tenantId:string,bookingId:string,signal:AbortSignal|undefined,
-  ReadError:typeof BookingPaymentSummaryError|typeof BookingTestReceiptError|typeof BookingDetailingLocationError|typeof BookingTestInvoiceError,
+  ReadError:typeof BookingPaymentSummaryError|typeof BookingTestReceiptError|typeof BookingDetailingLocationError|typeof BookingTestInvoiceError|typeof BookingScheduleActivityError,
   readResult:(response:Response,tenant:string,booking:string,read:<Value>(pending:Promise<Value>)=>Promise<Value>)=>Promise<T>,
   path:string, method:'GET'|'POST'='GET',
  ):Promise<T>{
@@ -2002,6 +2010,20 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    if(!parsed.success)throw new BookingDetailingLocationError('UNVERIFIED');
    return immutableDetailing({tenantId:tenant,bookingId:booking,location:parsed.data});
   },'/api/bookings/detail');
+ }
+ function readBookingScheduleActivity(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<OwnerBookingScheduleActivity>{
+  return withOwnerBookingScope(tenantId,bookingId,signal,BookingScheduleActivityError,async(response,tenant,booking,read)=>{
+   if(response.redirected)throw new BookingScheduleActivityError('UNVERIFIED');
+   const value:unknown=await read(response.json());
+   if(response.status===422&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNSUPPORTED_CONFIG'){
+    throw new BookingScheduleActivityError('UNSUPPORTED_CONFIG');
+   }
+   if(response.status===200&&exact(value,['ok','data'])&&value.ok===true){
+    const activity=OwnerBookingScheduleActivity.safeParse(value.data);
+    if(activity.success&&activity.data.tenantId===tenant&&activity.data.bookingId===booking)return immutableDetailing(activity.data);
+   }
+   throw new BookingScheduleActivityError('UNVERIFIED');
+  },'/api/bookings/schedule-activity');
  }
  function readBookingPaymentSummary(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingPaymentSummary>{
   return withOwnerBookingScope(tenantId,bookingId,signal,BookingPaymentSummaryError,async(response,tenant,booking,read)=>{
@@ -2634,7 +2656,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   acknowledgePaymentAttention,
   readPaymentAttention,
   readBookingFormAnswers,
-  readBookingPaymentSummary,readBookingTestReceipt,readOwnerBookingPeriodCounts,readBookingDetailingLocation,
+  readBookingPaymentSummary,readBookingTestReceipt,readOwnerBookingPeriodCounts,readBookingDetailingLocation,readBookingScheduleActivity,
   readBookingTestInvoice:(tenantId:string,bookingId:string,signal?:AbortSignal)=>accessBookingTestInvoice(tenantId,bookingId,signal,false),
   issueBookingTestInvoice:(tenantId:string,bookingId:string,signal?:AbortSignal)=>accessBookingTestInvoice(tenantId,bookingId,signal,true),
   preparePaidJourneyCustomerFieldPaymentRecovery,readPaidJourneyCustomerFieldPaymentRecovery,

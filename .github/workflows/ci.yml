@@ -199,6 +199,10 @@ jobs:
           expect_nonempty_rejection
           psql -X -w -v ON_ERROR_STOP=1 -d "$UPGRADE_FRESH_DATABASE" -c 'drop function public.fixture_existing_function();'
           "${verify[@]}" | tee "$report"
+          quantity_report="$RUNNER_TEMP/staging-schema-upgrade-resource-quantity.log"
+          psql -X -qAtw -v ON_ERROR_STOP=1 -d "$UPGRADE_FRESH_DATABASE" -f supabase/tests/resource_quantity_tests.sql | tee "$quantity_report"
+          grep -Fx 'RESOURCE QUANTITY TESTS PASS' "$quantity_report"
+          printf '\nResource quantities and rental intervals PASS at %s\n' "$EXPECTED_PR_HEAD" >> "$report"
           {
             printf '### Populated staging schema upgrade\n\n```text\n'
             cat "$report"
