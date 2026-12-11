@@ -449,8 +449,7 @@ button { border-radius: .3rem; }
   #reserve { min-height: 2.8rem; gap: .45rem; padding-inline: .75rem; font-size: .8rem; }
   .summary-note { font-size: .65rem; }
 }
-@media (max-width: 22rem) {
-  :root { --gutter: .8rem; }
+@media (max-width: 24rem) {
   .mast { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; row-gap: .05rem; }
   .mast .brand { grid-area: 1 / 1; align-self: end; }
   .mast-nav { grid-area: 1 / 2 / 3 / 3; gap: .55rem; }
@@ -464,11 +463,19 @@ button { border-radius: .3rem; }
     font-size: .56rem;
     line-height: 1.15;
   }
+}
+@media (max-width: 22rem) {
+  :root { --gutter: .8rem; }
   .slot { grid-template-columns: 2.85rem minmax(0, 1fr) 1rem; gap: .48rem; }
   .trip-summary { padding: .75rem; }
   #reserve { padding-inline: .5rem; }
 }
 @media (max-width: 19rem) {
+  .mast .brand { font-size: 1.15rem; }
+  .brand-mark { width: 1.55rem; height: 1.55rem; flex-basis: 1.55rem; }
+  .mast-nav { gap: .32rem; }
+  .mast-nav button { font-size: .71rem; }
+  .mast .tag { margin-left: 1.9rem; }
   .trip-summary, .filters { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {

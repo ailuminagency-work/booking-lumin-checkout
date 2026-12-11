@@ -142,6 +142,24 @@ def receipt_matches(receipt, slot, reference, state):
         require(receipt.get(key) == value, f"The {state} receipt has an unexpected {key}.")
 
 
+async def check_receipt_widths(page, ui):
+    original = page.viewport_size
+    for width in (320, 353, 360, 375, 390):
+        await page.set_viewport_size({"width": width, "height": 650})
+        html = ui.locator("html")
+        await expect(html).to_have_js_property("clientWidth", width)
+        await expect(ui.locator("#go-sailings")).to_have_text("Your booking")
+        require(await html.evaluate("""async el => {
+            await el.ownerDocument.fonts.ready;
+            const frameWidth = el.clientWidth;
+            return el.scrollWidth <= frameWidth + 1 && [...el.querySelectorAll('.mast .brand, .mast button, .mast .tag')].every(node => {
+                const rect = node.getBoundingClientRect();
+                return rect.left >= 0 && rect.right <= frameWidth + 1;
+            });
+        }"""), f"The booking receipt header overflows at {width}px.")
+    await page.set_viewport_size(original)
+
+
 async def visible_receipt(ui, slot, ref, confirmed):
     await expect(ui.locator("#booking-state")).to_have_text("Test booking confirmed" if confirmed else "Sailing held")
     await expect(ui.locator("#reference")).to_have_text(ref)
@@ -200,6 +218,7 @@ async def run():
             require(isinstance(reference, str) and reference, "Missing held booking reference.")
             receipt_matches(receipt, slot, reference, "held")
             await visible_receipt(ui, slot, reference, False)
+            await check_receipt_widths(page, ui)
 
             profile = ui.locator("#profile option").filter(has_text=TEST_GUEST["email"])
             await expect(profile).to_have_count(1)
@@ -212,6 +231,7 @@ async def run():
             read = await on_action(page, api, "read", lambda: page.reload(wait_until="domcontentloaded"))
             receipt_matches(await success(read, "Guest read after reload"), slot, reference, "confirmed")
             await visible_receipt(ui, slot, reference, True)
+            await check_receipt_widths(page, ui)
             final = await success(await rpc(client, api, token, "catalog", {}), "Updated catalog")
             require(any(d["id"] == slot["id"] and d["available"] is False for d in final["departures"]),
                     "The confirmed sailing should be unavailable.")
