@@ -42,4 +42,6 @@ In Framer test version `c248cfa05` and checkout draft `6b1c6b08b291c4e7ef9165d3`
 
 ### Aruba by sea
 
-Selecting a sailing changes the cover photograph, local departure time and whole-boat price together. The hold and confirmation screens use the vessel and amount returned by the booking service. The pennant on the receipt repeats the mark on the guest page. The layout uses a locally served Latin subset of [Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque), distributed under the [SIL Open Font License](public/fonts/OFL.txt).
+The hold and confirmation screens use the vessel and amount returned by the booking service. The pennant on the receipt repeats the mark on the guest page. The layout uses a locally served Latin subset of [Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque), distributed under the [SIL Open Font License](public/fonts/OFL.txt).
+
+The island edition places the destination illustration above the booking form. The gallery thumbnail follows the selected sailing, while each departure card shows its catalogue photograph, capacity, local time and whole-boat price. Changing the date or guest count updates the available choices immediately. **View sailings** and **Explore sailings** move keyboard focus to the selected departure. Only **Hold this sailing** starts a reservation.

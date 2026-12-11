@@ -101,7 +101,8 @@ def check_fit(ui, page, renderer, width):
             const rect = el.getBoundingClientRect();
             return rect.left >= -1 && rect.right <= document.documentElement.clientWidth + 1;
         }"""), "The host clips the guest frame horizontally.")
-    for selector in ("#hero-photo", "#open-gallery", "#day", "#guests", ".slot", "#summary-price", "#reserve"):
+    for selector in ("#open-gallery", "#hero-jump", "#view-sailings", "#day", "#guests",
+                     ".slot", "#summary-price", "#reserve"):
         boxes = ui.locator(selector).evaluate_all("""items => items.map(e => {
             const r = e.getBoundingClientRect(), width = e.ownerDocument.documentElement.clientWidth;
             return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= width + 1;
@@ -157,6 +158,41 @@ def keyboard_quotes(ui, slots):
     expect(first).to_be_focused()
     check_quote(ui, first, slots)
     check(vessels == {"Sea Glass", "Blue Horizon"}, "Keyboard selection did not exercise both vessels.")
+
+
+def check_cover(ui):
+    cover = ui.locator("#island-cover")
+    source = loaded_photo(cover)
+    check(cover.evaluate("""img => img.naturalWidth >= 600 &&
+        img.getBoundingClientRect().width >= document.documentElement.clientWidth * .75"""),
+          "The destination cover artwork did not load across the guest page.")
+    postcard = ui.locator("#open-gallery #hero-photo")
+    check(loaded_photo(postcard) != source, "The sailing postcard duplicates the destination image.")
+    return source
+
+
+def check_shortcuts(ui, page, touch=False):
+    active = ui.locator('input[name="departure"]:checked:enabled')
+    original = active.input_value()
+    for button in ("#hero-jump", "#view-sailings"):
+        jump = ui.locator(button)
+        if touch:
+            jump.tap()
+        else:
+            jump.focus()
+            jump.press("Enter")
+        focused = ui.locator('input[name="departure"]:enabled:focus')
+        expect(focused).to_have_count(1)
+        expect(active).to_have_value(original)
+        card = focused.locator("xpath=ancestor::label[1]")
+        expect(card).to_be_in_viewport()
+        deadline = time.monotonic() + 4
+        while True:
+            box = card.bounding_box()
+            if box and 0 <= box["y"] + box["height"] / 2 < page.viewport_size["height"]:
+                break
+            check(time.monotonic() < deadline, f"{button} did not bring a sailing into the host viewport.")
+            page.evaluate("() => new Promise(requestAnimationFrame)")
 
 
 def visible_gallery_controls(ui, page):
@@ -224,7 +260,7 @@ def check_reduced_motion(ui, page):
         }
         return values;
     }"""
-    for photo in [ui.locator("#hero-photo"), ui.locator(".slot img").first]:
+    for photo in [ui.locator("#island-cover"), ui.locator("#hero-photo"), ui.locator(".slot img").first]:
         photo.scroll_into_view_if_needed()
         page.mouse.move(0, 0)
         before = photo.evaluate(snapshot)
@@ -251,6 +287,22 @@ def check_reduced_motion(ui, page):
         check(stable and before == photo.evaluate(snapshot), "A hero or card photo moves with reduced motion enabled.")
 
 
+def check_typefaces(ui):
+    letterforms = ui.locator("#hero-title").evaluate("""async heading => {
+        const fonts = heading.ownerDocument.fonts;
+        await fonts.ready;
+        const displayFace = 'Aruba Display';
+        const headline = getComputedStyle(heading).fontFamily;
+        const controls = ['#hero-jump', '#view-sailings', '#search h2', '.brand', '#reserve']
+            .map(selector => document.querySelector(selector)).filter(Boolean);
+        return {serif: headline.split(',').some(f => f.trim().toLowerCase() === 'serif'),
+            display: controls.some(el => getComputedStyle(el).fontFamily.includes(displayFace))
+                && Array.from(fonts).some(face => face.family.includes(displayFace) && face.status === 'loaded')};
+    }""")
+    check(letterforms["serif"] and letterforms["display"],
+          "The destination heading or the booking interface typeface did not render as intended.")
+
+
 def run(renderer):
     api = endpoint("CATAMARAN_TEST_API")
     blocked = []
@@ -274,24 +326,20 @@ def run(renderer):
         page = context.new_page()
         ui, departures = admit(page, api, renderer)
         slots = select_test_day(ui, departures)
-        font_loaded = ui.locator("#hero-title").evaluate("""async heading => {
-            const fonts = heading.ownerDocument.fonts;
-            await fonts.ready;
-            return getComputedStyle(heading).fontFamily.includes("Aruba Display")
-              && Array.from(fonts).some(face => face.family.includes("Aruba Display") && face.status === "loaded");
-        }""")
-        check(font_loaded, "The charter display font did not load.")
+        check_typefaces(ui)
         for width in WIDTHS:
             try:
                 page.set_viewport_size({"width": width, "height": 844 if width < 768 else 900})
                 page.emulate_media(reduced_motion="no-preference")
                 check_fit(ui, page, renderer, width)
-                loaded_photo(ui.locator("#hero-photo"))
+                destination = check_cover(ui)
                 cards = ui.locator(".slot img")
                 expect(cards).to_have_count(2)
                 for image in cards.all():
                     loaded_photo(image)
                 keyboard_quotes(ui, slots)
+                expect(ui.locator("#island-cover")).to_have_js_property("currentSrc", destination)
+                check_shortcuts(ui, page)
                 check_gallery(ui, page)
                 page.emulate_media(reduced_motion="reduce")
                 check_reduced_motion(ui, page)
@@ -324,14 +372,18 @@ def run(renderer):
             second = touch_ui.locator('input[name="departure"]:enabled').nth(1)
             second.locator("xpath=ancestor::label[1]").tap()
             check_quote(touch_ui, second, slots)
+            check_shortcuts(touch_ui, touch_page, touch=True)
             check_gallery(touch_ui, touch_page, touch=True, scroll_host=not renderer)
             check(touch_ui.locator("html").evaluate("() => window.__guestDesignMotionSeen === false"),
                   "An animation ran on the reduced-motion guest page.")
         check(not blocked, "The guest interface attempted an unexpected booking API operation.")
     return {"surface": "renderer" if renderer else "Framer iframe", "viewportWidths": list(WIDTHS),
-            "loadedPhotos": ["hero", "both vessels"], "keyboardQuotes": ["Sea Glass", "Blue Horizon"],
+            "loadedPhotos": ["destination cover", "selected sailing postcard", "both vessels"],
+            "keyboardQuotes": ["Sea Glass", "Blue Horizon"],
+            "bookingShortcuts": ["destination hero", "booking filters"],
             "gallery": ["open", "next", "previous", "Escape", "focus restored"], "reducedMotion": True,
-            "touchViewportWidth": touch_width, "touchActions": ["select sailing", "open", "next", "previous", "close"]}
+            "touchViewportWidth": touch_width,
+            "touchActions": ["select sailing", "both booking shortcuts", "open postcard", "next", "previous", "close"]}
 
 
 def safe_error(error):

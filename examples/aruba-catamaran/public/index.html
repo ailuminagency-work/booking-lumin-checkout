@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="booking-api" content="">
-  <meta name="theme-color" content="#f7f3e8">
+  <meta name="theme-color" content="#063e46">
   <title>Private catamaran charters | Aruba Life</title>
   <link rel="stylesheet" href="./charter.css">
   <link rel="stylesheet" href="./deck.css">
@@ -13,8 +13,8 @@
 <main id="app">
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
     <symbol id="charter-burgee" viewBox="0 0 44 40">
-      <path fill="#184bd5" d="M5 4h5v31H5zM12 5h29L30 16l10 8H12z"/>
-      <path fill="#fff8e9" d="m14 21 9-12-2 12zm9 0 2-9 4 9z"/>
+      <path fill="currentColor" d="M5 4h5v31H5zM12 5h29L30 16l10 8H12z"/>
+      <path fill="#71cfc2" d="m14 21 9-12-2 12zm9 0 2-9 4 9z"/>
       <path fill="#ffb53a" d="m33 2 1.6 4.5L39 8l-4.4 1.6L33 14l-1.6-4.4L27 8l4.4-1.5z"/>
     </symbol>
   </svg>
@@ -28,14 +28,18 @@
   </header>
   <div class="voyage-layout wrapper">
   <section class="hero wrapper" aria-labelledby="hero-title">
-    <img id="hero-photo" src="./images/catamaran-day.webp" alt="White catamaran sails above guests enjoying the bow." fetchpriority="high" width="1200" height="800">
+    <img id="island-cover" src="./images/aruba-by-sea.webp" alt="Illustration of a private catamaran sailing along the Aruban coast." fetchpriority="high" width="2098" height="750">
     <div class="hero-copy">
       <p class="place"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>Aruba, Dutch Caribbean</p>
-      <h1 id="hero-title">Aruba<br><em>by sea.</em></h1>
-      <p class="charter-descriptor">Private catamaran charters</p>
-      <p class="hero-kicker" id="hero-sailing" hidden></p>
+      <h1 id="hero-title">Aruba,<br><em>by sea.</em></h1>
+      <p class="charter-descriptor">A private catamaran, just for your group.</p>
+      <button id="hero-jump" class="hero-jump" type="button" aria-controls="slots" hidden>Explore sailings <span aria-hidden="true">↓</span></button>
     </div>
-    <button id="open-gallery" type="button" class="gallery-trigger" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/><path d="m3 16 4-4 4 4 4-6 6 7"/></svg> View photos</button>
+    <button id="open-gallery" type="button" class="gallery-trigger cover-postcard" aria-haspopup="dialog" aria-label="View sailing photos" aria-describedby="hero-sailing">
+      <img id="hero-photo" src="./images/catamaran-day.webp" alt="" width="96" height="72">
+      <span class="postcard-copy"><small>On board</small><span id="hero-sailing">Sailing gallery</span></span>
+      <span class="postcard-arrow" aria-hidden="true">↗</span>
+    </button>
   </section>
   <div class="content wrapper">
     <form class="panel" id="admission" hidden>
@@ -46,13 +50,14 @@
     </form>
     <form id="search" hidden>
       <div class="filters">
-        <div class="filter-title"><h2>Find a sailing</h2><p>All times are local to Aruba.</p></div>
+        <div class="filter-title"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><small>Destination</small><strong>Aruba</strong></div>
         <label class="filter-control" for="day"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/></svg><span>Sailing date</span><select id="day"></select></label>
         <label class="filter-control" for="guests"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1m2-14a3 3 0 0 1 0 6m1 2a5 5 0 0 1 3 5"/></svg><span>Guests</span><select id="guests"></select></label>
+        <button id="view-sailings" type="button" aria-controls="slots">View sailings <span aria-hidden="true">→</span></button>
       </div>
       <div class="search-layout">
         <section class="departures" aria-labelledby="departures-title">
-          <div class="section-head"><h2 id="departures-title">Choose your sailing</h2><span id="slot-count"></span></div>
+          <div class="section-head"><h2 id="departures-title" tabindex="-1">Choose your sailing</h2><span id="slot-count"></span></div>
           <fieldset><legend class="sr-only">Choose a departure</legend><div id="slots"></div></fieldset>
         </section>
         <aside class="trip-summary" aria-labelledby="summary-title">
@@ -120,8 +125,17 @@
   function setHeroSailing(sailing) {
     const generation = ++heroGeneration;
     const caption = byId("hero-sailing");
-    caption.hidden = !sailing?.vessel || !sailing.start || !sailing.end;
-    caption.textContent = caption.hidden ? "" : sailing.vessel + " · " + when(sailing);
+    if (sailing?.vessel && sailing.start && sailing.end) {
+      const name = document.createElement("span");
+      name.className = "postcard-vessel";
+      name.textContent = sailing.vessel;
+      const hours = document.createElement("span");
+      hours.className = "postcard-time";
+      hours.textContent = when(sailing);
+      caption.replaceChildren(name, " ", hours);
+    } else {
+      caption.textContent = "Sailing gallery";
+    }
     const photo = sailing ? vesselPhoto(sailing.vessel) : photos[1];
     const hero = byId("hero-photo");
     const src = imagePath(photo);
@@ -195,6 +209,13 @@
       ? byId("booking-state") : !byId("admission").hidden ? byId("entry") : byId("retry");
     if (control.getClientRects().length) control.focus();
   });
+  function visitSailings() {
+    if (byId("search").hidden) return;
+    const chosen = byId("slots").querySelector("input:checked:enabled") || byId("departures-title");
+    chosen.focus({preventScroll:true});
+    (chosen.closest(".slot") || chosen).scrollIntoView({block:"center", behavior:"instant"});
+  }
+  for (const id of ["view-sailings","hero-jump"]) byId(id).addEventListener("click", visitSailings);
   const endpoint = new URL(document.querySelector('meta[name="booking-api"]').content || "/api", document.baseURI).href;
   const source = new URL(document.baseURI);
   const storeKey = "aruba-life-booking:" + source.origin + source.pathname + "|" + endpoint;
@@ -213,6 +234,7 @@
   const show = view => {
     for (const id of views) byId(id).hidden = id !== view;
     byId("app").dataset.view = view || "loading";
+    byId("hero-jump").hidden = view !== "search";
     byId("go-sailings").disabled = !view;
     byId("go-sailings").textContent = view === "booking" ? "Your booking" : "Sailings";
   };
@@ -244,7 +266,7 @@
     setHeroSailing(slot);
     const changedVessel = byId("summary-vessel").textContent !== slot?.vessel && !byId("search").hidden;
     byId("summary-vessel").textContent = slot?.vessel || "No sailing selected";
-    byId("summary-when").textContent = slot ? prettyDay.format(new Date(slot.start)) + " · " + when(slot) : "";
+    byId("summary-when").textContent = slot ? prettyDay.format(new Date(slot.start)) + " · " + when(slot) + " Aruba time" : "";
     const count = Number(byId("guests").value);
     byId("summary-party").textContent = slot ? count + (count === 1 ? " guest" : " guests") + " · Private charter" : "";
     byId("summary-price").textContent = slot ? money(slot) : "—";

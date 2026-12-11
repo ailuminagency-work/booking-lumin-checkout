@@ -49,7 +49,7 @@ for (const file of ["aruba-display.woff2","OFL.txt"]) {
   await copyFile(join(here,"public/fonts",file),join(frontend,"fonts",file));
 }
 await mkdir(join(frontend,"images"), {recursive:true});
-for (const file of ["aruba-coast-hero.webp","catamaran-day.webp","catamaran-sunset.webp"]) {
+for (const file of ["aruba-by-sea.webp","aruba-coast-hero.webp","catamaran-day.webp","catamaran-sunset.webp"]) {
   await copyFile(join(here,"public/images",file),join(frontend,"images",file));
 }
 await writeFile(join(frontend,"robots.txt"),"User-agent: *\nDisallow: /\n");
