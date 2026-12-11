@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { testServiceRequests } from "./test-services-db.mjs";
 
 const runFile = promisify(execFile);
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -87,6 +88,7 @@ try {
   await psql("-c",target,"-f",example+"/domain.sql");
   await assert.rejects(psql("-f", example+"/owner-read.sql"), expected("STAGING_TARGET_REQUIRED"));
   await psql("-c",target,"-f",example+"/domain.sql","-f",example+"/owner-read.sql","-f",example+"/owner-read.sql");
+  await testServiceRequests({psql, sql, quote, expected, target, guestA, guestB});
   for (const role of ["anon","authenticated"]) {
     await assert.rejects(sql("set role "+role+"; "+owner), expected("permission denied for function aruba_catamaran_pilot_owner"));
     await assert.rejects(sql("set role "+role+"; "+asGuest("catalog",{},guestA)), expected("permission denied for function aruba_catamaran_pilot"));

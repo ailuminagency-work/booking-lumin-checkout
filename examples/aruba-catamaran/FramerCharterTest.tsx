@@ -1,6 +1,7 @@
 import * as React from "react"
 
 const renderer = "https://aruba-charter-pilot--booking-lumin-checkout-staging.netlify.app"
+const experiences = new Set(["catamaran", "jet-ski", "private-charter", "the-bonanza-lounge", "party-bus", "waterpark-transport"])
 
 /** @framerSupportedLayoutWidth any
  * @framerSupportedLayoutHeight auto
@@ -13,12 +14,18 @@ export default function FramerCharterTest({style}: {style?: React.CSSProperties}
     React.useEffect(() => {
         // An invitation is carried in a fragment and passed only to the fixed test renderer.
         const invitation = new URLSearchParams(window.location.hash.slice(1)).get("test") || ""
+        const experience = new URLSearchParams(window.location.search).get("experience") || ""
+        const frameUrl = new URL("/", renderer)
+        if (experiences.has(experience)) {
+            frameUrl.searchParams.set("experience", experience)
+        }
         if (/^[0-9a-f]{64}$/.test(invitation)) {
             history.replaceState(history.state, "", location.pathname + location.search)
-            setSource(renderer + "/#test=" + invitation)
+            frameUrl.hash = "test=" + invitation
+            setSource(frameUrl.href)
         } else {
             // A repeated mount effect sees the address after the invitation was removed.
-            setSource(previous => previous || renderer + "/")
+            setSource(previous => previous || frameUrl.href)
         }
         let trackingGallery = false
         let scheduled = 0
@@ -41,6 +48,12 @@ export default function FramerCharterTest({style}: {style?: React.CSSProperties}
         }
         function resize(event: MessageEvent) {
             if (event.origin !== renderer || event.source !== frame.current?.contentWindow) return
+            if (event.data?.type === "aruba-pilot:experience" && experiences.has(event.data.experience)) {
+                const url = new URL(window.location.href)
+                url.searchParams.set("experience", event.data.experience)
+                history.replaceState(history.state, "", url.href)
+                return
+            }
             if (event.data?.type === "aruba-pilot:height" && Number.isInteger(event.data.height)) {
                 setHeight(Math.max(340, Math.min(3200, event.data.height)))
             } else if (event.data?.type === "aruba-pilot:gallery" && typeof event.data.open === "boolean") {

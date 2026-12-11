@@ -489,3 +489,92 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
   .hero-copy h1 em, .hero-copy .place, .hero-copy > .charter-descriptor { color: CanvasText; }
   .slot:has(input:checked) { outline: 2px solid Highlight; }
 }
+
+.experience-switch {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .55rem 1.5rem;
+  margin-top: -1.75rem;
+  padding: .75rem clamp(.85rem, 2vw, 1.55rem);
+  border: 1px solid var(--line);
+  border-radius: 1.12rem;
+  background: var(--surface);
+  box-shadow: 0 .35rem 1.2rem rgb(24 58 53 / 8%);
+}
+.experience-switch > label {
+  color: var(--ink);
+  font: 500 clamp(1.3rem, 2.4vw, 1.9rem)/1.14 var(--serif);
+  letter-spacing: -.035em;
+}
+.experience-switch > select {
+  flex: 0 1 21rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding-inline: .85rem;
+  color: var(--ink);
+  background: var(--aqua);
+  border: 1px solid var(--line);
+  border-radius: .7rem;
+  font-weight: 600;
+}
+.experience-switch > p { flex-basis: 100%; color: var(--muted); }
+.experience-switch:not([hidden]) ~ #search .filters { margin-top: .85rem; }
+.experience-panel {
+  max-width: 48rem;
+  margin: clamp(1rem, 3.2vw, 2.65rem) auto 0;
+  padding: clamp(1rem, 3.5vw, 2.7rem);
+  border-radius: 1.25rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.experience-panel h2 {
+  font-size: clamp(1.7rem, 3.8vw, 3.35rem);
+  line-height: 1.05;
+  font-weight: 480;
+  letter-spacing: -.04em;
+  overflow-wrap: anywhere;
+}
+.experience-panel header p { margin-top: .65rem; max-width: 56ch; }
+.request-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  padding: 0;
+  margin-block: 1.55rem;
+  min-width: 0;
+  border: 0;
+}
+.request-grid label, .request-grid small { display: block; min-width: 0; }
+.request-grid label { font-weight: 600; }
+.request-grid label span, .request-grid small { color: var(--muted); font-weight: 450; }
+.request-grid small { margin-top: .3rem; }
+.request-grid input, .request-grid textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.8rem;
+  margin-top: .27rem;
+  border: 1px solid #9aaea2;
+  border-radius: .62rem;
+  padding: .61rem .75rem;
+  color: var(--ink);
+  background: white;
+  font: 450 1rem/1.4 var(--travel-sans);
+}
+.request-grid textarea { resize: vertical; }
+.request-grid textarea:focus-visible { outline: 3px solid #14776c; outline-offset: 3px; }
+.request-wide { grid-column: 1 / -1; }
+.experience-panel .receipt { margin-block: 1.3rem; }
+.experience-panel .receipt dd { overflow-wrap: anywhere; }
+.experience-panel .actions { flex-wrap: wrap; }
+@media (max-width: 40rem) {
+  .experience-switch { padding: .7rem .85rem; gap: .55rem; }
+  .experience-switch > select { flex: 1 1 100%; }
+  .experience-panel { padding: 1.12rem .95rem; }
+  .request-grid { grid-template-columns: 1fr; }
+}

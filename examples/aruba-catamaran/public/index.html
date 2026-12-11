@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="booking-api" content="">
   <meta name="theme-color" content="#063e46">
-  <title>Private catamaran charters | Aruba Life</title>
+  <title>Island experiences | Aruba Life</title>
   <link rel="stylesheet" href="./charter.css">
   <link rel="stylesheet" href="./deck.css">
 </head>
@@ -20,7 +20,7 @@
   </svg>
   <header class="mast wrapper">
     <span class="brand"><svg class="brand-mark" viewBox="0 0 44 40" aria-hidden="true"><use href="#charter-burgee"/></svg><span class="brand-type">Aruba <span class="brand-life">Life</span></span></span>
-    <nav class="mast-nav" aria-label="Charter navigation">
+    <nav class="mast-nav" aria-label="Experience navigation">
       <button type="button" id="go-sailings">Sailings</button>
       <button type="button" id="go-photos">Photos</button>
     </nav>
@@ -42,11 +42,17 @@
     </button>
   </section>
   <div class="content wrapper">
+    <section id="experience-switch" class="experience-switch" aria-label="Experience selection" hidden>
+      <label for="experience-select">Explore Aruba Life</label>
+      <select id="experience-select"><option value="catamaran">Private Catamaran Experiences</option></select>
+      <p id="experience-notice" role="status" hidden></p>
+      <button id="reload-experiences" type="button" class="secondary" hidden>Reload experiences</button>
+    </section>
     <form class="panel" id="admission" hidden>
       <h2>Open your private invitation</h2>
-      <p class="muted">Enter your test access code to see dates and charter rates.</p>
+      <p class="muted">Enter your test access code to explore Aruba Life’s experiences.</p>
       <label for="entry">Test access code</label><input id="entry" type="password" required maxlength="512" autocomplete="off">
-      <div class="actions"><button type="submit" id="enter">View sailings <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg></button></div>
+      <div class="actions"><button type="submit" id="enter">View experiences <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg></button></div>
     </form>
     <form id="search" hidden>
       <div class="filters">
@@ -94,6 +100,29 @@
           <button id="again" type="button" class="secondary" hidden>Choose another sailing</button>
         </div>
       </div>
+    </section>
+    <form id="service-request" class="experience-panel" aria-labelledby="service-title" hidden>
+      <header><h2 id="service-title" tabindex="-1"></h2><p class="muted">Choose your preferred date and group size for the test team to review. Availability and pricing still need approval.</p></header>
+      <fieldset id="request-fields" class="request-grid">
+        <legend class="sr-only">Request details</legend>
+        <label for="request-date">Preferred date in Aruba<input type="date" id="request-date" required></label>
+        <label for="request-guests">Number of guests<input type="number" id="request-guests" min="1" max="999" value="1" required></label>
+        <label for="request-name">Test guest name<input type="text" id="request-name" maxlength="100" autocomplete="off" required></label>
+        <label for="request-email">Test email<input type="email" id="request-email" maxlength="254" placeholder="alex@example.test" aria-describedby="test-email-hint" autocomplete="off" required><small id="test-email-hint">Use a fictional address such as alex@example.test.</small></label>
+        <label for="request-notes" class="request-wide">Group notes <span>(optional)</span><textarea id="request-notes" maxlength="1000" rows="3" aria-describedby="request-notes-hint"></textarea><small id="request-notes-hint"></small></label>
+      </fieldset>
+      <div class="actions"><button type="submit" id="submit-request">Send test request</button><button type="button" id="latest-request" class="secondary" hidden>Back to saved request</button></div>
+    </form>
+    <section id="service-receipt" class="experience-panel" aria-labelledby="request-heading" hidden>
+      <header><h2 id="request-heading" tabindex="-1">Test request received</h2><p class="muted" id="receipt-explanation"></p></header>
+      <dl class="receipt">
+        <div><dt>Experience</dt><dd id="receipt-experience"></dd></div>
+        <div><dt>Request reference</dt><dd id="request-reference"></dd></div>
+        <div><dt>Preferred date</dt><dd id="receipt-date"></dd></div>
+        <div><dt>Guests</dt><dd id="receipt-guests"></dd></div>
+        <div><dt>Request status</dt><dd id="request-status"></dd></div>
+      </dl>
+      <div class="actions"><button type="button" id="refresh-request">Refresh request</button><button type="button" id="another-request" class="secondary">New request</button></div>
     </section>
     <p id="status" class="notice" role="status" aria-live="polite" aria-atomic="true"></p>
     <div class="actions" id="recovery" hidden><button type="button" id="retry" class="secondary">Try again</button></div>
@@ -205,7 +234,7 @@
     }
   });
   byId("go-sailings").addEventListener("click", () => {
-    const control = !byId("search").hidden ? byId("day") : !byId("booking").hidden
+    const control = !byId("service-request").hidden ? byId("request-date") : !byId("service-receipt").hidden ? byId("request-heading") : !byId("search").hidden ? byId("day") : !byId("booking").hidden
       ? byId("booking-state") : !byId("admission").hidden ? byId("entry") : byId("retry");
     if (control.getClientRects().length) control.focus();
   });
@@ -227,8 +256,11 @@
   const dateParts = new Intl.DateTimeFormat("en-US", {timeZone:zone, year:"numeric", month:"2-digit", day:"2-digit"});
   const prettyDay = new Intl.DateTimeFormat("en-US", {timeZone:zone, weekday:"short", month:"short", day:"numeric", year:"numeric"});
   const time = new Intl.DateTimeFormat("en-US", {timeZone:zone, hour:"numeric", minute:"2-digit"});
-  const views = ["admission", "search", "booking"];
+  const views = ["admission", "search", "booking", "service-request", "service-receipt"];
   let saved = {}, entry = "", departures = [], booking = null, locked = false, retryAction;
+  let services = null, activeExperience = "catamaran";
+  let linkedExperience = source.searchParams.get("experience");
+  const drafts = new Map();
   let expiryTimer, checkedExpiry = "";
   const message = value => { byId("status").textContent = value; };
   const show = view => {
@@ -236,7 +268,7 @@
     byId("app").dataset.view = view || "loading";
     byId("hero-jump").hidden = view !== "search";
     byId("go-sailings").disabled = !view;
-    byId("go-sailings").textContent = view === "booking" ? "Your booking" : "Sailings";
+    byId("go-sailings").textContent = activeExperience !== "catamaran" ? "Your request" : view === "booking" ? "Your booking" : "Sailings";
   };
   function storage(action) {
     try { return action(sessionStorage); }
@@ -287,12 +319,14 @@
   function sessionExpired(error) {
     if (error.code !== "SESSION_EXPIRED") return false;
     show(null);
-    const detail = saved.reference ? " Your booking reference is " + saved.reference + "." :
+    byId("experience-switch").hidden = true;
+    const request = saved.serviceRequests?.[activeExperience];
+    const detail = request?.pending ? " The outcome of your last experience request is unknown. Check with the test team before sending another." : request?.reference ? " Your request reference is " + request.reference + "." : saved.reference ? " Your booking reference is " + saved.reference + "." :
       saved.pending ? " The service could not verify the previous hold." : "";
     message("Your test guest session has expired." + detail);
     setRetry(async () => {
       clearTimeout(expiryTimer);
-      saved = {}; booking = null; save(); await restore();
+      saved = {}; services = null; drafts.clear(); booking = null; activeExperience = "catamaran"; save(); await restore();
     }, "Open a new test session");
     return true;
   }
@@ -324,7 +358,7 @@
     if (locked) return;
     locked = true;
     byId("app").setAttribute("aria-busy", "true");
-    for (const id of ["enter", "reserve", "confirm", "refresh", "again", "retry"]) byId(id).disabled = true;
+    for (const id of ["enter", "reserve", "confirm", "refresh", "again", "retry", "experience-select", "reload-experiences", "request-fields", "submit-request", "latest-request", "refresh-request", "another-request"]) byId(id).disabled = true;
     setRetry(null);
     try { await task(); }
     catch (error) {
@@ -335,7 +369,7 @@
     } finally {
       locked = false;
       byId("app").removeAttribute("aria-busy");
-      for (const id of ["enter", "confirm", "refresh", "again", "retry"]) byId(id).disabled = false;
+      for (const id of ["enter", "confirm", "refresh", "again", "retry", "experience-select", "reload-experiences", "request-fields", "submit-request", "latest-request", "refresh-request", "another-request"]) byId(id).disabled = false;
       byId("reserve").disabled = !document.querySelector('input[name="departure"]:checked:enabled');
     }
   }
@@ -467,6 +501,133 @@
       }
     }
   }
+  async function loadServices() {
+    const notice = byId("experience-notice");
+    try {
+      const result = await api("service_catalog");
+      if (!Array.isArray(result.services) || !result.services.every(s => typeof s.id === "string" &&
+          /^[a-z][a-z0-9-]+$/.test(s.id) && s.id !== "catamaran" && typeof s.name === "string" && s.name.trim())) throw new Error("Invalid experience catalogue");
+      services = new Map(result.services.map(service => [service.id, service]));
+      byId("experience-select").replaceChildren(new Option("Private Catamaran Experiences", "catamaran"),
+        ...Array.from(services.values(), s => new Option(s.name, s.id)));
+      byId("reload-experiences").hidden = true;
+      notice.hidden = true;
+    } catch (error) {
+      if (error.code === "SESSION_EXPIRED") throw error;
+      services = null;
+      notice.textContent = "The experience directory could not load. Private catamaran sailings can still be checked.";
+      notice.hidden = false;
+      byId("reload-experiences").hidden = false;
+    }
+    byId("experience-switch").hidden = false;
+  }
+  function updateCover(service) {
+    const isCharter = !service;
+    const cover = byId("island-cover");
+    cover.src = isCharter ? "./images/aruba-by-sea.webp" : imagePath(photos[0]);
+    cover.alt = isCharter ? "Illustration of a private catamaran sailing along the Aruban coast." : photos[0].alt;
+    const title = byId("hero-title"), accent = document.createElement("em");
+    accent.textContent = isCharter ? "by sea." : "island.";
+    title.replaceChildren(isCharter ? "Aruba," : "Your", document.createElement("br"), accent);
+    document.querySelector(".charter-descriptor").textContent = isCharter ? "A private catamaran, just for your group." : service.name;
+    byId("go-photos").hidden = !isCharter;
+    byId("open-gallery").hidden = !isCharter;
+    document.title = (isCharter ? "Private catamaran charters" : service.name) + " | Aruba Life";
+  }
+  function requestFormValues() {
+    return {serviceId:activeExperience, date:byId("request-date").value, guests:Number(byId("request-guests").value),
+      name:byId("request-name").value.trim(), email:byId("request-email").value.trim(), notes:byId("request-notes").value.trim()};
+  }
+  function showRequestForm() {
+    const service = services.get(activeExperience);
+    const draft = drafts.get(service.id) || {};
+    const utcNoon = new Date(dayKey(new Date()) + "T12:00:00Z");
+    byId("request-date").min = dayKey(utcNoon);
+    utcNoon.setUTCDate(utcNoon.getUTCDate() + 365);
+    byId("request-date").max = dayKey(utcNoon);
+    byId("request-date").value = draft.date || "";
+    byId("request-guests").value = draft.guests ?? 1;
+    byId("request-name").value = draft.name || "";
+    byId("request-email").value = draft.email || "";
+    byId("request-email").setCustomValidity("");
+    byId("request-notes").value = draft.notes || "";
+    const hints = {
+      "jet-ski":"You can include your preferred time and how many guests would like to ride.",
+      "private-charter":"You can include your preferred time on the water and your group’s interests.",
+      "the-bonanza-lounge":"You can include your preferred visit time and any seating requests.",
+      "party-bus":"You can include the occasion and your preferred pickup area.",
+      "waterpark-transport":"You can include your preferred pickup area and return time."
+    };
+    byId("request-notes-hint").textContent = hints[service.id] || "";
+    byId("service-title").textContent = "Request " + service.name;
+    byId("latest-request").hidden = !saved.serviceRequests?.[service.id]?.reference;
+    show("service-request"); message(""); setRetry(null);
+  }
+  function showRequestReceipt(data, expectedReference) {
+    if (!data || data.serviceId !== activeExperience || typeof data.serviceName !== "string" ||
+        typeof data.reference !== "string" || !data.reference || (expectedReference && data.reference !== expectedReference) ||
+        !["requested","reviewed"].includes(data.status) || !/^\d{4}-\d{2}-\d{2}$/.test(data.date) ||
+        !Number.isSafeInteger(data.guests) || data.guests < 1) throw new Error("Incomplete request receipt");
+    saved.serviceRequests[activeExperience] = {reference:data.reference};
+    save();
+    byId("request-reference").textContent = data.reference;
+    byId("receipt-experience").textContent = data.serviceName;
+    byId("receipt-date").textContent = data.date;
+    byId("receipt-guests").textContent = String(data.guests);
+    byId("request-status").textContent = data.status === "reviewed" ? "Reviewed" : "Requested";
+    byId("request-heading").textContent = data.status === "reviewed" ? "Test request reviewed" : "Test request received";
+    byId("receipt-explanation").textContent = data.status === "reviewed" ?
+      "The test team has reviewed your request. Availability and pricing still need approval. No payment has been taken." :
+      "Your preferred date and group size are saved for review. This is an enquiry. No booking or payment has been made.";
+    show("service-receipt"); message(""); setRetry(null);
+    byId("request-heading").focus({preventScroll:true});
+  }
+  async function readServiceRequest() {
+    const reference = saved.serviceRequests[activeExperience].reference;
+    show(null); message("Checking your saved request…");
+    try {
+      showRequestReceipt(await api("service_read", {reference}), reference);
+    } catch (e) {
+      if (sessionExpired(e)) return;
+      message("Your request could not be retrieved. Keep reference " + reference + " and check again.");
+      setRetry(readServiceRequest, "Check request");
+    }
+  }
+  async function sendServiceRequest() {
+    const state = saved.serviceRequests[activeExperience];
+    show(null); message("Sending your test request…");
+    try {
+      const data = await api("service_request", state.pending);
+      showRequestReceipt(data);
+      drafts.delete(activeExperience);
+    } catch (e) {
+      if (sessionExpired(e)) return;
+      if (e.code === "INVALID_INPUT") {
+        drafts.set(activeExperience, state.pending);
+        delete state.pending; save(); showRequestForm();
+        message("Check the date, group size, name and fictional email address, then send the request again.");
+      } else {
+        message("Receipt unavailable. Check the same request before sending another.");
+        setRetry(sendServiceRequest, "Check this request");
+      }
+    }
+  }
+  async function displayExperience(id) {
+    clearTimeout(expiryTimer);
+    const service = services?.get(id);
+    activeExperience = service ? service.id : "catamaran";
+    saved.experience = activeExperience; save();
+    byId("experience-select").value = activeExperience;
+    updateCover(service); setRetry(null);
+    if (service) {
+      const state = saved.serviceRequests?.[service.id];
+      if (state?.pending) await sendServiceRequest();
+      else if (state?.reference) await readServiceRequest();
+      else showRequestForm();
+    } else if (saved.reference) await readBooking();
+    else if (saved.pending) await hold();
+    else await loadCatalog();
+  }
   async function restore() {
     if (!saved.token) {
       if (!entry) { show("admission"); message(""); return; }
@@ -481,9 +642,21 @@
         setRetry(restore, "Retry invitation"); return;
       }
     }
-    if (saved.reference) await readBooking();
-    else if (saved.pending) await hold();
-    else await loadCatalog();
+    if (!services) await loadServices();
+    const intended = linkedExperience || saved.experience || "catamaran";
+    if (intended !== "catamaran" && !services) {
+      const prompt = new Option("Choose an available experience", "", true, true);
+      prompt.disabled = true;
+      byId("experience-select").replaceChildren(prompt, new Option("Private Catamaran Experiences", "catamaran"));
+      show(null); message("");
+      return;
+    }
+    linkedExperience = null;
+    if (intended !== "catamaran" && !services.has(intended)) {
+      byId("experience-notice").textContent = "This experience link is unavailable. Choose a listed experience.";
+      byId("experience-notice").hidden = false;
+    }
+    await displayExperience(intended);
   }
   async function startSearch() {
     clearTimeout(expiryTimer);
@@ -492,6 +665,45 @@
   byId("admission").addEventListener("submit", e => {
     e.preventDefault(); entry = byId("entry").value.trim(); byId("entry").value = ""; run(restore);
   });
+  byId("experience-select").addEventListener("change", e => {
+    if (locked) return;
+    const target = e.currentTarget.value;
+    linkedExperience = null;
+    if (source.searchParams.has("experience")) {
+      const url = new URL(location.href);
+      url.searchParams.set("experience", target);
+      try { history.replaceState(history.state, "", url.href); } catch {}
+    }
+    run(async () => {
+      await displayExperience(target);
+      if (activeExperience === target && !byId("experience-switch").hidden && hostOrigin.startsWith("https://")) {
+        window.parent.postMessage({type:"aruba-pilot:experience",experience:activeExperience}, hostOrigin);
+      }
+    });
+  });
+  byId("reload-experiences").addEventListener("click", () => run(restore));
+  byId("service-request").addEventListener("input", () => drafts.set(activeExperience, requestFormValues()));
+  byId("request-email").addEventListener("input", e => e.currentTarget.setCustomValidity(""));
+  byId("service-request").addEventListener("submit", event => {
+    event.preventDefault();
+    if (locked || !services?.has(activeExperience)) return;
+    const email = byId("request-email");
+    if (!/^[a-z0-9_+.%=-]{1,64}@(example\.(com|org|net)|([a-z0-9-]+\.)+(test|invalid))$/i.test(email.value.trim())) {
+      email.setCustomValidity("Use a fictional test email such as alex@example.test.");
+      email.reportValidity();
+      return;
+    }
+    run(async () => {
+      saved.serviceRequests ||= {};
+      const state = saved.serviceRequests[activeExperience] ||= {};
+      state.pending ||= {...requestFormValues(), requestKey:newAttempt()};
+      save();
+      await sendServiceRequest();
+    });
+  });
+  byId("refresh-request").addEventListener("click", () => run(readServiceRequest));
+  byId("latest-request").addEventListener("click", () => run(readServiceRequest));
+  byId("another-request").addEventListener("click", () => { showRequestForm(); byId("request-date").focus(); });
   for (const id of ["day","guests"]) byId(id).addEventListener("change", drawSlots);
   byId("slots").addEventListener("change", event => {
     if (event.target.matches('input[name="departure"]:enabled')) {

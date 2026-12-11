@@ -315,7 +315,7 @@ def run(renderer):
             body = request.post_data_json if request.method == "POST" else None
         except Exception:
             body = None
-        if isinstance(body, dict) and body.get("operation") in {"session", "catalog"}:
+        if isinstance(body, dict) and body.get("operation") in {"session", "catalog", "service_catalog"}:
             route.continue_()
             return
         blocked.append(True)

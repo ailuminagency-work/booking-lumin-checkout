@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="booking-api" content="">
-  <title>Aruba Life charters | Night Ledger</title>
+  <title>Aruba Life bookings and enquiries | Night Ledger</title>
   <style>
     :root { color-scheme:dark; --bg:#101e24; --panel:#192b30; --line:#455753; --ink:#f4f1e6; --muted:#beccc5; --celadon:#d5eda8; font:16px/1.5 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--ink) }
     * { box-sizing:border-box }
@@ -35,7 +35,11 @@
     #status { color:var(--muted); margin:20px 0 12px }
     #status:empty { margin:0 }
     #status[data-error="true"] { color:#ffd4ab }
-    #bookings { display:grid; gap:12px }
+    #bookings, #service-requests { display:grid; gap:12px }
+    #enquiries { margin-block:32px }
+    #enquiries h3 { margin:0; font-size:1.2rem }
+    #enquiry-status { color:var(--muted); margin-block:6px 12px }
+    #service-requests button { margin-top:14px }
     .record-head { align-items:flex-start }
     .amount { color:var(--celadon); font-size:1.5rem; line-height:1.12; font-variant-numeric:tabular-nums }
     .kicker { font-size:.8rem }
@@ -51,7 +55,7 @@
   <header><div class="wrap mast"><span class="brand"><span aria-hidden="true">✷</span> Night Ledger</span><small>Private owner view</small></div></header>
   <main class="wrap">
     <div class="heading">
-      <div><h1>Aruba Life charters</h1><p class="sub">Confirmed test bookings. Sailing times are local to Aruba and payments are simulated.</p></div>
+      <div><h1>Aruba Life</h1><p class="sub">Manage experience enquiries and confirmed test charters. All dates are local to Aruba.</p></div>
       <button id="refresh" type="button" hidden>Refresh bookings</button>
     </div>
     <form id="access" class="panel" hidden>
@@ -61,6 +65,13 @@
       <input type="password" id="owner-code" maxlength="512" required autocomplete="off" spellcheck="false">
       <button type="submit" id="unlock">Open owner view</button>
     </form>
+    <section id="enquiries" aria-labelledby="enquiry-heading" hidden>
+      <h2 id="enquiry-heading">Experience enquiries</h2>
+      <p class="sub">Review guest preferences before arranging availability with the operator.</p>
+      <p id="enquiry-status" role="status"></p>
+      <div id="service-requests"></div>
+    </section>
+    <h2 id="charter-heading" hidden>Confirmed charters</h2>
     <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
     <div id="bookings" aria-label="Confirmed charter bookings"></div>
     <p id="storage-note" hidden>Your browser could not save owner access for this tab. Keep your invitation for the next visit.</p>
@@ -123,9 +134,82 @@
     }
     function requireAccess(text = "") {
       el("bookings").replaceChildren();
+      el("service-requests").replaceChildren();
+      el("enquiries").hidden = el("charter-heading").hidden = true;
       el("refresh").hidden = true;
       el("access").hidden = false;
       status(text, Boolean(text));
+    }
+    function requestRow(request) {
+      if (!request?.reference || !request.serviceName || !request.name || !request.email ||
+          !["requested","reviewed"].includes(request.status)) throw Error("Incomplete enquiry");
+      const row = node("article");
+      row.dataset.reference = request.reference;
+      const facts = node("dl", undefined, "facts");
+      facts.append(fact("Preferred date", request.date), fact("Guests", request.guests),
+        fact("Guest", request.name), fact("Email", request.email), fact("Notes", request.notes || "None"),
+        fact("Reference", request.reference), fact("Status", request.status));
+      row.append(node("h3", request.serviceName), facts);
+      if (request.status === "requested") {
+        const button = node("button", "Mark reviewed");
+        button.type = "button";
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          try {
+            const updated = await serviceCall("service_owner_review", {reference:request.reference});
+            if (updated?.status !== "reviewed" || updated.reference !== request.reference) throw Error("Check status");
+            row.replaceWith(requestRow({...request, status:updated.status}));
+            el("enquiry-status").textContent = "Enquiry marked reviewed. The guest can see this status.";
+          } catch {
+            button.disabled = false;
+            el("enquiry-status").textContent = "Review status could not be verified. Refresh to check this enquiry.";
+          }
+        });
+        row.append(button);
+      }
+      return row;
+    }
+    async function serviceCall(operation, payload) {
+      const authorizedGrant = grant;
+      const response = await fetch(endpoint, {
+        method:"POST", credentials:"omit", cache:"no-store", redirect:"error", referrerPolicy:"no-referrer",
+        headers:{"Content-Type":"application/json", Authorization:"Bearer " + grant},
+        body:JSON.stringify({operation, payload}), signal:AbortSignal.timeout(15000)
+      });
+      if (grant !== authorizedGrant) throw Error("Session changed");
+      if (response.status === 401 || response.status === 403) {
+        grant = ""; storage(s => s.removeItem(ownerKey));
+        requireAccess("Owner access was denied. Check the code in your private owner invitation.");
+        el("owner-code").focus();
+        throw Error("Access denied");
+      }
+      if (!response.ok) throw Error("Request failed");
+      return (await response.json()).data;
+    }
+    async function refreshEnquiries() {
+      el("service-requests").replaceChildren();
+      el("enquiry-status").textContent = "Loading enquiries…";
+      try {
+        const data = await serviceCall("service_owner_read", {});
+        if (!grant) return;
+        if (!Array.isArray(data?.requests)) throw Error("Incomplete enquiry list");
+        el("service-requests").replaceChildren(...data.requests.map(requestRow));
+        el("enquiry-status").textContent = data.requests.length ? "Recent enquiries" : "No experience enquiries yet.";
+      } catch {
+        if (grant) el("enquiry-status").textContent = "Enquiries could not be loaded. Refresh to try again.";
+      }
+    }
+    async function refreshCharters() {
+      try {
+        const data = await serviceCall("owner_read", {});
+        if (!grant) return;
+        if (!Array.isArray(data?.bookings)) throw Error("Incomplete charter list");
+        const bookings = data.bookings;
+        el("bookings").replaceChildren(...bookings.map(record));
+        status(bookings.length === 0 ? "No confirmed test charters yet." : "Showing " + bookings.length + (bookings.length === 1 ? " recent confirmed test charter" : " recent confirmed test charters") + " (up to 50).");
+      } catch {
+        if (grant) status("The ledger could not load the current bookings. Refresh to try again.", true);
+      }
     }
     async function refresh() {
       if (loading) return;
@@ -134,33 +218,13 @@
       el("access").hidden = true;
       el("refresh").hidden = false;
       el("refresh").disabled = true;
+      el("enquiries").hidden = el("charter-heading").hidden = false;
       el("bookings").replaceChildren();
       el("bookings").setAttribute("aria-busy", "true");
       status("Loading confirmed charters…");
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15000);
       try {
-        const response = await fetch(endpoint, {
-          method:"POST", credentials:"omit", cache:"no-store", redirect:"error", referrerPolicy:"no-referrer",
-          headers:{"Content-Type":"application/json", Authorization:"Bearer " + grant},
-          body:JSON.stringify({operation:"owner_read", payload:{}}), signal:controller.signal
-        });
-        if (response.status === 401 || response.status === 403) {
-          grant = ""; storage(s => s.removeItem(ownerKey));
-          requireAccess("Owner access was denied. Check the code in your private owner invitation.");
-          el("owner-code").focus();
-          return;
-        }
-        if (!response.ok) throw new Error("Request failed");
-        const result = await response.json();
-        if (!Array.isArray(result.data?.bookings) || result.error) throw new Error("Invalid response");
-        const bookings = result.data.bookings;
-        el("bookings").replaceChildren(...bookings.map(record));
-        status(bookings.length === 0 ? "No confirmed test charters yet." : "Showing " + bookings.length + (bookings.length === 1 ? " recent confirmed test charter" : " recent confirmed test charters") + " (up to 50).");
-      } catch {
-        status("The ledger could not load the current bookings. Refresh to try again.", true);
+        await Promise.all([refreshCharters(), refreshEnquiries()]);
       } finally {
-        clearTimeout(timer);
         loading = false; el("refresh").disabled = false;
         el("bookings").removeAttribute("aria-busy");
       }

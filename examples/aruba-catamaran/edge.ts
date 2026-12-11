@@ -6,6 +6,8 @@ const encoder = new TextEncoder();
 const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
 const digest = async (value: string) => hex(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
 const operations = new Set(["catalog", "hold", "confirm", "read"]);
+const serviceOperations = new Set(["service_catalog", "service_request", "service_read"]);
+const ownerOperations = new Set(["owner_read", "service_owner_read", "service_owner_review"]);
 const statuses: Record<string, number> = {INVALID_INPUT:422,UNAVAILABLE:409,EXPIRED:409,NOT_FOUND:404,CONFLICT:409};
 
 async function sign(value: string, key: string) {
@@ -31,7 +33,7 @@ async function limitedBody(req: Request) {
             const part = await reader.read();
             if (part.done) break;
             bytes += part.value.length;
-            if (bytes > 4096) { await reader.cancel(); throw Error(); }
+            if (bytes > 8192) { await reader.cancel(); throw Error(); }
             text += decoder.decode(part.value, {stream:true});
         }
         return JSON.parse(text + decoder.decode());
@@ -69,16 +71,22 @@ Deno.serve(async (req: Request) => {
     }
     let rpc: string;
     let args: Record<string, unknown>;
-    if (body.operation === "owner_read") {
-        if (Object.keys(body.payload).length || !/^[a-f0-9]{64}$/.test(token) ||
+    if (ownerOperations.has(body.operation)) {
+        if (!/^[a-f0-9]{64}$/.test(token) ||
             !ownerDigest || !same(await digest(token),ownerDigest)) return fail("OWNER_INVITATION_REQUIRED",403);
-        rpc = "aruba_catamaran_pilot_owner";
-        args = {};
+        if (body.operation === "service_owner_review") {
+            rpc = "aruba_life_service_review";
+            args = {payload:body.payload};
+        } else {
+            if (Object.keys(body.payload).length) return fail("INVALID_INPUT",422);
+            rpc = body.operation === "owner_read" ? "aruba_catamaran_pilot_owner" : "aruba_life_service_owner";
+            args = {};
+        }
     } else {
-        if (!operations.has(body.operation)) return fail("UNKNOWN_OPERATION",400);
+        if (!operations.has(body.operation) && !serviceOperations.has(body.operation)) return fail("UNKNOWN_OPERATION",400);
         const match = /^([a-f0-9-]{36})\.(\d{10})\.([a-f0-9]{64})$/.exec(token);
         if (!match || Number(match[2]) <= now || !same(await sign(match[1]+"."+match[2],key),match[3])) return fail("SESSION_EXPIRED",401);
-        rpc = "aruba_catamaran_pilot";
+        rpc = serviceOperations.has(body.operation) ? "aruba_life_service_pilot" : "aruba_catamaran_pilot";
         args = {operation:body.operation,payload:body.payload,guest_session:await digest(match[1])};
     }
     try {
