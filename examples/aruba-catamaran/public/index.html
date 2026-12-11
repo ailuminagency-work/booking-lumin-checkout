@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="booking-api" content="">
+  <meta name="theme-color" content="#063e46">
+  <title>Island experiences | Aruba Life</title>
+  <link rel="stylesheet" href="./charter.css">
+  <link rel="stylesheet" href="./deck.css">
+</head>
+<body>
+<main id="app">
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+    <symbol id="charter-burgee" viewBox="0 0 44 40">
+      <path fill="currentColor" d="M5 4h5v31H5zM12 5h29L30 16l10 8H12z"/>
+      <path fill="#71cfc2" d="m14 21 9-12-2 12zm9 0 2-9 4 9z"/>
+      <path fill="#ffb53a" d="m33 2 1.6 4.5L39 8l-4.4 1.6L33 14l-1.6-4.4L27 8l4.4-1.5z"/>
+    </symbol>
+  </svg>
+  <header class="mast wrapper">
+    <span class="brand"><svg class="brand-mark" viewBox="0 0 44 40" aria-hidden="true"><use href="#charter-burgee"/></svg><span class="brand-type">Aruba <span class="brand-life">Life</span></span></span>
+    <nav class="mast-nav" aria-label="Experience navigation">
+      <button type="button" id="go-sailings">Sailings</button>
+      <button type="button" id="go-photos">Photos</button>
+    </nav>
+    <span class="tag">Test booking</span>
+  </header>
+  <div class="voyage-layout wrapper">
+  <section class="hero wrapper" aria-labelledby="hero-title">
+    <img id="island-cover" src="./images/aruba-by-sea.webp" alt="Illustration of a private catamaran sailing along the Aruban coast." fetchpriority="high" width="2098" height="750">
+    <div class="hero-copy">
+      <p class="place"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>Aruba, Dutch Caribbean</p>
+      <h1 id="hero-title">Aruba,<br><em>by sea.</em></h1>
+      <p class="charter-descriptor">A private catamaran, just for your group.</p>
+      <button id="hero-jump" class="hero-jump" type="button" aria-controls="slots" hidden>Explore sailings <span aria-hidden="true">↓</span></button>
+    </div>
+    <button id="open-gallery" type="button" class="gallery-trigger cover-postcard" aria-haspopup="dialog" aria-label="View sailing photos" aria-describedby="hero-sailing">
+      <img id="hero-photo" src="./images/catamaran-day.webp" alt="" width="96" height="72">
+      <span class="postcard-copy"><small>On board</small><span id="hero-sailing">Sailing gallery</span></span>
+      <span class="postcard-arrow" aria-hidden="true">↗</span>
+    </button>
+  </section>
+  <div class="content wrapper">
+    <section id="experience-switch" class="experience-switch" aria-label="Experience selection" hidden>
+      <label for="experience-select">Explore Aruba Life</label>
+      <select id="experience-select"><option value="catamaran">Private Catamaran Experiences</option></select>
+      <p id="experience-notice" role="status" hidden></p>
+      <button id="reload-experiences" type="button" class="secondary" hidden>Reload experiences</button>
+    </section>
+    <form class="panel" id="admission" hidden>
+      <h2>Open your private invitation</h2>
+      <p class="muted">Enter your test access code to explore Aruba Life’s experiences.</p>
+      <label for="entry">Test access code</label><input id="entry" type="password" required maxlength="512" autocomplete="off">
+      <div class="actions"><button type="submit" id="enter">View experiences <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg></button></div>
+    </form>
+    <form id="search" hidden>
+      <div class="filters">
+        <div class="filter-title"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><small>Destination</small><strong>Aruba</strong></div>
+        <label class="filter-control" for="day"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/></svg><span>Sailing date</span><select id="day"></select></label>
+        <label class="filter-control" for="guests"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1m2-14a3 3 0 0 1 0 6m1 2a5 5 0 0 1 3 5"/></svg><span>Guests</span><select id="guests"></select></label>
+        <button id="view-sailings" type="button" aria-controls="slots">View sailings <span aria-hidden="true">→</span></button>
+      </div>
+      <div class="search-layout">
+        <section class="departures" aria-labelledby="departures-title">
+          <div class="section-head"><h2 id="departures-title" tabindex="-1">Choose your sailing</h2><span id="slot-count"></span></div>
+          <fieldset><legend class="sr-only">Choose a departure</legend><div id="slots"></div></fieldset>
+        </section>
+        <aside class="trip-summary" aria-labelledby="summary-title">
+          <h2 id="summary-title">Your charter</h2>
+          <p id="summary-vessel"></p>
+          <p class="summary-line" id="summary-when"></p>
+          <p class="summary-line" id="summary-party"></p>
+          <div class="summary-total"><span>Whole-boat total</span><strong id="summary-price">—</strong></div>
+          <button id="reserve" type="submit">Hold this sailing <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg></button>
+          <p class="summary-note">A 10-minute hold gives you time to check out. Payment is simulated.</p>
+        </aside>
+      </div>
+    </form>
+    <section class="panel" id="booking" aria-labelledby="booking-state" hidden>
+      <div class="booking-visual"><img id="receipt-image" alt=""></div>
+      <div class="booking-detail"><svg class="receipt-sign" width="44" height="40" viewBox="0 0 44 40" aria-hidden="true"><use href="#charter-burgee"/></svg><p class="phase" id="receipt-phase"></p>
+        <h2 id="booking-state" tabindex="-1"></h2>
+        <p id="booking-note" class="muted"></p>
+        <dl class="receipt">
+          <div><dt>Reference</dt><dd id="reference"></dd></div>
+          <div><dt>Vessel</dt><dd id="vessel"></dd></div>
+          <div><dt>Sailing</dt><dd id="sailing"></dd></div>
+          <div><dt>Guests</dt><dd id="party"></dd></div>
+          <div><dt>Charter total</dt><dd id="amount"></dd></div>
+          <div id="payment-row" hidden><dt>Test payment</dt><dd id="payment"></dd></div>
+          <div id="contact-row" hidden><dt>Test guest</dt><dd id="contact"></dd></div>
+        </dl>
+        <form id="checkout" hidden>
+          <label for="profile">Test guest profile</label><select id="profile"></select>
+          <div class="actions"><button id="confirm" type="submit">Confirm test booking <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg></button></div>
+        </form>
+        <div class="actions">
+          <button id="refresh" type="button" class="secondary">Refresh booking</button>
+          <button id="again" type="button" class="secondary" hidden>Choose another sailing</button>
+        </div>
+      </div>
+    </section>
+    <form id="service-request" class="experience-panel" aria-labelledby="service-title" hidden>
+      <header><h2 id="service-title" tabindex="-1"></h2><p class="muted">Choose your preferred date and group size for the test team to review. Availability and pricing still need approval.</p></header>
+      <fieldset id="request-fields" class="request-grid">
+        <legend class="sr-only">Request details</legend>
+        <label for="request-date">Preferred date in Aruba<input type="date" id="request-date" required></label>
+        <label for="request-guests">Number of guests<input type="number" id="request-guests" min="1" max="999" value="1" required></label>
+        <label for="request-name">Test guest name<input type="text" id="request-name" maxlength="100" autocomplete="off" required></label>
+        <label for="request-email">Test email<input type="email" id="request-email" maxlength="254" placeholder="alex@example.test" aria-describedby="test-email-hint" autocomplete="off" required><small id="test-email-hint">Use a fictional address such as alex@example.test.</small></label>
+        <label for="request-notes" class="request-wide">Group notes <span>(optional)</span><textarea id="request-notes" maxlength="1000" rows="3" aria-describedby="request-notes-hint"></textarea><small id="request-notes-hint"></small></label>
+      </fieldset>
+      <div class="actions"><button type="submit" id="submit-request">Send test request</button><button type="button" id="latest-request" class="secondary" hidden>Back to saved request</button></div>
+    </form>
+    <section id="service-receipt" class="experience-panel" aria-labelledby="request-heading" hidden>
+      <header><h2 id="request-heading" tabindex="-1">Test request received</h2><p class="muted" id="receipt-explanation"></p></header>
+      <dl class="receipt">
+        <div><dt>Experience</dt><dd id="receipt-experience"></dd></div>
+        <div><dt>Request reference</dt><dd id="request-reference"></dd></div>
+        <div><dt>Preferred date</dt><dd id="receipt-date"></dd></div>
+        <div><dt>Guests</dt><dd id="receipt-guests"></dd></div>
+        <div><dt>Request status</dt><dd id="request-status"></dd></div>
+      </dl>
+      <div class="actions"><button type="button" id="refresh-request">Refresh request</button><button type="button" id="another-request" class="secondary">New request</button></div>
+    </section>
+    <p id="status" class="notice" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div class="actions" id="recovery" hidden><button type="button" id="retry" class="secondary">Try again</button></div>
+    <p class="notice" id="storage-note" hidden>Keep this tab open. Your browser could not save this test booking for a page reload.</p>
+    <noscript><p>Enable JavaScript to check availability and reserve a test charter.</p></noscript>
+  </div>
+  </div>
+  <footer class="page-foot wrapper"><span>Aruba Life</span><span>Reservations by Booking Lumin</span></footer>
+  <dialog id="gallery" aria-labelledby="gallery-title">
+    <div class="gallery-head"><h2 id="gallery-title">Aruba in pictures</h2><button id="close-gallery" type="button" aria-label="Close photos" autofocus><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div class="gallery-frame"><img id="gallery-photo" alt=""></div>
+    <div class="gallery-foot"><p aria-live="polite"><span id="photo-counter"></span> <span id="photo-caption"></span></p>
+      <div class="gallery-nav"><button id="photo-prev" type="button" aria-label="Previous photo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><button id="photo-next" type="button" aria-label="Next photo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button></div>
+    </div>
+  </dialog>
+</main>
+<script>
+(() => {
+  "use strict";
+  const byId = id => document.getElementById(id);
+  const photos = [
+    {file:"aruba-coast-hero.webp", caption:"Palm Beach from above", alt:"Turquoise water meeting the white sand and palapas of Palm Beach."},
+    {file:"catamaran-day.webp", caption:"On deck in the Caribbean", alt:"White catamaran sails above guests enjoying the bow."},
+    {file:"catamaran-sunset.webp", caption:"Evening light on the water", alt:"Guests sit on a catamaran net in golden evening light."}
+  ];
+  const vesselPhoto = vessel => photos[vessel === "Sea Glass" ? 1 : vessel === "Blue Horizon" ? 2 : 0];
+  const imagePath = photo => "./images/" + photo.file;
+  let heroGeneration = 0;
+  function setHeroSailing(sailing) {
+    const generation = ++heroGeneration;
+    const caption = byId("hero-sailing");
+    if (sailing?.vessel && sailing.start && sailing.end) {
+      const name = document.createElement("span");
+      name.className = "postcard-vessel";
+      name.textContent = sailing.vessel;
+      const hours = document.createElement("span");
+      hours.className = "postcard-time";
+      hours.textContent = when(sailing);
+      caption.replaceChildren(name, " ", hours);
+    } else {
+      caption.textContent = "Sailing gallery";
+    }
+    const photo = sailing ? vesselPhoto(sailing.vessel) : photos[1];
+    const hero = byId("hero-photo");
+    const src = imagePath(photo);
+    if (hero.getAttribute("src") === src) return;
+    const buffer = new Image();
+    buffer.onload = () => {
+      if (generation !== heroGeneration) return;
+      hero.src = src;
+      hero.alt = photo.alt;
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        hero.getAnimations().forEach(animation => animation.cancel());
+        hero.animate([{opacity:.78}, {opacity:1}], {duration:260, easing:"ease-out"});
+      }
+    };
+    buffer.src = src;
+  }
+  const gallery = byId("gallery");
+  const hostOrigin = window.parent !== window && document.referrer ? new URL(document.referrer).origin : "";
+  function informHostOfGallery(open) {
+    if (hostOrigin.startsWith("https://")) window.parent.postMessage({type:"aruba-pilot:gallery",open},hostOrigin);
+  }
+  window.addEventListener("message", event => {
+    const region = event.data;
+    if (!gallery.open || event.source !== window.parent || event.origin !== hostOrigin ||
+        region?.type !== "aruba-pilot:visible-region" || !Number.isInteger(region.top) || !Number.isInteger(region.height) ||
+        region.top < 0 || region.height < 1 || region.top + region.height > window.innerHeight + 2) return;
+    gallery.style.setProperty("--visible-center", (region.top + region.height / 2) + "px");
+    gallery.style.setProperty("--visible-height", region.height + "px");
+    gallery.classList.add("framed-gallery");
+  });
+  let photoIndex = 0, galleryOpener;
+  function displayPhoto(index) {
+    photoIndex = (index + photos.length) % photos.length;
+    const photo = photos[photoIndex];
+    const image = byId("gallery-photo");
+    image.src = imagePath(photo);
+    image.alt = photo.alt;
+    byId("photo-counter").textContent = (photoIndex + 1) + " / " + photos.length;
+    byId("photo-caption").textContent = photo.caption;
+    if (gallery.open && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      image.getAnimations().forEach(animation => animation.cancel());
+      image.animate([{opacity:.45}, {opacity:1}], {duration:230, easing:"ease-out"});
+    }
+  }
+  function openPhotos(event) {
+    galleryOpener = event.currentTarget;
+    const vessel = !byId("booking").hidden ? booking?.vessel :
+      document.querySelector('input[name="departure"]:checked')?.dataset.vessel;
+    displayPhoto(vessel ? photos.indexOf(vesselPhoto(vessel)) : 1);
+    gallery.showModal();
+    informHostOfGallery(true);
+  }
+  byId("open-gallery").addEventListener("click", openPhotos);
+  byId("go-photos").addEventListener("click", openPhotos);
+  byId("photo-prev").addEventListener("click", () => displayPhoto(photoIndex - 1));
+  byId("photo-next").addEventListener("click", () => displayPhoto(photoIndex + 1));
+  byId("close-gallery").addEventListener("click", () => gallery.close());
+  gallery.addEventListener("close", () => {
+    informHostOfGallery(false);
+    gallery.classList.remove("framed-gallery");
+    galleryOpener?.focus({preventScroll:true});
+  });
+  gallery.addEventListener("keydown", event => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      displayPhoto(photoIndex + (event.key === "ArrowLeft" ? -1 : 1));
+    }
+  });
+  byId("go-sailings").addEventListener("click", () => {
+    const control = !byId("service-request").hidden ? byId("request-date") : !byId("service-receipt").hidden ? byId("request-heading") : !byId("search").hidden ? byId("day") : !byId("booking").hidden
+      ? byId("booking-state") : !byId("admission").hidden ? byId("entry") : byId("retry");
+    if (control.getClientRects().length) control.focus();
+  });
+  function visitSailings() {
+    if (byId("search").hidden) return;
+    const chosen = byId("slots").querySelector("input:checked:enabled") || byId("departures-title");
+    chosen.focus({preventScroll:true});
+    (chosen.closest(".slot") || chosen).scrollIntoView({block:"center", behavior:"instant"});
+  }
+  for (const id of ["view-sailings","hero-jump"]) byId(id).addEventListener("click", visitSailings);
+  const endpoint = new URL(document.querySelector('meta[name="booking-api"]').content || "/api", document.baseURI).href;
+  const source = new URL(document.baseURI);
+  const storeKey = "aruba-life-booking:" + source.origin + source.pathname + "|" + endpoint;
+  const profiles = [
+    {name:"Alex Morgan", email:"alex.morgan@example.test"},
+    {name:"Sam Rivera", email:"sam.rivera@example.test"}
+  ];
+  const zone = "America/Aruba";
+  const dateParts = new Intl.DateTimeFormat("en-US", {timeZone:zone, year:"numeric", month:"2-digit", day:"2-digit"});
+  const prettyDay = new Intl.DateTimeFormat("en-US", {timeZone:zone, weekday:"short", month:"short", day:"numeric", year:"numeric"});
+  const time = new Intl.DateTimeFormat("en-US", {timeZone:zone, hour:"numeric", minute:"2-digit"});
+  const views = ["admission", "search", "booking", "service-request", "service-receipt"];
+  let saved = {}, entry = "", departures = [], booking = null, locked = false, retryAction;
+  let services = null, activeExperience = "catamaran";
+  let linkedExperience = source.searchParams.get("experience");
+  const drafts = new Map();
+  let expiryTimer, checkedExpiry = "";
+  const message = value => { byId("status").textContent = value; };
+  const show = view => {
+    for (const id of views) byId(id).hidden = id !== view;
+    byId("app").dataset.view = view || "loading";
+    byId("hero-jump").hidden = view !== "search";
+    byId("go-sailings").disabled = !view;
+    byId("go-sailings").textContent = activeExperience !== "catamaran" ? "Your request" : view === "booking" ? "Your booking" : "Sailings";
+  };
+  function storage(action) {
+    try { return action(sessionStorage); }
+    catch { byId("storage-note").hidden = false; }
+  }
+  try { saved = JSON.parse(storage(s => s.getItem(storeKey)) || "{}") || {}; } catch { saved = {}; }
+  function save() { storage(s => s.setItem(storeKey, JSON.stringify(saved))); }
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  entry = fragment.get("test") || saved.entry || storage(s => s.getItem("aruba-life-pilot-entry")) || "";
+  if (fragment.has("test")) {
+    saved.entry = entry;
+    save();
+    fragment.delete("test");
+    const clean = location.href.split("#")[0] + (fragment.size ? "#" + fragment.toString() : "");
+    try { history.replaceState(history.state, "", clean); } catch { /* Some embeds use an opaque document URL. */ }
+  }
+  for (const [i, p] of profiles.entries()) byId("profile").add(new Option(p.name + " · " + p.email, String(i)));
+  function dayKey(value) {
+    const values = Object.fromEntries(dateParts.formatToParts(new Date(value)).map(p => [p.type, p.value]));
+    return [values.year, values.month, values.day].join("-");
+  }
+  const clock = value => time.format(new Date(value));
+  const when = slot => clock(slot.start) + " – " + clock(slot.end);
+  const money = item => new Intl.NumberFormat("en-US", {style:"currency", currency:item.currency, currencyDisplay:"code"}).format(item.totalCents / 100);
+  const arubaHour = new Intl.DateTimeFormat("en-GB", {timeZone:zone, hour:"2-digit",hourCycle:"h23"});
+  function selectedSummary(slot) {
+    setHeroSailing(slot);
+    const changedVessel = byId("summary-vessel").textContent !== slot?.vessel && !byId("search").hidden;
+    byId("summary-vessel").textContent = slot?.vessel || "No sailing selected";
+    byId("summary-when").textContent = slot ? prettyDay.format(new Date(slot.start)) + " · " + when(slot) + " Aruba time" : "";
+    const count = Number(byId("guests").value);
+    byId("summary-party").textContent = slot ? count + (count === 1 ? " guest" : " guests") + " · Private charter" : "";
+    byId("summary-price").textContent = slot ? money(slot) : "—";
+    if (changedVessel && slot && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      for (const id of ["summary-vessel","summary-price"]) {
+        const field = byId(id);
+        field.getAnimations().forEach(animation => animation.cancel());
+        field.animate([{opacity:.35,transform:"translateY(4px)"},{opacity:1,transform:"translateY(0)"}],
+          {duration:220,easing:"ease-out"});
+      }
+    }
+  }
+  function setRetry(action, label) {
+    retryAction = action;
+    byId("recovery").hidden = !action;
+    if (action) byId("retry").textContent = label;
+  }
+  function sessionExpired(error) {
+    if (error.code !== "SESSION_EXPIRED") return false;
+    show(null);
+    byId("experience-switch").hidden = true;
+    const request = saved.serviceRequests?.[activeExperience];
+    const detail = request?.pending ? " The outcome of your last experience request is unknown. Check with the test team before sending another." : request?.reference ? " Your request reference is " + request.reference + "." : saved.reference ? " Your booking reference is " + saved.reference + "." :
+      saved.pending ? " The service could not verify the previous hold." : "";
+    message("Your test guest session has expired." + detail);
+    setRetry(async () => {
+      clearTimeout(expiryTimer);
+      saved = {}; services = null; drafts.clear(); booking = null; activeExperience = "catamaran"; save(); await restore();
+    }, "Open a new test session");
+    return true;
+  }
+  function newAttempt() {
+    if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+    return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join("-");
+  }
+  async function api(operation, payload = {}) {
+    const token = operation === "session" ? entry : saved.token;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(endpoint, {
+        method:"POST", credentials:"omit", cache:"no-store", redirect:"error", signal:controller.signal,
+        headers:{"Content-Type":"application/json", Authorization:"Bearer " + token},
+        body:JSON.stringify({operation,payload})
+      });
+      const result = await response.json();
+      if (!response.ok || result.error || result.data == null) {
+        throw Object.assign(new Error("Request failed"), {code:result.error || "UNKNOWN", status:response.status});
+      }
+      return result.data;
+    } finally { clearTimeout(timer); }
+  }
+  async function run(task) {
+    if (locked) return;
+    locked = true;
+    byId("app").setAttribute("aria-busy", "true");
+    for (const id of ["enter", "reserve", "confirm", "refresh", "again", "retry", "experience-select", "reload-experiences", "request-fields", "submit-request", "latest-request", "refresh-request", "another-request"]) byId(id).disabled = true;
+    setRetry(null);
+    try { await task(); }
+    catch (error) {
+      if (!sessionExpired(error)) {
+        message("The service could not return your current booking details.");
+        setRetry(restore, "Check again");
+      }
+    } finally {
+      locked = false;
+      byId("app").removeAttribute("aria-busy");
+      for (const id of ["enter", "confirm", "refresh", "again", "retry", "experience-select", "reload-experiences", "request-fields", "submit-request", "latest-request", "refresh-request", "another-request"]) byId(id).disabled = false;
+      byId("reserve").disabled = !document.querySelector('input[name="departure"]:checked:enabled');
+    }
+  }
+  function drawSlots() {
+    const guests = Number(byId("guests").value);
+    const current = document.querySelector('input[name="departure"]:checked')?.value;
+    const group = departures.filter(slot => dayKey(slot.start) === byId("day").value);
+    const chosen = group.find(s => s.id === current && s.available && guests <= s.capacity)
+        || group.find(s => s.available && guests <= s.capacity);
+    const list = byId("slots");
+    list.replaceChildren();
+    byId("slot-count").textContent = group.length + (group.length === 1 ? " departure" : " departures");
+    for (const slot of group) {
+      const label = document.createElement("label");
+      label.className = "slot";
+      const radio = document.createElement("input");
+      radio.type = "radio"; radio.name = "departure"; radio.value = slot.id;
+      radio.disabled = !slot.available || guests > slot.capacity; radio.checked = slot === chosen;
+      Object.assign(radio.dataset, {vessel:slot.vessel, start:slot.start, end:slot.end});
+      const shot = document.createElement("span"), image = document.createElement("img");
+      shot.className = "slot-shot";
+      image.src = imagePath(vesselPhoto(slot.vessel)); image.alt = "";
+      image.className = "slot-image"; image.width = 600; image.height = 400;
+      shot.append(image);
+      const description = document.createElement("span"), title = document.createElement("strong"), hours = document.createElement("span");
+      const period = document.createElement("span");
+      const hour = Number(arubaHour.format(new Date(slot.start)));
+      period.className = "slot-period"; period.textContent = hour < 12 ? "Morning sailing" : hour < 18 ? "Afternoon sailing" : "Evening sailing";
+      description.className = "slot-body"; hours.className = "slot-hours";
+      title.textContent = slot.vessel;
+      const duration = (Date.parse(slot.end) - Date.parse(slot.start)) / 3600000;
+      hours.textContent = when(slot) + (Number.isFinite(duration) && duration > 0 ? " · " + duration + (duration === 1 ? " hour" : " hours") : "");
+      const price = document.createElement("span"), capacity = document.createElement("small");
+      price.className = "price"; price.textContent = money(slot);
+      capacity.textContent = !slot.available ? "Unavailable" : guests > slot.capacity ? "Party exceeds " + slot.capacity + " guests" : "Up to " + slot.capacity + " guests";
+      price.append(capacity); description.append(period, title, hours, price);
+      label.append(radio, shot, description); list.append(label);
+    }
+    selectedSummary(chosen);
+    byId("reserve").disabled = !chosen || locked;
+    if (!chosen) message(group.length ? "No sailing on this date is available for this group. Try another date or guest count." : "There are no test departures to book.");
+    else message("");
+  }
+  async function loadCatalog() {
+    show(null); message("Checking sailing availability…");
+    const data = await api("catalog");
+    departures = data.departures.slice().sort((a,b) => Date.parse(a.start) - Date.parse(b.start));
+    const selectedDay = byId("day").value, selectedGuests = byId("guests").value;
+    const dates = new Map(departures.map(s => [dayKey(s.start), prettyDay.format(new Date(s.start))]));
+    byId("day").replaceChildren(...Array.from(dates, ([value, label]) => new Option(label, value)));
+    if (dates.has(selectedDay)) byId("day").value = selectedDay;
+    else {
+      const firstOpen = departures.find(slot => slot.available && slot.capacity >= (Number(selectedGuests) || 1));
+      if (firstOpen) byId("day").value = dayKey(firstOpen.start);
+    }
+    const capacity = Math.max(1, ...departures.map(s => s.capacity));
+    byId("guests").replaceChildren(...Array.from({length:capacity}, (_,i) => new Option(String(i+1), String(i+1))));
+    if (selectedGuests && Number(selectedGuests) <= capacity) byId("guests").value = selectedGuests;
+    show("search"); drawSlots();
+  }
+  function renderBooking(data, focus = false) {
+    const b = data.booking || data;
+    if (!b.reference || !["held","confirmed","expired"].includes(b.state) || !Number.isSafeInteger(b.totalCents)) throw new Error("Incomplete booking");
+    booking = b;
+    saved.reference = b.reference; delete saved.pending; save();
+    clearTimeout(expiryTimer);
+    const held = b.state === "held", confirmed = b.state === "confirmed";
+    setHeroSailing(b);
+    byId("receipt-image").src = imagePath(vesselPhoto(b.vessel));
+    byId("receipt-phase").textContent = held ? "Guest & payment" : confirmed ? "Your charter receipt" : "Reservation update";
+    byId("booking-state").textContent = held ? "Sailing held" : confirmed ? "Test booking confirmed" : "Hold expired";
+    byId("booking-note").textContent = held ? "Your private sailing is held until " + clock(b.expiresAt) + " Aruba time." : confirmed ? "Your simulated payment receipt is ready." : "This sailing is available to search for again.";
+    byId("reference").textContent = b.reference; byId("vessel").textContent = b.vessel || b.departureId;
+    byId("sailing").textContent = b.start && b.end ? prettyDay.format(new Date(b.start)) + " · " + when(b) : b.departureId;
+    byId("party").textContent = b.guests; byId("amount").textContent = money(b);
+    byId("payment-row").hidden = !b.paymentState;
+    byId("payment").textContent = b.paymentState === "succeeded" ? "Simulated payment succeeded" : b.paymentState === "unpaid" ? "Unpaid" : b.paymentState || "";
+    byId("contact-row").hidden = !b.guest;
+    byId("contact").textContent = b.guest ? b.guest.name + " · " + b.guest.email : "";
+    byId("checkout").hidden = !held; byId("again").hidden = held;
+    show("booking"); message(""); setRetry(null);
+    if (focus) byId("booking-state").focus();
+    if (held && checkedExpiry !== b.reference) {
+      const wait = Math.max(0, Date.parse(b.expiresAt) - Date.now()) + 250;
+      expiryTimer = setTimeout(() => {
+        if (locked) return;
+        checkedExpiry = b.reference;
+        run(readBooking);
+      }, wait);
+    }
+  }
+  async function readBooking() {
+    message("Checking your booking…");
+    try { renderBooking(await api("read", {reference:saved.reference}), true); }
+    catch (e) {
+      if (sessionExpired(e)) return;
+      show(null);
+      if (e.code === "NOT_FOUND") {
+        message("The service could not find booking " + saved.reference + " in your guest session.");
+        setRetry(startSearch, "Choose another sailing");
+      } else {
+        message("Your booking status is unknown. Check again to retrieve the latest result.");
+        setRetry(readBooking, "Check booking");
+      }
+    }
+  }
+  async function hold() {
+    show(null); message("Holding your sailing…");
+    try { renderBooking(await api("hold", saved.pending), true); }
+    catch (e) {
+      if (sessionExpired(e)) return;
+      if (["UNAVAILABLE","EXPIRED","INVALID_INPUT"].includes(e.code)) {
+        delete saved.pending; save(); await loadCatalog();
+        message(e.code === "INVALID_INPUT" ? "Check your group size and departure, then try again." : "That sailing is no longer available for this selection. Choose another departure.");
+      } else {
+        message(e.code === "CONFLICT" ? "The booking service reported a conflict. Check this same hold again." : "The service has not verified this hold. Check the same request again to recover its result.");
+        setRetry(hold, "Check hold");
+      }
+    }
+  }
+  async function confirm() {
+    const profile = profiles[Number(byId("profile").value)];
+    show(null); message("Confirming your simulated payment…");
+    try { renderBooking(await api("confirm", {reference:saved.reference, ...profile}), true); }
+    catch (e) {
+      await readBooking();
+      if (!byId("booking").hidden && booking?.state === "held") {
+        message(e.code === "INVALID_INPUT" ? "Choose a test guest and confirm again." : "The server still shows an active hold. You can confirm again using this reference.");
+      }
+    }
+  }
+  async function loadServices() {
+    const notice = byId("experience-notice");
+    try {
+      const result = await api("service_catalog");
+      if (!Array.isArray(result.services) || !result.services.every(s => typeof s.id === "string" &&
+          /^[a-z][a-z0-9-]+$/.test(s.id) && s.id !== "catamaran" && typeof s.name === "string" && s.name.trim())) throw new Error("Invalid experience catalogue");
+      services = new Map(result.services.map(service => [service.id, service]));
+      byId("experience-select").replaceChildren(new Option("Private Catamaran Experiences", "catamaran"),
+        ...Array.from(services.values(), s => new Option(s.name, s.id)));
+      byId("reload-experiences").hidden = true;
+      notice.hidden = true;
+    } catch (error) {
+      if (error.code === "SESSION_EXPIRED") throw error;
+      services = null;
+      notice.textContent = "The experience directory could not load. Private catamaran sailings can still be checked.";
+      notice.hidden = false;
+      byId("reload-experiences").hidden = false;
+    }
+    byId("experience-switch").hidden = false;
+  }
+  function updateCover(service) {
+    const isCharter = !service;
+    const cover = byId("island-cover");
+    cover.src = isCharter ? "./images/aruba-by-sea.webp" : imagePath(photos[0]);
+    cover.alt = isCharter ? "Illustration of a private catamaran sailing along the Aruban coast." : photos[0].alt;
+    const title = byId("hero-title"), accent = document.createElement("em");
+    accent.textContent = isCharter ? "by sea." : "island.";
+    title.replaceChildren(isCharter ? "Aruba," : "Your", document.createElement("br"), accent);
+    document.querySelector(".charter-descriptor").textContent = isCharter ? "A private catamaran, just for your group." : service.name;
+    byId("go-photos").hidden = !isCharter;
+    byId("open-gallery").hidden = !isCharter;
+    document.title = (isCharter ? "Private catamaran charters" : service.name) + " | Aruba Life";
+  }
+  function requestFormValues() {
+    return {serviceId:activeExperience, date:byId("request-date").value, guests:Number(byId("request-guests").value),
+      name:byId("request-name").value.trim(), email:byId("request-email").value.trim(), notes:byId("request-notes").value.trim()};
+  }
+  function showRequestForm() {
+    const service = services.get(activeExperience);
+    const draft = drafts.get(service.id) || {};
+    const utcNoon = new Date(dayKey(new Date()) + "T12:00:00Z");
+    byId("request-date").min = dayKey(utcNoon);
+    utcNoon.setUTCDate(utcNoon.getUTCDate() + 365);
+    byId("request-date").max = dayKey(utcNoon);
+    byId("request-date").value = draft.date || "";
+    byId("request-guests").value = draft.guests ?? 1;
+    byId("request-name").value = draft.name || "";
+    byId("request-email").value = draft.email || "";
+    byId("request-email").setCustomValidity("");
+    byId("request-notes").value = draft.notes || "";
+    const hints = {
+      "jet-ski":"You can include your preferred time and how many guests would like to ride.",
+      "private-charter":"You can include your preferred time on the water and your group’s interests.",
+      "the-bonanza-lounge":"You can include your preferred visit time and any seating requests.",
+      "party-bus":"You can include the occasion and your preferred pickup area.",
+      "waterpark-transport":"You can include your preferred pickup area and return time."
+    };
+    byId("request-notes-hint").textContent = hints[service.id] || "";
+    byId("service-title").textContent = "Request " + service.name;
+    byId("latest-request").hidden = !saved.serviceRequests?.[service.id]?.reference;
+    show("service-request"); message(""); setRetry(null);
+  }
+  function showRequestReceipt(data, expectedReference) {
+    if (!data || data.serviceId !== activeExperience || typeof data.serviceName !== "string" ||
+        typeof data.reference !== "string" || !data.reference || (expectedReference && data.reference !== expectedReference) ||
+        !["requested","reviewed"].includes(data.status) || !/^\d{4}-\d{2}-\d{2}$/.test(data.date) ||
+        !Number.isSafeInteger(data.guests) || data.guests < 1) throw new Error("Incomplete request receipt");
+    saved.serviceRequests[activeExperience] = {reference:data.reference};
+    save();
+    byId("request-reference").textContent = data.reference;
+    byId("receipt-experience").textContent = data.serviceName;
+    byId("receipt-date").textContent = data.date;
+    byId("receipt-guests").textContent = String(data.guests);
+    byId("request-status").textContent = data.status === "reviewed" ? "Reviewed" : "Requested";
+    byId("request-heading").textContent = data.status === "reviewed" ? "Test request reviewed" : "Test request received";
+    byId("receipt-explanation").textContent = data.status === "reviewed" ?
+      "The test team has reviewed your request. Availability and pricing still need approval. No payment has been taken." :
+      "Your preferred date and group size are saved for review. This is an enquiry. No booking or payment has been made.";
+    show("service-receipt"); message(""); setRetry(null);
+    byId("request-heading").focus({preventScroll:true});
+  }
+  async function readServiceRequest() {
+    const reference = saved.serviceRequests[activeExperience].reference;
+    show(null); message("Checking your saved request…");
+    try {
+      showRequestReceipt(await api("service_read", {reference}), reference);
+    } catch (e) {
+      if (sessionExpired(e)) return;
+      message("Your request could not be retrieved. Keep reference " + reference + " and check again.");
+      setRetry(readServiceRequest, "Check request");
+    }
+  }
+  async function sendServiceRequest() {
+    const state = saved.serviceRequests[activeExperience];
+    show(null); message("Sending your test request…");
+    try {
+      const data = await api("service_request", state.pending);
+      showRequestReceipt(data);
+      drafts.delete(activeExperience);
+    } catch (e) {
+      if (sessionExpired(e)) return;
+      if (e.code === "INVALID_INPUT") {
+        drafts.set(activeExperience, state.pending);
+        delete state.pending; save(); showRequestForm();
+        message("Check the date, group size, name and fictional email address, then send the request again.");
+      } else {
+        message("Receipt unavailable. Check the same request before sending another.");
+        setRetry(sendServiceRequest, "Check this request");
+      }
+    }
+  }
+  async function displayExperience(id) {
+    clearTimeout(expiryTimer);
+    const service = services?.get(id);
+    activeExperience = service ? service.id : "catamaran";
+    saved.experience = activeExperience; save();
+    byId("experience-select").value = activeExperience;
+    updateCover(service); setRetry(null);
+    if (service) {
+      const state = saved.serviceRequests?.[service.id];
+      if (state?.pending) await sendServiceRequest();
+      else if (state?.reference) await readServiceRequest();
+      else showRequestForm();
+    } else if (saved.reference) await readBooking();
+    else if (saved.pending) await hold();
+    else await loadCatalog();
+  }
+  async function restore() {
+    if (!saved.token) {
+      if (!entry) { show("admission"); message(""); return; }
+      show(null); message("Opening your private test session…");
+      try {
+        const result = await api("session");
+        if (!result.token) throw new Error("Missing session");
+        saved.token = result.token; delete saved.entry; save();
+      } catch (e) {
+        show("admission");
+        message(e.status === 401 || e.status === 403 ? "Check the access code in your private test invitation." : "Your session could not be opened. Try your invitation code again.");
+        setRetry(restore, "Retry invitation"); return;
+      }
+    }
+    if (!services) await loadServices();
+    const intended = linkedExperience || saved.experience || "catamaran";
+    if (intended !== "catamaran" && !services) {
+      const prompt = new Option("Choose an available experience", "", true, true);
+      prompt.disabled = true;
+      byId("experience-select").replaceChildren(prompt, new Option("Private Catamaran Experiences", "catamaran"));
+      show(null); message("");
+      return;
+    }
+    linkedExperience = null;
+    if (intended !== "catamaran" && !services.has(intended)) {
+      byId("experience-notice").textContent = "This experience link is unavailable. Choose a listed experience.";
+      byId("experience-notice").hidden = false;
+    }
+    await displayExperience(intended);
+  }
+  async function startSearch() {
+    clearTimeout(expiryTimer);
+    delete saved.reference; save(); booking = null; await loadCatalog();
+  }
+  byId("admission").addEventListener("submit", e => {
+    e.preventDefault(); entry = byId("entry").value.trim(); byId("entry").value = ""; run(restore);
+  });
+  byId("experience-select").addEventListener("change", e => {
+    if (locked) return;
+    const target = e.currentTarget.value;
+    linkedExperience = null;
+    if (source.searchParams.has("experience")) {
+      const url = new URL(location.href);
+      url.searchParams.set("experience", target);
+      try { history.replaceState(history.state, "", url.href); } catch {}
+    }
+    run(async () => {
+      await displayExperience(target);
+      if (activeExperience === target && !byId("experience-switch").hidden && hostOrigin.startsWith("https://")) {
+        window.parent.postMessage({type:"aruba-pilot:experience",experience:activeExperience}, hostOrigin);
+      }
+    });
+  });
+  byId("reload-experiences").addEventListener("click", () => run(restore));
+  byId("service-request").addEventListener("input", () => drafts.set(activeExperience, requestFormValues()));
+  byId("request-email").addEventListener("input", e => e.currentTarget.setCustomValidity(""));
+  byId("service-request").addEventListener("submit", event => {
+    event.preventDefault();
+    if (locked || !services?.has(activeExperience)) return;
+    const email = byId("request-email");
+    if (!/^[a-z0-9_+.%=-]{1,64}@(example\.(com|org|net)|([a-z0-9-]+\.)+(test|invalid))$/i.test(email.value.trim())) {
+      email.setCustomValidity("Use a fictional test email such as alex@example.test.");
+      email.reportValidity();
+      return;
+    }
+    run(async () => {
+      saved.serviceRequests ||= {};
+      const state = saved.serviceRequests[activeExperience] ||= {};
+      state.pending ||= {...requestFormValues(), requestKey:newAttempt()};
+      save();
+      await sendServiceRequest();
+    });
+  });
+  byId("refresh-request").addEventListener("click", () => run(readServiceRequest));
+  byId("latest-request").addEventListener("click", () => run(readServiceRequest));
+  byId("another-request").addEventListener("click", () => { showRequestForm(); byId("request-date").focus(); });
+  for (const id of ["day","guests"]) byId(id).addEventListener("change", drawSlots);
+  byId("slots").addEventListener("change", event => {
+    if (event.target.matches('input[name="departure"]:enabled')) {
+      selectedSummary(departures.find(slot => slot.id === event.target.value));
+    }
+  });
+  byId("search").addEventListener("submit", e => {
+    e.preventDefault();
+    const slot = document.querySelector('input[name="departure"]:checked');
+    if (locked || !slot || slot.disabled) return;
+    run(async () => {
+      saved.pending = {departureId:slot.value, guests:Number(byId("guests").value), attempt:newAttempt()};
+      save(); await hold();
+    });
+  });
+  byId("checkout").addEventListener("submit", e => { e.preventDefault(); run(confirm); });
+  byId("refresh").addEventListener("click", () => run(readBooking));
+  byId("again").addEventListener("click", () => { if (booking?.state !== "held") run(startSearch); });
+  byId("retry").addEventListener("click", () => { if (retryAction) run(retryAction); });
+  function fitFrameToContent() {
+    if (window.parent === window || !document.referrer || typeof ResizeObserver !== "function") return;
+    let referrer;
+    try { referrer = new URL(document.referrer); } catch { return; }
+    if (referrer.protocol !== "https:") return;
+    const content = byId("app");
+    let lastHeight = 0;
+    const observer = new ResizeObserver(() => {
+      const height = Math.max(160, Math.min(4096, Math.ceil(content.getBoundingClientRect().height)));
+      if (height === lastHeight) return;
+      lastHeight = height;
+      window.parent.postMessage({type:"aruba-pilot:height", height}, referrer.origin);
+    });
+    observer.observe(content, {box:"border-box"});
+    window.addEventListener("pagehide", () => observer.disconnect());
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) { lastHeight = 0; observer.observe(content, {box:"border-box"}); }
+    });
+  }
+  fitFrameToContent();
+  run(restore);
+})();
+</script>
+</body>
+</html>

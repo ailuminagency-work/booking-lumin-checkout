@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="booking-api" content="">
+  <title>Aruba Life bookings and enquiries | Night Ledger</title>
+  <style>
+    :root { color-scheme:dark; --bg:#101e24; --panel:#192b30; --line:#455753; --ink:#f4f1e6; --muted:#beccc5; --celadon:#d5eda8; font:16px/1.5 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--ink) }
+    * { box-sizing:border-box }
+    body, h1, h2, p, dl, dd { margin:0 }
+    header { background:#0c191c; border-bottom:1px solid var(--line) }
+    .wrap { max-width:1040px; margin:auto; padding-inline:clamp(16px,5vw,56px) }
+    .mast, .heading, .record-head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px }
+    .mast { min-height:64px }
+    .brand, h1, h2, .amount { font-family:Georgia,"Times New Roman",serif; font-weight:400; letter-spacing:-.035em }
+    .brand { font-size:1.55rem }
+    .brand span { color:var(--celadon) }
+    .mast small, .sub, dt, .kicker { color:var(--muted) }
+    main { padding-block:clamp(28px,5vw,54px) }
+    .heading { align-items:flex-end }
+    h1 { font-size:clamp(2.75rem,7vw,5rem); line-height:1.02 }
+    h2 { font-size:clamp(1.7rem,4vw,2.4rem); line-height:1.14 }
+    .sub { margin-top:9px }
+    button,input { font:inherit }
+    button { min-height:44px; padding:8px 16px; border:1px solid var(--celadon); border-radius:4px; font-weight:650; background:var(--celadon); color:#15221b; cursor:pointer }
+    #refresh { background:transparent; color:var(--celadon) }
+    button:disabled { opacity:.65; cursor:wait }
+    :focus-visible { outline:3px solid #efcc83; outline-offset:4px }
+    .panel, article { background:var(--panel); border:1px solid var(--line); padding:clamp(16px,3vw,26px); border-radius:8px }
+    .panel { max-width:570px; margin-top:24px }
+    label { display:block; margin:18px 0 5px; font-weight:650 }
+    input { display:block; width:100%; min-height:46px; padding:8px 12px; color:var(--ink); background:var(--bg); border:1px solid #879891; border-radius:4px; margin-bottom:14px }
+    #status { color:var(--muted); margin:20px 0 12px }
+    #status:empty { margin:0 }
+    #status[data-error="true"] { color:#ffd4ab }
+    #bookings, #service-requests { display:grid; gap:12px }
+    #enquiries { margin-block:32px }
+    #enquiries h3 { margin:0; font-size:1.2rem }
+    #enquiry-status { color:var(--muted); margin-block:6px 12px }
+    #service-requests button { margin-top:14px }
+    .record-head { align-items:flex-start }
+    .amount { color:var(--celadon); font-size:1.5rem; line-height:1.12; font-variant-numeric:tabular-nums }
+    .kicker { font-size:.8rem }
+    .facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:14px 20px; border-top:1px solid var(--line); margin-top:17px; padding-top:15px }
+    dt { font-size:.83rem }
+    dd { overflow-wrap:anywhere }
+    .email { display:block; font-size:.91rem; color:var(--muted) }
+    #storage-note { color:var(--muted); margin-top:14px; font-size:.9rem }
+    [hidden] { display:none!important }
+  </style>
+</head>
+<body>
+  <header><div class="wrap mast"><span class="brand"><span aria-hidden="true">✷</span> Night Ledger</span><small>Private owner view</small></div></header>
+  <main class="wrap">
+    <div class="heading">
+      <div><h1>Aruba Life</h1><p class="sub">Manage experience enquiries and confirmed test charters. All dates are local to Aruba.</p></div>
+      <button id="refresh" type="button" hidden>Refresh bookings</button>
+    </div>
+    <form id="access" class="panel" hidden>
+      <h2>Owner access</h2>
+      <p class="sub">Enter the access code from your private owner invitation.</p>
+      <label for="owner-code">Owner access code</label>
+      <input type="password" id="owner-code" maxlength="512" required autocomplete="off" spellcheck="false">
+      <button type="submit" id="unlock">Open owner view</button>
+    </form>
+    <section id="enquiries" aria-labelledby="enquiry-heading" hidden>
+      <h2 id="enquiry-heading">Experience enquiries</h2>
+      <p class="sub">Review guest preferences before arranging availability with the operator.</p>
+      <p id="enquiry-status" role="status"></p>
+      <div id="service-requests"></div>
+    </section>
+    <h2 id="charter-heading" hidden>Confirmed charters</h2>
+    <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div id="bookings" aria-label="Confirmed charter bookings"></div>
+    <p id="storage-note" hidden>Your browser could not save owner access for this tab. Keep your invitation for the next visit.</p>
+    <noscript><p>Enable JavaScript to open the private charter ledger.</p></noscript>
+  </main>
+  <script>
+  (() => {
+    "use strict";
+    const el = id => document.getElementById(id);
+    const endpoint = new URL(document.querySelector('meta[name="booking-api"]').content || "/api", document.baseURI).href;
+    const source = new URL(document.baseURI);
+    const ownerKey = "aruba-life-owner:" + source.origin + source.pathname + "|" + endpoint;
+    const sailingTime = new Intl.DateTimeFormat("en-US", {timeZone:"America/Aruba", month:"short", day:"numeric", year:"numeric", hour:"numeric", minute:"2-digit"});
+    function storage(action) {
+      try { return action(sessionStorage); } catch { el("storage-note").hidden = false; }
+    }
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    let grant = fragment.has("owner") ? fragment.get("owner") : storage(s => s.getItem(ownerKey));
+    let loading = false;
+    if (fragment.has("owner")) {
+      if (grant) storage(s => s.setItem(ownerKey, grant));
+      try { history.replaceState(history.state, "", location.href.split("#")[0]); }
+      catch { location.replace("#"); }
+    }
+    function status(text, error = false) {
+      el("status").textContent = text;
+      el("status").dataset.error = String(error);
+    }
+    function node(tag, text, className) {
+      const element = document.createElement(tag);
+      if (text !== undefined) element.textContent = text;
+      if (className) element.className = className;
+      return element;
+    }
+    function fact(label, value) {
+      const group = node("div");
+      group.append(node("dt", label), node("dd", value));
+      return group;
+    }
+    function record(b) {
+      if (b?.state !== "confirmed" || !b.reference || !b.vessel || !b.guest?.name || !b.guest.email ||
+          !b.paymentState || !b.allocation || !Number.isInteger(b.guests) || !Number.isSafeInteger(b.totalCents)) {
+        throw new Error("Incomplete booking");
+      }
+      const article = node("article");
+      article.dataset.reference = b.reference;
+      const heading = node("div", undefined, "record-head"), voyage = node("div");
+      const timing = sailingTime.formatRange(new Date(b.start), new Date(b.end));
+      voyage.append(node("h2", b.vessel), node("p", timing, "sub"));
+      const price = node("div");
+      const total = new Intl.NumberFormat("en-US", {style:"currency", currency:b.currency, currencyDisplay:"code"}).format(b.totalCents / 100);
+      price.append(node("p", "Charter total", "kicker"), node("p", total, "amount"));
+      heading.append(voyage, price);
+      const facts = node("dl", undefined, "facts"), guest = fact("Test guest", b.guest.name);
+      guest.lastElementChild.append(node("span", b.guest.email, "email"));
+      facts.append(fact("Reference", b.reference), guest, fact("Guests", b.guests),
+        fact("Booking", b.state), fact("Test payment", b.paymentState), fact("Vessel allocation", b.allocation));
+      article.append(heading, facts);
+      return article;
+    }
+    function requireAccess(text = "") {
+      el("bookings").replaceChildren();
+      el("service-requests").replaceChildren();
+      el("enquiries").hidden = el("charter-heading").hidden = true;
+      el("refresh").hidden = true;
+      el("access").hidden = false;
+      status(text, Boolean(text));
+    }
+    function requestRow(request) {
+      if (!request?.reference || !request.serviceName || !request.name || !request.email ||
+          !["requested","reviewed"].includes(request.status)) throw Error("Incomplete enquiry");
+      const row = node("article");
+      row.dataset.reference = request.reference;
+      const facts = node("dl", undefined, "facts");
+      facts.append(fact("Preferred date", request.date), fact("Guests", request.guests),
+        fact("Guest", request.name), fact("Email", request.email), fact("Notes", request.notes || "None"),
+        fact("Reference", request.reference), fact("Status", request.status));
+      row.append(node("h3", request.serviceName), facts);
+      if (request.status === "requested") {
+        const button = node("button", "Mark reviewed");
+        button.type = "button";
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          try {
+            const updated = await serviceCall("service_owner_review", {reference:request.reference});
+            if (updated?.status !== "reviewed" || updated.reference !== request.reference) throw Error("Check status");
+            row.replaceWith(requestRow({...request, status:updated.status}));
+            el("enquiry-status").textContent = "Enquiry marked reviewed. The guest can see this status.";
+          } catch {
+            button.disabled = false;
+            el("enquiry-status").textContent = "Review status could not be verified. Refresh to check this enquiry.";
+          }
+        });
+        row.append(button);
+      }
+      return row;
+    }
+    async function serviceCall(operation, payload) {
+      const authorizedGrant = grant;
+      const response = await fetch(endpoint, {
+        method:"POST", credentials:"omit", cache:"no-store", redirect:"error", referrerPolicy:"no-referrer",
+        headers:{"Content-Type":"application/json", Authorization:"Bearer " + grant},
+        body:JSON.stringify({operation, payload}), signal:AbortSignal.timeout(15000)
+      });
+      if (grant !== authorizedGrant) throw Error("Session changed");
+      if (response.status === 401 || response.status === 403) {
+        grant = ""; storage(s => s.removeItem(ownerKey));
+        requireAccess("Owner access was denied. Check the code in your private owner invitation.");
+        el("owner-code").focus();
+        throw Error("Access denied");
+      }
+      if (!response.ok) throw Error("Request failed");
+      return (await response.json()).data;
+    }
+    async function refreshEnquiries() {
+      el("service-requests").replaceChildren();
+      el("enquiry-status").textContent = "Loading enquiries…";
+      try {
+        const data = await serviceCall("service_owner_read", {});
+        if (!grant) return;
+        if (!Array.isArray(data?.requests)) throw Error("Incomplete enquiry list");
+        el("service-requests").replaceChildren(...data.requests.map(requestRow));
+        el("enquiry-status").textContent = data.requests.length ? "Recent enquiries" : "No experience enquiries yet.";
+      } catch {
+        if (grant) el("enquiry-status").textContent = "Enquiries could not be loaded. Refresh to try again.";
+      }
+    }
+    async function refreshCharters() {
+      try {
+        const data = await serviceCall("owner_read", {});
+        if (!grant) return;
+        if (!Array.isArray(data?.bookings)) throw Error("Incomplete charter list");
+        const bookings = data.bookings;
+        el("bookings").replaceChildren(...bookings.map(record));
+        status(bookings.length === 0 ? "No confirmed test charters yet." : "Showing " + bookings.length + (bookings.length === 1 ? " recent confirmed test charter" : " recent confirmed test charters") + " (up to 50).");
+      } catch {
+        if (grant) status("The ledger could not load the current bookings. Refresh to try again.", true);
+      }
+    }
+    async function refresh() {
+      if (loading) return;
+      if (!grant) { requireAccess(); return; }
+      loading = true;
+      el("access").hidden = true;
+      el("refresh").hidden = false;
+      el("refresh").disabled = true;
+      el("enquiries").hidden = el("charter-heading").hidden = false;
+      el("bookings").replaceChildren();
+      el("bookings").setAttribute("aria-busy", "true");
+      status("Loading confirmed charters…");
+      try {
+        await Promise.all([refreshCharters(), refreshEnquiries()]);
+      } finally {
+        loading = false; el("refresh").disabled = false;
+        el("bookings").removeAttribute("aria-busy");
+      }
+    }
+    el("access").addEventListener("submit", event => {
+      event.preventDefault();
+      grant = el("owner-code").value.trim(); el("owner-code").value = "";
+      if (grant) storage(s => s.setItem(ownerKey, grant));
+      refresh();
+    });
+    el("refresh").addEventListener("click", refresh);
+    window.addEventListener("hashchange", () => {
+      if (new URLSearchParams(location.hash.slice(1)).has("owner")) location.reload();
+    });
+    refresh();
+  })();
+  </script>
+</body>
+</html>
