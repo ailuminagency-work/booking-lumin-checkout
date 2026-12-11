@@ -29,13 +29,16 @@ function cleanText(value:string):string{
   return value.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').replace(/\s+/g,' ').trim();
 }
 
+function documentSections(html:string){
+  const document=parse(html,{sourceCodeLocationInfo:true});
+  const htmlElement=document.childNodes.filter(defaultTreeAdapter.isElementNode).find(element=>element.tagName==='html');
+  return htmlElement?.childNodes.filter(defaultTreeAdapter.isElementNode)??[];
+}
+
 /** A page title or site-name is tentative evidence, never a catalog or price instruction. */
 export function extractPendingWebsiteDraft(websiteUrl:string,html:string,observedAt:string):Draft{
   const canonical=BusinessImportWebsiteUrl.parse(websiteUrl);
-  // Parse document structure without executing scripts or loading subresources.
-  const document=parse(html,{sourceCodeLocationInfo:true});
-  const htmlElement=document.childNodes.filter(defaultTreeAdapter.isElementNode).find(element=>element.tagName==='html');
-  const head=htmlElement?.childNodes.filter(defaultTreeAdapter.isElementNode).find(element=>element.tagName==='head');
+  const head=documentSections(html).find(element=>element.tagName==='head');
   const metadata=head?.childNodes.filter(defaultTreeAdapter.isElementNode)??[];
   const siteNames=new Set<string>();
   for(const element of metadata){
@@ -78,20 +81,44 @@ function downloadPinnedHtml(url:URL,address:string,request:Requester,timeoutMs:n
       const declaredLength=Number(response.headers['content-length']??0);
       if(response.statusCode!==200||!/^text\/html(?:\s*;|$)/.test(contentType)
         ||(/charset\s*=/.test(contentType)&&!/charset\s*=\s*['"]?utf-8(?:['"]|\s|;|$)/.test(contentType))
-        ||encoding!=='identity'||!Number.isFinite(declaredLength)||declaredLength>MAX_HTML_BYTES){
+        ||encoding!=='identity'||!Number.isSafeInteger(declaredLength)||declaredLength<0){
         fail();response.destroy();return;
       }
       const chunks:Buffer[]=[];let bytes=0;
+      const finish=(prefixOnly:boolean,canAwaitEnd=false)=>{
+        if(settled)return;
+        try{
+          // A cut through a multibyte character in the body does not invalidate a complete head.
+          let html=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,bytes),{stream:prefixOnly});
+          if(prefixOnly){
+            const sections=documentSections(html);
+            const headEnd=sections.find(el=>el.tagName==='head')?.sourceCodeLocation?.endTag?.endOffset;
+            const bodyStart=sections.find(el=>el.tagName==='body')?.sourceCodeLocation?.startTag?.startOffset;
+            // The HTML parser can attach metadata between </head> and <body> to the head.
+            if(headEnd===undefined || bodyStart===undefined || bodyStart<headEnd){
+              if(!canAwaitEnd)fail();
+              return;
+            }
+            html=html.slice(0,bodyStart);
+          }
+          settled=true;clearTimeout(deadline);resolve(html);
+        }catch{fail();}
+      };
       response.on('data',(chunk:Buffer)=>{
-        bytes+=chunk.length;
-        if(bytes>MAX_HTML_BYTES){fail();response.destroy();return;}
-        chunks.push(chunk);
+        if(settled)return;
+        const count=Math.min(chunk.length,MAX_HTML_BYTES-bytes);
+        if(count){chunks.push(chunk.subarray(0,count));bytes+=count;}
+        if(bytes===MAX_HTML_BYTES && declaredLength!==MAX_HTML_BYTES){
+          finish(true,declaredLength===0 && count===chunk.length);
+          if(settled)response.destroy();
+        }else if(count<chunk.length){
+          fail();response.destroy();
+        }
       });
       response.on('error',fail);
       response.on('end',()=>{
-        if(settled)return;
-        try{const html=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));settled=true;clearTimeout(deadline);resolve(html);}
-        catch{fail();}
+        if(declaredLength>0 && bytes<declaredLength){fail();return;}
+        finish(false);
       });
     });}catch{fail();return;}
     req.on('error',fail);
