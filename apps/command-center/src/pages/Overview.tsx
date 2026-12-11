@@ -65,7 +65,7 @@ export default function Overview() {
           <Chart
             variant="bar"
             labels={labels}
-            series={[{ name: "Bookings", values: totals.map((t) => t.bookings), color: "#2563eb" }]}
+            series={[{ name: "Bookings", values: totals.map((t) => t.bookings), color: "var(--chart-primary)" }]}
             ariaLabel={`Bar chart of platform-wide bookings per month for the last 12 months, latest ${current.bookings} bookings in ${last}`}
           />
         </article>
@@ -76,7 +76,7 @@ export default function Overview() {
             labels={labels}
             padLeft={86}
             formatValue={(v) => usd(v)}
-            series={[{ name: "GMV", values: totals.map((t) => t.gmvMinorUnits), color: "#0d9488" }]}
+            series={[{ name: "GMV", values: totals.map((t) => t.gmvMinorUnits), color: "var(--chart-secondary)" }]}
             ariaLabel={`Line chart of gross merchant volume per month for the last 12 months, latest ${usd(current.gmvMinorUnits)} in ${last}`}
           />
         </article>

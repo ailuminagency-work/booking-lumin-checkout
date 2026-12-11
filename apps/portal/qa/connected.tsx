@@ -20,6 +20,7 @@ globalThis.fetch=async(input,init)=>{const url=new URL(String(input));if(!['http
   if(url.pathname.endsWith('/bookings'))return json(state==='empty'?[]:bookings);
   return json(state==='empty'?[]:[{id:service,tenant_id:tenant,name:'Housekeeping',currency:'USD',duration_minutes:60,base_price:12500,active:true}]);
  }
+ if(url.pathname==='/api/business-profile'&&url.searchParams.get('tenantId')===tenant&&init?.method==='GET')return json({ok:true,data:{schemaVersion:1,tenantId:tenant,businessType:'HOUSEKEEPING',templateVersion:1}});
  if(url.pathname==='/api/payment-attention'){
   if(attention==='loading')return new Promise<Response>(()=>{});if(attention==='error')return json({ok:false,error:'synthetic'},503);
   return json({ok:true,data:{tenantId:tenant,items:attention==='empty'?[]:items,nextCursor:null}});
@@ -28,4 +29,4 @@ globalThis.fetch=async(input,init)=>{const url=new URL(String(input));if(!['http
  if(/^\/api\/payment-attention\/[0-9a-f-]+\/acknowledgment$/.test(url.pathname)&&init?.method==='POST'&&role==='BUSINESS_OWNER')return json({ok:true,data:{tenantId:tenant,receiptId:url.pathname.split('/')[3],reviewedAt:'2030-06-12T09:00:00.123456Z'}});
  throw Error('FIXTURE_OPERATION_UNAVAILABLE');
 };
-createRoot(document.getElementById('root')!).render(<><aside className="qa-fixture-note">LOCAL SYNTHETIC PREVIEW · {role==='BUSINESS_OWNER'?'Owner':'Staff'} · Sign in with any fixture email and password. No live services or writes.</aside><MemoryRouter initialEntries={[query.get('route')??'/']}><ConnectedPortal config={{url:'https://visual.supabase.co',publishableKey:'sb_publishable_visual_fixture',tenantId:'',bookingApiOrigin:'https://visual-api.example.test'}}/></MemoryRouter></>);
+createRoot(document.getElementById('root')!).render(<><aside className="qa-fixture-note">LOCAL SYNTHETIC PREVIEW · {role==='BUSINESS_OWNER'?'Owner':'Staff'} · Sign in with any fixture email and password. No live services or writes.</aside><MemoryRouter initialEntries={[query.get('route')??'/']}><ConnectedPortal staging={query.get('staging') === 'true'} config={{url:'https://visual.supabase.co',publishableKey:'sb_publishable_visual_fixture',tenantId:'',bookingApiOrigin:'https://visual-api.example.test'}}/></MemoryRouter></>);

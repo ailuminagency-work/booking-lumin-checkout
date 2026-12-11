@@ -23,7 +23,7 @@ export function ConnectedPaidJourneyDraft(props:Props){
  const auth=props.client.authContextRevision?.()??0;
  if(priorWriteLocked)return <p role="alert">An earlier Booking Form write is pending or unverified. Changing the connected account cannot unlock another editor.</p>;
  const fieldClient=typeof props.client.authContextRevision==='function'&&typeof props.client.savePaidJourneyCustomerFieldDraft==='function'&&typeof props.client.loadPaidJourneyCustomerFieldDraft==='function'&&typeof props.client.paidJourneyCustomerFieldDraftState==='function'?props.client as JourneyCustomerFieldDraftClient:undefined;
- return <>{fieldClient&&<ConnectedJourneyCustomerFieldDraft {...props} client={fieldClient}/>}<Editor key={props.tenantId+':'+auth} {...props} auth={auth}/></>;
+ return <div className="portal-journey-tools">{fieldClient&&<ConnectedJourneyCustomerFieldDraft {...props} client={fieldClient}/>}<Editor key={props.tenantId+':'+auth} {...props} auth={auth}/></div>;
 }
 function Editor({client,tenantId,role,staging,services,catalogLoading,auth}:Props&{auth:number}){
  const initial=()=>({client,tenantId,auth,verified:false,flowId:locator(tenantId),input:blank(),baseline:undefined as PaidJourneyOwnerDraft|undefined,dirty:false,notice:'',error:''});

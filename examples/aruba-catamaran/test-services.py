@@ -157,6 +157,8 @@ def ledger_record(page, records, visit, state):
     matches = [row for row in records if row["reference"] == reference]
     verify(len(matches) == 1, f"Expected one owner record for {expected['serviceId']}.")
     verify_record(matches[0], expected)
+    page.locator("#show-enquiries").click()
+    page.locator(f'#service-requests [data-select-reference="{reference}"]').click()
     row = page.locator(f'#service-requests [data-reference="{reference}"]')
     expect(row).to_have_count(1)
     for value in [expected["serviceName"], expected["name"], expected["email"], expected["notes"],

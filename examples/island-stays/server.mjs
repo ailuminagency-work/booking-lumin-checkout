@@ -6,11 +6,19 @@ import {folder,openDatabase} from './local-db.mjs';
 import {seed,transaction,catalog,quote,publicQuote,hold,settle,readTrip,StayError} from './stays.mjs';
 import {localOwnerAccess,ownerBookings} from './owner.mjs';
 const test=process.argv.includes('--test');
-const port=test?4198:4197, origin='http://127.0.0.1:'+port;
+const port=test?Number(process.env.ISLAND_TEST_PORT ?? 4198):4197;
+if(!Number.isInteger(port)||port<1024||port>65535)throw new Error('Invalid local test port.');
+const origin='http://127.0.0.1:'+port;
 const pool=await openDatabase(test);
 await seed(pool);
-const owner=localOwnerAccess(port);
+let owner;
 const assets=new Map([['/',['index.html','text/html; charset=utf-8']],['/app.js',['app.js','application/javascript']],['/style.css',['style.css','text/css']],...['aruba','curacao','bonaire'].map(id=>['/'+id+'.webp',[id+'.webp','image/webp']])]);
+const staffAssets = new Map([
+  ['/owner.css', [join(folder,'public/owner.css'), 'text/css']],
+  ['/internal-theme.css', [join(folder,'../../packages/ui/internal-theme.css'), 'text/css']],
+  ['/fonts/dm-sans-latin.woff2', [join(folder,'../../packages/ui/fonts/dm-sans-latin.woff2'), 'font/woff2']],
+  ['/fonts/dm-sans-OFL.txt', [join(folder,'../../packages/ui/fonts/OFL.txt'), 'text/plain']],
+]);
 const cookieName=test?'island_guest_test':'island_guest';
 async function json(req){
   if(req.headers['content-type']?.split(';')[0]!=='application/json')throw new StayError('Send a JSON request.',415);
@@ -28,11 +36,17 @@ const server=createServer(async(req,res)=>{
     if(path==='/owner/sign-in' && req.method==='POST'){await owner.login(req,res);return;}
     if(path==='/owner'||path==='/api/owner/trips'){
       if(req.method!=='GET'||!owner.allowed(req))throw new StayError('Use the private Island Stays owner shortcut on this computer.',403);
-      if(path==='/owner'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(await readFile(join(folder,'public','index.html')));}
+      if(path==='/owner'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(await readFile(join(folder,'public','owner.html')));}
       else {res.setHeader('Content-Type','application/json');res.end(JSON.stringify(await ownerBookings(pool)));}
       return;
     }
     if(req.method==='GET'&&asset){res.setHeader('Content-Type',asset[1]);res.end(await readFile(join(folder,'public',asset[0])));return;}
+    if (req.method === 'GET' && staffAssets.has(path)) {
+      const [file, mime] = staffAssets.get(path);
+      res.setHeader('Content-Type', mime);
+      res.end(await readFile(file));
+      return;
+    }
     if(!path.startsWith('/api/'))throw new StayError('Page unavailable.',404);
     const cookie=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
     let key=cookie;
@@ -68,4 +82,7 @@ const server=createServer(async(req,res)=>{
     res.writeHead(e.status||(conflict?409:500),{'Content-Type':'application/json'});res.end(JSON.stringify({error:e.status?e.message:conflict?'The stay changed. Check the itinerary before retrying.':'The reservation service is unavailable. Reopen your trips to check the result.'}));
   }
 });
-server.listen(port,'127.0.0.1',()=>console.log('Island Stays ready at '+origin));
+server.listen(port,'127.0.0.1',()=>{
+  owner=localOwnerAccess(port);
+  console.log('Island Stays ready at '+origin);
+});

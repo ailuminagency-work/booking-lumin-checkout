@@ -31,10 +31,10 @@ export default function Economics() {
         <h2 className="panel-title">GMV vs platform revenue by month</h2>
         <div className="legend">
           <span className="legend-item">
-            <span className="swatch" style={{ background: "#0d9488" }} aria-hidden="true" /> GMV (merchant volume)
+            <span className="swatch" style={{ background: "var(--chart-secondary)" }} aria-hidden="true" /> GMV (merchant volume)
           </span>
           <span className="legend-item">
-            <span className="swatch" style={{ background: "#2563eb" }} aria-hidden="true" /> Platform revenue (Lumin)
+            <span className="swatch" style={{ background: "var(--chart-primary)" }} aria-hidden="true" /> Platform revenue (Lumin)
           </span>
           <span className="legend-note">GMV is merchant volume, not Lumin revenue — the two are never combined.</span>
         </div>
@@ -46,7 +46,7 @@ export default function Economics() {
               labels={labels}
               padLeft={92}
               formatValue={(v) => usd(v)}
-              series={[{ name: "GMV", values: totals.map((t) => t.gmvMinorUnits), color: "#0d9488" }]}
+              series={[{ name: "GMV", values: totals.map((t) => t.gmvMinorUnits), color: "var(--chart-secondary)" }]}
               ariaLabel="Bar chart of monthly gross merchant volume across all businesses for the last 12 months"
             />
           </div>
@@ -61,22 +61,22 @@ export default function Economics() {
                 {
                   name: "Subscription revenue",
                   values: revenue.map((r) => r.subscriptionRevenueMinorUnits),
-                  color: "#2563eb",
+                  color: "var(--chart-primary)",
                 },
                 {
                   name: "Transaction revenue",
                   values: revenue.map((r) => r.transactionRevenueMinorUnits),
-                  color: "#7c3aed",
+                  color: "var(--chart-secondary)",
                 },
               ]}
               ariaLabel="Bar chart of monthly Lumin platform revenue split into subscription and transaction revenue for the last 12 months"
             />
             <div className="legend">
               <span className="legend-item">
-                <span className="swatch" style={{ background: "#2563eb" }} aria-hidden="true" /> Subscription
+                <span className="swatch" style={{ background: "var(--chart-primary)" }} aria-hidden="true" /> Subscription
               </span>
               <span className="legend-item">
-                <span className="swatch" style={{ background: "#7c3aed" }} aria-hidden="true" /> Transaction
+                <span className="swatch" style={{ background: "var(--chart-secondary)" }} aria-hidden="true" /> Transaction
               </span>
             </div>
           </div>
