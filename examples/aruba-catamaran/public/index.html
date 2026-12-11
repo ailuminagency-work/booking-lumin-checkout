@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="booking-api" content="">
+  <title>Private catamaran charter | Aruba Life</title>
+  <style>
+    :root { color-scheme:light; --ink:#123e39; --teal:#07564d; --muted:#526963; --line:#cbd6ce; --paper:#faf9f3; --wash:#e9f2eb; font:16px/1.5 Inter,Arial,sans-serif; color:var(--ink); background:var(--paper) }
+    * { box-sizing:border-box }
+    body { margin:0 }
+    main { max-width:760px; margin:auto; padding:clamp(18px,5vw,44px) }
+    header { display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:16px }
+    .brand,h1,h2,h3 { font-family:"Cal Sans",Inter,Arial,sans-serif; margin:0; line-height:1.12 }
+    .brand { font-size:1.4rem; letter-spacing:-.06em; font-weight:750 }
+    .tag { color:var(--teal); font-size:.76rem; font-weight:700; background:var(--wash); border:1px solid var(--line); border-radius:99px; padding:4px 11px }
+    h1 { font-size:clamp(2.25rem,6vw,3.6rem); letter-spacing:-.06em; margin:24px 0 9px }
+    h2 { font-size:1.4rem; letter-spacing:-.035em }
+    p { margin:.4rem 0 .75rem }
+    .muted,small,dt { color:var(--muted) }
+    .panel { background:white; border:1px solid var(--line); border-radius:16px; padding:clamp(16px,4vw,28px); margin-top:20px }
+    .filters { display:grid; grid-template-columns:2fr 1fr; gap:13px }
+    label,legend { font-weight:650; font-size:.93rem }
+    select,input[type=password] { display:block; width:100%; color:var(--ink); background:white; border:1px solid #869e94; border-radius:8px; padding:10px 12px; font:inherit; min-height:46px; font-weight:500; margin-top:5px }
+    fieldset { padding:0; border:0; margin:20px 0 0; min-width:0 }
+    legend { margin-bottom:9px; padding:0 }
+    .slot { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:12px; margin:0 0 8px; padding:13px; border-radius:10px; border:1px solid var(--line); cursor:pointer }
+    .slot:has(:checked) { background:var(--wash); border-color:var(--teal); box-shadow:inset 0 0 0 1px var(--teal) }
+    .slot:has(:disabled) { color:var(--muted); background:#f4f5f0; cursor:default }
+    .slot input { width:18px; height:18px; margin:0; accent-color:var(--teal) }
+    .slot strong,.slot small { display:block }
+    small { font-size:.85rem; font-weight:450 }
+    .price { font-weight:700; text-align:right; line-height:1.35 }
+    button { border:0; border-radius:8px; min-height:46px; color:white; background:var(--teal); padding:10px 17px; font:inherit; font-weight:650; cursor:pointer }
+    button:hover { background:#033f37 }
+    button:disabled { cursor:default; color:#536963; background:#dce4de }
+    :focus-visible { outline:3px solid #166dc3; outline-offset:3px }
+    .actions { display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap; margin-top:17px }
+    .secondary { background:white; color:var(--teal); border:1px solid var(--line) }
+    .secondary:hover { background:var(--wash) }
+    .notice { margin:14px 0 0; color:var(--muted); font-size:.94rem }
+    .notice:empty { margin:0 }
+    .receipt { margin:15px 0 }
+    .receipt div { display:grid; grid-template-columns: minmax(110px,1fr) 2fr; gap:15px; border-bottom:1px solid var(--line); padding:9px 0 }
+    dd { margin:0; text-align:right; font-weight:600; overflow-wrap:anywhere }
+    [hidden] { display:none!important }
+    @media(max-width:420px) { .filters { grid-template-columns:minmax(0,1.8fr) minmax(80px,1fr) } .slot { gap:8px; padding:11px 8px } select { padding:8px 5px } .price { font-size:.87rem } }
+    @media(max-width:330px) { .filters { grid-template-columns:1fr } .slot { grid-template-columns:auto 1fr } .price { grid-column:2; text-align:left } }
+  </style>
+</head>
+<body>
+<main id="app">
+  <header><span class="brand">Aruba Life</span><span class="tag">Test booking</span></header>
+  <h1>Private catamaran charter</h1>
+  <p class="muted">Reserve the whole boat. Times are local to Aruba. All payments in this test are simulated.</p>
+  <form class="panel" id="admission" hidden>
+    <h2>Open your private test invitation</h2>
+    <p class="muted">Use the access code from your invitation to view test sailings.</p>
+    <label for="entry">Test access code</label><input id="entry" type="password" required maxlength="512" autocomplete="off">
+    <div class="actions"><button type="submit" id="enter">View sailings</button></div>
+  </form>
+  <form class="panel" id="search" hidden>
+    <div class="filters">
+      <label for="day">Sailing date<select id="day"></select></label>
+      <label for="guests">Guests<select id="guests"></select></label>
+    </div>
+    <fieldset><legend>Choose a departure</legend><div id="slots"></div></fieldset>
+    <div class="actions"><button id="reserve" type="submit">Hold this sailing</button></div>
+  </form>
+  <section class="panel" id="booking" aria-labelledby="booking-state" hidden>
+    <h2 id="booking-state" tabindex="-1"></h2>
+    <p id="booking-note" class="muted"></p>
+    <dl class="receipt">
+      <div><dt>Reference</dt><dd id="reference"></dd></div>
+      <div><dt>Vessel</dt><dd id="vessel"></dd></div>
+      <div><dt>Sailing</dt><dd id="sailing"></dd></div>
+      <div><dt>Guests</dt><dd id="party"></dd></div>
+      <div><dt>Charter total</dt><dd id="amount"></dd></div>
+      <div id="payment-row" hidden><dt>Test payment</dt><dd id="payment"></dd></div>
+      <div id="contact-row" hidden><dt>Test guest</dt><dd id="contact"></dd></div>
+    </dl>
+    <form id="checkout" hidden>
+      <label for="profile">Test guest profile<select id="profile"></select></label>
+      <div class="actions"><button id="confirm" type="submit">Confirm test booking</button></div>
+    </form>
+    <div class="actions">
+      <button id="refresh" type="button" class="secondary">Refresh booking</button>
+      <button id="again" type="button" class="secondary" hidden>Choose another sailing</button>
+    </div>
+  </section>
+  <p id="status" class="notice" role="status" aria-live="polite" aria-atomic="true"></p>
+  <div class="actions" id="recovery" hidden><button type="button" id="retry" class="secondary">Try again</button></div>
+  <p class="notice" id="storage-note" hidden>Keep this tab open. Your browser could not save this test booking for a page reload.</p>
+  <noscript><p>Enable JavaScript to check sailing availability and reserve a test charter.</p></noscript>
+</main>
+<script>
+(() => {
+  "use strict";
+  const byId = id => document.getElementById(id);
+  const endpoint = new URL(document.querySelector('meta[name="booking-api"]').content || "/api", document.baseURI).href;
+  const source = new URL(document.baseURI);
+  const storeKey = "aruba-life-booking:" + source.origin + source.pathname + "|" + endpoint;
+  const profiles = [
+    {name:"Alex Morgan", email:"alex.morgan@example.test"},
+    {name:"Sam Rivera", email:"sam.rivera@example.test"}
+  ];
+  const zone = "America/Aruba";
+  const dateParts = new Intl.DateTimeFormat("en-US", {timeZone:zone, year:"numeric", month:"2-digit", day:"2-digit"});
+  const prettyDay = new Intl.DateTimeFormat("en-US", {timeZone:zone, weekday:"short", month:"short", day:"numeric", year:"numeric"});
+  const time = new Intl.DateTimeFormat("en-US", {timeZone:zone, hour:"numeric", minute:"2-digit"});
+  const views = ["admission", "search", "booking"];
+  let saved = {}, entry = "", departures = [], booking = null, locked = false, retryAction;
+  let expiryTimer, checkedExpiry = "";
+  const message = value => { byId("status").textContent = value; };
+  const show = view => { for (const id of views) byId(id).hidden = id !== view; };
+  function storage(action) {
+    try { return action(sessionStorage); }
+    catch { byId("storage-note").hidden = false; }
+  }
+  try { saved = JSON.parse(storage(s => s.getItem(storeKey)) || "{}") || {}; } catch { saved = {}; }
+  function save() { storage(s => s.setItem(storeKey, JSON.stringify(saved))); }
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  entry = fragment.get("test") || saved.entry || storage(s => s.getItem("aruba-life-pilot-entry")) || "";
+  if (fragment.has("test")) {
+    saved.entry = entry;
+    save();
+    fragment.delete("test");
+    const clean = location.href.split("#")[0] + (fragment.size ? "#" + fragment.toString() : "");
+    try { history.replaceState(history.state, "", clean); } catch { /* Some embeds use an opaque document URL. */ }
+  }
+  for (const [i, p] of profiles.entries()) byId("profile").add(new Option(p.name + " · " + p.email, String(i)));
+  function dayKey(value) {
+    const values = Object.fromEntries(dateParts.formatToParts(new Date(value)).map(p => [p.type, p.value]));
+    return [values.year, values.month, values.day].join("-");
+  }
+  const clock = value => time.format(new Date(value));
+  const when = slot => clock(slot.start) + " – " + clock(slot.end);
+  const money = item => new Intl.NumberFormat("en-US", {style:"currency", currency:item.currency, currencyDisplay:"code"}).format(item.totalCents / 100);
+  function setRetry(action, label) {
+    retryAction = action;
+    byId("recovery").hidden = !action;
+    if (action) byId("retry").textContent = label;
+  }
+  function sessionExpired(error) {
+    if (error.code !== "SESSION_EXPIRED") return false;
+    show(null);
+    const detail = saved.reference ? " Your booking reference is " + saved.reference + "." :
+      saved.pending ? " The service could not verify the previous hold." : "";
+    message("Your test guest session has expired." + detail);
+    setRetry(async () => {
+      clearTimeout(expiryTimer);
+      saved = {}; booking = null; save(); await restore();
+    }, "Open a new test session");
+    return true;
+  }
+  function newAttempt() {
+    if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+    return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join("-");
+  }
+  async function api(operation, payload = {}) {
+    const token = operation === "session" ? entry : saved.token;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(endpoint, {
+        method:"POST", credentials:"omit", cache:"no-store", redirect:"error", signal:controller.signal,
+        headers:{"Content-Type":"application/json", Authorization:"Bearer " + token},
+        body:JSON.stringify({operation,payload})
+      });
+      const result = await response.json();
+      if (!response.ok || result.error || result.data == null) {
+        throw Object.assign(new Error("Request failed"), {code:result.error || "UNKNOWN", status:response.status});
+      }
+      return result.data;
+    } finally { clearTimeout(timer); }
+  }
+  async function run(task) {
+    if (locked) return;
+    locked = true;
+    byId("app").setAttribute("aria-busy", "true");
+    for (const id of ["enter", "reserve", "confirm", "refresh", "again", "retry"]) byId(id).disabled = true;
+    setRetry(null);
+    try { await task(); }
+    catch (error) {
+      if (!sessionExpired(error)) {
+        message("The service could not return your current booking details.");
+        setRetry(restore, "Check again");
+      }
+    } finally {
+      locked = false;
+      byId("app").removeAttribute("aria-busy");
+      for (const id of ["enter", "confirm", "refresh", "again", "retry"]) byId(id).disabled = false;
+      byId("reserve").disabled = !document.querySelector('input[name="departure"]:checked');
+    }
+  }
+  function drawSlots() {
+    const guests = Number(byId("guests").value);
+    const current = document.querySelector('input[name="departure"]:checked')?.value;
+    const group = departures.filter(slot => dayKey(slot.start) === byId("day").value);
+    const chosen = group.find(s => s.id === current && s.available && guests <= s.capacity)
+        || group.find(s => s.available && guests <= s.capacity);
+    const list = byId("slots");
+    list.replaceChildren();
+    for (const slot of group) {
+      const label = document.createElement("label");
+      label.className = "slot";
+      const radio = document.createElement("input");
+      radio.type = "radio"; radio.name = "departure"; radio.value = slot.id;
+      radio.disabled = !slot.available || guests > slot.capacity; radio.checked = slot === chosen;
+      Object.assign(radio.dataset, {vessel:slot.vessel, start:slot.start, end:slot.end});
+      const description = document.createElement("span"), title = document.createElement("strong"), hours = document.createElement("small");
+      title.textContent = slot.vessel; hours.textContent = when(slot); description.append(title, hours);
+      const price = document.createElement("span"), capacity = document.createElement("small");
+      price.className = "price"; price.textContent = money(slot);
+      capacity.textContent = slot.available ? "Up to " + slot.capacity + " guests" : "Unavailable";
+      price.append(capacity); label.append(radio, description, price); list.append(label);
+    }
+    byId("reserve").disabled = !chosen || locked;
+    if (!chosen) message(group.length ? "No sailing on this date is available for this group. Try another date or guest count." : "There are no test departures to book.");
+    else message("");
+  }
+  async function loadCatalog() {
+    show(null); message("Checking sailing availability…");
+    const data = await api("catalog");
+    departures = data.departures.slice().sort((a,b) => Date.parse(a.start) - Date.parse(b.start));
+    const selectedDay = byId("day").value, selectedGuests = byId("guests").value;
+    const dates = new Map(departures.map(s => [dayKey(s.start), prettyDay.format(new Date(s.start))]));
+    byId("day").replaceChildren(...Array.from(dates, ([value, label]) => new Option(label, value)));
+    if (dates.has(selectedDay)) byId("day").value = selectedDay;
+    const capacity = Math.max(1, ...departures.map(s => s.capacity));
+    byId("guests").replaceChildren(...Array.from({length:capacity}, (_,i) => new Option(String(i+1), String(i+1))));
+    if (selectedGuests && Number(selectedGuests) <= capacity) byId("guests").value = selectedGuests;
+    show("search"); drawSlots();
+  }
+  function renderBooking(data, focus = false) {
+    const b = data.booking || data;
+    if (!b.reference || !["held","confirmed","expired"].includes(b.state) || !Number.isSafeInteger(b.totalCents)) throw new Error("Incomplete booking");
+    booking = b;
+    saved.reference = b.reference; delete saved.pending; save();
+    clearTimeout(expiryTimer);
+    const held = b.state === "held", confirmed = b.state === "confirmed";
+    byId("booking-state").textContent = held ? "Sailing held" : confirmed ? "Test booking confirmed" : "Hold expired";
+    byId("booking-note").textContent = held ? "Your private sailing is held until " + clock(b.expiresAt) + " Aruba time." : confirmed ? "Your simulated payment receipt is ready." : "This sailing is available to search for again.";
+    byId("reference").textContent = b.reference; byId("vessel").textContent = b.vessel || b.departureId;
+    byId("sailing").textContent = b.start && b.end ? prettyDay.format(new Date(b.start)) + " · " + when(b) : b.departureId;
+    byId("party").textContent = b.guests; byId("amount").textContent = money(b);
+    byId("payment-row").hidden = !b.paymentState;
+    byId("payment").textContent = b.paymentState === "succeeded" ? "Simulated payment succeeded" : b.paymentState === "unpaid" ? "Unpaid" : b.paymentState || "";
+    byId("contact-row").hidden = !b.guest;
+    byId("contact").textContent = b.guest ? b.guest.name + " · " + b.guest.email : "";
+    byId("checkout").hidden = !held; byId("again").hidden = held;
+    show("booking"); message(""); setRetry(null);
+    if (focus) byId("booking-state").focus();
+    if (held && checkedExpiry !== b.reference) {
+      const wait = Math.max(0, Date.parse(b.expiresAt) - Date.now()) + 250;
+      expiryTimer = setTimeout(() => {
+        if (locked) return;
+        checkedExpiry = b.reference;
+        run(readBooking);
+      }, wait);
+    }
+  }
+  async function readBooking() {
+    message("Checking your booking…");
+    try { renderBooking(await api("read", {reference:saved.reference}), true); }
+    catch (e) {
+      if (sessionExpired(e)) return;
+      show(null);
+      if (e.code === "NOT_FOUND") {
+        message("The service could not find booking " + saved.reference + " in your guest session.");
+        setRetry(startSearch, "Choose another sailing");
+      } else {
+        message("Your booking status is unknown. Check again to retrieve the latest result.");
+        setRetry(readBooking, "Check booking");
+      }
+    }
+  }
+  async function hold() {
+    show(null); message("Holding your sailing…");
+    try { renderBooking(await api("hold", saved.pending), true); }
+    catch (e) {
+      if (sessionExpired(e)) return;
+      if (["UNAVAILABLE","EXPIRED","INVALID_INPUT"].includes(e.code)) {
+        delete saved.pending; save(); await loadCatalog();
+        message(e.code === "INVALID_INPUT" ? "Check your group size and departure, then try again." : "That sailing is no longer available for this selection. Choose another departure.");
+      } else {
+        message(e.code === "CONFLICT" ? "The booking service reported a conflict. Check this same hold again." : "The service has not verified this hold. Check the same request again to recover its result.");
+        setRetry(hold, "Check hold");
+      }
+    }
+  }
+  async function confirm() {
+    const profile = profiles[Number(byId("profile").value)];
+    show(null); message("Confirming your simulated payment…");
+    try { renderBooking(await api("confirm", {reference:saved.reference, ...profile}), true); }
+    catch (e) {
+      await readBooking();
+      if (!byId("booking").hidden && booking?.state === "held") {
+        message(e.code === "INVALID_INPUT" ? "Choose a test guest and confirm again." : "The server still shows an active hold. You can confirm again using this reference.");
+      }
+    }
+  }
+  async function restore() {
+    if (!saved.token) {
+      if (!entry) { show("admission"); message(""); return; }
+      show(null); message("Opening your private test session…");
+      try {
+        const result = await api("session");
+        if (!result.token) throw new Error("Missing session");
+        saved.token = result.token; delete saved.entry; save();
+      } catch (e) {
+        show("admission");
+        message(e.status === 401 || e.status === 403 ? "Check the access code in your private test invitation." : "Your session could not be opened. Try your invitation code again.");
+        setRetry(restore, "Retry invitation"); return;
+      }
+    }
+    if (saved.reference) await readBooking();
+    else if (saved.pending) await hold();
+    else await loadCatalog();
+  }
+  async function startSearch() {
+    clearTimeout(expiryTimer);
+    delete saved.reference; save(); booking = null; await loadCatalog();
+  }
+  byId("admission").addEventListener("submit", e => {
+    e.preventDefault(); entry = byId("entry").value.trim(); byId("entry").value = ""; run(restore);
+  });
+  for (const id of ["day","guests"]) byId(id).addEventListener("change", drawSlots);
+  byId("search").addEventListener("submit", e => {
+    e.preventDefault();
+    const slot = document.querySelector('input[name="departure"]:checked');
+    if (locked || !slot || slot.disabled) return;
+    run(async () => {
+      saved.pending = {departureId:slot.value, guests:Number(byId("guests").value), attempt:newAttempt()};
+      save(); await hold();
+    });
+  });
+  byId("checkout").addEventListener("submit", e => { e.preventDefault(); run(confirm); });
+  byId("refresh").addEventListener("click", () => run(readBooking));
+  byId("again").addEventListener("click", () => { if (booking?.state !== "held") run(startSearch); });
+  byId("retry").addEventListener("click", () => { if (retryAction) run(retryAction); });
+  function fitFrameToContent() {
+    if (window.parent === window || !document.referrer || typeof ResizeObserver !== "function") return;
+    let referrer;
+    try { referrer = new URL(document.referrer); } catch { return; }
+    if (referrer.protocol !== "https:") return;
+    const content = byId("app");
+    let lastHeight = 0;
+    const observer = new ResizeObserver(() => {
+      const height = Math.max(160, Math.min(4096, Math.ceil(content.getBoundingClientRect().height)));
+      if (height === lastHeight) return;
+      lastHeight = height;
+      window.parent.postMessage({type:"aruba-pilot:height", height}, referrer.origin);
+    });
+    observer.observe(content, {box:"border-box"});
+    window.addEventListener("pagehide", () => observer.disconnect());
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) { lastHeight = 0; observer.observe(content, {box:"border-box"}); }
+    });
+  }
+  fitFrameToContent();
+  run(restore);
+})();
+</script>
+</body>
+</html>

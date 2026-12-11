@@ -1,0 +1,30 @@
+name: Aruba charter database acceptance
+on:
+  pull_request:
+    paths:
+      - 'examples/aruba-catamaran/**'
+      - 'supabase/migrations/**'
+      - 'supabase/tests/local_harness.sql'
+      - '.github/workflows/aruba-charter-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  charter-database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CHARTER_PG_BIN: /usr/lib/postgresql/16/bin
+      EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22
+      - name: Verify private charter reservations and owner receipts in disposable PostgreSQL
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          node examples/aruba-catamaran/test-db.mjs
