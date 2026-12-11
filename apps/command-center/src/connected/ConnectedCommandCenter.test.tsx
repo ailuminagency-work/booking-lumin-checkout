@@ -84,6 +84,22 @@ function refresh() {
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
 }
 
+it("keeps the selected report on refresh and clears it for a new administrator session", async () => {
+  transport();
+  render(<ConnectedCommandCenter config={config} />);
+  enterCredentials();
+  const economics = await screen.findByRole("button", { name: /Economics by currency/ });
+  fireEvent.click(economics);
+  expect(screen.getByRole("heading", { name: "Economics by currency" })).toBeVisible();
+  expect(screen.getByText("No recorded data.")).toBeVisible();
+  refresh();
+  expect(await screen.findByRole("heading", { name: "Economics by currency" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(screen.queryByRole("button", { name: /Economics by currency/ })).not.toBeInTheDocument();
+  enterCredentials();
+  expect(await screen.findByRole("heading", { name: "Business growth" })).toBeVisible();
+});
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

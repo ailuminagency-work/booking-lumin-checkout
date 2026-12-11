@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { ConnectedCommandCenter } from "./connected/ConnectedCommandCenter";
+import { CommandBar } from "./components/CommandBar";
 import { NavLink, Route, Routes } from "react-router-dom";
 import Bookings from "./pages/Bookings";
 import Businesses from "./pages/Businesses";
@@ -67,24 +68,16 @@ export default function App() {
     && import.meta.env.VITE_RUNTIME_ENV === "demo"
     && import.meta.env.VITE_RUNTIME_MODE === "demo";
   if (!explicitDemo) {
-    return <main className="content" role="alert">
+    return <div className="shell"><CommandBar /><main className="gate-panel" role="alert">
       <h1>Command Center unavailable</h1>
       <p>Connected staging configuration is missing or invalid. No platform activity is shown.</p>
-    </main>;
+    </main></div>;
   }
   return (
     <ErrorBoundary>
       <div className="shell">
-        <aside className="sidebar">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              ◍
-            </span>
-            <div>
-              <span className="brand-name">LUMIN</span>
-              <span className="brand-sub">Command Center</span>
-            </div>
-          </div>
+        <a className="skip-link" href="#main-content">Skip to content</a>
+        <CommandBar navigation={
           <nav aria-label="Primary">
             <ul className="nav-list">
               {NAV_ITEMS.map((item) => (
@@ -100,13 +93,8 @@ export default function App() {
               ))}
             </ul>
           </nav>
-          <footer className="sidebar-footer">
-            <span className="pill pill-muted">DEMO · SAMPLE DATA</span>
-            <p>These figures are examples, not business activity.</p>
-          </footer>
-        </aside>
-        <main className="content">
-          <p role="status">DEMO · SAMPLE DATA — not connected to business records.</p>
+        } status={<span className="environment" role="status">DEMO · SAMPLE DATA<span className="sr-only"> — not connected to business records.</span></span>} />
+        <main className="content" id="main-content" tabIndex={-1}>
           <Routes>
             <Route path="/" element={<Overview />} />
             <Route path="/businesses" element={<Businesses />} />
