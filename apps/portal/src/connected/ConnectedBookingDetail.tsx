@@ -1,6 +1,7 @@
 import {ConnectedBookingFormAnswers,type BookingFormAnswersClient} from './ConnectedBookingFormAnswers';
 import {ConnectedBookingPaymentSummary,type BookingPaymentSummaryClient} from './ConnectedBookingPaymentSummary';
 import {ConnectedBookingTestInvoice,type BookingTestInvoiceClient} from './ConnectedBookingTestInvoice';
+import {ConnectedBookingScheduleActivity,type BookingScheduleActivityClient} from './ConnectedBookingScheduleActivity';
 import {ConnectedOwnerServiceReschedule,type OwnerServiceRescheduleClient} from './ConnectedOwnerServiceReschedule';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ConnectedConfirmationReceipts,type ConfirmationReceiptsClient} from './ConnectedConfirmationReceipts';
@@ -33,9 +34,9 @@ function phoneLink(value:string|null):string|undefined{
  return `tel:${value.startsWith('+')?'+':''}${digits}`;
 }
 
-export function ConnectedBookingRecord({client,tenantId,bookingId,services,canReadPaymentSummary=false,canRescheduleService=false,onRescheduleSessionExpired}:{
- client:Pick<RuntimeClient,'bookingDetail'>&Partial<ConfirmationReceiptsClient>&Partial<BookingFormAnswersClient>&Partial<BookingCancellationClient>&Partial<BookingPaymentSummaryClient>&Partial<Pick<RuntimeClient,'readBookingDetailingLocation'>>&Partial<OwnerServiceRescheduleClient>&Partial<BookingTestInvoiceClient>;
- tenantId:string;bookingId:string;services:ServiceRow[];canReadPaymentSummary?:boolean;canRescheduleService?:boolean;
+export function ConnectedBookingRecord({client,tenantId,bookingId,services,canReadPaymentSummary=false,canRescheduleService=false,canReadScheduleActivity=false,onRescheduleSessionExpired}:{
+ client:Pick<RuntimeClient,'bookingDetail'>&Partial<ConfirmationReceiptsClient>&Partial<BookingFormAnswersClient>&Partial<BookingCancellationClient>&Partial<BookingPaymentSummaryClient>&Partial<Pick<RuntimeClient,'readBookingDetailingLocation'>>&Partial<OwnerServiceRescheduleClient>&Partial<BookingTestInvoiceClient>&Partial<BookingScheduleActivityClient>;
+ tenantId:string;bookingId:string;services:ServiceRow[];canReadPaymentSummary?:boolean;canRescheduleService?:boolean;canReadScheduleActivity?:boolean;
  onRescheduleSessionExpired?:(expiredAuth:number)=>void;
 }){
  const auth=client.authContextRevision?.()??0;
@@ -204,7 +205,9 @@ export function ConnectedBookingRecord({client,tenantId,bookingId,services,canRe
    {detail.notes&&<><h2>Notes</h2><p style={{overflowWrap:'anywhere'}}>{detail.notes}</p></>}
    <ConnectedConfirmationReceipts client={typeof client.readConfirmationReceiptStatus==='function'&&typeof client.authContextRevision==='function'?client as ConfirmationReceiptsClient:undefined} tenantId={tenantId} bookingId={bookingId}/>
    <h2>Activity</h2><p>Created {when(detail.createdAt)}</p>{detail.history.length===0?<p>No saved status changes are recorded for this booking.</p>:<ol>{detail.history.map((h,index)=><li key={index}><p>{h.from===null?`Status set to ${statusLabel(h.to)}.`:`Status changed from ${statusLabel(h.from)} to ${statusLabel(h.to)}.`} Recorded {when(h.at)}.</p>{h.reason&&<p>Saved reason: {h.reason}</p>}</li>)}</ol>}
+   {canReadScheduleActivity&&client.readBookingScheduleActivity&&client.authContextRevision&&
+    <ConnectedBookingScheduleActivity client={client as BookingScheduleActivityClient} tenantId={tenantId} bookingId={bookingId}/>}
   </>}
  </section>;
 }
-export function ConnectedBookingDetail(props:{client:RuntimeClient;tenantId:string;services:ServiceRow[];canReadPaymentSummary?:boolean;canRescheduleService?:boolean;onRescheduleSessionExpired?:(expiredAuth:number)=>void}){const {bookingId=''}=useParams();return <ConnectedBookingRecord {...props} bookingId={bookingId}/>}
+export function ConnectedBookingDetail(props:{client:RuntimeClient;tenantId:string;services:ServiceRow[];canReadPaymentSummary?:boolean;canRescheduleService?:boolean;canReadScheduleActivity?:boolean;onRescheduleSessionExpired?:(expiredAuth:number)=>void}){const {bookingId=''}=useParams();return <ConnectedBookingRecord {...props} bookingId={bookingId}/>}

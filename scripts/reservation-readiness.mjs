@@ -57,11 +57,19 @@ export function summarizeReservationEvidence(sourceSha, evidence) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [sourceSha, option, ...extra] = process.argv.slice(2);
-  if (!isCommit(sourceSha) || extra.length || (option && option !== '--require-complete')) {
-    throw new Error('Usage: node scripts/reservation-readiness.mjs <exact-source-sha> [--require-complete]');
+  const [sourceSha, ...args] = process.argv.slice(2);
+  const usage = 'Usage: node scripts/reservation-readiness.mjs <exact-source-sha> [--evidence <local-json-file>] [--require-complete]';
+  if (!isCommit(sourceSha)) throw new Error(usage);
+  let evidenceFile;
+  let requireComplete = false;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--require-complete' && !requireComplete) requireComplete = true;
+    else if (args[i] === '--evidence' && !evidenceFile && args[i + 1] && !args[i + 1].startsWith('--')) {
+      evidenceFile = args[++i];
+    } else throw new Error(usage);
   }
-  const report = summarizeReservationEvidence(sourceSha, read('SYSTEM100_RESERVATION_EVIDENCE.json'));
+  const evidence = evidenceFile ? JSON.parse(readFileSync(evidenceFile, 'utf8')) : read('SYSTEM100_RESERVATION_EVIDENCE.json');
+  const report = summarizeReservationEvidence(sourceSha, evidence);
   console.log(JSON.stringify(report, null, 2));
-  if (option === '--require-complete' && report.ledgerStatus !== 'complete_for_review') process.exitCode = 1;
+  if (requireComplete && report.ledgerStatus !== 'complete_for_review') process.exitCode = 1;
 }

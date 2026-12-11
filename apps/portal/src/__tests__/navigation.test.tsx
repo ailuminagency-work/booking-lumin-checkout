@@ -144,10 +144,14 @@ describe("Portal navigation migration", () => {
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "owner@example.test" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "synthetic-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("LIVE-REQUEST")).toBeInTheDocument();
-    expect(screen.getByText("CONFIRMED-BOOKING")).toBeInTheDocument();
-    const confirmedBooking = screen.getByRole("row", { name: /CONFIRMED-BOOKING/ });
-    expect(within(confirmedBooking).getByRole("cell", { name: "Confirmed" })).toBeInTheDocument();
+    const bookingList = await screen.findByRole("list", { name: "Loaded booking records" });
+    const draftBooking = within(bookingList).getByRole("link", { name: "LIVE-REQUEST" });
+    expect(draftBooking).toHaveAttribute("href", "/bookings/draft");
+    expect(within(draftBooking).getByText("Unconfirmed request", { exact: true })).toBeVisible();
+    const confirmedBooking = within(bookingList).getByRole("link", { name: "CONFIRMED-BOOKING" });
+    expect(confirmedBooking).toHaveAttribute("href", "/bookings/confirmed");
+    expect(within(confirmedBooking).getByText("Confirmed", { exact: true })).toBeVisible();
+    expect(confirmedBooking).toHaveAccessibleDescription(/\bConfirmed$/);
     expect(runtime.bookings).toHaveBeenCalledWith(tenant);
     const navigation = screen.getByRole("navigation", { name: "Portal sections" });
     expect(within(navigation).getAllByRole("link").map(link => link.textContent)).toEqual([

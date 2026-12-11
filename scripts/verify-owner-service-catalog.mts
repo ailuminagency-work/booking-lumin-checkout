@@ -94,5 +94,19 @@ try{
  failRead=true;await page.getByRole('button',{name:'Refresh',exact:true}).click();await page.getByRole('button',{name:'Retry service catalog'}).waitFor();
  assert.equal(await page.locator('.catalog-row').count(),0);failRead=false;await page.getByRole('button',{name:'Retry service catalog'}).click();await row.getByRole('button',{name:'Deactivate'}).waitFor();
  dropUpdate=true;await row.getByRole('button',{name:'Deactivate'}).click();await page.getByText(/requested service status was not verified/).waitFor();await row.getByRole('button',{name:'Deactivate'}).waitFor();assert.equal((await stored()).active,true);
- assert.equal(mutations,2);assert.deepEqual(pageErrors,[]);await writeFile(report,JSON.stringify({source,portalSha256,status:'PASS',scope:'Synthetic identity and PostgREST-compatible adapter exercising real Postgres policies, real built Portal; supplemental API unavailable',chrome:browser.version(),widths,mutations,unchangedWriteDetected:true,focusRestored:true,readbackAfterReload:true,failedReadRecovered:true,pageErrors},null,2),{flag:'wx'});
+ await page.goto(ownerOrigin+'/settings');await page.getByLabel('Email',{exact:true}).fill(identity.email);
+ await page.getByLabel('Password',{exact:true}).fill(identity.password);await page.getByRole('button',{name:'Sign in',exact:true}).click();
+ const directoryNav=page.getByRole('navigation',{name:'Settings sections'});await directoryNav.waitFor();
+ for(const [label,slug] of [['BUSINESS','business'],['BUSINESS TYPE & TEMPLATE','business-type'],['AVAILABILITY','availability'],['PAYMENTS','payments'],['NOTIFICATIONS','notifications']]){
+  const link=directoryNav.getByRole('link',{name:label,exact:true});await link.focus();await page.keyboard.press('Enter');await page.waitForURL(ownerOrigin+'/settings/'+slug);
+  await page.getByRole('heading',{name:label,level:2,exact:true}).waitFor();assert.equal(await link.getAttribute('aria-current'),'page');
+ }
+ await directoryNav.getByRole('link',{name:'BUSINESS',exact:true}).click();
+ const disclosure=directoryNav.locator('summary');await disclosure.focus();await page.keyboard.press('Enter');assert.equal(await directoryNav.locator('details').getAttribute('open'),'');
+ assert.equal(await directoryNav.locator('details li').count(),8);assert.equal(await directoryNav.locator('details a,details button').count(),0);
+ await page.keyboard.press('Enter');assert.equal(await directoryNav.locator('details').getAttribute('open'),null);
+ for(const width of widths){await page.setViewportSize({width,height:960});const fit=await directoryNav.evaluate(el=>[...el.querySelectorAll('summary,a')].every(node=>{const r=node.getBoundingClientRect();return r.left>=-1&&r.right<=document.documentElement.clientWidth+1}));
+  assert.ok(fit,'Settings controls overflow at '+width);if(width===390||width===1440)await page.screenshot({path:resolve(out,'owner-settings-'+width+'.png'),fullPage:true});
+ }
+ assert.equal(mutations,2);assert.deepEqual(pageErrors,[]);await writeFile(report,JSON.stringify({source,portalSha256,status:'PASS',scope:'Synthetic identity and PostgREST-compatible adapter exercising real Postgres policies, real built Portal; supplemental API unavailable',chrome:browser.version(),widths,mutations,unchangedWriteDetected:true,focusRestored:true,settingsDirectoryVerified:true,readbackAfterReload:true,failedReadRecovered:true,pageErrors},null,2),{flag:'wx'});
 }finally{await browser?.close();for(const s of servers){s.closeAllConnections();await new Promise(r=>s.close(r));}await pool.end();}

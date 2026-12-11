@@ -39,6 +39,20 @@ describe('ordered Housekeeping website assurance', () => {
   });
 
   it.each([
+    { businessType: 'AUTO_DETAILING', renderSchemaVersion: 'unknown' },
+    { businessType: undefined, renderSchemaVersion: 7 },
+    { businessType: null, renderSchemaVersion: '9' },
+  ])('blocks a partial identity that cannot match any ordered capability %j', identity => {
+    expect(checkOrderedPaidJourneyAssurance({ ...conforming, ...identity })).toMatchObject({
+      status: 'blocked',
+      scope: 'structured_declaration',
+      browserCertification: 'unverified',
+      supportedRenderSchemaVersion: null,
+      findings: [{ code: 'ORDERED_HOUSEKEEPING_CAPABILITY', severity: 'BLOCK' }],
+    });
+  });
+
+  it.each([
     ['environment', 'production', 'STAGING_ENVIRONMENT'],
     ['paymentMode', 'live', 'SIMULATED_PAYMENT_ONLY'],
     ['availabilitySource', 'website_cache', 'AVAILABILITY_NOT_AUTHORITATIVE'],
@@ -101,6 +115,42 @@ describe('ordered Housekeeping website assurance', () => {
     expect(checkOrderedPaidJourneyAssurance(retry)).toMatchObject({
       status: 'blocked',
       findings: [{ code: 'UNVERIFIED_PAYMENT_RETRY', severity: 'BLOCK' }],
+    });
+  });
+
+  it('blocks a V9 unverified retry even when the business type remains unobserved', () => {
+    expect(checkOrderedPaidJourneyAssurance({
+      ...conforming,
+      businessType: 'unknown',
+      unverifiedPaymentRetry: 'explicit_same_attempt',
+    })).toMatchObject({
+      status: 'blocked',
+      browserCertification: 'unverified',
+      supportedRenderSchemaVersion: null,
+      findings: [
+        { code: 'ORDERED_HOUSEKEEPING_CAPABILITY', severity: 'MISSING_EVIDENCE' },
+        { code: 'UNVERIFIED_PAYMENT_RETRY', severity: 'BLOCK' },
+      ],
+    });
+  });
+
+  it('requires fully resolved identity when the remaining V8 capability could permit retry', () => {
+    const candidate = { ...conforming, renderSchemaVersion: 8, unverifiedPaymentRetry: 'explicit_same_attempt' };
+    expect(checkOrderedPaidJourneyAssurance({ ...candidate, businessType: undefined })).toMatchObject({
+      status: 'missing_evidence',
+      browserCertification: 'unverified',
+      supportedRenderSchemaVersion: null,
+      findings: [
+        { code: 'ORDERED_HOUSEKEEPING_CAPABILITY', severity: 'MISSING_EVIDENCE' },
+        { code: 'UNVERIFIED_PAYMENT_RETRY', severity: 'MISSING_EVIDENCE' },
+      ],
+    });
+    expect(checkOrderedPaidJourneyAssurance(candidate)).toEqual({
+      status: 'consistent_declaration',
+      scope: 'structured_declaration',
+      browserCertification: 'unverified',
+      supportedRenderSchemaVersion: 8,
+      findings: [],
     });
   });
 

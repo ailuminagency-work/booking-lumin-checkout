@@ -2,6 +2,16 @@
 
 ## December 10 functional checkpoint
 
+### Owner booking detail, reservation intervals and upgrade safety
+
+[Draft integration review #349](https://github.com/ailuminagency-work/booking-lumin-checkout/pull/349) carries this work. A built Portal and disposable PostgreSQL showed that an owner could move a confirmed appointment while retaining the original payment, consumed hold and downloaded documents. The previous Activity view omitted the saved move. The new owner-only history read shows the previous and new appointment start and when the change was recorded. It distinguishes an empty history from an unavailable history. It exposes no customer contact information or raw ledger access.
+
+A simulated USD 125.00 Housekeeping booking survived the populated upgrade from 0140 through 0159. [The first GitHub upgrade rehearsal](https://github.com/ailuminagency-work/booking-lumin-checkout/actions/runs/48683821112/job/149641274559) compared 17 sets of saved rows and 2,839 catalog definitions on PostgreSQL 16 with a fresh replay. The new 0160 checkpoint exercises a separately paid, rescheduled booking and checks the history using owner, staff and second-business identities. All migration fixtures are disposable.
+
+The rental database suite checks both forms of containment, matched endpoints, adjacent intervals, a week enclosing an existing reservation, the repeated daylight-saving hour, and reuse after a hold expires. The shared notification sender now attempts a duplicated key once per batch after an acknowledgement is lost. Cross-batch delivery remains a separate responsibility. Ordered Housekeeping Journey Assurance now blocks an incompatible declared renderer or business type even if the other value is unknown. Its result concerns the submitted declaration. Browser conformance needs a separate receipt.
+
+The historical feature counts below stay associated with their original source. The full system remains uncertified. PDF invoice generation and delivery, a Tour booking through the customer interface, and complete cross-vertical reservation evidence remain open. These changes are under review and have no production release or live-provider certification attached.
+
 The [Program A inventory](SYSTEM100_FUNCTIONAL_CHECKPOINT_2026-12-10.json) records evidence for **72 of 156 named behaviors** across 31 areas at commit `1c5aa68e1a6dcfaf16da0e13e0c23588d096f634`. The source scan found 768 UI declarations and 90 API route candidates. Overall functional readiness remains uncertified. The December 7 estimates below are historical.
 
 [GitHub ran both Detailing journeys](https://github.com/ailuminagency-work/booking-lumin-checkout/actions/runs/48631100020/job/149454935855) in Chrome against a disposable PostgreSQL database. Both customer checkouts and fresh owner sign-ins reconciled to two bookings, two consumed holds, two simulated payments, two confirmations and two queued notices. Tab and Enter opened Review at nine viewport widths in each flow. A full reload after lost payment acknowledgements recovered the recorded confirmation with one explicit status read. This verifies the specified interactions. Live business and provider certification remains separate.
@@ -9,6 +19,8 @@ The [Program A inventory](SYSTEM100_FUNCTIONAL_CHECKPOINT_2026-12-10.json) recor
 The [canonical integration review](https://github.com/ailuminagency-work/booking-lumin-checkout/pull/305) tracks subsequent corrections and links to their checks. The dated inventory retains the revision it measured.
 
 ## Reservation Runtime readiness
+
+After a build, record its test receipts in a separate JSON file with the same format as the checked-in ledger. Run `node scripts/reservation-readiness.mjs <tested-commit> --evidence <receipt-file> --require-complete` to assess that exact build without altering the tested source. An explicit file replaces the default ledger for that run. Missing, failed, or different-revision evidence keeps the gate open. Reviewers must inspect the linked artifacts before certifying the result.
 
 The [scenario inventory](SYSTEM100_RESERVATION_SCENARIOS.json) and [evidence ledger](SYSTEM100_RESERVATION_EVIDENCE.json) use the existing System-100 integration line. Run `node scripts/reservation-readiness.mjs <exact-source-sha>` to list missing and failed receipts for all 17 subscores and ten assurance checks. Add `--require-complete` to require a complete ledger on that exact source. A complete ledger qualifies for independent artifact and identity review. The Release Governor verifies the underlying evidence before assigning scores. The target is 100 in every subscore, and the overall target requires every subscore and assurance check to pass. Live human and provider certification remains a separate release requirement.
 

@@ -1,18 +1,27 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {ConnectedNotificationSettings} from './ConnectedNotificationSettings';
+import {ConnectedPaymentConnection,type PaymentSettingsClient} from './ConnectedPaymentConnection';
 import {ConnectedServiceAvailability} from './ConnectedServiceAvailability';
 import {Link,useLocation} from 'react-router-dom';
 import {BusinessProfile,BusinessTimezone,CurrencyCode} from '@lumin/contracts';
 import {getBusinessTemplateDefaults} from '@lumin/templates';
 import type {RuntimeClient,BusinessProfileRead,OwnerBusinessContext} from '@lumin/runtime-client';
-export const CONNECTED_SETTINGS_SECTIONS=[['business','BUSINESS'],['business-type','BUSINESS TYPE & TEMPLATE'],['availability','AVAILABILITY'],['payments','PAYMENTS'],['documents','DOCUMENTS & INVOICES'],['domains','DOMAINS & WEBSITE'],['integrations','INTEGRATIONS'],['notifications','NOTIFICATIONS'],['team','TEAM & PERMISSIONS'],['subscription','SUBSCRIPTION & USAGE'],['developer','DEVELOPER'],['security','SECURITY'],['support','SUPPORT']] as const;
+import {SettingsDirectory,settingsSections as CONNECTED_SETTINGS_SECTIONS} from './SettingsDirectory';
+export {CONNECTED_SETTINGS_SECTIONS};
 type Context=OwnerBusinessContext;
-type Client=Pick<RuntimeClient,'memberships'|'businessProfile'|'ownerBusinessContext'|'authContextRevision'|'readNotificationPlannerConfig'|'saveNotificationPlannerConfig'|'readOwnerAvailabilityServices'|'readOwnerServiceAvailability'>;
+type Client=Pick<RuntimeClient,'memberships'|'businessProfile'|'ownerBusinessContext'|'authContextRevision'|'readNotificationPlannerConfig'|'saveNotificationPlannerConfig'|'readOwnerAvailabilityServices'|'readOwnerServiceAvailability'>&Partial<PaymentSettingsClient>;
 type Props={client:Client;tenantId:string;role?:string;setupAvailable?:boolean;setupControls?:ReactNode};
 type Snapshot={client:Client;tenantId:string;loading:boolean;ownerVerified:boolean;context?:Context;profile?:BusinessProfileRead;contextError?:string;typeError?:string;error?:string};
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const exact=(value:unknown,keys:string[]):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const businessNames={HOUSEKEEPING:'Housekeeping',AUTO_DETAILING:'Auto detailing',VEHICLE_RENTAL:'Vehicle rental',EQUIPMENT_RENTAL:'Equipment rental',EVENT_RENTAL:'Event rental',JUNK_REMOVAL:'Junk removal'};
+// These are independent read-only requests. A late response cannot commit after its deadline.
+function boundedSettingsRead<T>(read:Promise<T>):Promise<T>{
+ return new Promise((resolve,reject)=>{
+  const timeout=setTimeout(()=>reject(Error('Settings read timed out')),10_000);
+  read.then(value=>{clearTimeout(timeout);resolve(value)},error=>{clearTimeout(timeout);reject(error)});
+ });
+}
 export function ConnectedSettings({client,tenantId,role,setupAvailable=false,setupControls}:Props){
  const location=useLocation(),sectionId=location.pathname.replace(/\/+$/,'').split('/').slice(2).join('/')||'business',section=CONNECTED_SETTINGS_SECTIONS.find(([id])=>id===sectionId);
  const canOpenSetup=setupAvailable&&role==='BUSINESS_OWNER'&&uuid(tenantId);
@@ -27,11 +36,11 @@ export function ConnectedSettings({client,tenantId,role,setupAvailable=false,set
  const current=snapshot.client===client&&snapshot.tenantId===tenantId&&role==='BUSINESS_OWNER'?snapshot:undefined;
  async function refresh(){if(inFlight.current||role!=='BUSINESS_OWNER'||!uuid(tenantId))return;const at=generation.current,authAt=client.authContextRevision();inFlight.current=true;setSnapshot({client,tenantId,loading:true,ownerVerified:false});
   try{
-   const memberships=await client.memberships();if(at!==generation.current)return;
+   const memberships=await boundedSettingsRead(client.memberships());if(at!==generation.current)return;
    if(!Array.isArray(memberships)||!memberships.every(member=>exact(member,['tenant_id','role'])&&uuid(member.tenant_id)&&typeof member.role==='string')||!memberships.some(member=>member.tenant_id.toLowerCase()===tenantId.toLowerCase()&&member.role==='BUSINESS_OWNER'))throw Error('owner unverified');
-   const [business,type]=await Promise.allSettled([client.ownerBusinessContext(tenantId),client.businessProfile(tenantId)]);if(at!==generation.current)return;
+   const [business,type]=await Promise.allSettled([boundedSettingsRead(client.ownerBusinessContext(tenantId)),boundedSettingsRead(client.businessProfile(tenantId))]);if(at!==generation.current)return;
    if(authAt!==client.authContextRevision())throw Error('authentication changed');
-   const finalMemberships=await client.memberships();if(at!==generation.current)return;
+   const finalMemberships=await boundedSettingsRead(client.memberships());if(at!==generation.current)return;
    if(authAt!==client.authContextRevision())throw Error('authentication changed');
    if(!Array.isArray(finalMemberships)||!finalMemberships.every(member=>exact(member,['tenant_id','role'])&&uuid(member.tenant_id)&&typeof member.role==='string')||!finalMemberships.some(member=>member.tenant_id.toLowerCase()===tenantId.toLowerCase()&&member.role==='BUSINESS_OWNER'))throw Error('owner no longer verified');
    const next:Snapshot={client,tenantId,loading:false,ownerVerified:true};
@@ -45,10 +54,15 @@ export function ConnectedSettings({client,tenantId,role,setupAvailable=false,set
  }
  const profile=current?.profile,defaults=profile?.status==='initialized'?getBusinessTemplateDefaults(profile.profile):undefined;
  const supported=sectionId==='business'||sectionId==='business-type';
- return <section aria-label="Connected settings" style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}><h1>Settings</h1><nav aria-label="Settings sections"><ul style={{display:'flex',flexWrap:'wrap',gap:'0.75rem',padding:0,listStyle:'none',maxWidth:'100%'}}>{CONNECTED_SETTINGS_SECTIONS.map(([id,label])=><li key={id} style={{minWidth:0,maxWidth:'100%'}}><Link to={'/settings/'+id} aria-current={sectionId===id?'page':undefined} style={{fontWeight:sectionId===id?700:undefined}}>{label}</Link></li>)}</ul></nav>
+ return <section className="owner-settings" aria-label="Connected settings"><header><h1>Settings</h1><p>Manage how this business operates.</p></header>
+ <div className="settings-work-area"><SettingsDirectory selected={sectionId} owner={role==='BUSINESS_OWNER'&&uuid(tenantId)} availability={canOpenSetup} payments={typeof client.readOwnerPaymentConnectionEvidence==='function'} notifications={typeof client.readNotificationPlannerConfig==='function'&&typeof client.saveNotificationPlannerConfig==='function'}/><div className="settings-section-panel">
  {!section?<><h2>Settings section not found</h2><p>No connected settings capability is available at this address.</p></>:<><h2>{section[1]}</h2>{sectionId==='notifications'?<ConnectedNotificationSettings client={client} tenantId={tenantId} role={role}/>:sectionId==='availability'?(
   canOpenSetup?<><ConnectedServiceAvailability client={client} tenantId={tenantId}/><p>Verify your business type in Business setup to see the available options.</p><Link to={'/settings/business-type'+setupHash}>Open staging business setup</Link></>:
    <p role="status">Availability setup is not available here. A connected staging owner and a selected business are required.</p>
+ ):sectionId==='payments'&&client.readOwnerPaymentConnectionEvidence?(
+  role==='BUSINESS_OWNER'&&uuid(tenantId)
+   ?<ConnectedPaymentConnection client={client as PaymentSettingsClient} tenantId={tenantId}/>
+   :<p role="alert">An authenticated owner and a selected business are required to check payment connection evidence.</p>
  ):!supported?<><p role="status">This connected section is not available yet.</p><p>No mock integrations, provider status, financial totals or saved settings are shown here. No changes can be made in this section.</p></>:role!=='BUSINESS_OWNER'||!uuid(tenantId)?<p role="alert">An authenticated business owner and a valid selected business are required to read these settings.</p>:<>
  <p>Read current server information for this selected business. This view does not change identity, currency, timezone, business type or templates.</p><button type="button" disabled={current?.loading} onClick={()=>void refresh()}>Refresh verified business settings</button>{current?.loading&&<p role="status">Checking fresh owner membership and current business settings...</p>}{current?.error&&<p role="alert">{current.error}</p>}
  {current?.contextError&&<p role="alert">{current.contextError}</p>}{current?.typeError&&<p role="alert">{current.typeError}</p>}
@@ -57,5 +71,5 @@ export function ConnectedSettings({client,tenantId,role,setupAvailable=false,set
  {profile?.status==='uninitialized'&&<p role="status">This existing business is uninitialized. No authoritative business type or template contract is recorded. Nothing has been assigned by this read.</p>}
  {sectionId==='business-type'&&setupAvailable&&<><p>Staging business setup controls are available in this Settings section. Use their separate checks and permanent-type review for eligible setup; reading Settings does not grant writer authority or release pending attempts.</p><a href={setupHash}>Go to existing business setup controls</a>{setupControls}</>}
  </>}</>}
- </section>;
+ </div></div></section>;
 }

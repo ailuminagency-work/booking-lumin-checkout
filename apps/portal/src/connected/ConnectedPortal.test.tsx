@@ -271,6 +271,91 @@ it.each(['HOUSEKEEPING','AUTO_DETAILING'] as const)('opens the existing staging 
  expect(fetcher.mock.calls.filter(([,options])=>options?.method&&options.method!=='GET')).toHaveLength(1);
 });
 
+it.each([
+ ['verified housekeeping owner',true,'BUSINESS_OWNER','HOUSEKEEPING','BUSINESS_OWNER'],
+ ['non-staging owner',false,'BUSINESS_OWNER','HOUSEKEEPING','BUSINESS_OWNER'],
+ ['staff',true,'BUSINESS_STAFF','HOUSEKEEPING','BUSINESS_STAFF'],
+ ['other business type',true,'BUSINESS_OWNER','AUTO_DETAILING','BUSINESS_OWNER'],
+ ['unavailable profile',true,'BUSINESS_OWNER',null,'BUSINESS_OWNER'],
+ ['owner role changes during profile read',true,'BUSINESS_OWNER','HOUSEKEEPING','BUSINESS_STAFF'],
+] as const)('links to existing Housekeeping service setup only for a %s',async(_label,staging,initialRole,businessType,currentRole)=>{
+ let profileRead=false;
+ const fetcher=vi.fn<typeof fetch>(async(input,options)=>{
+  const url=new URL(String(input));
+  if(url.pathname==='/auth/v1/token')return json({access_token:'synthetic-owner-catalog-setup'});
+  if(url.pathname==='/auth/v1/user')return json({id:user});
+  if(url.pathname==='/rest/v1/tenant_members')return json([{tenant_id:tenant,role:profileRead?currentRole:initialRole}]);
+  if(url.pathname==='/rest/v1/services')return catalog();
+  if(url.pathname==='/rest/v1/bookings')return json([]);
+  if(url.pathname==='/api/business-profile'){
+   expect(url.search).toBe('?tenantId='+tenant);
+   expect(options?.method).toBe('GET');
+   profileRead=true;
+   if(!businessType)return new Response('{}',{status:503});
+   return json({ok:true,data:{schemaVersion:1,tenantId:tenant,businessType,templateVersion:1}});
+  }
+  throw Error('Unexpected request');
+ });
+ vi.stubGlobal('fetch',fetcher);
+ render(<MemoryRouter initialEntries={['/services']}><ConnectedPortal config={config} staging={staging}/></MemoryRouter>);
+ await login();
+ await screen.findByRole('heading',{name:'Housekeeping'});
+ if(staging&&initialRole==='BUSINESS_OWNER')await waitFor(()=>expect(profileRead).toBe(true));
+ else expect(profileRead).toBe(false);
+ if(staging&&businessType==='HOUSEKEEPING'&&initialRole==='BUSINESS_OWNER'){
+  await waitFor(()=>expect(fetcher.mock.calls.filter(([url])=>String(url).includes('/tenant_members'))).toHaveLength(2));
+ }
+ const link={name:/^Housekeeping service setup$/};
+ if(_label==='verified housekeeping owner'){
+  const setup=await screen.findByRole('link',link);
+  expect(setup).toHaveAttribute('href','/settings/business-type#connected-business-setup');
+  fireEvent.click(setup);
+  expect(screen.getByRole('heading',{name:'BUSINESS TYPE & TEMPLATE'})).toBeVisible();
+  expect(document.getElementById('connected-business-setup')).toHaveFocus();
+  fireEvent.click(screen.getByRole('button',{name:'Check current business type'}));
+  await screen.findByRole('heading',{name:'Create a housekeeping simple offer'});
+ }else expect(screen.queryByRole('link',link)).toBeNull();
+ expect(fetcher.mock.calls.filter(([,options])=>options?.method&&options.method!=='GET')).toHaveLength(1);
+});
+
+it.each([true,false])('only expires the owner session for a 401 from a current Housekeeping setup check, navigate away: %s',async(leaveCatalog)=>{
+ let membershipReads=0;
+ let finish:((response:Response)=>void)|undefined;
+ let readSignal:AbortSignal|null|undefined;
+ const fetcher=vi.fn<typeof fetch>(async(input,options)=>{
+  const url=new URL(String(input));
+  if(url.pathname==='/auth/v1/token')return json({access_token:'synthetic-catalog-expiry'});
+  if(url.pathname==='/auth/v1/user')return json({id:user});
+  if(url.pathname==='/rest/v1/tenant_members'){
+   if(++membershipReads===1)return json([{tenant_id:tenant,role:'BUSINESS_OWNER'}]);
+   readSignal=options?.signal;
+   return new Promise<Response>(resolve=>finish=resolve);
+  }
+  if(url.pathname==='/rest/v1/services')return catalog();
+  if(url.pathname==='/rest/v1/bookings')return json([]);
+  if(url.pathname==='/api/business-profile'){
+   return json({ok:true,data:{schemaVersion:1,tenantId:tenant,businessType:'HOUSEKEEPING',templateVersion:1}});
+  }
+  throw Error('Unexpected request');
+ });
+ vi.stubGlobal('fetch',fetcher);
+ render(<MemoryRouter initialEntries={['/services']}><ConnectedPortal config={config} staging/></MemoryRouter>);
+ await login();
+ await waitFor(()=>expect(finish).toBeTypeOf('function'));
+ if(leaveCatalog){
+  fireEvent.click(screen.getByRole('link',{name:/^Settings$/}));
+  await screen.findByRole('heading',{name:'Settings',level:1});
+ }
+ await act(async()=>finish!(new Response('{}',{status:401})));
+ if(leaveCatalog){
+  expect(screen.getByRole('button',{name:/^Sign out$/})).toBeVisible();
+  expect(readSignal?.aborted).toBe(true);
+ }else{
+  await screen.findByRole('heading',{name:'Sign in to your business'});
+  expect(screen.getByText('Please sign in again to view your business records.')).toBeVisible();
+ }
+});
+
 it('distinguishes a failed service catalog refresh from a verified empty catalog',async()=>{
  let catalogUnavailable=true;
  const fetcher=vi.fn<typeof fetch>(async input=>{
@@ -651,7 +736,7 @@ it('filters scheduled dates in the verified business timezone across a DST chang
 
  fireEvent.click(screen.getByRole('button',{name:'Filter by scheduled date'}));
  const date=await screen.findByLabelText('Scheduled date');
- expect(date).toHaveAccessibleDescription('Date filtering uses America/Los_Angeles. The table shows times in your device timezone.');
+ expect(date).toHaveAccessibleDescription('Date filtering uses America/Los_Angeles. The list shows times in your device timezone.');
  expect(requests.mock.calls.filter(([url])=>String(url).includes('/api/profile?tenantId='+tenant))).toHaveLength(1);
  const requestsBeforeFiltering=requests.mock.calls.length;
 
@@ -694,14 +779,14 @@ it('keeps bookings available when business timezone verification fails and retri
 
  fireEvent.click(screen.getByRole('button',{name:'Retry business timezone'}));
  const date=await screen.findByLabelText('Scheduled date');
- expect(date).toHaveAccessibleDescription('Date filtering uses UTC. The table shows times in your device timezone.');
+ expect(date).toHaveAccessibleDescription('Date filtering uses UTC. The list shows times in your device timezone.');
  expect(profileCalls).toBe(2);
 
  fireEvent.change(date,{target:{value:'2030-02-20'}});
  expect(screen.getByText('No loaded bookings match this scheduled date.')).toBeVisible();
  fireEvent.click(screen.getByRole('button',{name:'Refresh business timezone'}));
  const refreshedDate=await screen.findByLabelText('Scheduled date');
- expect(refreshedDate).toHaveAccessibleDescription('Date filtering uses America/Chicago. The table shows times in your device timezone.');
+ expect(refreshedDate).toHaveAccessibleDescription('Date filtering uses America/Chicago. The list shows times in your device timezone.');
  expect(refreshedDate).toHaveValue('');
  expect(screen.getByRole('link',{name:recoveryBooking.reference})).toBeVisible();
  expect(profileCalls).toBe(3);
@@ -728,7 +813,7 @@ it('does not carry a date or a late verified timezone into another business or s
  const date=await screen.findByLabelText('Scheduled date');
  expect(date).toHaveValue('');
  await act(async()=>{finishOld(verifiedBusinessTimezone(tenant,'America/Los_Angeles'));});
- expect(date).toHaveAccessibleDescription('Date filtering uses UTC. The table shows times in your device timezone.');
+ expect(date).toHaveAccessibleDescription('Date filtering uses UTC. The list shows times in your device timezone.');
  expect(screen.queryByText(/America\/Los_Angeles/)).toBeNull();
 
  fireEvent.change(date,{target:{value:'2030-02-18'}});

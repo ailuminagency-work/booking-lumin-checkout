@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {lstat,open,readFile,readdir,realpath,writeFile} from 'node:fs/promises';
-import {isAbsolute,join,relative,resolve,sep} from 'node:path';
+import {dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {Pool} from 'pg';
 import {createFlowHttpServer} from '../apps/api/src/http';
@@ -80,7 +80,10 @@ const {chromium}=await import(pathToFileURL(resolve(playwrightPath)).href);
 const proof={...build,status:'INCOMPLETE',scope:'Built Portal, synthetic owner and real HTTP with disposable PostgreSQL',
   chrome:'',postgres:'',unexpectedWrites:[],blockedExternal:[],pageErrors:[],inspection:0,issuance:0,
   lostAcknowledgementRecovered:false,reloginReconciled:false,downloadBytes:0,downloadSha256:'',fits320:false,
-  documentRows:0,financialAndBookingRowsUnchanged:false,invoiceUnauthorizedReads:0,expiredSessionRecovered:false};
+  documentRows:0,financialAndBookingRowsUnchanged:false,invoiceUnauthorizedReads:0,expiredSessionRecovered:false,
+  print:{nativeInvocations:0,pdfBytes:0,pdfSha256:'',pdfPages:0,unissuedHidden:false,missingHidden:false,
+    openerCleared:false,focusVerified:false,printMediaVerified:false,closedOnNavigation:false,closedOnReload:false,
+    rowsUnchanged:false,fits320:false}};
 const servers=[];
 let browser;
 try{
@@ -161,15 +164,22 @@ try{
   page.on('pageerror',error=>proof.pageErrors.push(error.name));
   const region=page.getByRole('region',{name:'Booking test invoice'});
   const issue=region.getByRole('button',{name:'Issue test invoice',exact:true});
-  async function signInToBooking(){
+  const printLabel='Print or save as PDF';
+  const print=region.getByRole('button',{name:printLabel,exact:true});
+  async function signIn(){
     await page.getByLabel('Email',{exact:true}).fill(identity.email);
     await page.getByLabel('Password',{exact:true}).fill(identity.password);
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  }
+  async function signInToBooking(){
+    await signIn();
     await page.getByRole('heading',{name:'Booking INVTEST-10',exact:true}).waitFor();
   }
   await page.goto(ownerOrigin+'/bookings/'+bookingId);
   await signInToBooking();
   await issue.waitFor();
+  assert.equal(await print.count(),0);
+  proof.print.unissuedHidden=true;
   page.once('dialog',dialog=>dialog.dismiss());
   await issue.click();
   assert.equal(proof.issuance,0);
@@ -200,6 +210,70 @@ try{
   proof.fits320=readLayout.scroll<=readLayout.width+1;
   assert.equal(proof.fits320,true);
 
+  // Verify the existing native control independently of the OS print dialog.
+  // Chromium emits the PDF from the real popup document in print media.
+  const issuedRows=async()=> (await pool.query('select to_jsonb(i) invoice from lumin.booking_test_invoices i order by id')).rows;
+  const invoiceBeforePrint=await issuedRows();
+  const writesBeforePrint=proof.issuance;
+  async function openInvoicePrintPopup(){
+    assert.equal(await print.count(),1,'The issued test invoice must expose a print control');
+    await print.focus();
+    const [popup]=await Promise.all([page.waitForEvent('popup'),page.keyboard.press('Enter')]);
+    return popup;
+  }
+  const popup=await openInvoicePrintPopup();
+  popup.on('pageerror',error=>proof.pageErrors.push(error.name));
+  await popup.setViewportSize({width:320,height:900});
+  const nativePrint=popup.getByRole('button',{name:printLabel,exact:true});
+  await nativePrint.waitFor();
+  assert.equal(await popup.evaluate(()=>window.opener===null),true);
+  proof.print.openerCleared=true;
+  assert.equal(await nativePrint.evaluate(button=>document.activeElement===button),true);
+  assert.ok((await nativePrint.boundingBox())!.height>=44);
+  proof.print.focusVerified=true;
+  const size=await popup.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
+  assert.equal(size.width,320);
+  assert.ok(size.scroll<=size.width+1);
+  proof.print.fits320=true;
+  await popup.screenshot({path:join(dirname(reportPath),'invoice-print-320.png'),fullPage:true});
+  await popup.evaluate(()=>{
+    const preview=window as Window&{invoicePrintCalls:number};
+    preview.invoicePrintCalls=0;
+    preview.print=()=>{preview.invoicePrintCalls++;};
+  });
+  await nativePrint.focus();
+  await popup.keyboard.press('Enter');
+  proof.print.nativeInvocations=await popup.evaluate(()=>(window as Window&{invoicePrintCalls:number}).invoicePrintCalls);
+  assert.equal(proof.print.nativeInvocations,1);
+  await popup.emulateMedia({media:'print'});
+  await nativePrint.waitFor({state:'hidden'});
+  await popup.getByText('STAGING / SIMULATED PAYMENT',{exact:true}).waitFor();
+  await popup.getByText(originalInvoiceId,{exact:true}).waitFor();
+  const printed=await popup.locator('body').innerText();
+  assert.match(printed,/Recorded simulated payment at issuance\s*\$1\.25/);
+  assert.match(printed,/INVTEST-10/);
+  assert.match(printed,/Saved cleaning/);
+  assert.doesNotMatch(printed,/example\.test|staging_mock:|Sign out|Download test invoice/);
+  proof.print.printMediaVerified=true;
+  const pdf=await popup.pdf({preferCSSPageSize:true,printBackground:true});
+  const bytes=pdf.toString('latin1');
+  assert.match(bytes,/^%PDF-\d\.\d/);
+  assert.match(bytes,/%%EOF\s*$/);
+  proof.print.pdfPages=(bytes.match(/\/Type\s*\/Page\b/g)??[]).length;
+  assert.equal(proof.print.pdfPages,1);
+  const pdfOut=await open(join(dirname(reportPath),'booking-test-invoice-print.pdf'),'wx');
+  try{await pdfOut.writeFile(pdf);}finally{await pdfOut.close();}
+  proof.print.pdfBytes=pdf.length;
+  proof.print.pdfSha256=createHash('sha256').update(pdf).digest('hex');
+  assert.equal(proof.issuance,writesBeforePrint);
+  assert.deepEqual(await issuedRows(),invoiceBeforePrint);
+  assert.deepEqual(await sourceSnapshot(),before);
+  proof.print.rowsUnchanged=true;
+  await Promise.all([popup.waitForEvent('close'),page.getByRole('link',{name:'Back to bookings',exact:true}).click()]);
+  proof.print.closedOnNavigation=true;
+  await page.goBack();
+  await region.getByText(originalInvoiceId,{exact:true}).waitFor();
+
   async function download(){
     const waiting=page.waitForEvent('download');
     await region.getByRole('button',{name:'Download test invoice (.txt)',exact:true}).click();
@@ -211,13 +285,21 @@ try{
   assert.match(first.toString('utf8'),/STAGING \/ SIMULATED PAYMENT/);
   assert.match(first.toString('utf8'),/Recorded simulated payment at issuance: \$1\.25/);
   assert.doesNotMatch(first.toString('utf8'),/example\.test|staging_mock:/);
-  await page.reload();
+  const beforeReload=await openInvoicePrintPopup();
+  await beforeReload.getByRole('button',{name:printLabel,exact:true}).waitFor();
+  await Promise.all([beforeReload.waitForEvent('close'),page.reload()]);
+  proof.print.closedOnReload=true;
   await signInToBooking();
   await region.getByText(originalInvoiceId,{exact:true}).waitFor();
   assert.deepEqual(await download(),first);
   proof.reloginReconciled=true;
   proof.downloadBytes=first.length;
   proof.downloadSha256=createHash('sha256').update(first).digest('hex');
+  await page.goto(ownerOrigin+'/bookings/'+fixedId(99));
+  await signIn();
+  await page.getByText('No booking is available for this business and reference.',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:printLabel,exact:true}).count(),0);
+  proof.print.missingHidden=true;
   assert.equal(proof.issuance,1);
   const saved=(await pool.query('select id from lumin.booking_test_invoices')).rows;
   assert.deepEqual(saved,[{id:originalInvoiceId}]);

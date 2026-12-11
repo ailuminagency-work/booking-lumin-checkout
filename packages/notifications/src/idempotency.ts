@@ -49,7 +49,7 @@ export function toNotificationInput(n: RenderedNotification): NotificationInput 
 }
 
 /**
- * Send every notification whose dedupe key is not already sent, exactly once.
+ * Attempt each previously unacknowledged key at most once in this batch.
  *
  * - Deduplicates against `alreadySent` AND within the batch itself.
  * - A provider error on one item is captured in `failed`; the rest still send.
@@ -63,16 +63,17 @@ export async function sendNotifications(
   alreadySent: Set<string> = new Set<string>(),
 ): Promise<NotificationSendResult> {
   const result: NotificationSendResult = { sent: [], skipped: [], failed: [] };
-  const seen = new Set<string>(alreadySent);
+  const attempted = new Set<string>(alreadySent);
 
   for (const n of notifications) {
-    if (seen.has(n.dedupeKey)) {
+    if (attempted.has(n.dedupeKey)) {
       result.skipped.push(n);
       continue;
     }
+    // The provider may accept a message even when its reply never reaches us.
+    attempted.add(n.dedupeKey);
     try {
       const { messageId } = await provider.send(toNotificationInput(n));
-      seen.add(n.dedupeKey);
       alreadySent.add(n.dedupeKey);
       result.sent.push({ ...n, messageId });
     } catch (err) {

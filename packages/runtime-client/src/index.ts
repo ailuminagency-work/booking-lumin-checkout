@@ -74,7 +74,11 @@ import {parseBookingPaymentSummary,BookingPaymentSummaryError,type BookingPaymen
 import {createOwnerServiceRescheduleOperations,OwnerServiceSlotRescheduleError} from './owner-service-reschedule';
 import {readBookingTestReceiptBody,BookingTestReceiptError,type BookingTestReceipt} from './booking-test-receipt';
 import {BookingTestInvoiceError,parseBookingTestInvoice} from './booking-test-invoice';
+import {OwnerBookingScheduleActivity} from '@lumin/contracts';
+export type {OwnerBookingScheduleActivity} from '@lumin/contracts';
 export {BookingTestInvoiceError} from './booking-test-invoice';
+import {PaymentConnectionEvidenceError,parsePaymentConnectionEvidence,type PaymentConnectionEvidence} from './payment-connection-evidence';
+export {PaymentConnectionEvidence,PaymentConnectionEvidenceError} from './payment-connection-evidence';
 export {BookingTestReceiptError,bookingTestReceiptContentType,bookingTestReceiptMaximumBytes,type BookingTestReceipt} from './booking-test-receipt';
 export {BookingPaymentSummaryError} from './booking-payment-summary';
 export {createRentalHoldReferenceClient,RentalHoldReferenceError} from './rental-hold-reference';
@@ -89,6 +93,12 @@ export interface BookingDetailingLocation {
 export class BookingDetailingLocationError extends Error {
  constructor(readonly code:ConstructorParameters<typeof BookingPaymentSummaryError>[0]){
   super('The saved Detailing location could not be loaded.');
+ }
+}
+
+export class BookingScheduleActivityError extends Error {
+ constructor(readonly code:ConstructorParameters<typeof BookingPaymentSummaryError>[0]){
+  super('Saved schedule changes could not be loaded.');
  }
 }
 
@@ -1909,7 +1919,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
  }
  async function withOwnerBookingScope<T>(
   tenantId:string,bookingId:string,signal:AbortSignal|undefined,
-  ReadError:typeof BookingPaymentSummaryError|typeof BookingTestReceiptError|typeof BookingDetailingLocationError|typeof BookingTestInvoiceError,
+  ReadError:typeof BookingPaymentSummaryError|typeof BookingTestReceiptError|typeof BookingDetailingLocationError|typeof BookingTestInvoiceError|typeof BookingScheduleActivityError,
   readResult:(response:Response,tenant:string,booking:string,read:<Value>(pending:Promise<Value>)=>Promise<Value>)=>Promise<T>,
   path:string, method:'GET'|'POST'='GET',
  ):Promise<T>{
@@ -2000,6 +2010,20 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    if(!parsed.success)throw new BookingDetailingLocationError('UNVERIFIED');
    return immutableDetailing({tenantId:tenant,bookingId:booking,location:parsed.data});
   },'/api/bookings/detail');
+ }
+ function readBookingScheduleActivity(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<OwnerBookingScheduleActivity>{
+  return withOwnerBookingScope(tenantId,bookingId,signal,BookingScheduleActivityError,async(response,tenant,booking,read)=>{
+   if(response.redirected)throw new BookingScheduleActivityError('UNVERIFIED');
+   const value:unknown=await read(response.json());
+   if(response.status===422&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNSUPPORTED_CONFIG'){
+    throw new BookingScheduleActivityError('UNSUPPORTED_CONFIG');
+   }
+   if(response.status===200&&exact(value,['ok','data'])&&value.ok===true){
+    const activity=OwnerBookingScheduleActivity.safeParse(value.data);
+    if(activity.success&&activity.data.tenantId===tenant&&activity.data.bookingId===booking)return immutableDetailing(activity.data);
+   }
+   throw new BookingScheduleActivityError('UNVERIFIED');
+  },'/api/bookings/schedule-activity');
  }
  function readBookingPaymentSummary(tenantId:string,bookingId:string,signal?:AbortSignal):Promise<BookingPaymentSummary>{
   return withOwnerBookingScope(tenantId,bookingId,signal,BookingPaymentSummaryError,async(response,tenant,booking,read)=>{
@@ -2162,6 +2186,46 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    signal?.removeEventListener('abort',cancel);
    controller.signal.removeEventListener('abort',stop);
    bookingAnswerReads.delete(controller);
+  }
+ }
+
+ async function readOwnerPaymentConnectionEvidence(tenantId:string,signal?:AbortSignal):Promise<PaymentConnectionEvidence>{
+  if(!uuid(tenantId))throw new PaymentConnectionEvidenceError('NOT_AVAILABLE');
+  const bookingOrigin=bookingApiOrigin;
+  if(!bookingOrigin)throw new PaymentConnectionEvidenceError('UNSUPPORTED_CONFIG');
+  tenantId=tenantId.toLowerCase();
+  try{
+   const result=await withAvailabilityRead(signal,async context=>{
+    await context.requireOwner(tenantId);
+    context.ensure();
+    const query=new URLSearchParams({tenantId});
+    const response=await transport(bookingOrigin+'/api/payment-connections?'+query,{
+     method:'GET',headers:{Authorization:'Bearer '+context.credential},cache:'no-store',
+     credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:context.signal,
+    });
+    context.ensure();
+    if(response.redirected)return {error:'UNVERIFIED'} as const;
+    if(response.status===401){invalidateAuthenticatedSession();return {error:'AUTH_REQUIRED'} as const;}
+    if(response.status===403||response.status===404)return {error:'NOT_AVAILABLE'} as const;
+    const value:unknown=await response.json();
+    context.ensure();
+    if(response.status===422&&exact(value,['ok','code'])&&value.ok===false&&value.code==='UNSUPPORTED_CONFIG')
+      return {error:'UNSUPPORTED_CONFIG'} as const;
+    if(response.status!==200)return {error:'UNVERIFIED'} as const;
+    const evidence=parsePaymentConnectionEvidence(value,tenantId);
+    await context.requireOwner(tenantId);
+    context.ensure();
+    return {evidence};
+   });
+   if(result.evidence)return result.evidence;
+   throw new PaymentConnectionEvidenceError(result.error);
+  }catch(error){
+   if(error instanceof PaymentConnectionEvidenceError)throw error;
+   if(error instanceof OwnerServiceAvailabilityError){
+    if(error.code==='UNAUTHENTICATED')throw new PaymentConnectionEvidenceError('AUTH_REQUIRED');
+    if(error.code==='TIMEOUT')throw new PaymentConnectionEvidenceError('TIMEOUT');
+   }
+   throw new PaymentConnectionEvidenceError('UNVERIFIED');
   }
  }
 
@@ -2592,7 +2656,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   acknowledgePaymentAttention,
   readPaymentAttention,
   readBookingFormAnswers,
-  readBookingPaymentSummary,readBookingTestReceipt,readOwnerBookingPeriodCounts,readBookingDetailingLocation,
+  readBookingPaymentSummary,readBookingTestReceipt,readOwnerBookingPeriodCounts,readBookingDetailingLocation,readBookingScheduleActivity,
   readBookingTestInvoice:(tenantId:string,bookingId:string,signal?:AbortSignal)=>accessBookingTestInvoice(tenantId,bookingId,signal,false),
   issueBookingTestInvoice:(tenantId:string,bookingId:string,signal?:AbortSignal)=>accessBookingTestInvoice(tenantId,bookingId,signal,true),
   preparePaidJourneyCustomerFieldPaymentRecovery,readPaidJourneyCustomerFieldPaymentRecovery,
@@ -2602,7 +2666,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   readConfirmationReceiptStatus,
   readConfirmationReceiptHistory,
   readNotificationPlannerConfig,saveNotificationPlannerConfig,
-  ownerBusinessContext,simpleOfferContext,readOwnerAvailabilityServices,readOwnerServiceAvailability,createSimpleOffer,createOfferScheduling,detailingOfferContext,createDetailingOffer,readDetailingOffer,
+  ownerBusinessContext,simpleOfferContext,readOwnerPaymentConnectionEvidence,readOwnerAvailabilityServices,readOwnerServiceAvailability,createSimpleOffer,createOfferScheduling,detailingOfferContext,createDetailingOffer,readDetailingOffer,
   detailingOfferState(tenantId:string):DetailingOfferState {if(!uuid(tenantId))return fail('Invalid business selection.');const state=detailingOffers.get(tenantId.toLowerCase());return state?JSON.parse(JSON.stringify(state)) as DetailingOfferState:{phase:'ready'};},
   offerSchedulingState(tenantId:string,serviceId:string):OfferSchedulingState {const state=scheduling.get(tenantId.toLowerCase()+':'+serviceId.toLowerCase());return state?JSON.parse(JSON.stringify(state)) as OfferSchedulingState:{phase:'ready'};},
   simpleOfferState(tenantId:string):SimpleOfferState {const state=offers.get(tenantId.toLowerCase());return state?JSON.parse(JSON.stringify(state)) as SimpleOfferState:{phase:'ready'};},
@@ -2637,7 +2701,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
    if(!result||!uuid(result.booking_id)||typeof result.reference!=='string')return fail('The saved response could not be verified. Retry this same request.');
    return {booking_id:result.booking_id,reference:result.reference};
   },
-  async memberships():Promise<Membership[]>{if(!userId)return fail('Please sign in again.');return rows(await request(`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(userId)}`,'GET',undefined,true)).map(r=>{if(!exact(r,['tenant_id','role'])||!uuid(r.tenant_id)||typeof r.role!=='string')return fail('Membership data could not be verified.');return r as unknown as Membership})},
+  async memberships(signal?:AbortSignal):Promise<Membership[]>{if(!userId)return fail('Please sign in again.');return rows(await request(`/rest/v1/tenant_members?select=tenant_id,role&user_id=eq.${tenant(userId)}`,'GET',undefined,true,signal)).map(r=>{if(!exact(r,['tenant_id','role'])||!uuid(r.tenant_id)||typeof r.role!=='string')return fail('Membership data could not be verified.');return r as unknown as Membership})},
   async bookings(tenantId:string):Promise<BookingRow[]>{
    const result=rows(await request(`/rest/v1/bookings?select=id,tenant_id,reference,state,slot_start,created_at&tenant_id=eq.${tenant(tenantId)}&order=created_at.desc&limit=100`,'GET',undefined,true));
    return result.map(r=>{if(!uuid(r.id)||r.tenant_id!==tenantId||typeof r.reference!=='string'||typeof r.state!=='string'||!['draft','pending_payment','confirmed','completed','cancelled','refunded','failed'].includes(r.state)||typeof r.slot_start!=='string'||!Number.isFinite(Date.parse(r.slot_start))||typeof r.created_at!=='string'||!Number.isFinite(Date.parse(r.created_at)))return fail('Booking data is invalid.');return r as unknown as BookingRow});

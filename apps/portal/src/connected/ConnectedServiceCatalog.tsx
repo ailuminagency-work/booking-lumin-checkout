@@ -1,4 +1,4 @@
-import {useId,useRef,useState} from 'react';
+import {useId,useRef,useState,type ReactNode} from 'react';
 import {formatMoney,hasDefinedMinorUnits} from '@lumin/contracts';
 import type {ServiceRow} from '@lumin/runtime-client';
 import './service-catalog.css';
@@ -7,6 +7,7 @@ type Filter='all'|'active'|'inactive';
 type CatalogProps={
   services:ServiceRow[]; loading:boolean; readFailed:boolean; locked:boolean;
   onToggle:(service:ServiceRow)=>void; onRetry:()=>void;
+  setupLink?:ReactNode;
 };
 
 function Price({service}:{service:ServiceRow}){
@@ -16,7 +17,7 @@ function Price({service}:{service:ServiceRow}){
     : <>{service.base_price} {service.currency} minor units <small>Scale unverified</small></>;
 }
 
-export function ConnectedServiceCatalog({services,loading,readFailed,locked,onToggle,onRetry}:CatalogProps){
+export function ConnectedServiceCatalog({services,loading,readFailed,locked,onToggle,onRetry,setupLink}:CatalogProps){
   const [query,setQuery]=useState(''),[filter,setFilter]=useState<Filter>('all');
   const searchInput=useRef<HTMLInputElement>(null);
   const id=useId(), search=query.trim().toLocaleLowerCase();
@@ -24,7 +25,7 @@ export function ConnectedServiceCatalog({services,loading,readFailed,locked,onTo
   return <section className="owner-catalog" aria-labelledby={id+'-title'}>
     <header className="catalog-header"><div><p className="catalog-kicker">Business catalog</p><h1 id={id+'-title'}>Services &amp; Pricing</h1><p>Review base prices and durations, and choose which services are active.</p></div></header>
     <section className="catalog-body" aria-labelledby={id+'-catalog'}>
-      <header className="catalog-heading"><h2 id={id+'-catalog'}>Service catalog</h2>{!loading&&!readFailed&&<span className="catalog-count">{services.length} {services.length===1?'service':'services'} loaded</span>}</header>
+      <header className="catalog-heading"><h2 id={id+'-catalog'}>Service catalog</h2>{!loading&&!readFailed&&<span className="catalog-count">{services.length} {services.length===1?'service':'services'} loaded</span>}{setupLink}</header>
       {loading?<p role="status" className="catalog-message">Loading services…</p>:readFailed?<div className="catalog-message"><p role="status">The service catalog could not be verified. Refresh to try again.</p><button type="button" onClick={onRetry}>Retry service catalog</button></div>:services.length===0?<p className="catalog-message">No simple services found.</p>:<>
         <div className="catalog-tools"><div className="catalog-search"><label htmlFor={id+'-search'}>Find a service</label><input ref={searchInput} id={id+'-search'} type="search" placeholder="Search by service name" value={query} onChange={event=>setQuery(event.target.value)}/></div>
         <div className="catalog-filter"><label htmlFor={id+'-filter'}>Status</label><select id={id+'-filter'} value={filter} onChange={event=>setFilter(event.target.value as Filter)}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div></div>

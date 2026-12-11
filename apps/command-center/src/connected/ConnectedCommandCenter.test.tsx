@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConnectedCommandCenter } from "./ConnectedCommandCenter";
 
@@ -14,6 +14,7 @@ function pause() {
 function transport() {
   let admin: "allowed" | "revoked" | "expired" = "allowed";
   let businessStatsStatus = 200;
+  let economicsRows: Array<Record<string, string | number>> = [];
   let signIns = 0;
   let pendingSignIn: Promise<void> | undefined;
   let pendingStats: Promise<void> | undefined;
@@ -41,9 +42,9 @@ function transport() {
       }
       return Response.json([{ month: "2030-01", status: "active", tenants_created: 41, tenants_total_to_date: 41 }]);
     }
+    if (path === "/rest/v1/platform_economics") return Response.json(economicsRows);
     if ([
       "/rest/v1/platform_booking_stats",
-      "/rest/v1/platform_economics",
       "/rest/v1/platform_integration_health",
     ].includes(path)) return Response.json([]);
     throw new Error("Unexpected request in Command Center test");
@@ -57,6 +58,7 @@ function transport() {
     },
     revoke() { admin = "revoked"; },
     setStatsStatus(status: number) { businessStatsStatus = status; },
+    setEconomics(rows: typeof economicsRows) { economicsRows = rows; },
     restore() { admin = "allowed"; businessStatsStatus = 200; },
     signIns: () => signIns,
     pauseNextSignIn() {
@@ -87,6 +89,21 @@ function refresh() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it("displays booked value and actual recorded refunds without treating placeholder billing columns as revenue", async () => {
+  const api = transport();
+  api.setEconomics([{ month: "2030-01-01", currency: "USD", merchant_gmv: 12500, refunded_amount: 0,
+    subscription_revenue: 0, transaction_revenue: 0 }]);
+  render(<ConnectedCommandCenter config={config} />);
+  enterCredentials();
+  const title = await screen.findByRole("heading", { name: "Economics by currency" });
+  const report = within(title.parentElement!);
+  expect(report.getByRole("columnheader", { name: "Booked value" })).toBeVisible();
+  expect(report.getByRole("cell", { name: "12500" })).toBeVisible();
+  expect(report.getAllByRole("cell", { name: /^0$/ })).toHaveLength(1);
+  expect(report.queryByRole("columnheader", { name: /subscription revenue|transaction revenue/i })).toBeNull();
+  expect(report.getByRole("table")).toHaveAccessibleDescription(/Platform revenue is unavailable in this view/);
 });
 
 it.each(["role check", "aggregate"] as const)("restores sign-in after a 401 on the %s", async (stage) => {

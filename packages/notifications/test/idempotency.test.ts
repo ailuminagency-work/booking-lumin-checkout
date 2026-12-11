@@ -69,6 +69,26 @@ describe("sendNotifications: idempotent dedupe", () => {
     expect(result.skipped.map((n) => n.channel)).toEqual(["email"]);
   });
 
+  it("makes one provider attempt per key when the provider accepts an email but its acknowledgement is lost", async () => {
+    const accepted = createMockNotificationProvider();
+    const provider: typeof accepted = {
+      ...accepted,
+      async send(input) {
+        const response = await accepted.send(input);
+        if (input.channel === "email") throw new Error("Acknowledgement lost");
+        return response;
+      },
+    };
+    const plan = planNotifications("booking.confirmed", bookingContext(), baseConfig(), NOW);
+    const recorded = new Set<string>();
+    const result = await sendNotifications(provider, [...plan, ...plan], recorded);
+    expect(accepted.sentMessages().map(message => message.channel).sort()).toEqual(["email", "sms"]);
+    expect(result.failed.map(item => item.notification.channel)).toEqual(["email"]);
+    expect(result.skipped.map(item => item.channel).sort()).toEqual(["email", "sms"]);
+    expect(result.sent.map(item => item.channel)).toEqual(["sms"]);
+    expect([...recorded]).toEqual([plan.find(item => item.channel === "sms")!.dedupeKey]);
+  });
+
   it("successful sends are recorded into the caller's sent set (persists across batches)", async () => {
     const provider = createMockNotificationProvider();
     const sentSet = new Set<string>();

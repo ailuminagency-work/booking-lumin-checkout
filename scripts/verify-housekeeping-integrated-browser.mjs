@@ -91,15 +91,24 @@ async function activateOwner(portal, tenantId) {
 
 const viewportWidths = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920];
 
-async function checkViewport(page, surface, control, results, checkTab = true) {
+async function checkViewport(page, surface, control, results, checkTab = true, nextControl) {
   const original = page.viewportSize();
   await control.waitFor();
+  // Chromium tabs through the native month, day and year segments before leaving a date input.
+  const tabLimit=await control.evaluate(element=>element instanceof HTMLInputElement&&element.type==='date')?4:1;
   try {
     for (const width of viewportWidths) {
       await page.setViewportSize({width, height: 900});
       await control.focus();
       const initialFocus = await control.evaluate(element => element === document.activeElement);
-      if (checkTab) await page.keyboard.press('Tab');
+      let tabPresses=0;
+      let tabMoved=!checkTab;
+      while (!tabMoved&&tabPresses<tabLimit) {
+        await page.keyboard.press('Tab');
+        tabPresses++;
+        tabMoved=!(await control.evaluate(element=>element===document.activeElement));
+      }
+      if (nextControl) tabMoved=tabMoved&&await nextControl.evaluate(element=>element===document.activeElement);
       const dimensions = await page.evaluate(() => {
         const element = document.activeElement;
         const bounds = element?.getBoundingClientRect();
@@ -112,12 +121,11 @@ async function checkViewport(page, surface, control, results, checkTab = true) {
             bounds.top < window.innerHeight && bounds.bottom > 0,
         };
       });
-      const tabMoved = !checkTab || !(await control.evaluate(element => element === document.activeElement));
       const focusedControl = initialFocus && tabMoved && dimensions.focusTag !== 'BODY' && dimensions.focusFits;
       const withinViewport = dimensions.scrollWidth <= dimensions.viewportWidth + 1;
       results.push({
         surface, width, scrollWidth: dimensions.scrollWidth, overflow: !withinViewport,
-        focus: checkTab ? 'focus and Tab' : 'focus', focusedControl,
+        focus: checkTab ? 'focus and Tab' : 'focus', focusedControl, tabPresses,
         pass: withinViewport && focusedControl,
       });
     }
@@ -373,7 +381,13 @@ async function verify(fixture, playwrightEntry, flag) {
         url: target + url.pathname + url.search, method, maxRedirects: 0, maxRetries: 0, timeout: 15000,
       });
       if (url.origin === origins.api || url.origin === origins.identity) {
-        observed.push({ origin: url.origin, method, path: url.pathname, status: response.status() });
+        const status=response.status();
+        let code;
+        if (status>=400) {
+          const body=await response.json().catch(()=>null);
+          if (typeof body?.code==='string'&&/^[A-Z_]{1,48}$/.test(body.code)) code=body.code;
+        }
+        observed.push({ origin: url.origin, method, path: url.pathname, status, ...(code?{code}:{}) });
       }
       if (url.origin === origins.identity && method === 'GET' && response.ok()) {
         if (url.pathname === '/rest/v1/bookings' && !url.searchParams.has('id')) {
@@ -477,34 +491,43 @@ async function verify(fixture, playwrightEntry, flag) {
       return proof;
     }
     const forward = checkout.getByRole('button', { name: 'Next preview step', exact: true });
-    const backward = checkout.getByRole('button', { name: 'Previous preview step', exact: true });
     const visitStep = async target => {
-      while (!(await target.isVisible()) && await backward.isEnabled()) await backward.click();
-      while (!(await target.isVisible()) && await forward.isEnabled()) await forward.click();
+      for (let step=0;step<16&&!(await target.isVisible())&&await forward.isEnabled();step++) await forward.click();
       await target.waitFor();
     };
-    const questionLabel = checkout.getByLabel(new RegExp('^' + question.label.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&')));
-    await visitStep(questionLabel);
-    await questionLabel.fill(question.value);
     const dateInput = checkout.getByLabel('Date to check (UTC)', { exact: true });
+    const customerName = checkout.getByLabel('Customer name', { exact: true });
+    const holdButton = checkout.getByRole('button', { name: 'Request draft reservation', exact: true });
     await visitStep(dateInput);
+    assert.equal(await customerName.count(),0,'Schedule may choose an available time without collecting contact');
+    assert.equal(await holdButton.count(),0,'Schedule must not submit a hold before later questions');
     await dateInput.fill(date);
     await checkout.getByRole('button', { name: 'Check available times', exact: true }).click();
     const slot = checkout.getByRole('radio').first();
     await slot.check();
-    const customerName = checkout.getByLabel('Customer name', { exact: true });
-    proof.step = 'verify Checkout availability and customer controls across viewports';
-    await checkViewport(checkout, 'Checkout availability and customer details', customerName, proof.viewports);
+    proof.step = 'verify Checkout scheduling controls across viewports';
+    await checkViewport(checkout, 'Checkout schedule', dateInput, proof.viewports,true,
+      checkout.getByRole('button',{name:'Check available times again',exact:true}));
+    assert.equal(count(origins.api,'POST',paths.hold),0);
+    const questionLabel = checkout.getByLabel(new RegExp('^' + question.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    await visitStep(questionLabel);
+    await questionLabel.fill(question.value);
+    assert.equal(count(origins.api,'POST',paths.hold),0);
+    await visitStep(customerName);
+    await checkout.getByText(/^Selected time \(UTC\):/).waitFor();
+    proof.step = 'verify Checkout review and customer controls across viewports';
+    await checkViewport(checkout, 'Checkout review and customer details', customerName, proof.viewports);
+    record('customer selects server availability, answers the later question and reaches contact review in published order without Back');
     await customerName.fill(customer.name);
     await checkout.getByLabel('Customer email', { exact: true }).fill(customer.email);
-    await checkout.getByRole('button', { name: 'Request draft reservation', exact: true }).click();
+    await holdButton.click();
     await checkout.getByText('Draft - not confirmed', { exact: true }).waitFor();
     assert.equal(acceptedHold?.confirmed, false);
     assert.match(acceptedHold?.bookingId, uuid);
     await checkout.getByText(acceptedHold.expiresAt, { exact: true }).waitFor();
     assert.equal(count(origins.api, 'POST', paths.pay), 0);
     const testPayment = checkout.getByRole('button', { name: 'Simulate test payment', exact: true });
-    await visitStep(testPayment);
+    await testPayment.waitFor();
     proof.step = 'verify Checkout payment controls across viewports';
     await checkViewport(checkout, 'Checkout test payment', testPayment, proof.viewports);
     await testPayment.click();
@@ -545,6 +568,10 @@ async function verify(fixture, playwrightEntry, flag) {
         paymentWrites: 1, originalSessionInStorage: false, independentTabHasRecovery: false };
     }
     await checkout.getByText('Confirmed TEST / SIMULATED', { exact: true }).waitFor();
+    const confirmationLabel=changes.publicRender.form.journey.stages.find(step=>step.enabled&&step.kind==='confirmation')?.label;
+    assert.ok(confirmationLabel);
+    await visitStep(checkout.getByRole('heading',{name:confirmationLabel,level:2,exact:true}));
+    await checkout.getByText('The server confirmed this TEST booking with a SIMULATED payment. No real money moved.',{exact:true}).waitFor();
     assert.match(receipt?.bookingId, uuid);
     assert.match(receipt.paymentId, uuid);
     assert.equal(receipt.bookingId, acceptedHold.bookingId);
@@ -563,9 +590,8 @@ async function verify(fixture, playwrightEntry, flag) {
       await checkViewport(checkout, 'Checkout confirmation recovered after reload',
         checkout.locator('[aria-label="TEST payment result"]'), proof.viewports, false);
     } else {
-      await forward.click();
-      await checkout.getByText(/The server confirmed this TEST booking with a SIMULATED payment/).waitFor();
-      await checkViewport(checkout, 'Checkout confirmation', backward, proof.viewports, false);
+      await checkViewport(checkout, 'Checkout confirmation',
+        checkout.getByRole('button',{name:'Previous preview step',exact:true}),proof.viewports,false);
     }
     assert.equal(count(origins.api, 'POST', paths.issue), 1);
     assert.equal(count(origins.api, 'GET', paths.availability), 1);
@@ -673,23 +699,24 @@ async function verify(fixture, playwrightEntry, flag) {
     }
 
     proof.step = 'reconcile Portal dashboard and follow View bookings';
-    const dashboard = portal.getByRole('link', { name: 'Dashboard', exact: true });
+    const dashboard = portal.getByRole('link', { name: 'Home', exact: true });
     await dashboard.click();
     await portal.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
-    await portal.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await portal.getByRole('button', { name: 'Refresh dashboard', exact: true }).click();
     const counts = [
       ['Bookings loaded', 'bookings'],
       ['Active services loaded', 'activeServices'],
     ];
     for (const [label, key] of counts) {
       assert.ok(Number.isInteger(overviewTotals[key]) && overviewTotals[key] > 0);
-      const card = portal.locator('section').filter({ has: portal.getByRole('heading', { name: label, exact: true }) });
+      const card = portal.getByRole('heading', { name: label, exact: true }).locator('..');
       await card.getByText(String(overviewTotals[key]), { exact: true }).waitFor();
     }
     const scheduled = portal.getByRole('table', {name:/^By scheduled start in /});
     await scheduled.waitFor();
     assert.equal(scheduledCounts?.tenantId, tenantId);
-    for (const [period, label] of [['today','Today'],['week','This week'],['month','This month']]) {
+    assert.match(await scheduled.locator('caption').textContent(),new RegExp(scheduledCounts.localDate));
+    for (const [period, label] of [['today','Day'],['week','Week'],['month','Month']]) {
       const {confirmed,completed,cancelled}=scheduledCounts[period];
       await scheduled.getByRole('row',{name:label+' '+confirmed+' '+completed+' '+cancelled,exact:true}).waitFor();
     }
@@ -698,11 +725,21 @@ async function verify(fixture, playwrightEntry, flag) {
     record('Dashboard counts match the PostgreSQL-backed loaded rows and View bookings opens the list with the confirmed reference');
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(routeErrors, []);
-    assert.ok(observed.every(call => call.status >= 200 && call.status < 300), 'Every recorded acceptance request must succeed.');
+    // The fixture omits these optional owner services. Failed bookings, payment,
+    // publication, or owner readback cannot be hidden by the exact typed read results below.
+    const disabledPaths=['/api/bookings/reschedule','/api/bookings/test-invoice'];
+    const disabledReads=observed.filter(call=>call.origin===origins.api&&call.method==='GET'&&
+      disabledPaths.includes(call.path)&&call.status===422&&call.code==='UNSUPPORTED_CONFIG');
+    proof.optionalDiscovery=disabledPaths.map(path=>{
+      assert.equal(count(origins.api,'POST',path),0);
+      return {path,disabledFixtureReads:disabledReads.filter(call=>call.path===path).length,writeAttempts:0};
+    });
+    const unsuccessful=observed.filter(call=>(call.status<200||call.status>=300)&&!disabledReads.includes(call));
+    assert.deepEqual(unsuccessful,[],'Acceptance requests returned unexpected HTTP status: '+JSON.stringify(unsuccessful));
     assert.deepEqual(blocked, []);
     const answersPassed = answersBeforeReload === 'visible' && answersAfterReload === 'visible';
     if (answersPassed) record('the saved published V9 answer appears before and after reload');
-    assert.equal(proof.viewports.length, 5 * viewportWidths.length);
+    assert.equal(proof.viewports.length, 6 * viewportWidths.length);
     const viewportsPassed = proof.viewports.every(check => check.pass);
     return {
       ...proof, result: answersPassed && viewportsPassed ? 'pass' : 'fail',
