@@ -1,0 +1,42 @@
+name: Island Stays acceptance
+on:
+  pull_request:
+    paths:
+      - 'examples/island-stays/**'
+      - '.github/workflows/island-stays.yml'
+      - 'packages/core/src/pricing.ts'
+      - 'supabase/migrations/**'
+permissions:
+  contents: read
+jobs:
+  island-stays:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      ISLAND_PG_BIN: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install the browser test runtime
+        run: |
+          python3 -m venv "$RUNNER_TEMP/island-browser"
+          "$RUNNER_TEMP/island-browser/bin/pip" install playwright==1.58.0
+          "$RUNNER_TEMP/island-browser/bin/python" -m playwright install chromium
+      - name: Verify island rental transactions and guest and owner journeys
+        run: |
+          node --import tsx examples/island-stays/server.mjs --test > "$RUNNER_TEMP/island-service.log" 2>&1 &
+          service_pid=$!
+          trap 'kill "$service_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:4198/api/catalog > /dev/null 2>&1; then break; fi
+            if ! kill -0 "$service_pid" 2>/dev/null; then cat "$RUNNER_TEMP/island-service.log"; exit 1; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4198/api/catalog > /dev/null
+          node --import tsx examples/island-stays/acceptance.mjs
+          "$RUNNER_TEMP/island-browser/bin/python" examples/island-stays/browser-check.py "$RUNNER_TEMP/island-results"
+          cat "$RUNNER_TEMP/island-results/browser-evidence.json"
