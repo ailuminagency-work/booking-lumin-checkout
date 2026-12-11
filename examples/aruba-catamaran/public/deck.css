@@ -393,7 +393,7 @@ button { border-radius: .3rem; }
 @media (prefers-reduced-motion: no-preference) {
   .hero-copy { animation: none; }
   .hero h1 { animation: rise-in .55s ease-out both; }
-  #hero-photo { animation: arrive-at-coast 1.15s cubic-bezier(.2,.7,.25,1) both; }
+  #hero-photo { animation: photo-in .55s ease-out both; }
 }
 @media (min-width: 87rem) {
   .voyage-layout > .content { padding-inline: clamp(2.5rem, 3.5vw, 4rem); }
@@ -419,7 +419,7 @@ button { border-radius: .3rem; }
   .voyage-layout { width: 100%; margin-block: 0 1rem; border: 0; }
   .voyage-layout > .hero { --cover-inset: 1rem; min-height: clamp(14.25rem, 60vw, 19rem); }
   .hero::before { background: linear-gradient(45deg, rgb(3 18 40 / 77%), rgb(5 22 47 / 23%) 43%, transparent 65%), linear-gradient(0deg, rgb(4 22 48 / 40%), transparent 49%); }
-  #hero-photo { width: 110%; max-width: none; object-position: center 54%; }
+  #hero-photo { object-view-box: inset(2% 9% 2% 0); object-position: center 54%; }
   .hero h1 { font-size: clamp(3.35rem, 13vw, 5rem); line-height: .83; }
   .hero-copy .place { max-width: calc(100% - 8rem); font-size: .59rem; padding: .32rem .48rem; }
   .hero .gallery-trigger { top: .75rem; right: .8rem; min-height: 2.2rem; font-size: .67rem; }
@@ -451,16 +451,24 @@ button { border-radius: .3rem; }
 }
 @media (max-width: 22rem) {
   :root { --gutter: .8rem; }
-  .mast { gap: .4rem; }
-  .mast-nav { gap: .36rem; }
-  .mast .tag { padding-left: .42rem; font-size: .53rem; }
+  .mast { grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; row-gap: .05rem; }
+  .mast .brand { grid-area: 1 / 1; align-self: end; }
+  .mast-nav { grid-area: 1 / 2 / 3 / 3; gap: .55rem; }
+  .mast .tag {
+    grid-area: 2 / 1;
+    align-self: start;
+    justify-self: start;
+    margin-left: 2.1rem;
+    padding: 0;
+    border-left: 0;
+    font-size: .56rem;
+    line-height: 1.15;
+  }
   .slot { grid-template-columns: 2.85rem minmax(0, 1fr) 1rem; gap: .48rem; }
   .trip-summary { padding: .75rem; }
   #reserve { padding-inline: .5rem; }
 }
 @media (max-width: 19rem) {
-  .mast { grid-template-columns: 1fr auto; }
-  .mast .tag { grid-row: 2; grid-column: 1 / -1; justify-self: start; border-left: 0; padding-left: 0; }
   .trip-summary, .filters { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
