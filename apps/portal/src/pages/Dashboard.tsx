@@ -29,6 +29,7 @@ export function DashboardPage() {
   const upcomingCount = countUpcomingBookings(ctx, store);
   const weekRevenue = getWeekConfirmedRevenue(ctx, store);
   const counts = getBookingStateCounts(ctx, store);
+  const recordedStates = (Object.keys(counts) as Array<keyof typeof counts>).filter(state => counts[state] > 0);
   const upcoming = getUpcomingBookings(ctx, 5, store);
   const events = listRecentEvents(ctx, 8, store);
 
@@ -53,10 +54,11 @@ export function DashboardPage() {
         </div>
         <div className="stat-card stat-card-wide">
           <span className="stat-label">Bookings by state</span>
+          {recordedStates.length > 0 && <div className="booking-mix" aria-hidden="true">
+            {recordedStates.map(state => <span key={state} className={`mix-${state}`} style={{flexGrow: counts[state]}} />)}
+          </div>}
           <ul className="state-count-list">
-            {(Object.keys(counts) as Array<keyof typeof counts>)
-              .filter((s) => counts[s] > 0)
-              .map((s) => (
+            {recordedStates.map((s) => (
                 <li key={s}>
                   <StateBadge state={s} />
                   <span className="state-count" data-testid={`count-${s}`}>

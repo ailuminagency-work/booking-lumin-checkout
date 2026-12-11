@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Chart } from "../components/Chart";
 import { tenantDirectory, type TenantDirectoryRow } from "../data/api";
 import { formatCount, formatDate, usd } from "../lib/format";
@@ -25,6 +25,9 @@ export default function Businesses() {
   const [sortKey, setSortKey] = useState<SortKey>("gmv30d");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [filter, setFilter] = useState<StatusFilter>("all");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const selectedButton = useRef<HTMLButtonElement>(null);
 
   const rows = useMemo(() => {
     const all = tenantDirectory().filter(
@@ -37,6 +40,7 @@ export default function Businesses() {
       return sortDir === "asc" ? cmp : -cmp;
     });
   }, [sortKey, sortDir, filter]);
+  const selected = rows.find(row => row.tenant.id === selectedId) ?? rows[0];
 
   const toggleSort = (key: SortKey) => {
     if (key === sortKey) {
@@ -80,7 +84,8 @@ export default function Businesses() {
         <span className="toolbar-note">{rows.length} shown</span>
       </div>
 
-      <div className="table-wrap">
+      <div className="business-workspace">
+      <div className="table-wrap" role="region" aria-label="Business directory" tabIndex={0}>
         <table className="data-table">
           <thead>
             <tr>
@@ -99,9 +104,17 @@ export default function Businesses() {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.tenant.id}>
+              <tr key={r.tenant.id} className={r.tenant.id === selected?.tenant.id ? "selected-record" : undefined}>
                 <td>
-                  <span className="tenant-name">{r.tenant.name}</span>
+                  <button className="tenant-name" type="button" aria-controls="business-details"
+                    aria-pressed={selected?.tenant.id === r.tenant.id}
+                    ref={selected?.tenant.id === r.tenant.id ? selectedButton : undefined}
+                    onClick={() => {
+                      setSelectedId(r.tenant.id);
+                      if (window.matchMedia("(max-width: 820px)").matches) {
+                        requestAnimationFrame(() => detailHeading.current?.focus());
+                      }
+                    }}>{r.tenant.name}</button>
                   <span className="tenant-slug">{r.tenant.slug}</span>
                 </td>
                 <td>
@@ -116,7 +129,7 @@ export default function Businesses() {
                 <td>
                   <Chart
                     variant="sparkline"
-                    series={[{ name: "Bookings", values: r.bookingsSeries, color: "#2563eb" }]}
+                    series={[{ name: "Bookings", values: r.bookingsSeries, color: "var(--chart-primary)" }]}
                     ariaLabel={`Sparkline of monthly bookings for ${r.tenant.name} over 12 months, latest ${r.bookings30d}`}
                   />
                 </td>
@@ -124,6 +137,21 @@ export default function Businesses() {
             ))}
           </tbody>
         </table>
+      </div>
+      <aside id="business-details" className="business-detail" aria-label="Business details" aria-live="polite">
+        {selected ? <>
+          <h2 ref={detailHeading} tabIndex={-1}>{selected.tenant.name}</h2>
+          <p>{selected.tenant.slug}</p>
+          <dl>
+            <dt>Status</dt><dd>{selected.tenant.status}</dd>
+            <dt>Joined</dt><dd>{formatDate(selected.tenant.joinedAt)}</dd>
+            <dt>Bookings (30d)</dt><dd>{formatCount(selected.bookings30d)}</dd>
+            <dt>GMV (30d)</dt><dd>{usd(selected.gmv30dMinorUnits)}</dd>
+          </dl>
+          <button type="button" className="secondary-action back-to-directory"
+            onClick={() => selectedButton.current?.focus()}>Back to directory</button>
+        </> : <p>No businesses match this filter.</p>}
+      </aside>
       </div>
     </section>
   );

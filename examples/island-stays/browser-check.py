@@ -1,11 +1,13 @@
 """Exercise the guest journey and the separate desktop owner session on the test server."""
 import json
+import os
 import sys
 from datetime import date, timedelta
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
-base = 'http://127.0.0.1:4198'
+port = int(os.environ.get('ISLAND_TEST_PORT', 4198))
+base = f'http://127.0.0.1:{port}'
 output = Path(sys.argv[1])
 output.mkdir(exist_ok=True, parents=True)
 evidence = {'scope': 'Local Chromium, dedicated PostgreSQL test database, simulated payments', 'trips': [], 'widths': []}
@@ -86,7 +88,7 @@ with sync_playwright() as pw, pw.chromium.launch(headless=True,timeout=22000) as
     assert page.request.get(base+'/api/owner/trips').status==403
     owner_context=browser.new_context(viewport={'width':390,'height':844})
     owner=owner_context.new_page()
-    owner.goto((Path.home()/'.booking-lumin-local/island-stays-v1/owner-4198.html').as_uri())
+    owner.goto((Path.home()/'.booking-lumin-local/island-stays-v1'/f'owner-{port}.html').as_uri())
     expect(owner.get_by_role('heading',name='Rental bookings.')).to_be_visible()
     for t in evidence['trips']:
         record=owner.locator('details').filter(has_text=t['reference'])
@@ -97,6 +99,11 @@ with sync_playwright() as pw, pw.chromium.launch(headless=True,timeout=22000) as
             expect(record).to_contain_text(l['home'].capitalize() if l['home']!='curacao' else 'Curaçao')
     owner.reload()
     expect(owner.locator('details').filter(has_text=evidence['trips'][-1]['reference'])).to_be_visible()
+    expect(owner.locator('dl.metrics')).to_be_visible()
+    assert owner.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    owner.screenshot(path=str(output/'rental-owner-phone.png'),full_page=True)
+    owner.set_viewport_size({'width':1440,'height':900})
+    owner.screenshot(path=str(output/'rental-owner-desktop.png'),full_page=True)
     assert not errors,errors
     evidence['ownerReadback']='Three itineraries in separate authorized browser context after reload'
     evidence['guestOwnerAccess']='Rejected'

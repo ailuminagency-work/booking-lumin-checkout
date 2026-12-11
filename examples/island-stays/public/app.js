@@ -100,7 +100,19 @@ async function start(){
       document.querySelector('.brand').href='/owner';
       document.querySelector('nav').innerHTML='<a href="/" aria-label="Open guest booking">Guest booking</a><a href="/owner" aria-current="page">Owner ledger</a>';
       const bookings=await api('owner/trips');
-      main.innerHTML='<section><p class="kicker">Night Ledger / Island Stays owner</p><h1>Rental bookings.</h1><p class="intro">Confirmed sample itineraries across your three island homes.</p><div class="panel block">'+(bookings.length?bookings.map(t=>'<details class="legline"><summary><strong>'+esc(t.reference)+' · '+esc(t.guest)+'</strong> · '+esc(t.legs.map(l=>l.island).join(' → '))+' · '+currency(t.total)+'</summary><p class="small block">'+t.guests+' guests · Test payment succeeded</p>'+lines(t.legs.map(l=>({...l,name:l.property})))+t.legs.map(l=>'<p class="small">'+esc(l.reference)+' · '+esc(l.state)+'</p>').join('')+'</details>').join(''):'<h2>No confirmed trips yet</h2><p class="small">A completed guest booking will appear here. Refresh the ledger to read the latest records.</p>')+'</div></section>';
+      const stays = bookings.reduce((count, trip) => count + trip.legs.length, 0);
+      const guests = bookings.reduce((count, trip) => count + trip.guests, 0);
+      const metrics = [['Confirmed itineraries', bookings.length], ['Island stays', stays], ['Guests on itineraries', guests]];
+      const facts = metrics.map(([label, number]) => '<div><dt>'+label+'</dt><dd>'+number.toLocaleString('en-US')+'</dd></div>').join('');
+      const records = bookings.map(trip => {
+        const islands = trip.legs.map(leg => esc(leg.island)).join(' → ');
+        const references = trip.legs.map(leg => '<p class="small">'+esc(leg.reference)+' · '+esc(leg.state)+'</p>').join('');
+        return '<details class="legline"><summary><strong>'+esc(trip.reference)+' · '+esc(trip.guest)+'</strong> · '+islands+' · '+currency(trip.total)+'</summary>'+
+          '<p class="small block">'+trip.guests+' guests · Test payment succeeded</p>'+lines(trip.legs.map(leg=>({...leg,name:leg.property})))+references+'</details>';
+      }).join('');
+      main.innerHTML='<section><p class="kicker">Island Stays</p><h1>Rental bookings.</h1>'+
+        '<dl class="metrics">'+facts+'</dl><div class="panel"><h2>Confirmed itineraries</h2>'+
+        (records || '<p>No confirmed trips yet.</p>')+'</div></section>';
       return;
     }
     const c=await api('catalog');homes=c.homes;today=c.today;draft=fresh();

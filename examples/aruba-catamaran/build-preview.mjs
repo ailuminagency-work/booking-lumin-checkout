@@ -41,10 +41,14 @@ await writeFile(join(frontend,"index.html"),template.replace(meta,'<meta name="b
 const ownerTemplate=await readFile(join(here,"public/owner.html"),"utf8");
 if(!ownerTemplate.includes(meta))throw Error("Owner renderer is missing staging API metadata.");
 await writeFile(join(frontend,"owner.html"),ownerTemplate.replace(meta,'<meta name="booking-api" content="'+api+'">'));
-for (const file of ["charter.css","deck.css"]) {
+for (const file of ["charter.css","deck.css","owner.css"]) {
   await copyFile(join(here,"public",file),join(frontend,file));
 }
 await mkdir(join(frontend,"fonts"), {recursive:true});
+const staffTheme = resolve(here, "../../packages/ui");
+await copyFile(join(staffTheme,"internal-theme.css"),join(frontend,"internal-theme.css"));
+await copyFile(join(staffTheme,"fonts/dm-sans-latin.woff2"),join(frontend,"fonts/dm-sans-latin.woff2"));
+await copyFile(join(staffTheme,"fonts/OFL.txt"),join(frontend,"fonts/dm-sans-OFL.txt"));
 for (const file of ["aruba-display.woff2","OFL.txt"]) {
   await copyFile(join(here,"public/fonts",file),join(frontend,"fonts",file));
 }

@@ -78,6 +78,8 @@ def reconcile(page, response, expected):
         check(len(matches_ref) == 1, f"Expected exactly one owner record for the supplied {vessel} receipt.")
         for key, value in values.items():
             check(matches_ref[0].get(key) == value, f"The owner record for {vessel} has a different {key}.")
+        page.locator("#show-bookings").click()
+        page.locator(f'#bookings [data-select-reference="{reference}"]').click()
         row = page.locator(f'#bookings article[data-reference="{reference}"]')
         expect(row).to_have_count(1)
         expect(row.get_by_role("heading", name=vessel, exact=True)).to_be_visible()
