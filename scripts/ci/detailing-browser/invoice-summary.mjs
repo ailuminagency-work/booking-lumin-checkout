@@ -18,12 +18,22 @@ export function summarizeInvoice(r, head, migrations) {
   for (const key of ['lostAcknowledgementRecovered','expiredSessionRecovered','reloginReconciled','fits320','financialAndBookingRowsUnchanged']) {
     assert.equal(r[key],true);
   }
+  assert.ok(r.print&&typeof r.print==='object');
+  assert.equal(r.print.nativeInvocations,1);
+  assert.match(r.print.pdfSha256,/^[a-f0-9]{64}$/);
+  assert.ok(Number.isSafeInteger(r.print.pdfBytes)&&r.print.pdfBytes>0);
+  assert.equal(r.print.pdfPages,1);
+  for (const key of ['unissuedHidden','missingHidden','openerCleared','focusVerified','printMediaVerified','closedOnNavigation','closedOnReload','rowsUnchanged','fits320']) {
+    assert.equal(r.print[key],true);
+  }
   return [
     '## Owner test invoice acceptance',
     '',
     'Verified commit `'+head+'` with '+migrations+' migrations.',
     '',
     'The owner issued one simulated invoice. A lost response was reconciled from storage. The same saved document was available after signing in again. Chrome downloaded its text and the saved booking and financial rows were unchanged.',
+    '',
+    'The issued invoice opened a keyboard-accessible print view. Chrome rendered a one-page PDF from the saved test invoice, and printing created no new records.',
   ].join('\n');
 }
 
