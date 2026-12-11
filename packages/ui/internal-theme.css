@@ -1,0 +1,28 @@
+/* Shared by the staff applications and the two private owner ledgers. */
+@font-face {
+  font-family: "DM Sans";
+  font-weight: 400 750;
+  font-style: normal;
+  font-display: swap;
+  src: url("./fonts/dm-sans-latin.woff2") format("woff2");
+}
+
+:root {
+  --ops-font: "DM Sans", "Segoe UI", system-ui, sans-serif;
+  --ops-bg: #101319;
+  --ops-shell: #171d27;
+  --ops-panel: #242a35;
+  --ops-panel-raised: #303641;
+  --ops-paper: #f8f8f5;
+  --ops-ink: #171b23;
+  --ops-text: #f6f7f9;
+  --ops-muted: #bac1cd;
+  --ops-soft-ink: #525963;
+  --ops-line: #424956;
+  --ops-paper-line: #d9dcd8;
+  --ops-accent: #b3f500;
+  --ops-on-accent: #182100;
+  --ops-focus: #70aaff;
+  --ops-radius: 20px;
+  --ops-pill: 999px;
+}
