@@ -24,10 +24,10 @@ export interface ChartProps {
   formatValue?: (v: number) => string;
 }
 
-const DEFAULT_COLORS = ["#2563eb", "#0d9488", "#d97706", "#dc2626"];
+const DEFAULT_COLORS = ["var(--chart-primary)", "var(--chart-secondary)", "#d97706", "#dc2626"];
 
 function seriesColor(s: ChartSeries, i: number): string {
-  return s.color ?? DEFAULT_COLORS[i % DEFAULT_COLORS.length] ?? "#2563eb";
+  return s.color ?? DEFAULT_COLORS[i % DEFAULT_COLORS.length] ?? "var(--chart-primary)";
 }
 
 export function Chart({
@@ -48,7 +48,7 @@ export function Chart({
     if (!hasData) {
       return (
         <svg role="img" aria-label={ariaLabel} width={w} height={h} className="chart chart-sparkline">
-          <line x1={4} y1={h / 2} x2={w - 4} y2={h / 2} stroke="#cbd5e1" strokeDasharray="3 3" />
+          <line x1={4} y1={h / 2} x2={w - 4} y2={h / 2} stroke="var(--chart-grid)" strokeDasharray="3 3" />
         </svg>
       );
     }
@@ -61,7 +61,7 @@ export function Chart({
       .join(" ");
     return (
       <svg role="img" aria-label={ariaLabel} width={w} height={h} className="chart chart-sparkline">
-        <polyline points={points} fill="none" stroke={s ? seriesColor(s, 0) : "#2563eb"} strokeWidth={1.5} />
+        <polyline points={points} fill="none" stroke={s ? seriesColor(s, 0) : "var(--chart-primary)"} strokeWidth={1.5} />
       </svg>
     );
   }
@@ -107,7 +107,7 @@ export function Chart({
     >
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={padL} y1={yFor(t)} x2={w - padR} y2={yFor(t)} stroke="#e2e8f0" strokeWidth={1} />
+          <line x1={padL} y1={yFor(t)} x2={w - padR} y2={yFor(t)} stroke="var(--chart-grid)" strokeWidth={1} />
           <text x={padL - 6} y={yFor(t) + 3} textAnchor="end" className="chart-tick">
             {formatValue(Math.round(t))}
           </text>
