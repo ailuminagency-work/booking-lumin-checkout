@@ -87,6 +87,8 @@ export function ConnectedOverview({bookings,services,loading,readFailures,onRefr
  const timezone='UTC';
  const failed=readFailures.bookings||readFailures.services;
  const count=(value:number,unavailable:boolean)=>loading?'—':unavailable?'Unavailable':value;
+ const confirmedCount=bookings.filter(booking=>booking.state==='confirmed').length;
+ const activeCount=services.filter(service=>service.active).length;
  return <div className="connected-overview owner-home" aria-busy={loading||undefined}>
   <header className="owner-home-header">
    <h1>Dashboard</h1>
@@ -100,7 +102,25 @@ export function ConnectedOverview({bookings,services,loading,readFailures,onRefr
   {loading?<p className="visually-hidden" role="status">Loading dashboard data.</p>:failed?
    <p className="visually-hidden" role="status">Some dashboard data could not be verified.</p>:null}
 
-  <NextBooking booking={next} loading={loading} failed={readFailures.bookings} timezone={timezone}/>
+  <div className="owner-home-snapshot">
+   <NextBooking booking={next} loading={loading} failed={readFailures.bookings} timezone={timezone}/>
+   <div className="workspace-summary owner-home-record-summary">
+    <section><h2>Bookings loaded</h2><strong>{count(bookings.length,readFailures.bookings)}</strong>
+     <p>Latest records, up to 100. Not an all-time total.</p>
+     {!loading&&!readFailures.bookings&&bookings.length>0&&<div className="owner-home-proportion">
+      <span>{confirmedCount} of {bookings.length} confirmed</span>
+      <progress aria-label="Confirmed share of loaded bookings" value={confirmedCount} max={bookings.length}/>
+     </div>}
+    </section>
+    <section><h2>Active services loaded</h2><strong>{count(activeCount,readFailures.services)}</strong>
+     <p>Connected simple-service catalog.</p>
+     {!loading&&!readFailures.services&&services.length>0&&<div className="owner-home-proportion">
+      <span>{activeCount} of {services.length} active</span>
+      <progress aria-label="Active share of loaded services" value={activeCount} max={services.length}/>
+     </div>}
+    </section>
+   </div>
+  </div>
 
   <div className="owner-home-columns">
    <RecentBookings bookings={bookings} loading={loading} failed={readFailures.bookings} timezone={timezone}/>
@@ -111,12 +131,6 @@ export function ConnectedOverview({bookings,services,loading,readFailures,onRefr
       <span><strong>{title}</strong><small>{detail}</small></span><span aria-hidden="true" className="owner-home-row-arrow">→</span>
      </Link>
     </li>)}</ul>
-    <div className="workspace-summary owner-home-record-summary">
-     <section><h3>Bookings loaded</h3><strong>{count(bookings.length,readFailures.bookings)}</strong>
-      <p>Latest records, up to 100. Not an all-time total.</p></section>
-     <section><h3>Active services loaded</h3><strong>{count(services.filter(service=>service.active).length,readFailures.services)}</strong>
-      <p>Connected simple-service catalog.</p></section>
-    </div>
    </section>
   </div>
  </div>;
