@@ -1,4 +1,4 @@
-import { getOrderedPaidJourneyCapability } from './paidJourneyCapabilities';
+import { getOrderedPaidJourneyCapability, ORDERED_PAID_JOURNEY_CAPABILITIES } from './paidJourneyCapabilities';
 
 const checks = [
   ['environment', 'staging', 'STAGING_ENVIRONMENT'],
@@ -48,12 +48,18 @@ export function checkOrderedPaidJourneyAssurance(
 ): OrderedPaidJourneyAssuranceReport {
   const declared = observation ?? {};
   const findings: OrderedPaidJourneyAssuranceReport['findings'][number][] = [];
-  const identityObserved = hasObservation(declared.businessType) && hasObservation(declared.renderSchemaVersion);
-  const capability = getOrderedPaidJourneyCapability(declared.businessType, declared.renderSchemaVersion);
+  const { businessType, renderSchemaVersion } = declared;
+  const businessTypeObserved = hasObservation(businessType);
+  const versionObserved = hasObservation(renderSchemaVersion);
+  const compatibleCapabilities = Object.values(ORDERED_PAID_JOURNEY_CAPABILITIES.versions).filter(candidate =>
+    (!businessTypeObserved || candidate.businessType === businessType) &&
+    (!versionObserved || candidate.renderSchemaVersion === renderSchemaVersion),
+  );
+  const capability = getOrderedPaidJourneyCapability(businessType, renderSchemaVersion);
   if (!capability) {
     findings.push({
       code: 'ORDERED_HOUSEKEEPING_CAPABILITY',
-      severity: identityObserved ? 'BLOCK' : 'MISSING_EVIDENCE',
+      severity: compatibleCapabilities.length === 0 ? 'BLOCK' : 'MISSING_EVIDENCE',
     });
   }
 
@@ -65,11 +71,14 @@ export function checkOrderedPaidJourneyAssurance(
   }
 
   const retry = declared.unverifiedPaymentRetry;
-  if (!hasObservation(retry) || (retry === 'explicit_same_attempt' && !identityObserved)) {
+  const compatibleRetry = compatibleCapabilities.some(
+    candidate => candidate.operations.retryUnverifiedPayment.support === 'conditional',
+  );
+  if (!hasObservation(retry) || (retry === 'explicit_same_attempt' && compatibleRetry && !capability)) {
     findings.push({ code: 'UNVERIFIED_PAYMENT_RETRY', severity: 'MISSING_EVIDENCE' });
   } else if (
     retry !== 'blocked' &&
-    (retry !== 'explicit_same_attempt' || capability?.operations.retryUnverifiedPayment.support !== 'conditional')
+    (retry !== 'explicit_same_attempt' || !compatibleRetry)
   ) {
     findings.push({ code: 'UNVERIFIED_PAYMENT_RETRY', severity: 'BLOCK' });
   }

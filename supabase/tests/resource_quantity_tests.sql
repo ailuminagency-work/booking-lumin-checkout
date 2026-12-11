@@ -70,9 +70,16 @@ insert into public.bookings(id,tenant_id,reference,slot_start,slot_end,idempoten
   (24,'2035-01-01T11:30:00Z','2035-01-01T13:00:00Z'),
   (25,'2035-01-01T09:00:00Z','2035-01-01T10:00:00Z'),
   (26,'2035-01-01T12:00:00Z','2035-01-01T13:00:00Z'),
+  (27,'2035-01-01T10:00:00Z','2035-01-01T13:00:00Z'),
+  (28,'2035-01-01T09:00:00Z','2035-01-01T12:00:00Z'),
+  (29,'2035-01-01T10:00:00Z','2035-01-01T12:00:00Z'),
   (30,'2035-11-04T01:15:00-07:00','2035-11-04T01:15:00-08:00'),
   (31,'2035-11-04T01:15:00-08:00','2035-11-04T02:15:00-08:00'),
-  (32,'2035-11-04T08:45:00Z','2035-11-04T09:45:00Z')
+  (32,'2035-11-04T08:45:00Z','2035-11-04T09:45:00Z'),
+  (33,'2034-12-30T10:00:00Z','2035-01-06T10:00:00Z'),
+  (34,'2035-01-07T10:00:00Z','2035-01-10T10:00:00Z'),
+  (35,'2035-01-20T10:00:00Z','2035-01-22T10:00:00Z'),
+  (36,'2035-01-20T10:00:00Z','2035-01-22T10:00:00Z')
  ) as requests(n,starts_at,ends_at);
 create function pg_temp.reserve_vehicle(n integer) returns text language sql as $$
  select reservation.result
@@ -89,18 +96,45 @@ select pg_temp.assert(pg_temp.reserve_vehicle(21)='NO_CAPACITY','vehicle candida
 select pg_temp.assert(pg_temp.reserve_vehicle(22)='NO_CAPACITY','vehicle candidate contains initial rental');
 select pg_temp.assert(pg_temp.reserve_vehicle(23)='NO_CAPACITY','vehicle partial overlap before pickup');
 select pg_temp.assert(pg_temp.reserve_vehicle(24)='NO_CAPACITY','vehicle partial overlap after pickup');
+select pg_temp.assert(pg_temp.reserve_vehicle(27)='NO_CAPACITY','vehicle overlapping rental with same pickup');
+select pg_temp.assert(pg_temp.reserve_vehicle(28)='NO_CAPACITY','vehicle overlapping rental with same return');
+select pg_temp.assert(pg_temp.reserve_vehicle(29)='NO_CAPACITY','vehicle identical active interval for distinct booking');
+select pg_temp.assert(pg_temp.reserve_vehicle(33)='NO_CAPACITY','vehicle week-long rental containing an active interval');
 select pg_temp.assert(pg_temp.reserve_vehicle(25)='GRANTED','vehicle touching at pickup');
 select pg_temp.assert(pg_temp.reserve_vehicle(26)='GRANTED','vehicle touching at return');
+select pg_temp.assert(pg_temp.reserve_vehicle(34)='GRANTED','vehicle non-overlapping multi-day rental');
 select pg_temp.assert(pg_temp.reserve_vehicle(30)='GRANTED','vehicle rental across repeated local wall time');
 select pg_temp.assert(pg_temp.reserve_vehicle(32)='NO_CAPACITY','vehicle overlapping repeated-hour rental');
 select pg_temp.assert(pg_temp.reserve_vehicle(31)='GRANTED','vehicle adjacent at second local wall time');
+select pg_temp.assert(pg_temp.reserve_vehicle(35)='GRANTED','vehicle hold before controlled expiry');
+select pg_temp.assert(pg_temp.reserve_vehicle(36)='NO_CAPACITY','vehicle identical interval unavailable before expiry');
+-- Age only the first hold. The second booking still has to acquire its own hold through the RPC.
+reset role;
+update public.resource_reservations
+set expires_at=clock_timestamp()-interval '1 minute'
+where tenant_id='a2000000-0000-4000-8000-000000000001'
+  and resource_id='a2000000-0000-4000-8000-000000000003'
+  and booking_id='a2000000-0000-4000-8000-000000000035'
+  and status='held';
+set local role service_role;
+select pg_temp.assert(pg_temp.reserve_vehicle(36)='GRANTED','vehicle identical interval available after hold expiry');
 select pg_temp.assert((
  select array_agg(b.reference::text order by b.reference)=array[
-  'RENTAL-INTERVAL-20','RENTAL-INTERVAL-25','RENTAL-INTERVAL-26','RENTAL-INTERVAL-30','RENTAL-INTERVAL-31'
- ] and bool_and(r.status='held' and r.quantity=1 and r.slot_start=b.slot_start and r.slot_end=b.slot_end)
+  'RENTAL-INTERVAL-20','RENTAL-INTERVAL-25','RENTAL-INTERVAL-26','RENTAL-INTERVAL-30',
+  'RENTAL-INTERVAL-31','RENTAL-INTERVAL-34','RENTAL-INTERVAL-35','RENTAL-INTERVAL-36'
+ ] and bool_and(r.quantity=1 and r.slot_start=b.slot_start and r.slot_end=b.slot_end
+   and r.status=case when b.reference='RENTAL-INTERVAL-35' then 'expired' else 'held' end)
  from public.resource_reservations r join public.bookings b on b.id=r.booking_id
  where r.tenant_id='a2000000-0000-4000-8000-000000000001' and r.resource_id='a2000000-0000-4000-8000-000000000003'
 ),'vehicle persisted only predetermined winners with exact intervals and units');
+select pg_temp.assert((
+ select count(*)=2 and count(*) filter(where r.expires_at>statement_timestamp())=1
+   and bool_and((r.expires_at>statement_timestamp())=(b.reference='RENTAL-INTERVAL-36'))
+ from public.resource_reservations r join public.bookings b on b.id=r.booking_id
+ where r.tenant_id='a2000000-0000-4000-8000-000000000001'
+   and r.resource_id='a2000000-0000-4000-8000-000000000003'
+   and b.reference in ('RENTAL-INTERVAL-35','RENTAL-INTERVAL-36')
+),'vehicle replacement is the only live hold for the identical interval');
 select pg_temp.assert((
  select slot_start='2035-11-04T08:15:00Z' and slot_end='2035-11-04T09:15:00Z'
  from public.resource_reservations where booking_id='a2000000-0000-4000-8000-000000000030'

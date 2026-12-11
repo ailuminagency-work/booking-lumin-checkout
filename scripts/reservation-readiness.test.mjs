@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { assuranceGates, summarizeReservationEvidence } from './reservation-readiness.mjs';
 
@@ -98,4 +100,30 @@ test('the command reports an open ledger and exits nonzero when completeness is 
     { cwd: new URL('../', import.meta.url), encoding: 'utf8' });
   assert.equal(status, 1, stderr);
   assert.equal(JSON.parse(stdout).ledgerStatus, 'open');
+});
+
+test('post-build receipts can be evaluated against the unchanged candidate without changing its tracked tree', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'lumin-readiness-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'candidate evidence.json');
+  const run = (...args) => spawnSync(process.execPath, ['scripts/reservation-readiness.mjs', ...args],
+    { cwd: new URL('../', import.meta.url), encoding: 'utf8' });
+  const evidence = completeFixture();
+  writeFileSync(file, JSON.stringify(evidence));
+  const complete = run(sourceSha, '--evidence', file, '--require-complete');
+  assert.equal(complete.status, 0, complete.stderr);
+  assert.equal(JSON.parse(complete.stdout).ledgerStatus, 'complete_for_review');
+  const stale = run('b'.repeat(40), '--require-complete', '--evidence', file);
+  assert.equal(stale.status, 1);
+  assert.equal(JSON.parse(stale.stdout).sourceMatches, false);
+  evidence.scenarioReceipts.find(entry => entry.id === 'requested-contains').outcome = 'fail';
+  writeFileSync(file, JSON.stringify(evidence));
+  const failed = run(sourceSha, '--evidence', file, '--require-complete');
+  assert.equal(failed.status, 1);
+  assert.deepEqual(JSON.parse(failed.stdout).areas['Interval Correctness'].failed, ['requested-contains']);
+  for (const args of [['--evidence'], ['--evidence', '--require-complete'], ['--evidence', file, '--evidence', file], ['--unknown']]) {
+    const invalid = run(sourceSha, ...args);
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /Usage:/);
+  }
 });

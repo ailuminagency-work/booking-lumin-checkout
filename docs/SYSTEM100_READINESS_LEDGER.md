@@ -10,6 +10,8 @@ The [canonical integration review](https://github.com/ailuminagency-work/booking
 
 ## Reservation Runtime readiness
 
+After a build, record its test receipts in a separate JSON file with the same format as the checked-in ledger. Run `node scripts/reservation-readiness.mjs <tested-commit> --evidence <receipt-file> --require-complete` to assess that exact build without altering the tested source. An explicit file replaces the default ledger for that run. Missing, failed, or different-revision evidence keeps the gate open. Reviewers must inspect the linked artifacts before certifying the result.
+
 The [scenario inventory](SYSTEM100_RESERVATION_SCENARIOS.json) and [evidence ledger](SYSTEM100_RESERVATION_EVIDENCE.json) use the existing System-100 integration line. Run `node scripts/reservation-readiness.mjs <exact-source-sha>` to list missing and failed receipts for all 17 subscores and ten assurance checks. Add `--require-complete` to require a complete ledger on that exact source. A complete ledger qualifies for independent artifact and identity review. The Release Governor verifies the underlying evidence before assigning scores. The target is 100 in every subscore, and the overall target requires every subscore and assurance check to pass. Live human and provider certification remains a separate release requirement.
 
 ## 2026-12-07 functional control audit

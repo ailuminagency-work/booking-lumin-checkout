@@ -112,6 +112,99 @@ jobs:
           EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/ci/detailing-browser/run.sh catalog
 
+  staging-schema-upgrade:
+    name: Populated staging schema upgrade (exact PR head)
+    if: github.event_name == 'pull_request' && (github.event.pull_request.base.ref == 'system100/active-source-integration' || github.event.pull_request.base.ref == 'system100/owner-experience-review') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked product dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Rehearse upgrade against an existing paid booking and compare with fresh replay
+        env:
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          POSTGRES_SERVICE_ID: ${{ job.services.postgres.id }}
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          LOCAL_HARNESS: '1'
+          FLOW_TEST_DISPOSABLE: '1'
+          UPGRADE_LOCAL_TEST: '1'
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_PR_HEAD" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_PR_HEAD"
+          [[ "$POSTGRES_SERVICE_ID" =~ ^[a-f0-9]{12,64}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          suffix="${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          (( ${#suffix} <= 29 ))
+          [[ "$PGHOST" == '127.0.0.1' && "$PGPORT" == '5432' && "$PGUSER" == 'postgres' ]]
+          for key in DATABASE_URL PGHOSTADDR PGSERVICE PGSERVICEFILE PGPASSFILE PGOPTIONS PGDATABASE; do
+            if [[ -v "$key" ]]; then
+              printf 'Unexpected alternate database configuration: %s\n' "$key" >&2
+              exit 1
+            fi
+          done
+          expected_server_host="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$POSTGRES_SERVICE_ID")"
+          [[ -n "$expected_server_host" ]]
+          actual_admin="$(psql -X -w -v ON_ERROR_STOP=1 -d postgres -Atc \
+            "select host(inet_server_addr())||'|'||inet_server_port()||'|'||current_database()||'|'||current_user")"
+          [[ "$actual_admin" == "$expected_server_host|5432|postgres|postgres" ]] || { echo 'Disposable PostgreSQL target mismatch'; exit 1; }
+          export HOUSEKEEPING_FIXTURE_CI_DATABASE_HOST="$expected_server_host"
+          export PGDATABASE="lumin_housekeeping_$suffix"
+          export UPGRADE_FRESH_DATABASE="lumin_housekeeping_upgrade_fresh_$suffix"
+          createdb -w --maintenance-db=postgres --template=template0 "$PGDATABASE"
+          createdb -w --maintenance-db=postgres --template=template0 "$UPGRADE_FRESH_DATABASE"
+          report="$RUNNER_TEMP/staging-schema-upgrade.log"
+          guard_log="$RUNNER_TEMP/staging-schema-upgrade-guard.log"
+          verify=(node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/ci/staging-schema-upgrade/verify.mts)
+          expect_nonempty_rejection() {
+            if "${verify[@]}" > "$guard_log" 2>&1; then
+              echo 'The upgrade verifier accepted a database with existing application objects' >&2
+              exit 1
+            fi
+            grep -F 'The named disposable database contains existing application objects.' "$guard_log"
+            test "$(psql -X -w -v ON_ERROR_STOP=1 -Atc "select to_regnamespace('auth') is null")" = t
+          }
+          psql -X -w -v ON_ERROR_STOP=1 -d "$UPGRADE_FRESH_DATABASE" -c 'create table public.fixture_existing_table (id integer);'
+          expect_nonempty_rejection
+          psql -X -w -v ON_ERROR_STOP=1 -d "$UPGRADE_FRESH_DATABASE" -c 'drop table public.fixture_existing_table;'
+          psql -X -w -v ON_ERROR_STOP=1 -d "$UPGRADE_FRESH_DATABASE" -c 'create schema fixture_existing_schema;'
+          expect_nonempty_rejection
+          psql -X -w -v ON_ERROR_STOP=1 -d "$UPGRADE_FRESH_DATABASE" -c 'drop schema fixture_existing_schema;'
+          psql -X -w -v ON_ERROR_STOP=1 -d "$UPGRADE_FRESH_DATABASE" -c 'create function public.fixture_existing_function() returns integer language sql as $$ select 1 $$;'
+          expect_nonempty_rejection
+          psql -X -w -v ON_ERROR_STOP=1 -d "$UPGRADE_FRESH_DATABASE" -c 'drop function public.fixture_existing_function();'
+          "${verify[@]}" | tee "$report"
+          {
+            printf '### Populated staging schema upgrade\n\n```text\n'
+            cat "$report"
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   database:
     name: database (migrations + RLS attack suite)
     runs-on: ubuntu-24.04
