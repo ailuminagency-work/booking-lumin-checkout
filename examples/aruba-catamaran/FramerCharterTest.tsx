@@ -20,14 +20,47 @@ export default function FramerCharterTest({style}: {style?: React.CSSProperties}
             // A repeated mount effect sees the address after the invitation was removed.
             setSource(previous => previous || renderer + "/")
         }
+        let trackingGallery = false
+        let scheduled = 0
+        function sendViewport() {
+            scheduled = 0
+            const element = frame.current
+            if (!element || !trackingGallery) return
+            const bounds = element.getBoundingClientRect()
+            const viewport = window.visualViewport
+            const top = viewport?.offsetTop ?? 0
+            const bottom = top + (viewport?.height ?? window.innerHeight)
+            const start = Math.max(0, top - bounds.top)
+            const end = Math.min(bounds.height, bottom - bounds.top)
+            if (end > start) element.contentWindow?.postMessage({
+                type:"aruba-pilot:visible-region", top:Math.round(start), height:Math.round(end - start)
+            }, renderer)
+        }
+        function scheduleViewport() {
+            if (trackingGallery && !scheduled) scheduled = requestAnimationFrame(sendViewport)
+        }
         function resize(event: MessageEvent) {
             if (event.origin !== renderer || event.source !== frame.current?.contentWindow) return
             if (event.data?.type === "aruba-pilot:height" && Number.isInteger(event.data.height)) {
                 setHeight(Math.max(340, Math.min(3200, event.data.height)))
+            } else if (event.data?.type === "aruba-pilot:gallery" && typeof event.data.open === "boolean") {
+                trackingGallery = event.data.open
+                scheduleViewport()
             }
         }
         window.addEventListener("message", resize)
-        return () => window.removeEventListener("message", resize)
+        window.addEventListener("scroll", scheduleViewport, {passive:true})
+        window.addEventListener("resize", scheduleViewport)
+        window.visualViewport?.addEventListener("resize", scheduleViewport)
+        window.visualViewport?.addEventListener("scroll", scheduleViewport)
+        return () => {
+            cancelAnimationFrame(scheduled)
+            window.removeEventListener("message", resize)
+            window.removeEventListener("scroll", scheduleViewport)
+            window.removeEventListener("resize", scheduleViewport)
+            window.visualViewport?.removeEventListener("resize", scheduleViewport)
+            window.visualViewport?.removeEventListener("scroll", scheduleViewport)
+        }
     }, [])
 
     return <main style={{...style, width:"100%", minWidth:0, background:"#faf9f3"}}>

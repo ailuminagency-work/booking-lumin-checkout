@@ -171,7 +171,8 @@ async def run():
         browser = await playwright.chromium.launch(executable_path=os.environ.get("CATAMARAN_BROWSER_PATH"),
                                                    timeout=30000)
         try:
-            contexts = [await browser.new_context(viewport={"width": width, "height": 900})
+            contexts = [await browser.new_context(viewport={"width": width, "height": 900},
+                                                  is_mobile=width <= 430, has_touch=width <= 430)
                         for width in widths]
             guests = await asyncio.gather(*(open_guest(c, url, bool(host), api, entry) for c in contexts))
             require(guests[0][2] != guests[1][2], "Expected two independent guest sessions.")

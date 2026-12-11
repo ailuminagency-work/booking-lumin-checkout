@@ -1,5 +1,5 @@
 import {createHash, randomBytes} from "node:crypto";
-import {chmod, mkdir, readFile, writeFile} from "node:fs/promises";
+import {chmod, copyFile, mkdir, readFile, writeFile} from "node:fs/promises";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -41,11 +41,16 @@ await writeFile(join(frontend,"index.html"),template.replace(meta,'<meta name="b
 const ownerTemplate=await readFile(join(here,"public/owner.html"),"utf8");
 if(!ownerTemplate.includes(meta))throw Error("Owner renderer is missing staging API metadata.");
 await writeFile(join(frontend,"owner.html"),ownerTemplate.replace(meta,'<meta name="booking-api" content="'+api+'">'));
+await copyFile(join(here,"public/charter.css"),join(frontend,"charter.css"));
+await mkdir(join(frontend,"images"), {recursive:true});
+for (const file of ["aruba-coast-hero.webp","catamaran-day.webp","catamaran-sunset.webp"]) {
+  await copyFile(join(here,"public/images",file),join(frontend,"images",file));
+}
 await writeFile(join(frontend,"robots.txt"),"User-agent: *\nDisallow: /\n");
 await writeFile(join(frontend,"_headers"), [
   "/*", "  Cache-Control: no-store", "  X-Content-Type-Options: nosniff",
   "  Referrer-Policy: origin", "  X-Robots-Tag: noindex, nofollow",
-  "  Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; connect-src "+new URL(api).origin+"; frame-ancestors "+(host || "'none'")+"; base-uri 'none'; form-action 'none'",
+  "  Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src "+new URL(api).origin+"; frame-ancestors "+(host || "'none'")+"; base-uri 'none'; form-action 'none'",
 ].join("\n")+"\n");
 await writeFile(join(edge,"index.ts"),await readFile(join(here,"edge.ts"),"utf8"));
 await writeFile(join(edge,"deployment.ts"),"export const entryDigest = "+JSON.stringify(digest)+";\nexport const ownerDigest = "+JSON.stringify(ownerDigest)+";\nexport const allowedOrigins = "+JSON.stringify([renderer])+";\n");

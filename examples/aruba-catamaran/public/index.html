@@ -4,99 +4,162 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="booking-api" content="">
-  <title>Private catamaran charter | Aruba Life</title>
-  <style>
-    :root { color-scheme:light; --ink:#123e39; --teal:#07564d; --muted:#526963; --line:#cbd6ce; --paper:#faf9f3; --wash:#e9f2eb; font:16px/1.5 Inter,Arial,sans-serif; color:var(--ink); background:var(--paper) }
-    * { box-sizing:border-box }
-    body { margin:0 }
-    main { max-width:760px; margin:auto; padding:clamp(18px,5vw,44px) }
-    header { display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:16px }
-    .brand,h1,h2,h3 { font-family:"Cal Sans",Inter,Arial,sans-serif; margin:0; line-height:1.12 }
-    .brand { font-size:1.4rem; letter-spacing:-.06em; font-weight:750 }
-    .tag { color:var(--teal); font-size:.76rem; font-weight:700; background:var(--wash); border:1px solid var(--line); border-radius:99px; padding:4px 11px }
-    h1 { font-size:clamp(2.25rem,6vw,3.6rem); letter-spacing:-.06em; margin:24px 0 9px }
-    h2 { font-size:1.4rem; letter-spacing:-.035em }
-    p { margin:.4rem 0 .75rem }
-    .muted,small,dt { color:var(--muted) }
-    .panel { background:white; border:1px solid var(--line); border-radius:16px; padding:clamp(16px,4vw,28px); margin-top:20px }
-    .filters { display:grid; grid-template-columns:2fr 1fr; gap:13px }
-    label,legend { font-weight:650; font-size:.93rem }
-    select,input[type=password] { display:block; width:100%; color:var(--ink); background:white; border:1px solid #869e94; border-radius:8px; padding:10px 12px; font:inherit; min-height:46px; font-weight:500; margin-top:5px }
-    fieldset { padding:0; border:0; margin:20px 0 0; min-width:0 }
-    legend { margin-bottom:9px; padding:0 }
-    .slot { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:12px; margin:0 0 8px; padding:13px; border-radius:10px; border:1px solid var(--line); cursor:pointer }
-    .slot:has(:checked) { background:var(--wash); border-color:var(--teal); box-shadow:inset 0 0 0 1px var(--teal) }
-    .slot:has(:disabled) { color:var(--muted); background:#f4f5f0; cursor:default }
-    .slot input { width:18px; height:18px; margin:0; accent-color:var(--teal) }
-    .slot strong,.slot small { display:block }
-    small { font-size:.85rem; font-weight:450 }
-    .price { font-weight:700; text-align:right; line-height:1.35 }
-    button { border:0; border-radius:8px; min-height:46px; color:white; background:var(--teal); padding:10px 17px; font:inherit; font-weight:650; cursor:pointer }
-    button:hover { background:#033f37 }
-    button:disabled { cursor:default; color:#536963; background:#dce4de }
-    :focus-visible { outline:3px solid #166dc3; outline-offset:3px }
-    .actions { display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap; margin-top:17px }
-    .secondary { background:white; color:var(--teal); border:1px solid var(--line) }
-    .secondary:hover { background:var(--wash) }
-    .notice { margin:14px 0 0; color:var(--muted); font-size:.94rem }
-    .notice:empty { margin:0 }
-    .receipt { margin:15px 0 }
-    .receipt div { display:grid; grid-template-columns: minmax(110px,1fr) 2fr; gap:15px; border-bottom:1px solid var(--line); padding:9px 0 }
-    dd { margin:0; text-align:right; font-weight:600; overflow-wrap:anywhere }
-    [hidden] { display:none!important }
-    @media(max-width:420px) { .filters { grid-template-columns:minmax(0,1.8fr) minmax(80px,1fr) } .slot { gap:8px; padding:11px 8px } select { padding:8px 5px } .price { font-size:.87rem } }
-    @media(max-width:330px) { .filters { grid-template-columns:1fr } .slot { grid-template-columns:auto 1fr } .price { grid-column:2; text-align:left } }
-  </style>
+  <meta name="theme-color" content="#fbfaf6">
+  <title>Private catamaran charters | Aruba Life</title>
+  <link rel="stylesheet" href="./charter.css">
 </head>
 <body>
 <main id="app">
-  <header><span class="brand">Aruba Life</span><span class="tag">Test booking</span></header>
-  <h1>Private catamaran charter</h1>
-  <p class="muted">Reserve the whole boat. Times are local to Aruba. All payments in this test are simulated.</p>
-  <form class="panel" id="admission" hidden>
-    <h2>Open your private test invitation</h2>
-    <p class="muted">Use the access code from your invitation to view test sailings.</p>
-    <label for="entry">Test access code</label><input id="entry" type="password" required maxlength="512" autocomplete="off">
-    <div class="actions"><button type="submit" id="enter">View sailings</button></div>
-  </form>
-  <form class="panel" id="search" hidden>
-    <div class="filters">
-      <label for="day">Sailing date<select id="day"></select></label>
-      <label for="guests">Guests<select id="guests"></select></label>
+  <header class="mast wrapper">
+    <span class="brand"><svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="16.6" cy="4.5" r="1.8" fill="currentColor" stroke="none"/><path d="M11.3 2.3 3.5 14h7.8V2.3Zm2.4 3.1V14h5.9l-5.9-8.6Z" fill="currentColor" stroke="none"/><path d="M2 16.2h19l-3.4 3.3H6.6L2 16.2Z" fill="currentColor" stroke="none"/><path d="M2 22q2.4.1 4.8-1 2.5 1 5 .9 2.4 0 4.6-.9 1.9 1 5.4.9" stroke-width="1.2"/></svg>Aruba Life</span>
+    <nav class="mast-nav" aria-label="Charter navigation">
+      <button type="button" id="go-sailings">Sailings</button>
+      <button type="button" id="go-photos">Photos</button>
+    </nav>
+    <span class="tag">Test booking</span>
+  </header>
+  <section class="hero wrapper" aria-labelledby="hero-title">
+    <img id="hero-photo" src="./images/aruba-coast-hero.webp" alt="" fetchpriority="high" width="1200" height="675">
+    <div class="hero-copy">
+      <p class="place"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>Aruba, Dutch Caribbean</p>
+      <h1 id="hero-title">Private catamaran<br><em>charters.</em></h1>
+      <p>The whole boat, just for your group.</p>
     </div>
-    <fieldset><legend>Choose a departure</legend><div id="slots"></div></fieldset>
-    <div class="actions"><button id="reserve" type="submit">Hold this sailing</button></div>
-  </form>
-  <section class="panel" id="booking" aria-labelledby="booking-state" hidden>
-    <h2 id="booking-state" tabindex="-1"></h2>
-    <p id="booking-note" class="muted"></p>
-    <dl class="receipt">
-      <div><dt>Reference</dt><dd id="reference"></dd></div>
-      <div><dt>Vessel</dt><dd id="vessel"></dd></div>
-      <div><dt>Sailing</dt><dd id="sailing"></dd></div>
-      <div><dt>Guests</dt><dd id="party"></dd></div>
-      <div><dt>Charter total</dt><dd id="amount"></dd></div>
-      <div id="payment-row" hidden><dt>Test payment</dt><dd id="payment"></dd></div>
-      <div id="contact-row" hidden><dt>Test guest</dt><dd id="contact"></dd></div>
-    </dl>
-    <form id="checkout" hidden>
-      <label for="profile">Test guest profile<select id="profile"></select></label>
-      <div class="actions"><button id="confirm" type="submit">Confirm test booking</button></div>
-    </form>
-    <div class="actions">
-      <button id="refresh" type="button" class="secondary">Refresh booking</button>
-      <button id="again" type="button" class="secondary" hidden>Choose another sailing</button>
-    </div>
+    <button id="open-gallery" type="button" class="gallery-trigger" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/><path d="m3 16 4-4 4 4 4-6 6 7"/></svg> View photos</button>
   </section>
-  <p id="status" class="notice" role="status" aria-live="polite" aria-atomic="true"></p>
-  <div class="actions" id="recovery" hidden><button type="button" id="retry" class="secondary">Try again</button></div>
-  <p class="notice" id="storage-note" hidden>Keep this tab open. Your browser could not save this test booking for a page reload.</p>
-  <noscript><p>Enable JavaScript to check sailing availability and reserve a test charter.</p></noscript>
+  <div class="content wrapper">
+    <form class="panel" id="admission" hidden>
+      <h2>Open your private invitation</h2>
+      <p class="muted">Enter your test access code to see dates and charter rates.</p>
+      <label for="entry">Test access code</label><input id="entry" type="password" required maxlength="512" autocomplete="off">
+      <div class="actions"><button type="submit" id="enter">View sailings <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg></button></div>
+    </form>
+    <form id="search" hidden>
+      <div class="filters">
+        <div class="filter-title"><h2>Find a sailing</h2><p>All times are local to Aruba.</p></div>
+        <label class="filter-control" for="day"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/></svg><span>Sailing date</span><select id="day"></select></label>
+        <label class="filter-control" for="guests"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1m2-14a3 3 0 0 1 0 6m1 2a5 5 0 0 1 3 5"/></svg><span>Guests</span><select id="guests"></select></label>
+      </div>
+      <div class="search-layout">
+        <section class="departures" aria-labelledby="departures-title">
+          <div class="section-head"><h2 id="departures-title">Choose your sailing</h2><span id="slot-count"></span></div>
+          <fieldset><legend class="sr-only">Choose a departure</legend><div id="slots"></div></fieldset>
+        </section>
+        <aside class="trip-summary" aria-labelledby="summary-title">
+          <h2 id="summary-title">Your charter</h2>
+          <p id="summary-vessel"></p>
+          <p class="summary-line" id="summary-when"></p>
+          <p class="summary-line" id="summary-party"></p>
+          <div class="summary-total"><span>Whole-boat total</span><strong id="summary-price">—</strong></div>
+          <button id="reserve" type="submit">Hold this sailing <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg></button>
+          <p class="summary-note">A 10-minute hold gives you time to check out. Payment is simulated.</p>
+        </aside>
+      </div>
+    </form>
+    <section class="panel" id="booking" aria-labelledby="booking-state" hidden>
+      <div class="booking-visual"><img id="receipt-image" alt=""></div>
+      <div class="booking-detail"><p class="phase" id="receipt-phase"></p>
+        <h2 id="booking-state" tabindex="-1"></h2>
+        <p id="booking-note" class="muted"></p>
+        <dl class="receipt">
+          <div><dt>Reference</dt><dd id="reference"></dd></div>
+          <div><dt>Vessel</dt><dd id="vessel"></dd></div>
+          <div><dt>Sailing</dt><dd id="sailing"></dd></div>
+          <div><dt>Guests</dt><dd id="party"></dd></div>
+          <div><dt>Charter total</dt><dd id="amount"></dd></div>
+          <div id="payment-row" hidden><dt>Test payment</dt><dd id="payment"></dd></div>
+          <div id="contact-row" hidden><dt>Test guest</dt><dd id="contact"></dd></div>
+        </dl>
+        <form id="checkout" hidden>
+          <label for="profile">Test guest profile</label><select id="profile"></select>
+          <div class="actions"><button id="confirm" type="submit">Confirm test booking <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg></button></div>
+        </form>
+        <div class="actions">
+          <button id="refresh" type="button" class="secondary">Refresh booking</button>
+          <button id="again" type="button" class="secondary" hidden>Choose another sailing</button>
+        </div>
+      </div>
+    </section>
+    <p id="status" class="notice" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div class="actions" id="recovery" hidden><button type="button" id="retry" class="secondary">Try again</button></div>
+    <p class="notice" id="storage-note" hidden>Keep this tab open. Your browser could not save this test booking for a page reload.</p>
+    <noscript><p>Enable JavaScript to check availability and reserve a test charter.</p></noscript>
+  </div>
+  <footer class="page-foot wrapper"><span>Aruba Life</span><span>Reservations by Booking Lumin</span></footer>
+  <dialog id="gallery" aria-labelledby="gallery-title">
+    <div class="gallery-head"><h2 id="gallery-title">Aruba in pictures</h2><button id="close-gallery" type="button" aria-label="Close photos" autofocus><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div class="gallery-frame"><img id="gallery-photo" alt=""></div>
+    <div class="gallery-foot"><p aria-live="polite"><span id="photo-counter"></span> <span id="photo-caption"></span></p>
+      <div class="gallery-nav"><button id="photo-prev" type="button" aria-label="Previous photo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><button id="photo-next" type="button" aria-label="Next photo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button></div>
+    </div>
+  </dialog>
 </main>
 <script>
 (() => {
   "use strict";
   const byId = id => document.getElementById(id);
+  const photos = [
+    {file:"aruba-coast-hero.webp", caption:"Palm Beach from above", alt:"Turquoise water meeting the white sand and palapas of Palm Beach."},
+    {file:"catamaran-day.webp", caption:"On deck in the Caribbean", alt:"White catamaran sails above guests enjoying the bow."},
+    {file:"catamaran-sunset.webp", caption:"Evening light on the water", alt:"Guests sit on a catamaran net in golden evening light."}
+  ];
+  const vesselPhoto = vessel => photos[vessel === "Sea Glass" ? 1 : vessel === "Blue Horizon" ? 2 : 0];
+  const imagePath = photo => "./images/" + photo.file;
+  const gallery = byId("gallery");
+  const hostOrigin = window.parent !== window && document.referrer ? new URL(document.referrer).origin : "";
+  function informHostOfGallery(open) {
+    if (hostOrigin.startsWith("https://")) window.parent.postMessage({type:"aruba-pilot:gallery",open},hostOrigin);
+  }
+  window.addEventListener("message", event => {
+    const region = event.data;
+    if (!gallery.open || event.source !== window.parent || event.origin !== hostOrigin ||
+        region?.type !== "aruba-pilot:visible-region" || !Number.isInteger(region.top) || !Number.isInteger(region.height) ||
+        region.top < 0 || region.height < 1 || region.top + region.height > window.innerHeight + 2) return;
+    gallery.style.setProperty("--visible-center", (region.top + region.height / 2) + "px");
+    gallery.style.setProperty("--visible-height", region.height + "px");
+    gallery.classList.add("framed-gallery");
+  });
+  let photoIndex = 0, galleryOpener;
+  function displayPhoto(index) {
+    photoIndex = (index + photos.length) % photos.length;
+    const photo = photos[photoIndex];
+    const image = byId("gallery-photo");
+    image.src = imagePath(photo);
+    image.alt = photo.alt;
+    byId("photo-counter").textContent = (photoIndex + 1) + " / " + photos.length;
+    byId("photo-caption").textContent = photo.caption;
+    if (gallery.open && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      image.getAnimations().forEach(animation => animation.cancel());
+      image.animate([{opacity:.45}, {opacity:1}], {duration:230, easing:"ease-out"});
+    }
+  }
+  function openPhotos(event) {
+    galleryOpener = event.currentTarget;
+    displayPhoto(0);
+    gallery.showModal();
+    informHostOfGallery(true);
+  }
+  byId("open-gallery").addEventListener("click", openPhotos);
+  byId("go-photos").addEventListener("click", openPhotos);
+  byId("photo-prev").addEventListener("click", () => displayPhoto(photoIndex - 1));
+  byId("photo-next").addEventListener("click", () => displayPhoto(photoIndex + 1));
+  byId("close-gallery").addEventListener("click", () => gallery.close());
+  gallery.addEventListener("close", () => {
+    informHostOfGallery(false);
+    gallery.classList.remove("framed-gallery");
+    galleryOpener?.focus({preventScroll:true});
+  });
+  gallery.addEventListener("keydown", event => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      displayPhoto(photoIndex + (event.key === "ArrowLeft" ? -1 : 1));
+    }
+  });
+  byId("go-sailings").addEventListener("click", () => {
+    const control = !byId("search").hidden ? byId("day") : !byId("booking").hidden
+      ? byId("booking-state") : !byId("admission").hidden ? byId("entry") : byId("retry");
+    if (control.getClientRects().length) control.focus();
+  });
   const endpoint = new URL(document.querySelector('meta[name="booking-api"]').content || "/api", document.baseURI).href;
   const source = new URL(document.baseURI);
   const storeKey = "aruba-life-booking:" + source.origin + source.pathname + "|" + endpoint;
@@ -112,7 +175,12 @@
   let saved = {}, entry = "", departures = [], booking = null, locked = false, retryAction;
   let expiryTimer, checkedExpiry = "";
   const message = value => { byId("status").textContent = value; };
-  const show = view => { for (const id of views) byId(id).hidden = id !== view; };
+  const show = view => {
+    for (const id of views) byId(id).hidden = id !== view;
+    byId("app").dataset.view = view || "loading";
+    byId("go-sailings").disabled = !view;
+    byId("go-sailings").textContent = view === "booking" ? "Your booking" : "Sailings";
+  };
   function storage(action) {
     try { return action(sessionStorage); }
     catch { byId("storage-note").hidden = false; }
@@ -136,6 +204,23 @@
   const clock = value => time.format(new Date(value));
   const when = slot => clock(slot.start) + " – " + clock(slot.end);
   const money = item => new Intl.NumberFormat("en-US", {style:"currency", currency:item.currency, currencyDisplay:"code"}).format(item.totalCents / 100);
+  const arubaHour = new Intl.DateTimeFormat("en-GB", {timeZone:zone, hour:"2-digit",hourCycle:"h23"});
+  function selectedSummary(slot) {
+    const changedVessel = byId("summary-vessel").textContent !== slot?.vessel && !byId("search").hidden;
+    byId("summary-vessel").textContent = slot?.vessel || "No sailing selected";
+    byId("summary-when").textContent = slot ? prettyDay.format(new Date(slot.start)) + " · " + when(slot) : "";
+    const count = Number(byId("guests").value);
+    byId("summary-party").textContent = slot ? count + (count === 1 ? " guest" : " guests") + " · Private charter" : "";
+    byId("summary-price").textContent = slot ? money(slot) : "—";
+    if (changedVessel && slot && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      for (const id of ["summary-vessel","summary-price"]) {
+        const field = byId(id);
+        field.getAnimations().forEach(animation => animation.cancel());
+        field.animate([{opacity:.35,transform:"translateY(4px)"},{opacity:1,transform:"translateY(0)"}],
+          {duration:220,easing:"ease-out"});
+      }
+    }
+  }
   function setRetry(action, label) {
     retryAction = action;
     byId("recovery").hidden = !action;
@@ -193,7 +278,7 @@
       locked = false;
       byId("app").removeAttribute("aria-busy");
       for (const id of ["enter", "confirm", "refresh", "again", "retry"]) byId(id).disabled = false;
-      byId("reserve").disabled = !document.querySelector('input[name="departure"]:checked');
+      byId("reserve").disabled = !document.querySelector('input[name="departure"]:checked:enabled');
     }
   }
   function drawSlots() {
@@ -204,6 +289,7 @@
         || group.find(s => s.available && guests <= s.capacity);
     const list = byId("slots");
     list.replaceChildren();
+    byId("slot-count").textContent = group.length + (group.length === 1 ? " departure" : " departures");
     for (const slot of group) {
       const label = document.createElement("label");
       label.className = "slot";
@@ -211,13 +297,26 @@
       radio.type = "radio"; radio.name = "departure"; radio.value = slot.id;
       radio.disabled = !slot.available || guests > slot.capacity; radio.checked = slot === chosen;
       Object.assign(radio.dataset, {vessel:slot.vessel, start:slot.start, end:slot.end});
-      const description = document.createElement("span"), title = document.createElement("strong"), hours = document.createElement("small");
-      title.textContent = slot.vessel; hours.textContent = when(slot); description.append(title, hours);
+      const shot = document.createElement("span"), image = document.createElement("img");
+      shot.className = "slot-shot";
+      image.src = imagePath(vesselPhoto(slot.vessel)); image.alt = "";
+      image.className = "slot-image"; image.width = 600; image.height = 400;
+      shot.append(image);
+      const description = document.createElement("span"), title = document.createElement("strong"), hours = document.createElement("span");
+      const period = document.createElement("span");
+      const hour = Number(arubaHour.format(new Date(slot.start)));
+      period.className = "slot-period"; period.textContent = hour < 12 ? "Morning sailing" : hour < 18 ? "Afternoon sailing" : "Evening sailing";
+      description.className = "slot-body"; hours.className = "slot-hours";
+      title.textContent = slot.vessel;
+      const duration = (Date.parse(slot.end) - Date.parse(slot.start)) / 3600000;
+      hours.textContent = when(slot) + (Number.isFinite(duration) && duration > 0 ? " · " + duration + (duration === 1 ? " hour" : " hours") : "");
       const price = document.createElement("span"), capacity = document.createElement("small");
       price.className = "price"; price.textContent = money(slot);
-      capacity.textContent = slot.available ? "Up to " + slot.capacity + " guests" : "Unavailable";
-      price.append(capacity); label.append(radio, description, price); list.append(label);
+      capacity.textContent = !slot.available ? "Unavailable" : guests > slot.capacity ? "Party exceeds " + slot.capacity + " guests" : "Up to " + slot.capacity + " guests";
+      price.append(capacity); description.append(period, title, hours, price);
+      label.append(radio, shot, description); list.append(label);
     }
+    selectedSummary(chosen);
     byId("reserve").disabled = !chosen || locked;
     if (!chosen) message(group.length ? "No sailing on this date is available for this group. Try another date or guest count." : "There are no test departures to book.");
     else message("");
@@ -230,6 +329,10 @@
     const dates = new Map(departures.map(s => [dayKey(s.start), prettyDay.format(new Date(s.start))]));
     byId("day").replaceChildren(...Array.from(dates, ([value, label]) => new Option(label, value)));
     if (dates.has(selectedDay)) byId("day").value = selectedDay;
+    else {
+      const firstOpen = departures.find(slot => slot.available && slot.capacity >= (Number(selectedGuests) || 1));
+      if (firstOpen) byId("day").value = dayKey(firstOpen.start);
+    }
     const capacity = Math.max(1, ...departures.map(s => s.capacity));
     byId("guests").replaceChildren(...Array.from({length:capacity}, (_,i) => new Option(String(i+1), String(i+1))));
     if (selectedGuests && Number(selectedGuests) <= capacity) byId("guests").value = selectedGuests;
@@ -242,6 +345,8 @@
     saved.reference = b.reference; delete saved.pending; save();
     clearTimeout(expiryTimer);
     const held = b.state === "held", confirmed = b.state === "confirmed";
+    byId("receipt-image").src = imagePath(vesselPhoto(b.vessel));
+    byId("receipt-phase").textContent = held ? "Guest & payment" : confirmed ? "Your charter receipt" : "Reservation update";
     byId("booking-state").textContent = held ? "Sailing held" : confirmed ? "Test booking confirmed" : "Hold expired";
     byId("booking-note").textContent = held ? "Your private sailing is held until " + clock(b.expiresAt) + " Aruba time." : confirmed ? "Your simulated payment receipt is ready." : "This sailing is available to search for again.";
     byId("reference").textContent = b.reference; byId("vessel").textContent = b.vessel || b.departureId;
@@ -329,6 +434,11 @@
     e.preventDefault(); entry = byId("entry").value.trim(); byId("entry").value = ""; run(restore);
   });
   for (const id of ["day","guests"]) byId(id).addEventListener("change", drawSlots);
+  byId("slots").addEventListener("change", event => {
+    if (event.target.matches('input[name="departure"]:enabled')) {
+      selectedSummary(departures.find(slot => slot.id === event.target.value));
+    }
+  });
   byId("search").addEventListener("submit", e => {
     e.preventDefault();
     const slot = document.querySelector('input[name="departure"]:checked');
