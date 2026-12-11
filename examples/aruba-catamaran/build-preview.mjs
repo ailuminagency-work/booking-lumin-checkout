@@ -41,7 +41,13 @@ await writeFile(join(frontend,"index.html"),template.replace(meta,'<meta name="b
 const ownerTemplate=await readFile(join(here,"public/owner.html"),"utf8");
 if(!ownerTemplate.includes(meta))throw Error("Owner renderer is missing staging API metadata.");
 await writeFile(join(frontend,"owner.html"),ownerTemplate.replace(meta,'<meta name="booking-api" content="'+api+'">'));
-await copyFile(join(here,"public/charter.css"),join(frontend,"charter.css"));
+for (const file of ["charter.css","deck.css"]) {
+  await copyFile(join(here,"public",file),join(frontend,file));
+}
+await mkdir(join(frontend,"fonts"), {recursive:true});
+for (const file of ["aruba-display.woff2","OFL.txt"]) {
+  await copyFile(join(here,"public/fonts",file),join(frontend,"fonts",file));
+}
 await mkdir(join(frontend,"images"), {recursive:true});
 for (const file of ["aruba-coast-hero.webp","catamaran-day.webp","catamaran-sunset.webp"]) {
   await copyFile(join(here,"public/images",file),join(frontend,"images",file));

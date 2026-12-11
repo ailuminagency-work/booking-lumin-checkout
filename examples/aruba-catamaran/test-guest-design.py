@@ -134,6 +134,9 @@ def check_quote(ui, selected, slots):
     card = selected.locator("xpath=ancestor::label[1]")
     expect(card.locator("strong")).to_have_text(slot["vessel"])
     expect(ui.locator("#summary-vessel")).to_contain_text(slot["vessel"])
+    expect(ui.locator("#hero-sailing")).to_be_visible()
+    expect(ui.locator("#hero-sailing")).to_contain_text(slot["vessel"])
+    expect(ui.locator("#hero-photo")).to_have_attribute("src", card.locator("img").get_attribute("src"))
     check(slot["currency"] == "USD", "Unexpected catalog currency.")
     for label in [card.locator(".price"), ui.locator("#summary-price")]:
         check(price_in_cents(label.inner_text()) == slot["totalCents"], "Displayed quote differs from catalog.")
@@ -271,6 +274,13 @@ def run(renderer):
         page = context.new_page()
         ui, departures = admit(page, api, renderer)
         slots = select_test_day(ui, departures)
+        font_loaded = ui.locator("#hero-title").evaluate("""async heading => {
+            const fonts = heading.ownerDocument.fonts;
+            await fonts.ready;
+            return getComputedStyle(heading).fontFamily.includes("Aruba Display")
+              && Array.from(fonts).some(face => face.family.includes("Aruba Display") && face.status === "loaded");
+        }""")
+        check(font_loaded, "The charter display font did not load.")
         for width in WIDTHS:
             try:
                 page.set_viewport_size({"width": width, "height": 844 if width < 768 else 900})

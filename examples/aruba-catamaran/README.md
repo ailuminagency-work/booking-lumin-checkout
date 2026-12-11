@@ -39,3 +39,7 @@ The guest page uses three images from Aruba Life's existing site. Its sailing co
 With the same staging API and private bookmark, run `python examples/aruba-catamaran/test-guest-design.py` to check six browser widths, a touch-phone viewport, loaded images, keyboard selection, photo navigation, focus restoration and reduced motion. The Framer page has desktop, tablet and phone breakpoints. Its embed sends the visible part of the frame to the guest page while the gallery is open so the controls stay within reach.
 
 In Framer test version `c248cfa05` and checkout draft `6b1c6b08b291c4e7ef9165d3`, the redesigned page confirmed Sea Glass at USD 840 on desktop (`ALC-974A4B4694034326`) and Blue Horizon at USD 1,260 on a touch-emulated phone (`ALC-01DED71B8EEE4577`). Both bookings reconciled with the private owner ledger after reload.
+
+### Aruba by sea
+
+Selecting a sailing changes the cover photograph, local departure time and whole-boat price together. The hold and confirmation screens use the vessel and amount returned by the booking service. The pennant on the receipt repeats the mark on the guest page. The layout uses a locally served Latin subset of [Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque), distributed under the [SIL Open Font License](public/fonts/OFL.txt).
