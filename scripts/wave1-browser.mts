@@ -10,7 +10,7 @@ const cases={
   VEHICLE_RENTAL:{name:'Synthetic Island Wheels',options:['DATE_RANGE_RESOURCE','EXCLUSIVE_RESOURCE','LOCATION','TURNAROUND','ODOMETER','MAINTENANCE','VEHICLE_CATEGORIES','PAYMENTS'],
     answers:{pricingUnit:'Day',pickupLocation:'Palm Beach',minimumMinutes:'1440',turnaroundMinutes:'90',ageRule:'Yes',minimumAge:'25'},offer:'Compact car'},
   TOURS_EXPERIENCES:{name:'Aruba Life · Synthetic',options:['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT','DATE_RANGE_RESOURCE','RESERVATION_GROUP'],
-    answers:{allocation:'Both',schedule:'Mixed',maxGuests:'42',paymentPolicy:'Full payment'},offer:'Private Catamaran, ATV, motorcycle, event table and package'},
+    answers:{allocation:'Both',schedule:'Mixed',maxGuests:'42',paymentPolicy:'Full payment',ageRule:'Yes',minimumAge:'25'},offer:'Private Catamaran, ATV, motorcycle, event table and package'},
   HOUSEKEEPING:{name:'Synthetic Housekeeping',options:['TIME_SLOT_SERVICE','RESOURCE_CAPACITY','SERVICE_AREA','PROPERTY_INPUT'],
     answers:{serviceArea:'Noord',durationMinutes:'120',crewCapacity:'2'},offer:'Home cleaning'},
   JUNK_REMOVAL:{name:'Synthetic Removal',options:['TIME_SLOT_SERVICE','RESOURCE_CAPACITY','SERVICE_AREA','LOAD_SIZE'],

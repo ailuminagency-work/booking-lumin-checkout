@@ -18,6 +18,16 @@ it('requires only applicable information and rejects hidden or missing answers',
 it.each(['','-1','3.5','1441','1e2','30000000000000000','00','NaN'])('rejects invalid duration %s',durationMinutes=>{
   expect(valid({answers:{...review.answers,durationMinutes}})).toBe(false);
 });
+it('leaves existing tour profiles valid and requires a real driver policy for rental opt-in',()=>{
+  const tours=(extra:Record<string,string>)=>valid({businessType:'TOURS_EXPERIENCES',
+    answers:{allocation:'Both',schedule:'Mixed',maxGuests:'30',paymentPolicy:'Full payment',...extra}});
+  expect(tours({})).toBe(true);
+  expect(tours({ageRule:'Yes'})).toBe(false);
+  expect(tours({ageRule:'Yes',minimumAge:'25'})).toBe(true);
+  expect(tours({ageRule:'No',minimumAge:'18'})).toBe(false);
+  expect(tours({ageRule:'No'})).toBe(true);
+  expect(tours({schedule:'Scheduled departures',ageRule:'No'})).toBe(false);
+});
 it('requires explicit resolution of each proposal and owner-controlled information',()=>{
   for(const status of ['proposed','ambiguous'] as const)expect(valid({facts:[{key:'pricing',value:'$1 or $2',status}]})).toBe(false);
   expect(valid({facts:[{key:'name',value:'Different',status:'confirmed'}]})).toBe(false);

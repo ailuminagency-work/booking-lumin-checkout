@@ -116,7 +116,7 @@ function when(value: string, timeZone: string) {
   return new Intl.DateTimeFormat('en-US', {timeZone, dateStyle:'medium', timeStyle:'short'}).format(new Date(value));
 }
 
-function interval(option: BookingOption, zone: string) {
+function interval(option: Pick<BookingOption,'start'|'end'>, zone: string) {
   return when(option.start, zone) + ' – ' + when(option.end, zone);
 }
 
@@ -142,6 +142,7 @@ function Answers({state}: {state: BookingState}) {
   return <>{fields.map(field=>{
     const value = values[field.id];
     if (value == null || value === '' || field.id === 'date' || field.id === 'return_date' ||
+        (field.id === 'periods' && state.currentAssignment) ||
         (field.id === 'mobile_address' && value === state.quote?.location)) return null;
     const summary = (Array.isArray(value) ? value : [value]).map(item=>
       field.choices.find(c=>c.id===item)?.label ?? String(item)).join(', ');
@@ -163,9 +164,9 @@ export function BookingSummary({state}: {state: BookingState}) {
   const price = (amount: number) => formatMoney({amount,currency:q.currency},'en-US','code');
   const deadline = bookingDeadline(state);
   return <section data-field="quote">
-    <h3>{state.phase === 'CONFIRMED' ? 'Booking details' : 'Your quote'}</h3>
-    <p>{interval(q.option,contract.timezone)}</p>
-    <strong>{q.option.resourceName}</strong>
+    <h3>{state.reference ? 'Booking details' : 'Your quote'}</h3>
+    <p>{interval(state.currentAssignment??q.option,contract.timezone)}</p>
+    <strong>{(state.currentAssignment??q.option).resourceName}</strong>
     {q.location && <p>{q.location}</p>}
     <dl className="booking-details">
       <Answers state={state}/>
@@ -175,7 +176,7 @@ export function BookingSummary({state}: {state: BookingState}) {
       <div><dt>Tax</dt><dd>{price(q.tax)}</dd></div>
       <div><dt>Total</dt><dd data-testid="quote-total">{price(q.total)}</dd></div>
       {q.deposit > 0 && <div><dt>Deposit</dt><dd>{price(q.deposit)}</dd></div>}
-      <div><dt>{state.phase === 'CONFIRMED' ? 'Test payment' : 'Due at checkout'}</dt>
+      <div><dt>{state.reference ? 'Test payment' : 'Due at checkout'}</dt>
         <dd data-testid="quote-due">{price(q.due)}</dd></div>
     </dl>
     {state.phase==='QUOTED' && <p>Quote valid until {when(q.expiresAt,contract.timezone)}.</p>}

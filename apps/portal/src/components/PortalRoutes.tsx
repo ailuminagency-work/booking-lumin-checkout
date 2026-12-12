@@ -16,20 +16,23 @@ export function UnavailablePage({ title, children }: { title: string; children?:
   return <section><h1>{title}</h1><p role="status">This section is not available yet.</p><p>No changes can be made here. Existing bookings and settings are unchanged.</p>{children}</section>;
 }
 
-export function PortalRoutes({ mode, calendar, journey, bookings, bookingDetail, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
+export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
   const demo = mode === "demo";
   const page = (title: string, content: ReactNode) => demo ? content : <UnavailablePage title={title} />;
   return <Suspense fallback={<p role="status" aria-live="polite">Loading page…</p>}><Routes>
     <Route index element={demo ? <DashboardPage /> : dashboard ?? <section><h1>Dashboard</h1><p>Use Bookings to review bookings and requests or Services to manage the connected simple-service catalog. Dashboard metrics are not available yet.</p><p><Link to="/bookings">View bookings</Link> · <Link to="/services">View services</Link></p></section>} />
-    <Route path="bookings" element={demo ? <BookingsPage /> : bookings} />
-    <Route path="bookings/:bookingId" element={!demo&&bookingDetail?bookingDetail:<UnavailablePage title="Booking detail" />} />
+    <Route path="bookings" element={demo ? <BookingsPage /> : operations ?? bookings} />
+    {operations&&<Route path="bookings/legacy" element={bookings}/>}
+    <Route path="bookings/:bookingId" element={operations ?? (!demo&&bookingDetail?bookingDetail:<UnavailablePage title="Booking detail" />)} />
     <Route path="calendar" element={calendar??<UnavailablePage title="Calendar">{demo && <p><Link to="/calendar/availability">View demo availability settings</Link></p>}</UnavailablePage>} />
     <Route path="calendar/availability" element={calendar??page("Availability settings", <AvailabilityPage />)} />
     {calendar&&<Route path="settings/availability" element={calendar} />}
     <Route path="calendar/*" element={<UnavailablePage title="Calendar" />} />
     <Route path="workers/*" element={workers ?? <UnavailablePage title="Workers" />} />
-    <Route path="customers" element={page("Customers", <CustomersPage />)} />
-    <Route path="customers/:customerId" element={<UnavailablePage title="Customer detail" />} />
+    <Route path="customers" element={operations ?? page("Customers", <CustomersPage />)} />
+    <Route path="customers/:customerId" element={operations ?? <UnavailablePage title="Customer detail" />} />
+    {operations&&<Route path="leads" element={operations}/>}
+    {operations&&<Route path="leads/:leadId" element={operations}/>}
     {!demo && inventory ? <Route path="services/*" element={inventory} /> : <>
     <Route path="services" element={demo ? <><p><Link to="/services/resources">Resources</Link> · <Link to="/services/templates">Templates</Link></p><ServicesPage /></> : services} />
     {/* Static destinations must not be mistaken for a service identifier. */}

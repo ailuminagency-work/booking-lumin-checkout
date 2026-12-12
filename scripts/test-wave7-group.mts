@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {resolve} from 'node:path';
 import {createRuntimeApi} from '../apps/api/src/customer-runtime';
 import {reserveRuntimeGroup} from '../apps/api/src/runtime-group';
+import {createOwnerOperationsApi} from '../apps/api/src/owner-operations';
 import {testRuntimeLifecycle} from '../apps/api/src/runtime-lifecycle.integration';
 import {withWaveOneDatabase} from './wave1-postgres.mjs';
 import {prepareRuntimeFixtures} from './wave7-fixtures.mts';
@@ -11,7 +12,7 @@ assert.ok(process.execArgv.some((arg,i,args)=>args[i-1]==='--import'&&
   resolve(arg)===resolve('apps/api/scripts/deny-external-network.mjs')));
 const checkout='https://checkout.wave7.example.test';
 await withWaveOneDatabase(async(pool,postgres)=>{
-  assert.equal(postgres.head,'0170_website_payment_attestation.sql');
+  assert.equal(postgres.head,'0173_owner_operations_attestation.sql');
   const sites=await prepareRuntimeFixtures(pool,checkout,{rentalChecks:true});
   await testRuntimeLifecycle(pool,sites);
   const {island,shared}=sites,siteIds=[island.siteId,shared.siteId];
@@ -83,5 +84,16 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     'join public.payments p on p.id=b.payment_id join public.durable_outbox o on o.booking_id=b.id '+
     "where x.id=$1 and b.state='confirmed' and p.state='succeeded' group by x.id",[group.id]);
   assert.deepEqual(rows,[{due:group.due,total:group.due,bookings:2,customers:1,events:2}]);
+  const owner=createOwnerOperationsApi(pool);
+  const legs=(await owner.read(island.owner.actor,tenantId)).bookings.filter(v=>receipt.references.includes(v.reference));
+  assert.equal(legs.length,2);
+  for(const leg of legs){
+    assert.deepEqual(leg.actions,['note']);
+    await assert.rejects(owner.write(island.owner.actor,tenantId,{action:'cancel',bookingId:leg.id,
+      revision:leg.revision,idempotencyKey:randomUUID()}),{code:'CONFLICT'});
+    await assert.rejects(pool.query("select public.apply_owner_fulfillment($1,$2,$3,0,$4)",
+      [island.owner.actor,tenantId,leg.id,{action:'cancel'}]),{code:'40001'});
+  }
+  assert.deepEqual(await reserve(),receipt);
   console.log('PASS atomic charter and shared departure, conflict, validation, second commit interruption, concurrent retry, exact readback');
 });

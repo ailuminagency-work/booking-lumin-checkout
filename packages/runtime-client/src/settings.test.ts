@@ -1,5 +1,5 @@
 import {expect,it,vi} from 'vitest';
-import {ProviderKey, type SaveOperatingSettings} from '@lumin/contracts';
+import {ProviderKey, ownerCommandBytes, type SaveOperatingSettings} from '@lumin/contracts';
 import {createSettingsClient} from './settings';
 
 const tenant='71ca4e21-7e37-4d21-b638-6bc2424585e4';
@@ -29,6 +29,45 @@ function fixture(...responses:unknown[]){
   const client=createSettingsClient('https://api.example.test',transport,()=>({...auth}),invalidate);
   return {auth,transport,client,invalidate};
 }
+
+const leadRequest={action:'createLead',name:'Test User',email:'Owner@Example.test',
+  serviceId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()} as const;
+async function leadSnapshot(){
+  const hash=await crypto.subtle.digest('SHA-256',ownerCommandBytes(leadRequest));
+  const digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+  const id=crypto.randomUUID();
+  return {tenantId:tenant,timezone:'UTC',now,services:[],bookings:[],customers:[],
+    leads:[{id,revision:0,name:leadRequest.name,email:leadRequest.email.toLowerCase(),serviceId:leadRequest.serviceId,
+      phone:null,requestedDate:null,notes:null,state:'NEW',createdAt:now,bookingId:null,customerId:null}],
+    receipt:{objectId:id,revision:0,idempotencyKey:leadRequest.idempotencyKey,action:'createLead',digest}};
+}
+it('reconciles a lost lead acknowledgement by reading its own receipt exactly once',async()=>{
+  const state=await leadSnapshot();
+  const {client,transport}=fixture(new Error('acknowledgement lost'),state);
+  await expect(client.saveOwnerOperation(tenant,leadRequest)).resolves.toEqual(state);
+  expect(transport.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET']);
+  expect(transport.mock.calls[1]?.[0]).toBe('https://api.example.test/api/owner-operations?tenantId='+tenant+
+    '&receipt='+leadRequest.idempotencyKey);
+});
+it('rejects a success reply when the fresh lead, receipt or revision disagrees',async()=>{
+  const state=await leadSnapshot();
+  for(const [readback,kind] of [
+    [{...state,receipt:null},'unknown'],
+    [{...state,receipt:{...state.receipt,digest:'0'.repeat(64)}},'stale'],
+    [{...state,leads:[{...state.leads[0],revision:1}]},'stale'],
+    [{...state,leads:[{...state.leads[0],email:'different@example.test'}]},'unknown'],
+    [new Error('read unavailable'),'unknown'],
+  ] as const){
+    const {client,transport}=fixture(state,readback);
+    await expect(client.saveOwnerOperation(tenant,leadRequest)).rejects.toMatchObject({kind});
+    expect(transport.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET']);
+  }
+});
+it('stops reconciliation if the owner signs out during an operation',async()=>{
+  const f=fixture(()=>{f.auth.generation++;throw new Error('transport dropped');});
+  await expect(f.client.saveOwnerOperation(tenant,leadRequest)).rejects.toMatchObject({kind:'session'});
+  expect(f.transport).toHaveBeenCalledTimes(1);
+});
 
 it('recovers an exact normalized write from an independent read without resubmitting',async()=>{
   const {client,transport}=fixture(new Error('reply lost'),settings);

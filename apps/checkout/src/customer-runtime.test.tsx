@@ -1,6 +1,7 @@
 // @vitest-environment-options {"url":"https://site.example.test/"}
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, fireEvent, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { BookingSummary } from './customer-runtime-form';
 import { websiteFixture } from '../../../packages/flow-ui/test/adaptedJourneyFixture';
 import { mountBooking } from './journey-embed';
 import type { BookingState } from '@lumin/runtime-client';
@@ -51,6 +52,21 @@ afterEach(()=>{
   vi.unstubAllGlobals();
   sessionStorage.clear();
   transport.mockReset();
+});
+
+it('replaces the original hourly period count with the current assignment after an extension',()=>{
+  const step={...website.contract.steps[0]!,kind:'return_date' as const,inputType:'date' as const,id:'return_date'};
+  const state:BookingState={...complete,website:{...website,contract:{...website.contract,
+    periodMinutes:60,steps:[step]}},answers:{periods:2}};
+  const view=render(<BookingSummary state={state}/>);
+  expect(view.getByText('Rental periods')).toBeTruthy();
+  const currentAssignment={resourceName:option.resourceName,resourceId:option.resourceId,
+    start:option.start,end:'2030-01-02T16:00:00.000Z'};
+  view.rerender(<BookingSummary state={{...state,currentAssignment}}/>);
+  expect(view.queryByText('Rental periods')).toBeNull();
+  expect(view.container.querySelector('p')?.textContent).toContain('12:00');
+  expect(view.getByTestId('quote-due').textContent).toContain('155.00');
+  view.unmount();
 });
 
 it.each([

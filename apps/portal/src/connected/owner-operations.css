@@ -1,0 +1,31 @@
+.owner-operations{overflow-wrap:anywhere}
+.owner-operations nav.catalog-heading button{margin-left:auto}
+.owner-operations .catalog-body :is(h2,h3,li,div,fieldset,section){min-width:0}
+.owner-operations .catalog-body p{line-height:1.5}
+.owner-operations .operations-grid{display:flex;flex-wrap:wrap;gap:1px;background:var(--catalog-line)}
+.owner-operations .operations-grid>section{flex:1 1 23rem;box-sizing:border-box;background:var(--ops-paper);margin:0;border:0;padding:1.35rem clamp(.9rem,2.5vw,1.5rem)}
+.owner-operations .operations-grid :is(h2,h3){margin-bottom:.75rem}
+.owner-operations .operations-grid h3,.owner-operations .operations-grid details{margin-top:1rem}
+.owner-operations .operations-grid summary{cursor:pointer;min-height:44px;padding-block:.65rem;font-weight:600}
+.owner-operations .operations-grid summary:focus-visible{outline:3px solid var(--ops-focus);outline-offset:2px}
+.owner-operations .operations-grid :is(p,li,time){color:var(--catalog-quiet);font-size:.9rem}
+.owner-operations .operations-grid li{margin-bottom:.8rem}
+.owner-operations .operations-grid ol{padding-left:1.25rem}
+.owner-operations .operations-grid li strong{color:var(--catalog-ink)}
+.owner-operations .operations-grid p{margin:.4rem 0}
+.owner-operations .operations-grid dl{grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:1rem}
+.owner-operations .operations-actions{padding:1rem clamp(.9rem,2.5vw,1.5rem);border-bottom:1px solid var(--catalog-line)}
+.owner-operations .inventory-actions [data-action=cancel]{color:#8a1d34}
+.owner-operations .handover-notice{padding:.8rem clamp(.9rem,2.5vw,1.5rem);background:#ffefba;color:#66420a;line-height:1.5}
+.owner-operations .inventory-editor{border-bottom:1px solid var(--catalog-line)}
+.owner-operations .inventory-editor form+form{margin-top:1.25rem}
+.owner-operations .inventory-editor input[type=radio]{flex:0 0 1.2rem;width:1.2rem;min-height:1.2rem;height:1.2rem;accent-color:var(--ops-ink)}
+.owner-operations .inventory-editor .inventory-box{padding:.75rem;border:1px solid var(--catalog-line);border-radius:.55rem;cursor:pointer}
+.owner-operations .inventory-editor .inventory-box:has(:checked){background:#edffd8;border-color:var(--ops-ink)}
+.owner-operations .inventory-editor .inventory-box small{display:block;margin-top:.4rem}
+.owner-operations .catalog-body a{max-width:100%}
+@media(max-width:560px){
+  .owner-operations .catalog-tools>*{flex-basis:100%}
+  .owner-operations .inventory-row>div{max-width:100%}
+  .owner-operations nav.catalog-heading button{margin:0}
+}

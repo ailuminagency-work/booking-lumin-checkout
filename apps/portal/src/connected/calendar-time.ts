@@ -18,6 +18,9 @@ function clock(zone:string){
     return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':'+p.second;
   };
 }
+export function wallMinute(iso:string,zone:string){
+  return clock(zone)(Date.parse(iso)).slice(0,16);
+}
 export function instantLabel(iso:string,zone:string){
   return new Intl.DateTimeFormat('en-US',{timeZone:zone,month:'short',day:'numeric',year:'numeric',
     hour:'numeric',minute:'2-digit',timeZoneName:'shortOffset'}).format(new Date(iso));

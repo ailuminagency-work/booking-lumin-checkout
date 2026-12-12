@@ -89,7 +89,9 @@ async function scope(client:PoolClient,checkout:string,origin:string,request:Sco
   if(publishedIssues(calendar,JourneyDocument.parse(raw.document),contract).length)
     throw new RuntimeProblem('JOURNEY_UPDATED');
   const minimumAge=contract.periodMinutes&&raw.setup?.ageRule==='Yes'?Number(raw.setup.minimumAge):null;
-  if(contract.periodMinutes&&!['Yes','No'].includes(raw.setup?.ageRule)||
+  if(contract.periodMinutes&&(!['Yes','No'].includes(raw.setup?.ageRule)||
+       contract.businessType==='TOURS_EXPERIENCES'&&raw.setup?.paymentPolicy!=='Full payment'||
+       minimumAge!==null&&(!Number.isSafeInteger(minimumAge)||minimumAge<1||minimumAge>120))||
     ['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'].includes(contract.mode)&&raw.setup?.paymentPolicy!=='Full payment')
     throw new RuntimeProblem('CAPABILITY_UNSUPPORTED');
   const initial:Stored={website,phase:'CONFIGURE',answers:{},options:[],customer:{},quote:null,hold:null,
@@ -160,23 +162,33 @@ function runtimeCore(checkoutOrigin:string,options:RuntimeOptions){
     const {initial,state,calendar,contract}=await scope(client,checkoutOrigin,origin,request,key);
     const {quote,allocation,now}=state;
     const tenant=contract.tenantId;
+    let acknowledged=false;
     if('idempotencyKey' in command){
       const receipt=(await client.query('select request_digest,quote_id from public.website_booking_receipts '+
         'where session_hash=$1 and mutation_id=$2',[key,command.idempotencyKey])).rows[0];
       if(receipt){
         if(receipt.request_digest!==digest(command)||receipt.quote_id!==(quote?.id??null))return conflict();
-        return output(state);
+        if(state.phase!=='CONFIRMED')return output(state);
+        acknowledged=true;
       }
     }
     if('quoteId' in command&&quote?.id!==command.quoteId)return conflict();
     if(state.phase==='CONFIRMED'){
-      if(command.action!=='status'&&command.action!=='pay')return conflict();
-      const receipt=await client.query('select b.reference from public.bookings b join public.payments p on '+
-        'p.id=b.payment_id and p.tenant_id=b.tenant_id and p.booking_id=b.id where b.id=$1 and b.tenant_id=$2 '+
-        "and b.state='confirmed' and p.state='succeeded' and p.id=$3 and p.amount=$4 and p.currency=$5",
-        [allocation?.bookingId,tenant,state.paymentId,quote?.due,quote?.currency]);
-      if(receipt.rows[0]?.reference!==state.reference)throw new RuntimeProblem('PAYMENT_UNKNOWN');
-      return output(state);
+      if(!acknowledged&&command.action!=='status'&&command.action!=='pay')return conflict();
+      const receipt=await client.query('select b.reference,b.state,b.slot_start,b.slot_end,x.* from public.bookings b join public.payments p on '+
+        'p.id=b.payment_id and p.tenant_id=b.tenant_id and p.booking_id=b.id '+
+        'cross join lumin.website_current_assignment($2,$1,$3,$6,$7,$8) x where b.id=$1 and b.tenant_id=$2 '+
+        "and b.state in ('confirmed','completed','cancelled') and p.state='succeeded' and p.id=$3 and p.amount=$4 and p.currency=$5",
+        [allocation?.bookingId,tenant,state.paymentId,quote?.due,quote?.currency,state.website.siteId,state.website.versionId,quote?.id]);
+      const booking=receipt.rows[0];
+      if(!quote||booking?.reference!==state.reference)throw new RuntimeProblem('PAYMENT_UNKNOWN');
+      const start=booking.slot_start.toISOString(),end=booking.slot_end.toISOString();
+      // Keep the signed-off quote and its allocation immutable. A later move
+      // or cancellation must also be visible after a duplicate pay request.
+      const changed=start!==quote.option.start||end!==quote.option.end||booking.resource_id!==quote.option.resourceId;
+      return output({...state,phase:booking.state.toUpperCase(),...(changed?{currentAssignment:{
+        start,end,resourceId:booking.resource_id,resourceName:booking.resource_name,
+      }}:{})});
     }
     if(!calendar)return conflict();
     if(pending(state)){

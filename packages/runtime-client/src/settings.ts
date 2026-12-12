@@ -1,4 +1,5 @@
 import {OwnerInventory, SaveOwnerInventory, inventoryMatches} from '@lumin/contracts';
+import {MovePreview,OwnerOperations,PreviewOwnerMove,SaveOwnerOperation,operationMatches,ownerCommandBytes} from '@lumin/contracts';
 import {JourneyDocument,JourneyValidation,OwnerJourney,SaveJourney,matchesJourney} from '@lumin/workflow';
 import {WebsiteWorkspace,ChangeWebsite,WebsiteOrigin,StyleProposal} from '@lumin/workflow';
 import {CalendarCheck, CalendarDate, CalendarProof, OwnerCalendar, SaveOwnerCalendar, calendarMatches} from '@lumin/contracts';
@@ -12,7 +13,7 @@ export class SettingsError extends Error {
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 type Actor={token?:string; generation:number};
-type Endpoint='operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate'|'website-adaptation'|'website-adaptation/discover';
+type Endpoint='operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate'|'website-adaptation'|'website-adaptation/discover'|'owner-operations'|'owner-operations/preview';
 
 // One authentication generation covers the entire operation, including the
 // independent read after a lost response. Never resume with a different token.
@@ -94,6 +95,37 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     read:(tenant:string)=>read(tenant),
     providers:(tenant:string)=>providers(tenant),
     inventory:(tenant:string)=>inventory(tenant),
+    async readOwnerOperations(tenant:string){
+      const result=OwnerOperations.safeParse(await call(auth(),'owner-operations',tenant));
+      if(!result.success||result.data.receipt)throw new SettingsError('dependency');
+      return result.data;
+    },
+    async previewOwnerMove(tenant:string,input:PreviewOwnerMove){
+      if(!PreviewOwnerMove.safeParse(input).success)throw new SettingsError('invalid');
+      const result=MovePreview.safeParse(await call(auth(),'owner-operations/preview',tenant,input));
+      if(!result.success||result.data.bookingId!==input.bookingId||result.data.revision!==input.revision)
+        throw new SettingsError('dependency');
+      return result.data;
+    },
+    async saveOwnerOperation(tenant:string,request:SaveOwnerOperation):Promise<OwnerOperations>{
+      const actor={...auth()},parsed=SaveOwnerOperation.safeParse(request);
+      if(!parsed.success)throw new SettingsError('invalid');
+      const input=parsed.data;
+      if(!globalThis.crypto?.subtle)throw new SettingsError('unsupported');
+      const hash=await crypto.subtle.digest('SHA-256',ownerCommandBytes(input));
+      const digest=Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+      try{await call(actor,'owner-operations',tenant,input);}
+      catch(error){if(!(error instanceof SettingsError&&error.kind==='unknown'))throw error;}
+      try{
+        const result=OwnerOperations.safeParse(await call(actor,'owner-operations',tenant,undefined,'&receipt='+input.idempotencyKey));
+        if(!result.success)throw new SettingsError('unknown');
+        const view=result.data,r=view.receipt;
+        if(r&&(r.digest!==digest||[...view.leads,...view.bookings].some(o=>o.id===r.objectId&&o.revision>r.revision)))
+          throw new SettingsError('stale');
+        if(!operationMatches(view,input,digest))throw new SettingsError('unknown');
+        return view;
+      }catch(error){return reconcileError(error);}
+    },
     journey:(tenant:string,serviceId:string)=>journey(tenant,serviceId),
     website:(tenant:string,serviceId:string)=>website(tenant,serviceId),
     async discoverStyle(tenant:string,serviceId:string,url:string){

@@ -40,7 +40,9 @@ export type BookingQuote=z.infer<typeof BookingQuote>;
 // authorization is a separate, explicitly enabled staging API capability.
 export const BookingState=z.strictObject({
   website:WebsiteSession,phase:z.enum(['CONFIGURE','QUOTED','HELD','REVIEW','CONFIRMED','EXPIRED',
-    'PROCESSING','UNKNOWN','FAILED','ACTION_REQUIRED']),
+    'PROCESSING','UNKNOWN','FAILED','ACTION_REQUIRED','CANCELLED','COMPLETED']),
+  currentAssignment:z.strictObject({start:date,end:date,resourceId:id.nullable(),resourceName:z.string()})
+    .refine(a=>a.end>a.start).optional(),
   options:z.array(BookingOption),answers,customer,quote:BookingQuote.nullable(),
   hold:z.strictObject({id,expiresAt:date}).nullable(),minimumAge:z.number().int().min(1).max(120).nullable(),
   paymentId:id.nullable(),reference:z.string().min(1).nullable(),now:date,
@@ -48,7 +50,9 @@ export const BookingState=z.strictObject({
   if((s.phase==='CONFIGURE')!==(s.quote===null))return false;
   if(s.quote&&s.quote.currency!==s.website.contract.currency)return false;
   if(!['EXPIRED','CONFIGURE','QUOTED'].includes(s.phase)&&!s.hold)return false;
-  if(s.phase==='CONFIRMED')return !!s.paymentId&&!!s.reference&&!!s.customer.name&&!!s.customer.email;
+  if(['CONFIRMED','CANCELLED','COMPLETED'].includes(s.phase))
+    return !!s.paymentId&&!!s.reference&&!!s.customer.name&&!!s.customer.email;
+  if(s.currentAssignment)return false;
   return s.reference===null&&s.paymentId===null;
 });
 export type BookingState=z.infer<typeof BookingState>;

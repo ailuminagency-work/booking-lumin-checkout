@@ -151,7 +151,7 @@ try {
   assert.equal(db.port, port);
   assert.equal(db.actor, 'postgres');
   const schema = (await pool.query("select migration_head, evidence, lumin.payment_readiness_contract() as payment_ready, to_regprocedure('public.resolve_detailing_fulfillment_offer(text,text,jsonb,text)') is not null as offer_ready from public.booking_lumin_schema_attestation where id=true")).rows;
-  assert.deepEqual(schema,[{migration_head:'0170_website_payment_attestation', evidence:'core_schema_contract', payment_ready:true, offer_ready:true}]);
+  assert.deepEqual(schema,[{migration_head:'0173_owner_operations_attestation', evidence:'core_schema_contract', payment_ready:true, offer_ready:true}]);
   proof.verifiedSchema = schema[0];
   proof.postgres = db.version;
   if(ownerMode)assert.equal((await pool.query(

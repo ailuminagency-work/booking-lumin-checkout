@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {openCustomer} from './wave7-browser-host.mts';
 import {reconcile,reconcileTotals} from './wave7-reconciliation.mts';
+import {checkGuestReadback} from './wave8-guest-readback.mts';
 
 const custom='custom_000000000001';
 const address='123 Main St, Palm Beach';
@@ -236,6 +237,10 @@ export async function exerciseCustomers(fixture){
       if(duplicate)check('Two rental tabs submitted simultaneously with separate action keys. Both recovered the same receipt after one payment response was lost.');
       proof.receipts.push({...ledger,requests:test.verify(),duplicate});
       check(id+' configured, quoted, held, reviewed and confirmed. Reload and database matched.');
+      if(id==='shared'){
+        await checkGuestReadback({test,pool,site,bookingId:ledger.bookingId,date:days.arrive,fresh,stage});
+        check('Owner moved then cancelled the departure. The returning guest saw the current schedule, then cancellation with the original paid quote.');
+      }
       await persist();
     }catch(error){
       await test.incident();

@@ -131,9 +131,13 @@ export async function reconcileTotals(pool,sites){
   const counts={};
   for(const table of ['website_booking_sessions','website_test_attempts','bookings','payments','customers',
       'durable_outbox','capacity_holds','resource_reservations','refunds']){
-    const {n}=await one(pool,'select count(*)::int n from public.'+table+' where tenant_id=any($1::uuid[])',[tenants]);
+    const {n}=await one(pool,'select count(*)::int n from public.'+table+' where tenant_id=any($1::uuid[])'+
+      (table==='durable_outbox'?" and event_type='booking.confirmed'":''),[tenants]);
     assert.equal(n,table==='capacity_holds'?4:table==='refunds'?0:5,'Unexpected '+table+' count');
     counts[table]=n;
   }
-  return counts;
+  const events=await one(pool,"select count(*)::int n,count(*) filter(where event_type='booking.changed')::int changed "+
+    "from public.durable_outbox where tenant_id=any($1::uuid[])",[tenants]);
+  assert.deepEqual(events,{n:7,changed:2});
+  return {...counts,durable_outbox:events.n,confirmedEvents:counts.durable_outbox,changedEvents:events.changed};
 }

@@ -37,7 +37,7 @@ export async function reserveRuntimeGroup(pool:Pool,checkout:string,siteIds:read
       for(const {send,quoteId} of refs){
         const s=await send({action:'status'});
         if(s.website.contract.tenantId!==tenantId||s.quote?.id!==quoteId||s.quote.currency!==group.currency||
-          s.phase!==phase)return conflict();
+          (s.phase!==phase&&!(receipt&&phase==='CONFIRMED'&&s.phase==='COMPLETED')))return conflict();
         result.push(s);
       }
       const due=result.reduce((sum,s)=>sum+s.quote!.due,0);

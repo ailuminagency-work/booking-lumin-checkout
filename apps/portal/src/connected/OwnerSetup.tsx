@@ -58,7 +58,8 @@ function Summary({doc:d}:{doc:Doc}){
           {fact?.status==='confirmed'?fact.value:fact?.status==='rejected'?'Rejected · optional':'Missing · optional'}
         </dd></div>;
       })}
-      {ownerSetupQuestions(type,d.answers).map(q=><div key={q.key}><dt>{q.label}</dt><dd>{d.answers[q.key]}</dd></div>)}
+      {ownerSetupQuestions(type,d.answers).map(q=><div key={q.key}><dt>{q.label}</dt>
+        <dd>{q.key==='ageRule'&&!d.answers[q.key]?'Rental checkout disabled':d.answers[q.key]}</dd></div>)}
     </dl>
     <h2>Capabilities</h2>{capabilityList(type)}
     <p>Creating the business locks its type. Offerings and prices are setup notes only. No rates, schedules or payments go live.</p>

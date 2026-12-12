@@ -55,7 +55,13 @@ const models:Record<BusinessType, Model>={
 };
 export function ownerSetupCapabilities(type:BusinessType):string[]{return [...models[type].capabilities];}
 export function ownerSetupQuestions(type:BusinessType,answers:Record<string,string>):Question[]{
-  return models[type].questions.filter(q=>
+  const questions=models[type].questions;
+  const offersRentals=type==='TOURS_EXPERIENCES'&&['Date range','Mixed'].includes(answers.schedule??'');
+  // Existing tour profiles stay valid. An absent decision leaves rental
+  // checkout disabled. Only an explicit owner answer authorizes it.
+  const driver=offersRentals?models.VEHICLE_RENTAL.questions.filter(q=>q.key==='ageRule'||q.key==='minimumAge')
+    .map(q=>q.key==='ageRule'?{...q,label:'Minimum driver age for rentals? Leave blank to keep rentals off.'}:q):[];
+  return [...questions,...driver].filter(q=>
     !(type==='AUTO_DETAILING'&&q.key==='serviceArea'&&answers.serviceMode==='Shop')&&
     !(q.key==='minimumAge'&&answers.ageRule!=='Yes'));
 }
@@ -88,6 +94,7 @@ export function ownerSetupErrors(d:OwnerSetupDocument, through:'type'|'facts'|'q
   if(through==='questions'){
     for(const q of ownerSetupQuestions(d.businessType,d.answers)){
       const value=d.answers[q.key];
+      if(!value&&d.businessType==='TOURS_EXPERIENCES'&&q.key==='ageRule')continue;
       if(!value||!value.trim()||(q.options&&!q.options.includes(value))||
         (q.range&&(!/^(0|[1-9]\d*)$/.test(value)||Number(value)<q.range[0]||Number(value)>q.range[1])))
         errors.push(q.label+(q.range?' must be a whole number from '+q.range[0]+' to '+q.range[1]+'.':' is required.'));

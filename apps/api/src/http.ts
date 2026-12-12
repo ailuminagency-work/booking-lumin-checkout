@@ -85,6 +85,8 @@ import {OwnerInventory, SaveOwnerInventory} from '@lumin/contracts';
 import type {OwnerInventoryApi} from './owner-inventory';
 import {CalendarCheck, CalendarDate, CalendarProof, OwnerCalendar, SaveOwnerCalendar} from '@lumin/contracts';
 import type {OwnerCalendarApi} from './owner-calendar';
+import {MovePreview,OwnerOperations,PreviewOwnerMove,SaveOwnerOperation} from '@lumin/contracts';
+import type {OwnerOperationsApi} from './owner-operations';
 import {JourneyDocument,JourneyValidation,OwnerJourney,SaveJourney,JourneySession,JourneySessionRequest,type OwnerJourneyApi} from '@lumin/workflow';
 import type {BusinessCreator,BusinessProfileReader} from './business';
 import {BusinessImportDraftDetails,BusinessImportDraftReceipt,SaveBusinessImportDraft,type BusinessImportDraftApi} from './business-import-drafts';
@@ -159,6 +161,7 @@ export interface FlowHttpOptions{
  providerSettings?:ProviderSettingsApi;
  ownerInventory?:OwnerInventoryApi;
  ownerCalendar?:OwnerCalendarApi;
+ ownerOperations?:OwnerOperationsApi;
  ownerJourney?:OwnerJourneyApi;
  website?:WebsiteApi;
  booking?:ReturnType<typeof createRuntimeApi>;
@@ -629,6 +632,29 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!result.success||result.data.tenantId!==tenant||result.data.serviceId!==serviceId||
        !customerOrigins.includes(result.data.checkoutOrigin))throw new FlowError('INTERNAL_ERROR');
     send(res,200,{ok:true,data:result.data});return;
+   }
+   if(url.pathname==='/api/owner-operations'||url.pathname==='/api/owner-operations/preview'){
+    const api=options.ownerOperations;
+    if(!api)throw new FlowError('UNSUPPORTED_CONFIG');
+    const tenant=Uuid.parse(url.searchParams.get('tenantId')).toLowerCase();
+    const key=req.method==='GET'&&url.searchParams.has('receipt')?Uuid.parse(url.searchParams.get('receipt')):undefined;
+    if(url.searchParams.size!==(key?2:1)||(req.method!=='GET'&&req.method!=='POST')||
+       (req.method==='GET'&&(req.headers['transfer-encoding']!==undefined||
+        (req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))))
+      throw new FlowError('INVALID_REQUEST');
+    const body=req.method==='POST'?await jsonBody(req,8192):undefined;
+    if(body!==undefined&&!postgresV2Strings(body))throw new FlowError('INVALID_REQUEST');
+    if(url.pathname.endsWith('/preview')){
+     const input=PreviewOwnerMove.parse(body);
+     const preview=MovePreview.safeParse(await api.preview(actor,tenant,input));
+     if(!preview.success||preview.data.tenantId!==tenant||preview.data.bookingId!==input.bookingId||
+       preview.data.revision!==input.revision)throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:preview.data});return;
+    }
+    const data=OwnerOperations.safeParse(req.method==='GET'?await api.read(actor,tenant,key):
+      await api.write(actor,tenant,SaveOwnerOperation.parse(body)));
+    if(!data.success||data.data.tenantId!==tenant)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:data.data});return;
    }
    if(url.pathname==='/api/owner-calendar'||url.pathname==='/api/owner-calendar/check'){
     const api=options.ownerCalendar;

@@ -33,6 +33,7 @@ const titles: Record<BookingState['phase'],string> = {
   CONFIGURE:'Choose your options', QUOTED:'Review your selection', HELD:'Your details', REVIEW:'Review booking',
   CONFIRMED:'Booking confirmed', EXPIRED:'Selection expired', PROCESSING:'Payment processing', UNKNOWN:'Payment status unknown',
   FAILED:'Payment failed', ACTION_REQUIRED:'Payment action required',
+  COMPLETED:'Booking completed', CANCELLED:'Booking cancelled',
 };
 const waiting: Partial<Record<BookingState['phase'],BookingProblem>> = {
   PROCESSING:'PAYMENT_PROCESSING',UNKNOWN:'PAYMENT_UNKNOWN',ACTION_REQUIRED:'PAYMENT_ACTION_REQUIRED',FAILED:'PAYMENT_FAILED',
@@ -242,8 +243,10 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
       {busy && <p role="status">{pendingText[busy]}</p>}
       {blocked ? <button type="button" disabled={!!busy} onClick={check}>Check status</button> :
         <fieldset className="booking-body" disabled={!!busy}>
-          {phase==='CONFIRMED' && <div className="site-example" role="status">
+          {state.reference && <div className="site-example" role="status">
             Booking reference · <strong data-testid="booking-reference">{state.reference}</strong>
+            {phase==='CANCELLED' && <p>The reservation was cancelled. The test payment remains recorded.</p>}
+            {state.currentAssignment && phase==='CONFIRMED' && <p>The business updated your reservation. The current details are below.</p>}
             <p>This is a test reservation. No real money was charged.</p>
           </div>}
           {quote && <BookingSummary state={state}/>}

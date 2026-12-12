@@ -56,6 +56,7 @@ import {createOperatingSettingsApi} from './operating-settings';
 import {createProviderSettingsApi} from './provider-settings';
 import {createOwnerInventoryApi} from './owner-inventory';
 import {createOwnerCalendarApi} from './owner-calendar';
+import {createOwnerOperationsApi} from './owner-operations';
 import {createOwnerJourneyApi} from './owner-journey';
 import {createRuntimeApi} from './customer-runtime';
 import {createWebsiteApi} from './website-adaptation';
@@ -243,6 +244,9 @@ function main(): void {
       ?{ownerInventory:createOwnerInventoryApi(pool)}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&
       process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'?{ownerCalendar:createOwnerCalendarApi(pool)}:{}),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&
+      process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'&&process.env.BOOKING_LUMIN_OWNER_OPERATIONS==='1'
+      ?{ownerOperations:createOwnerOperationsApi(pool)}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'&&
       process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&process.env.BOOKING_LUMIN_OWNER_JOURNEY==='1'&&
       customerOrigins.includes('https://booking-lumin-checkout-staging-staging.up.railway.app')
