@@ -1,5 +1,6 @@
 import {OwnerInventory, SaveOwnerInventory, inventoryMatches} from '@lumin/contracts';
 import {JourneyDocument,JourneyValidation,OwnerJourney,SaveJourney,matchesJourney} from '@lumin/workflow';
+import {WebsiteWorkspace,ChangeWebsite,WebsiteOrigin,StyleProposal} from '@lumin/workflow';
 import {CalendarCheck, CalendarDate, CalendarProof, OwnerCalendar, SaveOwnerCalendar, calendarMatches} from '@lumin/contracts';
 import {OperatingSettings, operatingSettingsMatch, SaveOperatingSettings, ProviderSettingsRequest, ProviderSettingsState} from '@lumin/contracts';
 
@@ -11,7 +12,7 @@ export class SettingsError extends Error {
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 type Actor={token?:string; generation:number};
-type Endpoint='operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate';
+type Endpoint='operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate'|'website-adaptation'|'website-adaptation/discover';
 
 // One authentication generation covers the entire operation, including the
 // independent read after a lost response. Never resume with a different token.
@@ -79,6 +80,12 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     if(!result.success||result.data.intent)throw new SettingsError('dependency');
     return result.data;
   }
+  async function website(tenant:string,serviceId:string,actor={...auth()}){
+    if(!uuid.test(serviceId))throw new SettingsError('invalid');
+    const result=WebsiteWorkspace.safeParse(await call(actor,'website-adaptation',tenant,undefined,'&serviceId='+serviceId));
+    if(!result.success||result.data.serviceId!==serviceId.toLowerCase())throw new SettingsError('dependency');
+    return result.data;
+  }
   const reconcileError=(error:unknown):never=>{
     if(error instanceof SettingsError&&['session','forbidden','stale'].includes(error.kind))throw error;
     throw new SettingsError('unknown');
@@ -88,6 +95,35 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     providers:(tenant:string)=>providers(tenant),
     inventory:(tenant:string)=>inventory(tenant),
     journey:(tenant:string,serviceId:string)=>journey(tenant,serviceId),
+    website:(tenant:string,serviceId:string)=>website(tenant,serviceId),
+    async discoverStyle(tenant:string,serviceId:string,url:string){
+      if(!uuid.test(serviceId)||!WebsiteOrigin.safeParse(url).success)throw new SettingsError('invalid');
+      const result=await call({...auth()},'website-adaptation/discover',tenant,{serviceId,url}) as Record<string,unknown>;
+      const proposal=StyleProposal.safeParse(result.proposal);
+      if(result.origin!==url||result.serviceId!==serviceId||!proposal.success)throw new SettingsError('dependency');
+      return proposal.data;
+    },
+    async changeWebsite(tenant:string,request:ChangeWebsite){
+      const actor={...auth()},parsed=ChangeWebsite.safeParse(request);
+      if(!parsed.success)throw new SettingsError('invalid');
+      const input=parsed.data;
+      try{
+        await call(actor,'website-adaptation',tenant,input);
+      }catch(error){
+        if(!(error instanceof SettingsError&&error.kind==='unknown'))throw error;
+      }
+      try{
+        const current=await website(tenant,input.serviceId,actor);
+        if(current.revision>input.revision+1)throw new SettingsError('stale');
+        const pin=current.installation;
+        const agrees=input.action==='save'?JSON.stringify(current.profile)===JSON.stringify(input.profile):
+          pin&&pin.installationId===input.installationId&&pin.versionId===input.versionId&&
+          current.profile?.origin===pin.origin&&!['BROKEN','UPDATE_REQUIRED'].includes(current.health);
+        if(!agrees||current.lastMutationId!==input.idempotencyKey||current.revision!==input.revision+1)
+          throw new SettingsError('unknown');
+        return current;
+      }catch(error){return reconcileError(error);}
+    },
     async validateJourney(tenant:string,document:JourneyDocument){
       const input=JourneyDocument.safeParse(document);
       if(!input.success)throw new SettingsError('invalid');

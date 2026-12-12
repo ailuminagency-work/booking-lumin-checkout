@@ -1,4 +1,25 @@
 import {JourneySession,JourneySessionRequest} from '@lumin/workflow';
+import {WebsiteSession} from '@lumin/workflow';
+
+/** Public presentation only. No secrets, owner session, payment or booking methods. */
+export async function readWebsiteSession(apiOrigin:string,siteId:string,transport:typeof fetch=fetch){
+  const key=WebsiteSession.shape.siteId.parse(siteId);
+  if(!URL.canParse(apiOrigin)||new URL(apiOrigin).origin!==apiOrigin||
+     (!apiOrigin.startsWith('https://')&&!/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(apiOrigin)))
+    throw new Error('Unavailable');
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+    const response=await transport(apiOrigin+'/api/website-session',{
+      method:'POST',headers:{'Content-Type':'text/plain'},credentials:'omit',cache:'no-store',
+      redirect:'error',referrerPolicy:'origin',signal:controller.signal,body:JSON.stringify({siteId:key}),
+    });
+    if(response.status!==200)throw new Error('Unavailable');
+    const body=await response.json();
+    const session=WebsiteSession.parse(body?.data);
+    if(controller.signal.aborted||body?.ok!==true||session.siteId!==key)throw new Error('Unavailable');
+    return session;
+  }finally{clearTimeout(timer);}
+}
 
 export async function readJourneySession(apiOrigin:string,installationId:string,token:string|null,transport:typeof fetch=fetch){
   const input=JourneySessionRequest.parse({installationId,token});

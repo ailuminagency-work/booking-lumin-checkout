@@ -13,7 +13,7 @@ const explanations:Record<string,string>={
 
 // Both owner preview and the published staging reader exercise the very same
 // conditional form. This surface never generates slots, quotes or receipts.
-export function JourneySurface({contract,versionId}:{contract:JourneyContract;versionId?:string}){
+export function JourneySurface({contract,versionId,showProgress=false}:{contract:JourneyContract;versionId?:string;showProgress?:boolean}){
   const [answers,setAnswers]=useState<Answers>(()=>Object.fromEntries(
     contract.steps.filter(s=>s.required&&s.inputType==='select'&&s.choices.length===1&&
       ['package','category','pickup_location','location'].includes(s.kind)).map(s=>[s.id,s.choices[0]!.id])));
@@ -22,12 +22,22 @@ export function JourneySurface({contract,versionId}:{contract:JourneyContract;ve
     for(const s of contract.steps)if(!journeyVisible(s,next))delete next[s.id];
     return next;
   });
+  const visible=contract.steps.filter(s=>journeyVisible(s,answers));
+  const fields=showProgress?visible.filter(s=>s.required&&s.inputType!=='none'&&(s.inputType!=='select'||s.choices.length)):[];
+  const filled=fields.filter(s=>{
+    const value=answers[s.id];
+    return Array.isArray(value)?value.length>0:String(value??'').trim().length>0;
+  }).length;
   return <div className="journey-surface" data-testid="journey-surface" data-version={versionId}>
     <h2>{contract.serviceName}</h2>
     <p>{contract.timezone} · {contract.currency} · {contract.periodMinutes?
       contract.minPeriods+'–'+contract.maxPeriods+' rental periods':contract.durationMinutes+' min'}</p>
     <p>Test form · Use fictional details. No booking, payment or submission is made here.</p>
-    {contract.steps.filter(s=>journeyVisible(s,answers)).map(s=>{
+    {fields.length>0&&<label className="journey-progress">
+      {filled} of {fields.length} required preview fields filled
+      <progress value={filled} max={fields.length}/>
+    </label>}
+    {visible.map(s=>{
       const v=answers[s.id],selected=Array.isArray(v)?v:[];
       const label=s.kind==='guests'?'Guest count':s.label;
       return <section key={s.id} data-field={s.id}>

@@ -1,6 +1,8 @@
 import {describe,expect,it} from 'vitest';
 import {OwnerCalendar,type InventoryService,type InventoryResource} from '@lumin/contracts';
 import {createWorkflowEngine} from './engine';
+import {checkWebsitePreview} from './websiteAssurance';
+import {SiteVariant,type SiteProfile,type WebsiteWorkspace} from './websiteAdaptation';
 import {
   JourneyContract,JourneyDocument,JourneyStep,compileJourney,defaultJourney,inspectJourney,inspectJourneyStructure,
   journeyVisible,journeyWorkflow,
@@ -48,6 +50,49 @@ function fixture(mode:Exclude<InventoryService['mode'],'RESERVATION_GROUP'>='CON
   return {state,doc,insert,service:state.inventory.services[0]!,resource:state.inventory.resources[0]!,
     compile:()=>compileJourney(state,doc),issues:()=>inspectJourney(state,doc)};
 }
+
+describe('independent preview assurance',()=>{
+  const origin='https://site.example.test';
+  const profile:SiteProfile={origin,platform:'generic',headingFont:'Cal Sans',bodyFont:'Inter',surface:'#ffffff',
+    text:'#191919',primary:'#033d4a',secondary:'#012830',radius:24,spacing:12,card:'flat',input:'outlined',
+    button:'pill',motion:'none',mobile:390,tablet:810,desktop:1200,componentRefs:[]};
+  const {doc,compile}=fixture();
+  const contract=compile();
+  const ids={siteId:id(9),installationId:id(10),versionId:id(11)};
+  const version={versionId:ids.versionId,revision:2,publishedAt:'2030-01-01T00:00:00Z',document:doc,contract};
+  const owner:WebsiteWorkspace={tenantId,serviceId,revision:2,lastMutationId:id(12),profile,
+    installation:{...ids,origin,compatibility:1},health:'HEALTHY',issues:[]};
+  const observed={origin,response:{...ids,revision:2,profile,contract},renderedVersion:ids.versionId,
+    states:SiteVariant.options,fields:contract.steps.map(s=>s.id),calls:['/api/website-session'],interactiveAuthority:[],
+    usableInputs:contract.steps.filter(s=>s.inputType!=='none').map(s=>s.id)};
+  it('blocks a missing required input even when its label is still rendered',()=>{
+    const name=contract.steps.find(s=>s.kind==='name')!.id;
+    const result=checkWebsitePreview(owner,version,{...observed,usableInputs:observed.usableInputs.filter(id=>id!==name)});
+    expect(result.status).toBe('BROKEN');
+    expect(result.issues).toContain('MISSING_INPUT_'+name);
+  });
+  it('allows visual variation while keeping transactions disabled and unobserved evidence unknown',()=>{
+    expect(checkWebsitePreview(owner,version).status).toBe('UNKNOWN');
+    const revised={...profile,primary:'#002244'};
+    expect(checkWebsitePreview({...owner,profile:revised},version,
+      {...observed,response:{...observed.response,profile:revised}})).toMatchObject({status:'HEALTHY',transactionSupported:false});
+    expect(checkWebsitePreview(owner,version,{...observed,requiredIntegration:'unknown'}).status).toBe('UNKNOWN');
+    expect(checkWebsitePreview(owner,version,{...observed,renderedVersion:id(8)}).status).toBe('UPDATE_REQUIRED');
+  });
+  it.each([['availability','AVAILABILITY_NOT_AUTHORITATIVE'],['quote','NON_AUTHORITATIVE_PRICE'],
+    ['hold','HOLD_REQUIRED'],['confirmation','CONFIRMATION_NOT_AUTHORITATIVE'],['payment','PAYMENT_NOT_AUTHORITATIVE']])(
+    'blocks local authority for %s',(kind,issue)=>{
+      const result=checkWebsitePreview(owner,version,{...observed,interactiveAuthority:[contract.steps.find(s=>s.kind===kind)!.id]});
+      expect(result.status).toBe('BROKEN');expect(result.issues).toContain(issue);
+    });
+  it('blocks stale identity, missing methods, unhandled expiry and disconnected dependencies',()=>{
+    for(const delta of [{calls:[]},{calls:[...observed.calls,'/charge']},{requiredIntegration:'disconnected' as const},
+      {states:observed.states.filter(s=>s!=='HOLD_EXPIRED')},{origin:'https://other.example.test'},{fields:[]},
+      {response:{...observed.response,contract:{...contract,requiredOperations:[]}}}]){
+      expect(checkWebsitePreview(owner,version,{...observed,...delta}).status).toBe('BROKEN');
+    }
+  });
+});
 
 describe('owner journey server compiler',()=>{
   it('requires enough shared operating time and distinguishes catalog answers from contact details',()=>{

@@ -64,7 +64,11 @@ function isNavigation(path, accept) {
   return /(?:^|,)\s*text\/html(?:\s*[;,]|\s*$)/i.test(accept ?? '');
 }
 
-export async function createFrontendServer(app, directory) {
+export async function createFrontendServer(app, directory, {
+  embedOrigins = (process.env.BOOKING_LUMIN_EMBED_ORIGINS ?? '').split(',').map(s => s.trim()),
+} = {}) {
+  const allowed = new Set(embedOrigins.filter(s => URL.canParse(s) && new URL(s).origin === s &&
+    s.startsWith('https://') && !s.includes('*')));
   if (!applications.has(app)) throw new Error('Unknown frontend application.');
   if (!(await lstat(directory)).isDirectory()) throw new Error('Invalid frontend build directory.');
   const files = new Map();
@@ -115,6 +119,11 @@ export async function createFrontendServer(app, directory) {
       return;
     }
     response.setHeader('Content-Type', file.contentType);
+    if (app === 'checkout' && path === '/journey-embed.js') {
+      response.setHeader('Vary', 'Origin');
+      const site = request.headers.origin;
+      if (allowed.has(site)) response.setHeader('Access-Control-Allow-Origin', site);
+    }
     response.setHeader('Content-Length', file.size);
     if (file.immutable) response.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     if (file === index) response.setHeader('Vary', 'Accept');

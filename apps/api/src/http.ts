@@ -105,6 +105,7 @@ import { handleRosterRoute } from "./roster-http";
 import { createServer,type IncomingMessage,type ServerResponse } from "node:http";
 import { createHash,randomBytes,randomUUID } from "node:crypto";
 import { z } from "zod";
+import {ChangeWebsite,WebsiteSession,WebsiteWorkspace,WebsiteOrigin,StyleProposal,type WebsiteApi} from '@lumin/workflow';
 import { normalizeConfigurablePublication } from "@lumin/workflow";
 import { ConditionalCustomerFieldRequestInput,SavePaidConditionalCustomerFieldDraft,CustomerFieldRequestInput,PublishPaidOption,PaidSimpleDraftList,Uuid,PublishPaidSimpleDraft,SavePaidCustomerFieldDraft,SavePaidSimpleDraft,PublishPaidSimple,SaveConfigurableDraft,postgresV2Strings,SaveDraft,PublishDraft,RequestInput,RpcResults,OwnerBookingCancelInput,type FlowRpc } from "./contracts";
 import { FlowError,type FlowCode,type FlowRepository,type TenantProfileReader,type AvailabilityReader } from "./repository";
@@ -157,6 +158,8 @@ export interface FlowHttpOptions{
  ownerInventory?:OwnerInventoryApi;
  ownerCalendar?:OwnerCalendarApi;
  ownerJourney?:OwnerJourneyApi;
+ website?:WebsiteApi;
+ websiteDiscoveryStyle?:(url:string)=>Promise<StyleProposal>;
  ownerSetupDiscovery?:(websiteUrl:string)=>Promise<OwnerSetupDiscovery>;
  businessProfileInitialize?:BusinessProfileInitializer;
  businessCreate?:BusinessCreator;
@@ -231,8 +234,9 @@ export interface FlowHttpOptions{
 function bearer(req:IncomingMessage){const h=req.headers.authorization;if(typeof h!=="string"||!/^Bearer [A-Za-z0-9._~-]{16,4096}$/.test(h))throw new FlowError("UNAUTHENTICATED");return h.slice(7);}
 export const tokenHash=(token:string)=>createHash("sha256").update(token).digest("hex");
 function send(res:ServerResponse,status:number,value:unknown){res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value));}
-function jsonBody(req:IncomingMessage,maxBytes=32768):Promise<unknown>{
- if(!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers["content-type"]??""))throw new FlowError("INVALID_REQUEST");
+function jsonBody(req:IncomingMessage,maxBytes=32768,plain=false):Promise<unknown>{
+ const type=plain?/^text\/plain(?:;\s*charset=utf-8)?$/i:/^application\/json(?:;\s*charset=utf-8)?$/i;
+ if(!type.test(req.headers["content-type"]??""))throw new FlowError("INVALID_REQUEST");
  return new Promise((resolve,reject)=>{let bytes=0;const chunks:Buffer[]=[];let failed=false;
   req.on("data",(chunk:Buffer)=>{bytes+=chunk.length;if(bytes>maxBytes){if(!failed){failed=true;reject(new FlowError("INVALID_REQUEST"));}return;}if(!failed)chunks.push(chunk);});
   req.on("end",()=>{if(failed)return;try{resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));}catch{reject(new FlowError("INVALID_REQUEST"));}});
@@ -256,6 +260,20 @@ export function createFlowHttpServer(options:FlowHttpOptions){
    if(serveReleaseMetadata(req,res,url.pathname,releaseMetadata))return;
    if(url.pathname==="/health"&&req.method==="GET"){send(res,200,{ok:true,data:{mode:"LOCAL_HARNESS",providerConnections:false}});return;}
    const detailingFulfillment=isDetailingFulfillmentPath(url.pathname);
+   // A site is authorized for its own preview only. Never add its origin to
+   // the Checkout or Portal allowlist. No credentials or session token here.
+   if(url.pathname==='/api/website-session'){
+    const origin=WebsiteOrigin.safeParse(req.headers.origin);
+    if(!options.website||!origin.success||req.headers.authorization!==undefined||req.headers.cookie!==undefined)
+      throw new FlowError('FORBIDDEN');
+    if(req.method!=='POST'||url.search)throw new FlowError('INVALID_REQUEST');
+    const {siteId}=z.strictObject({siteId:Uuid}).parse(await jsonBody(req,128,true));
+    const result=WebsiteSession.safeParse(await options.website.session(origin.data,siteId));
+    if(!result.success||result.data.siteId!==siteId||result.data.profile.origin!==origin.data)
+      throw new FlowError('INTERNAL_ERROR');
+    res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Origin',origin.data);
+    send(res,200,{ok:true,data:result.data});return;
+   }
    const rentalHoldReference=isRentalHoldReferencePath(url.pathname);
    const customer=url.pathname==='/api/journey-session'||detailingFulfillment||rentalHoldReference||url.pathname.startsWith('/api/public/paid-journey-customer-field-flow-sessions/')||url.pathname.startsWith('/api/public/paid-journey-customer-field-installations/')||url.pathname.startsWith('/api/paid-journey-flow-sessions/')||url.pathname.startsWith('/api/paid-journey-installations/')||url.pathname.startsWith("/api/detailing-installations/")||url.pathname.startsWith("/api/detailing-flow-sessions/")||url.pathname.startsWith("/api/installations/")||url.pathname.startsWith("/api/flow-sessions/");
    const origin=originHeader(req,customer?customerOrigins:ownerOrigins);
@@ -538,6 +556,34 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     }throw new FlowError("NOT_AVAILABLE");
    }
    const actor=await owner();
+   if(url.pathname==='/api/website-adaptation'||url.pathname==='/api/website-adaptation/discover'){
+    const api=options.website;
+    if(!api)throw new FlowError('UNSUPPORTED_CONFIG');
+    const tenant=Uuid.parse(url.searchParams.get('tenantId')).toLowerCase();
+    const reading=req.method==='GET',discover=url.pathname.endsWith('/discover');
+    if(reading?(discover||url.searchParams.size!==2||req.headers['transfer-encoding']!==undefined||
+       (req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')):
+       req.method!=='POST'||url.searchParams.size!==1)throw new FlowError('INVALID_REQUEST');
+    const raw=reading?undefined:await jsonBody(req,16384);
+    if(discover){
+      if(!options.websiteDiscoveryStyle)throw new FlowError('UNSUPPORTED_CONFIG');
+      const {serviceId,url:site}=z.strictObject({serviceId:Uuid,url:WebsiteOrigin}).parse(raw);
+      const current=await api.read(actor,tenant,serviceId);
+      if(current.tenantId!==tenant||current.serviceId!==serviceId)throw new FlowError('FORBIDDEN');
+      const key='style:'+actor;
+      let budget=discoveryLimits.get(key);
+      if(!budget||instant-budget.start>=60000){budget={start:instant,count:0};discoveryLimits.set(key,budget);}
+      if(++budget.count>6)throw new FlowError('RATE_LIMITED');
+      const proposal=StyleProposal.safeParse(await options.websiteDiscoveryStyle(site));
+      if(!proposal.success)throw new FlowError('NOT_AVAILABLE');
+      send(res,200,{ok:true,data:{tenantId:tenant,serviceId,origin:site,proposal:proposal.data}});return;
+    }
+    const change=reading?null:ChangeWebsite.parse(raw);
+    const serviceId=change?.serviceId??Uuid.parse(url.searchParams.get('serviceId')).toLowerCase();
+    const result=WebsiteWorkspace.safeParse(change?await api.write(actor,tenant,change):await api.read(actor,tenant,serviceId));
+    if(!result.success||result.data.tenantId!==tenant||result.data.serviceId!==serviceId)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:result.data});return;
+   }
    if(url.pathname==='/api/owner-journey'||url.pathname==='/api/owner-journey/validate'){
     const api=options.ownerJourney;
     if(!api)throw new FlowError('UNSUPPORTED_CONFIG');

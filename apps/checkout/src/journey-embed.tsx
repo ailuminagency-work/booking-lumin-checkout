@@ -1,0 +1,127 @@
+import { Component, useEffect, useState, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { readPublicRuntimeConfig, readWebsiteSession } from '@lumin/runtime-client';
+import { WebsiteOrigin, type SiteVariant, type WebsiteSession } from '@lumin/workflow';
+import { AdaptedJourney } from '@lumin/flow-ui';
+import css from '@lumin/flow-ui/src/adapted-journey.css?inline';
+
+// Only these public build settings can reach the standalone website module.
+function previewOrigin() {
+  if (import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING !== 'true') return;
+  try {
+    const config = readPublicRuntimeConfig({
+      VITE_RUNTIME_ENV: import.meta.env.VITE_RUNTIME_ENV,
+      VITE_RUNTIME_MODE: import.meta.env.VITE_RUNTIME_MODE,
+      VITE_API_ORIGIN: import.meta.env.VITE_API_ORIGIN,
+      VITE_FLOW_API_URL: import.meta.env.VITE_FLOW_API_URL,
+    });
+    if (config.environment === 'staging' && config.mode === 'supabase'
+        && WebsiteOrigin.safeParse(window.location.origin).success) return config.flowApiOrigin;
+  } catch {
+    return;
+  }
+}
+
+function Notice({retry}: {retry?: () => void}) {
+  return <div className="journey-start" role="alert">
+    <strong>Staging preview unavailable</strong>
+    <p>We could not verify the form for this site. No reservation or payment was made.</p>
+    {retry && <button type="button" onClick={retry}>Retry</button>}
+  </div>;
+}
+
+class PreviewBoundary extends Component<{children: ReactNode; retry: () => void}> {
+  override state = {failed: false};
+  static getDerivedStateFromError() { return {failed: true}; }
+  override render() {
+    return this.state.failed ? <Notice retry={this.props.retry}/> : this.props.children;
+  }
+}
+
+function Reader({siteId, api, retry}: {siteId: string; api: string; retry: () => void}) {
+  const [session, setSession] = useState<WebsiteSession | 'failed'>();
+  const [variant, change] = useState<SiteVariant>('READY');
+  useEffect(() => {
+    const controller = new AbortController();
+    const {signal} = controller;
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setSession('failed');
+    }, 12000);
+    const transport: typeof fetch = (input, init) => fetch(input, {
+      ...init, credentials: 'omit', referrerPolicy: 'no-referrer', signal,
+    });
+    void readWebsiteSession(api, siteId, transport).then(value => {
+      if (signal.aborted) return;
+      if (value.profile.origin !== window.location.origin || value.siteId !== siteId ||
+          value.contract.runtimeScope !== 'preview_only') {
+        setSession('failed');
+        return;
+      }
+      setSession(value);
+    }).catch(() => {
+      if (!signal.aborted) setSession('failed');
+    }).finally(() => window.clearTimeout(timeout));
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [api, siteId]);
+  if (session === 'failed') return <Notice retry={retry}/>;
+  if (!session) return <div className="journey-start" role="status">Checking the staging preview…</div>;
+  return <AdaptedJourney contract={session.contract} versionId={session.versionId} profile={session.profile}
+    variant={variant} onVariantChange={change}/>;
+}
+
+function Installation({siteId}: {siteId: string}) {
+  const [attempt, next] = useState(0);
+  const api = previewOrigin();
+  if (!api) return <Notice/>;
+  const retry = () => next(n => n + 1);
+  return <PreviewBoundary key={attempt} retry={retry}>
+    <Reader siteId={siteId} api={api} retry={retry}/>
+  </PreviewBoundary>;
+}
+
+// Scope state, form values and styles to this installation. Builder remounts
+// replace only roots owned by this module. Late cleanup never removes a newer mount.
+const owned = new WeakMap<HTMLElement, {shadow: ShadowRoot; dispose?: () => void}>();
+export function mount(target: HTMLElement, siteId: string): () => void {
+  if (!(target instanceof HTMLElement) || target.ownerDocument !== document)
+    throw new TypeError('Use a local booking container.');
+  const owner = owned.get(target) ?? {shadow: target.attachShadow({mode: 'open'})};
+  owner.dispose?.();
+  owned.set(target, owner);
+  const root = createRoot(owner.shadow);
+  const dispose = () => {
+    if (owner.dispose !== dispose) return;
+    delete owner.dispose;
+    root.unmount();
+  };
+  owner.dispose = dispose;
+  root.render(<><style>{css}</style><Installation siteId={siteId}/></>);
+  return dispose;
+}
+
+// Framer can load this module once using a module script and render the
+// element declaratively. Attribute changes never reuse the prior form state.
+const tag = 'lumin-journey-preview';
+if (typeof window !== 'undefined' && window.customElements && previewOrigin() && !customElements.get(tag)) {
+  customElements.define(tag, class extends HTMLElement {
+    static observedAttributes = ['site-id'];
+    private release?: () => void;
+    connectedCallback() {
+      if (this.isConnected && this.ownerDocument === document)
+        this.release = mount(this, this.getAttribute('site-id') ?? '');
+    }
+    disconnectedCallback() {
+      this.release?.();
+      this.release = undefined;
+    }
+    attributeChangedCallback(_name: string, before: string | null, after: string | null) {
+      // Upgrading an already connected tag fires observed attributes first.
+      // The initial connection below that upgrade owns the first read.
+      if (before !== after && this.release && this.isConnected) this.connectedCallback();
+    }
+  });
+}

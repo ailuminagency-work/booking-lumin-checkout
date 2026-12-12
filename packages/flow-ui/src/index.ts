@@ -7,3 +7,4 @@ export * from './rosterClient';
 export * from './modeDocument';
 export * from './ConditionalCustomerFieldForm';
 export * from './JourneySurface';
+export * from './AdaptedJourney';

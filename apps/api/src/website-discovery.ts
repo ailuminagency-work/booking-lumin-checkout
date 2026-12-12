@@ -3,6 +3,7 @@ import {request as httpsRequest} from 'node:https';
 import type {ClientRequest,IncomingMessage} from 'node:http';
 import type {RequestOptions} from 'node:https';
 import {defaultTreeAdapter,parse} from 'parse5';
+import {extractStyleProposal} from './website-style';
 import {BusinessImportWebsiteUrl,CreateBusinessImportDraft,type CreateBusinessImportDraft as Draft} from '@lumin/contracts';
 import {FlowError} from './repository';
 import {extractOwnerSetupDiscovery} from './owner-setup-discovery';
@@ -132,6 +133,11 @@ export function createWebsiteDiscovery(dependencies:DiscoveryDependencies={}){
     const {url,html,observedAt}=await read(websiteUrl);
     return extractPendingWebsiteDraft(url,html,observedAt);
   };
+}
+
+export function createStyleDiscovery(dependencies:DiscoveryDependencies={}){
+  const read=createPageReader(dependencies);
+  return async(websiteUrl:string)=>extractStyleProposal((await read(websiteUrl)).html);
 }
 
 export function createOwnerSetupDiscovery(dependencies:DiscoveryDependencies={}){

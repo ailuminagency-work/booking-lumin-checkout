@@ -6,6 +6,7 @@ import {defaultJourney,JourneyDocument,type JourneyContract,type OwnerJourney,ty
 import {JourneySurface} from '@lumin/flow-ui';
 import {configuredStagingCheckoutOrigin} from './stagingCheckoutOrigin';
 import {JourneyEditor} from './JourneyEditor';
+import {WebsiteAdaptation} from './WebsiteAdaptation';
 import {modeNames} from './InventoryForms';
 import './service-catalog.css';
 import '@lumin/flow-ui/src/journey-surface.css';
@@ -31,6 +32,7 @@ const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 export function OwnerJourneyPage(props:Props){
   const [params,select]=useSearchParams();
   const [attempt,setAttempt]=useState(0);
+  const [website,openWebsite]=useState(false);
   const selected=params.get('service');
   const [result,setResult]=useState<Loaded|'empty'>();
   const [error,setError]=useState('');
@@ -72,15 +74,15 @@ export function OwnerJourneyPage(props:Props){
          {' '}<Link to="/services">Services &amp; Pricing</Link></div>:
        !result||result.service.id!==selected?<p className="catalog-message" role="status">Loading your offering and form…</p>:
        <Composer key={result.service.id} {...props} {...result} reload={reload}
-         choose={service=>select({service})}/>}
+         website={website} openWebsite={openWebsite} choose={service=>select({service})}/>}
     </section>
     <p><Link to="/embed/legacy">Earlier forms</Link></p>
   </section>;
 }
 
 type Decision='publish'|'rollback';
-type ComposerProps=Props&Loaded&{choose:(id:string)=>void;reload:()=>void};
-function Composer({client,tenantId,inventory,service,workspace,initial,choose,reload,edits}:ComposerProps){
+type ComposerProps=Props&Loaded&{choose:(id:string)=>void;reload:()=>void;website:boolean;openWebsite:(value:boolean)=>void};
+function Composer({client,tenantId,inventory,service,workspace,initial,choose,reload,edits,website,openWebsite}:ComposerProps){
   const key=tenantId+'/'+service.id;
   const [retained]=useState(()=>edits.get(key));
   const stale=!!retained&&(retained.revision!==workspace.revision||retained.inventoryRevision!==workspace.inventoryRevision||
@@ -174,6 +176,12 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       requestAnimationFrame(()=>notice.current?.focus());
     }
   }
+  if(website&&active)return <>
+    <div className="catalog-heading"><label className="catalog-search">Offering
+      <select aria-label="Offering" disabled value={service.id}><option value={service.id}>{service.name}</option></select>
+    </label></div>
+    <WebsiteAdaptation client={client} journey={snapshot} version={active} reload={reload} close={()=>{openWebsite(false);reload();}}/>
+  </>;
   return <>
     <div className="catalog-heading">
       <label className="catalog-search">Offering<select aria-label="Offering" value={service.id}
@@ -202,7 +210,8 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
           <div><dt>Published version</dt><dd>{active?.versionId??'Not published'}</dd></div>
           <div><dt>Published on</dt><dd>{active?new Date(active.publishedAt).toLocaleString():'—'}</dd></div>
           <div><dt>Form</dt><dd>{draft.steps.length} steps · {published?'Matches publication':active?'Different from publication':'Draft only'}</dd></div>
-          <div><dt>Installation</dt><dd>{!active?'No version bound':snapshot.publishedIssues.length?'Update required':'Version bound · Website health unknown'}</dd></div>
+          <div><dt>Installation</dt><dd>{!active?'No version bound':snapshot.publishedIssues.length?'Update required':
+            import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true'?'Version bound · Check website status':'Version bound · Website health unknown'}</dd></div>
         </dl>
         {snapshot.publishedIssues.map(v=><p role="alert" key={v}>{v}</p>)}
         <ol className="journey-flow">{draft.steps.map(s=><li key={s.id}>{s.label}</li>)}</ol>
@@ -222,6 +231,8 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       {editing&&!draftValid.success&&<p className="catalog-message" role="alert">Enter a label for every step and check the condition values.</p>}
       {!editing&&active&&<div className="catalog-tools journey-tools">
         <button onClick={()=>show({contract:active.contract,versionId:active.versionId})}>View published version</button>
+        {import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true'&&
+          <button onClick={()=>openWebsite(true)}>Website &amp; installation</button>}
         {!snapshot.publishedIssues.length&&snapshot.installationId&&<a target="_blank" rel="noopener noreferrer"
           href={snapshot.checkoutOrigin+'/journey/installation/'+snapshot.installationId}>Open installation</a>}
         <label>Version history<select aria-label="Version history" value={history} onChange={e=>selectVersion(e.target.value)}>

@@ -41,3 +41,5 @@ export * from './paidJourneyCapabilities';
 export * from './orderedPaidJourneyAssurance';
 export * from './ownerJourney';
 export * from './journeyWorkspace';
+export * from './websiteAdaptation';
+export * from './websiteAssurance';

@@ -83,6 +83,31 @@ function verifyMutation(before:OwnerJourney,after:OwnerJourney,request:SaveJourn
     (request.action!=='save'&&after.publishedIssues.length))throw new FlowError('INTERNAL_ERROR');
 }
 
+// Website loads must validate the same publication without committing an
+// intermediate checkout session if the website binding changes during the read.
+export function prepareJourneySession(checkoutOrigin:string,source:string,installationId:string,supplied:string|null){
+  if(source!==checkoutOrigin)throw new FlowError('FORBIDDEN');
+  const params=JourneySessionRequest.safeParse({installationId,token:supplied});
+  if(!params.success)throw new FlowError('INVALID_REQUEST');
+  const token=supplied??randomBytes(32).toString('hex');
+  return async(client:PoolClient)=>{
+    const result=await client.query(
+      'select public.owner_journey_session($1::uuid,$2::text,$3::text,$4::boolean) as state',
+      [params.data.installationId,source,tokenDigest(token),supplied===null]);
+    const {calendar,document,...publicState}=result.rows[0].state;
+    const session=JourneySession.parse({...publicState,token});
+    const saved=JourneyDocument.parse(document);
+    if(session.installationId!==params.data.installationId||!matchesJourney(saved,session.contract)||
+      !equal(session.contract.workflow,journeyWorkflow(saved)))throw new FlowError('INTERNAL_ERROR');
+    if(supplied===null){
+      const inventory=readInventoryState(calendar.inventory,session.contract.tenantId);
+      const current=OwnerCalendar.parse({...calendar,inventory});
+      if(publishedIssues(current,saved,session.contract).length)throw new FlowError('CONFLICT');
+    }
+    return session;
+  };
+}
+
 export function createOwnerJourneyApi(pool:Pool,checkoutOrigin:string):OwnerJourneyApi{
   if(!origin.safeParse(checkoutOrigin).success)throw new FlowError('INVALID_REQUEST');
   async function transaction<T>(work:(client:PoolClient)=>Promise<T>):Promise<T>{
@@ -180,27 +205,7 @@ export function createOwnerJourneyApi(pool:Pool,checkoutOrigin:string):OwnerJour
       if(!document.success)throw new FlowError('INVALID_REQUEST');
       return transaction(async client=>validate(await readCalendarSnapshot(client,actor,tenant,null,1),document.data));
     },
-    session:async(source,installationId,supplied)=>{
-      if(source!==checkoutOrigin)throw new FlowError('FORBIDDEN');
-      const params=JourneySessionRequest.safeParse({installationId,token:supplied});
-      if(!params.success)throw new FlowError('INVALID_REQUEST');
-      const token=supplied??randomBytes(32).toString('hex');
-      return transaction(async client=>{
-        const result=await client.query(
-          'select public.owner_journey_session($1::uuid,$2::text,$3::text,$4::boolean) as state',
-          [params.data.installationId,source,tokenDigest(token),supplied===null]);
-        const {calendar,document,...publicState}=result.rows[0].state;
-        const session=JourneySession.parse({...publicState,token});
-        const saved=JourneyDocument.parse(document);
-        if(session.installationId!==params.data.installationId||!matchesJourney(saved,session.contract)||
-          !equal(session.contract.workflow,journeyWorkflow(saved)))throw new FlowError('INTERNAL_ERROR');
-        if(supplied===null){
-          const inventory=readInventoryState(calendar.inventory,session.contract.tenantId);
-          const current=OwnerCalendar.parse({...calendar,inventory});
-          if(publishedIssues(current,saved,session.contract).length)throw new FlowError('CONFLICT');
-        }
-        return session;
-      });
-    },
+    session:async(source,installationId,supplied)=>
+      transaction(prepareJourneySession(checkoutOrigin,source,installationId,supplied)),
   };
 }

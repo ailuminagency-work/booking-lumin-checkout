@@ -60,7 +60,8 @@ const persist=async()=>writeFile(join(report,'result.json'),JSON.stringify(proof
 await persist();
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
-  assert.equal(postgres.head,'0166_owner_journey.sql');
+  assert.ok((await readdir('supabase/migrations')).includes('0166_owner_journey.sql'));
+  assert.ok(['0166_owner_journey.sql','0167_website_adaptation.sql'].includes(postgres.head));
   await testOwnerJourney(pool);
   proof.ownerJourneyIntegrationPassed=true;
   const tables=['tenants','tenant_members','business_profiles','owner_setup_documents','bookings','payments','capacity_holds','resource_reservations','refunds'];

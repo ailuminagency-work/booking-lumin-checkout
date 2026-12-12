@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createFrontendServer } from './serve-frontend.mjs';
 
-async function withBuild(t, app) {
+async function withBuild(t, app, options) {
   const directory = await mkdtemp(join(tmpdir(), 'lumin-static-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await mkdir(join(directory, 'assets'));
@@ -14,7 +14,8 @@ async function withBuild(t, app) {
   await writeFile(join(directory, 'assets', 'index-a1234567.js'), 'export const built = true;');
   await writeFile(join(directory, 'staging-install-check.js'), 'console.log("fixture");');
   await writeFile(join(directory, '.env'), 'FIXTURE_SHOULD_NOT_BE_SERVED=true');
-  const server = await createFrontendServer(app, directory);
+  await writeFile(join(directory, 'journey-embed.js'), 'export const preview = true;');
+  const server = await createFrontendServer(app, directory, options);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => {
@@ -23,6 +24,26 @@ async function withBuild(t, app) {
   });
   return path => new URL(path, `http://127.0.0.1:${server.address().port}`);
 }
+
+test('Only the standalone Checkout module supports approved website origins',async t=>{
+  const origin='https://example.test';
+  const options={embedOrigins:[origin,'http://local.test','https://*.other.test']};
+  const checkout=await withBuild(t,'checkout',options);
+  const portal=await withBuild(t,'portal',options);
+  const read=async (url,site=origin)=>{
+    const response=await fetch(url,{headers:{origin:site}});
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('access-control-allow-credentials'),null);
+    return response.headers;
+  };
+  const headers=await read(checkout('/journey-embed.js?retry=1'));
+  assert.equal(headers.get('vary'),'Origin');
+  assert.equal(headers.get('access-control-allow-origin'),origin);
+  for(const url of [portal('/journey-embed.js'),checkout('/'),checkout('/assets/index-a1234567.js')])
+    assert.equal((await read(url)).get('access-control-allow-origin'),null);
+  for(const site of ['https://other.test','https://preview.example.test','http://local.test','https://*.other.test'])
+    assert.equal((await read(checkout('/journey-embed.js'),site)).get('access-control-allow-origin'),null);
+});
 
 test('Session wrapping keys are portal-only, same-origin, non-cacheable and short-lived',async t=>{
   const portal=await withBuild(t,'portal');

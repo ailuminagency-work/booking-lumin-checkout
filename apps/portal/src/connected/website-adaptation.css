@@ -1,0 +1,6 @@
+.site-config .site-frame{margin:0 auto 1rem;max-width:100%;min-width:0}
+.site-config .journey-row label{min-width:0}
+.site-config .journey-row small{display:block;margin-top:.25rem}
+.site-config textarea{display:block;box-sizing:border-box;width:100%;font:normal .81rem/1.5 monospace;padding:.75rem;resize:vertical;color:var(--catalog-ink);background:white;border-radius:.55rem}
+.site-config textarea:focus-visible{outline:3px solid var(--ops-focus);outline-offset:2px}
+.site-config .journey-summary p,.site-config header p{margin:.5rem 0;font-size:.9rem}
