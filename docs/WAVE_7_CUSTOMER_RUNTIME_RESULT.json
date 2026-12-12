@@ -1,0 +1,250 @@
+{
+  "status": "PASS",
+  "scope": "Built staging Checkout on intercepted synthetic websites, loopback HTTP, test provider, disposable PostgreSQL",
+  "moduleSha256": "aa7044cbb3837ed41ab3399f27fb1b62d39e8e519e9ad67324c2fec4bdfa69dd",
+  "checks": [
+    "Detailing denied unsupported service area and retained editable inputs",
+    "Invalid phone blocked before payment and customer corrected the field in place",
+    "mobile pay response lost after write recovered through Check status",
+    "mobile configured, quoted, held, reviewed and confirmed. Reload and database matched.",
+    "shop hold blocked before send recovered through Check status",
+    "shop configured, quoted, held, reviewed and confirmed. Reload and database matched.",
+    "rental pay response lost after write recovered through page reload",
+    "Two rental tabs submitted simultaneously with separate action keys. Both recovered the same receipt after one payment response was lost.",
+    "rental configured, quoted, held, reviewed and confirmed. Reload and database matched.",
+    "charter hold response lost after write recovered through Check status",
+    "charter configured, quoted, held, reviewed and confirmed. Reload and database matched.",
+    "shared customer response lost after write recovered through Check status",
+    "shared configured, quoted, held, reviewed and confirmed. Reload and database matched.",
+    "All five transactions reconciled. Each created one booking, one payment, one customer and one confirmation event."
+  ],
+  "postgres": {
+    "version": "18.6",
+    "head": "0170_website_payment_attestation.sql",
+    "migrations": 168
+  },
+  "readiness": {
+    "schemaVersion": 1,
+    "migrationHead": "0170_website_payment_attestation",
+    "evidence": "core_schema_contract"
+  },
+  "chromium": "160.0.8195.19",
+  "counts": {
+    "website_booking_sessions": 5,
+    "website_test_attempts": 5,
+    "bookings": 5,
+    "payments": 5,
+    "customers": 5,
+    "durable_outbox": 5,
+    "capacity_holds": 4,
+    "resource_reservations": 5,
+    "refunds": 0
+  },
+  "amountUnits": "minor units",
+  "layouts": {
+    "observations": 160,
+    "overflow": 0,
+    "widths": [
+      320,
+      390,
+      768,
+      1280,
+      1920
+    ],
+    "scenarios": [
+      {
+        "id": "mobile",
+        "steps": [
+          "configure",
+          "options",
+          "quoted",
+          "held",
+          "review",
+          "lost-payment-reply",
+          "confirmed"
+        ]
+      },
+      {
+        "id": "shop",
+        "steps": [
+          "configure",
+          "options",
+          "quoted",
+          "held",
+          "review",
+          "confirmed"
+        ]
+      },
+      {
+        "id": "rental",
+        "steps": [
+          "configure",
+          "options",
+          "quoted",
+          "held",
+          "review",
+          "lost-payment-reply",
+          "confirmed"
+        ]
+      },
+      {
+        "id": "charter",
+        "steps": [
+          "configure",
+          "options",
+          "quoted",
+          "held",
+          "review",
+          "confirmed"
+        ]
+      },
+      {
+        "id": "shared",
+        "steps": [
+          "configure",
+          "options",
+          "quoted",
+          "held",
+          "review",
+          "confirmed"
+        ]
+      }
+    ]
+  },
+  "recovery": {
+    "scope": "Independent database run on the same migration head using the server payment simulator and SDK test transport",
+    "checks": [
+      "Matching requests reuse quote, hold and deadline. Changed requests conflict and stale releases cannot affect replacement quotes.",
+      "Two independent sessions competed for the last detailing slot. Only the winner could submit the guest details or pay.",
+      "shared contention produced one held allocation, one rejection and no orphan draft.",
+      "A 19-person party and the last seat consume all 20 places.",
+      "rental contention produced one held allocation, one rejection and no orphan draft.",
+      "Surrounding, contained and overlapping multi-day rentals excluded. First reusable time honors 90 minutes of turnaround.",
+      "Provider UNKNOWN handled without a duplicate attempt or premature confirmation.",
+      "Provider ACTION_REQUIRED handled without a duplicate attempt or premature confirmation.",
+      "Provider PROCESSING handled without a duplicate attempt or premature confirmation.",
+      "Provider FAILED handled without a duplicate attempt or premature confirmation.",
+      "Duplicate simulator success before SDK delivery of PROCESSING reconciled on status and retry to one payment and booking.",
+      "Lost payment response recovered the original receipt, payment and notification.",
+      "Database interruption after provider success rolled back booking writes. Status then committed exactly once.",
+      "Expired allocation cannot start a payment and capacity returns to the published offering.",
+      "Earlier quote expiry releases the still-live hold without starting payment.",
+      "Provider success after hold expiry stays unresolved, without duplicate attempt or false confirmation.",
+      "A republished Journey cannot silently reuse a hold to start payment.",
+      "Previously confirmed receipt remains pinned to its original publication after the Journey changes.",
+      "A real owner price edit invalidates the quoted total before any allocation or payment."
+    ]
+  },
+  "receipts": [
+    {
+      "id": "mobile",
+      "bookingId": "c80e6c54-ca75-464e-bcf2-6cdab6251d39",
+      "reference": "LMN-W4A02E5C166C0",
+      "paymentId": "3f0cd935-b9a4-4943-bbde-8cab2681d8f4",
+      "version": "de1b01d4-70da-47ef-a86a-e99c70a0298a",
+      "quoteId": "0ca10835-a6bb-4cdc-88ab-a4e7cd7d01d0",
+      "holdId": "2952b358-a278-4a9e-a843-50db21039d35",
+      "total": 26250,
+      "currency": "USD",
+      "resource": "North bay",
+      "start": "2026-12-14T13:00:00.000Z",
+      "end": "2026-12-14T14:30:00.000Z",
+      "occupiedEnd": "2026-12-14T14:30:00.000Z",
+      "quantity": 1,
+      "history": [
+        "draft",
+        "pending_payment",
+        "confirmed"
+      ],
+      "event": "booking.confirmed"
+    },
+    {
+      "id": "shop",
+      "bookingId": "566c0a58-f0d3-4c7e-8721-5d6c62a5f368",
+      "reference": "LMN-WB2B6EBC880C5",
+      "paymentId": "301710d2-3fb4-46df-bd8a-f823e38e8aa2",
+      "version": "de1b01d4-70da-47ef-a86a-e99c70a0298a",
+      "quoteId": "72d7e817-12fd-4c5b-b79e-daff4d447ffc",
+      "holdId": "f59b0351-fac4-469b-9ddb-dc105b69e4ce",
+      "total": 23750,
+      "currency": "USD",
+      "resource": "North bay",
+      "start": "2026-12-15T13:00:00.000Z",
+      "end": "2026-12-15T14:30:00.000Z",
+      "occupiedEnd": "2026-12-15T14:30:00.000Z",
+      "quantity": 1,
+      "history": [
+        "draft",
+        "pending_payment",
+        "confirmed"
+      ],
+      "event": "booking.confirmed"
+    },
+    {
+      "id": "rental",
+      "bookingId": "086fbdcc-3d71-42d9-8a0e-aa85d362ae94",
+      "reference": "LMN-W785F6F1E2E55",
+      "paymentId": "4e8d1922-6b4c-40c8-9cde-a72831865120",
+      "version": "06f61e0e-1ab0-4edb-8ca7-82b4bcb4d555",
+      "quoteId": "18f6437d-f1de-4cda-8320-4180fa3741ce",
+      "holdId": "7e420f7a-5a7f-4900-bec9-f5e701b7ce98",
+      "total": 31000,
+      "currency": "USD",
+      "resource": "Island SUV",
+      "start": "2026-12-16T13:00:00.000Z",
+      "end": "2026-12-19T13:00:00.000Z",
+      "occupiedEnd": "2026-12-19T14:30:00.000Z",
+      "quantity": 1,
+      "history": [
+        "draft",
+        "pending_payment",
+        "confirmed"
+      ],
+      "event": "booking.confirmed"
+    },
+    {
+      "id": "charter",
+      "bookingId": "783aa83c-8643-4d9f-8488-20cedd9a4bc3",
+      "reference": "LMN-WD331301A6A3B",
+      "paymentId": "b29ff655-7e26-4ed5-9f76-970b22f57752",
+      "version": "59ef57a2-dda8-4df3-aaeb-76733bc7bd79",
+      "quoteId": "546b6014-e128-41cd-854c-ec881f0d95f6",
+      "holdId": "740b796d-30a9-4bdb-b0f8-18b67990f8fb",
+      "total": 96000,
+      "currency": "USD",
+      "resource": "Sea Glass",
+      "start": "2026-12-16T13:00:00.000Z",
+      "end": "2026-12-16T15:00:00.000Z",
+      "occupiedEnd": "2026-12-16T15:30:00.000Z",
+      "quantity": 1,
+      "history": [
+        "draft",
+        "pending_payment",
+        "confirmed"
+      ],
+      "event": "booking.confirmed"
+    },
+    {
+      "id": "shared",
+      "bookingId": "ecaff014-113e-4997-b549-ade9d60c341a",
+      "reference": "LMN-W502839A3A786",
+      "paymentId": "dff92038-42bc-4ad9-a153-fac0b61d7a3c",
+      "version": "129a28ea-b98e-4a94-89d0-81da4cb911f4",
+      "quoteId": "a5abc80c-b81d-4c5f-9199-96782eb246a4",
+      "holdId": "d1fef958-bfb0-44af-a7dc-7224ffad634d",
+      "total": 50500,
+      "currency": "USD",
+      "resource": "Sunset cruiser",
+      "start": "2026-12-16T21:00:00.000Z",
+      "end": "2026-12-16T23:00:00.000Z",
+      "occupiedEnd": "2026-12-16T23:00:00.000Z",
+      "quantity": 6,
+      "history": [
+        "draft",
+        "pending_payment",
+        "confirmed"
+      ],
+      "event": "booking.confirmed"
+    }
+  ]
+}

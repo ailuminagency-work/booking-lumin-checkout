@@ -4,6 +4,8 @@ import { readPublicRuntimeConfig, readWebsiteSession } from '@lumin/runtime-clie
 import { WebsiteOrigin, type SiteVariant, type WebsiteSession } from '@lumin/workflow';
 import { AdaptedJourney } from '@lumin/flow-ui';
 import css from '@lumin/flow-ui/src/adapted-journey.css?inline';
+import { BookingInstallation } from './customer-runtime';
+import bookingCss from './customer-runtime.css?inline';
 
 // Only these public build settings can reach the standalone website module.
 function previewOrigin() {
@@ -86,7 +88,7 @@ function Installation({siteId}: {siteId: string}) {
 // Scope state, form values and styles to this installation. Builder remounts
 // replace only roots owned by this module. Late cleanup never removes a newer mount.
 const owned = new WeakMap<HTMLElement, {shadow: ShadowRoot; dispose?: () => void}>();
-export function mount(target: HTMLElement, siteId: string): () => void {
+function attach(target: HTMLElement, content: ReactNode): () => void {
   if (!(target instanceof HTMLElement) || target.ownerDocument !== document)
     throw new TypeError('Use a local booking container.');
   const owner = owned.get(target) ?? {shadow: target.attachShadow({mode: 'open'})};
@@ -99,20 +101,30 @@ export function mount(target: HTMLElement, siteId: string): () => void {
     root.unmount();
   };
   owner.dispose = dispose;
-  root.render(<><style>{css}</style><Installation siteId={siteId}/></>);
+  root.render(<><style>{css}</style>{content}</>);
   return dispose;
+}
+
+export function mount(target: HTMLElement, siteId: string): () => void {
+  return attach(target, <Installation siteId={siteId}/>);
+}
+
+export function mountBooking(target: HTMLElement, siteId: string): () => void {
+  const api = import.meta.env.VITE_CUSTOMER_RUNTIME_STAGING === 'true' && previewOrigin();
+  if (!api) return attach(target, <div className="journey-start" role="alert">Staging reservations are unavailable.</div>);
+  return attach(target, <><style>{bookingCss}</style><BookingInstallation siteId={siteId} api={api}/></>);
 }
 
 // Framer can load this module once using a module script and render the
 // element declaratively. Attribute changes never reuse the prior form state.
-const tag = 'lumin-journey-preview';
-if (typeof window !== 'undefined' && window.customElements && previewOrigin() && !customElements.get(tag)) {
+function register(tag: string, render: typeof mount) {
+  if (customElements.get(tag)) return;
   customElements.define(tag, class extends HTMLElement {
     static observedAttributes = ['site-id'];
     private release?: () => void;
     connectedCallback() {
       if (this.isConnected && this.ownerDocument === document)
-        this.release = mount(this, this.getAttribute('site-id') ?? '');
+        this.release = render(this, this.getAttribute('site-id') ?? '');
     }
     disconnectedCallback() {
       this.release?.();
@@ -124,4 +136,9 @@ if (typeof window !== 'undefined' && window.customElements && previewOrigin() &&
       if (before !== after && this.release && this.isConnected) this.connectedCallback();
     }
   });
+}
+
+if (typeof window !== 'undefined' && window.customElements && previewOrigin()) {
+  register('lumin-journey-preview', mount);
+  if (import.meta.env.VITE_CUSTOMER_RUNTIME_STAGING === 'true') register('lumin-journey-booking', mountBooking);
 }

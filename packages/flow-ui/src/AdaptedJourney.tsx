@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SiteVariant, siteContrast, type SiteProfile, type JourneyContract } from '@lumin/workflow';
 import { JourneySurface } from './JourneySurface';
 
@@ -45,11 +45,13 @@ function theme(p: SiteProfile): CSSProperties {
   } as CSSProperties;
 }
 
-export function AdaptedJourney({contract, versionId, profile, variant, onVariantChange}: Props) {
+// Only the presentation is shared. Website previews and transactional
+// bookings supply their own controls and state independently.
+export function AdaptedShell({profile, state, versionId, children}: {
+  profile: SiteProfile; state: string; versionId?: string; children: ReactNode;
+}) {
   const shell = useRef<HTMLDivElement>(null);
-  const selector = useRef<HTMLSelectElement>(null);
   const [width, setWidth] = useState(0);
-  const [generation, reset] = useState(0);
   useEffect(() => {
     const element = shell.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
@@ -61,10 +63,18 @@ export function AdaptedJourney({contract, versionId, profile, variant, onVariant
   }, []);
   const layout = width >= profile.desktop ? 'desktop' : width >= profile.tablet ? 'tablet'
     : width >= profile.mobile ? 'mobile' : 'compact';
-  const [title, guidance] = examples[variant];
   return <div ref={shell} className="adapted-journey" data-testid="adapted-journey" data-layout={layout}
-    data-state={variant} data-version={versionId} data-button={profile.button} data-input={profile.input}
+    data-state={state} data-version={versionId} data-button={profile.button} data-input={profile.input}
     data-card={profile.card} data-motion={profile.motion} style={theme(profile)}>
+    {children}
+  </div>;
+}
+
+export function AdaptedJourney({contract, versionId, profile, variant, onVariantChange}: Props) {
+  const selector = useRef<HTMLSelectElement>(null);
+  const [generation, reset] = useState(0);
+  const [title, guidance] = examples[variant];
+  return <AdaptedShell profile={profile} state={variant} versionId={versionId}>
     <div className="site-preview">
       <strong>Staging preview · No reservations or payments</strong>
       {onVariantChange && <label>Example state
@@ -82,5 +92,5 @@ export function AdaptedJourney({contract, versionId, profile, variant, onVariant
     </div>
     <JourneySurface key={JSON.stringify([contract.tenantId, contract.serviceId, versionId, generation, contract.steps])}
       contract={contract} versionId={versionId} showProgress/>
-  </div>;
+  </AdaptedShell>;
 }

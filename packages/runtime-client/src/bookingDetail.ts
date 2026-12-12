@@ -14,6 +14,19 @@ const instant=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date
 const bounded=(v:unknown,max:number):v is string=>typeof v==='string'&&v.length<=max;
 const invalid=():never=>{throw Error('Booking detail could not be verified. Please refresh.');};
 function money(v:unknown):StoredMoney{if(!record(v)||!Number.isSafeInteger(v.amount)||Number(v.amount)<0||typeof v.currency!=='string'||!/^[A-Z]{3}$/.test(v.currency))return invalid();return{amount:Number(v.amount),currency:v.currency};}
+/** A website reservation can use an existing customer relationship. Only the
+ * scoped detail response knows the contact provided for this reservation. */
+export function websiteBookingContact(value:unknown,detail:ConnectedBookingDetail,customerId:unknown){
+ if(!record(value)||value.ok!==true||!record(value.data))return invalid();
+ const {tenantId,bookingId,booking,customer,contactSource}=value.data;
+ if(tenantId!==detail.tenantId||bookingId!==detail.id||contactSource!=='website_booking'||
+    !record(booking)||booking.id!==detail.id||booking.reference!==detail.reference||booking.state!==detail.state||
+    !record(customer)||!uuid(customerId)||customer.id!==customerId||!bounded(customer.name,200)||
+    !bounded(customer.email,254)||customer.email!==detail.customer?.email||
+    (customer.phone!==null&&!bounded(customer.phone,32)))return invalid();
+ return {...detail,customer:{name:customer.name,email:customer.email,phone:customer.phone as string|null}};
+}
+
 /** Validate both parent and embedded rows; never trust an adapter to maintain tenant binding. */
 export function parseBookingDetail(value:unknown,tenant:string,id:string):ConnectedBookingDetail|null{
  if(!Array.isArray(value)||value.length>1)return invalid();if(value.length===0)return null;

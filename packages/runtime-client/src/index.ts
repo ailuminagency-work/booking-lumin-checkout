@@ -150,7 +150,7 @@ export type {PaidInstallHealth} from '@lumin/contracts';
 export type {BusinessProfile,CreateBusiness,BusinessType} from '@lumin/contracts';
 export type {CreateBusinessImportDraft} from '@lumin/contracts';
 /** Browser-only public Supabase interface. No provider credentials or service role. */
-import {parseBookingDetail,type ConnectedBookingDetail} from './bookingDetail';
+import {parseBookingDetail,websiteBookingContact,type ConnectedBookingDetail} from './bookingDetail';
 export type {ConnectedBookingDetail} from './bookingDetail';
 export type BusinessImportDraftInput=Readonly<{idempotencyKey:string;draft:CreateBusinessImportDraft}>;
 export type BusinessImportDiscoveryInput=Readonly<{idempotencyKey:string;websiteUrl:string}>;
@@ -2667,7 +2667,17 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   },
   async bookingDetail(tenantId:string,bookingId:string):Promise<ConnectedBookingDetail|null>{
    const select='id,tenant_id,reference,state,slot_start,slot_end,created_at,selection,pricing,customer_id,payment_id,address,notes,customer:customers(id,tenant_id,name,email,phone),payment:payments!bookings_payment_id_fkey(id,tenant_id,booking_id,state,amount,currency,provider),history:booking_state_history(booking_id,from_state,to_state,reason,at)';
-   return parseBookingDetail(await request(`/rest/v1/bookings?select=${encodeURIComponent(select)}&tenant_id=eq.${tenant(tenantId)}&id=eq.${tenant(bookingId)}&limit=1`,'GET',undefined,true),tenantId,bookingId);
+   const revision=generation;
+   const raw=await request(`/rest/v1/bookings?select=${encodeURIComponent(select)}&tenant_id=eq.${tenant(tenantId)}&id=eq.${tenant(bookingId)}&limit=1`,'GET',undefined,true);
+   if(revision!==generation)return fail();
+   const detail=parseBookingDetail(raw,tenantId,bookingId);
+   // The prefix selects the reader only. Authorization, identity and actual
+   // snapshot provenance are verified separately before displaying contact.
+   if(!detail?.payment||!/^LMN-W[A-F0-9]{12}$/.test(detail.reference))return detail;
+   return withOwnerBookingScope(tenantId,bookingId,undefined,BookingDetailingLocationError,async(response,_tenant,_booking,read)=>{
+    if(response.redirected||response.status!==200)return fail();
+    return websiteBookingContact(await read(response.json()),detail,rows(raw)[0]?.customer_id);
+   },'/api/bookings/detail');
   },
   async drafts(tenantId:string):Promise<DraftRow[]>{return rows(await request(`/rest/v1/bookings?select=id,reference,state,slot_start,created_at&tenant_id=eq.${tenant(tenantId)}&state=eq.draft&order=created_at.desc&limit=100`,'GET',undefined,true)).map(r=>{if(!uuid(r.id)||typeof r.reference!=='string'||r.state!=='draft'||typeof r.slot_start!=='string'||typeof r.created_at!=='string')return fail();return r as unknown as DraftRow})},
   async setServiceActive(tenantId:string,id:string,active:boolean){if(uncertainConditionalDrafts.size>0)throw new BusinessOnboardingError('not_sent','Verify the frozen conditional draft save before changing the catalog.');requireNoFieldRollback(tenantId);requireNoCustomerPublication(tenantId);if(offerLocked())throw new BusinessOnboardingError('not_sent','Offer creation is pending or unverified. Finish the frozen attempt before changing the catalog.');await request(`/rest/v1/services?tenant_id=eq.${tenant(tenantId)}&id=eq.${tenant(id)}`,'PATCH',{active},true)},
@@ -2709,5 +2719,6 @@ export { readPublicRuntimeConfig, type PublicRuntimeConfig, type RuntimeEnvironm
 
 export * from './detailing-customer';
 export * from './journey-session';
+export * from './booking-runtime';
 export * from './detailing-fulfillment-customer';
 export {DetailingBookingFormError} from './detailing-booking-form';

@@ -10,9 +10,12 @@ if(process.env.FLOW_TEST_DISPOSABLE!=='1'||process.env.PGHOST!=='127.0.0.1'||!/^
 for(const k of ['DATABASE_URL','PGHOSTADDR','PGSERVICE','PGSERVICEFILE','PGPASSFILE','PGOPTIONS'])if(process.env[k])throw Error(`Unexpected ${k}`);
 const pool=new pg.Pool({host:process.env.PGHOST,port:Number(process.env.PGPORT),user:process.env.PGUSER??'postgres',database:process.env.PGDATABASE,max:2});
 const read=createMigrationAttestationReader(pool);
-const migration=fs.readFileSync(new URL('../../../supabase/migrations/0151_detailing_payment_authority_attestation.sql',import.meta.url),'utf8');
+const migration=fs.readFileSync(new URL('../../../supabase/migrations/0170_website_payment_attestation.sql',import.meta.url),'utf8');
 const guard=migration.match(/do \$check\$[\s\S]*?end \$check\$;/)[0];
 const changes=[
+ ['Website payment commit permission missing','revoke execute on function lumin.commit_website_booking(uuid,jsonb,jsonb,jsonb) from service_role'],
+ ['Website allocation check missing','drop function lumin.assert_website_allocation(public.bookings)'],
+ ['Website allocation role drift','alter function lumin.consume_website_allocation(public.bookings,public.payments) security definer'],
  ['Detailing mock authority missing','drop function public.pay_detailing_fulfillment_mock(text,text,jsonb,text,jsonb,jsonb,timestamptz,jsonb)'],
  ['Detailing mock service execute revoked','revoke execute on function public.pay_detailing_fulfillment_mock(text,text,jsonb,text,jsonb,jsonb,timestamptz,jsonb) from service_role'],
  ['Detailing hold guard disabled','alter table public.capacity_holds disable trigger guard_detailing_fulfillment_hold'],

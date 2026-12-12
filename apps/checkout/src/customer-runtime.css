@@ -1,0 +1,42 @@
+.customer-runtime {
+  --booking-gap:max(12px,var(--site-pad));
+}
+.customer-runtime .booking-body,.customer-runtime .booking-field,.customer-runtime .booking-times,
+.customer-runtime .booking-field fieldset {
+  border:0; padding:0; margin:0; width:100%; min-width:0; display:grid;
+  grid-template-columns:minmax(0,1fr); gap:var(--booking-gap);
+}
+.customer-runtime header {display:grid; gap:6px}
+.customer-runtime header small {color:var(--site-text)}
+.customer-runtime .booking-field {gap:4px}
+.customer-runtime .booking-field fieldset {gap:0}
+.customer-runtime .booking-field legend {padding:0; font-weight:600}
+.adapted-journey .customer-runtime .booking-control {
+  flex-direction:column; align-items:stretch; min-width:0; gap:6px;
+}
+.customer-runtime .booking-control span {font-weight:600}
+.customer-runtime .booking-control small {font-weight:400}
+.customer-runtime .booking-field [aria-invalid=true] {outline:2px solid var(--site-text); outline-offset:1px}
+.customer-runtime .booking-times {grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.adapted-journey .customer-runtime button {cursor:pointer}
+.customer-runtime button[data-testid=booking-option] {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:4px; text-align:start;
+}
+.customer-runtime button[data-testid=booking-option]:hover {box-shadow:inset 0 0 0 2px var(--site-primary)}
+.adapted-journey .customer-runtime button.primary {
+  background:var(--site-primary); color:var(--site-ink); font-weight:650;
+  min-height:48px; border:0; border-radius:0;
+}
+.adapted-journey[data-button=rounded] .customer-runtime button.primary {border-radius:var(--site-control-radius)}
+.adapted-journey[data-button=pill] .customer-runtime button.primary {border-radius:999px}
+.customer-runtime button:disabled {opacity:.7; cursor:wait}
+.customer-runtime dl,.customer-runtime dd {margin:0}
+.customer-runtime dl {display:grid; grid-template-columns:minmax(0,1fr); gap:6px}
+.customer-runtime dl div {display:flex; flex-wrap:wrap; gap:4px 12px; justify-content:space-between}
+.customer-runtime dd {font-weight:600}
+.customer-runtime .booking-prices {border-top:1px solid var(--site-line); padding-top:12px; font-variant-numeric:tabular-nums}
+.customer-runtime .booking-prices div:last-child {font-size:1.15em; color:var(--site-primary); font-weight:600}
+@media (prefers-reduced-motion:no-preference) {
+  .adapted-journey[data-motion=subtle] .customer-runtime button {transition:transform .16s ease}
+  .adapted-journey[data-motion=subtle] .customer-runtime button:enabled:hover {transform:translateY(-2px)}
+}

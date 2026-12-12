@@ -1,0 +1,170 @@
+import { formatMoney } from '@lumin/contracts';
+import { journeyVisible, type JourneyContract } from '@lumin/workflow';
+import type { BookingOption, BookingState } from '@lumin/runtime-client';
+
+type Step = JourneyContract['steps'][number];
+export type Configuration = Record<string, string | number | string[]>;
+export type Customer = Record<string, string>;
+export type Issue = {code: string; field?: string};
+
+const customerKinds = ['name', 'email', 'phone', 'driver', 'question', 'note'];
+const hourly = (contract: JourneyContract) => !!contract.periodMinutes && !!(contract.periodMinutes % 1440);
+type Field = Pick<Step, 'id'|'kind'|'label'|'required'|'inputType'|'choices'|'min'|'max'>;
+const plain = (id: string, label: string, kind: 'date'|'number', min: number|null = null, max: number|null = null): Field =>
+  ({id, label, kind: 'date', inputType: kind, required: true, min, max, choices: []});
+
+// Dates are requests in the business timezone. The API alone supplies
+// available times, resource identifiers and the corresponding end instants.
+export function configurationFields(contract: JourneyContract, answers: Configuration) {
+  const fields: Field[] = [];
+  for (const step of contract.steps) {
+    if (!journeyVisible(step, answers) || customerKinds.includes(step.kind) ||
+        ['none', 'time'].includes(step.inputType) || ['availability', 'resource'].includes(step.kind)) continue;
+    if (step.kind === 'return_date' && hourly(contract)) {
+      fields.push(plain('periods', 'Rental periods', 'number', contract.minPeriods, contract.maxPeriods));
+    } else if (step.kind === 'pickup_date') {
+      fields.push({...step, id: 'date'});
+    } else {
+      fields.push(step.kind === 'guests' ? {...step, label:'Guest count'} : step);
+    }
+  }
+  if (!fields.some(f => f.id === 'date')) fields.push(plain('date', 'Date', 'date'));
+  return fields;
+}
+
+export function initialConfiguration(state: BookingState) {
+  const result: Configuration = {...state.answers};
+  for (const s of configurationFields(state.website.contract, result)) {
+    if (s.inputType === 'select' && s.required && s.choices.length === 1 && !Object.hasOwn(result, s.id))
+      result[s.id] = s.choices[0]!.id;
+  }
+  return result;
+}
+
+export function customerFields(state: BookingState): Field[] {
+  const fields: Field[] = [];
+  for (const step of state.website.contract.steps) {
+    if (!customerKinds.includes(step.kind) || !journeyVisible(step, state.answers)) continue;
+    fields.push(step);
+    if (step.kind === 'driver' && state.minimumAge != null)
+      fields.push(plain('driver_age', 'Driver age', 'number', state.minimumAge, 120));
+  }
+  return fields;
+}
+
+export function BookingFields({state, fields, values, update, issue}: {
+  state: BookingState; fields: Field[]; values: Configuration;
+  update: (key: string, value: Configuration[string]) => void; issue?: Issue;
+}) {
+  const contract = state.website.contract;
+  return <>{fields.map(f => {
+    if (f.kind === 'note') return <p key={f.id}>{f.label}</p>;
+    const value = values[f.id];
+    const invalid = issue?.field === f.id;
+    const selected = Array.isArray(value) ? value : [];
+    const label = <>{f.label}{!f.required && <small> (optional)</small>}</>;
+    const control = {'aria-label':f.label, 'aria-invalid':invalid || undefined,
+      'aria-describedby':invalid ? 'runtime-problem' : undefined, required:f.required};
+    return <div className="booking-field" data-field={f.id} key={f.id}>
+      {f.inputType === 'multi' ? <fieldset aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? 'runtime-problem' : undefined}>
+        <legend>{label}</legend>
+        {f.choices.map(o => <label key={o.id}>
+          <input type="checkbox" checked={selected.includes(o.id)}
+            required={f.required && !selected.length && o === f.choices[0]}
+            onChange={e=>update(f.id,e.target.checked ? [...selected,o.id] : selected.filter(id=>id!==o.id))}/>
+          {o.label}
+        </label>)}
+      </fieldset> : <label className="booking-control">
+        <span>{label}</span>
+        {f.inputType === 'select' ?
+          <select {...control} value={String(value ?? '')} onChange={e=>update(f.id,e.target.value)}>
+            <option value="">Choose an option</option>
+            {f.choices.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}
+          </select> :
+          <input {...control} value={String(value ?? '')} min={f.min ?? undefined} max={f.max ?? undefined}
+            maxLength={f.inputType==='address'?400:200} autoComplete="off"
+            type={f.inputType === 'address' ? 'text' : f.inputType === 'phone' ? 'tel' : f.inputType}
+            onChange={e=>update(f.id, f.inputType==='number' && Number.isFinite(e.target.valueAsNumber)
+              ? e.target.valueAsNumber : e.target.value)}/>}
+      </label>}
+      {f.kind==='mobile_address' && contract.serviceArea &&
+        <small>Include the street and service area, separated by a comma. Service area · {contract.serviceArea}</small>}
+      {f.id==='driver_age' && <small>Minimum age · {f.min}</small>}
+      {f.id==='periods' && <small>{f.min}–{f.max} periods of {contract.periodMinutes} minutes each</small>}
+    </div>;
+  })}</>;
+}
+
+function when(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat('en-US', {timeZone, dateStyle:'medium', timeStyle:'short'}).format(new Date(value));
+}
+
+function interval(option: BookingOption, zone: string) {
+  return when(option.start, zone) + ' – ' + when(option.end, zone);
+}
+
+export function AvailableOptions({state, select}: {state:BookingState; select:(option:BookingOption)=>void}) {
+  const {contract} = state.website;
+  return <section data-field="availability">
+    <h3 tabIndex={-1}>Available times</h3>
+    <p>Choose a time to see your quote. Availability is checked again when you place a hold.</p>
+    <div className="booking-times">
+      {state.options.map(option=><button type="button" data-testid="booking-option"
+        key={JSON.stringify([option.start,option.end,option.resourceId])} onClick={()=>select(option)}>
+        <strong>{option.resourceName}</strong>
+        <span>{interval(option, contract.timezone)}</span>
+        {contract.mode==='SCHEDULED_CAPACITY' && <span>{option.remaining} seats remaining</span>}
+      </button>)}
+    </div>
+  </section>;
+}
+
+function Answers({state}: {state: BookingState}) {
+  const fields = [...configurationFields(state.website.contract,state.answers), ...customerFields(state)];
+  const values: Configuration = {...state.answers,...state.customer};
+  return <>{fields.map(field=>{
+    const value = values[field.id];
+    if (value == null || value === '' || field.id === 'date' || field.id === 'return_date' ||
+        (field.id === 'mobile_address' && value === state.quote?.location)) return null;
+    const summary = (Array.isArray(value) ? value : [value]).map(item=>
+      field.choices.find(c=>c.id===item)?.label ?? String(item)).join(', ');
+    return summary && <div key={field.id}><dt>{field.label}</dt><dd>{summary}</dd></div>;
+  })}</>;
+}
+
+export function bookingDeadline(state?: BookingState) {
+  if (!state?.quote) return;
+  if (state.phase==='QUOTED') return state.quote.expiresAt;
+  if (state.hold && (state.phase==='HELD' || state.phase==='REVIEW'))
+    return Date.parse(state.quote.expiresAt)<Date.parse(state.hold.expiresAt) ? state.quote.expiresAt : state.hold.expiresAt;
+}
+
+export function BookingSummary({state}: {state: BookingState}) {
+  const {contract} = state.website;
+  const q = state.quote;
+  if (!q) return null;
+  const price = (amount: number) => formatMoney({amount,currency:q.currency},'en-US','code');
+  const deadline = bookingDeadline(state);
+  return <section data-field="quote">
+    <h3>{state.phase === 'CONFIRMED' ? 'Booking details' : 'Your quote'}</h3>
+    <p>{interval(q.option,contract.timezone)}</p>
+    <strong>{q.option.resourceName}</strong>
+    {q.location && <p>{q.location}</p>}
+    <dl className="booking-details">
+      <Answers state={state}/>
+    </dl>
+    <dl className="booking-prices">
+      {q.lines.map((line,i)=><div key={i}><dt>{line.label}</dt><dd>{price(line.amount)}</dd></div>)}
+      <div><dt>Tax</dt><dd>{price(q.tax)}</dd></div>
+      <div><dt>Total</dt><dd data-testid="quote-total">{price(q.total)}</dd></div>
+      {q.deposit > 0 && <div><dt>Deposit</dt><dd>{price(q.deposit)}</dd></div>}
+      <div><dt>{state.phase === 'CONFIRMED' ? 'Test payment' : 'Due at checkout'}</dt>
+        <dd data-testid="quote-due">{price(q.due)}</dd></div>
+    </dl>
+    {state.phase==='QUOTED' && <p>Quote valid until {when(q.expiresAt,contract.timezone)}.</p>}
+    {deadline && state.hold && <p>{deadline === state.hold.expiresAt ? 'Held until ' : 'Confirm before the quote expires at '}
+      <time data-testid="hold-expiry" dateTime={deadline}>{when(deadline,contract.timezone)}</time>.</p>}
+    {state.paymentId && <p>Payment ID · <span data-testid="payment-id">{state.paymentId}</span></p>}
+  </section>;
+}

@@ -57,6 +57,7 @@ import {createProviderSettingsApi} from './provider-settings';
 import {createOwnerInventoryApi} from './owner-inventory';
 import {createOwnerCalendarApi} from './owner-calendar';
 import {createOwnerJourneyApi} from './owner-journey';
+import {createRuntimeApi} from './customer-runtime';
 import {createWebsiteApi} from './website-adaptation';
 import {createStyleDiscovery} from './website-discovery';
 import {createPaidPublicationRollback} from './paid-publication-rollback';
@@ -248,6 +249,11 @@ function main(): void {
       ?{ownerJourney:createOwnerJourneyApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app'),
         ...(process.env.BOOKING_LUMIN_WEBSITE_ADAPTATION==='1'?{
           website:createWebsiteApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app'),
+          ...(process.env.BOOKING_LUMIN_CUSTOMER_RUNTIME==='1'&&ownerBookingOperationsEnabled(process.env)&&mockPaymentsEnabled(process.env)?{
+            booking:createRuntimeApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app',{
+              siteIds:(process.env.BOOKING_LUMIN_TEST_BOOKING_SITES??'').split(',').map(id=>id.trim()).filter(Boolean),
+            }),
+          }:{}),
           ...(websiteDiscoveryEnabled(process.env)?{websiteDiscoveryStyle:createStyleDiscovery()}:{}),
         }:{})}:{}),
     ...(businessOnboardingEnabled(process.env)?{businessOnboarding:true,ownerSetup:createOwnerSetupApi(pool),businessCreate:createBusinessApi(pool).create,businessProfile:createBusinessApi(pool).read,businessProfileInitialize:createBusinessProfileInitializer(pool)}:{}),

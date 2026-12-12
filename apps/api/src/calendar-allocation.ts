@@ -178,6 +178,29 @@ function prove(calendar:OwnerCalendar,q:CalendarCheck,service:InventoryService):
   return proof;
 }
 
+/** Enumerate the same server schedule used at allocation. Never normalize
+ * nonexistent local times or expose two choices for a repeated wall minute. */
+export function calendarDepartures(calendar:OwnerCalendar,service:InventoryService,date:string,
+  quantity:number,periods:number):CalendarProof[]{
+  const policy=calendarServicePolicy(calendar,service);
+  const schedule=calendar.schedules.find(s=>s.scope==='service'&&s.targetId===service.id);
+  const business=calendar.schedules.find(s=>s.scope==='business');
+  if(!schedule||!business||!policy)return [];
+  const grid=schedule.windows.length||schedule.special.some(w=>w.date===date)?schedule:business;
+  const d=new Date(date+'T00:00:00Z');
+  const window=grid.special.find(w=>w.date===date)??grid.windows.find(w=>w.weekday===d.getUTCDay());
+  if(!window)return [];
+  const result:CalendarProof[]=[],clock=localClock(calendar.timezone);
+  for(let m=window.startMinute;m<window.endMinute;m+=policy.slotIntervalMinutes){
+    const time=localMinuteToUtcMs(calendar.timezone,d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),m);
+    if(!Number.isFinite(time)||clock.wall(time).value!==d.getTime()+m*minute)continue;
+    const q=CalendarCheck.parse({serviceId:service.id,start:iso(time),periods,quantity,resourceId:null});
+    const proof=prove(calendar,q,service);
+    if(proof.options.length)result.push(CalendarProof.parse(proof));
+  }
+  return result;
+}
+
 export function checkCalendarAllocation(input:OwnerCalendar,request:CalendarCheck):CalendarProof{
   const current=OwnerCalendar.safeParse(input),query=CalendarCheck.safeParse(request);
   if(!query.success)throw new FlowError('INVALID_REQUEST');
@@ -216,6 +239,16 @@ function receipt(rows:Awaited<ReturnType<typeof existing>>,bookingId:string,s:In
     occupiedStart:chosen.occupiedStart,occupiedEnd:chosen.occupiedEnd,expiresAt:iso(Math.min(...rows.map(r=>+r.expiry)))};
 }
 
+export async function assertLiveCalendarHold(client:PoolClient,calendar:OwnerCalendar,q:CalendarCheck,hold:CalendarHold){
+  const service=calendar.inventory.services.find(s=>s.id===q.serviceId);
+  if(!service||hold.serviceId!==service.id||hold.resourceId!==q.resourceId||hold.quantity!==q.quantity)
+    throw new FlowError('CONFLICT');
+  const rows=await existing(client,calendar.tenantId,hold.bookingId);
+  const actual=receipt(rows,hold.bookingId,service,q,iso(interval(q,service).end),hold);
+  if(actual.holdId!==hold.holdId||actual.reservationId!==hold.reservationId||actual.expiresAt!==hold.expiresAt)
+    throw new FlowError('CONFLICT');
+}
+
 /** Internal allocation only, never an HTTP booking/charge/confirmation route.
  * The actor must own this tenant and the trusted booking must already exist.
  * One transaction covers fresh schedules, booking identity, capacity and unit.
@@ -232,50 +265,8 @@ export async function holdCalendarAllocation(pool:Pool,actor:string,tenant:strin
     // The snapshot also serializes on the same tenant as inventory/calendar edits.
     await client.query("select pg_advisory_xact_lock(hashtextextended('lumin:service-capacity:'||$1||':'||$2,0))",[tenant,q.serviceId]);
     const calendar=await readCalendarSnapshot(client,actor,tenant,null,7,q);
-    const service=calendar.inventory.services.find(s=>s.id===q.serviceId);
-    if(calendar.tenantId!==tenant||!service)throw new FlowError('NOT_AVAILABLE');
-    const prior=await existing(client,tenant,bookingId);
-    const allocated=prior.find(r=>r.resource)?.resource;
-    if(allocated&&q.resourceId&&allocated!==q.resourceId)throw new FlowError('CONFLICT');
-    if(prior.some(r=>!r.live))throw new FlowError('CONFLICT');
-    const requested=interval(q,service),end=iso(requested.end);
-    const booking=(await client.query(
-      "select b.selection from public.bookings b where b.tenant_id=$1 and b.id=$2 and b.state='draft' and b.payment_id is null"+
-      " and b.slot_start=$3::timestamptz and b.slot_end=$4::timestamptz and not exists"+
-      " (select 1 from public.payment_reviews p where p.tenant_id=b.tenant_id and p.booking_id=b.id) for update of b",
-      [tenant,bookingId,q.start,end])).rows[0];
-    const selection=booking?.selection;
-    const guests=service.mode==='SCHEDULED_CAPACITY'||service.mode==='EXCLUSIVE_RESOURCE_SLOT';
-    if(!selection||selection.serviceId!==service.id||q.quantity>service.capacity||
-       (guests&&selection.answers?.guests?.quantity!==q.quantity)||
-       (service.rental?selection.rentalPeriods!==q.periods:q.periods!==1))throw new FlowError('CONFLICT');
-    const policy=calendarServicePolicy(calendar,service);
-    if(!policy)throw new FlowError('NOT_AVAILABLE');
-    let chosen:Omit<Option,'remaining'>;
-    if(prior.length){
-      // A lost acknowledgement can be recovered after the lead-time cutoff.
-      // Verify the actual live rows and original bound unit, without checking
-      // whether a NEW hold would still be permitted or extending either TTL.
-      const unit=calendar.inventory.resources.find(r=>r.id===allocated)??null;
-      if(!!(service.resourceId||service.categoryId)!==!!allocated||(q.resourceId&&q.resourceId!==allocated)||
-        (allocated&&(!unit||!matchesResource(service,unit))))throw new FlowError('CONFLICT');
-      chosen=occupancy(requested,policy,service,unit);
-    }else{
-      const available=checkCalendarAllocation(calendar,q).options[0];
-      if(!available)throw new FlowError('NOT_AVAILABLE');
-      chosen=available;
-      if(!service.rental){
-        const claim=await client.query("select * from public.reserve_capacity($1,$2,$3,$4,$5,$6,interval '10 minutes')",
-          [tenant,service.id,q.start,end,bookingId,policy.capacity]);
-        if(claim.rows[0]?.result!=='GRANTED'||claim.rows[0].hold_status!=='active')throw new FlowError('NOT_AVAILABLE');
-      }
-      if(chosen.resourceId){
-        const claim=await client.query("select * from lumin.reserve_resource_quantity($1,$2,$3,$4,$5,interval '10 minutes',$6)",
-          [tenant,chosen.resourceId,chosen.occupiedStart,chosen.occupiedEnd,bookingId,units(service,q)]);
-        if(claim.rows[0]?.result!=='GRANTED'||claim.rows[0].reservation_status!=='held')throw new FlowError('NOT_AVAILABLE');
-      }
-    }
-    const result=receipt(await existing(client,tenant,bookingId),bookingId,service,q,end,chosen);
+    if(calendar.tenantId!==tenant)throw new FlowError('NOT_AVAILABLE');
+    const result=await allocateCalendarHold(client,calendar,bookingId,q);
     await client.query('commit');
     return result;
   }catch(error){
@@ -285,4 +276,56 @@ export async function holdCalendarAllocation(pool:Pool,actor:string,tenant:strin
     throw new FlowError(code==='42501'?'FORBIDDEN':code==='0A000'||code==='P0002'?'NOT_AVAILABLE':code==='22023'?'INVALID_REQUEST':
       ['40001','40P01','55P03','23505','23503'].includes(code??'')?'CONFLICT':'INTERNAL_ERROR');
   }finally{client.release(discard);}
+}
+
+/** Caller must hold the service and tenant locks and supply a fresh, complete
+ * occupancy projection. The owner allocator and customer checkout share all
+ * capacity, quantity, interval and replay checks here. */
+export async function allocateCalendarHold(client:PoolClient,calendar:OwnerCalendar,bookingId:string,q:CalendarCheck):Promise<CalendarHold>{
+  const tenant=calendar.tenantId;
+  const service=calendar.inventory.services.find(s=>s.id===q.serviceId);
+  if(!service)throw new FlowError('NOT_AVAILABLE');
+  const prior=await existing(client,tenant,bookingId);
+  const allocated=prior.find(r=>r.resource)?.resource;
+  if(allocated&&q.resourceId&&allocated!==q.resourceId)throw new FlowError('CONFLICT');
+  if(prior.some(r=>!r.live))throw new FlowError('CONFLICT');
+  const requested=interval(q,service),end=iso(requested.end);
+  const booking=(await client.query(
+    "select b.selection from public.bookings b where b.tenant_id=$1 and b.id=$2 and b.state='draft' and b.payment_id is null"+
+    " and b.slot_start=$3::timestamptz and b.slot_end=$4::timestamptz and not exists"+
+    " (select 1 from public.payment_reviews p where p.tenant_id=b.tenant_id and p.booking_id=b.id) for update of b",
+    [tenant,bookingId,q.start,end])).rows[0];
+  const selection=booking?.selection;
+  const guests=service.mode==='SCHEDULED_CAPACITY'||service.mode==='EXCLUSIVE_RESOURCE_SLOT';
+  if(!selection||selection.serviceId!==service.id||q.quantity>service.capacity||
+     (guests&&selection.answers?.guests?.quantity!==q.quantity)||
+     (service.rental?selection.rentalPeriods!==q.periods:q.periods!==1))throw new FlowError('CONFLICT');
+  const policy=calendarServicePolicy(calendar,service);
+  if(!policy)throw new FlowError('NOT_AVAILABLE');
+  let chosen:Omit<Option,'remaining'>;
+  if(prior.length){
+    // A lost acknowledgement can be recovered after the lead-time cutoff.
+    // Verify the actual live rows and original bound unit, without checking
+    // whether a NEW hold would still be permitted or extending either TTL.
+    const unit=calendar.inventory.resources.find(r=>r.id===allocated)??null;
+    if(!!(service.resourceId||service.categoryId)!==!!allocated||(q.resourceId&&q.resourceId!==allocated)||
+      (allocated&&(!unit||!matchesResource(service,unit))))throw new FlowError('CONFLICT');
+    chosen=occupancy(requested,policy,service,unit);
+  }else{
+    const available=checkCalendarAllocation(calendar,q).options[0];
+    if(!available)throw new FlowError('NOT_AVAILABLE');
+    chosen=available;
+    if(!service.rental){
+      const claim=await client.query("select * from public.reserve_capacity($1,$2,$3,$4,$5,$6,interval '10 minutes')",
+        [tenant,service.id,q.start,end,bookingId,policy.capacity]);
+      if(claim.rows[0]?.result!=='GRANTED'||claim.rows[0].hold_status!=='active')throw new FlowError('NOT_AVAILABLE');
+    }
+    if(chosen.resourceId){
+      const claim=await client.query("select * from lumin.reserve_resource_quantity($1,$2,$3,$4,$5,interval '10 minutes',$6)",
+        [tenant,chosen.resourceId,chosen.occupiedStart,chosen.occupiedEnd,bookingId,units(service,q)]);
+      if(claim.rows[0]?.result!=='GRANTED'||claim.rows[0].reservation_status!=='held')throw new FlowError('NOT_AVAILABLE');
+    }
+  }
+  const result=receipt(await existing(client,tenant,bookingId),bookingId,service,q,end,chosen);
+  return result;
 }

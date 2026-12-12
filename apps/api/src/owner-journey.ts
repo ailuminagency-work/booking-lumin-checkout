@@ -34,7 +34,7 @@ function validate(calendar:OwnerCalendar,document:JourneyDocument):JourneyValida
     contract:issues.length?null:compileJourney(calendar,document)});
 }
 
-function publishedIssues(calendar:OwnerCalendar,document:JourneyDocument,stored:JourneyContract){
+export function publishedIssues(calendar:OwnerCalendar,document:JourneyDocument,stored:JourneyContract){
   const result=validate(calendar,document);
   if(!result.contract)return result.issues;
   // SQL separately checks the complete scoped binding including prices.

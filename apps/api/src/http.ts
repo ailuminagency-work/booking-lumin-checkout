@@ -105,6 +105,8 @@ import { handleRosterRoute } from "./roster-http";
 import { createServer,type IncomingMessage,type ServerResponse } from "node:http";
 import { createHash,randomBytes,randomUUID } from "node:crypto";
 import { z } from "zod";
+import type {createRuntimeApi} from './customer-runtime';
+import {RuntimeProblem} from './runtime-configuration';
 import {ChangeWebsite,WebsiteSession,WebsiteWorkspace,WebsiteOrigin,StyleProposal,type WebsiteApi} from '@lumin/workflow';
 import { normalizeConfigurablePublication } from "@lumin/workflow";
 import { ConditionalCustomerFieldRequestInput,SavePaidConditionalCustomerFieldDraft,CustomerFieldRequestInput,PublishPaidOption,PaidSimpleDraftList,Uuid,PublishPaidSimpleDraft,SavePaidCustomerFieldDraft,SavePaidSimpleDraft,PublishPaidSimple,SaveConfigurableDraft,postgresV2Strings,SaveDraft,PublishDraft,RequestInput,RpcResults,OwnerBookingCancelInput,type FlowRpc } from "./contracts";
@@ -159,6 +161,7 @@ export interface FlowHttpOptions{
  ownerCalendar?:OwnerCalendarApi;
  ownerJourney?:OwnerJourneyApi;
  website?:WebsiteApi;
+ booking?:ReturnType<typeof createRuntimeApi>;
  websiteDiscoveryStyle?:(url:string)=>Promise<StyleProposal>;
  ownerSetupDiscovery?:(websiteUrl:string)=>Promise<OwnerSetupDiscovery>;
  businessProfileInitialize?:BusinessProfileInitializer;
@@ -262,6 +265,25 @@ export function createFlowHttpServer(options:FlowHttpOptions){
    const detailingFulfillment=isDetailingFulfillmentPath(url.pathname);
    // A site is authorized for its own preview only. Never add its origin to
    // the Checkout or Portal allowlist. No credentials or session token here.
+   if(url.pathname==='/api/website-booking'){
+    const origin=WebsiteOrigin.safeParse(req.headers.origin);
+    if(!options.booking||!origin.success||req.headers.authorization!==undefined||req.headers.cookie!==undefined)
+      throw new FlowError('FORBIDDEN');
+    if(req.method!=='POST'||url.search)throw new FlowError('INVALID_REQUEST');
+    const input=await jsonBody(req,16384,true);
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('Vary','Origin');
+    try{
+      const data=await options.booking.execute(origin.data,input);
+      res.setHeader('Access-Control-Allow-Origin',origin.data);
+      send(res,200,{ok:true,data});
+    }catch(error){
+      if(!(error instanceof RuntimeProblem))throw error;
+      res.setHeader('Access-Control-Allow-Origin',origin.data);
+      send(res,409,{ok:false,error:{code:error.code,field:error.field}});
+    }
+    return;
+   }
    if(url.pathname==='/api/website-session'){
     const origin=WebsiteOrigin.safeParse(req.headers.origin);
     if(!options.website||!origin.success||req.headers.authorization!==undefined||req.headers.cookie!==undefined)

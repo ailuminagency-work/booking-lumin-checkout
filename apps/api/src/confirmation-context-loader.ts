@@ -63,7 +63,8 @@ const query=`select jsonb_build_object(
  'booking',jsonb_build_object('id',b.id,'tenantId',b.tenant_id,'state',b.state,'reference',b.reference,'customerId',b.customer_id,
    'serviceId',b.selection->>'serviceId','slotStart',to_char(b.slot_start at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
    'slotEnd',to_char(b.slot_end at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'total',b.pricing->'total'),
- 'customer',jsonb_build_object('id',c.id,'tenantId',c.tenant_id,'name',c.name,'email',c.email,'phone',c.phone),
+ 'customer',case when b.idempotency_key like 'website:%' then lumin.website_confirmation_contact(b.tenant_id,b.id)
+   else jsonb_build_object('id',c.id,'tenantId',c.tenant_id,'name',c.name,'email',c.email,'phone',c.phone) end,
  'service',jsonb_build_object('id',s.id,'tenantId',s.tenant_id,'active',s.active,'currency',s.currency),
  'connection',jsonb_build_object('id',n.id,'tenantId',n.tenant_id,'provider',n.provider,'status',n.status),
  'planner',public.runtime_notification_planner_config(b.tenant_id)

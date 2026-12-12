@@ -51,6 +51,7 @@ const LIST_SQL = `select b.id, b.reference, b.state,
  to_char(b.slot_start at time zone 'UTC',${ISO}) as slot_start,
  to_char(b.slot_end at time zone 'UTC',${ISO}) as slot_end,
  c.name as customer_name,
+ b.idempotency_key like 'website:%' and b.payment_id is not null as website_booking,
  b.pricing->'total' as total,
  p.state as payment_state, p.provider as payment_provider,
  to_char(b.created_at at time zone 'UTC',${ISO}) as created_at
@@ -60,6 +61,30 @@ const LIST_SQL = `select b.id, b.reference, b.state,
  where b.tenant_id = $1::uuid and ($2::timestamptz is null or b.created_at < $2::timestamptz)
  order by b.created_at desc, b.id desc
  limit $3::int`;
+
+type WebsiteContact = {
+  booking_id: string;
+  customer_id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  address: string | null;
+};
+
+// Only confirmed website transactions have a snapshot. Draft and legacy
+// readers do not depend on this newer migration. Batch a whole page at once.
+async function websiteContacts(client: PoolClient, actor: string, tenant: string, ids: string[]) {
+  const contacts = new Map<string, WebsiteContact>();
+  if (!ids.length) return contacts;
+  const result = await client.query<WebsiteContact>(
+    'select * from lumin.owner_website_contacts($1::uuid,$2::uuid,$3::uuid[])',
+    [actor, tenant, ids],
+  );
+  for (const row of result.rows) contacts.set(row.booking_id, row);
+  // Never substitute another guest's details for a missing booking snapshot.
+  if (ids.some(id => !contacts.has(id))) throw new FlowError('INTERNAL_ERROR');
+  return contacts;
+}
 
 function mapError(error: unknown): FlowError {
   if (error instanceof FlowError) return error;
@@ -95,6 +120,8 @@ export function createOwnerBookingsListReader(pool: Pool): OwnerBookingsListRead
       // Authorize: owner OR staff membership of the active tenant (raises 42501 otherwise).
       await client.query('select lumin.flow_actor($1::uuid,$2::uuid,false)', [actor, tenant]);
       const result = await client.query(LIST_SQL, [tenant, query.before, query.limit]);
+      const contacts = await websiteContacts(client, actor, tenant,
+        result.rows.filter(row => row.website_booking === true).map(row => row.id));
       await client.query('commit');
       const bookings = result.rows.map((row) => {
         const total = row.total && typeof row.total === 'object' && row.total.amount !== undefined && row.total.currency !== undefined
@@ -106,7 +133,8 @@ export function createOwnerBookingsListReader(pool: Pool): OwnerBookingsListRead
           state: String(row.state),
           slotStart: String(row.slot_start),
           slotEnd: String(row.slot_end),
-          customerName: row.customer_name === null || row.customer_name === undefined ? null : String(row.customer_name),
+          customerName: contacts.get(row.id)?.name ??
+            (row.customer_name === null || row.customer_name === undefined ? null : String(row.customer_name)),
           total,
           paymentState: row.payment_state === null || row.payment_state === undefined ? null : String(row.payment_state),
           paymentProvider: row.payment_provider === null || row.payment_provider === undefined ? null : String(row.payment_provider),
@@ -183,10 +211,12 @@ export const OwnerBookingDetail = z.object({
     slotEnd: z.string(),
     total: Money.nullable(),
     notes: z.string().max(4000).nullable(),
+    address: z.object({line1: z.string().min(1).max(400)}).strict().optional(),
     createdAt: z.string(),
     updatedAt: z.string(),
   }).strict(),
   customer: CustomerView.nullable(),
+  contactSource: z.literal('website_booking').optional(),
   payment: PaymentView.nullable(),
   refunds: z.array(RefundView).max(50),
   activity: z.array(ActivityItem).max(100),
@@ -207,7 +237,8 @@ const DETAIL_SQL = `select jsonb_build_object(
  'payment', case when p.id is null then null else jsonb_build_object('provider',p.provider,'state',p.state,'amount',p.amount,'currency',p.currency,
    'createdAt',to_char(p.created_at at time zone 'UTC',${ISO})) end
  ) as result,
- b.idempotency_key like 'paid-journey:detailing-fulfillment:%' as detailing_fulfillment
+ b.idempotency_key like 'paid-journey:detailing-fulfillment:%' as detailing_fulfillment,
+ b.idempotency_key like 'website:%' and b.payment_id is not null as website_booking
  from public.bookings b
  left join public.customers c on c.id = b.customer_id and c.tenant_id = b.tenant_id
  left join public.payments p on p.id = b.payment_id and p.tenant_id = b.tenant_id
@@ -272,6 +303,9 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
         [tenant, actor],
       );
       const owner = membership.rows[0]?.role === 'BUSINESS_OWNER';
+      const contact = core.rows[0]!.website_booking === true
+        ? (await websiteContacts(client, actor, tenant, [booking])).get(booking)
+        : undefined;
       const detailingLocation = owner && core.rows[0]!.detailing_fulfillment === true
         ? await readDetailingLocation(client, actor, tenant, booking)
         : undefined;
@@ -295,7 +329,9 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
         currency: String(value.payment.currency).trim(),
         createdAt: String(value.payment.createdAt),
       };
-      const customer = value.customer === null ? null : {
+      const customer = contact ? {
+        id: contact.customer_id, name: contact.name, email: contact.email, phone: contact.phone,
+      } : value.customer === null ? null : {
         id: String(value.customer.id),
         name: String(value.customer.name),
         email: String(value.customer.email),
@@ -337,9 +373,11 @@ export function createOwnerBookingDetailReader(pool: Pool): OwnerBookingDetailRe
           id: String(b.id), reference: String(b.reference), state: String(b.state),
           slotStart: String(b.slotStart), slotEnd: String(b.slotEnd), total,
           notes: b.notes === null || b.notes === undefined ? null : String(b.notes),
+          ...(owner && contact?.address ? {address: {line1: contact.address}} : {}),
           createdAt: String(b.createdAt), updatedAt: String(b.updatedAt),
         },
         customer, payment, refunds: refundRows,
+        ...(contact ? {contactSource:'website_booking'} : {}),
         activity: activity.slice(0, 100).map(({kind, at, detail}) => ({kind, at, detail})),
         ...(canCancel ? {cancellation: {expectedState: OWNER_BOOKING_CANCELLABLE_STATE}} : {}),
         ...(detailingLocation ? {detailingLocation} : {}),

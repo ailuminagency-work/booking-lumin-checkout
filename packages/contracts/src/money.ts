@@ -67,11 +67,12 @@ function minorUnitDigits(currency: CurrencyCode): number {
 }
 
 /** Format for display. Uses Intl; never used for arithmetic. */
-export function formatMoney(m: Money, locale = "en-US"): string {
+export function formatMoney(m: Money, locale = "en-US", currencyDisplay: "symbol" | "code" = "symbol"): string {
   const digits = minorUnitDigits(m.currency);
   const formatter = new Intl.NumberFormat(locale, {
     style: "currency",
     currency: m.currency,
+    currencyDisplay,
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
