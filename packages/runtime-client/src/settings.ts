@@ -1,3 +1,4 @@
+import {OwnerInventory, SaveOwnerInventory, inventoryMatches} from '@lumin/contracts';
 import {OperatingSettings, operatingSettingsMatch, SaveOperatingSettings, ProviderSettingsRequest, ProviderSettingsState} from '@lumin/contracts';
 
 export class SettingsError extends Error {
@@ -8,7 +9,7 @@ export class SettingsError extends Error {
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 type Actor={token?:string; generation:number};
-type Endpoint='operating-settings'|'provider-settings';
+type Endpoint='operating-settings'|'provider-settings'|'owner-inventory';
 
 // One authentication generation covers the entire operation, including the
 // independent read after a lost response. Never resume with a different token.
@@ -51,6 +52,11 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     if(!result.success)throw new SettingsError('dependency');
     return result.data;
   }
+  async function inventory(tenant:string,actor=auth()){
+    const result=OwnerInventory.safeParse(await call(actor,'owner-inventory',tenant));
+    if(!result.success)throw new SettingsError('dependency');
+    return result.data;
+  }
   async function providers(tenant:string,actor=auth()){
     const result=ProviderSettingsState.safeParse(await call(actor,'provider-settings',tenant));
     if(!result.success||result.data.intent)throw new SettingsError('dependency');
@@ -63,6 +69,26 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
   return {
     read:(tenant:string)=>read(tenant),
     providers:(tenant:string)=>providers(tenant),
+    inventory:(tenant:string)=>inventory(tenant),
+    async saveInventory(tenant:string,request:SaveOwnerInventory){
+      const actor=auth(),body=SaveOwnerInventory.safeParse(request);
+      if(!body.success)throw new SettingsError('invalid');
+      const input=body.data;
+      try{
+        await call(actor,'owner-inventory',tenant,input);
+      }catch(error){
+        if(!(error instanceof SettingsError&&error.kind==='unknown'))throw error;
+      }
+      // The independent read must identify this exact mutation, including a
+      // server-assigned creation ID. Never repeat a POST to learn its result.
+      try{
+        const current=await inventory(tenant,actor);
+        if(current.revision>input.revision+1)throw new SettingsError('stale');
+        if(current.revision!==input.revision+1||!inventoryMatches(current,input))
+          throw new SettingsError('unknown');
+        return current;
+      }catch(error){return reconcileError(error);}
+    },
     async save(tenant:string,request:SaveOperatingSettings){
       const actor=auth(),body=SaveOperatingSettings.safeParse(request);
       if(!body.success)throw new SettingsError('invalid');

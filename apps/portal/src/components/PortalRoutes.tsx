@@ -16,7 +16,7 @@ export function UnavailablePage({ title, children }: { title: string; children?:
   return <section><h1>{title}</h1><p role="status">This section is not available yet.</p><p>No changes can be made here. Existing bookings and settings are unchanged.</p>{children}</section>;
 }
 
-export function PortalRoutes({ mode, bookings, bookingDetail, services, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; bookings?: ReactNode; bookingDetail?: ReactNode; services?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
+export function PortalRoutes({ mode, bookings, bookingDetail, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; bookings?: ReactNode; bookingDetail?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
   const demo = mode === "demo";
   const page = (title: string, content: ReactNode) => demo ? content : <UnavailablePage title={title} />;
   return <Suspense fallback={<p role="status" aria-live="polite">Loading page…</p>}><Routes>
@@ -29,12 +29,14 @@ export function PortalRoutes({ mode, bookings, bookingDetail, services, embed, w
     <Route path="workers/*" element={workers ?? <UnavailablePage title="Workers" />} />
     <Route path="customers" element={page("Customers", <CustomersPage />)} />
     <Route path="customers/:customerId" element={<UnavailablePage title="Customer detail" />} />
+    {!demo && inventory ? <Route path="services/*" element={inventory} /> : <>
     <Route path="services" element={demo ? <><p><Link to="/services/resources">Resources</Link> · <Link to="/services/templates">Templates</Link></p><ServicesPage /></> : services} />
     {/* Static destinations must not be mistaken for a service identifier. */}
     <Route path="services/resources" element={page("Resources", <ResourcesPage />)} />
     <Route path="services/templates" element={page("Templates", <ServicesPage />)} />
     <Route path="services/new" element={<UnavailablePage title="Create service" />} />
     <Route path="services/:serviceId" element={page("Service detail", <ServiceDetailPage />)} />
+    </>}
     <Route path="pricing/*" element={<UnavailablePage title="Pricing" />} />
     <Route path="invoices/*" element={<UnavailablePage title="Invoices" />} />
     <Route path="embed" element={demo ? <CheckoutConfigPage /> : embed ?? <UnavailablePage title="Embed Builder" />} />

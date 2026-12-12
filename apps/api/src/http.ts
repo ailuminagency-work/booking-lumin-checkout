@@ -81,6 +81,8 @@ import {verifyOwnerSetup,type OwnerSetupApi} from './owner-setup';
 import {OperatingSettings, SaveOperatingSettings, ProviderSettingsRequest, ProviderSettingsState} from '@lumin/contracts';
 import type {OperatingSettingsApi} from './operating-settings';
 import type {ProviderSettingsApi} from './provider-settings';
+import {OwnerInventory, SaveOwnerInventory} from '@lumin/contracts';
+import type {OwnerInventoryApi} from './owner-inventory';
 import type {BusinessCreator,BusinessProfileReader} from './business';
 import {BusinessImportDraftDetails,BusinessImportDraftReceipt,SaveBusinessImportDraft,type BusinessImportDraftApi} from './business-import-drafts';
 import {PaidRollbackInput,PaidRollbackReceipt,type PaidPublicationRollback} from './paid-publication-rollback';
@@ -149,6 +151,7 @@ export interface FlowHttpOptions{
  ownerSetup?:OwnerSetupApi;
  operatingSettings?:OperatingSettingsApi;
  providerSettings?:ProviderSettingsApi;
+ ownerInventory?:OwnerInventoryApi;
  ownerSetupDiscovery?:(websiteUrl:string)=>Promise<OwnerSetupDiscovery>;
  businessProfileInitialize?:BusinessProfileInitializer;
  businessCreate?:BusinessCreator;
@@ -521,15 +524,24 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     }throw new FlowError("NOT_AVAILABLE");
    }
    const actor=await owner();
-   if(url.pathname==='/api/operating-settings'||url.pathname==='/api/provider-settings'){
+   if(url.pathname==='/api/operating-settings'||url.pathname==='/api/provider-settings'||url.pathname==='/api/owner-inventory'){
     if(req.method!=='GET'&&req.method!=='POST')throw new FlowError('NOT_AVAILABLE');
     if(url.searchParams.size!==1||!url.searchParams.has('tenantId')||
        (req.method==='GET'&&(req.headers['transfer-encoding']!==undefined||
         (req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))))
       throw new FlowError('INVALID_REQUEST');
     const tenant=Uuid.parse(url.searchParams.get('tenantId')).toLowerCase();
-    const raw=req.method==='POST'?await jsonBody(req,8192):undefined;
+    const inventory=url.pathname==='/api/owner-inventory';
+    const raw=req.method==='POST'?await jsonBody(req,inventory?262144:8192):undefined;
     if(raw!==undefined&&!postgresV2Strings(raw))throw new FlowError('INVALID_REQUEST');
+    if(inventory){
+     const api=options.ownerInventory;
+     if(!api)throw new FlowError('UNSUPPORTED_CONFIG');
+     const data=OwnerInventory.safeParse(raw===undefined?await api.read(actor,tenant):
+       await api.write(actor,tenant,SaveOwnerInventory.parse(raw)));
+     if(!data.success||data.data.tenantId!==tenant)throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:data.data});return;
+    }
     if(url.pathname==='/api/operating-settings'){
      const api=options.operatingSettings;
      if(!api)throw new FlowError('UNSUPPORTED_CONFIG');

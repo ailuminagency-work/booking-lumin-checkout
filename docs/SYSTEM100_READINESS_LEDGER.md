@@ -1,8 +1,12 @@
 # System 100 functional readiness ledger
 
+## Wave 3 · Services, packages and resources
+
+**COMPLETE / FROZEN CORE · Functional scope · 2026-12-11.** [Catalog contract and controls](WAVE_3_CATALOG.md) and [reconciled acceptance](WAVE_3_CATALOG_RESULT.json). Sixteen browser checkpoints, 60 layout observations, three priority businesses and historical pricing passed on two separate runs. Wave 1 and Wave 2 passed on the same migration head. The five affected packages passed typecheck and 6,503 tests across the completed runs. Zero known open P0/P1 defects within the tested Wave 3 scope. Catalog enablement does not publish or schedule. No live certification, hosted migration, remote CI or Wave 4 work is claimed.
+
 ## Wave 2 · Business settings and connections
 
-**COMPLETE / FROZEN CORE · Functional scope · 2026-12-11.** The owner settings and test connection contracts passed the [control inventory and recovery checks](WAVE_2_SETTINGS.md). [Browser and database results](WAVE_2_SETTINGS_RESULT.json) cover 22 checkpoints, 65 layout observations, PostgreSQL replay, independent review and reconciliation. No open P0/P1 was found in the tested Wave 2 scope. Wave 1 passed again. This is a local functional decision under the subsequent Wave 2 directive. Remote release and live-provider certification remain separate. Wave 3 has not started.
+**COMPLETE / FROZEN CORE · Functional scope · 2026-12-11.** The owner settings and test connection contracts passed the [control inventory and recovery checks](WAVE_2_SETTINGS.md). [Browser and database results](WAVE_2_SETTINGS_RESULT.json) cover 22 checkpoints, 65 layout observations, PostgreSQL replay, independent review and reconciliation. No open P0/P1 was found in the tested Wave 2 scope. Wave 1 passed again. This is a local functional decision under the subsequent Wave 2 directive. Remote release and live-provider certification remain separate.
 
 ## Wave 1 · Owner onboarding
 

@@ -48,7 +48,8 @@ const persist=async()=>writeFile(join(report,'result.json'),JSON.stringify(proof
 await persist();
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
-  assert.equal(postgres.head,'0163_provider_settings.sql');
+  assert.ok((await readdir('supabase/migrations')).includes('0163_provider_settings.sql'));
+  assert.ok(['0163_provider_settings.sql','0164_owner_inventory.sql'].includes(postgres.head));
   await testProviderSettings(pool);
   proof.providerIntegrationPassed=true;
   // The isolated provider suite leaves two synthetic businesses. Count browser effects independently.

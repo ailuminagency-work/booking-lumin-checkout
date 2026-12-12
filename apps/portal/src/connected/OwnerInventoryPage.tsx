@@ -1,0 +1,206 @@
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {Link,NavLink,useLocation,useNavigate} from 'react-router-dom';
+import {formatMoney,inventoryScopeError,SaveOwnerInventory,type OwnerInventory,type InventoryService,
+  type InventoryResource,type InventoryCategory} from '@lumin/contracts';
+import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
+import {InventoryForm,modeNames,type EditTarget} from './InventoryForms';
+import './service-catalog.css';
+import './inventory.css';
+
+type Props={client:RuntimeClient['settings'];tenantId:string;role?:string;legacy:(ids:Set<string>)=>ReactNode};
+type Item=InventoryService|InventoryResource|InventoryCategory;
+type Failure={message:string;reload?:boolean};
+const failed=(e:unknown):Failure=>{
+  const kind=e instanceof SettingsError?e.kind:'dependency';
+  return {reload:kind!=='invalid',message:{
+    invalid:'Check the fields, resource requirements and location. The catalog rejected this change.',
+    stale:'The catalog changed or this item has a conflicting commitment. Reload before editing again.',
+    forbidden:'Only a business owner with current access can manage this catalog.',
+    session:'Your session has expired. Sign in again to review your catalog.',
+    unknown:'The change could not be verified. Reload the catalog and check the record before trying again.',
+    dependency:'The catalog could not be loaded. Check your connection and retry.',
+    unsupported:'Catalog management is unavailable for this business.',
+  }[kind]};
+};
+function locationName(data:OwnerInventory,id:string|null){
+  const loc=data.locations.find(l=>l.id===id);
+  return loc?loc.name+(loc.active?'':' (inactive)'):'No fixed location';
+}
+function resourceName(data:OwnerInventory,s:InventoryService){
+  const resource=data.resources.find(r=>r.id===s.resourceId),category=data.categories.find(c=>c.id===s.categoryId);
+  if(resource)return resource.name+(!resource.active?' (inactive)':resource.maintenance?' (maintenance)':'');
+  if(category)return category.name+(!category.active?' (inactive)':!data.resources.some(r=>r.categoryId===category.id&&r.active&&!r.maintenance)?' (no eligible units)':' · category');
+  return 'No required resource';
+}
+function Summary({data,item,detail=false}:{data:OwnerInventory;item:Item;detail?:boolean}){
+  const money=(amount:number)=>formatMoney({amount,currency:data.currency});
+  if('questions' in item){
+    const s=item;
+    return <>
+      <p>{modeNames[s.mode]}{s.mode!=='RESERVATION_GROUP'&&<> · {money(s.price)} {data.currency}
+        {s.rental?' per '+s.rental.periodMinutes+' min':s.mode==='SCHEDULED_CAPACITY'?' per guest':s.mode==='EXCLUSIVE_RESOURCE_SLOT'?' per reservation':' base'}
+        {!s.rental&&' · '+s.durationMinutes+' min'}</>}</p>
+      {s.mode!=='RESERVATION_GROUP'&&<p>{resourceName(data,s)} · {locationName(data,s.locationId)}
+        {s.detailing&&' · '+s.detailing.serviceMode+(s.detailing.serviceArea?' · '+s.detailing.serviceArea:'')}</p>}
+      {detail&&<>
+        <p>{s.description}</p>
+        {s.mode==='RESERVATION_GROUP'?<p>This package outline cannot be activated.</p>:<>
+          {s.rental&&<p>{s.rental.minPeriods}–{s.rental.maxPeriods} periods · Deposit {money(s.rental.depositAmount)}</p>}
+          {(s.mode==='SCHEDULED_CAPACITY'||s.mode==='EXCLUSIVE_RESOURCE_SLOT')&&<p>Guest limit {s.capacity}</p>}
+          {!!s.turnaroundMinutes&&<p>Turnaround {s.turnaroundMinutes} min</p>}
+          <p>Tax {s.taxRateBp/100}%</p>
+          {s.detailing&&<><h3>Vehicle types</h3><p>{s.detailing.vehicles.map(v=>v.label+' ('+v.multiplierBp/100+'%)').join(' · ')}</p>
+            {s.detailing.serviceMode!=='Shop'&&<p>Mobile surcharge {money(s.detailing.mobileSurcharge)}</p>}</>}
+          {!!s.addons.length&&<><h3>Add-ons</h3>{s.addons.map(a=><p key={a.id}>{a.name} · {money(a.price)}</p>)}</>}
+          {!!s.questions.length&&<><h3>Questions</h3>{s.questions.map(q=><p key={q.id}>{q.prompt} · {q.required?'Required':'Optional'} · {
+            q.kind==='quantity'?q.minQty+'–'+q.maxQty+' at '+money(q.unitPrice)+' each':
+              (q.kind==='single_choice'?'Choose one':'Choose multiple')+' · '+q.choices.map(c=>c.label+' (+'+money(c.priceDelta)+')').join(', ')}</p>)}</>}
+        </>}
+      </>}
+    </>;
+  }
+  if('kind' in item){
+    const linked=data.services.filter(s=>s.resourceId===item.id||item.categoryId&&s.categoryId===item.categoryId);
+    return <>
+      <p>{item.kind} · {item.mode==='exclusive'?'Exclusive':'Shared capacity '+item.capacity} · {locationName(data,item.locationId)}
+        {item.categoryId&&' · '+data.categories.find(c=>c.id===item.categoryId)?.name}</p>
+      {item.maintenance&&<p><strong>Under maintenance</strong> · excluded from new allocation</p>}
+      {item.vehicle&&<p>{item.vehicle.year} {item.vehicle.make} {item.vehicle.model} · {item.vehicle.plate} · {item.vehicle.odometer} km</p>}
+      {!!linked.length&&<p>Assigned to {linked.map(s=>s.name).join(', ')}</p>}
+    </>;
+  }
+  const members=data.resources.filter(r=>r.categoryId===item.id);
+  return <><p>{item.description}</p><p>{members.length?'Members · '+members.map(r=>r.name).join(', '):'No members yet'}</p></>;
+}
+function State({item}:{item:Item}){
+  if('maintenance' in item&&item.active&&item.maintenance)return <span className="catalog-badge is-maintenance">Maintenance</span>;
+  return <span className={'catalog-badge'+(item.active?' is-active':'')}>{item.active?'Active':'Inactive'}</span>;
+}
+const targetFor=(item:Item):EditTarget=>'questions' in item?{action:'service',item}:'kind' in item?{action:'resource',item}:{action:'category',item};
+
+export function OwnerInventoryPage(props:Props){
+  if(props.role!=='BUSINESS_OWNER')return <section><h1>Services &amp; Pricing</h1><p role="alert">Only a business owner can manage this catalog.</p></section>;
+  return <Catalog {...props}/>;
+}
+function Catalog({tenantId,client,legacy}:Props){
+  const [data,setData]=useState<OwnerInventory>();
+  const [failure,setFailure]=useState<Failure>();
+  const [edit,setEdit]=useState<EditTarget>();
+  const [saved,setSaved]=useState('');
+  const [saving,setSaving]=useState(false);
+  const [query,setQuery]=useState(''),[filter,setFilter]=useState('all');
+  const [serial,setSerial]=useState(0);
+  const busy=useRef(false),mounted=useRef(false),notice=useRef<HTMLDivElement>(null);
+  const location=useLocation(),navigate=useNavigate();
+  const path=location.pathname.replace(/\/+$/,'');
+  const currentPath=useRef(path);
+  currentPath.current=path;
+  const resources=path==='/services/resources',categories=path==='/services/categories',creating=path==='/services/new';
+  const list=path==='/services'||resources||categories;
+  const detail=data?.services.find(s=>path==='/services/'+s.id);
+  const title=resources?'Resources':categories?'Categories':'Offerings';
+  const reset=()=>{setEdit(undefined);setSaved('');setFailure(undefined);setQuery('');setFilter('all');};
+  useEffect(()=>{
+    let active=true;
+    mounted.current=true;
+    void client.inventory(tenantId).then(value=>{if(active)setData(value);},e=>{if(active)setFailure(failed(e));});
+    return ()=>{active=false;mounted.current=false;};
+  },[client,tenantId,serial]);
+  useEffect(()=>{
+    setEdit(undefined);setQuery('');setFilter('all');
+    setSaved(previous=>previous===path?previous:'');
+    setFailure(previous=>previous?.reload?previous:undefined);
+    if(!creating)document.querySelector<HTMLElement>('.owner-inventory h1')?.focus();
+  },[path]);
+  useEffect(()=>{if(edit||creating)document.querySelector<HTMLElement>('.owner-inventory input[name=name]')?.focus();},[edit,creating,data]);
+  useEffect(()=>{if(failure||saved)notice.current?.focus();},[failure,saved]);
+  function reload(){
+    reset();setData(undefined);setSerial(v=>v+1);
+    if(creating)navigate('/services',{replace:true});
+  }
+  function start(target:EditTarget){
+    reset();setEdit(target);
+  }
+  async function save(change:unknown){
+    if(!data||busy.current||failure?.reload)return;
+    setSaved('');
+    const body=SaveOwnerInventory.safeParse({...change as object,revision:data.revision,idempotencyKey:crypto.randomUUID()});
+    if(!body.success){
+      const issue=body.error.issues[0];
+      setFailure({message:issue?.code==='custom'?issue.message:'Check the names, amounts and number ranges. Enter all required values.'});
+      return;
+    }
+    const request=body.data;
+    const problem=inventoryScopeError(data,request);
+    if(problem){setFailure({message:problem});return;}
+    setFailure(undefined);busy.current=true;setSaving(true);
+    try{
+      const next=await client.saveInventory(tenantId,request);
+      if(!mounted.current)return;
+      const prior=request.action==='service'?request.service:request.action==='category'?request.category:request.resource;
+      if(next.currency!==data.currency||next.businessType!==data.businessType||
+          (!prior.id&&[...data.services,...data.resources,...data.categories].some(item=>item.id===next.lastObjectId)))
+        throw new SettingsError('unknown');
+      setData(next);reset();
+      if(currentPath.current===path){
+        const destination=request.action==='service'&&(creating||edit)?'/services/'+next.lastObjectId:path;
+        setSaved(destination);
+        if(destination!==path)navigate(destination,{replace:creating});
+      }
+    }catch(e){if(mounted.current)setFailure(failed(e));}
+    finally{busy.current=false;if(mounted.current)setSaving(false);}
+  }
+  const action=(item:Item)=>'questions' in item&&item.mode==='RESERVATION_GROUP'?null:
+    <button type="button" disabled={saving} onClick={()=>{const {action}=targetFor(item);void save({action,[action]:{...item,active:!item.active}});}}>
+      {item.active?'Deactivate':'Activate'}
+    </button>;
+  const items:Item[]=!data?[]:resources?data.resources:categories?data.categories:data.services;
+  const found=items.filter(s=>(filter==='all'||s.active===(filter==='active'))&&s.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const editor:EditTarget|undefined=creating?{action:'service'}:edit;
+  return <section className="owner-catalog owner-inventory">
+    <header className="catalog-header"><div><p className="catalog-kicker">Business catalog</p>
+      <h1 tabIndex={-1}>{detail?.name??(creating?'New offering':'Services & Pricing')}</h1>
+      <p>Active means enabled in your catalog. Scheduling and publication are separate.</p>
+    </div></header>
+    <section className="catalog-body">
+      {!failure?.reload&&<nav className="catalog-heading" aria-label="Catalog sections">
+        {(['Offerings','Resources','Categories'] as const).map(n=><NavLink end key={n}
+          to={n==='Offerings'?'/services':'/services/'+n.toLowerCase()}
+          aria-disabled={saving} onClick={e=>{if(saving)e.preventDefault();else reset();}}>{n}</NavLink>)}
+      </nav>}
+      <div tabIndex={-1} ref={notice}>
+        {failure?<div className="catalog-message" role="alert"><p>{failure.message}</p>
+          {failure.reload&&<button onClick={reload}>{data?'Reload catalog':'Retry'}</button>}</div>:
+          saved===path?<p className="catalog-message" role="status">Saved and verified.</p>:
+          !data||saving?<p role="status" className="catalog-message">{saving?'Saving and verifying…':'Loading catalog…'}</p>:null}
+      </div>
+      {data&&!failure?.reload&&(editor?<InventoryForm key={path+editor.action} target={editor} data={data} busy={saving}
+        save={value=>void save(value)} cancel={()=>{reset();if(creating)navigate('/services',{replace:true});}}/>:
+        list?<><div className="catalog-heading"><h2>{title}</h2>
+          <button type="button" className="inventory-primary" disabled={saving} onClick={()=>{
+            if(resources||categories)start({action:resources?'resource':'category'});
+            else{reset();navigate('/services/new');}
+          }}>{resources?'Add resource':categories?'Add category':data.businessType==='AUTO_DETAILING'?'Create package':'Create service'}</button>
+        </div>
+        <div className="catalog-tools">
+          <label className="catalog-search">Search catalog<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+          <label className="catalog-filter">Status<select value={filter} onChange={e=>setFilter(e.target.value)}>
+            <option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
+          </select></label>
+        </div>
+        {!found.length&&<p role="status" className="catalog-message">{items.length?'Nothing matches these filters.':'No '+title.toLowerCase()+' yet.'}</p>}
+        {found.map(item=><article key={item.id} className="inventory-row">
+          <div><State item={item}/><h3>{item.name}</h3><Summary data={data} item={item}/></div>
+          <div className="inventory-actions">{'questions' in item?
+            <button disabled={saving} onClick={()=>{reset();navigate('/services/'+item.id);}}>Open details</button>:
+            <button disabled={saving} onClick={()=>start(targetFor(item))}>Edit</button>}{action(item)}</div>
+        </article>)}</>:<div className="catalog-message">
+          <Link to="/services" onClick={reset}>Back to offerings</Link>
+          {detail?<><div className="catalog-heading"><State item={detail}/><div className="inventory-actions">
+            <button className="inventory-primary" disabled={saving} onClick={()=>start({action:'service',item:detail})}>Edit</button>{action(detail)}</div></div>
+            <div className="inventory-detail"><Summary data={data} item={detail} detail/></div></>:<p role="alert">This offering was not found in your business.</p>}
+        </div>)}
+    </section>
+    {data&&path==='/services'&&!failure?.reload&&!saving&&<div className="inventory-existing">{legacy(new Set(data.services.map(s=>s.id)))}</div>}
+  </section>;
+}
