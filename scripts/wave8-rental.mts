@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {body,button,dialog,field,heading,link,nav,shown} from './wave8-browser-host.mts';
+import {alertContrast,body,button,dialog,field,heading,link,nav,shown} from './wave8-browser-host.mts';
 import {checkDetail,localMinute,record} from './wave8-reconciliation.mts';
 import {enterService} from './wave8-fixtures.mts';
 
@@ -14,6 +14,7 @@ export async function rentalStory(test,harness){
   await field(page,'Rental periods').fill('6');
   await button(page,'Check availability').click();
   await dialog(page).getByRole('alert').waitFor();
+  await alertContrast(dialog(page));
   const conflict=previews.at(-1);
   assert.equal(conflict.input.periods,6);
   assert.equal(conflict.data.issue,'CONFLICT');
@@ -23,6 +24,7 @@ export async function rentalStory(test,harness){
   await field(page,'Rental periods').fill('3');
   await button(page,'Check availability').click();
   await dialog(page).getByText(/Additional payment required/).waitFor();
+  await alertContrast(dialog(page));
   assert.equal(previews.at(-1).data.issue,'PAYMENT_REQUIRED');
   assert.equal(previews.at(-1).data.due,10000);
   assert.equal(await button(page,'Confirm extension').count(),0);

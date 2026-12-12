@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {body,button,dialog,field,heading,keyboard,link,nav,ownerBrowser,shown} from './wave8-browser-host.mts';
+import {alertContrast,body,button,dialog,field,heading,keyboard,link,nav,ownerBrowser,shown} from './wave8-browser-host.mts';
 import {contacts} from './wave8-contacts.mts';
 import {checkDetail,projections,record} from './wave8-reconciliation.mts';
 import {rentalStory} from './wave8-rental.mts';
@@ -13,6 +13,7 @@ async function detailing(test,harness){
   faults.read=true;
   await keyboard(page,link(page,'View bookings'));
   await button(page,'Retry').waitFor();
+  await alertContrast(page.locator('.owner-operations'));
   assert.equal(await page.getByTestId('operations-list').count(),0);
   faults.read=false;
   await button(page,'Retry').click();

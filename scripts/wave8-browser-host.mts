@@ -17,6 +17,22 @@ export const dialog=page=>page.getByTestId('operations-action');
 export const shown=(root,text)=>root.getByText(text,{exact:true}).first().waitFor();
 export const nav=(page,name)=>link(page.getByRole('navigation',{name:'Owner operations'}),name);
 
+// Check the final foreground and opaque alert surface together. The shell
+// and editor both style alerts, and a mixed light/dark pair can hide a conflict.
+export async function alertContrast(root){
+  const [fg,bg]=await root.getByRole('alert').evaluate(el=>[
+    getComputedStyle(el.querySelector('p')??el).color,getComputedStyle(el).backgroundColor,
+  ]);
+  function luminance(rgb){
+    assert.match(rgb,/^rgb\(/);
+    const [r,g,b]=rgb.match(/\d+/g).map(v=>Number(v)/255)
+      .map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+    return 0.2126*r+0.7152*g+0.0722*b;
+  }
+  const a=luminance(fg),b=luminance(bg);
+  assert.ok((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)>=4.5,'Unreadable alert '+fg+' on '+bg);
+}
+
 export async function keyboard(page,target){
   await target.waitFor();
   for(let n=0;n<110;n++){
