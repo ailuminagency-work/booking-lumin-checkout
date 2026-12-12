@@ -50,6 +50,7 @@ export type {
 export * from "./webhooks";
 
 export * from "./business-profile";
+export * from "./owner-setup";
 export * from "./business-import-draft";
 
 export * from "./owner-catalog";

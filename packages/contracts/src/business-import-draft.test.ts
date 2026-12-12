@@ -47,8 +47,9 @@ it('requires contradictions and multiple currencies to be explicit and pending',
 it('keeps unsupported or unclear business type under review',()=>{
   const type={...service,id:'type-tour',fieldKey:'business.type',kind:'business_type',value:'TOUR'};
   expect(parse({...draft,candidates:[type]})).toBe(false);
-  expect(parse({...draft,candidates:[{...type,validation:{state:'unsupported',reason:'Tour is not a supported business type'}}]})).toBe(true);
+  expect(parse({...draft,candidates:[{...type,validation:{state:'unsupported',reason:'TOUR is not a supported code'}}]})).toBe(true);
   expect(parse({...draft,candidates:[{...type,value:'HOUSEKEEPING'}]})).toBe(true);
+  expect(parse({...draft,candidates:[{...type,value:'TOURS_EXPERIENCES'}]})).toBe(true);
 });
 
 it('requires clarification for an incomplete or outdated price',()=>{

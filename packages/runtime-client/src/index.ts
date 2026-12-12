@@ -1,3 +1,7 @@
+import {createOwnerSetupClient} from './owner-setup';
+import {rememberPortal,restorePortal} from './portal-resume';
+export {OwnerSetupError} from './owner-setup';
+export {hasPortalResume,forgetPortal} from './portal-resume';
 export type PaymentAttentionAcknowledgment=Readonly<{tenantId:string;receiptId:string;reviewedAt:string}>;
 export function validPaymentAttentionAcknowledgment(value:unknown,tenantId:string,receiptId:string):value is PaymentAttentionAcknowledgment {
  if(!value||typeof value!=='object'||Array.isArray(value))return false;const x=value as Record<string,unknown>;
@@ -350,6 +354,10 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
  const uncertainFieldDrafts=new Map<string,{flowId:string;input:PaidSimpleFieldDraftInput|PaidSimpleConditionalDraftInput}>();
  const ownerDrafts=new Map<string,Exclude<PaidSimpleDraftState,{phase:'ready'}>>();
  async function request(path:string, method='GET', body?:unknown, authenticated=false, signal?:AbortSignal):Promise<unknown> {
+  if(config.allowMembershipDiscovery&&(path.startsWith('/auth/v1/')||path.startsWith('/rest/v1/tenant_members?'))){
+   const deadline=AbortSignal.timeout(12000);
+   signal=signal?AbortSignal.any([deadline,signal]):deadline;
+  }
   if(signal?.aborted)return fail('The read was cancelled.');
   if(method!=='GET'&&path!=='/auth/v1/token?grant_type=password'&&(!!journeyFieldHoldAttempt||!!journeyFieldSessionAttempt||journeyFieldLocked()||journeyRollbackLocked()||journeyPublicationAttempts.size>0||journeyAttempts.size>0))return fail('Journey save or rollback status is pending or unverified. Do not replace this attempt with another writer.');
   if(authenticated&&!token)return fail('Please sign in again.');
@@ -2571,6 +2579,18 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
   }
  });
  return {
+  ownerSetup:createOwnerSetupClient(bookingApiOrigin,transport,()=>({token,generation}),invalidateAuthenticatedSession),
+  async rememberPortalSession(){
+   const at=generation;
+   if(!token||!userId||!config.allowMembershipDiscovery)return;
+   await rememberPortal(token,base.origin,()=>at===generation);
+  },
+  async resumePortalSession(){
+   const at=generation;
+   const saved=await restorePortal(base.origin);
+   if(!config.allowMembershipDiscovery||at!==generation||token)return fail('Session changed. Please sign in again.');
+   await finishOAuth(saved);
+  },
   ...detailingBookingForms,
   ...ownerServiceReschedule,
   paidJourneyVersionHistory,rollbackPaidJourney,paidJourneyRollbackState,publishPaidJourneyDraft,readPaidJourneyRender,loadPaidJourneyCustomerFieldRender,issuePaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldSession,readPaidJourneyCustomerFieldAvailability,holdPaidJourneyCustomerFieldSlot,paidJourneyCustomerFieldHoldState,mockPayPaidJourneyCustomerField,readPaidJourneyCustomerFieldPaymentStatus,paidJourneyCustomerFieldPaymentState,paidJourneyCustomerFieldSessionState,readPaidJourneyOwnerPublication,issuePaidJourneySession,readPaidJourneyAvailability,holdPaidJourneySlot,recoverPaidJourneyHold,paidJourneyHoldState,mockPayPaidJourney,paidJourneyPaymentState,paidJourneyPublicationState,

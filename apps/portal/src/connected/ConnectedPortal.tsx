@@ -1,3 +1,7 @@
+import {OwnerSetup} from './OwnerSetup';
+import {ConnectedBusinessProfileInitializer} from './ConnectedBusinessProfileInitializer';
+import {forgetPortal,hasPortalResume} from '@lumin/runtime-client';
+import {useNavigate} from 'react-router-dom';
 import {ConnectedOverview} from './ConnectedOverview';
 import {ConnectedBookingList} from './ConnectedBookingList';
 import {ConnectedPaymentAttention} from './ConnectedPaymentAttention';
@@ -66,6 +70,8 @@ export function ConnectedPortal({
 }){
  const attentionAcknowledgmentEnabled=import.meta.env.VITE_PAYMENT_ATTENTION_ACKNOWLEDGMENT==='true';
  const location=useLocation();
+ const navigate=useNavigate();
+ const wave1=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_SETUP_STAGING==='true';
  const setupRoute=location.pathname.replace(/\/+$/,'')==='/settings/business-type';
  const client=useMemo(()=>{try{return createRuntimeClient({...config,allowMembershipDiscovery:true})}catch{return null}},[config.url,config.publishableKey,config.tenantId,config.bookingApiOrigin]);
  const [,setCreationRevision]=useState(0);
@@ -79,6 +85,30 @@ export function ConnectedPortal({
  const verifiedAuth=useRef<number|undefined>(undefined);
  useEffect(()=>()=>periodRead.current?.abort(),[client]);
  useEffect(()=>{generation.current++;sessionGeneration.current++;verifiedAuth.current=undefined;setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setReadFailures(noReadFailures);setEmail('');setPassword('');setError('');setBusy(false);return()=>{generation.current++;sessionGeneration.current++;client?.signOut();}},[client]);
+ const [restoring,setRestoring]=useState(()=>wave1&&hasPortalResume());
+ const [needsType,setNeedsType]=useState(false);
+ const [resumeUnavailable,setResumeUnavailable]=useState(false);
+ const channel=useRef<BroadcastChannel|null>(null);
+ async function authenticated(at:number,resume=false){
+  if(!client||at!==sessionGeneration.current)return;
+  const own=await client.memberships();
+  if(at!==sessionGeneration.current)return;
+  const recovery=staging&&config.bookingApiOrigin?client.simpleOfferRecoveryTenant():undefined;
+  const first=(recovery&&own.some(member=>member.tenant_id===recovery&&member.role==='BUSINESS_OWNER')?recovery:own[0]?.tenant_id)??'';
+  const profile=wave1&&first&&own.some(m=>m.tenant_id===first&&m.role==='BUSINESS_OWNER')
+    ?await client.businessProfile(first,AbortSignal.timeout(12000)):null;
+  if(at!==sessionGeneration.current)return;
+  if(wave1&&!resume){
+   channel.current?.postMessage('changed');
+   try{await client.rememberPortalSession();setResumeUnavailable(false);}
+   catch{if(at===sessionGeneration.current){forgetPortal(false);setResumeUnavailable(true);}}
+   if(at!==sessionGeneration.current)return;
+   if(location.pathname!=='/')navigate('/',{replace:true});
+  }
+  setNeedsType(profile?.status==='uninitialized');
+  verifiedAuth.current=client.authContextRevision();setMembers(own);setSignedIn(true);
+  setTenant(first);if(first&&profile?.status!=='uninitialized')await load(first);
+ }
  // Defer consuming the one-use callback until the effect survives StrictMode's setup/cleanup probe.
  useEffect(()=>{
   if(!client||signedIn)return;
@@ -86,7 +116,16 @@ export function ConnectedPortal({
   queueMicrotask(()=>{
    if(!active)return;
    const query=new URLSearchParams(window.location.search),code=query.get('code'),providerState=query.get('state'),redirectState=query.get(googleOAuthRedirectStateParam),oauthError=query.get('error');
-   if(!code&&!oauthError)return;
+   if(!code&&!oauthError){
+    if(!wave1||!hasPortalResume()){setRestoring(false);return;}
+    const at=++sessionGeneration.current;
+    setBusy(true);
+    void client.resumePortalSession().then(()=>authenticated(at,true)).catch(()=>{
+     if(at===sessionGeneration.current){client.signOut();forgetPortal(false);setError(sessionExpiredMessage);}
+    }).finally(()=>{if(at===sessionGeneration.current){setRestoring(false);setBusy(false);}});
+    return;
+   }
+   setRestoring(false);
    window.history.replaceState(null,'',window.location.pathname);
    let expected:string|null=null,verifier:string|null=null;
    expected=readGoogleOAuthValue(googleOAuthStateKey);verifier=readGoogleOAuthValue(googleOAuthVerifierKey);
@@ -103,11 +142,7 @@ export function ConnectedPortal({
    const at=++sessionGeneration.current;setBusy(true);setError('');
    void client.finishOAuthCode(code!,verifier).then(async()=>{
     if(!active||at!==sessionGeneration.current)return;
-    const own=await client.memberships();if(!active||at!==sessionGeneration.current)return;
-    verifiedAuth.current=client.authContextRevision();setMembers(own);setSignedIn(true);
-    const recovery=staging&&config.bookingApiOrigin?client.simpleOfferRecoveryTenant():undefined;
-    const first=(recovery&&own.some(member=>member.tenant_id===recovery&&member.role==='BUSINESS_OWNER')?recovery:own[0]?.tenant_id)??'';
-    setTenant(first);if(first)await load(first);
+    await authenticated(at);
    }).catch(()=>{if(active&&at===sessionGeneration.current){client.signOut();setError('Google sign-in was not completed. Start again.');}}).finally(()=>{if(at===sessionGeneration.current)setBusy(false);});
   });
   return()=>{active=false;};
@@ -155,10 +190,16 @@ export function ConnectedPortal({
  }
  useEffect(()=>{
   const previous=lastPath.current;lastPath.current=location.pathname;
-  if(!signedIn||!tenant||!['/','/bookings'].includes(location.pathname)||previous===location.pathname)return;
+  if(!signedIn||needsType||!tenant||!['/','/bookings'].includes(location.pathname)||previous===location.pathname)return;
   void load(tenant);
- },[location.pathname,signedIn,tenant]);
- async function login(e:FormEvent){e.preventDefault();if(!client||busy)return;const at=++sessionGeneration.current;setBusy(true);setError('');try{await client.signIn(email,password);const own=await client.memberships();if(at!==sessionGeneration.current)return;verifiedAuth.current=client.authContextRevision();setMembers(own);setSignedIn(true);const recovery=staging&&config.bookingApiOrigin?client.simpleOfferRecoveryTenant():undefined;const first=(recovery&&own.some(member=>member.tenant_id===recovery&&member.role==='BUSINESS_OWNER')?recovery:own[0]?.tenant_id)??'';setTenant(first);if(first)await load(first)}catch(e){if(at===sessionGeneration.current){client.signOut();setError(e instanceof Error?e.message:'Unable to sign in.')}}finally{if(at===sessionGeneration.current){setPassword('');setBusy(false)}}}
+ },[location.pathname,signedIn,tenant,needsType]);
+ async function login(e:FormEvent){
+  e.preventDefault();if(!client||busy)return;
+  const at=++sessionGeneration.current;setBusy(true);setError('');
+  try{await client.signIn(email,password);await authenticated(at);}
+  catch(error){if(at===sessionGeneration.current){client.signOut();setError(error instanceof Error?error.message:'Unable to sign in.');}}
+  finally{if(at===sessionGeneration.current){setPassword('');setBusy(false);}}
+ }
  async function googleLogin(){
   if(!client||busy)return;
   const at=++sessionGeneration.current;setBusy(true);setError('');
@@ -174,13 +215,17 @@ export function ConnectedPortal({
    window.location.assign(authorize);
   }catch{if(at===sessionGeneration.current){removeGoogleOAuthValue(googleOAuthStateKey);removeGoogleOAuthValue(googleOAuthVerifierKey);setError('Google sign-in is unavailable.');setBusy(false);}}
  }
- const endSession=useCallback((message='',clearClient=true)=>{
+ const endSession=useCallback((message='',clearClient=true,notify=true)=>{
   generation.current++;
   sessionGeneration.current++;
   verifiedAuth.current=undefined;
   periodRead.current?.abort();
   setPeriodCounts(null);
   if(clearClient)client?.signOut();
+  if(wave1){
+   if(notify)channel.current?.postMessage('changed');
+   forgetPortal(notify);setRestoring(false);setNeedsType(false);setResumeUnavailable(false);
+  }
   setSignedIn(false);
   setMembers([]);
   setTenant('');
@@ -191,7 +236,17 @@ export function ConnectedPortal({
   setPassword('');
   setError(message);
   setBusy(false);
- },[client]);
+ },[client,wave1]);
+ useEffect(()=>{
+  if(!wave1||typeof BroadcastChannel==='undefined')return;
+  const events=new BroadcastChannel('booking-lumin-portal-session');
+  channel.current=events;
+  events.onmessage=event=>{
+   // Invalidate pending user and membership reads as well as established sessions.
+   if(event.data==='changed')endSession('Sign-in changed in another tab. Sign in again.',true,false);
+  };
+  return ()=>{events.close();channel.current=null;};
+ },[wave1,endSession]);
  useEffect(()=>client?.onAuthenticatedSessionInvalidated(({expiredRevision,revision})=>{
   if(verifiedAuth.current===expiredRevision&&client.authContextRevision()===revision)endSession(sessionExpiredMessage,false);
  }),[client,endSession]);
@@ -223,6 +278,20 @@ export function ConnectedPortal({
   };
  },[client,tenant,role,config.bookingApiOrigin,authRevision]);
  const firstBusinessEligible=members.length===0&&tenant==='';
+ if(wave1&&client&&(restoring||signedIn&&(firstBusinessEligible||needsType))){
+  return <PortalShell mode="connected" showNavigation={false} tenantName="Business Portal">
+   {resumeUnavailable&&<p role="status">Your changes are saved on the server when you save a draft. Sign in again after refreshing this browser.</p>}
+   {restoring?<p role="status">Checking your sign-in…</p>:needsType?
+    <section><h1>Set up your business</h1>
+     <ConnectedBusinessProfileInitializer key={tenant} client={client} tenantId={tenant} role={role} uninitialized blocked={busy}
+       onStateChange={()=>setCreationRevision(value=>value+1)}
+       onInitialized={profile=>{if(profile.tenantId===tenant){setNeedsType(false);navigate('/',{replace:true});void load(tenant);}}}/>
+     <button type="button" onClick={()=>endSession()}>Sign out</button>
+    </section>:
+    <OwnerSetup key={client.authContextRevision()} client={client} signOut={()=>endSession()}
+      open={async profile=>{await openCreatedBusiness(profile);navigate('/',{replace:true});}}/>}
+  </PortalShell>;
+ }
  const setupState=signedIn&&staging&&config.bookingApiOrigin&&client&&tenant?{profile:client.businessProfileInitializationState(tenant),offer:client.simpleOfferState(tenant)}:undefined;
  const setupSchedule=setupState?.offer.phase==='created'?client?.offerSchedulingState(tenant,setupState.offer.receipt.service.id):undefined;
  const retainedSetup=!!creation&&['checking','creating','unknown','created'].includes(creation.phase)||!!setupState&&(['checking','initializing','unknown'].includes(setupState.profile.phase)||['checking','creating','unknown'].includes(setupState.offer.phase))||!!setupSchedule&&['checking','creating','unknown'].includes(setupSchedule.phase);
@@ -242,7 +311,7 @@ export function ConnectedPortal({
  return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" showNavigation={signedIn} tenantName={tenant ? `Business ${tenant}` : "Business Portal"} roleLabel={signedIn ? (role === "BUSINESS_OWNER" ? "Owner" : role === "BUSINESS_STAFF" ? "Staff" : "Member") : "Signed out"}>
   {signedIn && import.meta.env.VITE_RUNTIME_ENV === "staging" && <p className="note-banner" role="note">STAGING / TEST — connected workspace. Use test data only.</p>}
   {!client ? <section><h1>Business Portal</h1><p role="alert">Connected mode configuration is missing or invalid.</p></section> : !signedIn ?
-   <ConnectedSignIn email={email} password={password} busy={busy} error={error} staging={staging}
+   <ConnectedSignIn resumeEnabled={wave1} email={email} password={password} busy={busy} error={error} staging={staging}
     onEmailChange={setEmail} onPasswordChange={setPassword} onEmailSignIn={login} onGoogleSignIn={googleLogin}/> :
    <><div className="workspace-session"><span className="workspace-session-label">Business workspace</span><button className="btn btn-secondary" onClick={()=>endSession()}>Sign out</button>
     {members.length > 0 && <><label>Business<select disabled={busy||creationLocked} value={tenant} onChange={e => {setTenant(e.target.value); void load(e.target.value)}}>
@@ -250,5 +319,6 @@ export function ConnectedPortal({
     </select></label><button disabled={busy} onClick={() => void load(tenant)}>Refresh</button></>}
    </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} <ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/> {members.length === 0 ? <p>No business membership is assigned to this account.</p> : <PortalRoutes mode="connected" dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={<ConnectedSettings client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={<ConnectedBookingDetail client={client} tenantId={tenant} services={services}/>} services={serviceList} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
   {signedIn && error && <p role="alert">{error}</p>}
+  {signedIn&&resumeUnavailable&&<p role="status">This browser will require sign-in again after a refresh.</p>}
  </PortalShell>;
 }

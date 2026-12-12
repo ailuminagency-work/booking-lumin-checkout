@@ -1,4 +1,5 @@
 import { createReadStream } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { lstat, readdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
@@ -78,6 +79,29 @@ export async function createFrontendServer(app, directory) {
     if (app !== 'checkout') {
       response.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
       response.setHeader('X-Frame-Options', 'DENY');
+    }
+    // Origin-bound, short-lived wrapping key only. This host never receives
+    // a password, Supabase token, or the encrypted session in browser storage.
+    if (app === 'portal' && request.url === '/_portal/session' && request.method === 'POST') {
+      const { origin, host, cookie = '' } = request.headers;
+      const action = request.headers['x-portal-session'];
+      const loopback = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
+      if (!host || (origin !== 'https://' + host && !(loopback && origin === 'http://' + host))
+          || request.headers['sec-fetch-site'] !== 'same-origin' || !['begin','resume','end'].includes(action)) {
+        response.writeHead(403).end();
+        return;
+      }
+      const key = action === 'begin' ? randomBytes(32).toString('hex')
+        : cookie.match(/(?:^|;\s*)__Host-lumin-resume=([a-f0-9]{64})(?:;|$)/)?.[1];
+      if (action !== 'resume') {
+        response.setHeader('Set-Cookie', '__Host-lumin-resume=' + (action === 'end' ? '' : key)
+          + '; Max-Age=' + (action === 'end' ? 0 : 1800) + '; Path=/; Secure; HttpOnly; SameSite=Strict');
+      }
+      response.setHeader('Content-Type', 'text/plain');
+      response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      if (action === 'end' || !key) response.writeHead(204).end();
+      else response.writeHead(200).end(key);
+      return;
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       response.setHeader('Allow', 'GET, HEAD');

@@ -1,5 +1,11 @@
 # System 100 functional readiness ledger
 
+## Wave 1 · Owner onboarding
+
+[Functional contract and control inventory](ONBOARDING_WAVE_1.md) · [Disposable browser and database evidence](ONBOARDING_WAVE_1_RESULT.json)
+
+All five owner stories passed the integrated local run. Regression coverage includes explicit creation, stale revisions, interrupted requests, session replacement, readback and fresh login. Independent review found no remaining P0 or P1 in the tested paths. Keep the release gate separate from this functional evidence. Do not advance to Wave 2 on a partial CI result.
+
 ## December 10 functional checkpoint
 
 The [Program A inventory](SYSTEM100_FUNCTIONAL_CHECKPOINT_2026-12-10.json) records evidence for **72 of 156 named behaviors** across 31 areas at commit `1c5aa68e1a6dcfaf16da0e13e0c23588d096f634`. The source scan found 768 UI declarations and 90 API route candidates. Overall functional readiness remains uncertified. The December 7 estimates below are historical.

@@ -1,6 +1,7 @@
 import {useId,useState,type FormEvent} from 'react';
 
 type Props = {
+  resumeEnabled?: boolean;
   email: string;
   password: string;
   busy: boolean;
@@ -13,6 +14,7 @@ type Props = {
 };
 
 export function ConnectedSignIn({
+  resumeEnabled,
   email, password, busy, error, staging, onEmailChange, onPasswordChange, onEmailSignIn, onGoogleSignIn,
 }: Props) {
   const id = useId();
@@ -63,7 +65,7 @@ export function ConnectedSignIn({
             <button type="submit" className="portal-signin-submit">{busy && method === 'email' ? pending : 'Sign in'}</button>
           </fieldset>
         </form>
-        <p className="portal-signin-help">Refreshing the page ends this sign-in session.</p>
+        <p className="portal-signin-help">{resumeEnabled?'Sign out when you finish on a shared device.':'Refreshing the page ends this sign-in session.'}</p>
       </div>
     </section>
   );

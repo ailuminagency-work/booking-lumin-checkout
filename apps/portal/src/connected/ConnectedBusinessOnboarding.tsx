@@ -1,10 +1,9 @@
 import {ConnectedBusinessProfileInitializer} from './ConnectedBusinessProfileInitializer';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {BusinessType,CreateBusiness,CreateSimpleOffer,type BusinessProfile} from '@lumin/contracts';
+import {BusinessTypeLabels as types,BusinessType,CreateBusiness,CreateSimpleOffer,type BusinessProfile} from '@lumin/contracts';
 import {ConnectedOfferScheduling} from './ConnectedOfferScheduling';
 import {getBusinessTemplateDefaults} from '@lumin/templates';
 import {BusinessOnboardingError,type RuntimeClient,type BusinessCreationState,type BusinessProfileRead,type SimpleOfferState,type SimpleOfferContext} from '@lumin/runtime-client';
-const types:Record<BusinessType,string>={HOUSEKEEPING:'Housekeeping',AUTO_DETAILING:'Auto detailing',VEHICLE_RENTAL:'Vehicle rental',EQUIPMENT_RENTAL:'Equipment rental',EVENT_RENTAL:'Event rental',JUNK_REMOVAL:'Junk removal'};
 function BusinessDefaults({profile}:{profile:BusinessProfile}){
  const defaults=getBusinessTemplateDefaults(profile);
  return <section aria-label={'Unapplied setup defaults for business '+profile.tenantId}><h3>Unapplied setup defaults</h3><p>Business: {profile.tenantId}. Suggested catalog language: {defaults.catalog.plural}; option group: {defaults.catalog.optionsLabel}; resource group: {defaults.context.resourceLabel}.</p><p>These are structural defaults from the verified business type. They are not applied or persisted here. No prices, inventory, capacities or booking eligibility are configured by this description.</p></section>;

@@ -5,6 +5,8 @@ import type {RequestOptions} from 'node:https';
 import {defaultTreeAdapter,parse} from 'parse5';
 import {BusinessImportWebsiteUrl,CreateBusinessImportDraft,type CreateBusinessImportDraft as Draft} from '@lumin/contracts';
 import {FlowError} from './repository';
+import {extractOwnerSetupDiscovery} from './owner-setup-discovery';
+export {extractOwnerSetupDiscovery} from './owner-setup-discovery';
 
 const MAX_HTML_BYTES=256*1024;
 const FETCH_TIMEOUT_MS=5000;
@@ -100,13 +102,14 @@ function downloadPinnedHtml(url:URL,address:string,request:Requester,timeoutMs:n
   });
 }
 
-/** One HTTPS page, public IPv4 pinned through TLS, no redirects or credentials. */
-export function createWebsiteDiscovery(dependencies:{resolve?:Resolver;request?:Requester;now?:()=>Date;timeoutMs?:number}={}){
+type DiscoveryDependencies={resolve?:Resolver;request?:Requester;now?:()=>Date;timeoutMs?:number};
+/** Both import paths read one HTTPS page, public IPv4 pinned through TLS, no redirects or credentials. */
+function createPageReader(dependencies:DiscoveryDependencies){
   const resolveAddress=dependencies.resolve??resolvePublicCandidates;
   const request=dependencies.request??httpsRequest;
   const now=dependencies.now??(()=>new Date());
   const timeoutMs=dependencies.timeoutMs??FETCH_TIMEOUT_MS;
-  return async(websiteUrl:string):Promise<Draft>=>{
+  return async(websiteUrl:string)=>{
     const parsed=BusinessImportWebsiteUrl.safeParse(websiteUrl);
     if(!parsed.success)throw new FlowError('INVALID_REQUEST');
     const url=new URL(parsed.data);
@@ -119,7 +122,23 @@ export function createWebsiteDiscovery(dependencies:{resolve?:Resolver;request?:
     finally{if(timer)clearTimeout(timer);}
     if(!addresses.length||addresses.some(address=>!publicIPv4(address)))throw new FlowError('NOT_AVAILABLE');
     const html=await downloadPinnedHtml(url,addresses[0]!,request,timeoutMs);
-    return extractPendingWebsiteDraft(parsed.data,html,now().toISOString());
+    return {url:parsed.data,html,observedAt:now().toISOString()};
+  };
+}
+
+export function createWebsiteDiscovery(dependencies:DiscoveryDependencies={}){
+  const read=createPageReader(dependencies);
+  return async(websiteUrl:string):Promise<Draft>=>{
+    const {url,html,observedAt}=await read(websiteUrl);
+    return extractPendingWebsiteDraft(url,html,observedAt);
+  };
+}
+
+export function createOwnerSetupDiscovery(dependencies:DiscoveryDependencies={}){
+  const read=createPageReader(dependencies);
+  return async(websiteUrl:string)=>{
+    const {url,html}=await read(websiteUrl);
+    return extractOwnerSetupDiscovery(url,html);
   };
 }
 

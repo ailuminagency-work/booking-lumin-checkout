@@ -24,6 +24,26 @@ async function withBuild(t, app) {
   return path => new URL(path, `http://127.0.0.1:${server.address().port}`);
 }
 
+test('Session wrapping keys are portal-only, same-origin, non-cacheable and short-lived',async t=>{
+  const portal=await withBuild(t,'portal');
+  const checkout=await withBuild(t,'checkout');
+  const post=(url,action,extra={})=>fetch(url('/_portal/session'),{
+    method:'POST',headers:{'sec-fetch-site':'same-origin',origin:url('/').origin,'x-portal-session':action,...extra},
+  });
+  assert.equal((await post(checkout,'begin')).status,405);
+  assert.equal((await post(portal,'begin',{origin:'https://foreign.example.test'})).status,403);
+  assert.equal((await post(portal,'begin',{'sec-fetch-site':'cross-site'})).status,403);
+  assert.equal((await post(portal,'resume')).status,204);
+  const start=await post(portal,'begin');
+  assert.equal(start.status,200);
+  const cookie=start.headers.get('set-cookie');
+  assert.match(cookie,/^__Host-lumin-resume=[a-f0-9]{64}; Max-Age=1800; Path=\/; Secure; HttpOnly; SameSite=Strict$/);
+  assert.equal(start.headers.get('cache-control'),'no-store');
+  const resumed=await post(portal,'resume',{cookie:cookie.split(';')[0]});
+  assert.equal(await resumed.text(),await start.text());
+  assert.match((await post(portal,'end')).headers.get('set-cookie'),/Max-Age=0/);
+});
+
 test('Portal serves direct navigation and OAuth callback with private, frame-protected HTML', async t => {
   const url = await withBuild(t, 'portal');
   for (const path of ['/', '/bookings/example-id', '/settings?code=fixture&state=fixture']) {

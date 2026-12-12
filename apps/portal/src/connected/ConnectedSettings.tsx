@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {ConnectedNotificationSettings} from './ConnectedNotificationSettings';
 import {ConnectedServiceAvailability} from './ConnectedServiceAvailability';
 import {Link,useLocation} from 'react-router-dom';
-import {BusinessProfile,BusinessTimezone,CurrencyCode} from '@lumin/contracts';
+import {BusinessTypeLabels as businessNames,BusinessProfile,BusinessTimezone,CurrencyCode} from '@lumin/contracts';
 import {getBusinessTemplateDefaults} from '@lumin/templates';
 import type {RuntimeClient,BusinessProfileRead,OwnerBusinessContext} from '@lumin/runtime-client';
 export const CONNECTED_SETTINGS_SECTIONS=[['business','BUSINESS'],['business-type','BUSINESS TYPE & TEMPLATE'],['availability','AVAILABILITY'],['payments','PAYMENTS'],['documents','DOCUMENTS & INVOICES'],['domains','DOMAINS & WEBSITE'],['integrations','INTEGRATIONS'],['notifications','NOTIFICATIONS'],['team','TEAM & PERMISSIONS'],['subscription','SUBSCRIPTION & USAGE'],['developer','DEVELOPER'],['security','SECURITY'],['support','SUPPORT']] as const;
@@ -12,7 +12,6 @@ type Props={client:Client;tenantId:string;role?:string;setupAvailable?:boolean;s
 type Snapshot={client:Client;tenantId:string;loading:boolean;ownerVerified:boolean;context?:Context;profile?:BusinessProfileRead;contextError?:string;typeError?:string;error?:string};
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const exact=(value:unknown,keys:string[]):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
-const businessNames={HOUSEKEEPING:'Housekeeping',AUTO_DETAILING:'Auto detailing',VEHICLE_RENTAL:'Vehicle rental',EQUIPMENT_RENTAL:'Equipment rental',EVENT_RENTAL:'Event rental',JUNK_REMOVAL:'Junk removal'};
 export function ConnectedSettings({client,tenantId,role,setupAvailable=false,setupControls}:Props){
  const location=useLocation(),sectionId=location.pathname.replace(/\/+$/,'').split('/').slice(2).join('/')||'business',section=CONNECTED_SETTINGS_SECTIONS.find(([id])=>id===sectionId);
  const canOpenSetup=setupAvailable&&role==='BUSINESS_OWNER'&&uuid(tenantId);

@@ -99,6 +99,19 @@ jobs:
           node-version: 20
       - name: Install locked product dependencies
         run: npm ci --no-audit --no-fund
+      - name: Verify Wave 1 owner onboarding on the exact Portal candidate
+        env:
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_PR_HEAD"
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          test -x /usr/bin/google-chrome
+          fixture="$(mktemp -d "$RUNNER_TEMP/owner-setup-XXXXXXXX")"
+          cp scripts/ci/detailing-browser/{package.json,package-lock.json} "$fixture/"
+          npm ci --prefix "$fixture" --ignore-scripts --no-audit --no-fund
+          node scripts/test-onboarding-profiles.mjs
+          node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave1-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
       - name: Run Detailing Mobile and Shop through Checkout and owner Portal
         env:
           EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}

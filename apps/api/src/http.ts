@@ -76,6 +76,8 @@ import type {DetailingSchedulingCreator} from './detailing-scheduling';
 import {CreateSimpleOffer,SimpleOfferReceipt} from '@lumin/contracts';
 import type {SimpleOfferCreator} from './owner-catalog';
 import {BusinessProfile,BusinessImportWebsiteUrl,CreateBusinessImportDraft,CreateBusiness} from '@lumin/contracts';
+import {OwnerSetupDiscovery,OwnerSetupRequest} from '@lumin/contracts';
+import {verifyOwnerSetup,type OwnerSetupApi} from './owner-setup';
 import type {BusinessCreator,BusinessProfileReader} from './business';
 import {BusinessImportDraftDetails,BusinessImportDraftReceipt,SaveBusinessImportDraft,type BusinessImportDraftApi} from './business-import-drafts';
 import {PaidRollbackInput,PaidRollbackReceipt,type PaidPublicationRollback} from './paid-publication-rollback';
@@ -141,6 +143,8 @@ export interface FlowHttpOptions{
  catalogAuthoring?:boolean;
  simpleOfferCreate?:SimpleOfferCreator;
  businessOnboarding?:boolean;
+ ownerSetup?:OwnerSetupApi;
+ ownerSetupDiscovery?:(websiteUrl:string)=>Promise<OwnerSetupDiscovery>;
  businessProfileInitialize?:BusinessProfileInitializer;
  businessCreate?:BusinessCreator;
  businessProfile?:BusinessProfileReader;
@@ -512,6 +516,35 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     }throw new FlowError("NOT_AVAILABLE");
    }
    const actor=await owner();
+   if(url.pathname==='/api/owner-setup'||url.pathname==='/api/owner-setup/discover'){
+    if(!options.businessOnboarding||!options.ownerSetup)throw new FlowError('UNSUPPORTED_CONFIG');
+    if(url.search)throw new FlowError('INVALID_REQUEST');
+    const setup=options.ownerSetup;
+    if(url.pathname.endsWith('/discover')){
+     if(req.method!=='POST')throw new FlowError('NOT_AVAILABLE');
+     if(!options.ownerSetupDiscovery)throw new FlowError('UNSUPPORTED_CONFIG');
+     const {websiteUrl}=DiscoverBusinessImportInput.pick({websiteUrl:true}).strict().parse(await jsonBody(req));
+     if(new URL(websiteUrl).port||websiteUrl.includes('?'))throw new FlowError('INVALID_REQUEST');
+     const key=actor.toLowerCase()+'|first-business';
+     let rate=discoveryLimits.get(key);
+     if(!rate||instant-rate.start>=60000){rate={start:instant,count:0};discoveryLimits.set(key,rate);}
+     if(++rate.count>5)throw new FlowError('RATE_LIMITED');
+     // The database refuses members without a setup document. A completed
+     // document is available for readback only, never for pre-tenant discovery.
+     if(verifyOwnerSetup(await setup.read(actor),null,true).profile)throw new FlowError('FORBIDDEN');
+     const result=OwnerSetupDiscovery.safeParse(await options.ownerSetupDiscovery(websiteUrl));
+     if(!result.success||result.data.websiteUrl!==websiteUrl||
+       result.data.facts.some(f=>f.status!=='proposed'&&f.status!=='ambiguous'))throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:result.data});return;
+    }
+    if(req.method!=='GET'&&req.method!=='POST')throw new FlowError('NOT_AVAILABLE');
+    if(req.method==='GET'&&(req.headers['transfer-encoding']!==undefined||
+      (req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')))throw new FlowError('INVALID_REQUEST');
+    const body=req.method==='POST'?OwnerSetupRequest.parse(await jsonBody(req)):null;
+    if(body&&!postgresV2Strings(body))throw new FlowError('INVALID_REQUEST');
+    const state=body?await setup.write(actor,body):await setup.read(actor);
+    send(res,200,{ok:true,data:verifyOwnerSetup(state,body,!!options.ownerSetupDiscovery)});return;
+   }
    if(url.pathname==="/api/businesses"){
     if(!options.businessOnboarding||!options.businessCreate)throw new FlowError("UNSUPPORTED_CONFIG");
     if(req.method!=="POST")throw new FlowError("NOT_AVAILABLE");
