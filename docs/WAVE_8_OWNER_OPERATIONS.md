@@ -1,5 +1,21 @@
 # Wave 8 · Owner operations and fulfillment
 
+**Status — COMPLETE / FROZEN CORE for the supported V1 functional scope.** No P0 or P1 remained in the reviewed operations. Preserve these contracts and their tests in subsequent waves. Any incompatible change requires a reviewed migration.
+
+The [acceptance record](WAVE_8_OWNER_OPERATIONS_RESULT.json) identifies the tested source `0db1de32a31febfb7e3b21708855e7dcc4e137f0`. The built Portal and Checkout used synthetic sign-in, a test payment provider and fresh loopback PostgreSQL 18.6. The two Checkout modules matched after replacing only the fixture API origin. The subsequent evidence commit changes documentation only.
+
+| Verified result | Evidence |
+|---|---|
+| Five requested operating stories plus lead conversion | 20 verified owner changes. Eight bookings, eight customers, eight attempts, eight succeeded payments and zero refunds. |
+| Detailing | The owner recorded arrival, started work, recovered a lost response, added a note and completed the job. A stale tab received 409 after a reschedule. |
+| Rental | Pickup at 44,970 km and return at 45,230 km produced a 260 km trip, maintenance due at 45,000 km and a 90-minute turnaround. An overlap and an extra charge each prevented an extension. A separate unchanged-price extension succeeded. |
+| Private and shared departure | The owner checked in and completed both parties. A separate guest browser showed a moved departure and then cancellation while retaining the paid quote. |
+| Cancellation | The next eligible search recovered the released claim. Calendar, activity and customer history reflected the change. Payment remained succeeded. |
+| Responsiveness and recovery | 13 views at 320, 390, 768, 1280 and 1920 px. Keyboard focus, Escape, session expiry, direct navigation, reload, concurrent edits and lost replies exercised. The final browser run enforced a minimum 4.5 to 1 text contrast for failed loads, conflicting intervals and additional-payment warnings. |
+| Regression protection | 7,471 passing tests across six workspaces in separate runs. Seven workspaces typechecked. Earlier wave browser suites passed. The payment reader and migration guard rejected 318 contract changes. The 34 refund and readiness checks passed. |
+
+The host startup test twice exceeded its 10-second limit under parallel load. It passed on its own in 2.1 seconds and then within the full 2,798-test API rerun without changing the deadline. No remote CI, hosted deployment or live-provider result is claimed.
+
 **Functional scope** — Paid website reservations on the Wave 7 transaction path, synthetic businesses and the test provider. The starting commit is `aa8aa7e8aa198c94b200ff7413cf4d0689dec40f`. Production, remote CI and deployment are separate gates. No Wave 9 work is included.
 
 ## Entering the workspace
