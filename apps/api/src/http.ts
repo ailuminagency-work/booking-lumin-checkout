@@ -83,6 +83,8 @@ import type {OperatingSettingsApi} from './operating-settings';
 import type {ProviderSettingsApi} from './provider-settings';
 import {OwnerInventory, SaveOwnerInventory} from '@lumin/contracts';
 import type {OwnerInventoryApi} from './owner-inventory';
+import {CalendarCheck, CalendarDate, CalendarProof, OwnerCalendar, SaveOwnerCalendar} from '@lumin/contracts';
+import type {OwnerCalendarApi} from './owner-calendar';
 import type {BusinessCreator,BusinessProfileReader} from './business';
 import {BusinessImportDraftDetails,BusinessImportDraftReceipt,SaveBusinessImportDraft,type BusinessImportDraftApi} from './business-import-drafts';
 import {PaidRollbackInput,PaidRollbackReceipt,type PaidPublicationRollback} from './paid-publication-rollback';
@@ -152,6 +154,7 @@ export interface FlowHttpOptions{
  operatingSettings?:OperatingSettingsApi;
  providerSettings?:ProviderSettingsApi;
  ownerInventory?:OwnerInventoryApi;
+ ownerCalendar?:OwnerCalendarApi;
  ownerSetupDiscovery?:(websiteUrl:string)=>Promise<OwnerSetupDiscovery>;
  businessProfileInitialize?:BusinessProfileInitializer;
  businessCreate?:BusinessCreator;
@@ -524,6 +527,36 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     }throw new FlowError("NOT_AVAILABLE");
    }
    const actor=await owner();
+   if(url.pathname==='/api/owner-calendar'||url.pathname==='/api/owner-calendar/check'){
+    const api=options.ownerCalendar;
+    if(!api)throw new FlowError('UNSUPPORTED_CONFIG');
+    const tenant=Uuid.parse(url.searchParams.get('tenantId')).toLowerCase();
+    if(url.pathname.endsWith('/check')){
+     if(req.method!=='POST'||url.searchParams.size!==1)throw new FlowError('INVALID_REQUEST');
+     const check=CalendarCheck.parse(await jsonBody(req,2048));
+     const proof=CalendarProof.safeParse(await api.check(actor,tenant,check));
+     if(!proof.success||proof.data.tenantId!==tenant||proof.data.serviceId!==check.serviceId||
+        Date.parse(proof.data.start)!==Date.parse(check.start)||proof.data.quantity!==check.quantity||proof.data.periods!==check.periods||
+        (check.resourceId&&proof.data.options.some(o=>o.resourceId!==check.resourceId)))
+       throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:proof.data});return;
+    }
+    const date=url.searchParams.has('date')?CalendarDate.parse(url.searchParams.get('date')):null;
+    const days=url.searchParams.get('days');
+    if((days!=='1'&&days!=='7')||url.searchParams.size!==(date?3:2)||
+        (req.method!=='POST'&&req.method!=='GET')||
+        (req.method==='GET'&&(req.headers['transfer-encoding']!==undefined||
+          (req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))))
+      throw new FlowError('INVALID_REQUEST');
+    const span=days==='7'?7:1;
+    const raw=req.method==='POST'?await jsonBody(req,32768):undefined;
+    if(raw!==undefined&&!postgresV2Strings(raw))throw new FlowError('INVALID_REQUEST');
+    const result=OwnerCalendar.safeParse(raw===undefined?await api.read(actor,tenant,date,span):
+      await api.write(actor,tenant,SaveOwnerCalendar.parse(raw),date,span));
+    if(!result.success||result.data.tenantId!==tenant||(date&&result.data.date!==date)||result.data.days!==span)
+      throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:result.data});return;
+   }
    if(url.pathname==='/api/operating-settings'||url.pathname==='/api/provider-settings'||url.pathname==='/api/owner-inventory'){
     if(req.method!=='GET'&&req.method!=='POST')throw new FlowError('NOT_AVAILABLE');
     if(url.searchParams.size!==1||!url.searchParams.has('tenantId')||

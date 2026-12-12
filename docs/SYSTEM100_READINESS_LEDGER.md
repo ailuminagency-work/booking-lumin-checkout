@@ -1,5 +1,9 @@
 # System 100 functional readiness ledger
 
+## Wave 4 · Availability and calendar
+
+**COMPLETE / FROZEN CORE · Functional scope · 2026-12-11.** [Control and scheduling contract](WAVE_4_CALENDAR.md) and [browser and database results](WAVE_4_CALENDAR_RESULT.json). Two matching builds and test results, 18 browser checkpoints, 45 layout observations and real database races for the last bay, vehicle and seat. Confirmed service cancellation reopened the appointment and retained payment state. Independent review found no remaining P0/P1 within the supported scope after fixes. Waves 1–3 passed regression checks. Across runs, 6,580 tests passed in five affected packages. No live certification, hosted migration, remote CI or Wave 5 work is claimed.
+
 ## Wave 3 · Services, packages and resources
 
 **COMPLETE / FROZEN CORE · Functional scope · 2026-12-11.** [Catalog contract and controls](WAVE_3_CATALOG.md) and [reconciled acceptance](WAVE_3_CATALOG_RESULT.json). Sixteen browser checkpoints, 60 layout observations, three priority businesses and historical pricing passed on two separate runs. Wave 1 and Wave 2 passed on the same migration head. The five affected packages passed typecheck and 6,503 tests across the completed runs. Zero known open P0/P1 defects within the tested Wave 3 scope. Catalog enablement does not publish or schedule. No live certification, hosted migration, remote CI or Wave 4 work is claimed.

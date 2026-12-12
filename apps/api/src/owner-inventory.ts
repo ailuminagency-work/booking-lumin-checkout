@@ -54,6 +54,7 @@ function readState(raw:unknown,tenant:string):OwnerInventory{
   return state;
 }
 
+export {readState as readInventoryState};
 export function createOwnerInventoryApi(pool:Pool):OwnerInventoryApi{
   async function run(actor:string,tenant:string,input:SaveOwnerInventory|null,retry=true):Promise<OwnerInventory>{
     const scope=z.tuple([id,id]).safeParse([actor,tenant]);

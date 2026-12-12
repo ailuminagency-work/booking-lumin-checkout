@@ -96,3 +96,4 @@ export * from './booking-test-invoice';
 export * from './operating-settings';
 export * from './provider-settings';
 export * from './owner-inventory';
+export * from './owner-calendar';

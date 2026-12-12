@@ -1,0 +1,45 @@
+{
+  "status": "PASS",
+  "scope": "Built Portal, synthetic login with authenticated membership reads, loopback API, Wave 1 setup, Wave 2 locations, Wave 3 inventory, calendar allocation and disposable PostgreSQL",
+  "portalSha256": "8ffee603d48761ea62d27b744831a4ed55d70a1918987d76774dc1656016da8b",
+  "checks": [
+    "Keyboard access via Settings, invalid hours, Cancel, special hours, SQL persistence and duplicate request",
+    "Stale edit rejected and recovery reads the concurrent revision",
+    "Failed request, mismatched readback, lost acknowledgment and offline deep link recover without duplicate writes",
+    "Wave 2 defaults and Wave 3 binding persist. Availability covers full setup, travel and cleanup in Aruba time",
+    "Bay hours narrow the business window, and a failed check gives no false result before recovery",
+    "Invalid closure rejected. Dirty hours and block edits cannot overwrite each other",
+    "Closure and removal, maintenance denial including cleanup overlap, and direct database reconciliation",
+    "Anonymous, staff and foreign tenants denied calendar reads and edits",
+    "Confirmed, held and cancelled bookings reconcile with payment, capacity and resource occupancy",
+    "Day view and keyboard dialog expose the right booking ID, timezone and occupied interval and restore focus",
+    "Day and week navigation, resource filters, direct date, refresh, empty days and block details",
+    "Invalid date recovery and new sign-in through Bookings restore the saved calendar",
+    "Open booking, supported cancellation, refreshed event, released slot and unchanged successful payment",
+    "Schedule and block writes reconcile with the calendar revision, owner, mutation ID and audit trail",
+    "Revoked session cannot save and clears private details",
+    "No unexpected external requests, mutations, rate limits or unhandled exceptions",
+    "Rental browser returns only C for six days spanning A held and B maintenance. At 10:30 A is blocked, at 11:30 it returns. Maintenance reload and keyboard detail verified.",
+    "Tour browser shows 19 of 20 held on the vessel. Two more guests rejected and one seat proved, with fresh calendar quantity."
+  ],
+  "layouts": [
+    "business-hours",
+    "special-date",
+    "offering-policy",
+    "resource-block",
+    "day-view",
+    "event-detail",
+    "week-view",
+    "rental-range",
+    "tour-capacity"
+  ],
+  "postgres": {
+    "version": "18.6",
+    "head": "0165_owner_calendar.sql",
+    "migrations": 163
+  },
+  "ownerCalendarIntegrationPassed": true,
+  "calendarAllocationIntegrationPassed": true,
+  "chromium": "160.0.8195.19",
+  "noUnexpectedDomainWrites": true
+}

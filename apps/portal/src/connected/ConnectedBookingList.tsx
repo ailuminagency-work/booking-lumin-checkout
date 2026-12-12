@@ -1,4 +1,5 @@
 import {useEffect,useId,useRef,useState} from 'react';
+import {Link} from 'react-router-dom';
 import {BusinessTimezone} from '@lumin/contracts';
 import type {BookingRow} from '@lumin/runtime-client';
 import {BOOKING_LABELS,BookingRecords} from './ConnectedOverview';
@@ -17,7 +18,8 @@ function scheduledDate(formatter:Intl.DateTimeFormat,timestamp:string){
  return year&&month&&day?`${year}-${month}-${day}`:undefined;
 }
 
-export function ConnectedBookingList({bookings,loading,readFailed,readBusinessTimezone}:{
+export function ConnectedBookingList({bookings,loading,readFailed,readBusinessTimezone,showCalendar}:{
+ showCalendar?:boolean;
  bookings:BookingRow[];
  loading:boolean;
  readFailed:boolean;
@@ -65,7 +67,7 @@ export function ConnectedBookingList({bookings,loading,readFailed,readBusinessTi
     <h1>Bookings</h1>
     <p className="page-subtitle">Review recent bookings and requests from your business.</p>
    </div>
-   <span className="workspace-chip">Connected records</span>
+   {showCalendar?<Link className="workspace-chip" to="/calendar">Calendar</Link>:<span className="workspace-chip">Connected records</span>}
   </div>
   <div className="panel">
    <div className="panel-header">

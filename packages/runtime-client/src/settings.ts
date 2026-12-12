@@ -1,4 +1,5 @@
 import {OwnerInventory, SaveOwnerInventory, inventoryMatches} from '@lumin/contracts';
+import {CalendarCheck, CalendarDate, CalendarProof, OwnerCalendar, SaveOwnerCalendar, calendarMatches} from '@lumin/contracts';
 import {OperatingSettings, operatingSettingsMatch, SaveOperatingSettings, ProviderSettingsRequest, ProviderSettingsState} from '@lumin/contracts';
 
 export class SettingsError extends Error {
@@ -9,7 +10,7 @@ export class SettingsError extends Error {
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 type Actor={token?:string; generation:number};
-type Endpoint='operating-settings'|'provider-settings'|'owner-inventory';
+type Endpoint='operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check';
 
 // One authentication generation covers the entire operation, including the
 // independent read after a lost response. Never resume with a different token.
@@ -17,7 +18,7 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
   function session(actor:Actor){
     if(!actor.token||actor.generation!==auth().generation||actor.token!==auth().token)throw new SettingsError('session');
   }
-  async function call(actor:Actor,endpoint:Endpoint,tenant:string,body?:unknown):Promise<unknown>{
+  async function call(actor:Actor,endpoint:Endpoint,tenant:string,body?:unknown,query=''):Promise<unknown>{
     session(actor);
     if(!uuid.test(tenant))throw new SettingsError('invalid');
     if(!origin)throw new SettingsError('unsupported');
@@ -25,7 +26,7 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),12000);
     try{
-      const response=await transport(origin+'/api/'+endpoint+'?tenantId='+tenant.toLowerCase(),{
+      const response=await transport(origin+'/api/'+endpoint+'?tenantId='+tenant.toLowerCase()+query,{
         method:body?'POST':'GET',credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',
         signal:controller.signal,headers:{Authorization:'Bearer '+actor.token,...(body?{'Content-Type':'application/json'}:{})},
         ...(body?{body:JSON.stringify(body)}:{}),
@@ -52,6 +53,15 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     if(!result.success)throw new SettingsError('dependency');
     return result.data;
   }
+  const range=(date:string|null,days:1|7)=>{
+    if((date!==null&&!CalendarDate.safeParse(date).success)||(days!==1&&days!==7))throw new SettingsError('invalid');
+    return '&days='+days+(date?'&date='+date:'');
+  };
+  async function calendar(tenant:string,date:string|null,days:1|7,actor=auth()){
+    const result=OwnerCalendar.safeParse(await call(actor,'owner-calendar',tenant,undefined,range(date,days)));
+    if(!result.success||result.data.days!==days||(date&&result.data.date!==date))throw new SettingsError('dependency');
+    return result.data;
+  }
   async function inventory(tenant:string,actor=auth()){
     const result=OwnerInventory.safeParse(await call(actor,'owner-inventory',tenant));
     if(!result.success)throw new SettingsError('dependency');
@@ -70,6 +80,37 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     read:(tenant:string)=>read(tenant),
     providers:(tenant:string)=>providers(tenant),
     inventory:(tenant:string)=>inventory(tenant),
+    calendar:(tenant:string,date:string|null=null,days:1|7=1)=>calendar(tenant,date,days),
+    async saveCalendar(tenant:string,request:SaveOwnerCalendar,date:string|null=null,days:1|7=1){
+      const actor=auth(),body=SaveOwnerCalendar.safeParse(request);
+      if(!body.success)throw new SettingsError('invalid');
+      const input=body.data;
+      try{
+        await call(actor,'owner-calendar',tenant,input,range(date,days));
+      }catch(error){
+        if(!(error instanceof SettingsError&&error.kind==='unknown'))throw error;
+      }
+      try{
+        const current=await calendar(tenant,date,days,actor);
+        if(current.revision>input.revision+1||current.inventory.revision!==input.inventoryRevision||
+          current.timezone!==input.timezone)throw new SettingsError('stale');
+        if(!calendarMatches(current,input))throw new SettingsError('unknown');
+        return current;
+      }catch(error){return reconcileError(error);}
+    },
+    async checkCalendar(tenant:string,request:CalendarCheck,snapshot?:OwnerCalendar){
+      const actor=auth(),parsed=CalendarCheck.safeParse(request);
+      if(!parsed.success)throw new SettingsError('invalid');
+      const input=parsed.data;
+      const result=CalendarProof.safeParse(await call(actor,'owner-calendar/check',tenant,input));
+      if(!result.success||result.data.serviceId!==input.serviceId||result.data.quantity!==input.quantity||
+        Date.parse(result.data.start)!==Date.parse(input.start)||result.data.periods!==input.periods||
+        (input.resourceId&&result.data.options.some(o=>o.resourceId!==input.resourceId)))throw new SettingsError('dependency');
+      if(snapshot&&(result.data.tenantId!==snapshot.tenantId||result.data.revision!==snapshot.revision||
+        result.data.inventoryRevision!==snapshot.inventory.revision||result.data.timezone!==snapshot.timezone))
+        throw new SettingsError('stale');
+      return result.data;
+    },
     async saveInventory(tenant:string,request:SaveOwnerInventory){
       const actor=auth(),body=SaveOwnerInventory.safeParse(request);
       if(!body.success)throw new SettingsError('invalid');

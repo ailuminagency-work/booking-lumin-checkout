@@ -99,7 +99,7 @@ jobs:
           node-version: 20
       - name: Install locked product dependencies
         run: npm ci --no-audit --no-fund
-      - name: Verify Waves 1–3 onboarding, settings and inventory on the exact Portal candidate
+      - name: Verify Waves 1–4 through calendar on the exact Portal candidate
         env:
           EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -114,6 +114,7 @@ jobs:
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave1-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave2-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave3-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
+          node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave4-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
       - name: Run Detailing Mobile and Shop through Checkout and owner Portal
         env:
           EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}

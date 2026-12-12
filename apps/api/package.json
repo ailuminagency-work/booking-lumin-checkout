@@ -19,6 +19,7 @@
     "@lumin/integrations": "*",
     "@lumin/core": "*",
     "@lumin/contracts": "*",
+    "@lumin/resources": "*",
     "@lumin/workflow": "*",
     "parse5": "7.3.0",
     "pg": "^8.13.1",
