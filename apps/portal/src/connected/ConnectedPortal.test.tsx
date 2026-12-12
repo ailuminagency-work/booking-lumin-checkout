@@ -8,6 +8,19 @@ const json=(value:unknown)=>new Response(JSON.stringify(value));
 beforeEach(()=>{window.sessionStorage.clear();window.localStorage.clear();});
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();window.sessionStorage.clear();window.localStorage.clear();});
 const catalog=()=>json([{id:service,tenant_id:tenant,name:'Housekeeping',currency:'USD',duration_minutes:60,base_price:12500,active:true}]);
+it('removes the service status controls when the owner leaves the catalog',async()=>{
+ setup('BUSINESS_OWNER',async()=>json({}));
+ await login();
+ fireEvent.click(screen.getByRole('link',{name:'Services & Pricing'}));
+ await screen.findByRole('button',{name:'Deactivate'});
+ fireEvent.click(screen.getByRole('link',{name:'Booking Form'}));
+ await screen.findByRole('heading',{name:'Booking Form'});
+ expect(screen.queryByRole('heading',{name:'Services & Pricing'})).toBeNull();
+ expect(screen.queryByRole('button',{name:'Deactivate'})).toBeNull();
+ fireEvent.click(screen.getByRole('link',{name:'Settings'}));
+ await screen.findByRole('heading',{name:'Settings'});
+ expect(screen.queryByRole('heading',{name:'Services & Pricing'})).toBeNull();
+});
 function setup(role:string,publish:()=>Promise<Response>,readCatalog:()=>Promise<Response>=async()=>catalog()){
  const fetcher=vi.fn(async(input:RequestInfo|URL,_options?:RequestInit)=>{const url=String(input);if(url.includes('/auth/v1/token'))return json({access_token:'synthetic-owner-private-token'});if(url.includes('/auth/v1/user'))return json({id:user});if(url.includes('/tenant_members'))return json([{tenant_id:tenant,role}]);if(url.includes('/services?'))return readCatalog();if(url.includes('/bookings?'))return json([]);if(url.includes('/publish?'))return publish();throw Error('unexpected');});
  vi.stubGlobal('fetch',fetcher);render(<MemoryRouter initialEntries={['/embed']}><ConnectedPortal config={config} staging/></MemoryRouter>);return fetcher;
