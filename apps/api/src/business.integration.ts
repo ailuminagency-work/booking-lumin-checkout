@@ -3,6 +3,7 @@ import {Pool} from 'pg';
 import {BusinessType} from '@lumin/contracts';
 import {createBusinessApi} from './business';
 import {testOwnerSetup} from './owner-setup.integration';
+import {testOperatingSettings} from './operating-settings.integration';
 import {createFlowHttpServer} from './http';
 assert.equal(process.env.BUSINESS_LOCAL_TEST,'1');if(process.env.CI==='true'){assert.ok(['localhost','127.0.0.1'].includes(process.env.PGHOST??''));assert.equal(process.env.PGPORT,'5432');}else{assert.equal(process.env.PGHOST,'127.0.0.1');assert.equal(process.env.PGPORT,'55436');}assert.match(process.env.PGDATABASE??'',/^lumin_phase_a_business_/);for(const key of ['DATABASE_URL','PGHOSTADDR','PGSERVICE','PGSERVICEFILE','PGOPTIONS'])assert.ok(!process.env[key]);
 const pool=new Pool({max:8}),id=(n:number)=>`45000000-0000-4000-8000-${String(n).padStart(12,'0')}`,actor=id(1),foreign=id(9),uninitialized=id(10),uninitOwner=id(11),typeOwners=BusinessType.options.map((_,i)=>id(20+i)),tokens=new Map<string,string>([['owner-token-123456',actor],['foreign-token-123456',foreign],['uninit-token-123456',uninitOwner],...typeOwners.map((u,i)=>[`type-token-${i}-123456`,u] as [string,string])]),origin='https://portal.example.test',api=createBusinessApi(pool),server=createFlowHttpServer({repository:{call:async()=>{throw Error('unexpected flow writer');}},businessOnboarding:true,businessCreate:api.create,businessProfile:api.read,ownerOrigins:[origin],customerOrigins:[],authenticateOwner:async token=>tokens.get(token)??null});await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
@@ -22,4 +23,5 @@ try{
  for(const table of ['services','flow_versions','flow_installations','flow_sessions','bookings','payments','capacity_holds'])assert.equal(Number((await pool.query(`select count(*) n from public.${table}`)).rows[0].n),0);
  console.log('PASS real HTTP staging business onboarding: concurrent actor/key exact replay; all immutable types one account each; a second business per account refused with no orphan; no client tenant/actor/price; owner-scoped read; uninitialized404; cross owner/staff/revoked/inactive denied; conflicting body/key no orphan; zero catalog/customer/financial writes');
  await testOwnerSetup(pool);
+ await testOperatingSettings(pool);
 }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));await pool.end();}

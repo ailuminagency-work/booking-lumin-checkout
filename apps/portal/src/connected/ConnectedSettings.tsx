@@ -8,11 +8,11 @@ import type {RuntimeClient,BusinessProfileRead,OwnerBusinessContext} from '@lumi
 export const CONNECTED_SETTINGS_SECTIONS=[['business','BUSINESS'],['business-type','BUSINESS TYPE & TEMPLATE'],['availability','AVAILABILITY'],['payments','PAYMENTS'],['documents','DOCUMENTS & INVOICES'],['domains','DOMAINS & WEBSITE'],['integrations','INTEGRATIONS'],['notifications','NOTIFICATIONS'],['team','TEAM & PERMISSIONS'],['subscription','SUBSCRIPTION & USAGE'],['developer','DEVELOPER'],['security','SECURITY'],['support','SUPPORT']] as const;
 type Context=OwnerBusinessContext;
 type Client=Pick<RuntimeClient,'memberships'|'businessProfile'|'ownerBusinessContext'|'authContextRevision'|'readNotificationPlannerConfig'|'saveNotificationPlannerConfig'|'readOwnerAvailabilityServices'|'readOwnerServiceAvailability'>;
-type Props={client:Client;tenantId:string;role?:string;setupAvailable?:boolean;setupControls?:ReactNode};
+type Props={client:Client;tenantId:string;role?:string;setupAvailable?:boolean;setupControls?:ReactNode;nested?:boolean};
 type Snapshot={client:Client;tenantId:string;loading:boolean;ownerVerified:boolean;context?:Context;profile?:BusinessProfileRead;contextError?:string;typeError?:string;error?:string};
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const exact=(value:unknown,keys:string[]):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
-export function ConnectedSettings({client,tenantId,role,setupAvailable=false,setupControls}:Props){
+export function ConnectedSettings({client,tenantId,role,setupAvailable=false,setupControls,nested=false}:Props){
  const location=useLocation(),sectionId=location.pathname.replace(/\/+$/,'').split('/').slice(2).join('/')||'business',section=CONNECTED_SETTINGS_SECTIONS.find(([id])=>id===sectionId);
  const canOpenSetup=setupAvailable&&role==='BUSINESS_OWNER'&&uuid(tenantId);
  const setupHash='#connected-business-setup';
@@ -44,7 +44,7 @@ export function ConnectedSettings({client,tenantId,role,setupAvailable=false,set
  }
  const profile=current?.profile,defaults=profile?.status==='initialized'?getBusinessTemplateDefaults(profile.profile):undefined;
  const supported=sectionId==='business'||sectionId==='business-type';
- return <section aria-label="Connected settings" style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}><h1>Settings</h1><nav aria-label="Settings sections"><ul style={{display:'flex',flexWrap:'wrap',gap:'0.75rem',padding:0,listStyle:'none',maxWidth:'100%'}}>{CONNECTED_SETTINGS_SECTIONS.map(([id,label])=><li key={id} style={{minWidth:0,maxWidth:'100%'}}><Link to={'/settings/'+id} aria-current={sectionId===id?'page':undefined} style={{fontWeight:sectionId===id?700:undefined}}>{label}</Link></li>)}</ul></nav>
+ return <section aria-label="Connected settings" style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}>{nested&&<Link to="/settings">← Back to settings</Link>}<h1>Settings</h1>{!nested&&<nav aria-label="Settings sections"><ul style={{display:'flex',flexWrap:'wrap',gap:'0.75rem',padding:0,listStyle:'none',maxWidth:'100%'}}>{CONNECTED_SETTINGS_SECTIONS.map(([id,label])=><li key={id} style={{minWidth:0,maxWidth:'100%'}}><Link to={'/settings/'+id} aria-current={sectionId===id?'page':undefined} style={{fontWeight:sectionId===id?700:undefined}}>{label}</Link></li>)}</ul></nav>}
  {!section?<><h2>Settings section not found</h2><p>No connected settings capability is available at this address.</p></>:<><h2>{section[1]}</h2>{sectionId==='notifications'?<ConnectedNotificationSettings client={client} tenantId={tenantId} role={role}/>:sectionId==='availability'?(
   canOpenSetup?<><ConnectedServiceAvailability client={client} tenantId={tenantId}/><p>Verify your business type in Business setup to see the available options.</p><Link to={'/settings/business-type'+setupHash}>Open staging business setup</Link></>:
    <p role="status">Availability setup is not available here. A connected staging owner and a selected business are required.</p>

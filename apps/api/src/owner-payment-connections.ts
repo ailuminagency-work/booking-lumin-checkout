@@ -29,9 +29,9 @@ import {FlowError} from './repository';
  * 0093's public.payment_connection_facts deliberately returns facts without
  * one, so there is a single authority rather than two that can disagree.
  *
- * READ-ONLY, AND STRUCTURALLY SO. The only statement this issues against the
- * connection is `select public.payment_connection_facts(actor, tenant)`, which
- * is STABLE and whose body is a single SELECT. It cannot begin a handoff, bind
+ * READ-ONLY, AND STRUCTURALLY SO. The 0093 facts reader and, for simulated
+ * providers, a 0163 check for stale observations run against one repeatable
+ * read snapshot. Neither can begin a handoff, bind
  * an account, record an observation, or change a status: those are the other
  * three RPCs of 0093 and this file does not name them. An owner reading that
  * their payments are blocked is not an owner who can silently fix it by
@@ -135,13 +135,24 @@ export function createOwnerPaymentConnectionsReader(pool: Pool): OwnerPaymentCon
       // The RPC authorizes internally with flow_actor(actor, tenant, false) and
       // raises 42501 for a non-member, so there is no separate check to forget.
       const result = await client.query(
-        'select public.payment_connection_facts($1::uuid,$2::uuid) as facts',
+        "select public.payment_connection_facts($1::uuid,$2::uuid) as facts, "+
+          "pg_catalog.to_regprocedure('public.test_payment_health_current(uuid,uuid)') is not null as test_guard",
         [actor, tenant],
       );
-      await client.query('commit');
 
       const facts = Facts.safeParse(result.rows[0]?.facts);
       if (!facts.success) throw new FlowError('INTERNAL_ERROR');
+      // A disposable check can become inconclusive after a successful probe.
+      // Never present its last good observation as current. Pre-0163 readers
+      // and provider rows outside the test simulator keep their 0093 behavior.
+      if (result.rows[0]?.test_guard && facts.data.connections.some(row => row.provider === 'staging_mock')) {
+        const check = await client.query(
+          'select public.test_payment_health_current($1::uuid,$2::uuid) as current_health',
+          [actor, tenant],
+        );
+        if (check.rows[0]?.current_health !== true) throw new FlowError('CONFLICT');
+      }
+      await client.query('commit');
 
       const connections = facts.data.connections.map((row) => {
         const status = PaymentConnectionStatus.safeParse(row.status);

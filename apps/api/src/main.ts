@@ -52,6 +52,8 @@ import {businessOnboardingEnabled,createBusinessApi} from './business';
 import {businessImportEnabled,createBusinessImportDraftApi} from './business-import-drafts';
 import {createOwnerSetupDiscovery,createWebsiteDiscovery,websiteDiscoveryEnabled} from './website-discovery';
 import {createOwnerSetupApi} from './owner-setup';
+import {createOperatingSettingsApi} from './operating-settings';
+import {createProviderSettingsApi} from './provider-settings';
 import {createPaidPublicationRollback} from './paid-publication-rollback';
 import {createPaidVersionHistoryReader} from './paid-version-history-reader';
 import {createPaidDraftListReader} from './paid-draft-list-reader';
@@ -227,6 +229,10 @@ function main(): void {
     // payment connection exists to look at, and this one is read-only.
     ...(paymentConnectionVisibilityEnabled(process.env)?{ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool)}:{}),
     tenantProfile: createTenantProfileReader(pool),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OPERATING_SETTINGS==='1'
+      ?{operatingSettings:createOperatingSettingsApi(pool)}:{}),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_TEST_CONNECTIONS==='1'
+      ?{providerSettings:createProviderSettingsApi(pool)}:{}),
     ...(businessOnboardingEnabled(process.env)?{businessOnboarding:true,ownerSetup:createOwnerSetupApi(pool),businessCreate:createBusinessApi(pool).create,businessProfile:createBusinessApi(pool).read,businessProfileInitialize:createBusinessProfileInitializer(pool)}:{}),
     ...(businessImportEnabled(process.env)?{businessImportDrafts:createBusinessImportDraftApi(pool)}:{}),
     ...(websiteDiscoveryEnabled(process.env)?{ownerSetupDiscovery:createOwnerSetupDiscovery(),businessImportDiscovery:createWebsiteDiscovery(),businessImportOwnerProfile:createBusinessApi(pool).read}:{}),

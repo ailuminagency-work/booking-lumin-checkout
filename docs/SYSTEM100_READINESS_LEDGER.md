@@ -1,5 +1,9 @@
 # System 100 functional readiness ledger
 
+## Wave 2 · Business settings and connections
+
+**COMPLETE / FROZEN CORE · Functional scope · 2026-12-11.** The owner settings and test connection contracts passed the [control inventory and recovery checks](WAVE_2_SETTINGS.md). [Browser and database results](WAVE_2_SETTINGS_RESULT.json) cover 22 checkpoints, 65 layout observations, PostgreSQL replay, independent review and reconciliation. No open P0/P1 was found in the tested Wave 2 scope. Wave 1 passed again. This is a local functional decision under the subsequent Wave 2 directive. Remote release and live-provider certification remain separate. Wave 3 has not started.
+
 ## Wave 1 · Owner onboarding
 
 [Functional contract and control inventory](ONBOARDING_WAVE_1.md) · [Disposable browser and database evidence](ONBOARDING_WAVE_1_RESULT.json)

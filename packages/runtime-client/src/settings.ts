@@ -1,0 +1,115 @@
+import {OperatingSettings, operatingSettingsMatch, SaveOperatingSettings, ProviderSettingsRequest, ProviderSettingsState} from '@lumin/contracts';
+
+export class SettingsError extends Error {
+  constructor(readonly kind:'stale'|'invalid'|'forbidden'|'session'|'dependency'|'unknown'|'unsupported'){
+    super(kind);
+  }
+}
+
+const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+type Actor={token?:string; generation:number};
+type Endpoint='operating-settings'|'provider-settings';
+
+// One authentication generation covers the entire operation, including the
+// independent read after a lost response. Never resume with a different token.
+export function createSettingsClient(origin:string|undefined,transport:typeof fetch,auth:()=>Actor,invalidate:()=>void){
+  function session(actor:Actor){
+    if(!actor.token||actor.generation!==auth().generation||actor.token!==auth().token)throw new SettingsError('session');
+  }
+  async function call(actor:Actor,endpoint:Endpoint,tenant:string,body?:unknown):Promise<unknown>{
+    session(actor);
+    if(!uuid.test(tenant))throw new SettingsError('invalid');
+    if(!origin)throw new SettingsError('unsupported');
+    const failed=()=>new SettingsError(body?'unknown':'dependency');
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),12000);
+    try{
+      const response=await transport(origin+'/api/'+endpoint+'?tenantId='+tenant.toLowerCase(),{
+        method:body?'POST':'GET',credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',
+        signal:controller.signal,headers:{Authorization:'Bearer '+actor.token,...(body?{'Content-Type':'application/json'}:{})},
+        ...(body?{body:JSON.stringify(body)}:{}),
+      });
+      session(actor);
+      if(response.status===401){invalidate();throw new SettingsError('session');}
+      if(response.status===403)throw new SettingsError('forbidden');
+      if(response.status===409)throw new SettingsError('stale');
+      if(response.status===400)throw new SettingsError('invalid');
+      if([404,422].includes(response.status))throw new SettingsError('unsupported');
+      if(response.status!==200)throw failed();
+      const result=await response.json();
+      session(actor);
+      if(controller.signal.aborted||result?.ok!==true||result.data?.tenantId!==tenant.toLowerCase())throw failed();
+      return result.data;
+    }catch(error){
+      if(error instanceof SettingsError)throw error;
+      session(actor);
+      throw failed();
+    }finally{clearTimeout(timer);}
+  }
+  async function read(tenant:string,actor=auth()){
+    const result=OperatingSettings.safeParse(await call(actor,'operating-settings',tenant));
+    if(!result.success)throw new SettingsError('dependency');
+    return result.data;
+  }
+  async function providers(tenant:string,actor=auth()){
+    const result=ProviderSettingsState.safeParse(await call(actor,'provider-settings',tenant));
+    if(!result.success||result.data.intent)throw new SettingsError('dependency');
+    return result.data;
+  }
+  const reconcileError=(error:unknown):never=>{
+    if(error instanceof SettingsError&&['session','forbidden','stale'].includes(error.kind))throw error;
+    throw new SettingsError('unknown');
+  };
+  return {
+    read:(tenant:string)=>read(tenant),
+    providers:(tenant:string)=>providers(tenant),
+    async save(tenant:string,request:SaveOperatingSettings){
+      const actor=auth(),body=SaveOperatingSettings.safeParse(request);
+      if(!body.success)throw new SettingsError('invalid');
+      const input=body.data;
+      try{
+        await call(actor,'operating-settings',tenant,input);
+      }catch(error){
+        if(!(error instanceof SettingsError&&error.kind==='unknown'))throw error;
+      }
+      try{
+        const current=await read(tenant,actor);
+        if(current.revision>input.revision+1)throw new SettingsError('stale');
+        if(!operatingSettingsMatch(current,input))throw new SettingsError('unknown');
+        return current;
+      }catch(error){return reconcileError(error);}
+    },
+    async changeProvider(tenant:string,request:ProviderSettingsRequest){
+      const actor=auth(),body=ProviderSettingsRequest.safeParse(request);
+      if(!body.success)throw new SettingsError('invalid');
+      let ack:ProviderSettingsState|undefined;
+      try{
+        const result=ProviderSettingsState.safeParse(await call(actor,'provider-settings',tenant,body.data));
+        if(result.success)ack=result.data;
+      }catch(error){
+        if(!(error instanceof SettingsError&&error.kind==='unknown'))throw error;
+      }
+      try{
+        const current=await providers(tenant,actor);
+        const actual=current.connections.find(c=>c.provider===request.provider);
+        const receipt=ack?.connections.find(c=>c.provider===request.provider);
+        if(!actual||!receipt||actual.revision!==receipt.revision||actual.revision!==request.revision+1||
+          actual.status!==receipt.status||actual.accountLabel!==receipt.accountLabel||
+          actual.checkedAt!==receipt.checkedAt||actual.expiresAt!==receipt.expiresAt||
+          actual.capabilities.length!==receipt.capabilities.length||
+          actual.capabilities.some((cap,i)=>cap!==receipt.capabilities[i]))
+          throw new SettingsError('unknown');
+        if(request.action==='begin'){
+          if(actual.status!=='AUTHORIZING'||ack?.intent?.provider!==request.provider)throw new SettingsError('unknown');
+          return {...current,intent:ack.intent};
+        }
+        const verification=request.action==='refresh'||(request.action==='callback'&&request.decision==='approve');
+        if(ack?.intent||actual.status==='AUTHORIZING'||actual.status==='EXPIRED'||
+          (request.action==='disconnect'&&actual.status!=='DISCONNECTED')||
+          (verification&&!['CONNECTED','DEGRADED','UNKNOWN','ACTION_REQUIRED'].includes(actual.status)))
+          throw new SettingsError('unknown');
+        return current;
+      }catch(error){return reconcileError(error);}
+    },
+  };
+}
