@@ -1,4 +1,4 @@
-import {useMemo,useRef,useState,type FormEvent} from 'react';
+import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {createRuntimeClient,PlatformAggregateAccessError,type RuntimeConfig} from '@lumin/runtime-client';
 import { CommandBar } from "../components/CommandBar";
 type Tables=Awaited<ReturnType<ReturnType<typeof createRuntimeClient>['aggregates']>>;
@@ -57,6 +57,16 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
  const client=useMemo(()=>{try{return createRuntimeClient(config)}catch{return null}},[config.url,config.publishableKey,config.tenantId]);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[signedIn,setSignedIn]=useState(false),[tables,setTables]=useState<Tables|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');const generation=useRef(0);
  const [selectedReport, setSelectedReport] = useState<keyof Tables>("platform_business_stats");
+ const emailInput = useRef<HTMLInputElement>(null);
+ const passwordInput = useRef<HTMLInputElement>(null);
+ const nextSignInField = useRef<"email" | "password" | null>(null);
+ useEffect(() => {
+  if (signedIn || busy || !nextSignInField.current) return;
+  const field = nextSignInField.current === "email" ? emailInput : passwordInput;
+  nextSignInField.current = null;
+  // Disabling the pending form or removing Sign out can leave keyboard focus on the page body.
+  if (document.activeElement === document.body) field.current?.focus();
+ }, [signedIn, busy, error]);
  async function load(current=++generation.current){
   if(!client)return;
   setBusy(true);
@@ -69,6 +79,7 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
    if(current!==generation.current)return;
    if(error instanceof PlatformAggregateAccessError){
     client.signOut();
+    nextSignInField.current = error.code === 'ADMIN_REQUIRED' ? 'email' : 'password';
     setSignedIn(false);
     setPassword('');
     setError(error.message);
@@ -97,6 +108,7 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
   }catch(error){
    if(current!==generation.current)return;
    client.signOut();
+   nextSignInField.current = error instanceof PlatformAggregateAccessError && error.code === 'ADMIN_REQUIRED' ? 'email' : 'password';
    setSignedIn(false);
    setError(error instanceof PlatformAggregateAccessError?error.message:'Unable to sign in. Check your credentials and try again.');
   }finally{
@@ -106,7 +118,7 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
    }
   }
  }
- function logout(){generation.current++;client?.signOut();setSignedIn(false);setTables(null);setEmail('');setPassword('');setBusy(false);setError('')}
+ function logout(){generation.current++;client?.signOut();nextSignInField.current='email';setSignedIn(false);setTables(null);setEmail('');setPassword('');setBusy(false);setError('')}
  return (
   <div className="shell">
     <CommandBar status={<span className="environment">Connected preview</span>}
@@ -122,8 +134,8 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
           <h2>Administrator sign-in</h2>
           <p>Use an existing platform administrator account. Sessions stay in memory.</p>
           <fieldset disabled={busy}>
-            <label>Email<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required /></label>
-            <label>Password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required /></label>
+            <label>Email<input ref={emailInput} type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required /></label>
+            <label>Password<input ref={passwordInput} type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required /></label>
             <button className="primary-action">{busy ? "Signing in…" : "Sign in"}</button>
           </fieldset>
           {error && <p className="notice" role="alert">{error}</p>}
