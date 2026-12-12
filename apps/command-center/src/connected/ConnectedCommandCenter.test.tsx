@@ -80,6 +80,16 @@ function enterCredentials(password = "synthetic-test-password") {
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 }
 
+it("returns keyboard focus to the cleared password after rejected credentials", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({error:"invalid_credentials"}, {status:400})));
+  render(<ConnectedCommandCenter config={config} />);
+  enterCredentials();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Unable to sign in");
+  expect(screen.getByLabelText("Password")).toHaveFocus();
+  expect(screen.getByLabelText("Password")).toHaveValue("");
+  expect(screen.getByLabelText("Email")).toHaveValue("platform-admin@example.test");
+});
+
 function refresh() {
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
 }
@@ -139,6 +149,7 @@ it("clears aggregate access when the fresh admin check no longer confirms the ro
   refresh();
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Platform administrator access is required.");
+  expect(screen.getByLabelText("Email")).toHaveFocus();
   expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
   expect(screen.queryByRole("heading", { name: "Business growth" })).not.toBeInTheDocument();
   expect(api.aggregateRequests()).toHaveLength(4);
