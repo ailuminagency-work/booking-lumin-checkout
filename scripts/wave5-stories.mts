@@ -41,6 +41,10 @@ export async function detailingJourney(actions){
   assert.equal(await button('Back to overview').isDisabled(),true);
   await link('Services & Pricing').click();
   await page.waitForURL(url=>url.pathname==='/services');
+  // History can update before React commits the route. Verify a real
+  // departure from the editor before testing restoration on Back.
+  await page.getByRole('heading',{level:1,name:'Services & Pricing',exact:true}).waitFor();
+  await title.waitFor({state:'detached'});
   await page.goBack();
   await ui.message('Unsaved changes restored in this tab.');
   assert.equal(await title.inputValue(),'Discard this label');

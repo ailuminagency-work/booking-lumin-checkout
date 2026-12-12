@@ -1,6 +1,6 @@
 // @vitest-environment-options {"url":"https://site.example.test/"}
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, fireEvent } from '@testing-library/react';
+import { act, fireEvent, waitFor } from '@testing-library/react';
 import { websiteFixture } from '../../../packages/flow-ui/test/adaptedJourneyFixture';
 import { mountBooking } from './journey-embed';
 import type { BookingState } from '@lumin/runtime-client';
@@ -86,6 +86,8 @@ it('discards hidden answers and invalidates a stale time after configuration cha
   await show();
   input('Date','2030-01-02');
   input('Service location','mobile');
+  const addressHint=el('[aria-label="Service address"]').getAttribute('aria-describedby');
+  expect(el('#'+addressHint).textContent).toMatch(/service area/i);
   input('Service address','1 Main St, North');
   input('Service location','shop');
   expect(el('[data-field=mobile_address]')).toBeNull();
@@ -160,6 +162,94 @@ it('keeps customer fields after a recoverable validation error',async()=>{
   expect(el('[aria-label="Email address"]').getAttribute('aria-invalid')).toBe('true');
   expect(el<HTMLInputElement>('[aria-label="Full name"]').value).toBe(customer.name);
   expect(el('[role=alert]').textContent).toContain('Email address');
+  await waitFor(()=>expect(target.shadowRoot!.activeElement).toBe(el('[aria-label="Email address"]')));
+});
+
+it('rejects long pasted contact details in place and submits the corrected value intact',async()=>{
+  transport.mockResolvedValueOnce(ok(make('HELD'))).mockResolvedValueOnce(ok(make('REVIEW',{customer})));
+  await show();
+  input('Full name',customer.name);
+  input('Email address',customer.email);
+  const longPhone='1'.repeat(33);
+  input('Phone number',longPhone);
+  await click('Review booking');
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(el('[role=alert]').textContent).toMatch(/32 characters/);
+  const phone=el<HTMLInputElement>('[aria-label="Phone number"]');
+  expect(phone.hasAttribute('maxlength')).toBe(false);
+  expect(phone.value).toBe(longPhone);
+  expect(phone.getAttribute('aria-describedby')).toBe('runtime-problem');
+  input('Phone number','+1 (202) 555-0199');
+  await click('Review booking');
+  expect(body(1).command.customer.phone).toBe('+1 (202) 555-0199');
+});
+
+it('keeps an unsent draft in memory only when status verifies the same hold',async()=>{
+  transport.mockResolvedValueOnce(ok(make('HELD'))).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(ok(make('HELD'))).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(ok(make('HELD',{quote:{...quote,id:uuid(4)},hold:{...hold,id:uuid(5)}})));
+  await show();
+  input('Full name',customer.name);
+  input('Email address',customer.email);
+  await click('Review booking');
+  await click('Check status');
+  expect(body(2).command).toEqual({action:'status'});
+  expect(el<HTMLInputElement>('[aria-label="Email address"]').value).toBe(customer.email);
+  expect(JSON.stringify(sessionStorage)).not.toContain(customer.email);
+  await click('Review booking');
+  expect(body(3).command.customer).toEqual(customer);
+  await click('Check status');
+  expect(el<HTMLInputElement>('[aria-label="Email address"]').value).toBe('');
+});
+
+it('rechecks a restored browser history entry before showing any payment action',async()=>{
+  let resolve!:(r:Response)=>void;
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{customer})))
+    .mockReturnValueOnce(new Promise<Response>(r=>{resolve=r;}));
+  await show();
+  await act(async()=>{window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));});
+  expect(button('Pay with test provider')).toBeUndefined();
+  expect(body(1).command).toEqual({action:'status'});
+  await act(async()=>{resolve(ok(complete));});
+  expect(el('h2').textContent).toBe('Booking confirmed');
+  expect(transport).toHaveBeenCalledTimes(2);
+});
+
+it.each(['NOT_AVAILABLE','CAPACITY_CHANGED','RESOURCE_CHANGED'])(
+  'offers a new selection instead of resubmitting an unavailable hold for %s',async code=>{
+    transport.mockResolvedValueOnce(ok(make('QUOTED'))).mockResolvedValueOnce(failure(code))
+      .mockResolvedValueOnce(ok(make('CONFIGURE')));
+    await show();
+    await click('Hold selection');
+    expect(button('Hold selection')).toBeUndefined();
+    expect(el('[role=alert]')).toBeTruthy();
+    await click('Change selection');
+    expect(body(2).command).toMatchObject({action:'restart',quoteId:quote.id});
+    expect(el('h2').textContent).toBe('Choose your options');
+  });
+
+it('displays progress and prevents another status request during startup recovery',async()=>{
+  let resolve!:(r:Response)=>void;
+  transport.mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(new Promise<Response>(r=>{resolve=r;}));
+  await show();
+  await click('Check status');
+  expect(el('[role=status]').textContent).toMatch(/checking/i);
+  expect(button('Check status')).toBeUndefined();
+  await act(async()=>{resolve(ok(make('CONFIGURE')));});
+  expect(el('h2').textContent).toBe('Choose your options');
+});
+
+it('counts response latency against the displayed hold time without declaring server expiry',async()=>{
+  vi.useFakeTimers();
+  const short={...hold,expiresAt:'2030-01-01T10:00:03Z'};
+  let resolve!:(r:Response)=>void;
+  transport.mockReturnValueOnce(new Promise<Response>(r=>{resolve=r;}));
+  await show();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(4100);resolve(ok(make('REVIEW',{hold:short,customer})));});
+  expect(button('Pay with test provider')).toBeUndefined();
+  expect(button('Check status')).toBeTruthy();
+  expect(el('h2').textContent).toBe('Review booking');
 });
 
 it('waits for authoritative expiry rather than inferring it from the browser clock',async()=>{

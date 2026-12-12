@@ -6,7 +6,7 @@ import {syntheticSites} from './wave6-host.mts';
 
 // Intercept the three test domains and forward unmodified traffic to loopback.
 // All successful replies must come from the built module and the actual HTTP server.
-export async function openCustomer({browser,apiOrigin,apiLocal,websiteLocal,checkoutOrigin,checkoutLocal,proof,report},site,id){
+export async function openCustomer({browser,apiOrigin,apiLocal,websiteLocal,checkoutOrigin,checkoutLocal,proof,report,provider},site,id){
   const context=await browser.newContext({locale:'en-US',timezoneId:'UTC',serviceWorkers:'block',
     viewport:{width:390,height:830}});
   context.setDefaultTimeout(7500);
@@ -16,6 +16,7 @@ export async function openCustomer({browser,apiOrigin,apiLocal,websiteLocal,chec
   let duplicate,opening=false,payGate,releaseGate,gateTimer;
   const payments=[];
   let blockBefore='',dropAfter='',modules=0;
+  let failFirstModule=id==='charter',retried=false;
   page.on('pageerror',e=>errors.push(e.name));
   context.on('page',p=>{
     if(!opening||duplicate)errors.push('Unexpected secondary window');
@@ -27,9 +28,16 @@ export async function openCustomer({browser,apiOrigin,apiLocal,websiteLocal,chec
       const installed=url.origin===site.origin&&path==='/'+site.key&&method==='GET';
       const module=url.origin===checkoutOrigin&&path==='/journey-embed.js'&&method==='GET';
       const api=url.origin===apiOrigin&&path==='/api/website-booking'&&method==='POST';
-      assert.ok((installed||module||api)&&!url.search,'Unexpected browser destination or method');
+      const component=url.origin===site.origin&&path==='/component.js'&&method==='GET'&&['shared','charter'].includes(id);
+      const retry=module&&id==='charter'&&!failFirstModule&&!retried&&url.search==='?retry=1';
+      assert.ok((installed||module||api||component)&&(!url.search||retry),'Unexpected browser destination or method');
       const local=api?apiLocal:module?checkoutLocal:websiteLocal+'/'+syntheticSites.indexOf(site.origin);
       if(api||module)assert.equal(request.headers().origin,site.origin);
+      if(module&&failFirstModule){
+        failFirstModule=false;
+        return route.abort();
+      }
+      if(retry)retried=true;
       const body=api?BookingRequest.parse(JSON.parse(request.postData())):null;
       const action=body?.command.action;
       const isPrimary=body&&request.frame().page()===page;
@@ -52,8 +60,9 @@ export async function openCustomer({browser,apiOrigin,apiLocal,websiteLocal,chec
           assert.equal(payments.length,2);
         }
       }
-      const response=await route.fetch({url:local+path,maxRetries:0,maxRedirects:0,timeout:15000});
+      const response=await route.fetch({url:local+path+url.search,maxRetries:0,maxRedirects:0,timeout:15000});
       if(api||module)assert.equal(response.headers()['access-control-allow-origin'],site.origin);
+      if(component)assert.equal(createHash('sha256').update(await response.body()).digest('hex'),proof.framerComponentHostSha256);
       if(module){
         assert.equal(createHash('sha256').update(await response.body()).digest('hex'),proof.moduleSha256);
         modules++;
@@ -67,7 +76,11 @@ export async function openCustomer({browser,apiOrigin,apiLocal,websiteLocal,chec
           assert.equal(data.website.siteId,site.siteId);
           assert.deepEqual(data.website.profile,site.profile);
           assert.equal(data.website.contract.serviceName,site.service.name);
-          events.push({action,data,command:body.command});
+          // Keep the actual HTTP response in flight while the provider
+          // delivers twice. The browser still receives the stale response.
+          const earlyReference=id==='shared'&&action==='pay'&&data.phase==='PROCESSING'
+            ?await provider.finish(data.quote.id):undefined;
+          events.push({action,data,command:body.command,earlyReference});
           if(isPrimary&&action===dropAfter){
             dropAfter='';
             messages.at(-1).dropped=true;
@@ -95,7 +108,8 @@ export async function openCustomer({browser,apiOrigin,apiLocal,websiteLocal,chec
   };
   const inspect=async step=>{
     const prior=page.viewportSize();
-    for(const width of [320,390,768,1280,1920]){
+    const widths=['shared','charter'].includes(id)?[320,390,768,810,1200,1280,1920]:[320,390,768,1280,1920];
+    for(const width of widths){
       await page.setViewportSize({width,height:width<768?830:1000});
       const actual=await runtime.evaluate(async root=>{
         await document.fonts.ready;
@@ -135,6 +149,7 @@ export async function openCustomer({browser,apiOrigin,apiLocal,websiteLocal,chec
     assert.deepEqual(errors,[]);
     assert.equal(sessions.size,1,'Refresh lost the logical transaction');
     assert.ok(modules>=3);
+    assert.equal(retried,id==='charter');
     assert.equal(blockBefore+dropAfter,'');
     assert.equal(messages.filter(m=>m.action==='pay').length,1);
     return messages.map(m=>({action:m.action,state:m.error??m.data?.phase??'blocked',dropped:m.dropped??false}));

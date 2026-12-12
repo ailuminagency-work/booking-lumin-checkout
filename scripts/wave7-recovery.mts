@@ -8,6 +8,7 @@ import {BookingRequest,BookingState} from '@lumin/workflow';
 import {runBooking} from '../packages/runtime-client/src/booking-runtime';
 import {createRuntimeApi} from '../apps/api/src/customer-runtime';
 import {createOwnerInventoryApi} from '../apps/api/src/owner-inventory';
+import {createOwnerCalendarApi} from '../apps/api/src/owner-calendar';
 import {withWaveOneDatabase} from './wave1-postgres.mjs';
 import {prepareRuntimeFixtures} from './wave7-fixtures.mts';
 
@@ -180,6 +181,53 @@ await withWaveOneDatabase(async(pool,postgres)=>{
   assert.ok(full.every(o=>Date.parse(o.start)>=Date.parse(group.quoted.option.end)));
   pass('A 19-person party and the last seat consume all 20 places.');
 
+  // One owner maintenance window sits inside the long rental and only
+  // inside the shorter rental's turnaround. Both quotes predate the change.
+  const week=await quote(fleet,rental(2,9));
+  const short=await quote(fleet,rental(4,5));
+  const vehicle=short.quoted.option.resourceId;
+  assert.ok(vehicle&&vehicle===week.quoted.option.resourceId);
+  const returnAt=Date.parse(short.quoted.option.end);
+  const block={scope:'resource',targetId:vehicle,kind:'maintenance',label:'Scheduled vehicle service',
+    start:new Date(returnAt+30*60000).toISOString(),end:new Date(returnAt+60*60000).toISOString()};
+  assert.ok(week.quoted.option.start<block.start&&block.end<week.quoted.option.end);
+  const ownerCalendar=createOwnerCalendarApi(pool);
+  const {actor:rentalOwner,tenant:fleetTenant}=fleet.owner;
+  const readCalendar=()=>ownerCalendar.read(rentalOwner,fleetTenant,day[5],1);
+  async function changeCalendar(change){
+    const before=await readCalendar();
+    const saved=await ownerCalendar.write(rentalOwner,fleetTenant,{...change,revision:before.revision,
+      inventoryRevision:before.inventory.revision,timezone:before.timezone,idempotencyKey:randomUUID()},day[5],1);
+    const fresh=await readCalendar();
+    assert.equal(saved.revision,before.revision+1);
+    assert.equal(fresh.revision,saved.revision);
+    assert.deepEqual(fresh.blocks,saved.blocks);
+    return fresh;
+  }
+  const blocked=await changeCalendar({action:'block',block});
+  const stored=blocked.blocks.find(b=>b.targetId===vehicle&&b.kind==='maintenance');
+  assert.ok(stored);
+  assert.deepEqual(stored,{...block,id:stored.id});
+  const browsing=session(fleet);
+  await browsing.status();
+  assert.deepEqual(await browsing.search(week.quoted.answers),[]);
+  assert.ok((await browsing.search(short.quoted.answers)).every(o=>o.start!==short.quoted.option.start));
+  await expectProblem(browsing.send({...week.quoted,idempotencyKey:randomUUID()}),'RESOURCE_CHANGED');
+  for(const stale of [week,short]){
+    await expectProblem(stale.send(stale.hold),'RESOURCE_CHANGED');
+    assert.equal((await stale.status()).hold,null);
+    assert.equal((await pool.query('select id from public.bookings where idempotency_key=$1',
+      ['website:'+stale.quoteId])).rowCount,0);
+  }
+  pass('Owner maintenance excludes a surrounding week and a turnaround-only conflict. Prior availability and quotes cannot allocate.');
+  const reopened=await changeCalendar({action:'remove',blockId:stored.id});
+  assert.ok(!reopened.blocks.some(b=>b.id===stored.id));
+  for(const prior of [week,short]){
+    const [available]=await browsing.search(prior.quoted.answers);
+    assert.deepEqual(available,prior.quoted.option);
+  }
+  pass('Removing maintenance restores the same vehicle and times through fresh customer availability.');
+
   const car=await compete(fleet,rental(4,6));
   const offers=session(fleet);
   await offers.status();
@@ -304,6 +352,41 @@ await withWaveOneDatabase(async(pool,postgres)=>{
   const stalePrice=await booking(obsolete.quoteId);
   assert.deepEqual([stalePrice.attempts,stalePrice.resource,stalePrice.capacity],[0,'released','released']);
   pass('Earlier quote expiry releases the still-live hold without starting payment.');
+
+  // Suspend the simulator write until the quote expires. This is separate
+  // from the pre-expired quote above and the late provider success below.
+  const during=await ready(detail,shop(8));
+  await pool.query(`create function public.wave7_pause_attempt() returns trigger language plpgsql as $$
+    declare deadline timestamptz;
+    begin
+      select (record#>>'{quote,expiresAt}')::timestamptz into strict deadline
+        from public.website_booking_sessions where quote_id=new.quote_id;
+      if deadline<=clock_timestamp() or deadline>clock_timestamp()+interval '3 seconds' then
+        raise exception 'expected a live short-duration quote';
+      end if;
+      perform pg_sleep_until(deadline+interval '10 milliseconds');
+      return new;
+    end $$;
+    create trigger wave7_pause_attempt before insert on public.website_test_attempts
+      for each row execute function public.wave7_pause_attempt()`);
+  try{
+    const deadline=await pool.query(`update public.website_booking_sessions
+      set record=jsonb_set(record,'{quote,expiresAt}',to_jsonb(to_char(
+        (clock_timestamp()+interval '2 seconds') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
+      where quote_id=$1`,[during.quoteId]);
+    assert.equal(deadline.rowCount,1);
+    await expectProblem(during.send(during.pay),'HOLD_EXPIRED');
+  }finally{
+    await pool.query('drop trigger wave7_pause_attempt on public.website_test_attempts;drop function public.wave7_pause_attempt()');
+  }
+  const rolledBack=await booking(during.quoteId);
+  assert.deepEqual([rolledBack.attempts,rolledBack.payments,rolledBack.events,rolledBack.resource,rolledBack.capacity],
+    [0,0,0,'held','active']);
+  assert.equal((await during.status()).phase,'EXPIRED');
+  const freed=await booking(during.quoteId);
+  assert.deepEqual([freed.attempts,freed.payments,freed.events,freed.resource,freed.capacity],
+    [0,0,0,'released','released']);
+  pass('Quote expiry during payment insertion rolls back the attempt. Status releases both allocations without payment or confirmation.');
 
   const late=await ready(island,boat(10),createRuntimeApi(pool,checkout,{siteIds,simulate:()=>'PROCESSING'}));
   assert.equal((await late.send(late.pay)).phase,'PROCESSING');

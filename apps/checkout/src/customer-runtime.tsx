@@ -2,7 +2,7 @@ import { Component, useEffect, useRef, useState, type FormEvent, type ReactNode 
 import { AdaptedShell } from '@lumin/flow-ui';
 import { BookingFailure, runBooking, type BookingState, type BookingCommand, type BookingProblem } from '@lumin/runtime-client';
 import { AvailableOptions, BookingFields, BookingSummary, bookingDeadline, configurationFields, customerFields,
-  initialConfiguration, type Configuration, type Customer, type Issue } from './customer-runtime-form';
+  initialConfiguration, customerLimit, customerHint, type Configuration, type Customer, type Issue } from './customer-runtime-form';
 
 const guidance: Record<BookingProblem | 'STORAGE', string> = {
   NOT_AVAILABLE: 'Nothing is available for this selection. Try a different date or configuration.',
@@ -87,33 +87,40 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
   const [blocked,lock] = useState(false);
   const [hasOptions,setOptions] = useState(false);
   const [elapsed,setElapsed] = useState(false);
+  const sentAt = useRef(0);
   const phase = state?.phase;
   const quote = state?.quote;
   const deadline = bookingDeadline(state);
 
   useEffect(()=>{
-    setElapsed(false);
     if (!deadline || !state) return;
-    const ms = Date.parse(deadline)-Date.parse(state.now);
-    // A client clock is only a reminder. Expiry must be verified by the API.
-    const timer = window.setTimeout(()=>setElapsed(true),Math.max(0,ms));
+    // Start from the request timestamp. A slow reply must not extend
+    // the apparent payment window. Only a fresh server read proves expiry.
+    const ms = Date.parse(deadline)-Date.parse(state.now)-(performance.now()-sentAt.current);
+    if (ms<=0) {setElapsed(true);return;}
+    const timer = window.setTimeout(()=>setElapsed(true),ms);
     return ()=>window.clearTimeout(timer);
   },[state,deadline]);
 
-  function focus(selector:string) {
-    requestAnimationFrame(()=>root.current?.querySelector<HTMLElement>(selector)?.focus());
+  function focus(selector:string, fallback?:string) {
+    requestAnimationFrame(()=>{
+      const find=(value:string)=>root.current?.querySelector<HTMLElement>(value);
+      (find(selector) ?? (fallback ? find(fallback) : null))?.focus();
+    });
   }
   function reject(problem: Issue, mustCheck:boolean) {
     fail(problem);lock(mustCheck);
     if (mustCheck || ['RESOURCE_CHANGED','NOT_AVAILABLE','CAPACITY_CHANGED'].includes(problem.code)) setOptions(false);
-    focus('[role=alert]');
+    focus(problem.field && !mustCheck ? 'input[aria-invalid=true], select[aria-invalid=true], fieldset[aria-invalid=true] input' :
+      '[role=alert]', '[role=alert]');
   }
   async function send(command:BookingCommand) {
     if (pending.current) return;
     const epoch = ++generation.current;
     pending.current = true;
     setBusy(command.action);
-    if (command.action!=='status') fail(undefined);
+    if (command.action!=='status' || !state) fail(undefined);
+    const started = performance.now();
     let timer:number | undefined;
     try {
       try {
@@ -130,12 +137,20 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
       if (generation.current!==epoch) return;
       if (value.website.profile.origin!==location.origin || value.website.siteId!==siteId)
         throw new BookingFailure('INTEGRATION_UNAVAILABLE');
+      sentAt.current=started;
+      const until=bookingDeadline(value);
+      setElapsed(!!until && Date.parse(until)-Date.parse(value.now)<=performance.now()-started);
       setState(value);lock(false);fail(undefined);
       const searching = command.action==='availability' && value.phase==='CONFIGURE';
       setOptions(searching && value.options.length>0);
-      if (command.action!=='availability') {
+      // A successful status read can follow a lost outbound request. Retain
+      // unsent inputs only in memory and strictly within their own step.
+      const sameStep=command.action==='status' && state?.website.versionId===value.website.versionId &&
+        state.phase===value.phase;
+      if (command.action!=='availability' && !(sameStep && value.phase==='CONFIGURE')) {
         configure(initialConfiguration(value));
-        fill(value.customer);
+        if (!(sameStep && value.phase==='HELD' && state.quote?.id===value.quote?.id && state.hold?.id===value.hold?.id))
+          fill(value.customer);
       }
       if (searching && !value.options.length) reject({code:'NOT_AVAILABLE'},false);
       else if (searching) focus('[data-field=availability] h3');
@@ -146,6 +161,7 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
         command.action==='pay'?'PAYMENT_UNKNOWN':'TEMPORARY_FAILURE');
       const canCorrect = (command.action==='availability' || command.action==='quote') &&
         ['INVALID_CONFIGURATION','ELIGIBILITY_FAILED','NOT_AVAILABLE','RESOURCE_CHANGED','CAPACITY_CHANGED'].includes(problem.code) ||
+        command.action==='hold' && ['NOT_AVAILABLE','RESOURCE_CHANGED','CAPACITY_CHANGED'].includes(problem.code) ||
         command.action==='customer' && ['INVALID_CUSTOMER','ELIGIBILITY_FAILED'].includes(problem.code);
       reject({code:problem.code,field:problem.field},!canCorrect);
     } finally {
@@ -154,6 +170,19 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
     }
   }
   const check=()=>void send({action:'status'});
+  useEffect(()=>{
+    // Back/forward cache restores can resurrect a review after a different
+    // tab paid. Hide stale actions and ignore the page's pre-navigation reply.
+    function restored(event:PageTransitionEvent) {
+      if (!event.persisted) return;
+      pending.current=false;
+      setState(undefined);
+      fail(undefined);
+      check();
+    }
+    window.addEventListener('pageshow',restored);
+    return ()=>window.removeEventListener('pageshow',restored);
+  });
   useEffect(()=>{
     check();
     return ()=>{generation.current++;pending.current=false;};
@@ -188,12 +217,15 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
     if (pending.current || blocked || elapsed) return;
     if (phase==='CONFIGURE') void send({action:'availability',answers});
     if (phase==='HELD' && quote) {
+      const tooLong=fields.find(f=>f.kind!=='note' && (customer[f.id]?.trim().length ?? 0)>customerLimit(f));
+      if (tooLong) return reject({code:'INVALID_CUSTOMER',field:tooLong.id},false);
       const visible = Object.fromEntries(fields.filter(f=>f.kind!=='note' && customer[f.id]?.trim())
         .map(f=>[f.id,customer[f.id]!.trim()]));
       void send({action:'customer',quoteId:quote.id,customer:visible,idempotencyKey:crypto.randomUUID()});
     }
   }
   const notice = waiting[state.phase];
+  const staleOption = issue && ['NOT_AVAILABLE','RESOURCE_CHANGED','CAPACITY_CHANGED'].includes(issue.code);
   const restart = quote && ['QUOTED','HELD','REVIEW','EXPIRED','FAILED'].includes(state.phase);
   return <AdaptedShell profile={website.profile} versionId={website.versionId} state={state.phase}>
     <div ref={root} className="journey-surface customer-runtime" data-testid="customer-runtime"
@@ -205,7 +237,7 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
         <p>All times in {contract.timezone}.</p>
       </header>
       {issue && <div id="runtime-problem" role="alert" className="site-example" tabIndex={-1} data-issue={issue.code}>
-        {field && <strong>{field.label} · </strong>}{guidanceText}
+        {field && <strong>{field.label} · </strong>}{field && issue.code==='INVALID_CUSTOMER' ? customerHint(field) : guidanceText}
       </div>}
       {busy && <p role="status">{pendingText[busy]}</p>}
       {blocked ? <button type="button" disabled={!!busy} onClick={check}>Check status</button> :
@@ -226,7 +258,7 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
             {hasOptions && <AvailableOptions state={state} select={option=>
               void send({action:'quote',answers,option,idempotencyKey:crypto.randomUUID()})}/>}
           </>}
-          {!elapsed && phase==='QUOTED' && <button className="primary" type="button"
+          {!elapsed && !staleOption && phase==='QUOTED' && <button className="primary" type="button"
             onClick={()=>next('hold')}>Hold selection</button>}
           {!elapsed && phase==='HELD' && <form onSubmit={submit} className="booking-body">
             <BookingFields state={state} fields={fields} values={customer} update={update} issue={issue}/>

@@ -18,13 +18,17 @@ import {createFrontendServer} from './serve-frontend.mjs';
 import {createWebsiteHost,syntheticSites} from './wave6-host.mts';
 import {prepareRuntimeFixtures} from './wave7-fixtures.mts';
 import {exerciseCustomers} from './wave7-browser.mts';
+import {openPaymentFixture} from './wave7-provider.mts';
+import {bundleFramer} from './wave6-framer.mts';
 
 assert.ok(process.execArgv.some((arg,index,args)=>args[index-1]==='--import'&&
   resolve(arg)===resolve('apps/api/scripts/deny-external-network.mjs')),'Use network denial guard');
 assert.ok(process.argv[2],'Specify the installed Playwright index.mjs');
 const {chromium}=await import(pathToFileURL(resolve(process.argv[2])).href);
 const apiOrigin='https://api.wave7.example.test';
-const checkoutOrigin='https://checkout.wave7.example.test';
+// The actual adapter's fixed URL is an intercepted alias. Only the locally
+// built, hash-checked module is served to the browser.
+const checkoutOrigin='https://booking-lumin-checkout-staging-staging.up.railway.app';
 const report=await mkdtemp(join(tmpdir(),'lumin-customer-runtime-'));
 console.log('Evidence',report);
 const cwd=resolve('apps/checkout'),dist=join(report,'checkout');
@@ -62,17 +66,27 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     const host=createWebsiteHost(),websiteLocal=await listen(host.server);
     const siteIds=Object.values(sites).map(s=>s.siteId);
     assert.equal(new Set(siteIds).size,4);
-    const booking=createRuntimeApi(pool,checkoutOrigin,{siteIds});
+    const provider=await openPaymentFixture(pool,checkoutOrigin,siteIds,listen);
+    const booking=createRuntimeApi(pool,checkoutOrigin,{siteIds,simulate:provider.simulate});
     const apiLocal=await listen(createFlowHttpServer({repository:createFlowRepository(pool),ownerOrigins:[],
       customerOrigins:[checkoutOrigin],booking}));
     const {rows:[days]}=await pool.query("select (d+2)::text detail,(d+3)::text shop,(d+4)::text depart,(d+7)::text arrive "+
       "from (select (now() at time zone 'America/Aruba')::date d) t");
+    const component=await bundleFramer(true);
+    proof.framerComponentHostSha256=createHash('sha256').update(component).digest('hex');
     for(const site of Object.values(sites)){
+      if(site===sites.island||site===sites.shared){
+        host.asset(site,'/component.js',component);
+        const adapter='<div id="component" data-site-id="'+site.siteId+'" data-target="preview"></div>'+
+          '<script type="module" src="/component.js"></script>';
+        assert.equal(host.install(site,adapter,'/'+site.key),site.source);
+        continue;
+      }
       const snippet='<div id="entry"></div><script type="module">import {mountBooking} from "'+checkoutOrigin+
         '/journey-embed.js";mountBooking(document.getElementById("entry"),"'+site.siteId+'");</script>';
       assert.equal(host.install(site,snippet,'/'+site.key),site.source);
     }
-    await exerciseCustomers({pool,sites,days,browser,websiteLocal,apiOrigin,apiLocal,checkoutOrigin,checkoutLocal,proof,report,persist});
+    await exerciseCustomers({pool,sites,days,browser,websiteLocal,apiOrigin,apiLocal,checkoutOrigin,checkoutLocal,proof,report,persist,provider});
     proof.status='PASS';
   }finally{
     await persist();

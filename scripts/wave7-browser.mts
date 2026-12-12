@@ -70,7 +70,23 @@ export async function exerciseCustomers(fixture){
     };
     try{
       await page.goto(site.source);
+      if(id==='charter'){
+        await page.getByRole('heading',{name:'Test booking unavailable'}).waitFor();
+        assert.equal(messages.length,0);
+        assert.equal(await page.getByTestId('customer-runtime').count(),0);
+        await focusAction('Try again');
+      }
       await stage('CONFIGURE','status');
+      if(id==='charter'){
+        assert.deepEqual(messages.map(m=>m.action),['status']);
+        check('Framer test checkout module failure made no booking request. Keyboard retry loaded the original site once.');
+      }
+      if(id==='shared'||id==='charter'){
+        const component=page.getByRole('region',{name:'Test booking'});
+        assert.equal(await component.locator('lumin-journey-booking').getAttribute('site-id'),site.siteId);
+        assert.equal(await page.locator('lumin-journey-preview').count(),0);
+        check(id+' loaded the Framer component with the selected test booking installation.');
+      }
       await inspect('configure');
       assert.equal(await page.getByTestId('booking-option').count(),0);
       const submit=()=>focusAction('Check availability');
@@ -175,9 +191,37 @@ export async function exerciseCustomers(fixture){
       for(const part of [site.service.name,story.resource,story.addon,...Object.values(expectedCustomer)])
         assert.ok(summary.includes(part),'Review must contain '+part);
       await inspect('review');
+      const asynchronous=id==='shop'||id==='shared';
+      if(asynchronous)fixture.provider.defer(review.quote.id);
       if(id==='rental')await test.payInBothTabs(review);
       else await focusAction('Pay with test provider');
-      const receipt=story.drop==='pay'?await recovery('pay','CONFIRMED'):await stage('CONFIRMED','pay');
+      let receipt;
+      if(asynchronous){
+        const inFlight=await stage('PROCESSING','pay');
+        const earlyReference=messages.at(-1).earlyReference;
+        assert.equal(inFlight.reference,null);
+        assert.equal(await button('Pay with test provider').count(),0);
+        assert.equal(await page.getByTestId('booking-reference').count(),0);
+        await inspect('processing');
+        let reference;
+        if(id==='shop'){
+          await page.reload();
+          const pending=await stage('PROCESSING','status');
+          assert.deepEqual(pending.hold,review.hold);
+          assert.deepEqual(pending.quote,review.quote);
+          assert.equal(await button('Pay with test provider').count(),0);
+          assert.equal(await page.getByTestId('booking-reference').count(),0);
+          reference=await fixture.provider.finish(review.quote.id,true);
+        }else{
+          assert.ok(earlyReference);
+          reference=earlyReference;
+        }
+        await focusAction('Check status');
+        receipt=await stage('CONFIRMED','status');
+        assert.equal(receipt.reference,reference);
+        check(id==='shop'?'Reload while processing retained the same hold. Failed provider observation, redelivery and duplicate delivery produced one receipt before customer status read.':
+          'Two provider deliveries preceded the browser payment response. A delayed processing reply recovered the same reservation.');
+      }else receipt=story.drop==='pay'?await recovery('pay','CONFIRMED'):await stage('CONFIRMED','pay');
       assert.deepEqual(receipt.quote,quoted.quote);
       assert.deepEqual(receipt.customer,expectedCustomer);
       await page.reload();

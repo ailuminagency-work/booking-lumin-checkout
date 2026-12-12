@@ -14,7 +14,7 @@ import {configure,dateValue,RuntimeProblem,validateCustomer} from './runtime-con
 import {commitRuntime,expireRuntime,holdRuntime} from './runtime-lifecycle';
 
 type Attempt='SUCCEEDED'|'PROCESSING'|'UNKNOWN'|'FAILED'|'ACTION_REQUIRED';
-export type RuntimeOptions={siteIds:readonly string[];simulate?:()=>Attempt};
+export type RuntimeOptions={siteIds:readonly string[];simulate?:(quoteId:string)=>Attempt};
 type Stored=BookingState&{allocation?:CalendarHold;pricing?:PriceBreakdown;selection?:Selection};
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
 const conflict=():never=>{throw new RuntimeProblem('BOOKING_CONFLICT');};
@@ -39,7 +39,8 @@ export async function runtimeTransaction<T>(pool:Pool,fn:(client:PoolClient)=>Pr
   }finally{client.release(discard);}
 }
 
-async function scope(client:PoolClient,checkout:string,origin:string,request:BookingRequest,key:string){
+type ScopedCommand=Pick<BookingRequest,'siteId'|'command'>;
+async function scope(client:PoolClient,checkout:string,origin:string,request:ScopedCommand,key:string){
   const {siteId,command}=request;
   await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['website:'+key]);
   const session=(await client.query('select *,expires_at<=clock_timestamp() as expired from public.website_booking_sessions '+
@@ -152,9 +153,9 @@ function verify(state:Stored,calendar:OwnerCalendar){
   return {check,...proof};
 }
 
-export function runtimeCommands(checkoutOrigin:string,options:RuntimeOptions){
+function runtimeCore(checkoutOrigin:string,options:RuntimeOptions){
   const enabled=new Set(options.siteIds);
-  async function step(client:PoolClient,origin:string,request:BookingRequest,key:string){
+  async function step(client:PoolClient,origin:string,request:ScopedCommand,key:string){
     const {command}=request;
     const {initial,state,calendar,contract}=await scope(client,checkoutOrigin,origin,request,key);
     const {quote,allocation,now}=state;
@@ -235,9 +236,15 @@ export function runtimeCommands(checkoutOrigin:string,options:RuntimeOptions){
         if(state.phase!=='REVIEW'||!quote||!allocation)return conflict();
         await assertLiveCalendarHold(client,calendar,verify(state,calendar).check,allocation);
         validateCustomer(contract,state.answers,state.customer,state.minimumAge);
-        await client.query('insert into public.website_test_attempts(id,tenant_id,booking_id,quote_id,amount,currency,'+
-          'intent_id,state) values($1,$2,$3,$4,$5,$6,$7,$8)',[randomUUID(),tenant,allocation.bookingId,quote.id,
-          quote.due,quote.currency,'staging_mock:'+allocation.bookingId,options.simulate?.()??'SUCCEEDED']);
+        // The calendar snapshot can predate lock waits. Recheck both at
+        // insertion and after the write, while the simulator can roll back.
+        const deadline=new Date(Math.min(Date.parse(quote.expiresAt),Date.parse(allocation.expiresAt)));
+        const attempt=await client.query('insert into public.website_test_attempts(id,tenant_id,booking_id,quote_id,amount,currency,'+
+          'intent_id,state) select $1,$2,$3,$4,$5,$6,$7,$8 where clock_timestamp()<$9::timestamptz',
+          [randomUUID(),tenant,allocation.bookingId,quote.id,quote.due,quote.currency,
+            'staging_mock:'+allocation.bookingId,options.simulate?.(quote.id)??'SUCCEEDED',deadline]);
+        if(attempt.rowCount!==1||!(await client.query('select clock_timestamp()<$1::timestamptz as timely',[deadline])).rows[0].timely)
+          throw new RuntimeProblem('HOLD_EXPIRED');
         state.phase='PROCESSING';
         break;
     }
@@ -246,13 +253,36 @@ export function runtimeCommands(checkoutOrigin:string,options:RuntimeOptions){
       'values($1,$2,$3,$4)',[key,command.idempotencyKey,digest(command),result.quote?.id??null]);
     return result;
   }
-  return async (client:PoolClient,origin:string,input:unknown)=>{
+  const run=async (client:PoolClient,origin:string,input:unknown)=>{
     const data=BookingRequest.safeParse(input);
     if(!data.success||!enabled.has(data.data.siteId)||!WebsiteOrigin.safeParse(origin).success)
       throw new FlowError('FORBIDDEN');
     const request=data.data,key=hash(request.siteId+':'+request.sessionKey);
     return step(client,origin,request,key);
   };
+  // Internal status recovery after a provider observation. Use only the
+  // original transaction binding. Never take a session identity from an event.
+  const recover=async (client:PoolClient,attemptId:string)=>{
+    const result=await client.query(
+      "select s.session_hash,s.site_id,s.quote_id,s.record#>>'{website,profile,origin}' as origin "+
+      "from public.website_booking_sessions s join public.website_test_attempts a "+
+      "using(tenant_id,booking_id,quote_id) where a.id=$1",[attemptId]);
+    const row=result.rows[0];
+    if(!row||!enabled.has(row.site_id)||!WebsiteOrigin.safeParse(row.origin).success)return conflict();
+    const status=await step(client,row.origin,{siteId:row.site_id,command:{action:'status'}},row.session_hash);
+    if(status.quote?.id!==row.quote_id)return conflict();
+    return status.phase;
+  };
+  return {run,recover};
+}
+
+export function runtimeCommands(checkoutOrigin:string,options:RuntimeOptions){
+  return runtimeCore(checkoutOrigin,options).run;
+}
+
+export function recoverTestAttempt(pool:Pool,checkoutOrigin:string,siteIds:readonly string[],attemptId:string){
+  const {recover}=runtimeCore(checkoutOrigin,{siteIds});
+  return runtimeTransaction(pool,c=>recover(c,attemptId));
 }
 
 export function createRuntimeApi(pool:Pool,checkoutOrigin:string,options:RuntimeOptions){

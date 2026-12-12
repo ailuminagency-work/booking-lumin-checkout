@@ -6,23 +6,24 @@ import {assertCustomerReadback} from './wave6-reconciliation.mts';
 // Compile the real sample component. The test host only supplies Framer's
 // property registration and render-target constants. The module, rendering,
 // origin checks, registration, API calls and field logic are the built code.
-async function bundle(){
+export async function bundleFramer(testBooking=false){
   const result=await build({
     stdin:{loader:'tsx',resolveDir:process.cwd(),contents:[
       'import * as React from "react";',
       'import {createRoot} from "react-dom/client";',
       'import JourneyPreview from "./examples/website-adaptation/JourneyPreview.tsx";',
       'const host=document.querySelector("#component");',
-      'createRoot(host).render(<JourneyPreview siteId={host.dataset.siteId}/>);',
+      'createRoot(host).render(<JourneyPreview siteId={host.dataset.siteId}'+(testBooking?' testBooking={true}':'')+'/>);',
     ].join('\n')},
     bundle:true,format:'esm',platform:'browser',write:false,minify:true,
     define:{'process.env.NODE_ENV':'"production"'},
     plugins:[{name:'framer-host-interface',setup(build){
       build.onResolve({filter:/^framer$/},args=>({path:args.path,namespace:'host'}));
       build.onLoad({filter:/^framer$/,namespace:'host'},()=>({contents:[
-        'export const ControlType={String:"String"};',
+        'export const ControlType={String:"String",Boolean:"Boolean"};',
         'export function addPropertyControls(component,fields){',
         'if(fields.siteId.type!==ControlType.String||fields.siteId.defaultValue!=="")throw new Error("Invalid Site ID control");',
+        'if(fields.testBooking.type!==ControlType.Boolean||fields.testBooking.defaultValue!==false)throw new Error("Expected preview by default");',
         '}',
         'export const RenderTarget={canvas:"canvas", current:()=>document.querySelector("#component").dataset.target};',
       ].join('\n')}));
@@ -35,7 +36,7 @@ async function bundle(){
 export async function exerciseFramer(actions,site,state){
   const {modules,sessions,siteHost,guestPage,inspect,check,pace,proof}=actions;
   await pace(10);
-  const script=await bundle();
+  const script=await bundleFramer();
   proof.framerComponentHostSha256=createHash('sha256').update(script).digest('hex');
   siteHost.asset(site,'/preview.js',script);
   const {siteId}=state.installation;

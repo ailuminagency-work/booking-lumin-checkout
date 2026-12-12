@@ -10,6 +10,20 @@ export type Issue = {code: string; field?: string};
 const customerKinds = ['name', 'email', 'phone', 'driver', 'question', 'note'];
 const hourly = (contract: JourneyContract) => !!contract.periodMinutes && !!(contract.periodMinutes % 1440);
 type Field = Pick<Step, 'id'|'kind'|'label'|'required'|'inputType'|'choices'|'min'|'max'>;
+// Mirror the API text limits for helpful feedback. Never silently truncate a
+// customer's pasted phone number or email into a different valid contact.
+export function customerLimit(field: Field) {
+  if (field.kind==='phone') return 32;
+  if (field.kind==='email') return 254;
+  if (field.kind==='name' || field.kind==='driver') return 120;
+  return 400;
+}
+export function customerHint(field:Field) {
+  if (field.kind==='phone') return 'Use 7 to 15 digits, with an optional + at the start. Include no more than 32 characters.';
+  if (field.kind==='email') return 'Enter a complete email address of up to 254 characters.';
+  if (field.kind==='name' || field.kind==='driver') return 'Enter a name that contains letters and is no longer than 120 characters.';
+  return 'Enter a response of up to 400 characters.';
+}
 const plain = (id: string, label: string, kind: 'date'|'number', min: number|null = null, max: number|null = null): Field =>
   ({id, label, kind: 'date', inputType: kind, required: true, min, max, choices: []});
 
@@ -61,10 +75,15 @@ export function BookingFields({state, fields, values, update, issue}: {
     if (f.kind === 'note') return <p key={f.id}>{f.label}</p>;
     const value = values[f.id];
     const invalid = issue?.field === f.id;
+    const hint = f.kind==='mobile_address' && contract.serviceArea
+      ? 'Include the street and service area, separated by a comma. Service area · '+contract.serviceArea
+      : f.id==='driver_age' ? 'Minimum age · '+f.min
+      : f.id==='periods' ? f.min+'–'+f.max+' periods of '+contract.periodMinutes+' minutes each' : undefined;
+    const hintId = 'booking-hint-'+f.id;
     const selected = Array.isArray(value) ? value : [];
     const label = <>{f.label}{!f.required && <small> (optional)</small>}</>;
     const control = {'aria-label':f.label, 'aria-invalid':invalid || undefined,
-      'aria-describedby':invalid ? 'runtime-problem' : undefined, required:f.required};
+      'aria-describedby':[invalid && 'runtime-problem',hint && hintId].filter(Boolean).join(' ') || undefined, required:f.required};
     return <div className="booking-field" data-field={f.id} key={f.id}>
       {f.inputType === 'multi' ? <fieldset aria-invalid={invalid || undefined}
         aria-describedby={invalid ? 'runtime-problem' : undefined}>
@@ -83,15 +102,12 @@ export function BookingFields({state, fields, values, update, issue}: {
             {f.choices.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}
           </select> :
           <input {...control} value={String(value ?? '')} min={f.min ?? undefined} max={f.max ?? undefined}
-            maxLength={f.inputType==='address'?400:200} autoComplete="off"
+            maxLength={f.inputType==='address' ? 400 : undefined} autoComplete="off"
             type={f.inputType === 'address' ? 'text' : f.inputType === 'phone' ? 'tel' : f.inputType}
             onChange={e=>update(f.id, f.inputType==='number' && Number.isFinite(e.target.valueAsNumber)
               ? e.target.valueAsNumber : e.target.value)}/>}
       </label>}
-      {f.kind==='mobile_address' && contract.serviceArea &&
-        <small>Include the street and service area, separated by a comma. Service area · {contract.serviceArea}</small>}
-      {f.id==='driver_age' && <small>Minimum age · {f.min}</small>}
-      {f.id==='periods' && <small>{f.min}–{f.max} periods of {contract.periodMinutes} minutes each</small>}
+      {hint && <small id={hintId}>{hint}</small>}
     </div>;
   })}</>;
 }
