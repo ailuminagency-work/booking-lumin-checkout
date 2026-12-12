@@ -34,6 +34,24 @@ export function addMoney(a: Money, b: Money): Money {
   return { amount: a.amount + b.amount, currency: a.currency };
 }
 
+// SIX ISO 4217 List One, 2026-09-17. Only currencies with defined numeric minor units.
+// https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml
+const currenciesWithDefinedMinorUnits=new Set((`
+ AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP
+ BYN BZD CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN
+ ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK
+ JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD
+ MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP
+ PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP
+ SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI UYU UYW UZS VED VES VND VUV
+ WST XAD XAF XCD XCG XOF XPF YER ZAR ZMW ZWG
+`).trim().split(/\s+/));
+
+/** Whether the ISO currency defines a decimal scale suitable for a verified quote. */
+export function hasDefinedMinorUnits(currency: CurrencyCode): boolean {
+  return currenciesWithDefinedMinorUnits.has(currency);
+}
+
 // Non-two-decimal entries from SIX ISO 4217 List One, published 2026-09-17.
 // https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml
 const minorUnitDigitsByCurrency: Readonly<Partial<Record<CurrencyCode, number>>> = {

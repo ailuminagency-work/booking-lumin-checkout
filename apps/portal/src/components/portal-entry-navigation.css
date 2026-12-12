@@ -1,0 +1,41 @@
+.booking-studio.portal-entry .content {
+  display:grid; place-items:center; min-height:calc(100dvh - 50px); padding:clamp(16px,4vw,54px);
+}
+.booking-studio.portal-entry .content > .portal-signin {
+  width:min(100%,920px); margin:0; padding:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);
+  background:var(--ops-paper); color:var(--ops-ink); overflow:hidden;
+  border:1px solid var(--ops-line); border-radius:24px;
+}
+.portal-signin-context,.portal-signin-body { min-width:0; padding:clamp(28px,4vw,52px) }
+.portal-signin-context { display:flex; flex-direction:column; color:var(--ops-text); background:var(--ops-panel) }
+.portal-signin-brand { margin:0; font-size:19px; font-weight:650; letter-spacing:-.04em }
+.portal-signin-brand span { color:var(--ops-accent) }
+.portal-signin-caption { margin:auto 0 15px; padding-top:52px; max-width:12ch; font-size:clamp(36px,4.5vw,64px); font-weight:450; line-height:1; letter-spacing:-.061em }
+.portal-signin-description { margin:0; max-width:30ch; color:var(--ops-muted) }
+.booking-studio .portal-signin-body h1 { font-size:clamp(30px,3vw,42px); margin:4px 0 10px }
+.portal-signin-help { margin:0; color:var(--ops-soft-ink); font-size:13px; line-height:1.55 }
+.portal-signin-body > .portal-signin-help:last-child { margin-top:14px }
+.portal-signin-stage { display:inline-block; margin:0 0 14px; font-size:12px; font-weight:600; color:#624b17 }
+.portal-signin-error,.portal-signin-progress { margin:12px 0 0; padding:10px 14px; border-radius:10px; overflow-wrap:anywhere }
+.portal-signin-progress { background:#e3eddd; color:#39472c }
+.booking-studio .portal-signin :is(input,button) { min-height:44px; }
+.booking-studio .portal-signin input { width:100%; padding:9px 12px; border:1px solid #92998f; background:#fff; color:var(--ops-ink); font-size:16px }
+.booking-studio :is(.portal-signin-google,.portal-signin-submit) { width:100%; padding:10px 15px; font-weight:650 }
+.booking-studio .portal-signin-google,.booking-studio .portal-signin-password button {
+  color:var(--ops-ink); border:1px solid #a4aaa2; background:var(--ops-paper); border-radius:var(--ops-pill)
+}
+.booking-studio .portal-signin-google { margin-top:20px }
+.portal-signin-separator { display:flex; align-items:center; gap:12px; color:var(--ops-soft-ink); margin:16px 0; font-size:12px }
+.portal-signin-separator::before,.portal-signin-separator::after { content:''; height:1px; flex:1; background:var(--ops-paper-line) }
+.portal-signin-fields { display:grid; gap:7px; min-inline-size:0; padding:0; margin:0; border:0 }
+.portal-signin-fields > label { color:var(--ops-ink); font-size:13px }
+.portal-signin-fields > label:not(:first-child) { margin-top:6px }
+.portal-signin-password { display:flex; align-items:stretch; gap:6px }
+.booking-studio .portal-signin-password button { flex:none; font-size:12px; padding-inline:10px }
+.booking-studio .portal-signin-submit { margin-top:7px; color:var(--ops-on-accent); background:var(--ops-accent); border-color:transparent }
+@media(max-width:700px) {
+  .booking-studio.portal-entry .content > .portal-signin { max-width:460px; grid-template-columns:minmax(0,1fr); border-radius:20px }
+  .portal-signin-caption { margin:14px 0 7px; padding:0; max-width:100%; font-size:30px }
+  .portal-signin-context,.portal-signin-body { padding:clamp(18px,5vw,26px) }
+  .portal-signin-description { max-width:none; font-size:13px }
+}
