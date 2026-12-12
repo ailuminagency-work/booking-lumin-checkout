@@ -1,0 +1,223 @@
+import {describe,expect,it} from 'vitest';
+import {OwnerCalendar,type InventoryService,type InventoryResource} from '@lumin/contracts';
+import {createWorkflowEngine} from './engine';
+import {
+  JourneyContract,JourneyDocument,JourneyStep,compileJourney,defaultJourney,inspectJourney,inspectJourneyStructure,
+  journeyVisible,journeyWorkflow,
+} from './ownerJourney';
+
+const id=(n:number)=>'58d6090e-9654-4c42-a514-'+String(n).padStart(12,'0');
+const tenantId=id(1),locationId=id(2),serviceId=id(3),resourceId=id(4),categoryId=id(5);
+const allDays=Array.from({length:7},(_,weekday)=>({weekday,startMinute:480,endMinute:1080}));
+function fixture(mode:Exclude<InventoryService['mode'],'RESERVATION_GROUP'>='CONFIGURABLE_PACKAGE'){
+  const rental=mode==='DATE_RANGE_RESOURCE',scheduled=mode==='SCHEDULED_CAPACITY',privateTour=mode==='EXCLUSIVE_RESOURCE_SLOT';
+  const detailing=mode==='CONFIGURABLE_PACKAGE';
+  const unit:InventoryResource={id:resourceId,active:true,maintenance:false,locationId,vehicle:null,
+    kind:rental?'vehicle':scheduled||privateTour?'vessel':detailing?'bay':'crew',mode:scheduled?'pooled':'exclusive',
+    name:'Private inventory identifier',capacity:scheduled?20:1,categoryId:rental?categoryId:null,turnaroundMinutes:15};
+  if(rental)unit.vehicle={make:'Sample',model:'Test',plate:'PRIVATE-PLATE',maintenanceNote:'Do not publish',year:2020,odometer:23};
+  const offer:InventoryService={mode,id:serviceId,locationId,name:'Synthetic service',description:'Unpublished description',
+    active:true,price:81725,taxRateBp:301,capacity:scheduled?20:privateTour?42:1,durationMinutes:rental?1440:60,
+    categoryId:unit.categoryId,resourceId:rental?null:unit.id,turnaroundMinutes:rental?30:0,
+    addons:[{id:'extra',name:'Optional extra',price:528}],
+    questions:[{id:'option',prompt:'Choose a style',kind:'single_choice',required:true,unitPrice:0,minQty:0,maxQty:1,
+      choices:[{id:'one',label:'First style',priceDelta:563}]}],
+    detailing:detailing?{serviceMode:'Both',serviceArea:'North',mobileSurcharge:300,
+      vehicles:[{id:'small',label:'Small car',multiplierBp:10000}]}:null,
+    rental:rental?{periodMinutes:1440,minPeriods:1,maxPeriods:3,depositAmount:925}:null};
+  const state=OwnerCalendar.parse({
+    tenantId,timezone:'America/Aruba',revision:1,lastMutationId:id(7),defaults:null,date:'2030-06-19',days:7,
+    now:'2030-06-19T11:00:00Z',events:[],blocks:[],inventory:{
+      tenantId,businessType:rental?'VEHICLE_RENTAL':scheduled||privateTour?'TOURS_EXPERIENCES':detailing?'AUTO_DETAILING':'HOUSEKEEPING',
+      currency:'USD',revision:4,lastMutationId:id(8),lastObjectId:serviceId,
+      locations:[{id:locationId,name:'Sea front',active:true}],services:[offer],resources:[unit],
+      categories:rental?[{id:categoryId,name:'Island car',active:true,description:'Private category details'}]:[],
+    },schedules:[
+      {scope:'business',targetId:null,windows:allDays,special:[],policy:null},
+      {scope:'service',targetId:serviceId,windows:[],special:[],policy:{
+        leadTimeMinutes:30,horizonDays:30,slotIntervalMinutes:15,capacity:scheduled?20:1,prepMinutes:0,cleanupMinutes:0,travelMinutes:0,
+      }},
+    ],
+  });
+  const doc=defaultJourney(offer);
+  const insert=(condition:JourneyStep['condition'],overrides:Partial<JourneyStep>={})=>{
+    const step:JourneyStep={id:'custom_123456abcdef',kind:'question',label:'Optional instructions',required:true,condition,...overrides};
+    doc.steps.splice(doc.steps.findIndex(s=>s.id==='review'),0,step);
+    return step;
+  };
+  return {state,doc,insert,service:state.inventory.services[0]!,resource:state.inventory.resources[0]!,
+    compile:()=>compileJourney(state,doc),issues:()=>inspectJourney(state,doc)};
+}
+
+describe('owner journey server compiler',()=>{
+  it('requires enough shared operating time and distinguishes catalog answers from contact details',()=>{
+    const {state,resource,service}=fixture('TIME_SLOT_SERVICE');
+    service.questions[0]!.id='email';
+    const doc=defaultJourney(service);
+    const hours=state.schedules[0]!;
+    hours.windows=[{weekday:1,startMinute:480,endMinute:485}];
+    expect(inspectJourney(state,doc)).toHaveLength(1);
+    hours.windows[0]!.endMinute=540;
+    expect(inspectJourney(state,doc)).toHaveLength(1);
+    resource.turnaroundMinutes=0;
+    const contract=compileJourney(state,doc);
+    expect(contract.steps.find(s=>s.id==='catalog_email')?.binding).toBe('selection.answers.email');
+    expect(contract.steps.find(s=>s.id==='email')?.binding).toBe('email');
+    resource.turnaroundMinutes=15;
+    hours.windows=[{weekday:1,startMinute:1380,endMinute:1440},{weekday:2,startMinute:0,endMinute:15}];
+    expect(inspectJourney(state,doc)).toEqual([]);
+  });
+  it.each(['availability','hold','quote','payment','confirmation'])('rejects optional %s even in a matching workflow',kind=>{
+    const {compile,doc}=fixture();
+    const contract=compile();
+    contract.steps.find(s=>s.kind===kind)!.required=false;
+    doc.steps.find(s=>s.kind===kind)!.required=false;
+    expect(JourneyContract.safeParse({...contract,workflow:journeyWorkflow(doc)}).success).toBe(false);
+  });
+  it.each([
+    ['CONFIGURABLE_PACKAGE','package vehicle addons location mobile_address catalog_option availability'],
+    ['DATE_RANGE_RESOURCE','pickup_location pickup_date return_date category catalog_option availability resource addons driver'],
+    ['SCHEDULED_CAPACITY','date time guests catalog_option availability addons'],
+    ['EXCLUSIVE_RESOURCE_SLOT','date time catalog_option availability guests addons'],
+    ['TIME_SLOT_SERVICE','catalog_option addons availability'],
+  ] as const)('derives %s from immutable service and calendar facts',(mode,body)=>{
+    const {compile,issues,doc,state}=fixture(mode);
+    expect(issues()).toEqual([]);
+    const c=compile();
+    expect(c.steps.map(s=>s.id).join(' ')).toBe('service '+body+' quote hold name email phone review payment confirmation');
+    expect(c).toMatchObject({tenantId,serviceId,mode,inventoryRevision:4,calendarRevision:1,paymentMode:'staging_mock'});
+    for(const [i,step] of c.steps.entries()){
+      expect(step.next).toBe(c.steps[i+1]?.id??null);
+      expect(step.operation).toBeTruthy();expect(step.failure.length).toBeGreaterThan(0);
+      expect(step.recovery).toBeTruthy();expect(step.validation.length).toBeGreaterThan(0);
+      expect(step.inputs.length).toBeGreaterThan(0);
+    }
+    expect(c.steps.find(s=>s.id==='catalog_option')).toMatchObject({binding:'selection.answers.option',inputType:'select',
+      choices:[{id:'one',label:'First style'}]});
+    expect(c.steps.find(s=>s.id==='addons')?.choices).toEqual([{id:'extra',label:'Optional extra'}]);
+    expect(c.steps.find(s=>s.id==='confirmation')?.validation).toContain('server_confirmed_only');
+    expect(c.steps.find(s=>s.id==='payment')?.validation).toContain('server_amount');
+    expect(c.steps.find(s=>s.id==='payment')?.recovery).toBe('getPaymentStatus');
+    expect(c.runtimeScope).toBe('preview_only');
+    expect(c.requiredStates).toEqual(expect.arrayContaining(['LOADING','NOT_AVAILABLE','HOLD_EXPIRED','PRICE_CHANGED',
+      'PAYMENT_PROCESSING','PAYMENT_FAILED','PAYMENT_UNKNOWN','CONFIRMED']));
+    expect(c.requiredOperations).toEqual(expect.arrayContaining(['getAvailability','getQuote','createHold','getHold','getPaymentStatus','getBookingStatus']));
+    expect(c.forbiddenLocalAuthority).toEqual(expect.arrayContaining(['pricing','payment','confirmation']));
+    expect(JourneyContract.safeParse({...c,forbiddenLocalAuthority:['pricing']}).success).toBe(false);
+    expect(JourneyContract.safeParse({...c,requiredStates:['CONFIRMED']}).success).toBe(false);
+    expect(JourneyContract.safeParse({...c,requiredOperations:['getBookingStatus']}).success).toBe(false);
+    expect(JourneyContract.safeParse({...c,runtimeScope:'live'}).success).toBe(false);
+    expect(c.workflow).toEqual(journeyWorkflow(doc));
+    expect(JourneyContract.parse(JSON.parse(JSON.stringify(c)))).toEqual(c);
+    expect(JSON.stringify(c)).not.toMatch(/PRIVATE-PLATE|Do not publish|Private inventory identifier|Unpublished description|81725|priceDelta|odometer/);
+    state.now='2030-06-20T00:00:00Z';state.date='2030-06-20';
+    expect(compile()).toEqual(c);
+  });
+  it('uses the existing condition engine, preserving required mobile address and custom question order',()=>{
+    const {doc,insert,compile}=fixture();
+    const custom=insert({field:'location',op:'eq',value:'shop'});
+    const note=insert(null,{kind:'note',id:'custom_123456abcde1',required:false,label:'Arrive at the reception.'});
+    doc.steps.find(s=>s.id==='phone')!.required=true;
+    doc.steps.find(s=>s.id==='vehicle')!.label='Your vehicle';
+    const index=doc.steps.findIndex(s=>s.id===custom.id);
+    doc.steps.splice(index,2,note,custom);
+    const contract=compile(),engine=createWorkflowEngine();
+    const mobile=engine.nextState(contract.workflow,{location:'mobile'}),shop=engine.nextState(contract.workflow,{location:'shop'});
+    expect(mobile.requiredUnanswered).toContain('mobile_address');
+    expect(mobile.requiredUnanswered).toContain('phone');
+    expect(mobile.visibleSteps).not.toContain(custom.id);
+    expect(shop.requiredUnanswered).not.toContain('mobile_address');
+    expect(shop.requiredUnanswered).toContain(custom.id);
+    expect(shop.visibleSteps.indexOf(note.id)).toBeLessThan(shop.visibleSteps.indexOf(custom.id));
+    expect(contract.serviceArea).toBe('North');
+    expect(contract.steps.find(s=>s.id==='mobile_address')?.validation).toContain('server_service_area_required');
+    expect(contract.steps.find(s=>s.id==='vehicle')?.choices).toEqual([{id:'small',label:'Small car'}]);
+    doc.steps.splice(index,2);
+    expect(compile().steps.some(s=>s.kind==='question'||s.kind==='note')).toBe(false);
+  });
+  it('rejects impossible mobile questions on a shop-only package, even in drafts',()=>{
+    const {state,service}=fixture();
+    Object.assign(service.detailing!,{serviceMode:'Shop',serviceArea:'',mobileSurcharge:0});
+    const doc=defaultJourney(service);
+    expect(compileJourney(state,doc).steps.some(s=>s.id==='mobile_address')).toBe(false);
+    doc.steps.splice(-3,0,{kind:'question',id:'custom_000000123abc',label:'Where?',required:true,
+      condition:{field:'location',op:'eq',value:'mobile'}});
+    expect(inspectJourneyStructure(state,doc)).not.toEqual([]);
+    expect(()=>compileJourney(state,doc)).toThrow();
+  });
+  it('exposes only the active pickup and rental category and rejects stale or different category IDs',()=>{
+    const {state,service,insert,compile}=fixture('DATE_RANGE_RESOURCE');
+    const question=insert({field:'category',op:'eq',value:categoryId});
+    const contract=compile();
+    expect(contract.steps.find(s=>s.id==='category')?.choices).toEqual([{id:categoryId,label:'Island car'}]);
+    expect(contract.steps.find(s=>s.id==='pickup_location')?.choices).toEqual([{id:locationId,label:'Sea front'}]);
+    expect(journeyVisible(question,{category:categoryId})).toBe(true);
+    expect(journeyVisible(question,{category:id(19)})).toBe(false);
+    question.condition={field:'category',op:'eq',value:id(19)};expect(compile).toThrow();
+    service.durationMinutes=60;service.rental!.periodMinutes=60;
+    expect(compileJourney(state,defaultJourney(service)).steps.map(s=>s.id)).toContain('return_time');
+  });
+  it('enforces the max guests threshold separately from the private unit count',()=>{
+    for(const mode of ['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'] as const){
+      const {insert,compile}=fixture(mode);
+      const step=insert({field:'guests',op:'gt',value:8});
+      expect(compile().guestLimit).toBe(mode==='SCHEDULED_CAPACITY'?20:42);
+      expect(journeyVisible(step,{})).toBe(false);
+      expect(journeyVisible(step,{guests:8})).toBe(false);
+      expect(journeyVisible(step,{guests:9})).toBe(true);
+      step.condition={field:'guests',op:'gt',value:compile().guestLimit};expect(compile).toThrow();
+    }
+  });
+  it('protects mandatory steps, order and field bindings from deletion, duplication or forged conditions',()=>{
+    const {doc,state}=fixture();
+    for(const i of doc.steps.keys()){
+      const removed=structuredClone(doc);removed.steps.splice(i,1);
+      expect(inspectJourneyStructure(state,removed)).not.toEqual([]);
+      const optional=structuredClone(doc);optional.steps[i]!.required=!doc.steps[i]!.required;
+      if(doc.steps[i]!.id!=='phone')expect(()=>compileJourney(state,optional)).toThrow();
+      if(i>0){
+        const swapped=structuredClone(doc);swapped.steps.splice(i-1,2,doc.steps[i]!,doc.steps[i-1]!);
+        expect(()=>compileJourney(state,swapped)).toThrow();
+      }
+    }
+    const changed=structuredClone(doc);changed.steps.find(s=>s.id==='mobile_address')!.condition=null;
+    expect(()=>compileJourney(state,changed)).toThrow();
+    const paid=doc.steps.find(s=>s.id==='payment')!;
+    for(const forged of [{price:0},{required:false},{condition:{field:'location',op:'eq',value:'shop'}},
+      {kind:'note'},{label:'   '},{label:'Bad\u0000label'},{operation:'confirm'}]){
+      const invalid=structuredClone(doc);
+      Object.assign(invalid.steps.find(s=>s.id===paid.id)!,forged);
+      expect(()=>compileJourney(state,invalid)).toThrow();
+    }
+    expect(JourneyDocument.safeParse({...doc,steps:[...doc.steps,paid]}).success).toBe(false);
+    expect(JourneyStep.safeParse({...paid,kind:'question',id:'constructor'}).success).toBe(false);
+  });
+  it('blocks inactive, stale, mismatched or unavailable configuration at publication, and permits an unconfigured draft',()=>{
+    const {doc,service,resource,state,compile,issues}=fixture();
+    resource.maintenance=true;expect(compile).toThrow();resource.maintenance=false;
+    state.inventory.locations[0]!.active=false;expect(compile).toThrow();state.inventory.locations[0]!.active=true;
+    resource.active=false;expect(compile).toThrow();resource.active=true;
+    service.active=false;expect(compile).toThrow();service.active=true;
+    state.tenantId=id(11);expect(compile).toThrow();state.tenantId=tenantId;
+    state.schedules.push({scope:'resource',targetId:resource.id,windows:allDays.map(v=>({...v,startMinute:1100,endMinute:1350})),
+      special:[],policy:null});
+    expect(compile).toThrow();state.schedules.pop();
+    expect(issues()).toEqual([]);
+    state.schedules.pop();expect(compile).toThrow();
+    expect(inspectJourneyStructure(state,doc)).toEqual([]);
+    state.schedules=[];expect(compile).toThrow();
+    service.questions=[];expect(inspectJourneyStructure(state,doc)).not.toEqual([]);
+    state.inventory.services=[];expect(issues()).not.toEqual([]);
+  });
+  it('rejects unsupported group shells and customer condition payloads outside the allowlist',()=>{
+    const {service}=fixture('TIME_SLOT_SERVICE');
+    const shell={...service,mode:'RESERVATION_GROUP' as const,active:false,price:0,taxRateBp:0,
+      categoryId:null,resourceId:null,locationId:null,durationMinutes:0,questions:[],addons:[]};
+    expect(()=>defaultJourney(shell)).toThrow('CAPABILITY_UNSUPPORTED');
+    const example={id:'custom_012345abcdef',kind:'question',required:false,label:'More information'};
+    for(const invalid of [{field:'price',op:'eq',value:'0'},{field:'guests',op:'gt',value:0},
+      {field:'guests',op:'lt',value:1},{field:'location',op:'eq',value:'shop',code:'run'}]){
+      expect(JourneyStep.safeParse({...example,condition:invalid}).success).toBe(false);
+    }
+  });
+});

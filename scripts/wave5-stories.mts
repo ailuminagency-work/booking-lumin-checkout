@@ -1,0 +1,348 @@
+import assert from 'node:assert/strict';
+import {createHash,randomUUID} from 'node:crypto';
+import {checkLocation,journeyControls} from './wave5-controls.mts';
+import {pinned} from './wave5-reconciliation.mts';
+
+const mobile='Where should we park?';
+const first='Choose your detail',second='Build your detailing visit';
+const headings=async(page,labels)=>{
+  const visible=await page.getByTestId('journey-surface').locator('h3').allTextContents();
+  for(const label of labels)assert.ok(visible.includes(label),'Missing customer step '+label);
+};
+const failed=async page=>{
+  await page.getByRole('alert').first().waitFor();
+  assert.equal(await page.getByText(/^(?:Draft saved|Journey published) and verified\.$/).count(),0);
+};
+const kinds=contract=>contract.steps.map(s=>s.kind);
+const terminal=['quote','hold','name','email','phone','question','review','payment','confirmation'];
+
+export async function detailingJourney(actions){
+  const {auto,rental,staff,catalog,page,api,session,keys,check,inspect,guestPage,pace,signOutIn,
+    faults,trace,writes,revoke}=actions;
+  const service=catalog.detail;
+  const ui=journeyControls(actions,page,auto,service);
+  const {button,field,link,title,edit,read,validate,publish,save,custom,label,row}=ui;
+  await keys(link('Booking Form'));
+  await ui.ready();
+  const [refreshed]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/owner-journey'),
+    button('Refresh').click(),
+  ]);
+  assert.equal(refreshed.status(),200);
+  await ui.ready();
+  assert.equal((await read()).revision,0);
+  await inspect('auto-overview');
+  await edit();
+  for(const core of ['availability','quote','hold','payment','confirmation']){
+    assert.equal(await button('Remove',row(core)).count(),0);
+    assert.equal(await button('Move up',row(core)).count(),0);
+  }
+  await title.fill('Discard this label');
+  assert.equal(await button('Back to overview').isDisabled(),true);
+  await link('Services & Pricing').click();
+  await page.waitForURL(url=>url.pathname==='/services');
+  await page.goBack();
+  await ui.message('Unsaved changes restored in this tab.');
+  assert.equal(await title.inputValue(),'Discard this label');
+  assert.equal((await read()).revision,0);
+  check('A · Unsaved edits survive in-app navigation without an implicit save');
+  await button('Discard changes').click();
+  assert.equal(await title.inputValue(),service.name);
+  await title.fill(first);
+  await field('Required',row('phone')).check();
+  await button('Add question').click();
+  const question=custom.first();
+  assert.equal(await label(question).getAttribute('aria-invalid'),'true');
+  if(await button('Save draft').isEnabled())await button('Save draft').click();
+  assert.equal(writes.length,0);
+  await label(question).fill(mobile);
+  await field('Required',question).check();
+  await field('Show when',question).selectOption('mobile');
+  await button('Add note').click();
+  await label(custom.last()).fill('Bring your keys');
+  await button('Move up',custom.last()).click();
+  assert.equal(await label(custom.first()).inputValue(),'Bring your keys');
+  await button('Move down',custom.first()).click();
+  assert.equal(await label(custom.first()).inputValue(),mobile);
+  await button('Remove',custom.last()).click();
+  assert.equal(await custom.count(),1);
+  faults.validation=true;
+  await button('Validate').click();
+  await failed(page);
+  assert.equal(await title.inputValue(),first);
+  assert.equal(await button('Validate').isEnabled(),true);
+  assert.equal(writes.length,0);
+  await validate();
+  check('A · Interrupted validation keeps edits and can be retried without a save');
+  await inspect('auto-editor');
+  const initial=await save();
+  assert.equal(initial.revision,1);
+  assert.equal(initial.versions.length,0);
+  assert.equal(initial.draft.steps.find(s=>s.kind==='phone').required,true);
+  assert.deepEqual(initial.draft.steps.find(s=>s.kind==='question').condition,{field:'location',op:'eq',value:'mobile'});
+  assert.deepEqual(await api(auto,service,writes[0]),initial);
+  await page.reload();
+  await ui.ready();
+  await edit();
+  assert.equal(await title.inputValue(),first);
+  assert.equal(await label(question).inputValue(),mobile);
+  assert.equal(await field('Show when',question).inputValue(),'mobile');
+  assert.ok(await field('Required',question).isChecked());
+  await button('Use profile defaults').click();
+  assert.equal(await title.inputValue(),service.name);
+  assert.equal(await custom.count(),0);
+  await button('Discard changes').click();
+  assert.equal(await title.inputValue(),first);
+  assert.equal(await label(question).inputValue(),mobile);
+  assert.equal(writes.length,1);
+  const validated=await validate();
+  assert.deepEqual(kinds(validated.contract),['service','package','vehicle','addons','location','mobile_address','availability',...terminal]);
+  await button('Preview').click();
+  await page.getByTestId('journey-surface').waitFor();
+  for(const mode of ['Mobile','Tablet','Desktop']){
+    await button(mode).click();
+    await checkLocation(page,mobile);
+    await headings(page,[first,'Add-ons','Review your quote','Reserve your selection','Confirmation']);
+  }
+  await inspect('auto-preview');
+  await button('Close preview').click();
+  check('A · Protected core order, custom add/move/remove, required phone, idempotent save, reload, validated contract and responsive preview');
+  await publish({cancel:true,layout:'publish-dialog'});
+  const versionOne=await publish();
+  assert.deepEqual(versionOne.versions[0].contract,validated.contract);
+  await button('View published version').click();
+  await checkLocation(page,mobile);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({state:'detached'});
+  const older=await ui.open(versionOne);
+  await checkLocation(older.tab,mobile);
+  await older.tab.getByLabel('Paint Protection',{exact:true}).check();
+  await inspect('auto-installation',older.tab);
+  check('A · Explicit publication, install link, mobile-only fields and answer clearing on the same built Checkout');
+  await pace(45);
+  // Same owner, independent tab, same starting revision. Keep the first tab
+  // dirty and require the server to reject its obsolete save.
+  await edit();
+  await title.fill('Stale tab');
+  // Duplicate the signed-in tab through the browser. Starting an unrelated
+  // new login intentionally clears the first tab via the auth broadcast.
+  const [other]=await Promise.all([page.waitForEvent('popup'),page.evaluate(()=>{window.open(location.href,'_blank');})]);
+  const tab=journeyControls(actions,other,auto,service);
+  await tab.ready();
+  await tab.edit();
+  await tab.title.fill(second);
+  const secondDraft=await tab.save();
+  await button('Save draft').click();
+  await button('Reload journey').waitFor();
+  await failed(page);
+  assert.ok(trace.some(([method,path,status])=>method==='POST'&&path==='/api/owner-journey'&&status===409));
+  assert.deepEqual(await read(),secondDraft);
+  await button('Reload journey').click();
+  await ui.ready();
+  await edit();
+  assert.equal(await title.inputValue(),second);
+  await other.close();
+  check('D · Competing owner tabs cannot overwrite a newer draft');
+  await title.fill('Unsent edit');
+  faults.block=true;
+  await button('Save draft').click();
+  await failed(page);
+  assert.equal(faults.blockCount,1);
+  assert.deepEqual(await read(),secondDraft);
+  await page.reload();
+  await ui.ready();
+  await edit();
+  await title.fill('Incorrect response');
+  faults.wrongScope=true;
+  await button('Save draft').click();
+  await failed(page);
+  assert.equal(faults.scopeCount,1);
+  assert.equal((await read()).revision,secondDraft.revision+1);
+  faults.read=true;
+  await page.reload();
+  await button('Retry').first().waitFor();
+  assert.equal(await button('Save draft').count(),0);
+  faults.read=false;
+  await button('Retry').first().click();
+  await ui.ready();
+  await edit();
+  assert.equal(await title.inputValue(),'Incorrect response');
+  await title.fill(second);
+  faults.drop=true;
+  const recovered=await save();
+  assert.equal(faults.dropCount,1);
+  assert.equal(recovered.revision,secondDraft.revision+2);
+  assert.equal(recovered.activeVersionId,versionOne.activeVersionId);
+  check('D · Blocked POST, mismatched readback, failed GET and lost acknowledgement recover safely');
+  await validate();
+  faults.drop=true;
+  const versionTwo=await publish();
+  assert.equal(faults.dropCount,2);
+  assert.notEqual(versionOne.activeVersionId,versionTwo.activeVersionId);
+  assert.deepEqual(await api(auto,service,writes.at(-1)),versionTwo);
+  const current=await ui.open(versionTwo);
+  await headings(current.tab,[second]);
+  await older.tab.reload();
+  await pinned(actions,older.tab,versionOne,older.session);
+  await headings(older.tab,[first]);
+  await publish({rollback:versionOne.activeVersionId,cancel:true});
+  const rollback=await publish({rollback:versionOne.activeVersionId,layout:'rollback-dialog'});
+  assert.deepEqual(rollback.draft,versionTwo.draft);
+  await current.tab.reload();
+  await pinned(actions,current.tab,versionTwo,current.session);
+  await headings(current.tab,[second]);
+  const fresh=await guestPage(current.tab.url());
+  await pinned(actions,fresh,rollback);
+  await headings(fresh,[first]);
+  faults.customer=true;
+  await current.tab.reload();
+  await current.tab.getByRole('alert').waitFor();
+  assert.equal(faults.customer,false);
+  assert.equal(await current.tab.getByTestId('journey-surface').count(),0);
+  await actions.button('Retry',current.tab).click();
+  await pinned(actions,current.tab,versionTwo,current.session);
+  const revoked=await actions.pool.query(
+    'update public.owner_journey_sessions set revoked=true where tenant_id=$1 and version_id=$2 and token_hash=$3',
+    [auto.tenant,versionTwo.activeVersionId,createHash('sha256').update(current.session.token).digest('hex')]);
+  assert.equal(revoked.rowCount,1);
+  await current.tab.reload();
+  await current.tab.getByRole('alert').waitFor();
+  assert.equal(await current.tab.getByTestId('journey-surface').count(),0);
+  await actions.button('Start with the latest version',current.tab).click();
+  await pinned(actions,current.tab,rollback);
+  await headings(current.tab,[first]);
+  check('D · Lost customer response resumes the pinned session and revocation requires explicit restart');
+  await signOutIn(page,auto);
+  const unready=journeyControls(actions,page,auto,catalog.incomplete);
+  await unready.direct();
+  const invalid=await unready.validate();
+  assert.ok(invalid.issues.length);
+  assert.equal(invalid.contract,null);
+  await page.getByRole('alert').first().waitFor();
+  assert.equal(await button('Publish').isDisabled(),true);
+  assert.equal((await unready.read()).revision,0);
+  check('E · Missing service schedule blocks validation and publication');
+  await ui.direct();
+  assert.deepEqual(await read(),rollback);
+  await edit();
+  assert.equal(await title.inputValue(),second);
+  check('D · Immutable versions, publication replay, rollback, fresh sign-in, pinned old and new sessions with unchanged expiry');
+  await pace(42);
+  const request={...writes[0],revision:rollback.revision,idempotencyKey:randomUUID()};
+  for(const identity of [null,staff,rental]){
+    const expected=identity?403:401;
+    await api(auto,service,undefined,identity,expected);
+    await api(auto,service,request,identity,expected);
+  }
+  await api(auto,service,request,auto,403,'https://other.example.test');
+  await api(auto,catalog.vehicle,undefined,auto,404);
+  for(const change of [{price:1},{tenantId:rental.tenant},{role:'BUSINESS_OWNER'}]){
+    await api(auto,service,{...request,...change},auto,400);
+  }
+  for(const kind of ['availability','quote','hold','payment','confirmation']){
+    const document=structuredClone(request.document);
+    document.steps=document.steps.filter(s=>s.kind!==kind);
+    await api(auto,service,{...request,document},auto,400);
+  }
+  await api(auto,service,{...request,inventoryRevision:request.inventoryRevision-1},auto,409);
+  await api(auto,service,{...request,calendarRevision:request.calendarRevision-1},auto,409);
+  await session({installationId:rollback.installationId,token:null},403,'https://other.example.test');
+  await session({installationId:rollback.installationId,token:'0'.repeat(64)},403);
+  await session({installationId:randomUUID(),token:older.session.token},403);
+  await session({installationId:rollback.installationId,token:null,price:1},400);
+  await session({installationId:rollback.installationId,token:null,versionId:versionTwo.activeVersionId},400);
+  assert.deepEqual(await read(),rollback);
+  check('E · Anonymous, other owner, staff, foreign origin and forged callbacks denied. Protected steps, inventory and schedule guards enforced');
+  await title.fill('Revoked owner');
+  assert.equal(revoke(auto),true);
+  await button('Save draft').click();
+  await button('Sign in').waitFor();
+  assert.ok(trace.some(([method,path,status])=>method==='POST'&&path==='/api/owner-journey'&&status===401));
+  assert.equal(await title.count(),0);
+  check('E · Expired authentication clears the current editor');
+}
+
+export async function profileJourneys(actions){
+  const {ownerPage,rental,tour,catalog,check,inspect,pace,session}=actions;
+  let firstSession;
+  for(const [owner,service,expected,condition,title] of [
+    [rental,catalog.vehicle,['service','pickup_location','pickup_date','return_date','category','availability','resource','addons','driver'],'category','Driver preference'],
+    [tour,catalog.shared,['service','date','time','guests','availability','addons'],'guests','Group coordinator'],
+    [tour,catalog.charter,['service','date','time','availability','guests','addons'],'guests','Private charter host'],
+  ]){
+    await pace(32);
+    const page=await ownerPage(owner);
+    const ui=journeyControls(actions,page,owner,service);
+    await ui.direct();
+    await page.setViewportSize({width:owner===rental?390:768,height:900});
+    await ui.edit();
+    await ui.button('Add question').click();
+    await ui.label(ui.custom).fill(title);
+    await ui.field('Required',ui.custom).check();
+    await ui.field('Show when',ui.custom).selectOption(condition);
+    if(condition==='guests')await ui.field('More than',ui.custom).fill('5');
+    const draft=await ui.save();
+    const doc=draft.draft;
+    if(owner===rental){
+      assert.equal(await ui.button('Remove',ui.row('availability')).count(),0);
+      const document={...doc,steps:doc.steps.filter(step=>step.kind!=='availability')};
+      assert.equal(document.steps.length,doc.steps.length-1);
+      await actions.api(owner,service,{serviceId:service.id,revision:draft.revision,inventoryRevision:draft.inventoryRevision,
+        calendarRevision:draft.calendarRevision,action:'save',idempotencyKey:randomUUID(),document},owner,400);
+      assert.deepEqual(await ui.read(),draft);
+      check('B · Rental availability is fixed and removing it is rejected without changing the saved draft');
+    }
+    const {contract}=await ui.validate();
+    assert.deepEqual(kinds(contract),[...expected,...terminal]);
+    assert.deepEqual(doc.steps.find(s=>s.kind==='question').condition,condition==='category'
+      ?{field:'category',op:'eq',value:catalog.category.id}:{field:'guests',op:'gt',value:5});
+    await page.reload();
+    await ui.ready();
+    assert.deepEqual(await ui.read(),draft);
+    const version=await ui.publish();
+    const opened=await ui.open(version);
+    const {tab}=opened;
+    assert.deepEqual(opened.session.contract,contract);
+    const view=tab.getByTestId('journey-surface');
+    const question=view.getByLabel(title,{exact:true});
+    if(owner===rental){
+      firstSession=opened.session;
+      assert.equal(await ui.field('Pickup location',view).inputValue(),owner.locationId);
+      assert.equal(await ui.field('Category',view).inputValue(),catalog.category.id);
+      await question.waitFor();
+      await question.fill('Synthetic preference');
+      await ui.field('Category',view).selectOption('');
+      await question.waitFor({state:'hidden'});
+      await ui.field('Category',view).selectOption(catalog.category.id);
+      assert.equal(await question.inputValue(),'');
+      await headings(tab,['Pickup date','Return date','Choose an available unit','Driver or renter name']);
+      assert.equal(await view.locator('[data-field=resource] option').count(),0);
+      assert.equal(await view.locator('[data-field=location],[data-field=guests]').count(),0);
+      await inspect('rental-installation',tab);
+      check('B · Rental pickup, dates, eligibility, category-based conditional question and downstream resource requirement');
+    }else{
+      assert.ok(firstSession);
+      await session({installationId:version.installationId,token:firstSession.token},403);
+      const count=ui.field('Guest count',view);
+      assert.equal(await count.getAttribute('max'),String(service.capacity));
+      assert.equal(contract.guestLimit,service.capacity);
+      await count.fill('5');
+      assert.equal(await question.count(),0);
+      await count.fill('6');
+      await question.fill('Synthetic coordinator');
+      await count.fill('1');
+      await question.waitFor({state:'hidden'});
+      await count.fill('6');
+      assert.equal(await question.inputValue(),'');
+      await count.fill(String(service.capacity+1));
+      assert.equal(await count.evaluate(el=>el.checkValidity()),false);
+      await count.fill(String(service.capacity));
+      assert.equal(await count.evaluate(el=>el.checkValidity()),true);
+      assert.equal(await view.locator('[data-field=vehicle],[data-field=pickup_location]').count(),0);
+      await inspect(service===catalog.shared?'shared-departure':'private-charter',tab);
+      check('C · '+service.name+' publication, guest condition, limit, order and foreign installation token denial');
+    }
+    await tab.reload();
+    await pinned(actions,tab,version,opened.session);
+  }
+}

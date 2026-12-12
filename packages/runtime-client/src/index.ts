@@ -2708,5 +2708,6 @@ export { readPublicRuntimeConfig, type PublicRuntimeConfig, type RuntimeEnvironm
 
 
 export * from './detailing-customer';
+export * from './journey-session';
 export * from './detailing-fulfillment-customer';
 export {DetailingBookingFormError} from './detailing-booking-form';

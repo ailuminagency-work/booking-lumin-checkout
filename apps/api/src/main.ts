@@ -56,6 +56,7 @@ import {createOperatingSettingsApi} from './operating-settings';
 import {createProviderSettingsApi} from './provider-settings';
 import {createOwnerInventoryApi} from './owner-inventory';
 import {createOwnerCalendarApi} from './owner-calendar';
+import {createOwnerJourneyApi} from './owner-journey';
 import {createPaidPublicationRollback} from './paid-publication-rollback';
 import {createPaidVersionHistoryReader} from './paid-version-history-reader';
 import {createPaidDraftListReader} from './paid-draft-list-reader';
@@ -239,6 +240,10 @@ function main(): void {
       ?{ownerInventory:createOwnerInventoryApi(pool)}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&
       process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'?{ownerCalendar:createOwnerCalendarApi(pool)}:{}),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'&&
+      process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&process.env.BOOKING_LUMIN_OWNER_JOURNEY==='1'&&
+      customerOrigins.includes('https://booking-lumin-checkout-staging-staging.up.railway.app')
+      ?{ownerJourney:createOwnerJourneyApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app')}:{}),
     ...(businessOnboardingEnabled(process.env)?{businessOnboarding:true,ownerSetup:createOwnerSetupApi(pool),businessCreate:createBusinessApi(pool).create,businessProfile:createBusinessApi(pool).read,businessProfileInitialize:createBusinessProfileInitializer(pool)}:{}),
     ...(businessImportEnabled(process.env)?{businessImportDrafts:createBusinessImportDraftApi(pool)}:{}),
     ...(websiteDiscoveryEnabled(process.env)?{ownerSetupDiscovery:createOwnerSetupDiscovery(),businessImportDiscovery:createWebsiteDiscovery(),businessImportOwnerProfile:createBusinessApi(pool).read}:{}),

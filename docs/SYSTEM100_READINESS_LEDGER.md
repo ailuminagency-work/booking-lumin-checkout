@@ -1,5 +1,9 @@
 # System 100 functional readiness ledger
 
+## Wave 5 · Booking Journey / Composer
+
+**COMPLETE / FROZEN CORE · Functional scope · 2026-12-11.** [Control inventory and contracts](WAVE_5_JOURNEY.md) and [reconciled results](WAVE_5_JOURNEY_RESULT.json). All five acceptance stories passed. Two independent runs of the final built Portal and Checkout produced identical results across 16 checkpoints and 45 layout observations each. All four earlier waves passed against migration 0166. Owner publications are versioned, preview-only staging contracts. No open P0/P1 identified in that scope. Live deployment, website installation and transaction execution have separate gates.
+
 ## Wave 4 · Availability and calendar
 
 **COMPLETE / FROZEN CORE · Functional scope · 2026-12-11.** [Control and scheduling contract](WAVE_4_CALENDAR.md) and [browser and database results](WAVE_4_CALENDAR_RESULT.json). Two matching builds and test results, 18 browser checkpoints, 45 layout observations and real database races for the last bay, vehicle and seat. Confirmed service cancellation reopened the appointment and retained payment state. Independent review found no remaining P0/P1 within the supported scope after fixes. Waves 1–3 passed regression checks. Across runs, 6,580 tests passed in five affected packages. No live certification, hosted migration, remote CI or Wave 5 work is claimed.

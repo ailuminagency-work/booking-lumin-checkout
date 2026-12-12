@@ -1,0 +1,27 @@
+.owner-journey :where(.journey-row,.catalog-heading,.catalog-tools,.journey-actions)>*{min-width:0;max-width:100%}
+.owner-journey .journey-summary,.owner-journey .journey-code,.owner-journey .journey-row,.owner-journey .journey-notice:not(:empty){padding:1rem clamp(.9rem,2.5vw,1.5rem)}
+.owner-journey .journey-summary dl{gap:1rem;margin-block:1rem}
+.owner-journey .journey-flow{display:flex;flex-wrap:wrap;gap:.5rem 1rem;padding:0;list-style-position:inside}
+.owner-journey .journey-flow li{padding:.4rem .65rem;border:1px solid var(--catalog-line);border-radius:.6rem;font-size:.85rem}
+.owner-journey .journey-controls{margin:0;min-inline-size:0;padding:0;border:0}
+.owner-journey .journey-row{display:flex;align-items:center;flex-wrap:wrap;gap:1rem;border-bottom:1px solid var(--catalog-line)}
+.owner-journey .journey-row>div:first-child{display:grid;justify-items:start;flex-basis:10rem}
+.owner-journey .journey-row label{flex:1 1 11rem;margin:0}
+.owner-journey .journey-row label.journey-check{display:flex;flex:0 1 auto;align-items:center;gap:.4rem;min-height:44px}
+.owner-journey .journey-row input[type=checkbox]{min-height:1.25rem;width:1.25rem}
+.owner-journey .journey-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.owner-journey .journey-tools{padding-bottom:1.2rem;align-items:center}
+.owner-journey .journey-tools label{flex:1 1 13rem}
+.owner-journey button.journey-primary,.owner-journey button[aria-pressed=true]{color:#13170f;background:var(--ops-accent,#bbff30);border-color:#889c62}
+.owner-journey .journey-code pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:26rem;overflow:auto;font-size:.78rem}
+.owner-journey summary{cursor:pointer;min-height:44px}
+.owner-journey .journey-dialog{background:var(--ops-paper);color:var(--catalog-ink);border:0;border-radius:1.25rem;max-width:calc(100vw - 1.5rem);max-height:90dvh;width:30rem;padding:clamp(.8rem,2vw,1.5rem);box-sizing:border-box;margin:auto;overscroll-behavior:contain}
+.owner-journey .journey-dialog::backdrop{background:rgb(5 8 12 / 75%)}
+.owner-journey .journey-dialog.is-wide{width:86rem}
+.owner-journey .journey-dialog h2{margin-bottom:.8rem}
+.owner-journey :is(a,summary):focus-visible{outline:3px solid var(--ops-focus);outline-offset:2px}
+.owner-journey .catalog-body a{color:#383e86;text-decoration:underline}
+.booking-studio .content .owner-journey>p>a{color:var(--ops-text);text-decoration:underline;display:inline-flex;align-items:center;min-height:44px}
+.owner-journey .journey-notice:focus{outline-offset:-3px}
+.owner-journey [role=alert]{color:#843300}
+@media(max-width:640px){.owner-journey .journey-summary dl{grid-template-columns:minmax(0,1fr)}.owner-journey .journey-row{gap:.6rem}}

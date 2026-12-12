@@ -85,6 +85,7 @@ import {OwnerInventory, SaveOwnerInventory} from '@lumin/contracts';
 import type {OwnerInventoryApi} from './owner-inventory';
 import {CalendarCheck, CalendarDate, CalendarProof, OwnerCalendar, SaveOwnerCalendar} from '@lumin/contracts';
 import type {OwnerCalendarApi} from './owner-calendar';
+import {JourneyDocument,JourneyValidation,OwnerJourney,SaveJourney,JourneySession,JourneySessionRequest,type OwnerJourneyApi} from '@lumin/workflow';
 import type {BusinessCreator,BusinessProfileReader} from './business';
 import {BusinessImportDraftDetails,BusinessImportDraftReceipt,SaveBusinessImportDraft,type BusinessImportDraftApi} from './business-import-drafts';
 import {PaidRollbackInput,PaidRollbackReceipt,type PaidPublicationRollback} from './paid-publication-rollback';
@@ -155,6 +156,7 @@ export interface FlowHttpOptions{
  providerSettings?:ProviderSettingsApi;
  ownerInventory?:OwnerInventoryApi;
  ownerCalendar?:OwnerCalendarApi;
+ ownerJourney?:OwnerJourneyApi;
  ownerSetupDiscovery?:(websiteUrl:string)=>Promise<OwnerSetupDiscovery>;
  businessProfileInitialize?:BusinessProfileInitializer;
  businessCreate?:BusinessCreator;
@@ -255,7 +257,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
    if(url.pathname==="/health"&&req.method==="GET"){send(res,200,{ok:true,data:{mode:"LOCAL_HARNESS",providerConnections:false}});return;}
    const detailingFulfillment=isDetailingFulfillmentPath(url.pathname);
    const rentalHoldReference=isRentalHoldReferencePath(url.pathname);
-   const customer=detailingFulfillment||rentalHoldReference||url.pathname.startsWith('/api/public/paid-journey-customer-field-flow-sessions/')||url.pathname.startsWith('/api/public/paid-journey-customer-field-installations/')||url.pathname.startsWith('/api/paid-journey-flow-sessions/')||url.pathname.startsWith('/api/paid-journey-installations/')||url.pathname.startsWith("/api/detailing-installations/")||url.pathname.startsWith("/api/detailing-flow-sessions/")||url.pathname.startsWith("/api/installations/")||url.pathname.startsWith("/api/flow-sessions/");
+   const customer=url.pathname==='/api/journey-session'||detailingFulfillment||rentalHoldReference||url.pathname.startsWith('/api/public/paid-journey-customer-field-flow-sessions/')||url.pathname.startsWith('/api/public/paid-journey-customer-field-installations/')||url.pathname.startsWith('/api/paid-journey-flow-sessions/')||url.pathname.startsWith('/api/paid-journey-installations/')||url.pathname.startsWith("/api/detailing-installations/")||url.pathname.startsWith("/api/detailing-flow-sessions/")||url.pathname.startsWith("/api/installations/")||url.pathname.startsWith("/api/flow-sessions/");
    const origin=originHeader(req,customer?customerOrigins:ownerOrigins);
    res.setHeader("Access-Control-Allow-Origin",origin);res.setHeader("Vary","Origin");
    if(req.method==="OPTIONS"){
@@ -267,6 +269,15 @@ export function createFlowHttpServer(options:FlowHttpOptions){
    const owner=async()=>{if(!options.authenticateOwner)throw new FlowError("UNAUTHENTICATED");let id:unknown;try{id=await options.authenticateOwner(bearer(req));}catch{throw new FlowError("UNAUTHENTICATED");}if(!Uuid.safeParse(id).success)throw new FlowError("UNAUTHENTICATED");return id as string;};
    const call=async(name:FlowRpc,params:readonly unknown[])=>{const value=await options.repository.call(name,params);try{return RpcResults[name].parse(value);}catch{throw new FlowError("INTERNAL_ERROR");}};
    if(customer){
+    if(url.pathname==='/api/journey-session'){
+     if(!options.ownerJourney)throw new FlowError('UNSUPPORTED_CONFIG');
+     if(req.method!=='POST'||url.search||req.headers.authorization!==undefined)throw new FlowError('INVALID_REQUEST');
+     const input=JourneySessionRequest.parse(await jsonBody(req,512));
+     const result=JourneySession.safeParse(await options.ownerJourney.session(origin,input.installationId,input.token));
+     if(!result.success||result.data.installationId!==input.installationId||(input.token&&input.token!==result.data.token))
+       throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:result.data});return;
+    }
     if(rentalHoldReference){
      const data=await handleRentalHoldReference(options.rentalHoldReference,req,url,origin,()=>bearer(req),()=>jsonBody(req));
      if(req.method==='POST'&&'status' in data&&data.status==='unavailable'){
@@ -527,6 +538,30 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     }throw new FlowError("NOT_AVAILABLE");
    }
    const actor=await owner();
+   if(url.pathname==='/api/owner-journey'||url.pathname==='/api/owner-journey/validate'){
+    const api=options.ownerJourney;
+    if(!api)throw new FlowError('UNSUPPORTED_CONFIG');
+    const tenant=Uuid.parse(url.searchParams.get('tenantId')).toLowerCase();
+    const reading=req.method==='GET',validating=url.pathname.endsWith('/validate');
+    if(reading?(validating||url.searchParams.size!==2||req.headers['transfer-encoding']!==undefined||
+        (req.headers['content-length']!==undefined&&req.headers['content-length']!=='0')):
+        req.method!=='POST'||url.searchParams.size!==1)throw new FlowError('INVALID_REQUEST');
+    const raw=reading?undefined:await jsonBody(req,65536);
+    if(!reading&&!postgresV2Strings(raw))throw new FlowError('INVALID_REQUEST');
+    if(validating){
+     const document=JourneyDocument.parse(raw);
+     const validation=JourneyValidation.safeParse(await api.validate(actor,tenant,document));
+     if(!validation.success||validation.data.tenantId!==tenant||validation.data.serviceId!==document.serviceId)
+       throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:validation.data});return;
+    }
+    const change=reading?null:SaveJourney.parse(raw);
+    const serviceId=change?.serviceId??Uuid.parse(url.searchParams.get('serviceId')).toLowerCase();
+    const result=OwnerJourney.safeParse(change?await api.write(actor,tenant,change):await api.read(actor,tenant,serviceId));
+    if(!result.success||result.data.tenantId!==tenant||result.data.serviceId!==serviceId||
+       !customerOrigins.includes(result.data.checkoutOrigin))throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:result.data});return;
+   }
    if(url.pathname==='/api/owner-calendar'||url.pathname==='/api/owner-calendar/check'){
     const api=options.ownerCalendar;
     if(!api)throw new FlowError('UNSUPPORTED_CONFIG');

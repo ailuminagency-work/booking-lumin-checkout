@@ -1,4 +1,5 @@
 import {OwnerInventory, SaveOwnerInventory, inventoryMatches} from '@lumin/contracts';
+import {JourneyDocument,JourneyValidation,OwnerJourney,SaveJourney,matchesJourney} from '@lumin/workflow';
 import {CalendarCheck, CalendarDate, CalendarProof, OwnerCalendar, SaveOwnerCalendar, calendarMatches} from '@lumin/contracts';
 import {OperatingSettings, operatingSettingsMatch, SaveOperatingSettings, ProviderSettingsRequest, ProviderSettingsState} from '@lumin/contracts';
 
@@ -10,7 +11,7 @@ export class SettingsError extends Error {
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 type Actor={token?:string; generation:number};
-type Endpoint='operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check';
+type Endpoint='operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate';
 
 // One authentication generation covers the entire operation, including the
 // independent read after a lost response. Never resume with a different token.
@@ -67,6 +68,12 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     if(!result.success)throw new SettingsError('dependency');
     return result.data;
   }
+  async function journey(tenant:string,serviceId:string,actor={...auth()}){
+    if(!uuid.test(serviceId))throw new SettingsError('invalid');
+    const result=OwnerJourney.safeParse(await call(actor,'owner-journey',tenant,undefined,'&serviceId='+serviceId));
+    if(!result.success||result.data.serviceId!==serviceId.toLowerCase())throw new SettingsError('dependency');
+    return result.data;
+  }
   async function providers(tenant:string,actor=auth()){
     const result=ProviderSettingsState.safeParse(await call(actor,'provider-settings',tenant));
     if(!result.success||result.data.intent)throw new SettingsError('dependency');
@@ -80,6 +87,38 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     read:(tenant:string)=>read(tenant),
     providers:(tenant:string)=>providers(tenant),
     inventory:(tenant:string)=>inventory(tenant),
+    journey:(tenant:string,serviceId:string)=>journey(tenant,serviceId),
+    async validateJourney(tenant:string,document:JourneyDocument){
+      const input=JourneyDocument.safeParse(document);
+      if(!input.success)throw new SettingsError('invalid');
+      const result=JourneyValidation.safeParse(await call({...auth()},'owner-journey/validate',tenant,input.data));
+      if(!result.success||result.data.serviceId!==input.data.serviceId||
+         (result.data.contract&&!matchesJourney(input.data,result.data.contract)))throw new SettingsError('dependency');
+      return result.data;
+    },
+    async saveJourney(tenant:string,request:SaveJourney){
+      const actor={...auth()},body=SaveJourney.safeParse(request);
+      if(!body.success)throw new SettingsError('invalid');
+      const input=body.data;
+      try{
+        await call(actor,'owner-journey',tenant,input);
+      }catch(error){
+        if(!(error instanceof SettingsError&&error.kind==='unknown'))throw error;
+      }
+      try{
+        const current=await journey(tenant,input.serviceId,actor);
+        if(current.revision>input.revision+1||current.inventoryRevision!==input.inventoryRevision||
+            current.calendarRevision!==input.calendarRevision)throw new SettingsError('stale');
+        if(current.revision!==input.revision+1||current.lastMutationId!==input.idempotencyKey)
+          throw new SettingsError('unknown');
+        const active=current.versions.find(v=>v.versionId===current.activeVersionId);
+        const agreed=input.action==='save'?JSON.stringify(current.draft)===JSON.stringify(input.document):
+          active&&!current.publishedIssues.length&&(input.action==='rollback'?active.versionId===input.versionId:
+            active.revision===current.revision&&JSON.stringify(current.draft)===JSON.stringify(active.document));
+        if(!agreed)throw new SettingsError('unknown');
+        return current;
+      }catch(error){return reconcileError(error);}
+    },
     calendar:(tenant:string,date:string|null=null,days:1|7=1)=>calendar(tenant,date,days),
     async saveCalendar(tenant:string,request:SaveOwnerCalendar,date:string|null=null,days:1|7=1){
       const actor=auth(),body=SaveOwnerCalendar.safeParse(request);

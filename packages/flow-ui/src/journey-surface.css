@@ -1,0 +1,8 @@
+.journey-surface{display:block;box-sizing:border-box;margin:auto;background:white;color:#192027;padding:clamp(.75rem,3vw,1.75rem);border-radius:1rem;overflow-wrap:anywhere;line-height:1.5;max-width:100%;text-align:left}
+.journey-surface h2,.journey-surface h3{margin:0 0 .35rem;color:#192027}
+.journey-surface p,.journey-surface small{color:#435059;margin:.25rem 0 .65rem;font-size:.9rem}
+.journey-surface section{background:none;padding:.9rem 0;border:0;border-top:1px solid #dedfe2;border-radius:0;margin:0;min-width:0}
+.journey-surface :is(select,input:not([type=checkbox])){font:inherit;border:1px solid #818992;border-radius:.6rem;min-height:44px;background:white;color:#192027;padding:.45rem .6rem;min-width:0;max-width:100%;width:100%;box-sizing:border-box}
+.journey-surface label{display:flex;align-items:center;gap:.6rem;min-height:44px;font-size:1rem;color:#192027}
+.journey-surface label input[type=checkbox]{width:20px;min-height:20px;margin:0}
+.journey-surface :focus-visible{outline:3px solid #4147ab;outline-offset:2px}

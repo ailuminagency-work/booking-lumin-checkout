@@ -16,7 +16,7 @@ export function UnavailablePage({ title, children }: { title: string; children?:
   return <section><h1>{title}</h1><p role="status">This section is not available yet.</p><p>No changes can be made here. Existing bookings and settings are unchanged.</p>{children}</section>;
 }
 
-export function PortalRoutes({ mode, calendar, bookings, bookingDetail, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; calendar?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
+export function PortalRoutes({ mode, calendar, journey, bookings, bookingDetail, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
   const demo = mode === "demo";
   const page = (title: string, content: ReactNode) => demo ? content : <UnavailablePage title={title} />;
   return <Suspense fallback={<p role="status" aria-live="polite">Loading page…</p>}><Routes>
@@ -40,7 +40,8 @@ export function PortalRoutes({ mode, calendar, bookings, bookingDetail, services
     </>}
     <Route path="pricing/*" element={<UnavailablePage title="Pricing" />} />
     <Route path="invoices/*" element={<UnavailablePage title="Invoices" />} />
-    <Route path="embed" element={demo ? <CheckoutConfigPage /> : embed ?? <UnavailablePage title="Embed Builder" />} />
+    <Route path="embed" element={demo ? <CheckoutConfigPage /> : journey ?? embed ?? <UnavailablePage title="Embed Builder" />} />
+    {journey&&<Route path="embed/legacy" element={embed??<UnavailablePage title="Booking Form" />}/>}
     <Route path="embed/*" element={<UnavailablePage title="Embed Builder" />} />
     <Route path="media" element={page("Media", <MediaLibraryPage />)} />
     <Route path="integrations" element={!demo&&connectedIntegrations?<Navigate replace to="/settings/integrations"/>:page("Integrations", <IntegrationsPage />)} />

@@ -1,4 +1,5 @@
 import { HostedFlow } from "./flows/HostedFlow";
+const HostedOwnerJourney=lazy(()=>import('./flows/HostedOwnerJourney'));
 import { useStagingInstallEscape } from "./staging-install-escape";
 import { Component, Suspense, lazy, useCallback, useState, type CSSProperties, type ReactNode } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -120,6 +121,15 @@ export default function App() {
     ? checkoutAlias
     : basePath;
   const hostedMatch = /^flow\/([^/]+)\/?$/.exec(relativePath);
+  if(relativePath==='journey/installation'||relativePath.startsWith('journey/installation/')){
+    const installation=/^journey\/installation\/([0-9a-f-]{36})\/?$/.exec(relativePath)?.[1];
+    if(!installation||runtime.environment!=='staging'||runtime.mode!=='supabase'||!runtime.flowApiOrigin||
+       import.meta.env.VITE_OWNER_JOURNEY_STAGING!=='true')
+      return <main className="checkout-card" role="alert"><h1>Booking form unavailable</h1></main>;
+    return <ErrorBoundary><RouteLoadingBoundary><Suspense fallback={<RouteLoading/>}>
+      <HostedOwnerJourney key={installation} installationId={installation} apiOrigin={runtime.flowApiOrigin}/>
+    </Suspense></RouteLoadingBoundary></ErrorBoundary>;
+  }
   const journeyMatch = /^journey\/flow\/([^/]+)\/?$/.exec(relativePath);
   const customerFieldsMatch = /^journey-fields\/flow\/([^/]+)\/?$/.exec(relativePath);
   const detailingMatch = /^detailing\/flow\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/.exec(relativePath);
