@@ -317,6 +317,49 @@ const recoveryBooking={
  created_at:'2030-02-15T15:00:00.000Z',
 };
 
+it.each([
+ {role:'BUSINESS_OWNER',operations:false,api:true},
+ {role:'BUSINESS_OWNER',operations:true,api:true},
+ {role:'BUSINESS_STAFF',operations:false,api:true},
+ {role:'BUSINESS_OWNER',operations:false,api:false},
+])('scopes earlier booking invoice access to the owner API ($role, operations=$operations, api=$api)',async({role,operations,api})=>{
+ vi.stubEnv('VITE_RUNTIME_ENV','staging');
+ for(const flag of ['OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_CALENDAR','OWNER_OPERATIONS']){
+  vi.stubEnv('VITE_'+flag+'_STAGING',String(operations));
+ }
+ try{
+  const calls:string[]=[];
+  vi.stubGlobal('fetch',async(input:RequestInfo|URL)=>{
+   const url=new URL(String(input));
+   calls.push(url.pathname);
+   switch(url.pathname){
+    case '/auth/v1/token':return json({access_token:'synthetic-invoice-owner'});
+    case '/auth/v1/user':return json({id:user});
+    case '/rest/v1/tenant_members':return json([{tenant_id:tenant,role}]);
+    case '/rest/v1/services':return catalog();
+    case '/rest/v1/bookings':return json([{...recoveryBooking,slot_end:'2030-02-18T18:00:00.000Z',
+     selection:{serviceId:service},pricing:{},notes:null,address:null,customer_id:null,customer:null,
+     payment_id:null,payment:null,history:[]}]);
+    case '/api/owner-operations':return json({ok:true,data:{tenantId:tenant,timezone:'UTC',now:'2030-02-15T16:00:00.000Z',
+     bookings:[],leads:[],customers:[],services:[],receipt:null}});
+    case '/api/bookings/test-invoice':return json({ok:true,data:{tenantId:tenant,bookingId:recoveryBooking.id,status:'eligible'}});
+    default:return new Response(null,{status:404});
+   }
+  });
+  render(<MemoryRouter initialEntries={['/bookings/'+recoveryBooking.id]}>
+   <ConnectedPortal config={api?config:{...config,bookingApiOrigin:undefined}} staging/>
+  </MemoryRouter>);
+  await login();
+  await screen.findByRole('heading',{name:'Booking '+recoveryBooking.reference});
+  const allowed=role==='BUSINESS_OWNER'&&api;
+  if(allowed)await screen.findByRole('button',{name:'Issue test invoice'});
+  else expect(screen.queryByRole('region',{name:'Booking test invoice'})).toBeNull();
+  expect(calls.includes('/api/owner-operations')).toBe(operations);
+  expect(calls.includes('/api/bookings/test-invoice')).toBe(allowed);
+  expect(calls.includes('/api/bookings/payment-summary')).toBe(allowed);
+ }finally{vi.unstubAllEnvs();}
+});
+
 function renderReadRecovery(
  path:string,
  readBookings:(url:URL)=>Promise<Response>,

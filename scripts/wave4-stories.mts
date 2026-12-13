@@ -110,8 +110,13 @@ export async function calendarStory(actions){
   await button('Reload schedule').waitFor();
   await noSuccess();
   assert.ok(trace.some(([method,path,status])=>method==='POST'&&path==='/api/owner-calendar'&&status===409));
-  await button('Reload schedule').click();
-  await ready();
+  // The disabled editor still shows the rejected edit until the reload finishes.
+  const [reload]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/owner-calendar'),
+    button('Reload schedule').click(),
+  ]);
+  assert.equal(reload.status(),200);
+  await field('Schedule for').and(page.locator('select:enabled')).waitFor();
   await clock('Monday start','08:00');
   await clock('Monday end','19:30');
   check('Stale edit rejected and recovery reads the concurrent revision');
