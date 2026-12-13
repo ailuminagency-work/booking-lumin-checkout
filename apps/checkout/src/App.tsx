@@ -1,5 +1,4 @@
 import { HostedFlow } from "./flows/HostedFlow";
-const HostedOwnerJourney=lazy(()=>import('./flows/HostedOwnerJourney'));
 import { useStagingInstallEscape } from "./staging-install-escape";
 import { Component, Suspense, lazy, useCallback, useState, type CSSProperties, type ReactNode } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -15,6 +14,7 @@ import { ServicePicker } from "./steps/ServicePicker";
 import { SlotPicker } from "./steps/SlotPicker";
 import { Summary } from "./steps/Summary";
 
+const HostedOwnerJourney = lazy(() => import("./flows/HostedOwnerJourney"));
 const HostedDetailingFlow = lazy(() => import("./flows/HostedDetailingFlow").then(module => ({ default: module.HostedDetailingFlow })));
 const HostedDetailingFulfillmentFlow = lazy(() => import("./flows/HostedDetailingFulfillmentFlow").then(module => ({ default: module.HostedDetailingFulfillmentFlow })));
 const HostedRentalHoldReference = lazy(() => import("./flows/HostedRentalHoldReference").then(module => ({ default: module.HostedRentalHoldReference })));
