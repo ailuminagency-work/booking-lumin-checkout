@@ -53,17 +53,17 @@ export function ConnectedNotificationSettings({client,tenantId,role}:Props){
  function channelChange(channel:NotificationChannel,enabled:boolean){mutate(value=>{const policy=value.events.find(row=>row.event==='booking.confirmed')!;policy.channels=enabled?[...policy.channels.filter(item=>item!==channel),channel]:policy.channels.filter(item=>item!==channel);const matches=(template:StrictNotificationPlannerConfig['templates'][number])=>template.trigger==='booking.confirmed'&&template.channel===channel&&template.locale===value.locale;if(enabled&&!value.templates.some(matches))value.templates.push({trigger:'booking.confirmed',channel,locale:value.locale,body:''});if(!enabled)value.templates=value.templates.filter(template=>!matches(template));});}
  function templateChange(channel:NotificationChannel,field:'subject'|'body',text:string){mutate(value=>{const template=value.templates.find(row=>row.trigger==='booking.confirmed'&&row.channel===channel&&row.locale===value.locale);if(template){if(field==='subject'&&!text)delete template.subject;else template[field]=text;}});}
  const locked=!!current?.busy||!!current?.blocked||!!current?.review;
- return <section aria-label="Booking confirmation notification settings" style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}>
- <p>Configure saved booking-confirmation rules for this business. Saving does not send email or SMS or connect a provider.</p>
+ return <section aria-label="Booking confirmation notification settings" className="notification-settings">
+ <div className="settings-state settings-state--info"><strong>Confirmation planner</strong><p>Configure saved booking-confirmation rules for this business. Saving does not send email or SMS or connect a provider.</p></div>
  {!allowed?<p role="alert">An authenticated business owner and the notification settings capability are required.</p>:<>
- <button type="button" disabled={current?.busy} onClick={()=>void refresh()}>Refresh notification settings</button>
+ <button className="btn btn-secondary" type="button" disabled={current?.busy} onClick={()=>void refresh()}>Refresh notification settings</button>
  {current?.busy&&<p role="status">Checking or saving current business settings…</p>}{current?.error&&<p role="alert">{current.error}</p>}{current?.message&&<p role="status">{current.message}</p>}
  {current?.loaded&&current.context&&<><p>Verified business: {current.context.name}. Timezone: {current.context.timezone}.</p>
  {current.receipt?<p>Saved planner revision {current.receipt.revision}. Locale: {current.receipt.config.locale}. Confirmation channels: {current.receipt.config.events.find(row=>row.event==='booking.confirmed')?.channels.join(', ')||'none'}.</p>:<p role="status">Notification planner settings are not configured. No default rules have been saved.</p>}
  {current.review&&<button type="button" disabled={current.busy} onClick={()=>{if(current.auth===client.authContextRevision())setState({...current,review:false,blocked:false,message:'Current settings reviewed. Create or edit a new draft explicitly.'});}}>Review current settings</button>}
- {!draft&&<button type="button" disabled={locked} onClick={edit}>{current.receipt?'Edit confirmation settings':'Create notification draft'}</button>}
- {draft&&<form onSubmit={event=>{event.preventDefault();void save();}} aria-label="Confirmation settings draft">
- <fieldset disabled={locked} style={{minWidth:0,maxWidth:'100%'}}><legend>Unsaved booking-confirmation draft</legend>
+ {!draft&&<button className="btn btn-primary" type="button" disabled={locked} onClick={edit}>{current.receipt?'Edit confirmation settings':'Create notification draft'}</button>}
+ {draft&&<form className="notification-draft" onSubmit={event=>{event.preventDefault();void save();}} aria-label="Confirmation settings draft">
+ <fieldset className="notification-fieldset" disabled={locked}><legend>Unsaved booking-confirmation draft</legend>
  <label>Planner locale <input style={{boxSizing:'border-box',maxWidth:'100%'}} aria-label="Planner locale" maxLength={35} value={draft.locale} readOnly={!!current.receipt} onChange={event=>mutate(value=>{value.locale=event.target.value;for(const template of value.templates)if(template.trigger==='booking.confirmed')template.locale=value.locale;})}/></label>
  <p>Timezone: {draft.timezone} (verified business timezone). Existing saved locale and timezone are preserved.</p>
  <p>Sender changes apply to other saved notification rules too. Other events, reminders and templates are preserved.</p>
@@ -74,7 +74,7 @@ export function ConnectedNotificationSettings({client,tenantId,role}:Props){
  {channel==='email'&&<label>Email confirmation subject <input style={{boxSizing:'border-box',maxWidth:'100%'}} aria-label="Email confirmation subject" maxLength={200} value={draft.templates.find(row=>row.trigger==='booking.confirmed'&&row.channel===channel)?.subject??''} onChange={event=>templateChange(channel,'subject',event.target.value)}/></label>}
  <label>{channel==='email'?'Email':'SMS'} confirmation body <textarea aria-label={`${channel==='email'?'Email':'SMS'} confirmation body`} maxLength={4000} value={draft.templates.find(row=>row.trigger==='booking.confirmed'&&row.channel===channel)?.body??''} onChange={event=>templateChange(channel,'body',event.target.value)} style={{boxSizing:'border-box',maxWidth:'100%',width:'100%'}}/></label></>}</div>)}
  <p id="notification-variables">Allowed variables: tenantName, customerName, customerEmail, bookingReference, bookingState, slotStart, slotEnd, slotDate, slotTime, customerPhone, total. Write variables inside double braces.</p>
- <button type="submit" aria-describedby="notification-variables">Save notification settings</button><button type="button" onClick={()=>setState({...current,draft:undefined,error:undefined,message:'Draft discarded. Saved settings are unchanged.'})}>Discard draft</button>
+ <div className="notification-actions"><button className="btn btn-primary" type="submit" aria-describedby="notification-variables">Save notification settings</button><button className="btn btn-secondary" type="button" onClick={()=>setState({...current,draft:undefined,error:undefined,message:'Draft discarded. Saved settings are unchanged.'})}>Discard draft</button></div>
  </fieldset></form>}
  </>}
  </>}
