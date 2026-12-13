@@ -12,6 +12,8 @@ import { hasConfiguration } from "../state/validation";
 import { useCheckout } from "../state/checkout";
 import { display } from "../lib/i18n";
 import { workflowView } from "../lib/workflow";
+import { showcaseFor } from "../config/serviceShowcase";
+import { CreditCardIcon, ShieldIcon } from "../components/Icons";
 
 const AVAILABILITY_CODES = new Set([
   "SLOT_UNAVAILABLE",
@@ -196,8 +198,11 @@ export function Payment() {
     );
   }
 
+  const showcase = showcaseFor(service?.id);
+
   return (
     <section aria-labelledby="payment-heading">
+      <p className="eyebrow">Secure checkout</p>
       <h2 id="payment-heading">Payment</h2>
       {booking?.state === "pending_payment" && state.paymentStatus !== "failed" && (
         <p className="muted">
@@ -215,21 +220,82 @@ export function Payment() {
           <div className="skeleton card-skeleton" />
         </div>
       ) : booking ? (
-        <div className="mock-card">
-          <p className="mock-card-brand">Mock payment provider</p>
-          <p className="mock-card-number" aria-hidden="true">
-            •••• •••• •••• 4242
-          </p>
-          <p className="muted">This is a simulated payment — no real charge occurs.</p>
-          <div className="mock-card-actions">
-            <button
-              type="button"
-              className="btn primary"
-              disabled={!ready || working}
-              onClick={() => void pay("succeeded")}
-            >
-              Pay {chargeAmount ? display.money(chargeAmount) : ""}
-            </button>
+        <>
+          <div className="payment-method">
+            <div className="section-head">
+              <h3>Payment method</h3>
+              <span className="pay-badge">
+                <ShieldIcon size={12} />
+                Simulated
+              </span>
+            </div>
+            <div className="credit-card">
+              <div className="credit-card-top">
+                <span className="credit-card-chip" aria-hidden="true" />
+                <span className="credit-card-brand">
+                  <CreditCardIcon size={14} />
+                  Mock pay
+                </span>
+              </div>
+              <p className="credit-card-number" aria-hidden="true">
+                •••• •••• •••• 4242
+              </p>
+              <div className="credit-card-bottom">
+                <span>Demo card</span>
+                <span className="credit-card-circles" aria-hidden="true">
+                  <i />
+                  <i />
+                </span>
+              </div>
+            </div>
+            <p className="muted">Mock payment provider — this is a simulated payment, no real charge occurs.</p>
+          </div>
+
+          <div className="pay-summary">
+            <div className="pay-summary-head">
+              {showcase && <img src={showcase.image} alt="" />}
+              <div className="pay-summary-title">
+                <strong>{service?.name}</strong>
+                {state.slot && <span className="muted">{display.dateTime(state.slot.start)}</span>}
+                {state.customer && <span className="muted">{state.customer.name}</span>}
+              </div>
+            </div>
+            {booking.pricing.lines.length > 0 && (
+              <ul className="price-lines">
+                {booking.pricing.lines.map((line, i) => (
+                  <li key={`${line.code}-${i}`} className="price-line">
+                    <span>
+                      {line.label}
+                      {line.quantity > 1 && <span className="muted"> × {line.quantity}</span>}
+                    </span>
+                    <span>{display.money(line.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <dl className="price-totals">
+              <div className="price-total-row">
+                <dt>Subtotal</dt>
+                <dd>{display.money(booking.pricing.subtotal)}</dd>
+              </div>
+              <div className="price-total-row">
+                <dt>Tax</dt>
+                <dd>{display.money(booking.pricing.tax)}</dd>
+              </div>
+              {booking.pricing.deposit.amount > 0 && (
+                <div className="price-total-row">
+                  <dt>Deposit</dt>
+                  <dd>{display.money(booking.pricing.deposit)}</dd>
+                </div>
+              )}
+              <div className="price-total-row grand">
+                <dt>Total</dt>
+                <dd>{chargeAmount ? display.money(chargeAmount) : ""}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="pay-actions">
             <button
               type="button"
               className="btn secondary"
@@ -244,7 +310,7 @@ export function Payment() {
               Processing…
             </p>
           )}
-        </div>
+        </>
       ) : null}
 
       {state.paymentStatus === "failed" && (!booking || !state.intentId) && (
@@ -262,6 +328,16 @@ export function Payment() {
         >
           Back
         </button>
+        {booking && (
+          <button
+            type="button"
+            className="btn primary"
+            disabled={!ready || working}
+            onClick={() => void pay("succeeded")}
+          >
+            Pay {chargeAmount ? display.money(chargeAmount) : ""}
+          </button>
+        )}
       </div>
     </section>
   );

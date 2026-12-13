@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { addMoney } from "@lumin/contracts";
+import { getService } from "../config/demoTenant";
+import { showcaseFor } from "../config/serviceShowcase";
 import { useCheckout } from "../state/checkout";
 import { display } from "../lib/i18n";
+import { CheckIcon } from "../components/Icons";
 
 export function Confirmation() {
   const { state, dispatch } = useCheckout();
@@ -24,39 +27,54 @@ export function Confirmation() {
     );
   }
 
+  const service = getService(booking.selection.serviceId);
+  const showcase = showcaseFor(booking.selection.serviceId);
+
   return (
     <section className="receipt" aria-labelledby="confirm-heading">
       <div className="receipt-check" aria-hidden="true">
-        ✓
+        <CheckIcon size={30} />
       </div>
       <h2 id="confirm-heading">Booking confirmed</h2>
-      <p className="receipt-reference">
-        Reference <strong>{booking.reference}</strong>
-      </p>
+      <p className="muted">You're all set — keep this reference handy for the day of your booking.</p>
 
-      <dl className="receipt-details">
-        <div className="receipt-row">
-          <dt>When</dt>
-          <dd>{display.dateTime(booking.slotStart)}</dd>
-        </div>
-        <div className="receipt-row">
-          <dt>Name</dt>
-          <dd>{booking.customer.name}</dd>
-        </div>
-        <div className="receipt-row">
-          <dt>Email</dt>
-          <dd>{booking.customer.email}</dd>
-        </div>
-        {booking.address && (
-          <div className="receipt-row">
-            <dt>Address</dt>
-            <dd>
-              {booking.address.line1}
-              {booking.address.line2 ? `, ${booking.address.line2}` : ""}, {booking.address.city}
-            </dd>
+      <div className="ticket">
+        <div className="ticket-head">
+          {showcase && <img src={showcase.image} alt="" />}
+          <div className="ticket-title">
+            <strong>{service?.name ?? "Your booking"}</strong>
+            <span className="muted">{display.dateTime(booking.slotStart)}</span>
           </div>
-        )}
-      </dl>
+        </div>
+        <div className="ticket-divider" aria-hidden="true" />
+        <p className="ticket-label">Booking reference</p>
+        <p className="receipt-reference">
+          <strong>{booking.reference}</strong>
+        </p>
+        <dl className="receipt-details">
+          <div className="receipt-row">
+            <dt>When</dt>
+            <dd>{display.dateTime(booking.slotStart)}</dd>
+          </div>
+          <div className="receipt-row">
+            <dt>Name</dt>
+            <dd>{booking.customer.name}</dd>
+          </div>
+          <div className="receipt-row">
+            <dt>Email</dt>
+            <dd>{booking.customer.email}</dd>
+          </div>
+          {booking.address && (
+            <div className="receipt-row">
+              <dt>Address</dt>
+              <dd>
+                {booking.address.line1}
+                {booking.address.line2 ? `, ${booking.address.line2}` : ""}, {booking.address.city}
+              </dd>
+            </div>
+          )}
+        </dl>
+      </div>
 
       <div className="price-breakdown">
         <ul className="price-lines">

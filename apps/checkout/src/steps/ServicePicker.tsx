@@ -1,7 +1,10 @@
 import { money } from "@lumin/contracts";
 import { services } from "../config/demoTenant";
+import { showcaseFor } from "../config/serviceShowcase";
 import { useCheckout } from "../state/checkout";
 import { display } from "../lib/i18n";
+import { CheckIcon, ClockIcon } from "../components/Icons";
+import { StarRating } from "../components/StarRating";
 
 export function ServicePicker() {
   const { state, dispatch } = useCheckout();
@@ -14,6 +17,11 @@ export function ServicePicker() {
           .filter((s) => s.active)
           .map((service) => {
             const selected = state.selection?.serviceId === service.id;
+            const showcase = showcaseFor(service.id);
+            const priceLabel =
+              service.basePrice > 0
+                ? `From ${display.money(money(service.basePrice, service.currency))}`
+                : "Priced by your selection";
             return (
               <li key={service.id}>
                 <button
@@ -22,15 +30,34 @@ export function ServicePicker() {
                   aria-pressed={selected}
                   onClick={() => dispatch({ type: "SELECT_SERVICE", service })}
                 >
-                  <span className="service-thumb" aria-hidden="true">
-                    {service.name.charAt(0)}
+                  <span className="service-media">
+                    {showcase ? (
+                      <img src={showcase.image} alt="" loading="lazy" />
+                    ) : (
+                      <span className="service-media-fallback" aria-hidden="true">
+                        {service.name.charAt(0)}
+                      </span>
+                    )}
+                    <span className="service-price">{priceLabel}</span>
+                    {selected && (
+                      <span className="service-selected-check" aria-hidden="true">
+                        <CheckIcon size={14} />
+                      </span>
+                    )}
                   </span>
-                  <span className="service-name">{service.name}</span>
-                  <span className="service-desc">{service.description}</span>
-                  <span className="service-price">
-                    {service.basePrice > 0
-                      ? `From ${display.money(money(service.basePrice, service.currency))}`
-                      : "Priced by your selection"}
+                  <span className="service-body">
+                    <span className="service-name-row">
+                      <span className="service-name">{service.name}</span>
+                      {showcase && (
+                        <StarRating rating={showcase.rating} count={showcase.reviewCount} compact />
+                      )}
+                    </span>
+                    <span className="service-desc">{service.description}</span>
+                    <span className="service-meta">
+                      <ClockIcon size={13} />
+                      {service.durationMinutes} min
+                      {showcase && showcase.tags[0] ? ` · ${showcase.tags[0]}` : ""}
+                    </span>
                   </span>
                 </button>
               </li>

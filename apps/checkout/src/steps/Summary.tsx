@@ -1,13 +1,25 @@
 import { createPricingEngine } from "@lumin/core";
 import { LuminError, type PriceBreakdown } from "@lumin/contracts";
 import { getService } from "../config/demoTenant";
+import { showcaseFor } from "../config/serviceShowcase";
 import { useCheckout } from "../state/checkout";
 import { display } from "../lib/i18n";
 import { workflowView } from "../lib/workflow";
 import { requirementsForService } from "../lib/resources";
 import { resourcesById } from "../config/resources";
+import { CheckIcon, ClockIcon } from "../components/Icons";
+import { StarRating } from "../components/StarRating";
 
 const pricingEngine = createPricingEngine();
+
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .map((part) => part.charAt(0))
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
 
 /**
  * Live price summary. The breakdown is recomputed from the selection on EVERY
@@ -27,6 +39,7 @@ export function Summary() {
   // is byte-for-byte unchanged.
   const { effectiveSelection } = workflowView(service, state.selection);
   const requirements = requirementsForService(service.id);
+  const showcase = showcaseFor(service.id);
 
   let breakdown: PriceBreakdown | null = null;
   let error: string | null = null;
@@ -41,8 +54,34 @@ export function Summary() {
 
   return (
     <section aria-labelledby="summary-heading">
-      <h2 id="summary-heading">Your order</h2>
-      <p className="muted">{service.name}</p>
+      {showcase && (
+        <div className="summary-hero">
+          <img src={showcase.image} alt="" />
+          <span className="summary-hero-rating">
+            <StarRating rating={showcase.rating} count={showcase.reviewCount} compact />
+          </span>
+        </div>
+      )}
+
+      <p className="eyebrow">Your order</p>
+      <h2 id="summary-heading">{service.name}</h2>
+      <p className="summary-meta">
+        <ClockIcon size={14} />
+        {service.durationMinutes} min
+        {showcase && showcase.tags.length > 0 ? ` · ${showcase.tags.join(" · ")}` : ""}
+      </p>
+      <p className="muted">{service.description}</p>
+
+      {showcase && (
+        <ul className="tag-list" aria-label="Highlights">
+          {showcase.highlights.map((highlight) => (
+            <li key={highlight} className="tag">
+              <CheckIcon size={12} />
+              {highlight}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {requirements.length > 0 && (
         <p className="muted resource-note" data-testid="summary-resource-note">
@@ -65,6 +104,7 @@ export function Summary() {
 
       {breakdown && (
         <div className="price-breakdown">
+          <h3 className="price-heading">Price details</h3>
           <ul className="price-lines">
             {breakdown.lines.map((line, i) => (
               <li key={`${line.code}-${i}`} className="price-line">
@@ -97,6 +137,32 @@ export function Summary() {
             </div>
           </dl>
         </div>
+      )}
+
+      {showcase && (
+        <section className="summary-reviews" aria-labelledby="reviews-heading">
+          <div className="section-head">
+            <h3 id="reviews-heading">Guest reviews</h3>
+            <StarRating rating={showcase.rating} count={showcase.reviewCount} />
+          </div>
+          <ul className="review-list">
+            {showcase.reviews.map((review) => (
+              <li key={review.author} className="review-card">
+                <span className="review-avatar" aria-hidden="true">
+                  {initials(review.author)}
+                </span>
+                <div className="review-body">
+                  <div className="review-head">
+                    <strong>{review.author}</strong>
+                    <span className="muted">{review.date}</span>
+                  </div>
+                  <StarRating rating={review.rating} compact />
+                  <p>{review.text}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </section>
   );
