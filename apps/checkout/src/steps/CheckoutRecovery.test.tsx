@@ -19,6 +19,10 @@ function ConditionalSlotStep() {
   const { state } = useCheckout();
   return <>{state.step === "slot" ? <SlotPicker /> : <p>Customer details</p>}<WizardControls /><Probe /></>;
 }
+function PaymentOrReceipt() {
+  const { state } = useCheckout();
+  return state.step === "confirmation" ? <Confirmation /> : <Payment />;
+}
 afterEach(() => vi.restoreAllMocks());
 
 describe("checkout recovery", () => {
@@ -64,6 +68,40 @@ describe("checkout recovery", () => {
     fireEvent.click(retry);
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("button", { name: "Retry payment setup" })).toBeEnabled();
+  });
+
+  it("retires the failed demo reservation and shows only the verified replacement on retry", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2030-02-01T15:00:00Z"));
+      const state = createFreshState();
+      const attempts = () => engines.bookingEngine.listBookings(TENANT_ID)
+        .filter(b => b.idempotencyKey === state.idempotencyKey);
+      render(<CheckoutProvider initialState={{ ...state, step: "payment", selection: emptySelection(simpleService.id),
+        slot: first, customer: { name: "Test", email: "test@example.test" } }}><PaymentOrReceipt /></CheckoutProvider>);
+      const decline = await screen.findByRole("button", { name: "Simulate failure" });
+      const pending = attempts()[0]!;
+      expect(pending.state).toBe("pending_payment");
+      expect(screen.getByText(pending.reference)).toBeVisible();
+      fireEvent.click(decline);
+      expect(await screen.findByText(/no longer reserved/i)).toBeVisible();
+      expect(attempts()[0]?.state).toBe("failed");
+      expect(screen.queryByText(/is reserved/)).toBeNull();
+      expect(screen.queryByText(pending.reference)).toBeNull();
+      expect(await engines.listExistingHolds()).toHaveLength(0);
+      fireEvent.click(screen.getByRole("button", { name: /^Pay / }));
+      expect(await screen.findByRole("heading", { name: "Booking confirmed" })).toBeVisible();
+      expect(attempts()).toHaveLength(1);
+      const replacement = attempts()[0]!;
+      expect(replacement.id).not.toBe(pending.id);
+      expect(replacement.reference).not.toBe(pending.reference);
+      expect(replacement.state).toBe("confirmed");
+      expect(screen.queryByText(pending.reference)).toBeNull();
+      expect(screen.getByText(replacement.reference)).toBeVisible();
+      expect(await engines.listExistingHolds()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("includes the deposit in the receipt's paid amount, matching the payment button", () => {

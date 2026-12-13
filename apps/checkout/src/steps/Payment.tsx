@@ -199,9 +199,14 @@ export function Payment() {
   return (
     <section aria-labelledby="payment-heading">
       <h2 id="payment-heading">Payment</h2>
-      {booking && (
+      {booking?.state === "pending_payment" && state.paymentStatus !== "failed" && (
         <p className="muted">
           Booking <strong>{booking.reference}</strong> is reserved — complete payment to confirm it.
+        </p>
+      )}
+      {booking?.state === "failed" && (
+        <p className="muted" role="status">
+          This time is no longer reserved. Retrying checks availability again. If successful, you’ll get a new booking reference.
         </p>
       )}
 
