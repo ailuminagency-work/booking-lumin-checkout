@@ -22,6 +22,9 @@ export function ServicePicker() {
                   aria-pressed={selected}
                   onClick={() => dispatch({ type: "SELECT_SERVICE", service })}
                 >
+                  <span className="service-thumb" aria-hidden="true">
+                    {service.name.charAt(0)}
+                  </span>
                   <span className="service-name">{service.name}</span>
                   <span className="service-desc">{service.description}</span>
                   <span className="service-price">
