@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Component, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AdaptedShell } from '@lumin/flow-ui';
 import { BookingFailure, runBooking, type BookingState, type BookingCommand, type BookingProblem } from '@lumin/runtime-client';
 import { AvailableOptions, BookingFields, BookingSummary, bookingDeadline, configurationFields, customerFields,
@@ -103,21 +103,26 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
     return ()=>window.clearTimeout(timer);
   },[state,deadline]);
 
-  function focus(selector:string, fallback?:string) {
-    requestAnimationFrame(()=>{
-      const find=(value:string)=>root.current?.querySelector<HTMLElement>(value);
-      (find(selector) ?? (fallback ? find(fallback) : null))?.focus();
-    });
-  }
+  // Focus the committed step once its fieldset is enabled. An animation frame
+  // can run before React commits the response or after a newer step takes over.
+  const focusTarget = useRef<string>();
+  useLayoutEffect(()=>{
+    if (busy || !focusTarget.current) return;
+    const selector=focusTarget.current;
+    focusTarget.current=undefined;
+    const find=(value:string)=>root.current?.querySelector<HTMLElement>(value);
+    (find(selector) ?? find('[role=alert]'))?.focus();
+  },[busy,issue,state]);
   function reject(problem: Issue, mustCheck:boolean) {
     fail(problem);lock(mustCheck);
     if (mustCheck || ['RESOURCE_CHANGED','NOT_AVAILABLE','CAPACITY_CHANGED'].includes(problem.code)) setOptions(false);
-    focus(problem.field && !mustCheck ? 'input[aria-invalid=true], select[aria-invalid=true], fieldset[aria-invalid=true] input' :
-      '[role=alert]', '[role=alert]');
+    focusTarget.current=problem.field && !mustCheck ?
+      'input[aria-invalid=true], select[aria-invalid=true], fieldset[aria-invalid=true] input' : '[role=alert]';
   }
   async function send(command:BookingCommand) {
     if (pending.current) return;
     const epoch = ++generation.current;
+    focusTarget.current=undefined;
     pending.current = true;
     setBusy(command.action);
     if (command.action!=='status' || !state) fail(undefined);
@@ -154,8 +159,8 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
           fill(value.customer);
       }
       if (searching && !value.options.length) reject({code:'NOT_AVAILABLE'},false);
-      else if (searching) focus('[data-field=availability] h3');
-      else if (state) focus('h2');
+      else if (searching) focusTarget.current='[data-field=availability] h3';
+      else if (state) focusTarget.current='h2';
     } catch(error) {
       if (generation.current!==epoch) return;
       const problem = error instanceof BookingFailure ? error : new BookingFailure(

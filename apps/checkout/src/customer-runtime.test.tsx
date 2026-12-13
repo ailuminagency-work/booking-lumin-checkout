@@ -1,6 +1,6 @@
 // @vitest-environment-options {"url":"https://site.example.test/"}
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { BookingSummary } from './customer-runtime-form';
 import { websiteFixture } from '../../../packages/flow-ui/test/adaptedJourneyFixture';
 import { mountBooking } from './journey-embed';
@@ -169,6 +169,8 @@ it.each(['SESSION_EXPIRED','JOURNEY_UPDATED','PRICE_CHANGED'])('guides safe reco
 });
 
 it('keeps customer fields after a recoverable validation error',async()=>{
+  // A background embed may not get another animation frame before the guest returns.
+  vi.stubGlobal('requestAnimationFrame',vi.fn());
   transport.mockResolvedValueOnce(ok(make('HELD'))).mockResolvedValueOnce(failure('INVALID_CUSTOMER','email'));
   await show();
   input('Full name',customer.name);
@@ -178,7 +180,17 @@ it('keeps customer fields after a recoverable validation error',async()=>{
   expect(el('[aria-label="Email address"]').getAttribute('aria-invalid')).toBe('true');
   expect(el<HTMLInputElement>('[aria-label="Full name"]').value).toBe(customer.name);
   expect(el('[role=alert]').textContent).toContain('Email address');
-  await waitFor(()=>expect(target.shadowRoot!.activeElement).toBe(el('[aria-label="Email address"]')));
+  expect(target.shadowRoot!.activeElement).toBe(el('[aria-label="Email address"]'));
+  const corrected={...customer,email:'corrected@example.test'};
+  transport.mockResolvedValueOnce(failure('INVALID_CUSTOMER','email')).mockResolvedValueOnce(ok(make('REVIEW',{customer:corrected})));
+  button('Review booking').focus();
+  await click('Review booking');
+  expect(target.shadowRoot!.activeElement).toBe(el('[aria-label="Email address"]'));
+  input('Email address',corrected.email);
+  await click('Review booking');
+  expect(body(3).command.customer).toEqual(corrected);
+  expect(el('[data-phase="REVIEW"]')).toBeTruthy();
+  expect(target.shadowRoot!.activeElement).toBe(el('h2'));
 });
 
 it('rejects long pasted contact details in place and submits the corrected value intact',async()=>{
