@@ -1,0 +1,109 @@
+/* Motion system — gentle entrance + feedback animations, reduced-motion safe. */
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Utilities */
+.anim-fade-in {
+  animation: fadeIn var(--dur-base) var(--ease-out) both;
+}
+
+.anim-slide-up {
+  animation: slideUp var(--dur-slow) var(--ease-out) both;
+}
+
+.anim-pop {
+  animation: popIn var(--dur-slow) var(--ease-spring) both;
+}
+
+/* The step body re-mounts on each step (keyed) so this plays per section. */
+.step-panel {
+  animation: slideUp var(--dur-base) var(--ease-out) both;
+}
+
+/* Staggered lists — service cards, add-ons, etc. */
+.stagger > * {
+  animation: slideUp var(--dur-slow) var(--ease-out) both;
+}
+
+.stagger > *:nth-child(1) {
+  animation-delay: 40ms;
+}
+.stagger > *:nth-child(2) {
+  animation-delay: 80ms;
+}
+.stagger > *:nth-child(3) {
+  animation-delay: 120ms;
+}
+.stagger > *:nth-child(4) {
+  animation-delay: 160ms;
+}
+.stagger > *:nth-child(5) {
+  animation-delay: 200ms;
+}
+.stagger > *:nth-child(6) {
+  animation-delay: 240ms;
+}
+
+/* Confirmation check-in badge pops in. */
+.receipt-check {
+  animation: popIn var(--dur-slow) var(--ease-spring) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-fade-in,
+  .anim-slide-up,
+  .anim-pop,
+  .step-panel,
+  .stagger > *,
+  .receipt-check,
+  .btn,
+  .chip,
+  .slot-btn,
+  .ui-card--interactive {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .btn:hover:not(:disabled):not([aria-disabled="true"]),
+  .ui-card--interactive:hover {
+    transform: none;
+  }
+}

@@ -1,0 +1,160 @@
+/* Button system — one base, many variants, consistent motion + states.
+ *
+ * Keeps the legacy `.btn.primary` / `.btn.secondary` selectors working while
+ * introducing `.btn--<variant>` used by the reusable <Button> component.
+ */
+
+.btn {
+  --btn-bg: var(--accent);
+  --btn-fg: #ffffff;
+  --btn-border: transparent;
+  --btn-shadow: var(--shadow-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--touch);
+  padding: 0 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--btn-border);
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  font-weight: var(--fw-semibold);
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: var(--btn-shadow);
+  transition:
+    transform var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    filter var(--dur-fast) var(--ease-standard);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn:hover:not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-2);
+  filter: brightness(1.03);
+}
+
+.btn:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(0);
+  box-shadow: var(--shadow-1);
+  filter: brightness(0.98);
+}
+
+.btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring), var(--shadow-1);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.btn[aria-disabled="true"] {
+  opacity: 0.6;
+}
+
+/* Variants */
+.btn--primary,
+.btn.primary {
+  --btn-bg: var(--accent);
+  --btn-fg: #ffffff;
+}
+
+.btn--secondary,
+.btn.secondary {
+  --btn-bg: var(--card);
+  --btn-fg: var(--ink);
+  --btn-border: var(--line);
+  --btn-shadow: var(--shadow-1);
+}
+
+.btn--ghost {
+  --btn-bg: transparent;
+  --btn-fg: var(--ink-soft);
+  --btn-border: transparent;
+  --btn-shadow: none;
+}
+
+.btn--danger {
+  --btn-bg: var(--danger);
+  --btn-fg: #ffffff;
+}
+
+.btn--success {
+  --btn-bg: var(--ok);
+  --btn-fg: #ffffff;
+}
+
+/* Sizes */
+.btn--sm {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: var(--fs-sm);
+  border-radius: var(--radius-sm);
+}
+
+.btn--lg {
+  min-height: 52px;
+  padding: 0 22px;
+  font-size: var(--fs-lg);
+}
+
+.btn--block {
+  width: 100%;
+}
+
+.btn--icon {
+  width: var(--touch);
+  padding: 0;
+}
+
+/* Internals */
+.btn__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn__icon {
+  display: inline-flex;
+}
+
+.btn__spinner {
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+
+/* Chips + slot buttons live in the same family — give them shared motion. */
+.chip,
+.slot-btn {
+  transition:
+    transform var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
+}
+
+.chip:hover,
+.slot-btn:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  box-shadow: var(--shadow-1);
+}
+
+.chip.selected,
+.chip[aria-pressed="true"],
+.slot-btn.selected,
+.slot-btn[aria-pressed="true"] {
+  box-shadow: var(--ring);
+}

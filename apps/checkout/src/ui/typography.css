@@ -1,0 +1,68 @@
+/* Typography system — a consistent type voice across every section. */
+
+.checkout-card,
+.checkout-root {
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+}
+
+.checkout-card h1,
+.checkout-card h2,
+.checkout-card h3 {
+  font-family: var(--font-sans);
+  letter-spacing: -0.012em;
+  line-height: 1.2;
+}
+
+.checkout-card h1 {
+  font-weight: var(--fw-bold);
+}
+
+.checkout-card h2 {
+  font-weight: var(--fw-bold);
+}
+
+/* Semantic text helpers */
+.ui-heading {
+  font-family: var(--font-sans);
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.012em;
+  line-height: 1.2;
+}
+
+.ui-eyebrow {
+  display: inline-block;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.ui-lead {
+  font-size: var(--fs-lg);
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.ui-text {
+  font-size: var(--fs-base);
+  line-height: 1.5;
+}
+
+.ui-muted {
+  color: var(--ink-soft);
+  font-size: var(--fs-sm);
+}
+
+.ui-label {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--ink);
+}
+
+/* Refine the shared small-print utilities without changing their meaning. */
+.muted {
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}

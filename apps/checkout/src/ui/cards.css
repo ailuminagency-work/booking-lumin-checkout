@@ -1,0 +1,65 @@
+/* Card system — surfaces for services, price summaries, receipts and panels. */
+
+.ui-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+
+.ui-card--elevated {
+  box-shadow: var(--shadow-2);
+}
+
+.ui-card--interactive {
+  cursor: pointer;
+  transition:
+    transform var(--dur-base) var(--ease-standard),
+    box-shadow var(--dur-base) var(--ease-standard),
+    border-color var(--dur-base) var(--ease-standard),
+    background-color var(--dur-base) var(--ease-standard);
+}
+
+.ui-card--interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-2);
+  border-color: var(--accent-line);
+}
+
+.ui-card--interactive:focus-visible {
+  outline: none;
+  box-shadow: var(--ring), var(--shadow-2);
+}
+
+.ui-card--interactive.is-selected,
+.ui-card--interactive[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: var(--ring), var(--shadow-2);
+}
+
+.ui-card__header {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  font-weight: var(--fw-semibold);
+}
+
+.ui-card__body {
+  padding: 16px;
+}
+
+.ui-card__footer {
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+/* Shared panels adopt the card elevation for a calmer, layered layout. */
+.price-breakdown,
+.receipt-details,
+.config-group,
+.mock-card {
+  box-shadow: var(--shadow-1);
+}

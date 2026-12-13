@@ -2,6 +2,7 @@ import { HostedFlow } from "./flows/HostedFlow";
 import type { CSSProperties } from "react";
 import { ConnectedCheckout } from "./connected/ConnectedCheckout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { Heading } from "./ui";
 import { STEP_LABELS, visibleStepsFor, WizardControls } from "./components/WizardControls";
 import { branding, getService } from "./config/demoTenant";
 import { CheckoutProvider, useCheckout } from "./state/checkout";
@@ -47,7 +48,7 @@ function Shell() {
         <span className="logo" aria-hidden="true">
           {branding.logoText}
         </span>
-        <h1>{branding.businessName}</h1>
+        <Heading as="h1">{branding.businessName}</Heading>
       </header>
 
       <nav aria-label="Checkout progress">
@@ -70,7 +71,9 @@ function Shell() {
         </p>
       )}
 
-      <StepBody />
+      <div className="step-panel" key={state.step}>
+        <StepBody />
+      </div>
       <WizardControls />
     </main>
   );

@@ -3,6 +3,7 @@ import { getService } from "../config/demoTenant";
 import { useCheckout, type Step } from "../state/checkout";
 import { hasConfiguration, validateCustomerDraft, validateSelection } from "../state/validation";
 import { workflowView } from "../lib/workflow";
+import { Button } from "../ui";
 
 export const STEP_LABELS: Record<Step, string> = {
   service: "Service",
@@ -82,17 +83,12 @@ export function WizardControls() {
 
   return (
     <div className="wizard-controls">
-      <button type="button" className="btn secondary" onClick={onBack} disabled={index <= 0}>
+      <Button variant="secondary" onClick={onBack} disabled={index <= 0}>
         Back
-      </button>
-      <button
-        type="button"
-        className="btn primary"
-        onClick={onContinue}
-        aria-disabled={!valid}
-      >
+      </Button>
+      <Button variant="primary" onClick={onContinue} aria-disabled={!valid}>
         Continue
-      </button>
+      </Button>
     </div>
   );
 }

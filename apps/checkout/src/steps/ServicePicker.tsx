@@ -9,7 +9,7 @@ export function ServicePicker() {
   return (
     <section aria-labelledby="service-heading">
       <h2 id="service-heading">Choose a service</h2>
-      <ul className="service-list">
+      <ul className="service-list stagger">
         {services
           .filter((s) => s.active)
           .map((service) => {
@@ -18,7 +18,7 @@ export function ServicePicker() {
               <li key={service.id}>
                 <button
                   type="button"
-                  className={`service-card${selected ? " selected" : ""}`}
+                  className={`service-card ui-card ui-card--interactive${selected ? " selected" : ""}`}
                   aria-pressed={selected}
                   onClick={() => dispatch({ type: "SELECT_SERVICE", service })}
                 >
