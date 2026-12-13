@@ -1,6 +1,7 @@
 // Launch, verify and dispose of a private loopback cluster. Never read ambient database credentials.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
+import {promisify} from 'node:util';
 import {randomBytes} from 'node:crypto';
 import {mkdtemp,realpath,rm,writeFile,unlink} from 'node:fs/promises';
 import {createServer} from 'node:net';
@@ -25,12 +26,13 @@ export async function withWaveOneDatabase(test){
   const user='postgres', password=randomBytes(32).toString('hex');
   const directory=await mkdtemp(join(await realpath(tmpdir()),'lumin-wave1-'));
   const data=join(directory,'pgdata'), pwfile=join(directory,'pwfile');
-  const exec=(program,args,extra={})=>execFileSync(program,args,{
+  const options=(program,extra={})=>({
     windowsHide:true,encoding:'utf8',maxBuffer:8_000_000,timeout:90_000,
     // The Windows postgres grandchild would keep Node's inherited pipes open.
     stdio:program==='pg_ctl'?'ignore':'pipe',
     env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(path|systemroot|comspec|temp|tmp|home|userprofile|systemdrive|windir|lang)$/i.test(k))),...extra},
   });
+  const exec=(program,args,extra)=>execFileSync(program,args,options(program,extra));
   let pool, started=false;
   try{
     await writeFile(pwfile,password+'\n',{flag:'wx',mode:0o600});
@@ -59,9 +61,22 @@ export async function withWaveOneDatabase(test){
   }finally{
     try{await pool?.end();}
     finally{
-      if(started)exec('pg_ctl',['-D',data,'-w','-t','30','-m','fast','stop']);
+      // pg-pool can resolve end() before PostgreSQL has processed every disconnect.
+      // Fast shutdown in that window terminates idle clients with SQLSTATE 57P01.
+      let shutdownFailure;
+      if(started){
+        // Keep the event loop free to flush Terminate messages during the wait.
+        const stop=mode=>promisify(execFile)('pg_ctl',['-D',data,'-w','-t','30','-m',mode,'stop'],options('pg_ctl'));
+        try{await stop('smart');}
+        catch(error){
+          // Clean up a leaked connection without turning a shutdown failure into a pass.
+          shutdownFailure=error;
+          await stop('fast');
+        }
+      }
       assert.ok(directory.startsWith(join(await realpath(tmpdir()),'lumin-wave1-'))&&await realpath(directory)===directory);
       await rm(directory,{recursive:true,maxRetries:4,retryDelay:200});
+      if(shutdownFailure)throw shutdownFailure;
     }
   }
 }
