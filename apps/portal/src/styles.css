@@ -2009,3 +2009,204 @@ fieldset.form-stack > button:disabled {
 .business-import-draft > form > label > input {
   width: min(100%, 40ch);
 }
+
+
+/* Connected onboarding inherits the existing booking-studio design language. */
+.connected-setup {
+  min-width: 0;
+  max-width: 860px;
+  overflow-wrap: anywhere;
+}
+
+.setup-heading {
+  margin-bottom: 16px;
+}
+
+.setup-heading h2 {
+  margin: 8px 0 4px;
+  font-size: 20px;
+  letter-spacing: -.02em;
+}
+
+.setup-progress {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-progress li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.setup-progress li > span {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: #f1f4f8;
+  color: #697386;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.setup-progress li.is-active {
+  border-color: #d9d7ff;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.setup-progress li.is-active > span {
+  background: var(--accent);
+  color: #fff;
+}
+
+.setup-entry {
+  margin-top: 18px;
+}
+
+.setup-entry .panel-header {
+  align-items: flex-start;
+}
+
+.setup-entry h3 {
+  margin: 0;
+}
+
+.booking-studio fieldset.setup-form {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px 16px;
+  margin-top: 18px;
+}
+
+.booking-studio fieldset.setup-form > legend,
+.booking-studio fieldset.setup-form > p,
+.booking-studio fieldset.setup-form > button {
+  grid-column: 1 / -1;
+}
+
+.booking-studio fieldset.setup-form > button {
+  justify-self: start;
+}
+
+.setup-review {
+  margin-top: 18px;
+}
+
+.setup-review dl {
+  display: grid;
+  grid-template-columns: minmax(120px,.7fr) minmax(0,1.5fr);
+  margin: 0 0 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.setup-review dt,
+.setup-review dd {
+  margin: 0;
+  padding: 9px 11px;
+  border-bottom: 1px solid #eef0f4;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.setup-review dt {
+  background: #f8fafc;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.setup-review dd {
+  color: var(--text);
+}
+
+.setup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.setup-message {
+  margin-top: 12px;
+}
+
+.setup-message p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.connected-setup > button:not(.btn) {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid #d7dce5;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .setup-progress {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+
+  .booking-studio fieldset.setup-form {
+    grid-template-columns: 1fr;
+  }
+
+  .booking-studio fieldset.setup-form > legend,
+  .booking-studio fieldset.setup-form > p,
+  .booking-studio fieldset.setup-form > button {
+    grid-column: 1;
+  }
+
+  .setup-review dl {
+    grid-template-columns: 1fr;
+  }
+
+  .setup-review dt {
+    padding-bottom: 3px;
+    border-bottom: 0;
+  }
+
+  .setup-review dd {
+    padding-top: 3px;
+  }
+
+  .setup-actions {
+    flex-direction: column-reverse;
+  }
+
+  .setup-actions .btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 390px) {
+  .setup-progress {
+    grid-template-columns: 1fr;
+  }
+}
+
