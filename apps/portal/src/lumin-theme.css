@@ -1,0 +1,98 @@
+/* Booking Lumin platform design language: navy sidebar, violet accent, white cards on a soft lavender canvas.
+   Imported after styles.css; re-maps the shared --ops-* tokens for the owner portal only. */
+.booking-studio {
+  --ops-accent:#5b3df5; --ops-on-accent:#fff; --ops-ink:#1b1747; --ops-text:#1b1747;
+  --ops-soft-ink:#6a6e93; --ops-muted:#6a6e93; --ops-line:#e3e5f2; --ops-paper-line:#e3e5f2;
+  --ops-paper:#fff; --ops-panel:#fff; --ops-panel-raised:#f3f4fb; --ops-shell:#f3f4fb; --ops-bg:#f3f4fb;
+  --ops-focus:#8b73ff; --ops-radius:14px;
+  --bg:#f3f4fb; --surface:#fff; --border:#e3e5f2; --text:#1b1747; --text-muted:#6a6e93;
+  --accent:#5b3df5; --accent-soft:#ece8ff; --lumin-navy:#1c1347; --lumin-navy-2:#2a1d6b;
+  padding:0; background:var(--bg); color:var(--text);
+}
+.booking-studio :is(.panel,.service-card,.integration-card,.table-wrap,.empty-state,.form-stack,.error-screen,.stat-card,.summary-card,.drawer,.workspace-tools,.dashboard-columns > .panel:last-child),
+.content > section:not(.connected-bookings,.workspace-signin),
+.booking-studio [role="tabpanel"], .booking-studio [role="dialog"][aria-modal="true"] > div {
+  --text:#1b1747; --text-muted:#6a6e93; --surface:#fff; --bg:#f3f4fb; --border:#e3e5f2;
+  --accent:#5b3df5; --accent-soft:#ece8ff; color-scheme:light;
+}
+.booking-studio :is(.stat-card,.summary-card,.drawer,.workspace-tools,.dashboard-columns > .panel:last-child) { background:#fff; color:#1b1747; border:1px solid #e3e5f2 }
+.booking-studio :is(.panel,.service-card,.integration-card,.empty-state,.stat-card,.summary-card),
+.content > section:not(.connected-bookings,.workspace-signin),.booking-studio [role="tabpanel"] {
+  border-radius:14px; box-shadow:0 1px 2px rgb(27 23 71/5%),0 6px 18px rgb(27 23 71/4%);
+}
+.booking-studio .drawer { box-shadow:0 20px 50px rgb(27 23 71/22%) }
+.booking-studio .stat-value,.booking-studio .summary-card strong { font-weight:700; letter-spacing:-.03em; color:#1b1747 }
+.booking-studio .summary-icon { background:#ece8ff; border-color:transparent; color:#5b3df5; border-radius:12px }
+.booking-studio h1 { font-size:clamp(1.6rem,2.1vw,2.1rem); font-weight:750; letter-spacing:-.03em; color:#1b1747 }
+.booking-studio h2 { font-weight:700; letter-spacing:-.02em; color:#1b1747 }
+.booking-studio .page-subtitle,.booking-studio .muted { color:#6a6e93 }
+.booking-studio :where(button,.btn) { border-radius:10px; border-color:#dcdff0; background:#fff; color:#1b1747; box-shadow:0 1px 2px rgb(27 23 71/5%) }
+.booking-studio :is(.btn-primary,fieldset.form-stack > button,.tab-active,button[aria-selected="true"]) { background:#5b3df5; color:#fff; border-color:transparent; border-radius:10px; box-shadow:0 4px 12px rgb(91 61 245/28%) }
+.booking-studio :where(input:not([type="checkbox"],[type="radio"],[type="color"]),select,textarea) { border-radius:10px; border-color:#dcdff0; background:#fff; color:#1b1747 }
+.booking-studio :is(input[type="radio"],input[type="checkbox"]) { accent-color:#5b3df5 }
+.booking-studio .panel :is(input:not([type="checkbox"],[type="radio"],[type="color"]),select,textarea),
+.booking-studio fieldset.form-stack > label > :is(select,input,textarea) { border-color:#dcdff0 }
+.booking-studio .tabs,.booking-studio [role="tablist"] { background:#fff; border:1px solid #e3e5f2; border-radius:12px }
+.booking-studio [role="tab"]:not([aria-selected="true"]) { background:transparent; color:#4a4d78; border-color:transparent; box-shadow:none }
+.booking-studio :is(.booking-records,.data-table) th { background:#f7f8fd; color:#6a6e93; text-transform:uppercase; font-size:10.5px; letter-spacing:.06em }
+.booking-studio .row-selected { background:#f0ecff!important; color:#1b1747 }
+.booking-status { background:#eceefb; color:#4a4d78 }
+.status-confirmed,.status-completed { background:#dcf5e6; color:#17703f }
+.status-pending_payment { background:#fff0cf; color:#8a5a00 }
+.status-failed,.status-cancelled { background:#ffe3e3; color:#a12727 }
+.booking-studio [role="alert"] { color:#8a2d12; background:#fff1ea; border:1px solid #ffd7c6 }
+.booking-studio .note-banner { background:#fff8e6 }
+.booking-studio a { color:#5b3df5 }
+.booking-studio .skip-link { color:#fff }
+.booking-studio :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible { outline:3px solid #8b73ff; box-shadow:none }
+.workspace-mode::before { background:#5b3df5 }
+.booking-studio .workspace-mode { background:#ece8ff; border-color:transparent; color:#4b2fd0 }
+
+/* ----- Sidebar shell ----- */
+.portal-frame { max-width:none; border:0; border-radius:0; box-shadow:none; background:var(--bg); min-height:100dvh }
+.portal-masthead {
+  color:#e9e6ff; background:linear-gradient(180deg,#1c1347 0%,#150f38 100%); border:0;
+}
+.portal-brand { font-weight:750; letter-spacing:-.02em; color:#fff }
+.portal-brand sup { font-size:.5em; margin-left:1px }
+.portal-sun { display:inline-grid; color:#9b86ff }
+.portal-primary { background:transparent; color:inherit; border:0 }
+.portal-primary .nav-link { color:#cfc9f5; border-radius:10px; font-weight:550; background:transparent }
+.portal-primary .nav-link:hover { background:rgb(255 255 255/8%); filter:none }
+.portal-primary .nav-link.active { background:#5b3df5; color:#fff; box-shadow:0 6px 16px rgb(91 61 245/40%) }
+.nav-group { list-style:none; margin:16px 0 4px; padding:0 12px; font-size:10.5px; font-weight:650; letter-spacing:.1em; text-transform:uppercase; color:#8a82c8 }
+.portal-account { color:#fff }
+.portal-account-icon { background:#3a2c8f; border:0; color:#fff; border-radius:10px; width:34px; height:34px; display:grid; place-items:center; flex:none }
+.portal-account-label strong { font-size:13px; color:#fff }
+.portal-account-label small { color:#a9a2dc }
+.portal-operator-ai { display:flex; align-items:center; gap:10px; padding:12px; border-radius:12px; background:rgb(255 255 255/8%); color:#fff }
+.portal-operator-ai .operator-spark { display:grid; place-items:center; width:34px; height:34px; border-radius:10px; background:#3a2c8f; color:#c9bcff }
+.portal-operator-ai span:last-child { display:grid; font-size:13px; line-height:1.25 }
+.portal-operator-ai small { color:#a9a2dc; font-size:11px; display:flex; align-items:center; gap:5px }
+.portal-operator-ai i { width:7px; height:7px; border-radius:50%; background:#3ddc84 }
+.content { max-width:1500px; margin:0 }
+
+@media (min-width:841px) {
+  .portal-frame { display:grid; grid-template-columns:248px minmax(0,1fr); align-items:start }
+  .portal-masthead {
+    position:sticky; top:0; height:100dvh; display:flex; flex-direction:column; align-items:stretch; gap:6px;
+    padding:20px 14px; overflow-y:auto;
+  }
+  .portal-brand { font-size:20px; padding:0 8px 14px }
+  .portal-account { order:1; justify-self:stretch; padding:10px; margin-bottom:8px; border-radius:12px; background:rgb(255 255 255/8%) }
+  .portal-primary { order:2; flex:1 }
+  .portal-primary ul { flex-direction:column; align-items:stretch; gap:2px }
+  .portal-primary .nav-link { padding:9px 12px; font-size:14px; gap:12px; justify-content:flex-start }
+  .portal-primary svg { width:18px; height:18px }
+  .portal-operator-ai { order:3 }
+  .portal-frame > .content { min-height:100dvh }
+  .booking-studio.portal-entry .portal-frame { display:block }
+}
+@media (max-width:840px) {
+  .portal-masthead { background:#1c1347; position:relative }
+  .portal-primary { background:#1c1347; border:1px solid #3a2c8f }
+  .portal-masthead .nav-toggle { color:#fff; background:#2a1d6b; border-color:#3a2c8f }
+  .portal-masthead .nav-close { color:#fff; border-color:#3a2c8f }
+  .portal-operator-ai { display:none }
+  .portal-frame { border-radius:0 }
+}
