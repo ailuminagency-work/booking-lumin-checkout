@@ -21,7 +21,7 @@ export function CustomersPage() {
   return (
     <div className={selected ? "with-drawer" : ""}>
       <div className="page-main">
-        <PageHeader title="Customers" subtitle={`${customers.length} customers have booked with this business.`} />
+        <PageHeader title="Customers" subtitle={`${customers.length} customer records for this business.`} />
 
         {customers.length === 0 ? (
           <EmptyState title="No customers yet" hint="Customers appear after their first checkout." />

@@ -34,7 +34,7 @@ export function IntegrationsPage() {
         subtitle="Every connection starts NOT CONNECTED — no inherited credentials, ever."
       />
       <p className="note-banner" role="note">
-        Connections are enabled after security gates pass (SI-13). Development runs entirely on mock providers.
+        Connections are enabled after security gates pass. Development runs entirely on mock providers.
       </p>
 
       {KIND_ORDER.map((kind) => {

@@ -3,11 +3,13 @@ import {
   getBooking,
   getBookingHistory,
   getService,
+  getTenant,
   legalNextStates,
   transitionBooking,
 } from "../data/api";
+import { fmtDateTime, fmtSlot } from "../data/i18n";
 import { usePortal } from "./PortalProvider";
-import { STATE_LABELS, StateBadge, formatInstant, formatSlot } from "./ui";
+import { STATE_LABELS, StateBadge } from "./ui";
 
 /**
  * Booking detail: full price breakdown, state history, and action buttons
@@ -16,6 +18,7 @@ import { STATE_LABELS, StateBadge, formatInstant, formatSlot } from "./ui";
  */
 export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClose: () => void }) {
   const { ctx, store } = usePortal();
+  const tenant = getTenant(ctx, store);
   const booking = getBooking(ctx, bookingId, store);
   if (!booking) return null;
   const service = getService(ctx, booking.selection.serviceId, store);
@@ -49,11 +52,11 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
         </div>
         <div>
           <dt>Slot</dt>
-          <dd>{formatSlot(booking.slotStart, booking.slotEnd)}</dd>
+          <dd>{fmtSlot(tenant, booking.slotStart, booking.slotEnd)}</dd>
         </div>
         <div>
           <dt>Created</dt>
-          <dd>{formatInstant(booking.createdAt)}</dd>
+          <dd>{fmtDateTime(tenant, booking.createdAt)}</dd>
         </div>
       </dl>
 
@@ -122,7 +125,7 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
                 <span className="history-states">
                   {STATE_LABELS[h.from]} → {STATE_LABELS[h.to]}
                 </span>
-                <span className="muted">{formatInstant(h.at)}</span>
+                <span className="muted">{fmtDateTime(tenant, h.at)}</span>
                 {h.reason ? <span className="history-reason">{h.reason}</span> : null}
               </li>
             ))}

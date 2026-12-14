@@ -61,37 +61,58 @@ export function ServicesPage() {
         <div className="panel-header">
           <h2>Adopt a template</h2>
         </div>
-        <p className="muted">
-          Preview any @lumin/templates archetype configured for this tenant — one shared engine set,
-          the vertical is the data.
-        </p>
-        <div className="card-grid" data-testid="template-catalog">
-          {listTemplates().map((t) => {
-            const preview = t.build({
-              tenantId: ctx.tenantId,
-              currency: tenant.currency,
-              timezone: tenant.timezone,
-            });
-            return (
-              <article key={t.key} className="service-card" data-testid={`template-${t.key}`}>
-                <div className="service-card-top">
-                  <span className={`badge archetype-${t.archetype}`}>
-                    {ARCHETYPE_LABELS[t.archetype]}
-                  </span>
-                </div>
-                <h3 className="service-name">{t.title}</h3>
-                <p className="muted service-desc">{preview.description || "No description."}</p>
-                <div className="service-card-bottom">
-                  <span className="service-price">
-                    from <strong>{fmtMoney(tenant, servicePriceFrom(preview))}</strong>
-                  </span>
-                  <span className="muted">{preview.durationMinutes} min</span>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+        <TemplateCatalog />
       </section>
+    </div>
+  );
+}
+
+/** Template previews shared by the Services page and the standalone Templates page. */
+export function TemplateCatalog() {
+  const { ctx, store } = usePortal();
+  const tenant = getTenant(ctx, store);
+
+  return (
+    <>
+      <p className="muted">
+        Preview a ready-made setup for another type of business. Every template runs on the same
+        booking engine — the vertical is just data.
+      </p>
+      <div className="card-grid" data-testid="template-catalog">
+        {listTemplates().map((t) => {
+          const preview = t.build({
+            tenantId: ctx.tenantId,
+            currency: tenant.currency,
+            timezone: tenant.timezone,
+          });
+          return (
+            <article key={t.key} className="service-card" data-testid={`template-${t.key}`}>
+              <div className="service-card-top">
+                <span className={`badge archetype-${t.archetype}`}>
+                  {ARCHETYPE_LABELS[t.archetype]}
+                </span>
+              </div>
+              <h3 className="service-name">{t.title}</h3>
+              <p className="muted service-desc">{preview.description || "No description."}</p>
+              <div className="service-card-bottom">
+                <span className="service-price">
+                  from <strong>{fmtMoney(tenant, servicePriceFrom(preview))}</strong>
+                </span>
+                <span className="muted">{preview.durationMinutes} min</span>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+export function TemplatesPage() {
+  return (
+    <div>
+      <PageHeader title="Templates" />
+      <TemplateCatalog />
     </div>
   );
 }
@@ -142,7 +163,7 @@ export function ServiceDetailPage() {
         </div>
         <div>
           <dt>Tax rate</dt>
-          <dd>{service.taxRateBp} bp</dd>
+          <dd>{`${(service.taxRateBp / 100).toFixed(2).replace(/\.?0+$/, "")}%`}</dd>
         </div>
       </dl>
 

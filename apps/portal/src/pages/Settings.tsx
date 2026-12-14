@@ -84,7 +84,7 @@ export function SettingsPage() {
       <section className="panel" aria-label="Team members">
         <div className="panel-header">
           <h2>Members</h2>
-          <span className="muted">Tenant roles are distinct from platform roles (SI-9).</span>
+          <span className="muted">Owners manage the business; staff can use the workspace.</span>
         </div>
         <div className="table-wrap">
           <table className="data-table">

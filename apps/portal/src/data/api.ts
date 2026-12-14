@@ -107,6 +107,19 @@ export function servicePriceFrom(service: Service): Money {
     const min = service.items.reduce((m, it) => Math.min(m, it.unitPrice), Number.MAX_SAFE_INTEGER);
     return money(min, service.currency);
   }
+  // Configurable services can be priced entirely by their required choices.
+  if (service.basePrice === 0) {
+    const required = service.questions.filter(
+      (q) => q.required && (q.kind === "single_choice" || q.kind === "multi_choice") && q.choices.length > 0,
+    );
+    if (required.length > 0) {
+      const amount = required.reduce(
+        (sum, q) => sum + Math.min(...q.choices.map((c) => c.priceDelta)),
+        0,
+      );
+      return money(amount, service.currency);
+    }
+  }
   return money(service.basePrice, service.currency);
 }
 

@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { usePortal } from "../components/PortalProvider";
-import { EmptyState, PageHeader, STATE_LABELS, StateBadge } from "../components/ui";
+import { EmptyState, PageHeader, StateBadge } from "../components/ui";
 import { fmtDateTime, fmtMoney, fmtSlot } from "../data/i18n";
 import {
   countUpcomingBookings,
@@ -50,7 +50,7 @@ export function DashboardPage() {
           <span className="stat-value" data-testid="stat-week-revenue">
             {fmtMoney(tenant, weekRevenue)}
           </span>
-          <span className="stat-hint">from booking totals, minor units</span>
+          <span className="stat-hint">confirmed bookings starting this week</span>
         </div>
         <div className="stat-card stat-card-wide">
           <span className="stat-label">Bookings by state</span>
@@ -115,7 +115,6 @@ export function DashboardPage() {
                   {typeof e.data["reference"] === "string" && e.data["reference"] ? (
                     <span className="activity-ref">{String(e.data["reference"])}</span>
                   ) : null}
-                  {typeof e.data["state"] === "string" && e.data["state"] in STATE_LABELS ? null : null}
                   <span className="muted activity-at">{fmtDateTime(tenant, e.at)}</span>
                 </li>
               ))}

@@ -22,7 +22,7 @@ export function AvailabilityPage() {
     <div>
       <PageHeader
         title="Availability"
-        subtitle="Weekly booking windows in the business timezone. Availability always fails closed."
+        subtitle="Weekly booking windows in the business timezone. When no window matches, no slots are offered."
       />
 
       <section className="panel" aria-label="Scheduling policy">

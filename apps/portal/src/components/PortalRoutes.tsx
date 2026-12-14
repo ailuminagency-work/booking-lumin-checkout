@@ -10,6 +10,7 @@ const MediaLibraryPage = lazy(() => import("../pages/MediaLibrary").then(module 
 const ResourcesPage = lazy(() => import("../pages/Resources").then(module => ({ default: module.ResourcesPage })));
 const ServiceDetailPage = lazy(() => import("../pages/Services").then(module => ({ default: module.ServiceDetailPage })));
 const ServicesPage = lazy(() => import("../pages/Services").then(module => ({ default: module.ServicesPage })));
+const TemplatesPage = lazy(() => import("../pages/Services").then(module => ({ default: module.TemplatesPage })));
 const SettingsPage = lazy(() => import("../pages/Settings").then(module => ({ default: module.SettingsPage })));
 
 export function UnavailablePage({ title, children }: { title: string; children?: ReactNode }) {
@@ -37,7 +38,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="services" element={demo ? <><p><Link to="/services/resources">Resources</Link> · <Link to="/services/templates">Templates</Link></p><ServicesPage /></> : services} />
     {/* Static destinations must not be mistaken for a service identifier. */}
     <Route path="services/resources" element={page("Resources", <ResourcesPage />)} />
-    <Route path="services/templates" element={page("Templates", <ServicesPage />)} />
+    <Route path="services/templates" element={page("Templates", <TemplatesPage />)} />
     <Route path="services/new" element={<UnavailablePage title="Create service" />} />
     <Route path="services/:serviceId" element={page("Service detail", <ServiceDetailPage />)} />
     </>}
