@@ -2,7 +2,10 @@ import { useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { getTenant } from "../data/api";
 import { usePortal } from "./PortalProvider";
+import { PortalIcon } from "./icons";
 import "./portal-entry-navigation.css";
+
+export { PortalIcon };
 
 interface NavItem {
   to: string;
@@ -34,17 +37,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/integrations", label: "Integrations", glyph: "integrations", demo: true },
   { to: "/settings", label: "Settings", glyph: "settings" },
 ];
-
-const ICONS:Record<string,string>={dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',bookings:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M7 3v4 M17 3v4 M3 11h18 M7 15h3 M14 15h3',form:'M7 3h10l3 3v15H4V3h3 M8 9h8 M8 13h8 M8 17h5',services:'M12 3 3 8l9 5 9-5-9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5',customers:'M16 20a4 4 0 0 0-8 0 M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M20 19a3 3 0 0 0-2.5-3 M4 19a3 3 0 0 1 2.5-3',calendar:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M7 3v4 M17 3v4 M3 11h18 M8 15h2 M14 15h2',media:'M4 5h16v14H4z M4 15l4-4 4 4 3-3 5 5 M9 9.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',integrations:'M10 4H5v5 M14 20h5v-5 M4 9l6-6 M20 15l-6 6 M9 4h6v6H9z M9 14h6v6H9z',settings:'M4 7h16 M4 17h16 M8 4v6 M16 14v6',
-leads:'M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M5 20a7 7 0 0 1 14 0 M19 5v6 M16 8h6',
-resources:'M4 7h16v13H4z M4 7l2-3h12l2 3 M9 12h6',
-workforce:'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M2 20a7 7 0 0 1 14 0 M17 8a2.5 2.5 0 1 1 0 5 M18 20a5.5 5.5 0 0 0-2-4.3',
-journey:'M6 4v10a3 3 0 0 0 3 3h6 M15 14l3 3-3 3 M6 4a2 2 0 1 0 0 .1',
-payments:'M3 6h18v12H3z M3 10h18 M7 15h4',
-documents:'M7 3h7l4 4v14H7z M14 3v5h5 M10 13h5 M10 17h5',
-communications:'M4 5h16v11H9l-5 4V5Z M8 9h8 M8 12h5',
-analytics:'M4 20V6 M4 20h16 M8 16v-5 M12 16V8 M16 16v-3'};
-export function PortalIcon({name}:{name:string}){return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]??ICONS.dashboard}/></svg>;}
 
 /** Presentation only: connected mode never reads the demo tenant store. */
 export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=true}:{
