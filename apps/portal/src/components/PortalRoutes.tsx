@@ -25,7 +25,7 @@ export function UnavailablePage({ title, children }: { title: string; children?:
   return <section><h1>{title}</h1><p role="status">This section is not available yet.</p><p>No changes can be made here. Existing bookings and settings are unchanged.</p>{children}</section>;
 }
 
-export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
+export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
   const demo = mode === "demo";
   const page = (title: string, content: ReactNode) => demo ? content : <UnavailablePage title={title} />;
   return <Suspense fallback={<p role="status" aria-live="polite">Loading page…</p>}><Routes>
@@ -40,7 +40,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="workers" element={workers ?? page("Workforce", <WorkforcePage />)} />
     <Route path="workers/*" element={workers ?? <UnavailablePage title="Workers" />} />
     <Route path="leads" element={operations ?? page("Leads", <LeadsPage />)} />
-    <Route path="payments" element={page("Payments", <PaymentsPage />)} />
+    <Route path="payments" element={payments ?? page("Payments", <PaymentsPage />)} />
     <Route path="payments/:paymentId" element={page("Payment details", <PaymentsPage />)} />
     <Route path="documents" element={page("Documents", <DocumentsPage />)} />
     <Route path="communications" element={page("Communications", <CommunicationsPage />)} />

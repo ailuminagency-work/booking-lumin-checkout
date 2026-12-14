@@ -39,8 +39,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
 ];
 
 /** Presentation only: connected mode never reads the demo tenant store. */
-export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=true}:{
-  children:ReactNode; tenantName:string; roleLabel?:string; mode:"demo"|"connected"; showNavigation?:boolean
+export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=true,showPayments=false}:{
+  children:ReactNode; tenantName:string; roleLabel?:string; mode:"demo"|"connected"; showNavigation?:boolean; showPayments?:boolean
 }) {
   const [navOpen, setNavOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -72,7 +72,7 @@ export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=t
         <nav id="portal-nav" className={navOpen ? "portal-primary open" : "portal-primary"}
           aria-label="Portal sections" onKeyDown={event => {if(event.key === "Escape") closeNavigation();}}>
           <button type="button" className="nav-close" onClick={closeNavigation}>Close menu <span aria-hidden="true">×</span></button>
-          <ul>{NAV_ITEMS.filter(item => mode === "demo" || !item.demo).flatMap((item, i, all) => {
+          <ul>{NAV_ITEMS.filter(item => mode === "demo" || !item.demo || (showPayments && item.to === "/payments")).flatMap((item, i, all) => {
             const previous = i > 0 ? all[i - 1]?.group : undefined;
             const group = item.group && item.group !== previous ? item.group : undefined;
             const link = <li key={item.to}><NavLink to={item.to}
