@@ -98,7 +98,10 @@ it('saves a conditional draft, requires review before publication, and restores 
   click('Close preview');
   expect(writes).toHaveLength(1);
   click('Publish');
-  await screen.findByRole('dialog',{name:'Publish this form?'});
+  const review=await screen.findByRole('dialog',{name:'Publish this form?'});
+  const reviewedSteps=within(review).getByRole('list',{name:'Validated steps'});
+  expect(within(reviewedSteps).getAllByRole('listitem')).toHaveLength(read().draft!.steps.length);
+  expect(within(reviewedSteps).getByText('Where should we park?').closest('li')).toHaveTextContent('Mobile visit');
   expect(trace.at(-1)).toBe('POST /api/owner-journey/validate');
   click('Cancel');
   expect(writes).toHaveLength(1);

@@ -5,6 +5,7 @@ import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {defaultJourney,JourneyDocument,type JourneyContract,type OwnerJourney,type SaveJourney} from '@lumin/workflow';
 import {JourneySurface} from '@lumin/flow-ui';
 import {configuredStagingCheckoutOrigin} from './stagingCheckoutOrigin';
+import {conditionLabel} from './JourneyCanvas';
 import {JourneyEditor} from './JourneyEditor';
 import {WebsiteAdaptation} from './WebsiteAdaptation';
 import {modeNames} from './InventoryForms';
@@ -280,6 +281,13 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       <p>{snapshot.timezone}{pickup?' · Pickup at '+pickup.name:''}</p>
       <p>New staging sessions will preview this version. The form cannot take bookings or payments. Existing sessions and bookings stay unchanged.</p>
       {decision==='rollback'&&<p>Your current draft will be preserved.</p>}
+      {decision==='publish'&&validation&&<section className="jc-publication-review">
+        <h3 id="jc-reviewed-steps">Validated steps</h3>
+        <ol aria-labelledby="jc-reviewed-steps">{validation.steps.map(step=><li key={step.id}>
+          <strong>{step.label}</strong>
+          <small>{step.condition?`Shown when: ${conditionLabel(step.condition)}`:'Always shown'}</small>
+        </li>)}</ol>
+      </section>}
       <div className="journey-actions"><button onClick={closeDecision}>Cancel</button>
         <button className="journey-primary" onClick={()=>void perform(decision)}>{decision==='publish'?'Confirm publication':'Confirm rollback'}</button></div>
     </JourneyDialog>}
@@ -294,13 +302,15 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
 }
 
 function JourneyDialog({title,close,children,wide}:{title:string;close:()=>void;children:React.ReactNode;wide?:boolean}){
-  const ref=useRef<HTMLDialogElement>(null);
+  const ref=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{
     const target=ref.current!;
     target.showModal();
+    heading.current?.focus();
+    target.scrollTop=0;
     return ()=>target.close();
   },[]);
   return <dialog className={wide?'journey-dialog is-wide':'journey-dialog'} aria-label={title} onCancel={close} ref={ref}>
-    <h2>{title}</h2>{children}
+    <h2 tabIndex={-1} ref={heading}>{title}</h2>{children}
   </dialog>;
 }

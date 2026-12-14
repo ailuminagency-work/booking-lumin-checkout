@@ -78,6 +78,11 @@
 .owner-journey .journey-dialog::backdrop { background:rgb(5 8 12 / 75%); }
 .owner-journey .journey-dialog.is-wide { width:86rem; }
 .owner-journey .journey-dialog h2 { margin-bottom:.8rem; }
+.owner-journey .jc-publication-review { margin-block:12px; padding:12px; border:1px solid var(--jc-line); border-radius:10px; background:#faf9fe; }
+.owner-journey .jc-publication-review h3 { margin:0; }
+.owner-journey .jc-publication-review ol { margin:8px 0 0; padding-inline-start:24px; }
+.owner-journey .jc-publication-review li + li { margin-top:8px; }
+.owner-journey .jc-publication-review small { display:block; color:var(--jc-quiet); }
 .owner-journey .journey-dialog button[aria-pressed=true] { color:#5030c5; background:var(--jc-selected); border-color:#9a82f5; }
 .owner-journey :is(a,summary,.jc-canvas,.journey-notice):focus-visible { outline:3px solid var(--jc-violet); outline-offset:2px; }
 .owner-journey :is(.jc-full-panel,.journey-notice,.catalog-message) a { color:#5030c5; text-decoration:underline; }
