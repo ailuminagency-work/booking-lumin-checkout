@@ -7,25 +7,43 @@ export function journeyControls(actions,page,owner,service){
   const link=(name,root=page)=>actions.link(name,root);
   const field=(name,root=page)=>actions.field(name,root);
   const message=name=>page.getByText(name,{exact:true}).first().waitFor();
+  const tab=name=>page.getByRole('tab',{name,exact:true});
   const ready=async()=>{
-    await page.getByRole('heading',{name:'Booking Form',exact:true}).waitFor();
-    await button('Edit Journey').waitFor();
+    await page.getByRole('heading',{name:'Booking Journey Composer',exact:true}).waitFor();
+    await tab('Journey Builder').waitFor();
     if(await field('Offering').inputValue()!==service.id)await field('Offering').selectOption(service.id);
     await page.waitForURL(url=>url.pathname==='/embed'&&url.searchParams.get('service')===service.id);
-    await button('Edit Journey').waitFor();
+    await tab('Journey Builder').waitFor();
   };
   const direct=async()=>{
     await page.goto(ownerOrigin+'/embed?service='+service.id);
     await ready();
   };
-  const edit=async()=>{
-    await button('Edit Journey').click();
-    await button('Save draft').waitFor();
-  };
   const row=step=>page.locator('[data-step="'+step+'"]');
   const custom=page.locator('[data-step^="custom_"]');
-  const label=container=>container.getByLabel(/^Step label \d+$/);
-  const title=label(row('service'));
+  const selectStep=async container=>{
+    await tab('Journey Builder').click();
+    const mobileSteps=button('Steps');
+    if(await mobileSteps.isVisible())await mobileSteps.click();
+    const id=await container.getAttribute('data-step');
+    await container.getByRole('button').click();
+    return page.locator('[data-selected-step="'+id+'"]');
+  };
+  const label=container=>container.getByRole('textbox',{name:'Label',exact:true});
+  const title=label(page.locator('[data-selected-step="service"]'));
+  const edit=()=>selectStep(row('service'));
+  const add=async kind=>{
+    const mobileSteps=button('Steps');
+    if(await mobileSteps.isVisible())await mobileSteps.click();
+    await button('+ Add step').click();
+    await button('Add '+kind).click();
+    return selectStep(custom.last());
+  };
+  const settingsAction=async name=>{
+    await tab('Settings').click();
+    await button(name).click();
+    await edit();
+  };
   const read=()=>reconcile(actions,owner,service);
   const save=async()=>{
     const n=writes.length;
@@ -42,7 +60,7 @@ export function journeyControls(actions,page,owner,service){
   const validate=async()=>{
     const [response]=await Promise.all([
       page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/owner-journey/validate'),
-      button('Validate').click(),
+      button('Test Journey').click(),
     ]);
     assert.equal(response.status(),200);
     const result=(await response.json()).data;
@@ -50,19 +68,23 @@ export function journeyControls(actions,page,owner,service){
     assert.equal(result.serviceId,service.id);
     if(result.issues.length)return result;
     await message('Validation passed.');
+    await tab('Settings').click();
     const summary=page.locator('summary').filter({hasText:'Implementation contract'}).first();
     await summary.waitFor();
     const details=summary.locator('..');
     if(!await details.evaluate(el=>el.hasAttribute('open')))await summary.click();
     assert.deepEqual(JSON.parse(await details.locator('pre').innerText()),result.contract);
     await summary.click();
+    await tab('Journey Builder').click();
     return result;
   };
   const publish=async({rollback=null,cancel=false,layout=''}={})=>{
-    if(await button('Back to overview').isVisible())await button('Back to overview').click();
     const before=await read();
     const n=writes.length;
-    if(rollback)await field('Version history').selectOption(rollback);
+    if(rollback){
+      await tab('Version History').click();
+      await field('Published version').selectOption(rollback);
+    }
     await button(rollback?'Rollback':'Publish').click();
     const dialog=page.getByRole('dialog');
     await dialog.waitFor();
@@ -94,6 +116,7 @@ export function journeyControls(actions,page,owner,service){
       assert.deepEqual(state.versions[0].document,before.draft);
       assert.deepEqual(state.versions.slice(1),before.versions);
     }
+    await tab('Version History').click();
     assert.equal(await link('Open installation').getAttribute('href'),checkoutOrigin+'/journey/installation/'+state.installationId);
     return state;
   };
@@ -102,7 +125,7 @@ export function journeyControls(actions,page,owner,service){
     const session=await pinned(actions,tab,state);
     return {tab,session};
   };
-  return {page,keys,ready,direct,edit,read,save,validate,publish,open,title,button,link,field,row,custom,label,message};
+  return {page,keys,ready,direct,edit,read,save,validate,publish,open,title,button,link,field,row,custom,label,message,add,selectStep,settingsAction};
 }
 
 export async function checkLocation(page,expected){

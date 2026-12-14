@@ -64,10 +64,8 @@ export function OwnerJourneyPage(props:Props){
   },[client,role,tenantId,selected,attempt]);
   if(role!=='BUSINESS_OWNER')return <p role="alert">{messages.forbidden}</p>;
   return <section className="owner-catalog owner-journey">
-    <header className="catalog-header"><div><p className="catalog-kicker">Customer journey · Staging</p>
-      <h1>Booking Form</h1><p>Start with an offering. Each form follows its pricing, resource and availability rules.</p></div>
-    </header>
-    <section className="catalog-body">
+    {(error||!result||result==='empty'||result.service.id!==selected)&&<JourneyHeading/>}
+    <div className="jc-workspace">
       {error?<div className="catalog-message"><p role="alert">{error}</p>
         <button onClick={reload}>Retry</button> <Link to="/embed">All offerings</Link></div>:
        result==='empty'?<div className="catalog-message">Add an individual offering to start a journey. Group packages are not supported yet.
@@ -75,9 +73,15 @@ export function OwnerJourneyPage(props:Props){
        !result||result.service.id!==selected?<p className="catalog-message" role="status">Loading your offering and form…</p>:
        <Composer key={result.service.id} {...props} {...result} reload={reload}
          website={website} openWebsite={openWebsite} choose={service=>select({service})}/>}
-    </section>
-    <p><Link to="/embed/legacy">Earlier forms</Link></p>
+    </div>
   </section>;
+}
+
+function JourneyHeading({children}:{children?:React.ReactNode}){
+  return <header className="jc-header"><div><p className="catalog-kicker">Business / Booking Form · Staging</p>
+    <h1>Booking Journey Composer</h1><p>Design and validate the steps customers see when they book an offering.</p></div>
+    {children&&<div className="jc-header-actions">{children}</div>}
+  </header>;
 }
 
 type Decision='publish'|'rollback';
@@ -89,7 +93,6 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     retained.calendarRevision!==workspace.calendarRevision);
   const [snapshot,setSnapshot]=useState(workspace);
   const [draft,setDraft]=useState(retained?.document??workspace.draft??initial);
-  const [editing,edit]=useState(!!retained);
   const [message,announce]=useState(retained&&!stale?'Unsaved changes restored in this tab.':'');
   const [error,fail]=useState(stale?messages.stale:'');
   const [busy,setBusy]=useState('');
@@ -100,19 +103,21 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
   const [preview,show]=useState<{contract:JourneyContract;versionId?:string}>();
   const [issues,setIssues]=useState(snapshot.issues);
   const [size,resize]=useState(1280);
-  const notice=useRef<HTMLDivElement>(null),pending=useRef(false);
+  const notice=useRef<HTMLDivElement>(null),pending=useRef(false),dialogOpener=useRef<Element|null>(null);
   const saved=snapshot.draft??initial;
   const dirty=!same(saved,draft);
   const active=snapshot.versions.find(v=>v.versionId===snapshot.activeVersionId);
   const historical=snapshot.versions.find(v=>v.versionId===history);
   const published=active&&same(active.document,snapshot.draft)&&!snapshot.publishedIssues.length;
-  const contract=validation??(!editing&&!dirty?active?.contract:undefined);
+  const contract=validation??(!dirty&&published?active?.contract:undefined);
   const draftValid=JourneyDocument.safeParse(draft);
   const canPublish=!!snapshot.draft&&!dirty&&!published&&!issues.length;
   const unit=inventory.resources.find(r=>r.id===service.resourceId)?.name??
     inventory.categories.find(r=>r.id===service.categoryId)?.name;
   const pickup=service.rental&&inventory.locations.find(l=>l.id===service.locationId);
-  const editorHint=locked?'Reload required':issues.length?'Action required':dirty&&!validation?'Awaiting validation':'Validated';
+  const editorHint=locked?'Reload required':issues.length||!draftValid.success?'Action required':contract?'Validated':'Not checked';
+  const publicationState=snapshot.publishedIssues.length?'Update required':published?'Matches saved draft':active?'Different version published':'Not published';
+  const fatal=locked&&(error===messages.session||error===messages.forbidden);
   function clear(){
     fail('');announce('');setValidation(undefined);
   }
@@ -128,18 +133,20 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     window.addEventListener('beforeunload',warn);
     return ()=>window.removeEventListener('beforeunload',warn);
   },[dirty]);
-  async function perform(action:SaveJourney['action']|'validate'|'preview'){
+  async function perform(action:SaveJourney['action']|'validate'|'preview'|'review'){
     if(locked||pending.current)return;
     confirm(undefined);
     clear();
     if(action!=='rollback'&&!draftValid.success){
       fail('Enter a label for every step and check all conditions.');notice.current?.focus();return;
     }
+    const opener=window.document.activeElement;
+    let openedDialog=false;
     pending.current=true;
     const submitted=edits.get(key);
     setBusy(action==='save'?'Saving…':action==='publish'?'Publishing…':action==='rollback'?'Restoring version…':'Validating…');
     try{
-      if(action==='validate'||action==='preview'){
+      if(action==='validate'||action==='preview'||action==='review'){
         const result=await client.validateJourney(tenantId,draft);
         if(result.contract&&(result.contract.inventoryRevision!==snapshot.inventoryRevision||
           result.contract.calendarRevision!==snapshot.calendarRevision||result.contract.timezone!==snapshot.timezone||
@@ -148,8 +155,11 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
         setIssues(result.issues);
         if(result.contract){
           setValidation(result.contract);
-          if(action==='preview')show({contract:result.contract});
-          else announce('Validation passed.');
+          if(action==='preview'){
+            openedDialog=true;dialogOpener.current=opener;show({contract:result.contract});
+          }else if(action==='review'&&!result.issues.length){
+            openedDialog=true;dialogOpener.current=opener;confirm('publish');
+          }else if(!result.issues.length)announce('Validation passed.');
         }
         return;
       }
@@ -165,96 +175,118 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       if(edits.get(key)===submitted)edits.delete(key);
       setSnapshot(result);setDraft(result.draft);setIssues(result.issues);
       selectVersion(result.activeVersionId??'');
-      if(action!=='save')edit(false);
       announce(action==='save'?'Draft saved and verified.':action==='publish'?'Journey published and verified.':'Rollback verified.');
     }catch(e){
-      const problem=(action==='validate'||action==='preview')&&kind(e)==='unknown'?'dependency':kind(e);
+      const problem=(action==='validate'||action==='preview'||action==='review')&&kind(e)==='unknown'?'dependency':kind(e);
       fail(messages[problem]);
       if(problem!=='invalid'&&problem!=='dependency')lock(true);
     }finally{
       pending.current=false;setBusy('');
-      requestAnimationFrame(()=>notice.current?.focus());
+      if(!openedDialog)requestAnimationFrame(()=>notice.current?.focus());
     }
   }
-  if(website&&active)return <>
+  function restoreDialogFocus(){
+    const opener=dialogOpener.current;
+    requestAnimationFrame(()=>{if(opener instanceof HTMLElement&&opener.isConnected)opener.focus();});
+  }
+  function closeDecision(){confirm(undefined);restoreDialogFocus();}
+  function closePreview(){show(undefined);restoreDialogFocus();}
+  if(website&&active&&!fatal)return <>
+    <JourneyHeading/>
     <div className="catalog-heading"><label className="catalog-search">Offering
       <select aria-label="Offering" disabled value={service.id}><option value={service.id}>{service.name}</option></select>
     </label></div>
     <WebsiteAdaptation client={client} journey={snapshot} version={active} reload={reload} close={()=>{openWebsite(false);reload();}}/>
   </>;
+  const unavailable=locked||!!busy;
+  const saveBlocked=unavailable||!draftValid.success||(!dirty&&!!snapshot.draft);
+  const publishHint=dirty||!snapshot.draft?'Save the draft before publishing.':published?'This draft is already published.':
+    issues.length?'Resolve the listed issues before publishing.':!draftValid.success?'Check the step labels and rules.':'';
+  const date=(value:string)=>new Date(value).toLocaleString(undefined,{timeZone:snapshot.timezone});
+  const settings=<section className="jc-panel jc-full-panel">
+    <h2>Journey settings</h2><p>{service.name} · {modeNames[service.mode]}</p>
+    <dl className="jc-settings-data">
+      <div><dt>Time zone</dt><dd>{snapshot.timezone}</dd></div>
+      <div><dt>Draft revision</dt><dd>{snapshot.revision}</dd></div>
+      <div><dt>Inventory revision</dt><dd>{snapshot.inventoryRevision}</dd></div>
+      <div><dt>Schedule revision</dt><dd>{snapshot.calendarRevision}</dd></div>
+      {unit&&<div><dt>Resource</dt><dd>{unit}</dd></div>}
+      {pickup&&<div><dt>Pickup</dt><dd>{pickup.name}</dd></div>}
+    </dl>
+    <p>Manage authoritative pricing and resources in <Link to="/services">Services &amp; Pricing</Link> and hours in <Link to="/settings/availability">Availability</Link>.</p>
+    <div className="journey-actions"><button type="button" disabled={!dirty} onClick={()=>change(saved)}>Discard changes</button>
+      <button type="button" disabled={same(initial,draft)} onClick={()=>change(initial)}>Use profile defaults</button>
+      <Link to="/embed/legacy">Earlier forms</Link></div>
+    {contract&&<details className="journey-code"><summary>Implementation contract · {validation?'Validated form':'Published version'}</summary>
+      <pre>{JSON.stringify(contract,null,2)}</pre></details>}
+  </section>;
+  const versions=<section className="jc-panel jc-full-panel">
+    <h2>Version history</h2><p>Published versions are immutable. Restoring a version changes the staging publication, not your draft.</p>
+    {!active?<p>No published versions yet.</p>:<>
+      <p>Current: revision {active.revision} · {date(active.publishedAt)}</p>
+      <p>{!snapshot.installationId?'No installation bound':snapshot.publishedIssues.length?'Installation needs an update':'Version bound · Website health not verified here'}</p>
+      <label>Published version<select value={history} onChange={e=>selectVersion(e.target.value)}>
+        {snapshot.versions.map(v=><option value={v.versionId} key={v.versionId}>
+          Revision {v.revision} · {date(v.publishedAt)}{v===active?' (current)':''}</option>)}
+      </select></label>
+      <div className="journey-actions">
+        {historical&&<button type="button" onClick={e=>{dialogOpener.current=e.currentTarget;show({contract:historical.contract,versionId:historical.versionId});}}>
+          View published version</button>}
+        <button type="button" disabled={!historical||history===active.versionId||dirty}
+          onClick={e=>{dialogOpener.current=e.currentTarget;confirm('rollback');}}>Rollback</button>
+        {!snapshot.publishedIssues.length&&snapshot.installationId&&<a target="_blank" rel="noopener noreferrer"
+          href={snapshot.checkoutOrigin+'/journey/installation/'+snapshot.installationId}>Open installation</a>}
+      </div>
+      {dirty&&<p>Save or discard your changes before restoring a version or managing the installation.</p>}
+    </>}
+  </section>;
   return <>
-    <div className="catalog-heading">
-      <label className="catalog-search">Offering<select aria-label="Offering" value={service.id}
-        disabled={dirty||!!busy} onChange={e=>choose(e.target.value)}>
+    <JourneyHeading>{!fatal&&<>
+      <span className="jc-status" data-tone={dirty?'pending':snapshot.draft?'saved':'neutral'}>
+        {dirty?'Unsaved changes':snapshot.draft?'Saved draft':'Profile default'}</span>
+      <button type="button" disabled={unavailable||!draftValid.success} onClick={()=>void perform('preview')}>Preview</button>
+      <button type="button" disabled={unavailable||!draftValid.success} onClick={()=>void perform('validate')}>Test Journey</button>
+      <button type="button" disabled={saveBlocked} onClick={()=>void perform('save')}>Save draft</button>
+      <button type="button" className="journey-primary" disabled={unavailable||!canPublish||!draftValid.success}
+        aria-describedby={publishHint?'jc-publish-hint':undefined} onClick={()=>void perform('review')}>Publish</button>
+    </>}</JourneyHeading>
+    {!fatal&&<div className="jc-offering jc-panel">
+      <label>Offering<select value={service.id} disabled={dirty||unavailable} onChange={e=>choose(e.target.value)}>
         {inventory.services.filter(s=>s.mode!=='RESERVATION_GROUP').map(s=>
           <option key={s.id} value={s.id}>{s.name}{s.active?'':' (inactive)'}</option>)}
       </select></label>
-      {!editing&&<button onClick={reload} disabled={!!busy}>Refresh</button>}
-      <div><span className="catalog-badge">{dirty?'Unsaved changes':snapshot.draft?'Saved draft':'Profile default'}</span>
-        <p>Revision {snapshot.revision} · {editorHint}</p></div>
-    </div>
+      <div><strong>Revision {snapshot.revision}</strong><p id="jc-publish-hint">
+        {!draftValid.success?'Enter a label for every step and check the condition values.':publishHint||'Publishing updates the staging form only.'}</p></div>
+      {active&&import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true'&&
+        <button type="button" disabled={dirty||unavailable} onClick={()=>openWebsite(true)}>Website &amp; installation</button>}
+      <button type="button" disabled={dirty||unavailable} onClick={reload}>Refresh</button>
+    </div>}
     <div ref={notice} tabIndex={-1} className="journey-notice">
       {busy||message?<p role="status">{busy||message}</p>:null}
       {error&&<p role="alert">{error}</p>}
-      {!!issues.length&&<div role="alert"><strong>Before publishing</strong><ul>{issues.map(v=><li key={v}>{v}</li>)}</ul>
+      {!fatal&&!!issues.length&&<div role="alert"><strong>Before publishing</strong><ul>{issues.map(v=><li key={v}>{v}</li>)}</ul>
         <Link to="/services">Services &amp; Pricing</Link> · <Link to="/settings/availability">Availability</Link></div>}
-      {locked&&<><p>Reloading replaces any unsaved changes with the latest saved draft.</p>
-        <button onClick={()=>{edits.delete(key);reload();}}>Reload journey</button></>}
+      {!fatal&&snapshot.publishedIssues.map(v=><p role="alert" key={v}>{v}</p>)}
+      {locked&&!fatal&&<><p>Reloading replaces any unsaved changes with the latest saved draft.</p>
+        <button type="button" onClick={()=>{edits.delete(key);reload();}}>Reload journey</button></>}
     </div>
-    <fieldset className="journey-controls" disabled={locked||!!busy}>
-      {!editing&&<div className="journey-summary">
-        <h2>{service.name}</h2>
-        <p>{modeNames[service.mode]} · {unit??'Service capacity'}</p>
-        <p>{snapshot.timezone}{pickup?' · Pickup at '+pickup.name:''}</p>
-        <dl>
-          <div><dt>Published version</dt><dd>{active?.versionId??'Not published'}</dd></div>
-          <div><dt>Published on</dt><dd>{active?new Date(active.publishedAt).toLocaleString():'—'}</dd></div>
-          <div><dt>Form</dt><dd>{draft.steps.length} steps · {published?'Matches publication':active?'Different from publication':'Draft only'}</dd></div>
-          <div><dt>Installation</dt><dd>{!active?'No version bound':snapshot.publishedIssues.length?'Update required':
-            import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true'?'Version bound · Check website status':'Version bound · Website health unknown'}</dd></div>
-        </dl>
-        {snapshot.publishedIssues.map(v=><p role="alert" key={v}>{v}</p>)}
-        <ol className="journey-flow">{draft.steps.map(s=><li key={s.id}>{s.label}</li>)}</ol>
-      </div>}
-      {editing&&<JourneyEditor document={draft} service={service} change={change}/>}
-      <div className="catalog-tools journey-tools">
-        {editing?<><button className="journey-primary" disabled={(!dirty&&!!snapshot.draft)||!draftValid.success}
-          onClick={()=>void perform('save')}>Save draft</button>
-          <button disabled={!dirty} onClick={()=>change(saved)}>Discard changes</button>
-          <button disabled={dirty} onClick={()=>{clear();edit(false);}}>Back to overview</button>
-          {!same(initial,draft)&&<button onClick={()=>change(initial)}>Use profile defaults</button>}</>:
-          <button className="journey-primary" onClick={()=>{clear();edit(true);}}>Edit Journey</button>}
-        <button onClick={()=>void perform('validate')}>Validate</button>
-        <button onClick={()=>void perform('preview')}>Preview</button>
-        <button disabled={!canPublish} onClick={()=>confirm('publish')}>Publish</button>
-      </div>
-      {editing&&!draftValid.success&&<p className="catalog-message" role="alert">Enter a label for every step and check the condition values.</p>}
-      {!editing&&active&&<div className="catalog-tools journey-tools">
-        <button onClick={()=>show({contract:active.contract,versionId:active.versionId})}>View published version</button>
-        {import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true'&&
-          <button onClick={()=>openWebsite(true)}>Website &amp; installation</button>}
-        {!snapshot.publishedIssues.length&&snapshot.installationId&&<a target="_blank" rel="noopener noreferrer"
-          href={snapshot.checkoutOrigin+'/journey/installation/'+snapshot.installationId}>Open installation</a>}
-        <label>Version history<select aria-label="Version history" value={history} onChange={e=>selectVersion(e.target.value)}>
-          {snapshot.versions.map(v=><option value={v.versionId} key={v.versionId}>Revision {v.revision} · {new Date(v.publishedAt).toLocaleString()}{v===active?' (current)':''}</option>)}
-        </select></label>
-        <button disabled={!historical||history===active.versionId} onClick={()=>confirm('rollback')}>Rollback</button>
-      </div>}
-    </fieldset>
-    {contract&&<details className="journey-code"><summary>Implementation contract · {validation?'Validated form':'Published version'}</summary>
-      <pre>{JSON.stringify(contract,null,2)}</pre></details>}
-    {decision&&<JourneyDialog title={decision==='publish'?'Publish this form?':'Restore this publication?'} close={()=>confirm(undefined)}>
+    {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">
+      <JourneyEditor document={draft} service={service} change={change} contract={contract} resource={unit}
+        validate={()=>void perform('validate')} canValidate={draftValid.success} settings={settings} history={versions}
+        validationState={editorHint} publicationState={publicationState}/>
+    </fieldset>}
+    {decision&&<JourneyDialog title={decision==='publish'?'Publish this form?':'Restore this publication?'} close={closeDecision}>
       <p>{service.name} · Revision {decision==='publish'?snapshot.revision:historical?.revision}</p>
       <p>{snapshot.timezone}{pickup?' · Pickup at '+pickup.name:''}</p>
       <p>New staging sessions will preview this version. The form cannot take bookings or payments. Existing sessions and bookings stay unchanged.</p>
       {decision==='rollback'&&<p>Your current draft will be preserved.</p>}
-      <div className="journey-actions"><button onClick={()=>confirm(undefined)}>Cancel</button>
+      <div className="journey-actions"><button onClick={closeDecision}>Cancel</button>
         <button className="journey-primary" onClick={()=>void perform(decision)}>{decision==='publish'?'Confirm publication':'Confirm rollback'}</button></div>
     </JourneyDialog>}
-    {preview&&<JourneyDialog title={preview.versionId?'Published version':'Preview'} close={()=>show(undefined)} wide>
+    {preview&&<JourneyDialog title={preview.versionId?'Published version':'Preview'} close={closePreview} wide>
       <div className="journey-actions">{([['Mobile',390],['Tablet',768],['Desktop',1280]] as const).map(([name,n])=>
         <button key={name} aria-pressed={size===n} onClick={()=>resize(n)}>{name}</button>)}
-        <button onClick={()=>show(undefined)}>Close preview</button>
+        <button onClick={closePreview}>Close preview</button>
       </div>
       <div style={{maxWidth:size,margin:'1rem auto 0'}}><JourneySurface {...preview}/></div>
     </JourneyDialog>}

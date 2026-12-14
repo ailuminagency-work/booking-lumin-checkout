@@ -4,7 +4,7 @@ import {reconcile} from './wave6-reconciliation.mts';
 export function websiteControls(actions,page,site){
   const {ownerOrigin,checkoutOrigin,writes,keys}=actions;
   const root=page.getByRole('region',{name:'Website adaptation',exact:true});
-  const heading=page.getByRole('heading',{name:'Booking Form',exact:true});
+  const heading=page.getByRole('heading',{name:'Booking Journey Composer',exact:true});
   const toggle=actions.button('Website & installation',page);
   const button=name=>actions.button(name,root);
   const field=name=>{
