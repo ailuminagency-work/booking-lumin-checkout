@@ -12,6 +12,14 @@ const ServiceDetailPage = lazy(() => import("../pages/Services").then(module => 
 const ServicesPage = lazy(() => import("../pages/Services").then(module => ({ default: module.ServicesPage })));
 const TemplatesPage = lazy(() => import("../pages/Services").then(module => ({ default: module.TemplatesPage })));
 const SettingsPage = lazy(() => import("../pages/Settings").then(module => ({ default: module.SettingsPage })));
+const LeadsPage = lazy(() => import("../pages/platform/Leads").then(module => ({ default: module.LeadsPage })));
+const PaymentsPage = lazy(() => import("../pages/platform/Payments").then(module => ({ default: module.PaymentsPage })));
+const DocumentsPage = lazy(() => import("../pages/platform/Documents").then(module => ({ default: module.DocumentsPage })));
+const CommunicationsPage = lazy(() => import("../pages/platform/Communications").then(module => ({ default: module.CommunicationsPage })));
+const PoliciesPage = lazy(() => import("../pages/platform/Policies").then(module => ({ default: module.PoliciesPage })));
+const AnalyticsPage = lazy(() => import("../pages/platform/Analytics").then(module => ({ default: module.AnalyticsPage })));
+const WorkforcePage = lazy(() => import("../pages/platform/Workforce").then(module => ({ default: module.WorkforcePage })));
+const BookingJourneyComposerPage = lazy(() => import("../pages/platform/BookingJourneyComposer").then(module => ({ default: module.BookingJourneyComposerPage })));
 
 export function UnavailablePage({ title, children }: { title: string; children?: ReactNode }) {
   return <section><h1>{title}</h1><p role="status">This section is not available yet.</p><p>No changes can be made here. Existing bookings and settings are unchanged.</p>{children}</section>;
@@ -29,7 +37,16 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="calendar/availability" element={calendar??page("Availability settings", <AvailabilityPage />)} />
     {calendar&&<Route path="settings/availability" element={calendar} />}
     <Route path="calendar/*" element={<UnavailablePage title="Calendar" />} />
+    <Route path="workers" element={workers ?? page("Workforce", <WorkforcePage />)} />
     <Route path="workers/*" element={workers ?? <UnavailablePage title="Workers" />} />
+    <Route path="leads" element={operations ?? page("Leads", <LeadsPage />)} />
+    <Route path="payments" element={page("Payments", <PaymentsPage />)} />
+    <Route path="payments/:paymentId" element={page("Payment details", <PaymentsPage />)} />
+    <Route path="documents" element={page("Documents", <DocumentsPage />)} />
+    <Route path="communications" element={page("Communications", <CommunicationsPage />)} />
+    <Route path="policies" element={page("Policies & Agreements", <PoliciesPage />)} />
+    <Route path="analytics" element={page("Analytics", <AnalyticsPage />)} />
+    <Route path="booking-journey" element={page("Booking Journey", <BookingJourneyComposerPage />)} />
     <Route path="customers" element={operations ?? page("Customers", <CustomersPage />)} />
     <Route path="customers/:customerId" element={operations ?? <UnavailablePage title="Customer detail" />} />
     {operations&&<Route path="leads" element={operations}/>}

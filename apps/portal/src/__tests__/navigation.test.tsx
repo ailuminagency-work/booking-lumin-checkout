@@ -44,11 +44,19 @@ vi.mock("@lumin/runtime-client", async importOriginal => {
 const labels = [
   "Dashboard",
   "Bookings",
+  "Customers",
+  "Leads",
   "Booking Form",
   "Services & Pricing",
-  "Customers",
+  "Resources",
+  "Workforce",
+  "Booking Journey",
   "Availability",
   "Media",
+  "Payments",
+  "Documents",
+  "Communications",
+  "Analytics",
   "Integrations",
   "Settings",
 ];
@@ -115,7 +123,7 @@ describe("Portal navigation migration", () => {
     expect(screen.getByRole("status")).toHaveTextContent("not available yet");
   });
 
-  it.each(["/workers", "/pricing", "/invoices", "/calendar/map", "/embed/flows/new"])("does not invent working controls for %s", path => {
+  it.each(["/pricing", "/invoices", "/calendar/map", "/embed/flows/new"])("does not invent working controls for %s", path => {
     portal(path);
     expect(screen.getByRole("status")).toHaveTextContent("not available yet");
     expect(within(screen.getByRole("main")).queryByRole("button")).not.toBeInTheDocument();
