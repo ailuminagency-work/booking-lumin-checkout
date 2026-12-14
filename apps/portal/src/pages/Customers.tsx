@@ -1,6 +1,8 @@
 import { useState } from "react";
+import type { CustomerRecord } from "../data/mockTenant";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader, StateBadge } from "../components/ui";
+import { useDrawerFocus } from "../components/useDrawerFocus";
 import {
   customerLifetimeValue,
   getCustomer,
@@ -69,58 +71,69 @@ export function CustomersPage() {
         )}
       </div>
 
-      {selected ? (
-        <aside className="drawer" role="dialog" aria-modal="false" aria-label={`Customer ${selected.details.name}`}>
-          <div className="drawer-header">
-            <div>
-              <h2 className="drawer-title">{selected.details.name}</h2>
-              <span className="muted">{selected.details.email}</span>
-            </div>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => setSelectedId(null)}
-              aria-label="Close customer detail"
-            >
-              ✕
-            </button>
-          </div>
-          <dl className="drawer-meta">
-            <div>
-              <dt>Phone</dt>
-              <dd>{selected.details.phone ?? "—"}</dd>
-            </div>
-            <div>
-              <dt>Lifetime value</dt>
-              <dd>{fmtMoney(tenant, customerLifetimeValue(ctx, selected.id, store))}</dd>
-            </div>
-          </dl>
-          <section aria-label="Customer bookings">
-            <h3>Bookings</h3>
-            {listCustomerBookings(ctx, selected.id, store).length === 0 ? (
-              <p className="muted">No bookings yet.</p>
-            ) : (
-              <ul className="upcoming-list">
-                {listCustomerBookings(ctx, selected.id, store).map((b) => (
-                  <li key={b.id}>
-                    <div>
-                      <span className="upcoming-ref">{b.reference}</span>
-                      <div className="muted">
-                        {getService(ctx, b.selection.serviceId, store)?.name ?? "—"} ·{" "}
-                        {fmtSlot(tenant, b.slotStart, b.slotEnd)}
-                      </div>
-                    </div>
-                    <div className="upcoming-right">
-                      <StateBadge state={b.state} />
-                      <span className="upcoming-total">{fmtMoney(tenant, b.pricing.total)}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </aside>
-      ) : null}
+      {selected ? <CustomerDrawer customer={selected} onClose={() => setSelectedId(null)} /> : null}
     </div>
+  );
+}
+
+function CustomerDrawer({ customer, onClose }: { customer: CustomerRecord; onClose: () => void }) {
+  const { ctx, store } = usePortal();
+  const drawerRef = useDrawerFocus(onClose);
+  const tenant = getTenant(ctx, store);
+  const bookings = listCustomerBookings(ctx, customer.id, store);
+
+  return (
+    <aside
+      className="drawer"
+      role="dialog"
+      aria-modal="false"
+      aria-label={`Customer ${customer.details.name}`}
+      tabIndex={-1}
+      ref={drawerRef}
+    >
+      <div className="drawer-header">
+        <div>
+          <h2 className="drawer-title">{customer.details.name}</h2>
+          <span className="muted">{customer.details.email}</span>
+        </div>
+        <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Close customer detail">
+          ✕
+        </button>
+      </div>
+      <dl className="drawer-meta">
+        <div>
+          <dt>Phone</dt>
+          <dd>{customer.details.phone ?? "—"}</dd>
+        </div>
+        <div>
+          <dt>Lifetime value</dt>
+          <dd>{fmtMoney(tenant, customerLifetimeValue(ctx, customer.id, store))}</dd>
+        </div>
+      </dl>
+      <section aria-label="Customer bookings">
+        <h3>Bookings</h3>
+        {bookings.length === 0 ? (
+          <p className="muted">No bookings yet.</p>
+        ) : (
+          <ul className="upcoming-list">
+            {bookings.map((b) => (
+              <li key={b.id}>
+                <div>
+                  <span className="upcoming-ref">{b.reference}</span>
+                  <div className="muted">
+                    {getService(ctx, b.selection.serviceId, store)?.name ?? "—"} ·{" "}
+                    {fmtSlot(tenant, b.slotStart, b.slotEnd)}
+                  </div>
+                </div>
+                <div className="upcoming-right">
+                  <StateBadge state={b.state} />
+                  <span className="upcoming-total">{fmtMoney(tenant, b.pricing.total)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </aside>
   );
 }

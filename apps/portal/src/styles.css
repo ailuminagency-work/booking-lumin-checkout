@@ -482,6 +482,11 @@ select:focus-visible,
   color: #64748b;
   border: 1px dashed #cbd5e1;
 }
+.pill-used {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
 
 /* ---------- Toolbar / tabs / search ---------- */
 
@@ -608,6 +613,25 @@ select:focus-visible,
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+
+.confirm-panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+  background: var(--bg);
+}
+.confirm-question {
+  margin: 0 0 0.6rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.template-actions {
+  margin-top: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 /* ---------- Service cards ---------- */
@@ -815,6 +839,19 @@ select:focus-visible,
   font-size: 0.9rem;
   background: var(--surface);
   color: var(--text);
+}
+.field-hint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+.name-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.name-row .field {
+  flex: 1 1 240px;
 }
 .color-row {
   display: flex;
@@ -1289,6 +1326,7 @@ fieldset.form-stack > button:disabled {
   .portal-masthead { grid-template-columns:auto 1fr auto; padding-inline:20px }
   .portal-account-label { max-width:130px }
   .portal-primary { justify-self:center }
+  .portal-primary ul { flex-wrap:wrap; justify-content:center }
   .portal-primary .nav-link { font-size:12px; padding-inline:8px; gap:4px }
   .stat-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .stat-card-wide { grid-column:1/-1 }

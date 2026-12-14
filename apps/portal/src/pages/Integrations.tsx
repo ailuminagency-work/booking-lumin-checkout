@@ -55,19 +55,23 @@ export function IntegrationsPage() {
                     </span>
                   </div>
                   {c.provider === "mock" ? (
-                    <p className="muted">Available in development — no external credentials required.</p>
+                    <p className="muted">Built-in development provider — nothing to connect.</p>
                   ) : (
                     <p className="muted">Connects per-tenant; credentials never reach the browser.</p>
                   )}
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled
-                    aria-disabled="true"
-                    title="Connections are enabled after security gates pass"
-                  >
-                    Connect
-                  </button>
+                  {c.provider === "mock" ? (
+                    <span className="pill pill-used">Used in development</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled
+                      aria-disabled="true"
+                      title="Connections are enabled after security gates pass"
+                    >
+                      Connect
+                    </button>
+                  )}
                 </article>
               ))}
             </div>

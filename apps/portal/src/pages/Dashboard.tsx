@@ -46,11 +46,11 @@ export function DashboardPage() {
           <span className="stat-hint">confirmed or awaiting payment</span>
         </div>
         <div className="stat-card">
-          <span className="stat-label">Confirmed revenue (7 days)</span>
+          <span className="stat-label">Confirmed revenue (next 7 days)</span>
           <span className="stat-value" data-testid="stat-week-revenue">
             {fmtMoney(tenant, weekRevenue)}
           </span>
-          <span className="stat-hint">confirmed bookings starting this week</span>
+          <span className="stat-hint">confirmed bookings starting in the next 7 days</span>
         </div>
         <div className="stat-card stat-card-wide">
           <span className="stat-label">Bookings by state</span>

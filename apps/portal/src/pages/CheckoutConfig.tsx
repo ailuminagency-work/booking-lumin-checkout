@@ -2,7 +2,15 @@ import { useState } from "react";
 import { createWorkflowEngine } from "@lumin/workflow";
 import { usePortal } from "../components/PortalProvider";
 import { PageHeader } from "../components/ui";
-import { getCheckoutSettings, getService, updateCheckoutSettings } from "../data/api";
+import {
+  getCheckoutSettings,
+  getService,
+  getTenant,
+  listServices,
+  servicePriceFrom,
+  updateCheckoutSettings,
+} from "../data/api";
+import { fmtMoney } from "../data/i18n";
 import { PREVIEW_QUESTION_ID, PREVIEW_SERVICE_ID, previewFlow } from "../data/workflows";
 
 const workflowEngine = createWorkflowEngine();
@@ -10,6 +18,10 @@ const workflowEngine = createWorkflowEngine();
 export function CheckoutConfigPage() {
   const { ctx, store } = usePortal();
   const settings = getCheckoutSettings(ctx, store);
+  const tenant = getTenant(ctx, store);
+  // The preview shows this tenant's own catalog, not a sample booking.
+  const catalog = listServices(ctx, store);
+  const previewCard = catalog.find((s) => s.active) ?? catalog[0] ?? null;
 
   // Workflow preview: the conditional question flow a customer would see.
   const previewService = getService(ctx, PREVIEW_SERVICE_ID, store);
@@ -77,13 +89,23 @@ export function CheckoutConfigPage() {
               <span className="preview-name">{settings.businessName || "Your business"}</span>
             </div>
             <div className="preview-body">
-              <div className="preview-line">
-                <span>Standard Consultation</span>
-                <span>$95.00</span>
-              </div>
-              <div className="preview-line preview-muted">
-                <span>Tue, Sep 8 · 10:00 AM</span>
-              </div>
+              {previewCard ? (
+                <>
+                  <div className="preview-line">
+                    <span>{previewCard.name}</span>
+                    <span>{fmtMoney(tenant, servicePriceFrom(previewCard))}</span>
+                  </div>
+                  <div className="preview-line preview-muted">
+                    <span>
+                      {previewCard.durationMinutes} min · {tenant.timezone}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <div className="preview-line preview-muted">
+                  <span>Add a service to preview pricing.</span>
+                </div>
+              )}
               <button type="button" className="preview-cta" disabled>
                 Book &amp; pay
               </button>

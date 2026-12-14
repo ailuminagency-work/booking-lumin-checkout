@@ -53,13 +53,26 @@ export function AvailabilityPage() {
           <EmptyState title="No availability rules" hint="Without rules, no slots are offered (fail closed)." />
         ) : (
           <div className="table-wrap">
-            <div className="week-grid" role="img" aria-label="Weekly availability windows by day">
+            <div className="week-grid" role="list" aria-label="Weekly availability windows by day">
               {WEEKDAY_NAMES.map((name, weekday) => {
                 const dayRules = rules.filter((r) => r.weekday === weekday);
+                const summary =
+                  dayRules.length === 0
+                    ? "no windows"
+                    : dayRules
+                        .map((r) => {
+                          const serviceName = r.serviceId ? getService(ctx, r.serviceId, store)?.name : null;
+                          return `${minuteLabel(r.startMinute)}–${minuteLabel(r.endMinute)}, capacity ${r.capacity}${
+                            serviceName ? `, ${serviceName}` : ""
+                          }`;
+                        })
+                        .join("; ");
                 return (
-                  <div key={name} className="week-day">
-                    <div className="week-day-name">{name.slice(0, 3)}</div>
-                    <div className="week-day-track">
+                  <div key={name} className="week-day" role="listitem" aria-label={`${name}: ${summary}`}>
+                    <div className="week-day-name" aria-hidden="true">
+                      {name.slice(0, 3)}
+                    </div>
+                    <div className="week-day-track" aria-hidden="true">
                       {dayRules.map((r) => {
                         const top = ((Math.max(r.startMinute, GRID_START) - GRID_START) / GRID_SPAN) * 100;
                         const height =

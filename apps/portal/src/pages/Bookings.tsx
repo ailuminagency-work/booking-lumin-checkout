@@ -38,7 +38,9 @@ export function BookingsPage() {
                 key={tab}
                 type="button"
                 role="tab"
+                id={`booking-tab-${tab}`}
                 aria-selected={stateFilter === tab}
+                aria-controls="bookings-results"
                 className={`tab ${stateFilter === tab ? "tab-active" : ""}`}
                 onClick={() => setStateFilter(tab)}
               >
@@ -57,6 +59,7 @@ export function BookingsPage() {
           </label>
         </div>
 
+        <div role="tabpanel" id="bookings-results" aria-labelledby={`booking-tab-${stateFilter}`}>
         {bookings.length === 0 ? (
           <EmptyState
             title="No bookings match"
@@ -109,6 +112,7 @@ export function BookingsPage() {
             </table>
           </div>
         )}
+        </div>
       </div>
 
       {selectedId ? <BookingDrawer bookingId={selectedId} onClose={() => setSelectedId(null)} /> : null}

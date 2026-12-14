@@ -2,7 +2,7 @@ import { Link, useParams } from "react-router-dom";
 import { listTemplates } from "@lumin/templates";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
-import { getService, getTenant, listServices, servicePriceFrom, setServiceActive } from "../data/api";
+import { adoptTemplate, getService, getTenant, listServices, servicePriceFrom, setServiceActive } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 
 const ARCHETYPE_LABELS = {
@@ -22,7 +22,14 @@ export function ServicesPage() {
       <PageHeader
         title="Services"
         subtitle="What customers can book. Archetypes are flow presets over one shared service model."
-      />
+      >
+        <Link className="btn btn-secondary" to="/services/templates">
+          Templates
+        </Link>
+        <Link className="btn btn-secondary" to="/services/resources">
+          Resources
+        </Link>
+      </PageHeader>
       {services.length === 0 ? (
         <EmptyState title="No services configured" hint="Service creation ships with the backend." />
       ) : (
@@ -71,6 +78,7 @@ export function ServicesPage() {
 export function TemplateCatalog() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
+  const services = listServices(ctx, store);
 
   return (
     <>
@@ -85,6 +93,7 @@ export function TemplateCatalog() {
             currency: tenant.currency,
             timezone: tenant.timezone,
           });
+          const adopted = services.find((s) => s.name === preview.name);
           return (
             <article key={t.key} className="service-card" data-testid={`template-${t.key}`}>
               <div className="service-card-top">
@@ -99,6 +108,21 @@ export function TemplateCatalog() {
                   from <strong>{fmtMoney(tenant, servicePriceFrom(preview))}</strong>
                 </span>
                 <span className="muted">{preview.durationMinutes} min</span>
+              </div>
+              <div className="template-actions">
+                {adopted ? (
+                  <Link className="btn btn-secondary" to={`/services/${adopted.id}`}>
+                    Added — view service →
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => adoptTemplate(ctx, t.key, store)}
+                  >
+                    Adopt template
+                  </button>
+                )}
               </div>
             </article>
           );

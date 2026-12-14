@@ -35,7 +35,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     {operations&&<Route path="leads" element={operations}/>}
     {operations&&<Route path="leads/:leadId" element={operations}/>}
     {!demo && inventory ? <Route path="services/*" element={inventory} /> : <>
-    <Route path="services" element={demo ? <><p><Link to="/services/resources">Resources</Link> · <Link to="/services/templates">Templates</Link></p><ServicesPage /></> : services} />
+    <Route path="services" element={demo ? <ServicesPage /> : services} />
     {/* Static destinations must not be mistaken for a service identifier. */}
     <Route path="services/resources" element={page("Resources", <ResourcesPage />)} />
     <Route path="services/templates" element={page("Templates", <TemplatesPage />)} />

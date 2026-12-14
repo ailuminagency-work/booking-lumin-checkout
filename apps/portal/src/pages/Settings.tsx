@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { usePortal } from "../components/PortalProvider";
 import { PageHeader } from "../components/ui";
 import { getTenant, listMembers, updateTenantSettings } from "../data/api";
@@ -22,6 +23,18 @@ export function SettingsPage() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
   const members = listMembers(ctx, store);
+  // Typed text is committed once (blur or Enter) so one edit records one change.
+  const [nameDraft, setNameDraft] = useState(tenant.name);
+
+  function commitName() {
+    const next = nameDraft.trim();
+    if (!next) {
+      setNameDraft(tenant.name);
+      return;
+    }
+    if (next !== tenant.name) updateTenantSettings(ctx, { name: next }, store);
+    setNameDraft(next);
+  }
 
   return (
     <div>
@@ -32,14 +45,36 @@ export function SettingsPage() {
           <h2>Business</h2>
         </div>
         <div className="form-stack settings-form">
-          <label className="field">
-            <span>Business name</span>
-            <input
-              type="text"
-              value={tenant.name}
-              onChange={(e) => updateTenantSettings(ctx, { name: e.target.value }, store)}
-            />
-          </label>
+          <div className="name-row">
+            <label className="field">
+              <span id="business-name-label">Business name</span>
+              <input
+                type="text"
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={commitName}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitName();
+                  }
+                }}
+                aria-labelledby="business-name-label"
+                aria-describedby="business-name-hint"
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={commitName}
+              disabled={nameDraft.trim() === tenant.name}
+            >
+              Save name
+            </button>
+          </div>
+          <small className="field-hint" id="business-name-hint">
+            Saves once when you press Save, leave the field, or press Enter.
+          </small>
           <label className="field">
             <span>Timezone (IANA)</span>
             <select

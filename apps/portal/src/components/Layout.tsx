@@ -4,15 +4,28 @@ import { getTenant } from "../data/api";
 import { usePortal } from "./PortalProvider";
 import "./portal-entry-navigation.css";
 
-export const NAV_ITEMS = [
+interface NavItem {
+  to: string;
+  label: string;
+  glyph: string;
+  end?: boolean;
+  /** Workspace screens the demo portal offers but the connected shell owns elsewhere. */
+  demo?: boolean;
+}
+
+export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/", label: "Dashboard", glyph: "dashboard", end: true },
   { to: "/bookings", label: "Bookings", glyph: "bookings" },
   { to: "/embed", label: "Booking Form", glyph: "form" },
   { to: "/services", label: "Services & Pricing", glyph: "services" },
+  { to: "/customers", label: "Customers", glyph: "customers", demo: true },
+  { to: "/calendar/availability", label: "Availability", glyph: "calendar", demo: true },
+  { to: "/media", label: "Media", glyph: "media", demo: true },
+  { to: "/integrations", label: "Integrations", glyph: "integrations", demo: true },
   { to: "/settings", label: "Settings", glyph: "settings" },
-] as const;
+];
 
-const ICONS:Record<string,string>={dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',bookings:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M7 3v4 M17 3v4 M3 11h18 M7 15h3 M14 15h3',form:'M7 3h10l3 3v15H4V3h3 M8 9h8 M8 13h8 M8 17h5',services:'M12 3 3 8l9 5 9-5-9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5',settings:'M4 7h16 M4 17h16 M8 4v6 M16 14v6'};
+const ICONS:Record<string,string>={dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',bookings:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M7 3v4 M17 3v4 M3 11h18 M7 15h3 M14 15h3',form:'M7 3h10l3 3v15H4V3h3 M8 9h8 M8 13h8 M8 17h5',services:'M12 3 3 8l9 5 9-5-9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5',customers:'M16 20a4 4 0 0 0-8 0 M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M20 19a3 3 0 0 0-2.5-3 M4 19a3 3 0 0 1 2.5-3',calendar:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M7 3v4 M17 3v4 M3 11h18 M8 15h2 M14 15h2',media:'M4 5h16v14H4z M4 15l4-4 4 4 3-3 5 5 M9 9.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',integrations:'M10 4H5v5 M14 20h5v-5 M4 9l6-6 M20 15l-6 6 M9 4h6v6H9z M9 14h6v6H9z',settings:'M4 7h16 M4 17h16 M8 4v6 M16 14v6'};
 export function PortalIcon({name}:{name:string}){return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]??ICONS.dashboard}/></svg>;}
 
 /** Presentation only: connected mode never reads the demo tenant store. */
@@ -49,8 +62,8 @@ export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=t
         <nav id="portal-nav" className={navOpen ? "portal-primary open" : "portal-primary"}
           aria-label="Portal sections" onKeyDown={event => {if(event.key === "Escape") closeNavigation();}}>
           <button type="button" className="nav-close" onClick={closeNavigation}>Close menu <span aria-hidden="true">×</span></button>
-          <ul>{NAV_ITEMS.map(item => <li key={item.to}><NavLink to={item.to}
-            end={'end' in item ? item.end : false} onClick={navigateFromDrawer} title={mode === "demo" ? item.label : undefined}
+          <ul>{NAV_ITEMS.filter(item => mode === "demo" || !item.demo).map(item => <li key={item.to}><NavLink to={item.to}
+            end={item.end ?? false} onClick={navigateFromDrawer} title={mode === "demo" ? item.label : undefined}
             className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>
             <PortalIcon name={item.glyph}/><span>{mode === "connected" && item.to === "/" ? "Home" : item.label}</span>
           </NavLink></li>)}</ul>

@@ -41,7 +41,17 @@ vi.mock("@lumin/runtime-client", async importOriginal => {
 };
 });
 
-const labels = ["Dashboard", "Bookings", "Booking Form", "Services & Pricing", "Settings"];
+const labels = [
+  "Dashboard",
+  "Bookings",
+  "Booking Form",
+  "Services & Pricing",
+  "Customers",
+  "Availability",
+  "Media",
+  "Integrations",
+  "Settings",
+];
 const tenant = "11111111-1111-4111-8111-111111111111";
 function portal(path = "/") {
   return render(<MemoryRouter initialEntries={[path]}><PortalApplication /></MemoryRouter>);
@@ -56,10 +66,10 @@ beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("VITE_RUNTIME_MODE", "mock"); 
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); window.history.replaceState({}, "", "/"); });
 
 describe("Portal navigation migration", () => {
-  it("uses exactly five ordered primary destinations in demo mode", () => {
+  it("offers every demo workspace screen from the primary navigation", () => {
     portal();
     const links = within(screen.getByRole("navigation", { name: "Portal sections" })).getAllByRole("link");
-    expect(links).toHaveLength(5);
+    expect(links).toHaveLength(labels.length);
     labels.forEach((label, index) => expect(links[index]).toHaveTextContent(label));
   });
 
