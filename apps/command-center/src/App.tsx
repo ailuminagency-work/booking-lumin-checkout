@@ -1,11 +1,19 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { ConnectedCommandCenter } from "./connected/ConnectedCommandCenter";
 import { NavLink, Route, Routes } from "react-router-dom";
+import Audit from "./pages/Audit";
 import Bookings from "./pages/Bookings";
 import Businesses from "./pages/Businesses";
+import BusinessDetail from "./pages/BusinessDetail";
 import Economics from "./pages/Economics";
 import Health from "./pages/Health";
+import Integrations from "./pages/Integrations";
 import Overview from "./pages/Overview";
+import Permissions from "./pages/Permissions";
+import Release from "./pages/Release";
+import Subscriptions from "./pages/Subscriptions";
+import Support from "./pages/Support";
+import Usage from "./pages/Usage";
 import { readPublicRuntimeConfig } from "@lumin/runtime-client";
 
 interface ErrorBoundaryState {
@@ -40,12 +48,29 @@ class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryStat
   }
 }
 
-const NAV_ITEMS = [
-  { to: "/", label: "Overview", end: true },
-  { to: "/businesses", label: "Businesses", end: false },
-  { to: "/bookings", label: "Bookings", end: false },
-  { to: "/economics", label: "Economics", end: false },
-  { to: "/health", label: "Health", end: false },
+const NAV_GROUPS = [
+  {
+    label: "Platform",
+    items: [
+      { to: "/", label: "Overview", end: true },
+      { to: "/businesses", label: "Businesses", end: false },
+      { to: "/bookings", label: "Bookings", end: false },
+      { to: "/economics", label: "Economics", end: false },
+      { to: "/subscriptions", label: "Subscriptions", end: false },
+      { to: "/usage", label: "Usage & limits", end: false },
+    ],
+  },
+  {
+    label: "Operations",
+    items: [
+      { to: "/health", label: "System health", end: false },
+      { to: "/integrations", label: "Integrations", end: false },
+      { to: "/support", label: "Support", end: false },
+      { to: "/audit", label: "Audit & incidents", end: false },
+      { to: "/permissions", label: "Permissions", end: false },
+      { to: "/release", label: "Release", end: false },
+    ],
+  },
 ];
 
 export default function App() {
@@ -86,19 +111,24 @@ export default function App() {
             </div>
           </div>
           <nav aria-label="Primary">
-            <ul className="nav-list">
-              {NAV_ITEMS.map((item) => (
-                <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    end={item.end}
-                    className={({ isActive }) => `nav-link ${isActive ? "is-active" : ""}`}
-                  >
-                    {item.label}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
+            {NAV_GROUPS.map((group) => (
+              <div className="nav-group" key={group.label}>
+                <p className="nav-group-label">{group.label}</p>
+                <ul className="nav-list">
+                  {group.items.map((item) => (
+                    <li key={item.to}>
+                      <NavLink
+                        to={item.to}
+                        end={item.end}
+                        className={({ isActive }) => `nav-link ${isActive ? "is-active" : ""}`}
+                      >
+                        {item.label}
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </nav>
           <footer className="sidebar-footer">
             <span className="pill pill-muted">DEMO · SAMPLE DATA</span>
@@ -110,9 +140,17 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Overview />} />
             <Route path="/businesses" element={<Businesses />} />
+            <Route path="/businesses/:businessId" element={<BusinessDetail />} />
             <Route path="/bookings" element={<Bookings />} />
             <Route path="/economics" element={<Economics />} />
+            <Route path="/subscriptions" element={<Subscriptions />} />
+            <Route path="/usage" element={<Usage />} />
             <Route path="/health" element={<Health />} />
+            <Route path="/integrations" element={<Integrations />} />
+            <Route path="/support" element={<Support />} />
+            <Route path="/audit" element={<Audit />} />
+            <Route path="/permissions" element={<Permissions />} />
+            <Route path="/release" element={<Release />} />
             <Route
               path="*"
               element={

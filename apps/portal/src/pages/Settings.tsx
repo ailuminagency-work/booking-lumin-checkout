@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { usePortal } from "../components/PortalProvider";
 import { getTenant, listMembers, updateTenantSettings } from "../data/api";
 import { KitAvatar, KitCard, KitIcon, KitPill, KitSwitchRow } from "./platform/kit";
+import "./platform/owner-pages.css";
 
 const TIMEZONES = [
   "America/New_York",
@@ -22,8 +23,10 @@ const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "MXN", "BRL", "JPY"] as c
 const SECTIONS = [
   { id: "profile", label: "Business profile", icon: "building" },
   { id: "locale", label: "Locale & money", icon: "globe" },
+  { id: "operations", label: "Operational settings", icon: "calendar" },
   { id: "notifications", label: "Notifications", icon: "bell" },
   { id: "team", label: "Team", icon: "users" },
+  { id: "admin", label: "Administration", icon: "shield" },
 ] as const;
 
 /** "America/Los_Angeles" → "America / Los Angeles" for a friendlier chip. */
@@ -276,6 +279,57 @@ export function SettingsPage() {
                 </output>
               </div>
             </div>
+
+            <div className="kit-grid-2" style={{ marginTop: 16 }}>
+              <div className="kit-field">
+                <span>Operating profile</span>
+                <output className="readonly-value">Not recorded in this workspace</output>
+              </div>
+              <div className="kit-field">
+                <span>Support email</span>
+                <output className="readonly-value">Not recorded in this workspace</output>
+              </div>
+              <div className="kit-field">
+                <span>Business address</span>
+                <output className="readonly-value">Not recorded in this workspace</output>
+              </div>
+            </div>
+            <small className="kit-hint" style={{ display: "block", marginTop: 8 }}>
+              These facts are read-only here: the workspace does not record them, so no edit is offered.
+            </small>
+          </KitCard>
+
+          <KitCard
+            id="operations"
+            icon="calendar"
+            tone="blue"
+            title="Operational settings"
+            description="Owner-approved settings that schedule and sell your services."
+            index={2}
+          >
+            <ul className="owp-links">
+              <li>
+                <span>
+                  <strong>Availability</strong>
+                  <small>Working hours, blackout dates and booking rules.</small>
+                </span>
+                <a className="kit-btn" href="/calendar/availability">Open</a>
+              </li>
+              <li>
+                <span>
+                  <strong>Policies</strong>
+                  <small>Customer terms and their acceptance requirements.</small>
+                </span>
+                <a className="kit-btn" href="/policies">Open</a>
+              </li>
+              <li>
+                <span>
+                  <strong>Integrations</strong>
+                  <small>Provider adapters and their connection health.</small>
+                </span>
+                <a className="kit-btn" href="/integrations">Open</a>
+              </li>
+            </ul>
           </KitCard>
 
           <KitCard
@@ -425,6 +479,38 @@ export function SettingsPage() {
                 Uses the workspace for bookings and customers; cannot change settings.
               </div>
             </div>
+          </KitCard>
+
+          <KitCard
+            id="admin"
+            icon="shield"
+            tone="green"
+            title="Workspace administration"
+            description="Workspace-level facts and access. Read-only in this demo."
+            index={4}
+          >
+            <dl className="kit-facts">
+              <div>
+                <dt>Business type</dt>
+                <dd>Not set — demo workspace</dd>
+              </div>
+              <div>
+                <dt>Account security</dt>
+                <dd>Managed by workspace sign-in</dd>
+              </div>
+              <div>
+                <dt>Team access</dt>
+                <dd><a href="/workers">Open team</a></dd>
+              </div>
+              <div>
+                <dt>Subscription</dt>
+                <dd>Demo workspace — no billing connected</dd>
+              </div>
+            </dl>
+            <p className="kit-hint" style={{ marginTop: 12 }}>
+              Business type changes, account security and subscription management need a connected workspace; none
+              is available in this demo, so no change is offered here.
+            </p>
           </KitCard>
         </div>
 

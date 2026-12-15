@@ -20,6 +20,7 @@ interface NavItem {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/", label: "Dashboard", glyph: "dashboard", end: true, group: "Workspace" },
+  { to: "/calendar", label: "Calendar", glyph: "calendar", end: true, demo: true },
   { to: "/bookings", label: "Bookings", glyph: "bookings" },
   { to: "/customers", label: "Customers", glyph: "customers", demo: true },
   { to: "/leads", label: "Leads", glyph: "leads", demo: true },
@@ -87,7 +88,6 @@ export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=t
           <span className="portal-account-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg></span>
           <span className="portal-account-label"><strong title={tenantName}>{tenantName}</strong><small>{roleLabel ?? "Signed out"}</small></span>
         </div>
-        <div className="portal-operator-ai" aria-hidden="true"><span className="operator-spark">✦</span><span><strong>Operator AI</strong><small><i/> Online</small></span></div>
       </header>}
       <main id="main-content" className="content" tabIndex={-1} data-route={path}>
         {showNavigation && <div className="workspace-context">

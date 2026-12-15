@@ -37,8 +37,33 @@ function Location({data,value,required=false}:{data:Data;value?:string|null;requ
     {data.locations.filter(l=>l.active||value===l.id).map(l=><option key={l.id} value={l.id}>{l.name}{l.active?'':' (inactive)'}</option>)}
   </Picker>;
 }
-function Section({title,children}:{title:string;children:ReactNode}){
-  return <fieldset className="inventory-fields"><legend>{title}</legend>{children}</fieldset>;
+function Section({title,children,id}:{title:string;children:ReactNode;id?:string}){
+  return <fieldset className="inventory-fields" id={id}><legend>{title}</legend>{children}</fieldset>;
+}
+type ReadinessRow={label:string;state:'ready'|'partial'|'attention'|'pending';note:string};
+// Readiness reflects the last saved record only. It never claims a schedule,
+// publication or price that the owner has not saved.
+export function ServiceReadiness({data,item}:{data:Data;item?:InventoryService}){
+  const outline=item?.mode==='RESERVATION_GROUP';
+  const bound=!!item?.resourceId||!!item?.categoryId;
+  const rows:ReadinessRow[]=[
+    {label:'Required details',state:!item?'pending':item.name&&item.description?'ready':'partial',
+      note:!item?'Save a draft first':item.name&&item.description?'Name and description saved':item.name?'Description missing':'Name missing'},
+    {label:'Pricing',state:outline?'ready':!item?'pending':'ready',
+      note:outline?'Package outline · no price':!item?'Save a draft first':'Saved in '+data.currency},
+    {label:'Resource mapping',state:outline?'ready':!item?'pending':bound?'ready':item.mode==='SCHEDULED_CAPACITY'?'attention':'partial',
+      note:outline?'Package outline · no allocation':!item?'Save a draft first':bound?'Bound resource saved':
+        item.mode==='SCHEDULED_CAPACITY'?'A shared-capacity resource is required':'No required resource'},
+    {label:'Availability',state:!item?'pending':item.active?'ready':'attention',
+      note:!item?'Save a draft first':item.active?'Active in your catalog':'Not activated'},
+  ];
+  return <aside className="inventory-readiness" aria-label="Readiness checklist">
+    <h2>Readiness checklist</h2>
+    <p>From the last saved record. Activation, scheduling and Journey publication are separate.</p>
+    <ul>{rows.map(row=><li key={row.label} data-state={row.state}>
+      <strong>{row.label}</strong><span>{row.note}</span>
+    </li>)}</ul>
+  </aside>;
 }
 function Remove({title,run}:{title:string;run:()=>void}){
   return <button type="button" onClick={run}>{title}</button>;
@@ -112,7 +137,7 @@ function ServiceInputs({data,item}:{data:Data;item?:InventoryService}){
       {modes.map(m=><option key={m} value={m}>{modeNames[m]}</option>)}
     </Picker>:<><input type="hidden" name="mode" value={mode}/><p>{modeNames[mode]}</p></>}
     {mode==='RESERVATION_GROUP'?<p>Save a package outline only. It stays inactive and has no price or resource allocation.</p>:<>
-      <Section title={'Pricing · '+data.currency+(shared?' per guest':rental?' per period':privateSlot?' per private reservation':' per service')}>
+      <Section id="inv-pricing" title={'Pricing · '+data.currency+(shared?' per guest':rental?' per period':privateSlot?' per private reservation':' per service')}>
         <Decimal key={mode} name="price" title="Price" value={item?.mode===mode?item.price:undefined} factor={factor}/>
         <Decimal name="tax" title="Tax rate (%)" value={item?.taxRateBp??0} factor={100}/>
         {rental?<><Picker name="period" title="Pricing period" value={String(item?.rental?.periodMinutes??1440)}>
@@ -126,7 +151,7 @@ function ServiceInputs({data,item}:{data:Data;item?:InventoryService}){
         {(rental||privateSlot)&&<Count name="turnaround" title="Turnaround (minutes)" value={item?.turnaroundMinutes??0}/>}
         {(shared||privateSlot)&&<Count name="guests" title="Guest limit" value={item?.capacity} min={1} max={100000}/>}
       </Section>
-      <Section title="Fulfillment">
+      <Section id="inv-fulfillment" title="Fulfillment">
         <Location data={data} required={rental&&required} value={item?.locationId}/>
         <Picker name="binding" title="Required resource" value={item?.resourceId??item?.categoryId} required={required}>
           <option value="">{required?'Choose a resource':'No resource required'}</option>
@@ -138,7 +163,7 @@ function ServiceInputs({data,item}:{data:Data;item?:InventoryService}){
         </Picker>
         {required&&<p className="inventory-span">{shared?'Choose shared capacity with enough places.':'Choose an exclusive unit or a category with eligible units.'} Add resources first if needed.</p>}
       </Section>
-      {mode==='CONFIGURABLE_PACKAGE'&&<Section title="Package options">
+      {mode==='CONFIGURABLE_PACKAGE'&&<Section id="inv-options" title="Package options">
         <Picker name="serviceMode" title="Service mode" value={serviceMode} required change={setServiceMode}>
           <option value="">Choose a service mode</option>{['Mobile','Shop','Both'].map(v=><option key={v}>{v}</option>)}
         </Picker>
@@ -154,7 +179,7 @@ function ServiceInputs({data,item}:{data:Data;item?:InventoryService}){
         </div>)}
         {vehicles.length<5&&<button type="button" onClick={()=>setVehicles([...vehicles,{id:key(),label:'',multiplierBp:10000}])}>Add vehicle type</button>}
       </Section>}
-      <Section title="Optional extras">
+      <Section id="inv-options-fallback" title="Optional extras">
         {addons.map((a,i)=><div key={a.id} className="inventory-line">
           <input type="hidden" name="addon" value={a.id}/>
           <Field name={a.id+'-name'} title={'Add-on name '+(i+1)} value={a.name}/>
@@ -163,7 +188,7 @@ function ServiceInputs({data,item}:{data:Data;item?:InventoryService}){
         </div>)}
         {addons.length<(mode==='CONFIGURABLE_PACKAGE'?5:20)&&<button type="button" onClick={()=>setAddons([...addons,{id:key(),name:'',price:0}])}>Add add-on</button>}
       </Section>
-      <Section title="Customer questions">
+      <Section id="inv-questions" title="Customer questions">
         {questions.map((q,i)=><div key={q.id} className="inventory-line">
           <input type="hidden" name="question" value={q.id}/>
           <Field name={q.id+'-prompt'} title={'Question '+(i+1)} value={q.prompt} max={200}/>
@@ -229,16 +254,33 @@ export function InventoryForm({data,target,busy,save,cancel}:{data:Data;target:E
     save({action:target.action,[target.action]:{...base,...fields}});
   }
   const name=target.action==='category'?'Category name':target.action==='resource'?'Resource name':'Name';
-  return <form className="inventory-editor" onSubmit={submit} onInvalid={()=>setInvalid(true)} onInput={()=>setInvalid(false)}>
-    <fieldset disabled={busy}>
-      <legend>{target.item?'Edit':'New'} {target.action}</legend>
-      <Field name="name" title={name} value={target.item?.name}/>
-      {target.action!=='resource'&&<Field name="description" title="Description" max={2000} value={target.item?.description} optional/>}
-      {target.action==='service'&&<ServiceInputs data={data} item={target.item}/>}
-      {target.action==='resource'&&<ResourceInputs data={data} item={target.item}/>}
-      {invalid&&<p role="alert">Check the highlighted field. Amounts must be nonnegative and use the business currency precision.</p>}
-      <div className="inventory-actions"><button className="inventory-primary" type="submit">{busy?'Saving…':'Save '+target.action}</button>
-        <button type="button" onClick={cancel}>Cancel</button></div>
-    </fieldset>
-  </form>;
+  const jump=(id:string)=>()=>{
+    // Package options exist only for the detailing package mode; every other
+    // mode still has optional extras and questions to review.
+    const targetSection=document.getElementById(id)??document.getElementById(id+'-fallback');
+    targetSection?.scrollIntoView({block:'start'});
+  };
+  const sections=target.action==='service'?
+    [['inv-general','General'],['inv-pricing','Pricing'],['inv-options','Options'],['inv-questions','Questions'],['inv-fulfillment','Fulfillment']] as const:
+    target.action==='resource'?[['inv-allocation','Allocation']] as const:[] as const;
+  return <div className="inventory-editor-workspace">
+    <form className="inventory-editor" onSubmit={submit} onInvalid={()=>setInvalid(true)} onInput={()=>setInvalid(false)}>
+      <fieldset disabled={busy}>
+        <legend>{target.item?'Edit':'New'} {target.action}</legend>
+        {!!sections.length&&<nav className="inventory-sections" aria-label="Offering sections">
+          {sections.map(([id,label])=><button key={id} type="button" onClick={jump(id)}>{label}</button>)}
+        </nav>}
+        <div id="inv-general" className={target.action==='resource'?'inventory-general':''}>
+          <Field name="name" title={name} value={target.item?.name}/>
+          {target.action!=='resource'&&<Field name="description" title="Description" max={2000} value={target.item?.description} optional/>}
+        </div>
+        {target.action==='service'&&<ServiceInputs data={data} item={target.item}/>}
+        {target.action==='resource'&&<div id="inv-allocation"><ResourceInputs data={data} item={target.item}/></div>}
+        {invalid&&<p role="alert">Check the highlighted field. Amounts must be nonnegative and use the business currency precision.</p>}
+        <div className="inventory-actions"><button className="inventory-primary" type="submit">{busy?'Saving…':'Save '+target.action}</button>
+          <button type="button" onClick={cancel}>Cancel</button></div>
+      </fieldset>
+    </form>
+    {target.action==='service'&&<ServiceReadiness data={data} item={target.item}/>}
+  </div>;
 }

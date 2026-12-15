@@ -1,7 +1,17 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { Chart } from "../components/Chart";
 import { tenantDirectory, type TenantDirectoryRow } from "../data/api";
 import { formatCount, formatDate, usd } from "../lib/format";
+
+/**
+ * COMMAND 02 — Business directory.
+ *
+ * Search and filters query the recorded directory only. The recorded
+ * directory carries usage aggregates per business — it has no profile data
+ * beyond slug, status, and join date, so no additional profile filter is
+ * invented. Each row opens its exact business record.
+ */
 
 type SortKey = "name" | "status" | "bookings30d" | "gmv30d" | "joined";
 type StatusFilter = "all" | "active" | "inactive";
@@ -25,18 +35,27 @@ export default function Businesses() {
   const [sortKey, setSortKey] = useState<SortKey>("gmv30d");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [filter, setFilter] = useState<StatusFilter>("all");
+  const [search, setSearch] = useState("");
 
   const rows = useMemo(() => {
-    const all = tenantDirectory().filter(
-      (r) => filter === "all" || r.tenant.status === filter,
-    );
+    const q = search.trim().toLowerCase();
+    const all = tenantDirectory().filter((r) => {
+      if (filter !== "all" && r.tenant.status !== filter) return false;
+      if (
+        q &&
+        !r.tenant.name.toLowerCase().includes(q) &&
+        !r.tenant.slug.toLowerCase().includes(q)
+      )
+        return false;
+      return true;
+    });
     return [...all].sort((a, b) => {
       const av = sortValue(a, sortKey);
       const bv = sortValue(b, sortKey);
       const cmp = av < bv ? -1 : av > bv ? 1 : 0;
       return sortDir === "asc" ? cmp : -cmp;
     });
-  }, [sortKey, sortDir, filter]);
+  }, [sortKey, sortDir, filter, search]);
 
   const toggleSort = (key: SortKey) => {
     if (key === sortKey) {
@@ -49,6 +68,12 @@ export default function Businesses() {
 
   const sortIndicator = (key: SortKey) =>
     key === sortKey ? (sortDir === "asc" ? " ▲" : " ▼") : "";
+
+  const filtersActive = filter !== "all" || search !== "";
+  function clearFilters() {
+    setFilter("all");
+    setSearch("");
+  }
 
   const headers: Array<{ key: SortKey; label: string; numeric?: boolean }> = [
     { key: "name", label: "Business" },
@@ -65,7 +90,17 @@ export default function Businesses() {
         <p className="page-subtitle">Tenant directory — usage aggregates only</p>
       </header>
 
-      <div className="toolbar" role="group" aria-label="Filter businesses by status">
+      <div className="toolbar" role="group" aria-label="Filter businesses">
+        <label className="toolbar-field">
+          <span>Search businesses</span>
+          <input
+            type="search"
+            className="search-input"
+            placeholder="Name or slug"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
         {(["all", "active", "inactive"] as const).map((f) => (
           <button
             key={f}
@@ -77,6 +112,11 @@ export default function Businesses() {
             {f === "all" ? "All" : f === "active" ? "Active" : "Inactive"}
           </button>
         ))}
+        {filtersActive ? (
+          <button type="button" className="btn btn-ghost" onClick={clearFilters}>
+            Clear filters
+          </button>
+        ) : null}
         <span className="toolbar-note">{rows.length} shown</span>
       </div>
 
@@ -95,6 +135,7 @@ export default function Businesses() {
                 </th>
               ))}
               <th>12-month trend</th>
+              <th>Record</th>
             </tr>
           </thead>
           <tbody>
@@ -116,12 +157,24 @@ export default function Businesses() {
                 <td>
                   <Chart
                     variant="sparkline"
-                    series={[{ name: "Bookings", values: r.bookingsSeries, color: "#2563eb" }]}
+                    series={[{ name: "Bookings", values: r.bookingsSeries, color: "#5b3df5" }]}
                     ariaLabel={`Sparkline of monthly bookings for ${r.tenant.name} over 12 months, latest ${r.bookings30d}`}
                   />
                 </td>
+                <td>
+                  <Link className="link" to={`/businesses/${r.tenant.id}`}>
+                    Open
+                  </Link>
+                </td>
               </tr>
             ))}
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={7}>
+                  <p className="empty-state">No businesses match the current filters.</p>
+                </td>
+              </tr>
+            ) : null}
           </tbody>
         </table>
       </div>

@@ -7,6 +7,7 @@ import { display } from "../lib/i18n";
 import { isResourceBacked, resourceStatusForSlot } from "../lib/resources";
 import { overrides, rules } from "../config/demoTenant";
 import { useCheckout } from "../state/checkout";
+import { ReservationSummary } from "../components/ReservationSummary";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "../components/Icons";
 
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
@@ -148,6 +149,8 @@ export function SlotPicker() {
 
   return (
     <section aria-labelledby="slot-heading">
+      <div className="step-layout">
+        <div>
       <h2 id="slot-heading">Pick a time</h2>
       <p className="muted">
         Times shown in {tenant.timezone.replace("_", " ")} · {service.durationMinutes} min
@@ -157,6 +160,10 @@ export function SlotPicker() {
           Some times are limited by resource availability.
         </p>
       )}
+      <p className="step-lead">
+        These times come from the business's current availability. Choosing one does not
+        reserve it — availability is checked again right before payment.
+      </p>
 
       <div className="calendar">
         <div className="calendar-head">
@@ -248,15 +255,26 @@ export function SlotPicker() {
             >
               {display.time(slot.start)}
               {rstat && rstat.resourceName && (
-                <span className="slot-resource" aria-hidden="true">
-                  {rstat.remaining}/{rstat.capacity}
-                </span>
+                <>
+                  <span className="slot-resource" aria-hidden="true">
+                    {rstat.remaining}/{rstat.capacity}
+                  </span>
+                  <span className="visually-hidden">
+                    {" "}
+                    {rstat.remaining} of {rstat.capacity} {rstat.resourceName} available
+                  </span>
+                </>
               )}
             </button>
           );
         })}
       </div>
       {state.attempted.slot && !state.slot && <p role="alert">Please choose a time before continuing.</p>}
+        </div>
+        <div className="step-aside">
+          <ReservationSummary service={service} selection={state.selection!} slot={state.slot} />
+        </div>
+      </div>
     </section>
   );
 }

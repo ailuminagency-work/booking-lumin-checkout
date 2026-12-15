@@ -80,7 +80,7 @@
   }
   .portal-brand { font-size:19px; padding:0 8px 10px }
   .portal-account { order:1; justify-self:stretch; padding:8px 10px; margin-bottom:4px; border-radius:12px; background:rgb(255 255 255/8%) }
-  .portal-primary { order:2; flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin }
+  .portal-primary { order:2; flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; border-radius:0 }
   .portal-primary ul { flex-direction:column; align-items:stretch; gap:2px }
   .portal-primary .nav-link { padding:6px 12px; font-size:13.5px; gap:10px; justify-content:flex-start }
   .portal-primary svg { width:17px; height:17px }

@@ -249,6 +249,10 @@ export function Payment() {
               </div>
             </div>
             <p className="muted">Mock payment provider — this is a simulated payment, no real charge occurs.</p>
+            <p className="muted">
+              No card details are ever collected or stored by this checkout; the card above
+              is a visual placeholder only.
+            </p>
           </div>
 
           <div className="pay-summary">
@@ -312,6 +316,13 @@ export function Payment() {
           )}
         </>
       ) : null}
+
+      <div className="honest-note" role="note">
+        <strong>Terms &amp; cancellation policy.</strong> This demo checkout has no published
+        terms or cancellation policy to accept, and it does not record acceptance of any
+        terms. Nothing here promises a refund. For anything about your booking, contact the
+        business with your booking reference.
+      </div>
 
       {state.paymentStatus === "failed" && (!booking || !state.intentId) && (
         <button type="button" className="btn primary" onClick={() => void ensureBookingAndIntent()}>

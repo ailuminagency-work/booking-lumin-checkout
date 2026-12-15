@@ -1,6 +1,8 @@
 import type { ChangeEvent } from "react";
 import { useCheckout } from "../state/checkout";
 import { validateCustomerDraft, type CustomerDraft } from "../state/validation";
+import { getService } from "../config/demoTenant";
+import { ReservationSummary } from "../components/ReservationSummary";
 
 interface FieldProps {
   id: keyof CustomerDraft & string;
@@ -48,6 +50,7 @@ function Field({ id, label, value, error, onChange, type = "text", autoComplete,
 export function CustomerForm() {
   const { state, dispatch } = useCheckout();
   const draft = state.customerDraft;
+  const service = getService(state.selection?.serviceId);
   const showErrors = state.attempted["customer"] === true;
   const issues = showErrors ? validateCustomerDraft(draft).issues : {};
 
@@ -55,7 +58,13 @@ export function CustomerForm() {
 
   return (
     <section aria-labelledby="customer-heading">
+      <div className="step-layout">
+        <div>
       <h2 id="customer-heading">Your details</h2>
+      <p className="step-lead">
+        We ask only for what the business needs to fulfil your booking. Name and email are
+        required; phone is optional.
+      </p>
       <form
         noValidate
         onSubmit={(e) => {
@@ -90,6 +99,7 @@ export function CustomerForm() {
           type="tel"
           autoComplete="tel"
         />
+        <p className="muted">Include the country code so the business can reach you.</p>
 
         <div className="form-field checkbox-field">
           <input
@@ -158,6 +168,18 @@ export function CustomerForm() {
           </fieldset>
         )}
       </form>
+      <p className="honest-note">
+        <strong>What is not collected.</strong> This checkout does not ask for marketing
+        consent or store payment details, and no terms acceptance is recorded here. Only the
+        fields above are sent with your booking.
+      </p>
+        </div>
+        <div className="step-aside">
+          {service && state.selection && (
+            <ReservationSummary service={service} selection={state.selection} slot={state.slot} />
+          )}
+        </div>
+      </div>
     </section>
   );
 }

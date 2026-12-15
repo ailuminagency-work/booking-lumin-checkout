@@ -43,6 +43,7 @@ vi.mock("@lumin/runtime-client", async importOriginal => {
 
 const labels = [
   "Dashboard",
+  "Calendar",
   "Bookings",
   "Customers",
   "Leads",

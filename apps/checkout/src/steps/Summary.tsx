@@ -4,6 +4,7 @@ import { getService } from "../config/demoTenant";
 import { showcaseFor } from "../config/serviceShowcase";
 import { useCheckout } from "../state/checkout";
 import { display } from "../lib/i18n";
+import { hasConfiguration } from "../state/validation";
 import { workflowView } from "../lib/workflow";
 import { requirementsForService } from "../lib/resources";
 import { resourcesById } from "../config/resources";
@@ -27,7 +28,7 @@ function initials(name: string): string {
  * (the server-side run of the same engine is the amount that gets charged).
  */
 export function Summary() {
-  const { state } = useCheckout();
+  const { state, dispatch } = useCheckout();
   const service = getService(state.selection?.serviceId);
 
   if (!service || !state.selection) {
@@ -71,6 +72,22 @@ export function Summary() {
         {showcase && showcase.tags.length > 0 ? ` · ${showcase.tags.join(" · ")}` : ""}
       </p>
       <p className="muted">{service.description}</p>
+
+      <div className="summary-edit-row">
+        <span className="muted">Need a change?</span>
+        <button type="button" className="link-btn" onClick={() => dispatch({ type: "GOTO", step: "service" })}>
+          Change service
+        </button>
+        {hasConfiguration(service) && (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => dispatch({ type: "GOTO", step: "configure" })}
+          >
+            Change options
+          </button>
+        )}
+      </div>
 
       {showcase && (
         <ul className="tag-list" aria-label="Highlights">
@@ -136,13 +153,25 @@ export function Summary() {
               <dd data-testid="summary-total">{display.money(breakdown.total)}</dd>
             </div>
           </dl>
+          <p className="rate-basis">
+            {service.taxRateBp > 0
+              ? `Tax is applied at ${(service.taxRateBp / 100).toFixed(2)}% of the subtotal.`
+              : "This service is not taxed."}
+            {breakdown.deposit.amount > 0 &&
+              " A deposit is collected together with this payment."}
+          </p>
+          <p className="rate-basis">
+            Live estimate from the shared pricing engine. The exact amount is recalculated
+            when your booking is created and confirmed by the payment step — no time is held
+            yet.
+          </p>
         </div>
       )}
 
       {showcase && (
         <section className="summary-reviews" aria-labelledby="reviews-heading">
           <div className="section-head">
-            <h3 id="reviews-heading">Guest reviews</h3>
+            <h3 id="reviews-heading">Guest reviews (sample content)</h3>
             <StarRating rating={showcase.rating} count={showcase.reviewCount} />
           </div>
           <ul className="review-list">

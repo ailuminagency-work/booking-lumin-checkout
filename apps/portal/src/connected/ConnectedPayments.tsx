@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import type { OwnerOperations } from "@lumin/contracts";
 import { SettingsError, type RuntimeClient } from "@lumin/runtime-client";
+import { useLocation, useParams } from "react-router-dom";
 import { PaymentRegister } from "../pages/platform/PaymentRegister";
+import { PaymentDetail, type PaymentDetailRow } from "../pages/platform/PaymentDetail";
 import { ConnectedPaymentAttention, type PaymentAttentionClient } from "./ConnectedPaymentAttention";
 import { instantLabel } from "./calendar-time";
 
@@ -10,6 +12,8 @@ export function ConnectedPayments({ client, tenantId, role, recordsEnabled, atte
   client: PaymentsClient; tenantId: string; role?: string; recordsEnabled: boolean;
   attentionEnabled: boolean; acknowledgmentEnabled: boolean; providerSettings?: boolean;
 }) {
+  const { paymentId } = useParams();
+  const { search } = useLocation();
   const auth = client.authContextRevision();
   const canRead = recordsEnabled && role === "BUSINESS_OWNER";
   const canReview = attentionEnabled && (role === "BUSINESS_OWNER" || role === "BUSINESS_STAFF");
@@ -38,12 +42,20 @@ export function ConnectedPayments({ client, tenantId, role, recordsEnabled, atte
   const current = canRead && view?.client === client && view.tenantId === tenantId && view.auth === auth && view.attempt === attempt ? view : undefined;
   const data = current?.data;
   const loading = canRead && !current;
-  return <PaymentRegister rows={data?.bookings.map(row => ({
-    id: row.paymentId, bookingReference: row.reference, start: row.start, href: `/bookings/${row.id}#payment`,
+  const rows: PaymentDetailRow[] | undefined = data?.bookings.map(row => ({
+    id: row.paymentId, bookingReference: row.reference, start: row.start,
+    href: `/payments/${encodeURIComponent(row.paymentId)}${search}`, bookingHref: `/bookings/${row.id}#payment`,
     amount: { amount: row.paid, currency: row.pricing.total.currency }, provider: row.provider, state: row.paymentState,
-  }))} timezone={data?.timezone}
-    scope={data ? `Staging · booking-linked records only. Snapshot: ${instantLabel(data.now, data.timezone)}.` : "Booking-linked records only, not a complete payment ledger."}
-    status={!canRead ? "Booking-linked payment records are unavailable in this workspace." : loading ? "Loading payment records…" : current?.error}
-    refresh={canRead ? () => setAttempt(value => value + 1) : undefined} loading={loading} canReview={canReview} providerSettings={providerSettings}
+  }));
+  const scope = data ? `Staging · booking-linked records only. Snapshot: ${instantLabel(data.now, data.timezone)}.` : "Booking-linked records only, not a complete payment ledger.";
+  const status = !canRead ? "Booking-linked payment records are unavailable in this workspace." : loading ? "Loading payment records…" : current?.error;
+  const refresh = canRead ? () => setAttempt(value => value + 1) : undefined;
+  if (paymentId) {
+    const matches = rows?.filter(row => row.id === paymentId) ?? [];
+    return <PaymentDetail paymentId={paymentId} row={matches.length === 1 ? matches[0] : undefined} scope={scope}
+      status={status ?? (matches.length > 1 ? "The payment could not be matched to a single booking." : undefined)} loading={loading} refresh={refresh} />;
+  }
+  return <PaymentRegister rows={rows} timezone={data?.timezone}
+    scope={scope} status={status} refresh={refresh} loading={loading} canReview={canReview} providerSettings={providerSettings}
     attention={canReview ? <ConnectedPaymentAttention client={client} tenantId={tenantId} role={role} acknowledgmentEnabled={acknowledgmentEnabled} /> : undefined} />;
 }

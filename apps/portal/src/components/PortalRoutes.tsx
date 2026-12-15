@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes } from "react-router-dom";
 const AvailabilityPage = lazy(() => import("../pages/Availability").then(module => ({ default: module.AvailabilityPage })));
 const BookingsPage = lazy(() => import("../pages/Bookings").then(module => ({ default: module.BookingsPage })));
+const DemoCalendarPage = lazy(() => import("../pages/platform/DemoCalendar").then(module => ({ default: module.DemoCalendarPage })));
 const CheckoutConfigPage = lazy(() => import("../pages/CheckoutConfig").then(module => ({ default: module.CheckoutConfigPage })));
 const CustomersPage = lazy(() => import("../pages/Customers").then(module => ({ default: module.CustomersPage })));
 const DashboardPage = lazy(() => import("../pages/Dashboard").then(module => ({ default: module.DashboardPage })));
@@ -17,6 +18,7 @@ const PaymentsPage = lazy(() => import("../pages/platform/Payments").then(module
 const DocumentsPage = lazy(() => import("../pages/platform/Documents").then(module => ({ default: module.DocumentsPage })));
 const CommunicationsPage = lazy(() => import("../pages/platform/Communications").then(module => ({ default: module.CommunicationsPage })));
 const PoliciesPage = lazy(() => import("../pages/platform/Policies").then(module => ({ default: module.PoliciesPage })));
+const OperatorPage = lazy(() => import("../pages/platform/Operator").then(module => ({ default: module.OperatorPage })));
 const AnalyticsPage = lazy(() => import("../pages/platform/Analytics").then(module => ({ default: module.AnalyticsPage })));
 const WorkforcePage = lazy(() => import("../pages/platform/Workforce").then(module => ({ default: module.WorkforcePage })));
 const BookingJourneyComposerPage = lazy(() => import("../pages/platform/BookingJourneyComposer").then(module => ({ default: module.BookingJourneyComposerPage })));
@@ -33,7 +35,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="bookings" element={demo ? <BookingsPage /> : operations ?? bookings} />
     {operations&&<Route path="bookings/legacy" element={bookings}/>}
     <Route path="bookings/:bookingId" element={operations ?? (!demo&&bookingDetail?bookingDetail:<UnavailablePage title="Booking detail" />)} />
-    <Route path="calendar" element={calendar??<UnavailablePage title="Calendar">{demo && <p><Link to="/calendar/availability">View demo availability settings</Link></p>}</UnavailablePage>} />
+    <Route path="calendar" element={calendar??page("Calendar", <DemoCalendarPage />)} />
     <Route path="calendar/availability" element={calendar??page("Availability settings", <AvailabilityPage />)} />
     {calendar&&<Route path="settings/availability" element={calendar} />}
     <Route path="calendar/*" element={<UnavailablePage title="Calendar" />} />
@@ -41,10 +43,11 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="workers/*" element={workers ?? <UnavailablePage title="Workers" />} />
     <Route path="leads" element={operations ?? page("Leads", <LeadsPage />)} />
     <Route path="payments" element={payments ?? page("Payments", <PaymentsPage />)} />
-    <Route path="payments/:paymentId" element={page("Payment details", <PaymentsPage />)} />
-    <Route path="documents" element={page("Documents", <DocumentsPage />)} />
+    <Route path="payments/:paymentId" element={payments ?? page("Payment details", <PaymentsPage />)} />
+    <Route path="documents" element={<DocumentsPage connected={!demo} />} />
     <Route path="communications" element={page("Communications", <CommunicationsPage />)} />
     <Route path="policies" element={page("Policies & Agreements", <PoliciesPage />)} />
+    <Route path="operator" element={page("Booking Lumin Operator AI", <OperatorPage />)} />
     <Route path="analytics" element={page("Analytics", <AnalyticsPage />)} />
     <Route path="booking-journey" element={page("Booking Journey", <BookingJourneyComposerPage />)} />
     <Route path="customers" element={operations ?? page("Customers", <CustomersPage />)} />

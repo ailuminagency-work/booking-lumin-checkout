@@ -5,6 +5,7 @@ import { useCheckout } from "../state/checkout";
 import { validateSelection, type SelectionIssue } from "../state/validation";
 import { display } from "../lib/i18n";
 import { workflowView } from "../lib/workflow";
+import { ReservationSummary } from "../components/ReservationSummary";
 import { serviceWantsPhoto } from "../config/media";
 import { mockUploadPhoto, placeholderImageBytes } from "../lib/media";
 
@@ -148,8 +149,14 @@ export function Configurator() {
 
   return (
     <section aria-labelledby="configure-heading">
+      <div className="step-layout">
+        <div>
       <h2 id="configure-heading">{service.name}</h2>
       {service.description && <p className="muted">{service.description}</p>}
+      <p className="step-lead">
+        Answer only what this service requires. Your answers shape the estimate beside
+        these questions.
+      </p>
 
       {service.items.length > 0 && (
         <fieldset
@@ -318,6 +325,11 @@ export function Configurator() {
       )}
 
       {serviceWantsPhoto(service.id) && <PhotoUpload ownerId={state.idempotencyKey} />}
+        </div>
+        <div className="step-aside">
+          <ReservationSummary service={service} selection={selection} slot={state.slot} />
+        </div>
+      </div>
     </section>
   );
 }

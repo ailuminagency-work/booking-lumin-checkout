@@ -3,7 +3,7 @@ import {Link,NavLink,useLocation,useNavigate} from 'react-router-dom';
 import {formatMoney,inventoryScopeError,SaveOwnerInventory,type OwnerInventory,type InventoryService,
   type InventoryResource,type InventoryCategory} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
-import {InventoryForm,modeNames,type EditTarget} from './InventoryForms';
+import {InventoryForm,modeNames,ServiceReadiness,type EditTarget} from './InventoryForms';
 import './service-catalog.css';
 import './inventory.css';
 
@@ -194,11 +194,16 @@ function Catalog({tenantId,client,legacy}:Props){
           <div className="inventory-actions">{'questions' in item?
             <button disabled={saving} onClick={()=>{reset();navigate('/services/'+item.id);}}>Open details</button>:
             <button disabled={saving} onClick={()=>start(targetFor(item))}>Edit</button>}{action(item)}</div>
-        </article>)}</>:<div className="catalog-message">
+        </article>)}</>:<div className="inventory-detail-view">
           <Link to="/services" onClick={reset}>Back to offerings</Link>
           {detail?<><div className="catalog-heading"><State item={detail}/><div className="inventory-actions">
             <button className="inventory-primary" disabled={saving} onClick={()=>start({action:'service',item:detail})}>Edit</button>{action(detail)}</div></div>
-            <div className="inventory-detail"><Summary data={data} item={detail} detail/></div></>:<p role="alert">This offering was not found in your business.</p>}
+            <div className="inventory-detail-grid">
+              <div className="inventory-detail"><Summary data={data} item={detail} detail/></div>
+              <ServiceReadiness data={data} item={detail}/>
+            </div>
+            <p className="inventory-boundary">Catalog activation, availability scheduling and the published booking Journey are separate steps. Editing here never rewrites an existing reservation or quote.</p></>:
+            <p role="alert">This offering was not found in your business.</p>}
         </div>)}
     </section>
     {data&&path==='/services'&&!failure?.reload&&!saving&&<div className="inventory-existing">{legacy(new Set(data.services.map(s=>s.id)))}</div>}

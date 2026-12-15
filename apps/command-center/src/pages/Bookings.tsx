@@ -29,6 +29,13 @@ export default function Bookings() {
         </p>
       </header>
 
+      <p className="panel-note data-view-note">
+        Reservations are recorded as monthly aggregates per business. A per-reservation register
+        (reference, offering, payment state) is not part of this dataset, so no reference search, date
+        filter, or export is offered here — only the recorded aggregate views below. Per-business
+        drilldown uses recorded usage, not merchant action records.
+      </p>
+
       <div className="tile-grid">
         <article className="tile">
           <h2 className="tile-label">Total bookings</h2>

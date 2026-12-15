@@ -12,7 +12,11 @@ export function ServicePicker() {
   return (
     <section aria-labelledby="service-heading">
       <h2 id="service-heading">Choose a service</h2>
-      <ul className="service-list">
+      <p className="step-lead">
+        Pick a published service to begin. Prices below are starting rates — your exact
+        total, including any options and tax, is shown for review before you pay.
+      </p>
+      <ul className="service-list" aria-label="Published services">
         {services
           .filter((s) => s.active)
           .map((service) => {
@@ -64,6 +68,11 @@ export function ServicePicker() {
             );
           })}
       </ul>
+      <p className="honest-note">
+        <strong>What you're seeing.</strong> Only services the business has published are
+        listed, at the prices it published. Photos, ratings and reviews come from this
+        checkout's demo catalog.
+      </p>
     </section>
   );
 }

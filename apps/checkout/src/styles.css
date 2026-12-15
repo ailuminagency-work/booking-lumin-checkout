@@ -1455,3 +1455,181 @@ a:focus-visible {
 .hosted-flow-card button:disabled { opacity: .55; cursor: not-allowed; }
 .hosted-flow-card input:focus-visible, .hosted-flow-card select:focus-visible,
 .hosted-flow-card button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* --- Customer reference screens: reservation summary panel + honest notes ---
+   Presentational only. The panel shows current known values and a labelled
+   estimate; the engine/server amount stays the only one charged. */
+
+.step-layout {
+  display: grid;
+  gap: 22px;
+}
+
+.step-lead {
+  margin: 0 0 4px;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+
+.reserve-summary {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--accent-tint);
+  padding: 16px 16px 14px;
+}
+
+.reserve-summary h3 {
+  margin: 0 0 12px;
+  font-size: 0.92rem;
+  letter-spacing: 0.02em;
+}
+
+.reserve-summary-rows {
+  margin: 0;
+  display: grid;
+  gap: 9px;
+}
+
+.reserve-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.reserve-summary-row dt {
+  flex: 0 0 auto;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.reserve-summary-row dd {
+  margin: 0;
+  text-align: right;
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.reserve-summary-row.grand {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.reserve-summary-row.grand dd {
+  font-size: 1.05rem;
+}
+
+.reserve-summary-note {
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+/* Honest inline notes (unavailable features are stated, never faked). */
+.honest-note {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.honest-note strong {
+  color: var(--ink);
+}
+
+/* Summary step: quick-edit links reuse the existing wizard GOTO action. */
+.summary-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+.summary-edit-row .muted {
+  font-size: 0.8rem;
+}
+
+.link-btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--accent-strong);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 12px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  border-color: var(--accent);
+}
+
+/* Confirmation: what happens next + receipt utility rows. */
+.what-next {
+  margin: 0;
+  padding: 0 0 0 18px;
+  display: grid;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+.receipt-actions {
+  flex-wrap: wrap;
+}
+
+.rate-basis {
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+/* Desktop: widen the demo wizard shell and dock the summary panel beside
+   the step body (the reference's sticky desktop summary). Tablet/phone keep
+   the same single column with the panel stacked under the primary task. */
+@media (min-width: 900px) {
+  .checkout-card.checkout-shell {
+    max-width: 780px;
+  }
+
+  .step-layout {
+    grid-template-columns: minmax(0, 1fr) 292px;
+    align-items: start;
+    gap: 34px;
+  }
+
+  .step-aside {
+    position: sticky;
+    top: 40px;
+  }
+}
+
+.what-next-block h3 {
+  margin: 18px 0 8px;
+  font-size: 1rem;
+}
+
+/* Keep the demo's mint surfaces while giving their labels readable contrast. */
+.checkout-shell {
+  --ink-soft: #536570;
+  --accent-strong: #126f69;
+}
+.checkout-shell .checkout-header h1,
+.checkout-shell .progress [aria-current="step"],
+.checkout-shell .btn.primary {
+  color: #102d30;
+}

@@ -36,3 +36,32 @@
   .owner-inventory .inventory-actions button{flex:1 1 auto}
   .owner-inventory .inventory-actions{width:100%}
 }
+/* Offering editor workspace: scoped section navigation, sticky save bar and a
+   readiness checklist that reports only the last saved record. */
+.owner-inventory .inventory-editor-workspace{display:grid;grid-template-columns:minmax(0,2fr) minmax(14rem,1fr);gap:1.25rem;align-items:start;padding:1.25rem clamp(.9rem,2.5vw,1.5rem)}
+.owner-inventory .inventory-editor-workspace .inventory-editor{padding:0}
+.owner-inventory .inventory-sections{display:flex;gap:.4rem;flex-wrap:wrap;border-bottom:1px solid var(--catalog-line);padding-bottom:.7rem;margin-bottom:.9rem}
+.owner-inventory .inventory-sections button{border-radius:2rem;background:transparent;font-size:.82rem}
+.owner-inventory .inventory-sections button[aria-current]{background:var(--ops-accent);color:#fff}
+.owner-inventory .inventory-general{display:grid;gap:.6rem}
+.owner-inventory .inventory-editor-workspace .inventory-editor .inventory-actions{position:sticky;bottom:0;background:var(--ops-paper);margin-top:1rem;padding:.85rem 0}
+.owner-inventory .inventory-readiness{position:sticky;top:1rem;border:1px solid var(--catalog-line);border-radius:.85rem;background:var(--ops-paper);padding:1rem;display:grid;gap:.6rem;align-content:start}
+.owner-inventory .inventory-readiness h2{margin:0;font-size:1rem}
+.owner-inventory .inventory-readiness>p{margin:0;color:var(--catalog-quiet);font-size:.8rem;line-height:1.45}
+.owner-inventory .inventory-readiness ul{list-style:none;margin:0;padding:0;display:grid;gap:.55rem}
+.owner-inventory .inventory-readiness li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.5rem;align-items:start;color:var(--catalog-ink)}
+.owner-inventory .inventory-readiness li::before{content:'✓';grid-column:1;flex:none;width:1.25rem;height:1.25rem;display:inline-grid;place-items:center;border-radius:50%;font-size:.7rem;font-weight:750}
+.owner-inventory .inventory-readiness li[data-state=ready]::before{background:#e8f7ed;color:#187a43}
+.owner-inventory .inventory-readiness li[data-state=partial]::before{content:'–';background:#fff5dc;color:#94600b}
+.owner-inventory .inventory-readiness li[data-state=attention]::before{content:'!';background:#fdebe9;color:#b42318}
+.owner-inventory .inventory-readiness li[data-state=pending]::before{content:'·';background:#efedf2;color:#544f60}
+.owner-inventory .inventory-readiness li strong{display:block;font-size:.85rem}
+.owner-inventory .inventory-readiness li span{display:block;color:var(--catalog-quiet);font-size:.78rem;line-height:1.4}
+.owner-inventory .inventory-detail-view{padding:1.25rem clamp(.9rem,2.5vw,1.5rem)}
+.owner-inventory .inventory-detail-view>a{display:inline-flex;min-height:44px;align-items:center;font-weight:650}
+.owner-inventory .inventory-detail-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(14rem,1fr);gap:1.25rem;align-items:start}
+.owner-inventory .inventory-boundary{color:var(--catalog-quiet);font-size:.85rem;line-height:1.5;margin:1.1rem 0 0;border-top:1px solid var(--catalog-line);padding-top:.9rem}
+@media(max-width:900px){
+  .owner-inventory .inventory-editor-workspace,.owner-inventory .inventory-detail-grid{grid-template-columns:minmax(0,1fr)}
+  .owner-inventory .inventory-readiness{position:static}
+}

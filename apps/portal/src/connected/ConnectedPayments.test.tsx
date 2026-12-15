@@ -24,7 +24,7 @@ const snapshot: OwnerOperations = { tenantId: tenant, timezone: "America/New_Yor
 const config = { url: "https://identity.example.test", publishableKey: "sb_publishable_fixture", tenantId: "", bookingApiOrigin: "https://api.example.test" };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 const change = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
-function signIn(role = "BUSINESS_OWNER", enabled = true, attention = true) {
+function signIn(role = "BUSINESS_OWNER", enabled = true, attention = true, path = "/payments") {
   for (const flag of ["OWNER_INVENTORY", "OPERATING_SETTINGS", "OWNER_CALENDAR", "OWNER_OPERATIONS"])
     vi.stubEnv(`VITE_${flag}_STAGING`, String(enabled));
   vi.stubEnv("VITE_OWNER_SETUP_STAGING", "false");
@@ -45,7 +45,7 @@ function signIn(role = "BUSINESS_OWNER", enabled = true, attention = true) {
     if (url.pathname === "/api/payment-attention") return Response.json({ ok: true, data: { tenantId: tenant, items: [], nextCursor: null } });
     throw Error("Unexpected fixture request");
   }));
-  render(<MemoryRouter initialEntries={["/payments"]}><ConnectedPortal config={config} staging /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={[path]}><ConnectedPortal config={config} staging /></MemoryRouter>);
   change("Email", "fixture@example.test"); change("Password", "fixture");
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   return { reads, fail: (code: number) => { status = code; } };
@@ -63,7 +63,7 @@ it("shows distinct provider states and the recorded currencies; composes filters
   change("Provider state", "processing"); change("Booking date from", "2026-12-10"); change("Booking date to", "2026-12-10");
   change("Search payments", id(22));
   expect(screen.getByText("1 of 6 payment records")).toBeVisible();
-  expect(table.getByRole("link", { name: "Open payment information for Fixture 2" })).toHaveAttribute("href", `/bookings/${id(12)}#payment`);
+  expect(table.getByRole("link", { name: "Open payment information for Fixture 2" })).toHaveAttribute("href", `/payments/${id(22)}?state=processing&from=2026-12-10&to=2026-12-10&search=${id(22)}`);
   change("Booking date from", "2026-12-11"); expect(screen.getByText(/Enter a valid date range/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Clear filters" })); expect(screen.getByText("6 of 6 payment records")).toBeVisible();
   expect(reads.filter(path => path === "/api/owner-operations")).toHaveLength(1);
@@ -93,4 +93,24 @@ it("refreshes through a GET, withholds stale rows on failure, and clears records
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await screen.findByRole("button", { name: "Sign in" });
   expect(screen.queryByRole("table")).toBeNull();
+});
+
+it("resolves the exact payment, links its booking, and retains filters when returning", async () => {
+  const { reads, fail } = signIn("BUSINESS_OWNER", true, false, `/payments/${id(25)}?state=unknown`);
+  expect(await screen.findByRole("heading", { name: "Payment record" })).toBeVisible();
+  expect(screen.getByText("Recorded state: Unknown")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open related booking" })).toHaveAttribute("href", `/bookings/${id(15)}#payment`);
+  expect(screen.getByText(/USD\s50\.00/)).toBeVisible();
+  expect(screen.getByRole("link", { name: /Back to payments/ })).toHaveAttribute("href", "/payments?state=unknown");
+  fail(503); fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+  expect(await screen.findByText(/Payment records could not be verified/)).toBeVisible();
+  expect(screen.queryByText("Fixture 5")).toBeNull();
+  expect(reads).toEqual(Array(2).fill("/api/owner-operations"));
+});
+
+it("does not read a direct payment detail for staff with historical attention access", async () => {
+  const { reads } = signIn("BUSINESS_STAFF", true, true, `/payments/${id(25)}`);
+  expect(await screen.findByText(/Booking-linked payment records are unavailable/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Refresh status" })).toBeNull();
+  expect(reads).toEqual([]);
 });

@@ -1,52 +1,65 @@
+import { PortalIcon } from "../../components/icons";
 import { LxHeader, LxPill } from "./shared";
 import "./platform.css";
+import "./owner-pages.css";
 
-/** Front-end layout for Policies & Agreements (design preview, sample records). */
-
-const POLICIES = [
-  { name: "Terms of Service", updated: "Nov 12, 2026", version: "v4.2", status: "Active", tone: "green", body: "Booking, cancellation and liability terms shown at checkout." },
-  { name: "Privacy Policy", updated: "Oct 30, 2026", version: "v2.8", status: "Active", tone: "green", body: "How customer details are stored and used for bookings." },
-  { name: "Cancellation Policy", updated: "Nov 04, 2026", version: "v1.9", status: "Active", tone: "green", body: "Free changes up to 24 hours before the appointment." },
-  { name: "Refund Policy", updated: "Sep 18, 2026", version: "v1.3", status: "Active", tone: "green", body: "Deposits are refundable up to 48 hours before the slot." },
-  { name: "Deposit Policy", updated: "Dec 08, 2026", version: "v1.0", status: "Draft", tone: "amber", body: "20% deposit required for bookings over $250." },
-];
-
+/**
+ * Owner 23 — Policies & Agreements. Versioned customer terms, explicit
+ * publication and acceptance requirements. Honest state: no policy register is
+ * connected, so the library, its filters, the editor and every publish or
+ * draft write are unavailable. Nothing on this page changes customer terms.
+ */
 export function PoliciesPage() {
-  return (
-    <div>
-      <LxHeader title="Policies & Agreements" subtitle="The terms customers accept when they book with your business.">
-        <button type="button">Preview as customer</button>
-        <button type="button" className="lx-primary">+ New policy</button>
-      </LxHeader>
+  return <div className="owp">
+    <LxHeader title="Policies & Agreements" subtitle="Versioned customer terms, publication and acceptance requirements." eyebrow="Management / Policies" />
+    <p className="owp-scope" role="note">Local demo · no policy register is connected. Nothing on this page changes customer terms.</p>
 
-      <div className="lx-split">
-        <section className="lx-panel">
-          <div className="lx-panel-head"><h2>Published policies</h2><LxPill tone="green">4 active</LxPill></div>
-          <ul className="lx-list">
-            {POLICIES.map(policy => (
-              <li className="lx-row" key={policy.name}>
-                <span className="lx-doc-icon" aria-hidden="true">§</span>
-                <span className="lx-row-main"><strong>{policy.name}</strong><small>{policy.body}</small></span>
-                <span className="lx-row-meta">
-                  <LxPill tone={policy.tone}>{policy.status}</LxPill>
-                  <small className="lx-muted">{policy.version}</small>
-                  <button type="button">Edit</button>
-                </span>
-              </li>
-            ))}
-          </ul>
+    <div className="owp-grid">
+      <div>
+        <section className="lx-panel" aria-labelledby="policy-library-heading">
+          <header className="owp-panel-head">
+            <span className="owp-icon"><PortalIcon name="documents" size={19} /></span>
+            <div>
+              <h2 id="policy-library-heading">Policy library</h2>
+              <p>Policies, versions, scope and status</p>
+            </div>
+            <LxPill tone="grey">Unavailable</LxPill>
+          </header>
+          <div className="owp-empty" role="status">
+            <strong>No policy source connected</strong>
+            <p>Saved policies, versions, scope and acceptance status are not recorded in this workspace, so the search, scope and status filters are not available.</p>
+          </div>
         </section>
-
-        <section className="lx-panel">
-          <div className="lx-panel-head"><h2>Agreement settings</h2></div>
-          <ul className="lx-list">
-            <li className="lx-row"><span className="lx-row-main"><strong>Require acceptance at checkout</strong><small>Customers tick a box before paying</small></span><LxPill tone="green">On</LxPill></li>
-            <li className="lx-row"><span className="lx-row-main"><strong>Email a signed copy</strong><small>Sent with the booking confirmation</small></span><LxPill tone="green">On</LxPill></li>
-            <li className="lx-row"><span className="lx-row-main"><strong>Keep version history</strong><small>Every edit is stored with a timestamp</small></span><LxPill tone="green">On</LxPill></li>
-          </ul>
-          <p className="lx-muted" style={{ marginTop: 12 }}>Last reviewed by Ana Bulia · Dec 08, 2026</p>
+        <section className="lx-panel" aria-labelledby="policy-acceptance-heading">
+          <header className="owp-panel-head">
+            <div>
+              <h2 id="policy-acceptance-heading">Acceptance evidence</h2>
+              <p>Which customer accepted which published version</p>
+            </div>
+          </header>
+          <div className="owp-empty" role="status">
+            <strong>No acceptance records</strong>
+            <p>Acceptance evidence is bound to the published version it was given for. With no connected register, prior acceptance cannot be reviewed, and no version is rewritten retroactively.</p>
+          </div>
+        </section>
+      </div>
+      <div>
+        <section className="lx-panel" aria-labelledby="policy-editor-heading">
+          <header className="owp-panel-head">
+            <span className="owp-icon"><PortalIcon name="form" size={19} /></span>
+            <div>
+              <h2 id="policy-editor-heading">Policy editor</h2>
+              <p>Policy title, version, acceptance and text</p>
+            </div>
+            <LxPill tone="grey">Unavailable</LxPill>
+          </header>
+          <div className="owp-empty center" role="status">
+            <PortalIcon name="documents" size={28} />
+            <strong>No policy selected</strong>
+            <p>Drafting a revision, saving a draft and publishing a version need a connected policy service with explicit version-bound approval. None is available in this workspace.</p>
+          </div>
         </section>
       </div>
     </div>
-  );
+  </div>;
 }

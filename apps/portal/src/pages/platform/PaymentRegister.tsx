@@ -20,7 +20,10 @@ const states = new Map([
 function stateKey(state?: string) {
   return state === undefined ? "unavailable" : states.has(state) ? state : "unknown";
 }
-function providerLabel(provider?: string) {
+export function describePayment(state?: string) {
+  return states.get(stateKey(state))!;
+}
+export function paymentProviderLabel(provider?: string) {
   return provider === "mock" || provider === "staging_mock" ? "Simulated provider" : provider;
 }
 
@@ -48,8 +51,8 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
     return <Link className="payments-open" to={row.href} aria-label={`Open payment information for ${row.bookingReference}`}>Open <span aria-hidden="true">›</span></Link>;
   }
   function providerState(row: PaymentRow) {
-    const [label, tone] = states.get(stateKey(row.state))!;
-    return <><LxPill tone={tone}>{label}</LxPill>{row.provider && <small>{providerLabel(row.provider)}</small>}</>;
+    const [label, tone] = describePayment(row.state);
+    return <><LxPill tone={tone}>{label}</LxPill>{row.provider && <small>{paymentProviderLabel(row.provider)}</small>}</>;
   }
   const amount = (row: PaymentRow) => row.amount ? formatMoney(row.amount, "en-US", "code") : "Unavailable";
   return <div className="owner-payments">
