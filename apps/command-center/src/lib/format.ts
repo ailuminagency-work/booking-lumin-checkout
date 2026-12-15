@@ -14,9 +14,11 @@ export function formatDate(iso: string): string {
   return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+/** UTC date and time with the year, so evidence from different years never reads alike. */
 export function formatTimestamp(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleString("en-US", {
+    year: "numeric",
     month: "short",
     day: "numeric",
     hour: "2-digit",

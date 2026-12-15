@@ -21,7 +21,7 @@ export default function Release() {
         points={[
           "No environment matrix is shown — exact source SHAs, deployed revisions, and schema heads live in the deployment pipeline, not in this app, and are never inferred from branch status.",
           "No promotion gate checklist is shown — CI results, schema parity, acceptance evidence, and rollback plans must come from verified external systems.",
-          "No promote or rollback buttons exist — release promotion is not a Base44 frontend action and no authorized release workflow is connected here.",
+          "No promote or rollback buttons exist — release promotion is not a Command Center action and no authorized release workflow is connected here.",
           "Deployment status of any environment is never claimed from this screen.",
         ]}
       />

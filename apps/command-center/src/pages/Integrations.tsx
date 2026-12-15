@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Chart } from "../components/Chart";
-import { Unavailable } from "../components/PageKit";
+import { DataTable, SampleOnlyNote, Unavailable, focusFirstControl } from "../components/PageKit";
 import {
   adapterHealthSnapshots,
   apiFailureRateByMonth,
@@ -67,6 +67,8 @@ export default function Integrations() {
 
   const selectedAdapter = adapters.find((a) => a.kind === selected) ?? null;
   const failures = recentFailures();
+  // The latest check time across providers, never just the first provider's.
+  const observedAt = adapters.map((a) => a.checkedAt).sort().at(-1);
   const failureRates = apiFailureRateByMonth();
   const labels = months().map(shortMonthLabel);
   const filtersActive = providerFilter !== "all" || statusFilter !== "all" || unmatchedProvider !== null;
@@ -81,7 +83,10 @@ export default function Integrations() {
     setSearchParams(params, { replace: true });
   }
 
+  const toolbar = useRef<HTMLDivElement>(null);
+
   function clearFilters() {
+    focusFirstControl(toolbar.current);
     setStatusFilter("all");
     setSearchParams(new URLSearchParams(), { replace: true });
   }
@@ -91,11 +96,11 @@ export default function Integrations() {
       <header className="page-header">
         <h1 id="integrations-heading">Integration monitoring</h1>
         <p className="page-subtitle">
-          Recorded provider observations, platform-wide. Connection status does not confirm delivery.
+          Sample provider observations, platform-wide. Connection status does not confirm delivery.
         </p>
         <p className="page-actions">
           <span className="observed-at">
-            Observed {adapters[0] ? formatTimestamp(adapters[0].checkedAt) : "—"} UTC · demo snapshot
+            Observed {observedAt ? formatTimestamp(observedAt) : "—"} UTC · sample snapshot
           </span>
           <Link className="btn btn-ghost" to="/health">
             Open system health
@@ -103,7 +108,7 @@ export default function Integrations() {
         </p>
       </header>
 
-      <div className="toolbar" aria-label="Filter provider health">
+      <div className="toolbar" role="group" aria-label="Filter provider health" ref={toolbar}>
         <label className="toolbar-field">
           <span>Provider</span>
           <select
@@ -156,8 +161,7 @@ export default function Integrations() {
         </p>
       ) : null}
 
-      <div className="table-wrap">
-        <table className="data-table">
+      <DataTable label="Sample provider observations">
           <thead>
             <tr>
               <th>Provider</th>
@@ -173,7 +177,7 @@ export default function Integrations() {
           <tbody>
             {rows.map((a) => (
               <tr key={a.kind}>
-                <td>{a.provider}</td>
+                <td id={`provider-${a.kind}`}>{a.provider}</td>
                 <td>
                   <span
                     className="unavailable-marker"
@@ -193,10 +197,12 @@ export default function Integrations() {
                 <td className="num">{formatCount(a.p95LatencyMs)} ms</td>
                 <td>{formatTimestamp(a.checkedAt)}</td>
                 <td>
+                  {/* Named "Open" like the other row actions; the provider is its description. */}
                   <button
                     type="button"
                     className="btn btn-ghost"
                     aria-pressed={selected === a.kind}
+                    aria-describedby={`provider-${a.kind}`}
                     onClick={() => setSelected(a.kind)}
                   >
                     {selected === a.kind ? "Viewing" : "Open"}
@@ -212,8 +218,7 @@ export default function Integrations() {
               </tr>
             ) : null}
           </tbody>
-        </table>
-      </div>
+      </DataTable>
 
       {selectedAdapter ? (
         <article className="panel" aria-live="polite">
@@ -231,7 +236,7 @@ export default function Integrations() {
               </dd>
             </div>
             <div className="kv-row">
-              <dt>Delivery state</dt>
+              <dt>Errors (24h)</dt>
               <dd>{formatCount(selectedAdapter.errorCount24h)} errors in the last 24 hours</dd>
             </div>
             <div className="kv-row">
@@ -245,13 +250,13 @@ export default function Integrations() {
             <div className="kv-row">
               <dt>Business scope</dt>
               <dd>
-                <Unavailable reason="This observation is recorded platform-wide; per-business connection records are not part of this dataset." />
+                <Unavailable reason="This observation is platform-wide; per-business connection records are not part of this dataset." />
               </dd>
             </div>
             <div className="kv-row">
               <dt>Revoked token</dt>
               <dd>
-                <Unavailable reason="A recorded aggregate adapter state cannot distinguish a revoked credential from any other outage." />
+                <Unavailable reason="An aggregate adapter state cannot distinguish a revoked credential from any other outage." />
               </dd>
             </div>
             <div className="kv-row">
@@ -274,8 +279,8 @@ export default function Integrations() {
             </div>
           </dl>
           <p className="panel-note">
-            A recorded connection status is an observation at check time — it does not confirm that
-            provider delivery is currently succeeding. Recorded delivery events are in{" "}
+            A connection status is an observation at check time — it does not confirm that provider
+            delivery is currently succeeding. Sample failure events are in{" "}
             <Link className="link" to="/audit">
               audit &amp; incidents
             </Link>
@@ -298,7 +303,7 @@ export default function Integrations() {
           <Chart
             variant="line"
             labels={labels}
-            formatValue={(v) => `${v.toFixed(2)}%`}
+            formatValue={(v, digits) => `${v.toFixed(Math.max(2, digits))}%`}
             padLeft={56}
             series={[
               {
@@ -307,15 +312,20 @@ export default function Integrations() {
                 color: "#d946ef",
               },
             ]}
-            ariaLabel="Line chart of monthly platform API failure rate in percent over the last 12 recorded months"
+            ariaLabel="Line chart of monthly sample platform API failure rate in percent over the last 12 months"
           />
         </article>
         <article className="panel">
-          <h2 className="panel-title">Latest recorded delivery issues</h2>
+          <h2 className="panel-title">Latest platform failures</h2>
           <p className="panel-note">
-            Most recent {Math.min(failures.length, 5)} events from the operational feed — booking
-            references only, never customer identity.
+            The {Math.min(failures.length, 5)} most recent events in the sample failure feed,
+            platform-wide. Events do not name a provider, so they are not specific to the provider
+            under investigation. Booking references only, never customer identity.
           </p>
+          <SampleOnlyNote>
+            These per-business failure events and their booking references exist only in the
+            demo&rsquo;s sample dataset.
+          </SampleOnlyNote>
           <ul className="timeline">
             {failures.slice(0, 5).map((f) => (
               <li key={f.id} className={`timeline-item sev-${f.severity}`}>

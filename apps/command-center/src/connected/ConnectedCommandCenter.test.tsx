@@ -195,6 +195,7 @@ it("keeps a transient aggregate failure retryable without asking the administrat
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Unable to load aggregates. Refresh to try again.");
   expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Refresh" })).not.toHaveAttribute("aria-disabled");
   expect(screen.queryByRole("heading", { name: "Business growth" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
   expect(document.body).not.toHaveTextContent("private-transport-detail");
@@ -220,6 +221,7 @@ it("bounds a stalled aggregate read and ignores its late unauthorized response a
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     expect(screen.getByRole("alert")).toHaveTextContent("Aggregates took too long to load. Refresh to try again.");
     expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Refresh" })).not.toHaveAttribute("aria-disabled");
     await act(async () => { refresh(); });
     expect(screen.getByRole("heading", { name: "Business growth" })).toBeVisible();
 

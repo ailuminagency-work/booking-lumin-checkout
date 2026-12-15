@@ -1,7 +1,7 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Chart } from "../components/Chart";
-import { DataViewNote, Unavailable } from "../components/PageKit";
+import { DataTable, DataViewNote, SampleOnlyNote, Unavailable, focusFirstControl } from "../components/PageKit";
 import {
   bookingStateTotals,
   cancellationRateByMonth,
@@ -17,15 +17,17 @@ import type { MonthKey, TenantInfo } from "../data/platformData";
 import { formatCount, usd } from "../lib/format";
 
 /**
- * COMMAND 04 — Platform bookings.
+ * COMMAND 04 — Platform bookings (demo only).
  *
- * The dataset records reservations only as monthly aggregate counts per
- * business (bookings, cancellations, refunds, merchant volume). This screen
- * offers exactly the filters those aggregates can honour — period
- * (`?month=YYYY-MM`, the target of the overview links) and business — and
- * states plainly that a per-reservation register (reference, offering, payment
- * state) does not exist. Staff scope is read-only: no booking, payment or
- * refund override is rendered, and cross-tenant export is unauthorized.
+ * The sample dataset holds reservations only as monthly counts per business
+ * (bookings, cancellations, refunds, merchant volume). This screen offers
+ * exactly the filters those figures can honour — period (`?month=YYYY-MM`, the
+ * target of the overview links) and business — and states plainly that a
+ * per-reservation register (reference, offering, payment state) is not
+ * available to platform staff. The per-business breakdown exists only in the
+ * sample: staff read the aggregate views, which carry no business identity
+ * (D-010, SI-15). Staff scope is read-only: no booking, payment or refund
+ * override is rendered, and cross-tenant export is unauthorized.
  */
 
 type Period = "all" | MonthKey;
@@ -52,7 +54,7 @@ const pct = (numerator: number, denominator: number): number | null =>
 const pctText = (value: number | null): string => (value === null ? "—" : `${value.toFixed(1)}%`);
 
 const periodText = (period: Period): string =>
-  period === "all" ? "trailing 12 recorded months" : `recorded month ${period}`;
+  period === "all" ? "trailing 12 sample months" : `sample month ${period}`;
 
 export default function Bookings() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -148,7 +150,9 @@ export default function Bookings() {
     : refundRateByMonth();
 
   const filtersActive = period !== "all" || businessFilter !== "all" || unknownMonth;
+  const toolbar = useRef<HTMLDivElement>(null);
   function clearFilters() {
+    focusFirstControl(toolbar.current);
     setBusinessFilter("all");
     setExpanded(null);
     selectPeriod("all");
@@ -163,27 +167,28 @@ export default function Bookings() {
         </p>
         <p className="page-actions">
           <span className="observed-at">
-            Recorded monthly aggregates per business · USD · read-only staff scope
+            Sample monthly figures per business · USD · demo only
           </span>
         </p>
       </header>
 
       <DataViewNote>
-        Reservations are recorded as monthly aggregates per business. The period and business
-        filters below re-scope those recorded aggregates only — they never query individual
-        reservations. A per-reservation register (reference, offering, payment state) is not part of
-        this dataset, so no reference search or status filter is offered, and no export is available.
+        In this sample, reservations appear only as monthly figures per business. The period and
+        business filters below re-scope those sample figures only — they never query individual
+        reservations. A per-reservation register (reference, offering, payment state) is not
+        available to platform staff, so no reference search or status filter is offered, and no
+        export is available.
       </DataViewNote>
 
       {unknownMonth ? (
         <p className="panel-note" role="status">
-          No recorded month matches “{monthParam}”. This dataset records{" "}
+          No recorded month matches “{monthParam}”. The sample covers{" "}
           {recordedMonths[0] ?? "—"} through {recordedMonths[recordedMonths.length - 1] ?? "—"}, so
-          all recorded months are shown instead. Nothing is extrapolated for the requested month.
+          all 12 sample months are shown instead. Nothing is extrapolated for the requested month.
         </p>
       ) : null}
 
-      <div className="toolbar" role="search" aria-label="Filter recorded booking aggregates">
+      <div className="toolbar" role="search" aria-label="Filter sample booking figures" ref={toolbar}>
         <label className="toolbar-field">
           <span>Period</span>
           <select
@@ -191,7 +196,7 @@ export default function Bookings() {
             value={period}
             onChange={(e) => selectPeriod(e.target.value)}
           >
-            <option value="all">All 12 recorded months</option>
+            <option value="all">All 12 sample months</option>
             {recordedMonths.map((m) => (
               <option key={m} value={m}>
                 {m}
@@ -241,14 +246,14 @@ export default function Bookings() {
           <h2 className="tile-label">Cancelled</h2>
           <p className="tile-value">{formatCount(totals.cancelled)}</p>
           <p className="tile-caption">
-            {pctText(pct(totals.cancelled, totals.total))} of recorded bookings
+            {pctText(pct(totals.cancelled, totals.total))} of sample bookings
           </p>
         </article>
         <article className="tile">
           <h2 className="tile-label">Refunded</h2>
           <p className="tile-value">{formatCount(totals.refunded)}</p>
           <p className="tile-caption">
-            {pctText(pct(totals.refunded, totals.total))} of recorded bookings
+            {pctText(pct(totals.refunded, totals.total))} of sample bookings
           </p>
         </article>
       </div>
@@ -256,7 +261,7 @@ export default function Bookings() {
       <article className="panel">
         <h2 className="panel-title">Cancellation &amp; refund rates by month</h2>
         <p className="panel-note">
-          Twelve recorded months for {scopeName}. Tiles and the table below are scoped to{" "}
+          Twelve sample months for {scopeName}. Tiles and the table below are scoped to{" "}
           {periodText(period)}; this chart keeps the full 12 months for context.
         </p>
         <div className="legend">
@@ -270,27 +275,30 @@ export default function Bookings() {
         <Chart
           variant="line"
           labels={labels}
-          formatValue={(v) => `${v.toFixed(1)}%`}
+          formatValue={(v, digits) => `${v.toFixed(Math.max(1, digits))}%`}
           padLeft={56}
           series={[
             { name: "Cancellation rate", values: cancelRates.map((r) => r.ratePct), color: "#d97706" },
             { name: "Refund rate", values: refundRates.map((r) => r.ratePct), color: "#dc2626" },
           ]}
-          ariaLabel={`Line chart of monthly cancellation and refund rates in percent over 12 recorded months for ${scopeName}, latest cancellation rate ${pctText(cancelRates[cancelRates.length - 1]?.ratePct ?? null)} and refund rate ${pctText(refundRates[refundRates.length - 1]?.ratePct ?? null)}`}
+          ariaLabel={`Line chart of monthly cancellation and refund rates in percent over 12 sample months for ${scopeName}, latest cancellation rate ${pctText(cancelRates[cancelRates.length - 1]?.ratePct ?? null)} and refund rate ${pctText(refundRates[refundRates.length - 1]?.ratePct ?? null)}`}
         />
       </article>
 
       <article className="panel">
         <h2 className="panel-title">
-          Per-business breakdown — {period === "all" ? "12 recorded months" : period}
+          Per-business breakdown — {period === "all" ? "12 sample months" : period}
         </h2>
+        <SampleOnlyNote>
+          This per-business breakdown — bookings, cancellations, refunds and GMV for named
+          businesses — exists only in the demo&rsquo;s sample dataset.
+        </SampleOnlyNote>
         <p className="panel-note">
-          {selectedRow ? `Scoped to ${selectedRow.tenant.name}` : "All recorded businesses"} ·
-          aggregates recorded per business. GMV is merchant volume, not Lumin revenue. Select a row’s
-          details for the recorded figures behind it.
+          {selectedRow ? `Scoped to ${selectedRow.tenant.name}` : "All sample businesses"} · figures
+          per business. GMV is merchant volume, not Lumin revenue. Select a row’s details for the
+          sample figures behind it.
         </p>
-        <div className="table-wrap">
-          <table className="data-table">
+        <DataTable label={`Sample per-business booking figures, ${periodText(period)}`}>
             <thead>
               <tr>
                 <th>Business</th>
@@ -355,7 +363,7 @@ export default function Bookings() {
                               <div className="kv-row">
                                 <dt>Completed</dt>
                                 <dd>
-                                  {formatCount(row.completed)} — recorded bookings without a
+                                  {formatCount(row.completed)} — sample bookings without a
                                   cancellation or refund
                                 </dd>
                               </div>
@@ -382,13 +390,13 @@ export default function Bookings() {
                               <div className="kv-row">
                                 <dt>Reservation reference</dt>
                                 <dd>
-                                  <Unavailable reason="Individual reservations are not recorded; only monthly aggregates per business exist, so no reference can be resolved." />
+                                  <Unavailable reason="Individual reservations are not recorded in this sample dataset, and platform staff cannot read individual reservations in the connected console (aggregate views only, D-010), so no reference can be resolved." />
                                 </dd>
                               </div>
                               <div className="kv-row">
                                 <dt>Payment state</dt>
                                 <dd>
-                                  <Unavailable reason="Payment state is not recorded per reservation, so an unknown payment cannot be distinguished from a settled one." />
+                                  <Unavailable reason="Payment state is not recorded per reservation in this sample, and platform staff cannot read payment records, so an unknown payment cannot be distinguished from a settled one." />
                                 </dd>
                               </div>
                               <div className="kv-row">
@@ -414,14 +422,13 @@ export default function Bookings() {
                 <tr>
                   <td colSpan={7}>
                     <p className="empty-state">
-                      No recorded business aggregates match the current filters.
+                      No sample businesses match the current filters.
                     </p>
                   </td>
                 </tr>
               ) : null}
             </tbody>
-          </table>
-        </div>
+        </DataTable>
       </article>
 
       <article className="panel">
@@ -434,25 +441,25 @@ export default function Bookings() {
           <div className="kv-row">
             <dt>Reference search</dt>
             <dd>
-              <Unavailable reason="Individual reservations are not recorded, so no booking reference can be searched or resolved." />
+              <Unavailable reason="Platform staff read aggregate views only (D-010), so no booking reference can be searched or resolved." />
             </dd>
           </div>
           <div className="kv-row">
             <dt>Status filter</dt>
             <dd>
-              <Unavailable reason="Booking status is recorded only as monthly aggregate counts; rows cannot be filtered by a per-booking state." />
+              <Unavailable reason="Booking status is available only as monthly counts; rows cannot be filtered by a per-booking state." />
             </dd>
           </div>
           <div className="kv-row">
             <dt>Offering column</dt>
             <dd>
-              <Unavailable reason="Offering and service records are not part of this aggregate dataset." />
+              <Unavailable reason="Offering and service records are not available to platform staff." />
             </dd>
           </div>
           <div className="kv-row">
             <dt>Unknown payment</dt>
             <dd>
-              <Unavailable reason="Payment state per reservation is not recorded, so an unknown payment is indistinguishable from a settled one and is never reported as either." />
+              <Unavailable reason="Payment state per reservation is not available to platform staff, so an unknown payment is indistinguishable from a settled one and is never reported as either." />
             </dd>
           </div>
           <div className="kv-row">
@@ -469,8 +476,8 @@ export default function Bookings() {
           </div>
         </dl>
         <p className="panel-note">
-          Original operational identifiers are preserved: each business row keeps the recorded tenant
-          id and slug, and its details are scoped to that record — never to a sample.
+          Every business, id and slug on this screen is fictitious sample data. Each row&rsquo;s
+          details are scoped to that row&rsquo;s own sample business.
         </p>
       </article>
     </section>

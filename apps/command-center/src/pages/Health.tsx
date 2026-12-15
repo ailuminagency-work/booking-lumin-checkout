@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Chart } from "../components/Chart";
-import { Unavailable } from "../components/PageKit";
+import { DataTable, SampleOnlyNote, Unavailable, focusFirstControl } from "../components/PageKit";
 import {
   adapterHealthSnapshots,
   apiFailureRateByMonth,
@@ -13,16 +13,16 @@ import {
 import { formatCount, formatTimestamp } from "../lib/format";
 
 /**
- * COMMAND 06 — System health.
+ * COMMAND 06 — System health (demo only).
  *
- * Every status here comes from a recorded adapter observation
- * (kind, provider, status, 24h error count, p95 latency, check time). The
- * dataset holds no environment identity, no deployed revisions, no liveness
- * or readiness probes, and no release-gate evidence, so those are labelled
- * unavailable rather than inferred. The snapshot is static: there is no
- * refresh action, because re-reading it cannot produce a new observation,
- * and no restart/deploy control, because no approved operational workflow
- * exists in this Command Center.
+ * Every status here comes from a sample adapter observation (kind, provider,
+ * status, 24h error count, p95 latency, check time). The sample holds no
+ * environment identity, no deployed revisions, no liveness or readiness
+ * probes, and no release-gate evidence, so those are labelled unavailable
+ * rather than inferred. The snapshot is static: there is no refresh action,
+ * because re-reading it cannot produce a new observation, and no
+ * restart/deploy control, because no approved operational workflow exists in
+ * this Command Center.
  */
 
 type StatusFilter = "all" | AdapterHealthSnapshot["status"];
@@ -35,11 +35,13 @@ export default function Health() {
   const labels = months().map(shortMonthLabel);
   const failures = recentFailures();
   const latestRate = failureRates[failureRates.length - 1];
-  const checkedAt = adapters[0]?.checkedAt;
+  // The latest check time across adapters, never just the first adapter's.
+  const checkedAt = adapters.map((a) => a.checkedAt).sort().at(-1);
   const observationInstants = Array.from(new Set(adapters.map((a) => a.checkedAt)));
   const degradedCount = adapters.filter((a) => a.status === "degraded").length;
   const notOkCount = adapters.filter((a) => a.status !== "ok").length;
   const rows = adapters.filter((a) => statusFilter === "all" || a.status === statusFilter);
+  const toolbar = useRef<HTMLDivElement>(null);
 
   return (
     <section aria-labelledby="health-heading">
@@ -48,7 +50,7 @@ export default function Health() {
         <p className="page-subtitle">Integration adapters, API reliability, and recent failures</p>
         <p className="page-actions">
           <span className="observed-at">
-            Observed {checkedAt ? formatTimestamp(checkedAt) : "—"} UTC · demo snapshot
+            Observed {checkedAt ? formatTimestamp(checkedAt) : "—"} UTC · sample snapshot
           </span>
           <Link className="btn btn-ghost" to="/integrations">
             Investigate providers
@@ -57,10 +59,11 @@ export default function Health() {
       </header>
 
       <p className="panel-note data-view-note">
-        Statuses derive from recorded adapter observations and API counters only. Service revisions,
-        environment identity (staging/production), live uptime, and dependency telemetry are not
-        recorded in this dataset — they are never fabricated here. This is a static demo snapshot:
-        there is no refresh action because re-querying the snapshot cannot produce new observations.
+        <span className="note-tag">Sample data</span>
+        Statuses come from the sample&rsquo;s adapter observations and API counters only. Service
+        revisions, environment identity (staging/production), live uptime and dependency telemetry
+        are not part of the sample, so none is shown. This is a static sample snapshot: there is no
+        refresh action because re-querying the snapshot cannot produce new observations.
       </p>
 
       <div className="tile-grid">
@@ -111,10 +114,11 @@ export default function Health() {
       <article className="panel">
         <h2 className="panel-title">Service inventory</h2>
         <p className="panel-note">
-          Recorded adapter observations with status and check time. Deployed revisions and
-          environment identity are not part of this dataset.
+          Sample adapter observations with their status; check times are listed under the sample
+          observations below. Deployed revisions and environment identity are not part of this
+          dataset.
         </p>
-        <div className="toolbar" aria-label="Filter service inventory">
+        <div className="toolbar" role="group" aria-label="Filter service inventory" ref={toolbar}>
           <label className="toolbar-field">
             <span>State</span>
             <select
@@ -135,7 +139,15 @@ export default function Health() {
             </select>
           </label>
           {statusFilter !== "all" ? (
-            <button type="button" className="btn btn-ghost" onClick={() => setStatusFilter("all")}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                // The button removes itself; keep focus in the filter bar.
+                focusFirstControl(toolbar.current);
+                setStatusFilter("all");
+              }}
+            >
               Clear filter
             </button>
           ) : null}
@@ -147,8 +159,7 @@ export default function Health() {
           An environment filter cannot be applied: this dataset records no staging/production
           identity for any observation, so no environment can be claimed for a row.
         </p>
-        <div className="table-wrap">
-          <table className="data-table">
+        <DataTable label="Sample service inventory">
             <thead>
               <tr>
                 <th>Service</th>
@@ -195,18 +206,17 @@ export default function Health() {
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={5}>
-                    <p className="empty-state">No recorded service matches the current state filter.</p>
+                    <p className="empty-state">No sample service matches the current state filter.</p>
                   </td>
                 </tr>
               ) : null}
             </tbody>
-          </table>
-        </div>
+        </DataTable>
       </article>
 
       <div className="panel-grid">
         <article className="panel">
-          <h2 className="panel-title">Recorded observations</h2>
+          <h2 className="panel-title">Sample observations</h2>
           <dl className="kv-list">
             <div className="kv-row">
               <dt>Observed at</dt>
@@ -216,7 +226,7 @@ export default function Health() {
               <dt>Observation instants</dt>
               <dd>
                 {observationInstants.length} distinct check time
-                {observationInstants.length === 1 ? "" : "s"} across {adapters.length} recorded
+                {observationInstants.length === 1 ? "" : "s"} across {adapters.length} sample
                 adapter observation{adapters.length === 1 ? "" : "s"}
               </dd>
             </div>
@@ -246,7 +256,7 @@ export default function Health() {
             </div>
           </dl>
           <p className="panel-note">
-            Provider-level investigation, including delivery state, lives in{" "}
+            Provider-level investigation lives in{" "}
             <Link className="link" to="/integrations">
               integration monitoring
             </Link>
@@ -261,20 +271,20 @@ export default function Health() {
         <article className="panel">
           <h2 className="panel-title">Dependency and telemetry states</h2>
           <p className="panel-note">
-            States the reference screen distinguishes. Only the ones this dataset can measure carry a
+            States the reference screen distinguishes. Only the ones the sample can measure carry a
             value; the rest are labelled, never inferred.
           </p>
           <ul className="context-list">
             <li>
               <span>Degraded dependency</span>
               <span className="context-value">
-                {degradedCount} of {adapters.length} adapters recorded degraded
+                {degradedCount} of {adapters.length} sample adapters degraded
               </span>
             </li>
             <li>
               <span>Failing observations</span>
               <span className="context-value">
-                {notOkCount} of {adapters.length} adapters recorded not OK
+                {notOkCount} of {adapters.length} sample adapters not OK
               </span>
             </li>
             <li>
@@ -340,7 +350,7 @@ export default function Health() {
         <Chart
           variant="line"
           labels={labels}
-          formatValue={(v) => `${v.toFixed(2)}%`}
+          formatValue={(v, digits) => `${v.toFixed(Math.max(2, digits))}%`}
           padLeft={56}
           series={[
             {
@@ -349,18 +359,21 @@ export default function Health() {
               color: "#dc2626",
             },
           ]}
-          ariaLabel={`Line chart of monthly API failure rate in percent over 12 months, latest ${latestRate ? latestRate.ratePct.toFixed(2) : "0"} percent`}
+          ariaLabel={`Line chart of monthly sample API failure rate in percent over 12 months, latest ${latestRate ? latestRate.ratePct.toFixed(2) : "0"} percent`}
         />
       </article>
 
       <article className="panel">
         <h2 className="panel-title">Recent failures</h2>
         <p className="panel-note">
-          Last {failures.length} platform failures. Booking references only — customer identity is
-          never surfaced here.
+          Last {failures.length} platform failures in the sample feed. Booking references only —
+          customer identity is never surfaced here.
         </p>
-        <div className="table-wrap">
-          <table className="data-table">
+        <SampleOnlyNote>
+          These per-business failure events and their booking references exist only in the
+          demo&rsquo;s sample dataset.
+        </SampleOnlyNote>
+        <DataTable label="Recent sample platform failures">
             <thead>
               <tr>
                 <th>Time (UTC)</th>
@@ -390,10 +403,9 @@ export default function Health() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </DataTable>
         <p className="panel-note">
-          These events are the recorded operational feed — read-only and immutable.{" "}
+          These are sample operational events — read-only and immutable.{" "}
           <Link className="link" to="/audit">
             Audit &amp; incidents
           </Link>{" "}

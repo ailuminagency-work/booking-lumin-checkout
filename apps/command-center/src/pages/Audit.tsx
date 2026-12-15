@@ -1,18 +1,27 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { DataTable, SampleOnlyNote, focusFirstControl } from "../components/PageKit";
 import { recentFailures, tenantDirectory, type FailureEvent } from "../data/api";
 import { formatCount, formatTimestamp } from "../lib/format";
 
 /**
- * COMMAND 12 — Audit & incident records.
+ * COMMAND 12 — Audit & incident records (demo only).
  *
- * The only recorded evidence this dataset holds is the operational event feed
- * (platform API failures, webhook rejections, function errors). It is
- * presented honestly as that feed — NOT as an administrative audit log of
- * staff actions, which does not exist here. Events are immutable from this
+ * The only evidence the sample dataset holds is its failure event feed
+ * (booking failures and function errors). It is presented as that feed — NOT
+ * as an administrative audit log of staff actions or as incident records,
+ * neither of which exists here. Each event names a business, never an actor,
+ * and carries a severity, never an outcome. Events are immutable from this
  * screen: no edit or delete controls are rendered, and there is no export
- * because no authorized export workflow exists.
+ * because no authorized export workflow exists. Per-business events exist only
+ * in the sample: staff read aggregate views only (D-010, SI-15).
  */
+
+const KIND_LABELS: Record<FailureEvent["kind"], string> = {
+  booking_failed: "Booking failed",
+  webhook_rejected: "Webhook rejected",
+  function_error: "Function error",
+};
 
 type KindFilter = "all" | FailureEvent["kind"];
 type SeverityFilter = "all" | FailureEvent["severity"];
@@ -32,21 +41,41 @@ export default function Audit() {
     setParams(selected ? { business: selected.tenant.id } : {}, { replace: true });
   }
 
-  const rows = useMemo(
+  // Events in the current business and severity scope, before the kind filter.
+  const scoped = useMemo(
     () =>
       failures.filter(
         (f) =>
-          (kindFilter === "all" || f.kind === kindFilter) &&
           (severityFilter === "all" || f.severity === severityFilter) &&
           (businessFilter === "all" || f.tenantName === businessFilter),
       ),
-    [failures, kindFilter, severityFilter, businessFilter],
+    [failures, severityFilter, businessFilter],
+  );
+  const rows = useMemo(
+    () => scoped.filter((f) => kindFilter === "all" || f.kind === kindFilter),
+    [scoped, kindFilter],
+  );
+
+  // Every known event kind, each with the number of rows choosing it would show
+  // under the other filters. A kind with no events in that scope reads "(0)"
+  // rather than disappearing, so a chosen kind always stays visible and choosing
+  // it shows exactly the count its option promised.
+  const kinds = useMemo(
+    () =>
+      (Object.keys(KIND_LABELS) as FailureEvent["kind"][]).map((kind) => ({
+        kind,
+        count: scoped.filter((f) => f.kind === kind).length,
+      })),
+    [scoped],
   );
 
   const filtersActive =
     kindFilter !== "all" || severityFilter !== "all" || businessFilter !== "all";
 
+  const toolbar = useRef<HTMLDivElement>(null);
+
   function clearFilters() {
+    focusFirstControl(toolbar.current);
     setKindFilter("all");
     setSeverityFilter("all");
     setBusinessFilter("all");
@@ -57,18 +86,25 @@ export default function Audit() {
       <header className="page-header">
         <h1 id="audit-heading">Audit &amp; incident records</h1>
         <p className="page-subtitle">
-          Recorded operational event feed — read-only, immutable from this screen.
+          Sample operational events, not audit or incident records — read-only, immutable from this
+          screen.
         </p>
       </header>
 
       <p className="panel-note data-view-note">
-        This screen shows the recorded operational event feed: booking attempts, webhook receipts,
-        and function errors observed by the platform. It is not an administrative audit log of staff
-        actions — administrative audit records are not part of this dataset. Events reference
-        businesses by name and bookings by public reference only; customer identity is never present.
+        <span className="note-tag">Sample data</span>
+        This screen shows the demo&rsquo;s sample failure event feed: booking failures and function
+        errors.
+        It is not an administrative audit log of staff actions, and no event here is an incident
+        record — administrative audit and incident records are not part of this dataset. Events name
+        businesses and booking references only; customer identity is never present.
       </p>
+      <SampleOnlyNote>
+        These per-business events, the business filter and the booking references exist only in the
+        demo&rsquo;s sample dataset.
+      </SampleOnlyNote>
 
-      <div className="toolbar" aria-label="Filter event records">
+      <div className="toolbar" role="group" aria-label="Filter event records" ref={toolbar}>
         <label className="toolbar-field">
           <span>Event</span>
           <select
@@ -77,9 +113,11 @@ export default function Audit() {
             onChange={(e) => setKindFilter(e.target.value as KindFilter)}
           >
             <option value="all">All events</option>
-            <option value="booking_failed">Booking failed</option>
-            <option value="webhook_rejected">Webhook rejected</option>
-            <option value="function_error">Function error</option>
+            {kinds.map(({ kind, count }) => (
+              <option key={kind} value={kind}>
+                {KIND_LABELS[kind]} ({count})
+              </option>
+            ))}
           </select>
         </label>
         <label className="toolbar-field">
@@ -90,9 +128,9 @@ export default function Audit() {
             onChange={(e) => setSeverityFilter(e.target.value as SeverityFilter)}
           >
             <option value="all">All severities</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
+            <option value="high">High severity</option>
+            <option value="medium">Medium severity</option>
+            <option value="low">Low severity</option>
           </select>
         </label>
         <label className="toolbar-field">
@@ -119,16 +157,15 @@ export default function Audit() {
         <span className="toolbar-note">{rows.length} shown</span>
       </div>
 
-      <div className="table-wrap">
-        <table className="data-table">
+      <DataTable label="Sample operational events">
           <thead>
             <tr>
               <th>Time (UTC)</th>
-              <th>Actor</th>
+              <th>Business</th>
               <th>Event</th>
               <th>Code</th>
               <th>Booking ref</th>
-              <th>Outcome</th>
+              <th>Severity</th>
             </tr>
           </thead>
           <tbody>
@@ -152,19 +189,18 @@ export default function Audit() {
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={6}>
-                  <p className="empty-state">No recorded events match the current filters.</p>
+                  <p className="empty-state">No sample events match the current filters.</p>
                 </td>
               </tr>
             ) : null}
           </tbody>
-        </table>
-      </div>
+      </DataTable>
 
       <article className="panel">
-        <h2 className="panel-title">Incident timeline</h2>
+        <h2 className="panel-title">Event timeline</h2>
         <p className="panel-note">
-          The same recorded events, in observation order. Each entry is an observed platform event —
-          interpretation (root cause, incident status) is not part of the record.
+          The same sample events, newest first. Each entry is a sample failure event, not an
+          incident — interpretation (root cause, incident status) is not part of the event.
         </p>
         {rows.length === 0 ? (
           <p className="empty-state">No events match the current filters.</p>
@@ -189,13 +225,13 @@ export default function Audit() {
       </article>
 
       <p className="panel-note">
-        {formatCount(failures.length)} events are recorded in total. No event can be edited, deleted,
-        or exported from this screen: mutation would destroy the integrity of an event record, and no
-        authorized export workflow exists in this Command Center.{" "}
+        {formatCount(failures.length)} sample events in total. No event can be edited, deleted, or
+        exported from this screen: mutation would destroy the integrity of an event record, and no
+        authorized export workflow exists in this Command Center. The{" "}
         <Link className="link" to="/businesses">
-          Business records
+          business directory
         </Link>{" "}
-        link each event context to its recorded directory entry.
+        lists the sample businesses these events name.
       </p>
     </section>
   );
