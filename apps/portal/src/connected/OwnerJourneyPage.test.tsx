@@ -82,10 +82,10 @@ async function start(role='BUSINESS_OWNER'){
 it('saves a conditional draft, requires review before publication, and restores an immutable version through readback',async()=>{
   const {trace,writes,read}=await start();
   await screen.findByRole('tab',{name:'Journey Builder'});
-  expect(screen.getByRole('combobox',{name:'Offering',exact:true})).toHaveAttribute('aria-label','Offering');
+  expect(screen.getByRole('combobox',{name:/^Offering$/})).toHaveAttribute('aria-label','Offering');
   expect(label()).toHaveAttribute('aria-label','Label');
   click('+ Add step');click('Add question');
-  expect(screen.getByRole('combobox',{name:'Show when',exact:true})).toHaveAttribute('aria-label','Show when');
+  expect(screen.getByRole('combobox',{name:/^Show when$/})).toHaveAttribute('aria-label','Show when');
   expect(button('Save draft')).toBeDisabled();
   fill('Where should we park?');
   fireEvent.change(screen.getByLabelText('Show when'),{target:{value:'mobile'}});
@@ -116,7 +116,7 @@ it('saves a conditional draft, requires review before publication, and restores 
   click('Publish');await screen.findByRole('dialog');click('Confirm publication');
   await screen.findByText('Journey published and verified.');
   fireEvent.click(tab('Version History'));
-  expect(screen.getByRole('combobox',{name:'Published version',exact:true})).toHaveAttribute('aria-label','Published version');
+  expect(screen.getByRole('combobox',{name:/^Published version$/})).toHaveAttribute('aria-label','Published version');
   fireEvent.change(screen.getByLabelText('Published version'),{target:{value:first.versionId}});
   click('View published version');
   expect(await screen.findByRole('dialog',{name:'Published version'})).toBeVisible();
