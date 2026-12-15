@@ -27,23 +27,27 @@
 .connected-integrations .ci-quiet,
 .connected-integrations .ci-scope {margin:0;color:var(--ci-quiet);font-size:.875rem;line-height:1.5}
 .connected-integrations .ci-provider {display:grid;gap:6px;min-width:0;padding-top:12px;border-top:1px solid var(--ci-line)}
-.connected-integrations .ci-provider:first-of-type {padding-top:0;border-top:0}
+.connected-integrations .ci-card-head + .ci-provider {padding-top:0;border-top:0}
 .connected-integrations .ci-provider-head {
   display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
 }
-.connected-integrations [data-status] {
-  display:inline-block; padding:5px 11px; border-radius:var(--ops-pill);
+/* operating-settings.css styles every [data-status] inside .operating-settings with the same two-class
+   specificity and loads after this file, so these pills name their containers to keep their own look. */
+.connected-integrations :is(.ci-provider-head,.ci-health-table) [data-status] {
+  display:inline-block; margin:0; padding:5px 11px; border-radius:var(--ops-pill);
   font-size:.8125rem; font-weight:600; line-height:1.4;
   background:var(--ops-panel-raised); color:var(--ops-text);
 }
-.connected-integrations [data-status=CONNECTED] {color:var(--ops-on-accent);background:var(--ops-accent)}
-.connected-integrations :is([data-status=DEGRADED],[data-status=ACTION_REQUIRED],
+.connected-integrations :is(.ci-provider-head,.ci-health-table) [data-status=CONNECTED] {color:var(--ops-on-accent);background:var(--ops-accent)}
+.connected-integrations :is(.ci-provider-head,.ci-health-table) :is([data-status=DEGRADED],[data-status=ACTION_REQUIRED],
   [data-status=UNKNOWN],[data-status=EXPIRED],[data-status=AUTHORIZING]) {background:#fce6bc;color:#623500}
+.connected-integrations .ci-health-table .ci-check {display:block;margin-top:2px;color:var(--ci-quiet);font-size:.8125rem}
 .connected-integrations .ci-guidance {margin:0;font-size:.875rem;line-height:1.5;color:#623500}
 .connected-integrations .ci-details {border-top:1px dashed var(--ci-line);padding-top:8px}
+/* A list item keeps the native open and closed disclosure marker. */
 .connected-integrations .ci-details summary {
-  display:flex; align-items:center; min-height:44px; cursor:pointer;
-  font-size:.875rem; font-weight:600; color:#4b2fd0;
+  display:list-item; min-height:44px; padding-block:11px; box-sizing:border-box; cursor:pointer;
+  font-size:.875rem; font-weight:600; line-height:22px; color:#4b2fd0;
 }
 .connected-integrations .ci-details dl {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));
