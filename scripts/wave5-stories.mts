@@ -22,6 +22,8 @@ export async function detailingJourney(actions){
   const service=catalog.detail;
   const ui=journeyControls(actions,page,auto,service);
   const {button,field,link,title,edit,read,validate,publish,save,custom,label,row}=ui;
+  // The composer's own tabs, located as wave5-controls does. (`tab` below is the second browser tab.)
+  const composerTab=name=>page.getByRole('tab',{name,exact:true});
   await keys(link('Booking Form'));
   await ui.ready();
   const [refreshed]=await Promise.all([
@@ -40,6 +42,20 @@ export async function detailingJourney(actions){
   await edit();
   await title.fill('Discard this label');
   assert.equal(await field('Offering').isDisabled(),true);
+  // The single "Back to overview" gate is gone. While the draft is dirty, check each control it used to protect.
+  assert.equal(await button('Refresh').isDisabled(),true);
+  // Nothing is published yet, so Rollback is not rendered in this state; its dirty guard is checked below, once two
+  // versions exist. Wave 5 builds without VITE_WEBSITE_ADAPTATION_STAGING, so "Website & installation" is never
+  // rendered in this suite. Its dirty guard is covered by OwnerJourneyPage.test.tsx ("keeps Rollback, Refresh and
+  // Website & installation unusable while the draft has unsaved changes"). If this build ever includes it, check
+  // that guard here as well.
+  assert.equal(await button('Website & installation').count(),0,'Website & installation is not part of the Wave 5 build');
+  await composerTab('Version History').click();
+  await page.getByText('No published versions yet.',{exact:true}).waitFor();
+  assert.equal(await button('Rollback').count(),0);
+  await composerTab('Journey Builder').click();
+  await title.waitFor();
+  assert.equal(await title.inputValue(),'Discard this label');
   await link('Services & Pricing').click();
   await page.waitForURL(url=>url.pathname==='/services');
   // History can update before React commits the route. Verify a real
@@ -259,6 +275,15 @@ export async function detailingJourney(actions){
   assert.deepEqual(await read(),rollback);
   check('E · Anonymous, other owner, staff, foreign origin and forged callbacks denied. Protected steps, inventory and schedule guards enforced');
   await title.fill('Revoked owner');
+  // Two versions are published and the first is current again. With the other version selected, the unsaved
+  // edit is the only thing holding Rollback back; Refresh is held the same way.
+  assert.equal(await button('Refresh').isDisabled(),true);
+  await composerTab('Version History').click();
+  await field('Published version').selectOption(versionTwo.activeVersionId);
+  assert.equal(await button('Rollback').isDisabled(),true);
+  await composerTab('Journey Builder').click();
+  await title.waitFor();
+  assert.equal(await title.inputValue(),'Revoked owner');
   assert.equal(revoke(auto),true);
   await button('Save draft').click();
   await button('Sign in').waitFor();

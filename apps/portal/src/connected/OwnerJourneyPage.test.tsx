@@ -6,6 +6,7 @@ import {compileJourney,defaultJourney,inspectJourney,SaveJourney,type JourneyDoc
 import {createRuntimeClient} from '@lumin/runtime-client';
 import {OwnerJourneyPage} from './OwnerJourneyPage';
 import {BookingJourneyComposerPage} from '../pages/platform/BookingJourneyComposer';
+import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 
 const id=(n:number)=>`7c23294a-64be-4e32-b30a-${String(n).padStart(12,'0')}`;
 const tenant=id(1),serviceId=id(2),origin='https://booking-lumin-checkout-staging-staging.up.railway.app';
@@ -158,3 +159,125 @@ it('keeps list and canvas selection aligned while using keyboard tabs and reorde
   expect(screen.queryByRole('button',{name:'Publish'})).toBeNull();
   expect(defaultJourney(service).steps.some(s=>s.kind==='mobile_address')).toBe(true);
 });
+
+// Earlier published forms must stay reachable from every state of the page, through exactly one link.
+const earlierForms=()=>screen.getAllByRole('link',{name:'Earlier forms'});
+function renderPage(settings:Partial<RuntimeClient['settings']>,path='/embed?service='+serviceId){
+  render(<MemoryRouter initialEntries={[path]}>
+    <OwnerJourneyPage client={settings as RuntimeClient['settings']} tenantId={tenant} role="BUSINESS_OWNER" edits={new Map()}/>
+  </MemoryRouter>);
+}
+
+it('links to the earlier forms while the offering is still loading',()=>{
+  renderPage({inventory:()=>new Promise<OwnerInventory>(()=>{})});
+  expect(screen.getByRole('status')).toHaveTextContent('Loading your offering and form');
+  expect(earlierForms()).toHaveLength(1);
+  expect(earlierForms()[0]).toHaveAttribute('href','/embed/legacy');
+});
+
+it('links to the earlier forms when the offering cannot be read',async()=>{
+  renderPage({inventory:()=>Promise.reject(new SettingsError('dependency'))});
+  expect(await screen.findByRole('alert')).toHaveTextContent('We could not verify the booking form');
+  expect(button('Retry')).toBeEnabled();
+  expect(earlierForms()).toHaveLength(1);
+  expect(earlierForms()[0]).toHaveAttribute('href','/embed/legacy');
+});
+
+it('links to the earlier forms when there is no individual offering yet',async()=>{
+  renderPage({inventory:async()=>({...inventory,services:[]})},'/embed');
+  expect(await screen.findByText(/Add an individual offering to start a journey/)).toBeVisible();
+  expect(earlierForms()).toHaveLength(1);
+  expect(earlierForms()[0]).toHaveAttribute('href','/embed/legacy');
+});
+
+it('shows exactly one Earlier forms link on every composer tab and after the session expires',async()=>{
+  const {fail}=await start();
+  await screen.findByRole('tab',{name:'Journey Builder'});
+  for(const name of ['Journey Builder','Step Library','Settings','Version History','Journey Builder']){
+    fireEvent.click(tab(name));
+    const links=earlierForms();
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href','/embed/legacy');
+    // The Settings tab shows the composer's own link. Everywhere else it is the page-level link.
+    expect(links[0]!.closest('[role=tabpanel]')!==null).toBe(name==='Settings');
+  }
+  fill('My pending label');
+  fireEvent.click(tab('Settings'));
+  expect(earlierForms()).toHaveLength(1);
+  fail(401);click('Save draft');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your session expired');
+  expect(screen.queryByRole('tab')).toBeNull();
+  expect(earlierForms()).toHaveLength(1);
+  expect(earlierForms()[0]).toHaveAttribute('href','/embed/legacy');
+});
+
+it('offers no rollback or installation control before a version is published and blocks Refresh while dirty',async()=>{
+  vi.stubEnv('VITE_WEBSITE_ADAPTATION_STAGING','true');
+  try{
+    await start();
+    await screen.findByRole('tab',{name:'Journey Builder'});
+    expect(button('Refresh')).toBeEnabled();
+    expect(screen.getByRole('combobox',{name:'Offering'})).toBeEnabled();
+    fill('Unsaved label');
+    expect(button('Refresh')).toBeDisabled();
+    expect(screen.getByRole('combobox',{name:'Offering'})).toBeDisabled();
+    expect(screen.queryByRole('button',{name:'Website & installation'})).toBeNull();
+    fireEvent.click(tab('Version History'));
+    expect(screen.getByText('No published versions yet.')).toBeVisible();
+    expect(screen.queryByRole('button',{name:'Rollback'})).toBeNull();
+    fireEvent.click(tab('Journey Builder'));
+    expect(label()).toHaveValue('Unsaved label');
+  }finally{vi.unstubAllEnvs();}
+});
+
+it('keeps Rollback, Refresh and Website & installation unusable while the draft has unsaved changes',async()=>{
+  vi.stubEnv('VITE_WEBSITE_ADAPTATION_STAGING','true');
+  try{
+    const {trace,writes,read}=await start();
+    await screen.findByRole('tab',{name:'Journey Builder'});
+    // Publish two versions so that a rollback target other than the current publication exists.
+    click('Save draft');await screen.findByText('Draft saved and verified.');
+    click('Publish');await screen.findByRole('dialog');click('Confirm publication');
+    await screen.findByText('Journey published and verified.');
+    const first=read().versions[0]!;
+    fill('Second edition');
+    click('Save draft');await screen.findByText('Draft saved and verified.');
+    click('Publish');await screen.findByRole('dialog');click('Confirm publication');
+    await screen.findByText('Journey published and verified.');
+    expect(read().versions).toHaveLength(2);
+    const current=read().activeVersionId;
+    expect(current).not.toBe(first.versionId);
+    const guarded=['Rollback','Refresh','Website & installation'];
+    // With a saved draft and the older version selected, all three are available.
+    fireEvent.click(tab('Version History'));
+    fireEvent.change(screen.getByLabelText('Published version'),{target:{value:first.versionId}});
+    for(const name of guarded)expect(button(name)).toBeEnabled();
+    // One unsaved edit takes all three away. Only the edit changed.
+    fireEvent.click(tab('Journey Builder'));
+    fill('Unsaved edition');
+    expect(screen.getByText('Unsaved changes')).toBeVisible();
+    fireEvent.click(tab('Version History'));
+    expect(screen.getByLabelText('Published version')).toHaveValue(first.versionId);
+    const requests=trace.length,saves=writes.length;
+    for(const name of guarded){
+      expect(button(name)).toBeDisabled();
+      fireEvent.click(button(name));
+    }
+    expect(screen.getByText('Save or discard your changes before restoring a version or managing the installation.')).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('region',{name:'Website adaptation'})).toBeNull();
+    expect(tab('Version History')).toHaveAttribute('aria-selected','true');
+    expect(trace).toHaveLength(requests);
+    expect(writes).toHaveLength(saves);
+    expect(read().activeVersionId).toBe(current);
+    // Choosing the other version after the edit, as the browser acceptance does, changes nothing.
+    fireEvent.change(screen.getByLabelText('Published version'),{target:{value:current}});
+    fireEvent.change(screen.getByLabelText('Published version'),{target:{value:first.versionId}});
+    expect(button('Rollback')).toBeDisabled();
+    // Discarding the edit gives them back.
+    fireEvent.click(tab('Settings'));click('Discard changes');
+    fireEvent.click(tab('Version History'));
+    for(const name of guarded)expect(button(name)).toBeEnabled();
+  }finally{vi.unstubAllEnvs();}
+// Two full save-and-publish rounds: leave room for a busy machine.
+},15000);
