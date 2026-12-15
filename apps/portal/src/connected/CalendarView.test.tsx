@@ -50,6 +50,29 @@ describe('owner calendar schedule and inspector',()=>{
     expect(screen.queryByRole('complementary',{name:'Selected reservation'})).toBeNull();
     expect(screen.getByRole('button',{name:/Express wash/})).toHaveFocus();
   });
+  it('labels each week column and presents the event status in text',()=>{
+    const held={id:'headings',kind:'held' as const,start:'2030-06-19T10:00:00Z',end:'2030-06-19T11:00:00Z',
+      serviceId,resourceId,bookingId:null,quantity:1,label:'Held item'};
+    view(calendar([held]));
+    const grid=screen.getByRole('group',{name:'Schedule grid'});
+    expect(within(grid).getAllByRole('heading',{level:3})).toHaveLength(7);
+    expect(within(grid).getByText('Held · Held item')).toBeVisible();
+  });
+  it('closes the inspector rather than showing a reservation excluded by a changed filter',()=>{
+    const held={id:'filter',kind:'held' as const,start:'2030-06-19T10:00:00Z',end:'2030-06-19T11:00:00Z',
+      serviceId,resourceId,bookingId:null,quantity:1,label:'Resource hold'};
+    const other=id(99),data=calendar([held]);
+    data.inventory.resources.push({...data.inventory.resources[0]!,id:other,name:'Other resource'});
+    view(data);
+    fireEvent.click(screen.getByRole('button',{name:/Resource hold/}));
+    expect(screen.getByRole('complementary',{name:'Selected reservation'})).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Resource filter'),{target:{value:other}});
+    expect(screen.queryByRole('complementary',{name:'Selected reservation'})).toBeNull();
+    expect(screen.queryByRole('button',{name:/Resource hold/})).toBeNull();
+    fireEvent.change(screen.getByLabelText('Resource filter'),{target:{value:''}});
+    expect(screen.getByRole('button',{name:/Resource hold/})).toBeVisible();
+    expect(screen.queryByRole('complementary',{name:'Selected reservation'})).toBeNull();
+  });
   it('clips a multi-day reservation to each occupied day without inventing events',()=>{
     const rental={id:'e3',kind:'confirmed' as const,start:'2030-06-19T10:00:00Z',end:'2030-06-21T10:00:00Z',
       serviceId,resourceId,bookingId,quantity:1,label:'SUV · two-day rental'};
