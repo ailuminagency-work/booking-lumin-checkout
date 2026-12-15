@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { money, type Selection, type Service, type ServiceQuestion } from "@lumin/contracts";
+import type { AppliedEffect } from "@lumin/workflow";
 import { getService, TENANT_ID } from "../config/demoTenant";
 import { useCheckout } from "../state/checkout";
 import { validateSelection, type SelectionIssue } from "../state/validation";
@@ -75,24 +76,51 @@ function pruneHiddenAnswers(service: Service, selection: Selection): Selection {
   return removed ? { ...selection, answers } : selection;
 }
 
+/**
+ * What a workflow effect added, in the customer's words: the add-on's or
+ * item's name, or the question and the chosen answer. Never the internal id.
+ */
+function effectLabel(service: Service, effect: AppliedEffect): string | null {
+  if (effect.addonId) return service.addons.find((addon) => addon.id === effect.addonId)?.name ?? null;
+  if (effect.itemId) {
+    const item = service.items.find((candidate) => candidate.id === effect.itemId);
+    if (!item) return null;
+    return effect.quantity && effect.quantity > 1 ? `${item.name} × ${effect.quantity}` : item.name;
+  }
+  if (effect.questionKey) {
+    const question = service.questions.find((candidate) => candidate.id === effect.questionKey);
+    if (!question) return null;
+    const labels = (effect.choiceIds ?? [])
+      .map((id) => question.choices.find((choice) => choice.id === id)?.label)
+      .filter((label): label is string => Boolean(label));
+    return labels.length > 0 ? `${question.prompt}: ${labels.join(", ")}` : question.prompt;
+  }
+  return null;
+}
+
 /** Mock photo upload (via @lumin/media). No real file input, no network. */
 function PhotoUpload({ ownerId }: { ownerId: string }) {
   const { state, dispatch } = useCheckout();
   const [busy, setBusy] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
 
   async function attach() {
     if (busy) return;
     setBusy(true);
+    const fileName = `site-photo-${state.media.length + 1}.png`;
     try {
       const uploaded = await mockUploadPhoto({
         tenantId: TENANT_ID,
         ownerId,
-        fileName: `site-photo-${state.media.length + 1}.png`,
+        fileName,
         bytes: placeholderImageBytes(`${ownerId}-${state.media.length}`),
         mimeType: "image/png",
         altText: "Customer-provided site photo",
       });
       dispatch({ type: "ADD_MEDIA", media: uploaded });
+      setAnnouncement(`${fileName} attached.`);
+    } catch {
+      setAnnouncement("The photo could not be attached.");
     } finally {
       setBusy(false);
     }
@@ -110,14 +138,18 @@ function PhotoUpload({ ownerId }: { ownerId: string }) {
       </button>
       {state.media.length > 0 && (
         <ul className="media-list" data-testid="media-list">
-          {state.media.map((m) => (
+          {state.media.map((m, index) => (
             <li key={m.asset.id} className="media-item">
-              <span className="config-row-name">{m.asset.altText ?? m.asset.id}</span>
-              <span className="config-row-desc">{m.asset.storageKey}</span>
+              <span className="config-row-name">{m.asset.altText ?? "Photo"}</span>
+              <span className="config-row-desc">{m.fileName ?? `Photo ${index + 1}`}</span>
             </li>
           ))}
         </ul>
       )}
+      {/* Present before anything is attached, so the announcement is read. */}
+      <p role="status" className="visually-hidden">
+        {announcement}
+      </p>
     </fieldset>
   );
 }
@@ -181,6 +213,14 @@ export function Configurator() {
     });
 
   const itemsError = issueFor("items");
+  // Add-ons the flow includes on its own (e.g. engine bay cleaning for a truck):
+  // they are charged, so they show as ticked and locked rather than unticked.
+  const autoAddonIds = new Set(
+    flow.appliedEffects.flatMap((effect) => (effect.addonId ? [effect.addonId] : [])),
+  );
+  const includedLabels = flow.appliedEffects
+    .map((effect) => effectLabel(service, effect))
+    .filter((label): label is string => Boolean(label));
 
   return (
     <section aria-labelledby="configure-heading" className="configurator-step">
@@ -360,12 +400,14 @@ export function Configurator() {
               </legend>
               {service.addons.map((addon) => {
                 const inputId = `addon-input-${addon.id}`;
+                const automatic = autoAddonIds.has(addon.id);
                 return (
                   <div key={addon.id} className="choice-row">
                     <input
                       id={inputId}
                       type="checkbox"
-                      checked={selection.addonIds.includes(addon.id)}
+                      checked={automatic || selection.addonIds.includes(addon.id)}
+                      disabled={automatic}
                       onChange={() => toggleAddon(addon.id)}
                     />
                     <label htmlFor={inputId}>
@@ -374,6 +416,7 @@ export function Configurator() {
                         {" "}
                         +{display.money(money(addon.price, service.currency))}
                       </span>
+                      {automatic && <span className="choice-hint"> · included automatically</span>}
                       {addon.description && (
                         <span className="config-row-desc">{addon.description}</span>
                       )}
@@ -399,12 +442,9 @@ export function Configurator() {
             </div>
           )}
 
-          {flow.appliedEffects.length > 0 && (
+          {includedLabels.length > 0 && (
             <p className="muted" data-testid="flow-effects">
-              Included automatically:{" "}
-              {flow.appliedEffects
-                .map((e) => e.addonId ?? e.itemId ?? e.questionKey ?? e.target)
-                .join(", ")}
+              Included automatically for your choices: {includedLabels.join(", ")}
             </p>
           )}
 

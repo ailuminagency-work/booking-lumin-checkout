@@ -1,7 +1,9 @@
 /* Connected customer request surface.
    Presentation only. It reuses the shared checkout Journey shell (deep navy/slate
-   header, white cards, mint primary action) and adds layout for this single-card
-   request form. No pricing, availability, status or branding is introduced here. */
+   header, white cards, accent primary action with white text) and adds layout for
+   this single-card request form. No pricing, availability, status or branding is
+   introduced here. The demo wizard's own rules (15px text, mint gradient, dark
+   label ink) are scoped to .demo-wizard and do not reach this page. */
 
 .checkout-shell.connected-request {
   display: block;
@@ -127,12 +129,15 @@
   max-width: 100%;
   min-height: 50px;
   padding: 10px 14px;
-  border: 1px solid var(--line);
+  /* A resting edge of at least 3:1 (4.3:1 on the card, 4.0:1 on the field fill);
+     the hairline --line was 1.3:1, so the fields had no visible boundary. */
+  border: 1px solid #7c7694;
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 0.95rem;
+  /* Never under 16px: iOS Safari zooms the page into a smaller focused field. */
+  font-size: max(16px, 1rem);
   font-weight: 400;
   letter-spacing: 0;
 }
