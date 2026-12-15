@@ -15,3 +15,14 @@ it('preserves the exact demo workspace notice',()=>{
  expect(screen.getByRole('note').textContent).toBe('Demo workspace  -  sample data stays in this app and is not synchronized.');
  expect(screen.getByText('Demo')).toBeVisible();
 });
+
+it('shows only enabled connected owner routes and marks Resources instead of its parent as current',()=>{
+ render(<MemoryRouter initialEntries={['/services/resources']}><PortalShell mode="connected" tenantName="Synthetic business" connectedCapabilities={{inventory:true,calendar:true,journey:true,operations:true,integrations:true}} showPayments><h1>Resources</h1></PortalShell></MemoryRouter>);
+ const nav=within(screen.getByRole('navigation',{name:'Portal sections'}));
+ for(const [name,path] of [['Calendar','/calendar'],['Availability','/calendar/availability'],['Resources','/services/resources'],['Booking Journey','/embed'],['Customers','/customers'],['Leads','/leads'],['Integrations','/integrations'],['Payments','/payments']])expect(nav.getByRole('link',{name})).toHaveAttribute('href',path);
+ expect(nav.queryByRole('link',{name:'Booking Form'})).toBeNull();
+ expect(nav.queryByRole('link',{name:'Media'})).toBeNull();
+ expect(nav.queryByRole('link',{name:'Workforce'})).toBeNull();
+ expect(nav.getByRole('link',{name:'Resources'})).toHaveAttribute('aria-current','page');
+ expect(nav.getByRole('link',{name:'Services & Pricing'})).not.toHaveAttribute('aria-current');
+});

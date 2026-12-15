@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { Link, Navigate, Route, Routes } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 const AvailabilityPage = lazy(() => import("../pages/Availability").then(module => ({ default: module.AvailabilityPage })));
 const BookingsPage = lazy(() => import("../pages/Bookings").then(module => ({ default: module.BookingsPage })));
 const DemoCalendarPage = lazy(() => import("../pages/platform/DemoCalendar").then(module => ({ default: module.DemoCalendarPage })));
@@ -29,6 +29,7 @@ export function UnavailablePage({ title, children }: { title: string; children?:
 
 export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
   const demo = mode === "demo";
+  const location=useLocation();
   const page = (title: string, content: ReactNode) => demo ? content : <UnavailablePage title={title} />;
   return <Suspense fallback={<p role="status" aria-live="polite">Loading page…</p>}><Routes>
     <Route index element={demo ? <DashboardPage /> : dashboard ?? <section><h1>Dashboard</h1><p>Use Bookings to review bookings and requests or Services to manage the connected simple-service catalog. Dashboard metrics are not available yet.</p><p><Link to="/bookings">View bookings</Link> · <Link to="/services">View services</Link></p></section>} />
@@ -49,7 +50,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="policies" element={page("Policies & Agreements", <PoliciesPage />)} />
     <Route path="operator" element={page("Booking Lumin Operator AI", <OperatorPage />)} />
     <Route path="analytics" element={page("Analytics", <AnalyticsPage />)} />
-    <Route path="booking-journey" element={page("Booking Journey", <BookingJourneyComposerPage />)} />
+    <Route path="booking-journey" element={!demo&&journey?<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}}/>:page("Booking Journey", <BookingJourneyComposerPage />)} />
     <Route path="customers" element={operations ?? page("Customers", <CustomersPage />)} />
     <Route path="customers/:customerId" element={operations ?? <UnavailablePage title="Customer detail" />} />
     {operations&&<Route path="leads" element={operations}/>}

@@ -40,9 +40,30 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/operator", label: "Operator AI", glyph: "sparkles", demo: true },
 ];
 
+export type ConnectedNavigationCapabilities = {
+  inventory?: boolean;
+  calendar?: boolean;
+  journey?: boolean;
+  operations?: boolean;
+  integrations?: boolean;
+};
+
+/** Connected destinations are derived from the same capability gates as the routes. */
+function visibleNavigation(mode: "demo"|"connected", capabilities: ConnectedNavigationCapabilities, payments: boolean) {
+  if(mode === "demo") return NAV_ITEMS;
+  return NAV_ITEMS.filter(item => !item.demo ||
+    (item.to === "/payments" && payments) ||
+    (item.to === "/services/resources" && capabilities.inventory) ||
+    (["/calendar", "/calendar/availability"].includes(item.to) && capabilities.calendar) ||
+    (["/customers", "/leads"].includes(item.to) && capabilities.operations) ||
+    (item.to === "/integrations" && capabilities.integrations)
+  ).map(item => item.to === "/embed" && capabilities.journey
+    ? {...item, label:"Booking Journey", glyph:"journey"} : item);
+}
+
 /** Presentation only: connected mode never reads the demo tenant store. */
-export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=true,showPayments=false}:{
-  children:ReactNode; tenantName:string; roleLabel?:string; mode:"demo"|"connected"; showNavigation?:boolean; showPayments?:boolean
+export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=true,showPayments=false,connectedCapabilities={}}:{
+  children:ReactNode; tenantName:string; roleLabel?:string; mode:"demo"|"connected"; showNavigation?:boolean; showPayments?:boolean; connectedCapabilities?:ConnectedNavigationCapabilities
 }) {
   const [navOpen, setNavOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -74,11 +95,11 @@ export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=t
         <nav id="portal-nav" className={navOpen ? "portal-primary open" : "portal-primary"}
           aria-label="Portal sections" onKeyDown={event => {if(event.key === "Escape") closeNavigation();}}>
           <button type="button" className="nav-close" onClick={closeNavigation}>Close menu <span aria-hidden="true">×</span></button>
-          <ul>{NAV_ITEMS.filter(item => mode === "demo" || !item.demo || (showPayments && item.to === "/payments")).flatMap((item, i, all) => {
+          <ul>{visibleNavigation(mode,connectedCapabilities,showPayments).flatMap((item, i, all) => {
             const previous = i > 0 ? all[i - 1]?.group : undefined;
             const group = item.group && item.group !== previous ? item.group : undefined;
             const link = <li key={item.to}><NavLink to={item.to}
-            end={item.end ?? false} onClick={navigateFromDrawer} title={mode === "demo" ? item.label : undefined}
+            end={item.end ?? (item.to === "/services" && /^\/services\/resources(?:\/|$)/.test(path))} onClick={navigateFromDrawer} title={mode === "demo" ? item.label : undefined}
             className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>
             <PortalIcon name={item.glyph}/><span>{mode === "connected" && item.to === "/" ? "Home" : item.label}</span>
           </NavLink></li>;

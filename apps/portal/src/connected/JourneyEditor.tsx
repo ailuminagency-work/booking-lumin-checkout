@@ -96,7 +96,7 @@ export function JourneyEditor({service,document,change,validate,contract,setting
           </button>
         </li>)}</ol>
       </section>
-      <JourneyCanvas steps={steps} active={step.id} select={inspect} zoom={zoom} resize={resize}/>
+      <JourneyCanvas steps={steps} active={step.id} select={inspect} jumpSelect={select} zoom={zoom} resize={resize}/>
       <section className="jc-panel jc-inspector" aria-label="Step inspector" data-selected-step={step.id}>
         <header className="jc-panel-head"><div><h2 ref={inspectorTitle} tabIndex={-1}>Step inspector</h2><p>Step {index+1} of {steps.length}</p></div>
           <div className="jc-zoom"><button type="button" aria-label="Previous step" disabled={index===0} onClick={()=>select(steps[index-1]!.id)}>‹</button>
@@ -146,7 +146,7 @@ export function JourneyEditor({service,document,change,validate,contract,setting
           </details>
           <details><summary>Pricing effects</summary><p>Prices and price rules come from the offering. They cannot be edited on this step.</p></details>
           <details><summary>Resources</summary><p>{resource?`${resource} is linked to this offering.`:'No dedicated resource is shown for this offering.'} Allocation is checked by the booking system.</p></details>
-          <button type="button" disabled={!canValidate} onClick={validate}>Validate step</button>
+          <button type="button" disabled={!canValidate} onClick={validate}>Validate journey</button>
         </div>
         <div className="jc-assurance"><h3>Assurance</h3><dl><div><dt>Structure</dt><dd>{validationState}</dd></div>
           <div><dt>Publication</dt><dd>{publicationState}</dd></div></dl></div>

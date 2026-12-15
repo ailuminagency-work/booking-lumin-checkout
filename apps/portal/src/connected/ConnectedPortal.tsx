@@ -330,7 +330,13 @@ export function ConnectedPortal({
   {client&&(!managed||import.meta.env.VITE_BUSINESS_IMPORT_STAGING==='true')&&<ConnectedBusinessImportDraft client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} capabilityConfigured={import.meta.env.VITE_BUSINESS_IMPORT_STAGING==='true'} contextBusy={busy}/>}
   {client&&import.meta.env.VITE_WEBSITE_DISCOVERY_STAGING==='true'&&<ConnectedWebsiteDiscovery client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} capabilityConfigured contextBusy={busy}/>}
  </Fragment>;
- return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" showNavigation={signedIn} showPayments={paymentsAvailable} tenantName={tenant ? `Business ${tenant}` : "Business Portal"} roleLabel={signedIn ? (role === "BUSINESS_OWNER" ? "Owner" : role === "BUSINESS_STAFF" ? "Staff" : "Member") : "Signed out"}>
+ return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" showNavigation={signedIn} showPayments={paymentsAvailable} connectedCapabilities={{
+  inventory:inventoryEnabled&&role==='BUSINESS_OWNER',
+  calendar:calendarEnabled&&role==='BUSINESS_OWNER',
+  journey:journeyEnabled&&role==='BUSINESS_OWNER',
+  operations:operationsEnabled,
+  integrations:operatingSettings&&role==='BUSINESS_OWNER',
+ }} tenantName={tenant ? `Business ${tenant}` : "Business Portal"} roleLabel={signedIn ? (role === "BUSINESS_OWNER" ? "Owner" : role === "BUSINESS_STAFF" ? "Staff" : "Member") : "Signed out"}>
   {signedIn && import.meta.env.VITE_RUNTIME_ENV === "staging" && <p className="note-banner" role="note">STAGING / TEST — connected workspace. Use test data only.</p>}
   {!client ? <section><h1>Business Portal</h1><p role="alert">Connected mode configuration is missing or invalid.</p></section> : !signedIn ?
    <ConnectedSignIn resumeEnabled={wave1} email={email} password={password} busy={busy} error={error} staging={staging}
