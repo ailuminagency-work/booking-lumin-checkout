@@ -128,7 +128,9 @@ export function HostedInstallationFlow(props:{installationId:string;apiUrl:strin
 }
 
 export default function App() {
-  const runtime = readPublicRuntimeConfig(import.meta.env);
+  let runtime: ReturnType<typeof readPublicRuntimeConfig>;
+  try { runtime = readPublicRuntimeConfig(import.meta.env); }
+  catch { return <main className="checkout-card" role="alert"><h1>Checkout unavailable</h1><p>Booking configuration is invalid. Ask the business for its current booking link.</p></main>; }
   const { pathname } = location;
   const base = import.meta.env.BASE_URL;
   const checkoutAlias = pathname.replace(/^\/checkout\//, "");
@@ -171,6 +173,9 @@ export default function App() {
       tenantId: runtime.tenantId,
     }} /></Suspense></RouteLoadingBoundary></ErrorBoundary>;
   }
+  const explicitDemo = runtime.environment === "demo" && runtime.mode === "demo"
+    && import.meta.env.VITE_RUNTIME_ENV === "demo" && import.meta.env.VITE_RUNTIME_MODE === "demo";
+  if (!explicitDemo) return <main className="checkout-card" role="alert"><h1>Checkout unavailable</h1><p>Connected booking configuration is missing. Ask the business for its current booking link.</p></main>;
   // White-label: branding flows in via CSS custom properties, so swapping
   // the tenant config restyles the whole checkout.
   const brandStyle = { "--accent": branding.accentColor } as CSSProperties;

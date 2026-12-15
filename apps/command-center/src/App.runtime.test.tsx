@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import App from "./App";
+import App, { ErrorBoundary } from "./App";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -69,4 +69,11 @@ describe("Command Center runtime truth", () => {
     expect(screen.getByRole("status")).toHaveTextContent("SAMPLE DATA");
     expect(screen.getByRole("status")).toHaveTextContent("not connected");
   });
+});
+
+it("logs only a fixed diagnostic code, never thrown private values or component stacks", () => {
+  const log=vi.spyOn(console,"error").mockImplementation(()=>{});
+  const boundary=new ErrorBoundary({children:null});
+  (boundary.componentDidCatch as (...args:unknown[])=>void)(new Error("private-token"),{componentStack:"private-customer"});
+  expect(log.mock.calls).toEqual([["COMMAND_CENTER_RENDER_ERROR"]]);
 });

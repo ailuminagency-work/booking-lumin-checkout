@@ -72,7 +72,7 @@ function connected() {
   vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic_fixture");
   vi.stubEnv("VITE_TENANT_ID", tenant);
 }
-beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("VITE_RUNTIME_MODE", "mock"); });
+beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("VITE_RUNTIME_ENV", "demo"); vi.stubEnv("VITE_RUNTIME_MODE", "demo"); });
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); window.history.replaceState({}, "", "/"); });
 
 describe("Portal navigation migration", () => {

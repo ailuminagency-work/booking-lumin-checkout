@@ -3,8 +3,8 @@ import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
 import {lazy} from 'react';
 import {App,ErrorBoundary,PortalModeLoading} from './App';
 
-const fixtures=vi.hoisted(()=>({connected:vi.fn(),demo:vi.fn(),mode:'supabase'}));
-vi.mock('@lumin/runtime-client',()=>({readPublicRuntimeConfig:()=>({mode:fixtures.mode,environment:'staging',supabaseUrl:'https://example.test',supabasePublishableKey:'public-fixture',tenantId:'tenant-fixture'})}));
+const fixtures=vi.hoisted(()=>({connected:vi.fn(),demo:vi.fn(),mode:'supabase',environment:'staging'}));
+vi.mock('@lumin/runtime-client',()=>({readPublicRuntimeConfig:()=>({mode:fixtures.mode,environment:fixtures.environment,supabaseUrl:'https://example.test',supabasePublishableKey:'public-fixture',tenantId:'tenant-fixture'})}));
 vi.mock('./connected/ConnectedPortal',()=>({ConnectedPortal:()=>{fixtures.connected();throw Error('secret-like-customer-token');}}));
 vi.mock('./components/PortalProvider',()=>({PortalProvider:()=>{fixtures.demo();return <p>Demo</p>;}}));
 vi.mock('./components/PortalRoutes',()=>({LegacyRedirects:()=>null,PortalRoutes:()=>null}));
@@ -81,10 +81,10 @@ it.each([
  ['false','false','demo','Demo'],
 ])('preserves owner=%s flow=%s mode=%s selection',async(owner,flow,mode,label)=>{
  vi.stubEnv('VITE_MODE_OWNER_LOCAL_HARNESS',owner);vi.stubEnv('VITE_FLOW_LOCAL_HARNESS',flow);
- fixtures.mode=mode;
+ fixtures.mode=mode;fixtures.environment=mode==='demo'?'demo':'staging';vi.stubEnv('VITE_RUNTIME_MODE',mode);vi.stubEnv('VITE_RUNTIME_ENV',fixtures.environment);
  try{
   render(<App/>);await screen.findByText(label);
   expect(fixtures.connected).not.toHaveBeenCalled();
   expect(screen.queryByRole('alert')).toBeNull();
- }finally{fixtures.mode='supabase';}
+ }finally{fixtures.mode='supabase';fixtures.environment='staging';}
 });

@@ -1,4 +1,4 @@
-import { Component, useState, useRef, useEffect, type ErrorInfo, type ReactNode } from "react";
+import { Component, useState, useRef, useEffect, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { CommandIcon } from "./components/CommandIcon";
 import { ConnectedCommandCenter } from "./connected/ConnectedCommandCenter";
@@ -22,16 +22,16 @@ interface ErrorBoundaryState {
   error: Error | null;
 }
 
-class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
   override state: ErrorBoundaryState = { error: null };
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { error };
   }
 
-  override componentDidCatch(error: Error, info: ErrorInfo): void {
-    // Aggregate-level logging only; never log tenant or customer payloads.
-    console.error("Command Center render error", error.message, info.componentStack);
+  override componentDidCatch(): void {
+    // The thrown error and component stack may contain private data.
+    console.error("COMMAND_CENTER_RENDER_ERROR");
   }
 
   override render(): ReactNode {

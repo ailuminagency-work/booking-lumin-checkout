@@ -50,7 +50,13 @@ export function PortalModeLoading({ children }: { children: ReactNode }) {
 
 /** Shared route context; mode determines data access, never a fallback to demo. */
 export function PortalApplication() {
-  const runtime = readPublicRuntimeConfig(import.meta.env);
+  let runtime: ReturnType<typeof readPublicRuntimeConfig>;
+  try { runtime = readPublicRuntimeConfig(import.meta.env); }
+  catch { return <main className="error-screen" role="alert"><h1>Portal unavailable</h1><p>Connected configuration is invalid. No business activity is shown.</p></main>; }
+  const explicitDemo = runtime.environment === "demo" && runtime.mode === "demo"
+    && import.meta.env.VITE_RUNTIME_ENV === "demo" && import.meta.env.VITE_RUNTIME_MODE === "demo";
+  if (!explicitDemo && runtime.mode !== "supabase" && import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS !== "true" && import.meta.env.VITE_FLOW_LOCAL_HARNESS !== "true")
+    return <main className="error-screen" role="alert"><h1>Portal unavailable</h1><p>Connected configuration is missing. No business activity is shown.</p></main>;
   return <><LegacyRedirects />{import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS === "true" ? <ModeOwnerPortal ownerApiUrl={import.meta.env.VITE_MODE_OWNER_API_URL ?? ""} draftApiUrl={import.meta.env.VITE_MODE_OWNER_DRAFT_API_URL ?? ""} /> : import.meta.env.VITE_FLOW_LOCAL_HARNESS === "true" ? <FlowPortal apiUrl={runtime.flowApiOrigin ?? ""} /> : runtime.mode === "supabase" ?
     <ConnectedPortal config={{
       url: runtime.supabaseUrl,
