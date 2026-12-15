@@ -158,3 +158,24 @@ it('keeps list and canvas selection aligned while using keyboard tabs and reorde
   expect(screen.queryByRole('button',{name:'Publish'})).toBeNull();
   expect(defaultJourney(service).steps.some(s=>s.kind==='mobile_address')).toBe(true);
 });
+
+it('minimap selects the actual step without writing, and reset zoom reflects its real local behavior',async()=>{
+ const {writes}=await start();
+ await screen.findByRole('tab',{name:'Journey Builder'});
+ const canvas=screen.getByRole('region',{name:'Journey canvas'});
+ const reset=within(canvas).getByRole('button',{name:'Reset zoom'});
+ expect(reset).toBeDisabled();
+ click('Zoom in');expect(within(canvas).getByText('125%')).toBeVisible();
+ expect(reset).toBeEnabled();fireEvent.click(reset);
+ expect(within(canvas).getByText('100%')).toBeVisible();expect(reset).toBeDisabled();
+ const details=canvas.querySelector('details')!;
+ fireEvent.click(within(details).getByText('Minimap'));
+ const jump=within(canvas).getAllByRole('button',{name:/Jump to step/})[1]!;
+ const target=jump.getAttribute('aria-label')!.split(': ')[1]!;
+ fireEvent.click(jump);
+ expect(jump).toHaveAttribute('aria-current','true');
+ expect(label()).toHaveValue(target);
+ expect(within(screen.getByRole('region',{name:'Journey steps'})).getAllByRole('button')[2]).toHaveAttribute('aria-current','true');
+ expect(writes).toHaveLength(0);
+ expect(button('Validate journey')).toBeEnabled();
+});
