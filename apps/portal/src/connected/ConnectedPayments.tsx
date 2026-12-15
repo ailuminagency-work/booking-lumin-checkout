@@ -46,6 +46,9 @@ export function ConnectedPayments({ client, tenantId, role, recordsEnabled, atte
     id: row.paymentId, bookingReference: row.reference, start: row.start,
     href: `/payments/${encodeURIComponent(row.paymentId)}${search}`, bookingHref: `/bookings/${row.id}#payment`,
     amount: { amount: row.paid, currency: row.pricing.total.currency }, provider: row.provider, state: row.paymentState,
+    // The detail breaks the recorded amount down into the booking total and deposit from the same snapshot, which
+    // lists a payment only when the two add up to it.
+    pricing: row.pricing,
   }));
   const scope = data ? `Staging · booking-linked records only. Snapshot: ${instantLabel(data.now, data.timezone)}.` : "Booking-linked records only, not a complete payment ledger.";
   const status = !canRead ? "Booking-linked payment records are unavailable in this workspace." : loading ? "Loading payment records…" : current?.error;
