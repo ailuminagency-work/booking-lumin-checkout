@@ -27,7 +27,7 @@ export function UnavailablePage({ title, children }: { title: string; children?:
   return <section><h1>{title}</h1><p role="status">This section is not available yet.</p><p>No changes can be made here. Existing bookings and settings are unchanged.</p>{children}</section>;
 }
 
-export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
+export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, analytics, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; analytics?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
   const demo = mode === "demo";
   const page = (title: string, content: ReactNode) => demo ? content : <UnavailablePage title={title} />;
   return <Suspense fallback={<p role="status" aria-live="polite">Loading page…</p>}><Routes>
@@ -48,12 +48,12 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="communications" element={page("Communications", <CommunicationsPage />)} />
     <Route path="policies" element={page("Policies & Agreements", <PoliciesPage />)} />
     <Route path="operator" element={page("Booking Lumin Operator AI", <OperatorPage />)} />
-    <Route path="analytics" element={page("Analytics", <AnalyticsPage />)} />
-    <Route path="booking-journey" element={page("Booking Journey", <BookingJourneyComposerPage />)} />
+    <Route path="analytics" element={analytics ?? page("Analytics", <AnalyticsPage />)} />
+    {/* The connected composer answers at /embed; the demo composer's path leads there instead of a dead end. */}
+    <Route path="booking-journey" element={!demo&&journey?<Navigate replace to="/embed"/>:page("Booking Journey", <BookingJourneyComposerPage />)} />
     <Route path="customers" element={operations ?? page("Customers", <CustomersPage />)} />
     <Route path="customers/:customerId" element={operations ?? <UnavailablePage title="Customer detail" />} />
-    {operations&&<Route path="leads" element={operations}/>}
-    {operations&&<Route path="leads/:leadId" element={operations}/>}
+    <Route path="leads/:leadId" element={operations ?? <UnavailablePage title="Lead detail" />} />
     {!demo && inventory ? <Route path="services/*" element={inventory} /> : <>
     <Route path="services" element={demo ? <ServicesPage /> : services} />
     {/* Static destinations must not be mistaken for a service identifier. */}
