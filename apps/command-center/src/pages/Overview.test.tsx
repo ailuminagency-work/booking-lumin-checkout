@@ -1,9 +1,18 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import Overview from "./Overview";
 
 describe("Platform overview", () => {
+  it("keeps chart values and period links scoped", () => {
+    render(<MemoryRouter><Overview /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText('Activity period'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Merchant volume' }));
+    expect(screen.getByRole('img')).toHaveAccessibleName(/Merchant volume over 3 months/);
+    fireEvent.click(screen.getByText('View monthly values'));
+    expect(screen.getAllByRole('row')).toHaveLength(4);
+    expect(screen.getByText('Bookings this month').closest('a')?.search).toMatch(/^\?month=\d{4}-\d{2}$/);
+  });
   it("keeps merchant volume and platform revenue visibly separate", () => {
     render(
       <MemoryRouter>

@@ -84,6 +84,19 @@ export default function BusinessDetail() {
                 <dt>Currency</dt>
                 <dd>{tenant.currency}</dd>
               </div>
+              <div className="kv-row">
+                <dt>Plan</dt>
+                <dd>
+                  {usd(tenant.planMinorUnits)} / month ·{" "}
+                  <Link
+                    className="link"
+                    to={`/subscriptions?business=${encodeURIComponent(tenant.id)}`}
+                    aria-label={`Subscription record for ${tenant.name}`}
+                  >
+                    Open subscription
+                  </Link>
+                </dd>
+              </div>
             </dl>
           </article>
 
@@ -129,6 +142,29 @@ export default function BusinessDetail() {
                   <Unavailable reason="Provider health is recorded platform-wide, not per business." />
                 </p>
                 <p className="tile-caption">no per-business connection records</p>
+              </article>
+              <article className="tile">
+                <h3 className="tile-label">Usage</h3>
+                <p className="tile-value">
+                  {formatCount(detail.bookings12mo)} bookings
+                </p>
+                <p className="tile-caption">
+                  <Link
+                    className="link"
+                    to={`/usage?business=${encodeURIComponent(tenant.id)}`}
+                    aria-label={`Usage for ${tenant.name}`}
+                  >
+                    Open usage
+                  </Link>{" "}
+                  — scoped to this business
+                </p>
+              </article>
+              <article className="tile">
+                <h3 className="tile-label">Open support cases</h3>
+                <p className="tile-value">
+                  <Unavailable reason="Support case records are not part of this dataset." />
+                </p>
+                <p className="tile-caption">no support backend connected</p>
               </article>
             </div>
           </article>
@@ -197,12 +233,32 @@ export default function BusinessDetail() {
                 <span>Subscription</span>
                 <span className="context-value">
                   {usd(tenant.planMinorUnits)} / month ·{" "}
-                  <Link className="link" to="/subscriptions">
+                  <Link
+                    className="link"
+                    to={`/subscriptions?business=${encodeURIComponent(tenant.id)}`}
+                    aria-label={`Subscription record for ${tenant.name}`}
+                  >
                     Open
                   </Link>
                 </span>
                 <span className="context-note">
-                  Plan assignment is recorded; billing is not connected in this dataset.
+                  Opens the subscription directory scoped to this business. Plan assignment is
+                  recorded; billing is not connected in this dataset.
+                </span>
+              </li>
+              <li>
+                <span>Usage</span>
+                <span className="context-value">
+                  <Link
+                    className="link"
+                    to={`/usage?business=${encodeURIComponent(tenant.id)}`}
+                    aria-label={`Usage for ${tenant.name}`}
+                  >
+                    Open
+                  </Link>
+                </span>
+                <span className="context-note">
+                  Opens the recorded usage counters scoped to this business.
                 </span>
               </li>
               <li>
@@ -213,18 +269,21 @@ export default function BusinessDetail() {
                   </Link>
                 </span>
                 <span className="context-note">
-                  Recorded platform-wide — no per-business connection records exist.
+                  Recorded platform-wide — no per-business connection records exist, so this link
+                  carries no business scope.
                 </span>
               </li>
               <li>
                 <span>Audit</span>
                 <span className="context-value">
-                  <Link className="link" to="/audit">
+                  <Link className="link" to={`/audit?business=${encodeURIComponent(tenant.id)}`}>
                     Open
                   </Link>
                 </span>
                 <span className="context-note">
-                  Opens the recorded operational event feed, scoped by its own filters.
+                  {failures.length > 0
+                    ? `Recorded operational events for ${tenant.name}.`
+                    : "Recorded operational event feed, scoped by its own filters. No recorded event names this business."}
                 </span>
               </li>
               <li>

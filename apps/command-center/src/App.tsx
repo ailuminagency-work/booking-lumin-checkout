@@ -1,4 +1,6 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, useState, useRef, useEffect, type ErrorInfo, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
+import { CommandIcon } from "./components/CommandIcon";
 import { ConnectedCommandCenter } from "./connected/ConnectedCommandCenter";
 import { NavLink, Route, Routes } from "react-router-dom";
 import Audit from "./pages/Audit";
@@ -97,20 +99,35 @@ export default function App() {
       <p>Connected staging configuration is missing or invalid. No platform activity is shown.</p>
     </main>;
   }
+  return <ErrorBoundary><DemoWorkspace /></ErrorBoundary>;
+}
+
+function DemoWorkspace() {
+  const { pathname } = useLocation();
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    setOpen(false);
+    main.current?.focus({ preventScroll: true });
+    document.documentElement.scrollTop = 0;
+  }, [pathname]);
   return (
-    <ErrorBoundary>
-      <div className="shell">
+      <div className="shell" onKeyDown={event => {
+        if (event.key === 'Escape' && open) { setOpen(false); toggle.current?.focus(); }
+      }}>
         <aside className="sidebar">
           <div className="brand">
             <span className="brand-mark" aria-hidden="true">
-              ◍
+              <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round"><path d="M8 6v18h17M15 6v11h10M22 6v4h3" /></svg>
             </span>
             <div>
               <span className="brand-name">LUMIN</span>
               <span className="brand-sub">Command Center</span>
             </div>
+            <button type="button" ref={toggle} className="menu-toggle" aria-expanded={open} aria-controls="staff-nav" aria-label="Navigation menu" onClick={() => setOpen(!open)}><CommandIcon name={open ? 'close' : 'menu'} /></button>
           </div>
-          <nav aria-label="Primary">
+          <nav id="staff-nav" className={open ? 'expanded' : ''} aria-label="Primary">
             {NAV_GROUPS.map((group) => (
               <div className="nav-group" key={group.label}>
                 <p className="nav-group-label">{group.label}</p>
@@ -121,8 +138,9 @@ export default function App() {
                         to={item.to}
                         end={item.end}
                         className={({ isActive }) => `nav-link ${isActive ? "is-active" : ""}`}
+                        onClick={() => setOpen(false)}
                       >
-                        {item.label}
+                        <CommandIcon name={item.to} />{item.label}
                       </NavLink>
                     </li>
                   ))}
@@ -135,8 +153,8 @@ export default function App() {
             <p>These figures are examples, not business activity.</p>
           </footer>
         </aside>
-        <main className="content">
-          <p role="status">DEMO · SAMPLE DATA — not connected to business records.</p>
+        <main className="content" tabIndex={-1} ref={main}>
+          <div className="scope-bar"><span><CommandIcon name="/permissions" /> Platform administration</span><span role="status">DEMO · SAMPLE DATA — not connected to business records.</span></div>
           <Routes>
             <Route path="/" element={<Overview />} />
             <Route path="/businesses" element={<Businesses />} />
@@ -163,6 +181,5 @@ export default function App() {
           </Routes>
         </main>
       </div>
-    </ErrorBoundary>
   );
 }

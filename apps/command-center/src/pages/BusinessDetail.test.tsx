@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import BusinessDetail from "./BusinessDetail";
 import { PLATFORM_DATASET } from "../data/platformData";
+import { failuresForTenant } from "../data/api";
 
 const aurora = PLATFORM_DATASET.tenants[0];
 
@@ -27,6 +28,53 @@ describe("BusinessDetail", () => {
     expect(screen.getByText("Operational summary")).toBeInTheDocument();
     expect(screen.getByText("Business-scoped events")).toBeInTheDocument();
     expect(screen.getByText("Administrative context")).toBeInTheDocument();
+  });
+
+  it("shows the blueprint's operational labels, including usage and support cases", () => {
+    renderDetail(aurora?.id ?? "");
+    const summary = screen
+      .getByRole("heading", { name: "Operational summary" })
+      .closest("article");
+    if (!summary) throw new Error("operational summary panel missing");
+    expect(within(summary).getByText("Provider status")).toBeInTheDocument();
+    expect(within(summary).getByText("Usage")).toBeInTheDocument();
+    expect(within(summary).getByText("Open support cases")).toBeInTheDocument();
+  });
+
+  it("scopes the subscription and usage deep links to this exact business id", () => {
+    const id = aurora?.id ?? "";
+    renderDetail(id);
+    const subscriptionLinks = screen.getAllByRole("link", {
+      name: new RegExp(`Subscription record for ${aurora?.name}`),
+    });
+    expect(subscriptionLinks.length).toBeGreaterThanOrEqual(1);
+    for (const link of subscriptionLinks) {
+      expect(link).toHaveAttribute("href", `/subscriptions?business=${id}`);
+    }
+    const usageLinks = screen.getAllByRole("link", {
+      name: new RegExp(`Usage for ${aurora?.name}`),
+    });
+    expect(usageLinks.length).toBeGreaterThanOrEqual(1);
+    for (const link of usageLinks) {
+      expect(link).toHaveAttribute("href", `/usage?business=${id}`);
+    }
+  });
+
+  it("scopes the audit feed even if this business has no events", () => {
+    const id = aurora?.id ?? "";
+    const hasEvents = failuresForTenant(id).length > 0;
+    renderDetail(id);
+    const auditLink = screen
+      .getAllByRole("link")
+      .find((link) => link.getAttribute("href") === `/audit?business=${id}`);
+    expect(auditLink).toBeDefined();
+    expect(
+      screen.getByText(
+        hasEvents
+          ? new RegExp(`Recorded operational events for ${aurora?.name}`, "i")
+          : /No recorded event names this business/i,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("marks per-business provider status and support cases unavailable instead of faking them", () => {

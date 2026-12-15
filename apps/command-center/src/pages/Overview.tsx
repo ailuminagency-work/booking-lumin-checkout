@@ -1,223 +1,94 @@
-import { Link } from "react-router-dom";
-import { Chart } from "../components/Chart";
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Chart } from '../components/Chart';
+import { CommandIcon } from '../components/CommandIcon';
 import {
-  activeTenantCount,
-  adapterHealthSnapshots,
-  apiFailureRateByMonth,
-  bookingsMoMGrowthPct,
-  formatPct,
-  gmvMoMGrowthPct,
-  latestMonth,
-  monthlyTotals,
-  months,
-  platformRevenueForMonth,
-  recentFailures,
-  shortMonthLabel,
-  totalsForMonth,
-} from "../data/api";
-import { formatCount, formatTimestamp, usd } from "../lib/format";
+  activeTenantCount, adapterHealthSnapshots, apiFailureRateByMonth, bookingsMoMGrowthPct,
+  formatPct, gmvMoMGrowthPct, latestMonth, monthlyTotals, platformRevenueForMonth,
+  recentFailures, shortMonthLabel, totalsForMonth,
+} from '../data/api';
+import { formatCount, formatTimestamp, usd } from '../lib/format';
 
-/**
- * COMMAND 01 — Platform overview.
- *
- * Every figure is a recorded aggregate: active businesses, bookings, merchant
- * volume (GMV), and Lumin's own platform revenue. Platform activity charts
- * show recorded monthly totals with text alternatives. The attention queue is
- * built from recorded observations only; anything the dataset does not track
- * (service uptime, incidents, support cases) is stated, never faked.
- */
 export default function Overview() {
+  const [range, setRange] = useState(12);
+  const [volume, setVolume] = useState(false);
   const last = latestMonth();
   const current = totalsForMonth(last);
   const revenue = platformRevenueForMonth(last);
-  const platformRevenueThisMonth =
-    revenue.subscriptionRevenueMinorUnits + revenue.transactionRevenueMinorUnits;
-  const totals = monthlyTotals();
-  const labels = months().map(shortMonthLabel);
-  const bookingsGrowth = bookingsMoMGrowthPct();
-  const gmvGrowth = gmvMoMGrowthPct();
+  const totals = monthlyTotals().slice(-range);
   const adapters = adapterHealthSnapshots();
-  const latestApiFailureRate = apiFailureRateByMonth().slice(-1)[0]?.ratePct ?? null;
-  const highSeverityEvents = recentFailures().filter((f) => f.severity === "high").length;
-  const observedAt = adapters[0] ? formatTimestamp(adapters[0].checkedAt) : null;
-
-  return (
-    <section aria-labelledby="overview-heading">
-      <header className="page-header">
-        <h1 id="overview-heading">Platform overview</h1>
-        <p className="page-subtitle">Cross-tenant aggregates · trailing 12 months · no customer data</p>
-        <p className="page-actions">
-          <Link className="btn btn-primary" to="/health">
-            View health
-          </Link>
-        </p>
-      </header>
-
-      <div className="tile-grid">
-        <article className="tile">
-          <h2 className="tile-label">Active businesses</h2>
-          <p className="tile-value">{formatCount(activeTenantCount())}</p>
-          <p className="tile-caption">on the platform</p>
-        </article>
-        <article className="tile">
-          <h2 className="tile-label">Bookings this month</h2>
-          <p className="tile-value">{formatCount(current.bookings)}</p>
-          <p className={`tile-caption growth ${bookingsGrowth !== null && bookingsGrowth < 0 ? "down" : "up"}`}>
-            {formatPct(bookingsGrowth)} vs last month
-          </p>
-        </article>
-        <article className="tile">
-          <h2 className="tile-label">GMV this month</h2>
-          <p className="tile-value">{usd(current.gmvMinorUnits)}</p>
-          <p className="tile-caption">
-            merchant volume — not Lumin revenue · {formatPct(gmvGrowth)} MoM
-          </p>
-        </article>
-        <article className="tile tile-revenue">
-          <h2 className="tile-label">Platform revenue this month</h2>
-          <p className="tile-value">{usd(platformRevenueThisMonth)}</p>
-          <p className="tile-caption">Lumin income (subscriptions + transaction fees)</p>
-        </article>
-        <article className="tile">
-          <h2 className="tile-label">Service incidents</h2>
-          <p className="tile-value">
-            <span className="unavailable-marker" title="Incident records are not tracked in this dataset.">
-              Not tracked
-            </span>
-          </p>
-          <p className="tile-caption">no incident records exist in this dataset</p>
-        </article>
+  const rate = apiFailureRateByMonth().find(row => row.month === last)?.ratePct;
+  const high = recentFailures().filter(row => row.severity === 'high').length;
+  const metrics = [
+    { name: 'Active businesses', value: formatCount(activeTenantCount()), note: 'Current directory snapshot', to: '/businesses?status=active', icon: '/businesses' },
+    { name: 'Bookings this month', value: formatCount(current.bookings), note: `${formatPct(bookingsMoMGrowthPct())} vs last month`, to: `/bookings?month=${last}`, icon: '/bookings' },
+    { name: 'GMV this month', value: usd(current.gmvMinorUnits), note: `merchant volume — not Lumin revenue · ${formatPct(gmvMoMGrowthPct())} MoM`, to: `/economics?month=${last}`, icon: '/economics' },
+    { name: 'Platform revenue this month', value: usd(revenue.subscriptionRevenueMinorUnits + revenue.transactionRevenueMinorUnits), note: 'Subscriptions and transaction fees', to: `/economics?month=${last}`, icon: '/subscriptions' },
+  ];
+  const attention = [
+    ...adapters.filter(a => a.status !== 'ok').map(a => ({
+      title: `Integration issue — ${a.provider}`, detail: `${a.kind} · ${a.status} · ${formatCount(a.errorCount24h)} errors in 24h`,
+      to: `/integrations?provider=${encodeURIComponent(a.provider)}`, icon: '/integrations',
+    })),
+    { title: 'API health', detail: rate == null ? 'Failure rate unavailable' : `${rate.toFixed(2)}% failure rate · ${last}`, to: '/health', icon: '/health' },
+    { title: 'Audit events', detail: `${formatCount(high)} high-severity events on record`, to: '/audit', icon: '/audit' },
+  ];
+  return <section aria-labelledby="overview-heading">
+    <header className="page-header overview-header">
+      <div><h1 id="overview-heading">Platform overview</h1>
+        <p className="page-subtitle">Business activity and system health · Reporting month: {last} · USD</p>
       </div>
-
-      <div className="panel-grid">
-        <article className="panel">
-          <h2 className="panel-title">Platform activity — bookings per month</h2>
-          <p className="panel-note">
-            Recorded platform-wide bookings: {formatCount(current.bookings)} in {last},{" "}
-            {formatPct(bookingsGrowth)} versus the previous recorded month.
-          </p>
-          <Chart
-            variant="bar"
-            labels={labels}
-            series={[{ name: "Bookings", values: totals.map((t) => t.bookings), color: "#5b3df5" }]}
-            ariaLabel={`Bar chart of platform-wide bookings per month for the last 12 months, latest ${current.bookings} bookings in ${last}`}
-          />
-        </article>
-        <article className="panel">
-          <h2 className="panel-title">GMV per month (merchant volume)</h2>
-          <p className="panel-note">
-            Merchant volume processed by businesses — never counted as Lumin revenue. Latest recorded
-            month: {usd(current.gmvMinorUnits)}.
-          </p>
-          <Chart
-            variant="line"
-            labels={labels}
-            padLeft={86}
-            formatValue={(v) => usd(v)}
-            series={[{ name: "GMV", values: totals.map((t) => t.gmvMinorUnits), color: "#0d9488" }]}
-            ariaLabel={`Line chart of gross merchant volume per month for the last 12 months, latest ${usd(current.gmvMinorUnits)} in ${last}`}
-          />
-        </article>
-      </div>
-
+      <Link className="btn btn-primary" to="/health"><CommandIcon name="/health" /> View health</Link>
+    </header>
+    <div className="tile-grid overview-metrics">
+      {metrics.map(m => <Link key={m.name} className="tile metric" to={m.to}>
+        <span className="icon-box"><CommandIcon name={m.icon} /></span>
+        <h2 className="tile-label">{m.name}</h2><p className="tile-value">{m.value}</p><p className="tile-caption">{m.note}</p>
+      </Link>)}
+    </div>
+    <div className="panel-grid overview-grid">
       <article className="panel">
-        <h2 className="panel-title">Adapter health</h2>
-        <p className="panel-note">
-          Recorded observations {observedAt ? `at ${observedAt} UTC` : "from the dataset"} —
-          platform-wide, not per business. A recorded state is a point-in-time check, not an uptime
-          guarantee.
-        </p>
-        <div className="health-strip">
-          {adapters.map((a) => (
-            <span key={a.kind} className={`pill pill-${a.status}`}>
-              <span className="pill-dot" aria-hidden="true" />
-              {a.kind}: {a.status}
-            </span>
-          ))}
+        <div className="overview-header">
+          <h2 className="panel-title">Platform activity</h2>
+          <select aria-label="Activity period" className="select-input" value={range} onChange={e => setRange(Number(e.target.value))}>
+            {[3, 6, 12].map(n => <option key={n} value={n}>Last {n} months</option>)}
+          </select>
         </div>
+        <div className="series-switch">
+          {['Bookings', 'Merchant volume'].map((name, i) => <button key={name} className="btn btn-ghost" aria-pressed={volume === Boolean(i)} onClick={() => setVolume(Boolean(i))}>{name}</button>)}
+        </div>
+        <Chart variant={volume ? 'line' : 'bar'} labels={totals.map(t => shortMonthLabel(t.month))}
+          padLeft={volume ? 100 : 52} formatValue={volume ? usd : formatCount}
+          series={[{name: volume ? 'Merchant volume' : 'Bookings', values: totals.map(t => volume ? t.gmvMinorUnits : t.bookings), color: volume ? '#087e79' : '#7155eb'}]}
+          ariaLabel={`${volume ? 'Merchant volume' : 'Bookings'} over ${range} months ending ${last}`} />
+        <details className="activity-data"><summary>View monthly values</summary>
+          <table className="data-table"><thead><tr><th>Month</th><th>Bookings</th><th>GMV</th></tr></thead><tbody>
+            {totals.map(t => <tr key={t.month}><td>{t.month}</td><td>{formatCount(t.bookings)}</td><td>{usd(t.gmvMinorUnits)}</td></tr>)}
+          </tbody></table>
+        </details>
       </article>
-
-      <div className="panel-grid">
-        <article className="panel">
-          <h2 className="panel-title">Recent platform bookings</h2>
-          <p className="panel-note">
-            Platform-wide bookings are recorded as monthly aggregates. Individual reservation
-            references, offerings, and payment states are not part of this dataset, so no per-booking
-            register can be shown here — see the{" "}
-            <Link className="link" to="/bookings">
-              bookings screen
-            </Link>{" "}
-            for the recorded aggregates.
-          </p>
-          <ul className="attention-list">
-            {totals
-              .slice(-3)
-              .reverse()
-              .map((t) => (
-                <li key={t.month} className="attention-item">
-                  <span className="attention-title">{t.month}</span>
-                  <span className="attention-meta">
-                    {formatCount(t.bookings)} bookings · {usd(t.gmvMinorUnits)} merchant volume
-                  </span>
-                  <Link className="link" to="/bookings">
-                    Open
-                  </Link>
-                </li>
-              ))}
-          </ul>
-        </article>
-        <article className="panel">
-          <h2 className="panel-title">Operational attention</h2>
-          <p className="panel-note">
-            Derived from recorded observations only. Items the dataset cannot support are labelled,
-            never faked.
-          </p>
-          <ul className="attention-list">
-            {adapters
-              .filter((a) => a.status !== "ok")
-              .map((a) => (
-                <li key={a.kind} className={`attention-item attention-${a.status}`}>
-                  <span className="attention-title">
-                    Integration issue — {a.provider} ({a.kind}) is {a.status}
-                  </span>
-                  <span className="attention-meta">
-                    {formatCount(a.errorCount24h)} errors in 24h · p95 {formatCount(a.p95LatencyMs)} ms
-                  </span>
-                  <Link className="link" to="/integrations">
-                    Open
-                  </Link>
-                </li>
-              ))}
-            <li className="attention-item">
-              <span className="attention-title">
-                API health — {latestApiFailureRate === null ? "—" : `${latestApiFailureRate.toFixed(2)}%`}{" "}
-                failure rate in {last}
-              </span>
-              <span className="attention-meta">recorded monthly API traffic</span>
-              <Link className="link" to="/health">
-                Open
-              </Link>
-            </li>
-            <li className="attention-item">
-              <span className="attention-title">
-                Support requests — {formatCount(highSeverityEvents)} high-severity events recorded
-              </span>
-              <span className="attention-meta">
-                No support case system is connected; recorded events are linked instead
-              </span>
-              <Link className="link" to="/audit">
-                Open
-              </Link>
-            </li>
-            <li className="attention-item attention-muted">
-              <span className="attention-title">Service incidents</span>
-              <span className="attention-meta">
-                Incident records are not tracked in this dataset — nothing is reported here
-              </span>
-            </li>
-          </ul>
-        </article>
-      </div>
-    </section>
-  );
+      <article className="panel">
+        <h2 className="panel-title">Operational attention</h2>
+        {attention.map(a => <Link className="attention-link" key={a.detail} to={a.to}>
+          <span className="icon-box"><CommandIcon name={a.icon} /></span><span>{a.title}<small>{a.detail}</small></span><CommandIcon name="arrow" />
+        </Link>)}
+        <p className="incident-note"><strong>Service incidents</strong> · Not tracked — no incident records exist in this dataset.</p>
+      </article>
+    </div>
+    <div className="panel-grid overview-grid">
+      <article className="panel">
+        <h2 className="panel-title">Recent platform bookings</h2>
+        {totals.slice(-3).reverse().map(t => <Link className="attention-link" key={t.month} to={`/bookings?month=${t.month}`}>
+          <span>{t.month}</span><span>{formatCount(t.bookings)} bookings<small>{usd(t.gmvMinorUnits)} merchant volume</small></span><CommandIcon name="arrow" />
+        </Link>)}
+        <p className="incident-note">Individual reservation references, offerings, and payment states are not part of this dataset.</p>
+      </article>
+      <article className="panel"><h2 className="panel-title">Adapter health</h2>
+        {adapters.map(a => <Link key={a.kind} className="provider-row" to={`/integrations?provider=${encodeURIComponent(a.provider)}`}>
+          <span>{a.provider}<small>{a.kind} · {formatTimestamp(a.checkedAt)} UTC</small></span>
+          <span className={`pill pill-${a.status}`}><span className="pill-dot" />{a.status}</span>
+        </Link>)}
+      </article>
+    </div>
+  </section>;
 }

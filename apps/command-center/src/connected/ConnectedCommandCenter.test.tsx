@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConnectedCommandCenter } from "./ConnectedCommandCenter";
 
@@ -72,6 +72,58 @@ function transport() {
     aggregateRequests: () => fetcher.mock.calls.filter(([input]) =>
       /\/rest\/v1\/platform_(business_stats|booking_stats|economics|integration_health)\?/.test(String(input))),
   };
+}
+
+/**
+ * Synthetic aggregate rows for the read-only explorer. Every value is a test
+ * fixture: the component itself never carries sample data.
+ */
+const aggregateRows: Record<string, Array<Record<string, unknown>>> = {
+  platform_business_stats: [
+    { month: "2030-02-01", status: "active", tenants_created: 2, tenants_total_to_date: 12045 },
+    { month: "2030-02-01", status: "inactive", tenants_created: 1, tenants_total_to_date: 2 },
+    { month: "2030-01-01", status: "active", tenants_created: 3, tenants_total_to_date: 3 },
+  ],
+  platform_booking_stats: [
+    { month: "2030-02-01", state: "confirmed", booking_count: 4 },
+    { month: "2030-02-01", state: "cancelled", booking_count: 1 },
+    { month: "2030-01-01", state: "draft", booking_count: 2 },
+  ],
+  platform_economics: [
+    { month: "2030-02-01", currency: "USD", merchant_gmv: 120000, refunded_amount: 0, subscription_revenue: 0, transaction_revenue: 0 },
+    { month: "2030-02-01", currency: "EUR", merchant_gmv: 90000, refunded_amount: 5000, subscription_revenue: 0, transaction_revenue: 0 },
+    { month: "2030-01-01", currency: "USD", merchant_gmv: 80000, refunded_amount: 0, subscription_revenue: 0, transaction_revenue: 0 },
+  ],
+  platform_integration_health: [
+    { kind: "payment", provider: "stripe", status: "connected", connection_count: 2 },
+    { kind: "calendar", provider: "google", status: "connected", connection_count: 1 },
+    { kind: "webhook", provider: "lumin", status: "failing", connection_count: 3 },
+  ],
+};
+
+function explorerTransport() {
+  const fetcher = vi.fn<typeof fetch>(async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path === "/auth/v1/token") return Response.json({ access_token: "synthetic-session" });
+    if (path === "/auth/v1/user") return Response.json({ id: user });
+    if (path === "/rest/v1/platform_admins") return Response.json([{ user_id: user }]);
+    const table = Object.keys(aggregateRows).find((name) => path === `/rest/v1/${name}`);
+    if (table) return Response.json(aggregateRows[table]);
+    throw new Error("Unexpected request in Command Center test");
+  });
+  vi.stubGlobal("fetch", fetcher);
+  return {
+    aggregateRequests: () => fetcher.mock.calls.filter(([input]) =>
+      /\/rest\/v1\/platform_(business_stats|booking_stats|economics|integration_health)\?/.test(String(input))),
+  };
+}
+
+async function openExplorer() {
+  const api = explorerTransport();
+  render(<ConnectedCommandCenter config={config} />);
+  enterCredentials();
+  await screen.findByRole("heading", { name: "Business growth" });
+  return api;
 }
 
 function enterCredentials(password = "synthetic-test-password") {
@@ -246,4 +298,97 @@ it("discards fetched aggregates when admin access disappears during the load", a
   expect(await screen.findByRole("alert")).toHaveTextContent("Platform administrator access is required.");
   expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
   expect(screen.queryByRole("heading", { name: "Business growth" })).not.toBeInTheDocument();
+});
+
+it("filters business growth rows by status and month, then clears them", async () => {
+  await openExplorer();
+  const table = () => within(screen.getByRole("table", { name: "Business growth aggregate rows" }));
+
+  expect(screen.getByText("Showing 3 of 3 rows")).toBeInTheDocument();
+  expect(table().getAllByText("Feb 2030")).toHaveLength(2);
+  expect(table().getByText("12,045")).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("Status"), { target: { value: "active" } });
+  expect(screen.getByText("Showing 2 of 3 rows")).toBeInTheDocument();
+  expect(table().queryByText("inactive")).not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2030-01-01" } });
+  expect(screen.getByText("Showing 1 of 3 rows")).toBeInTheDocument();
+  expect(table().getByText("Jan 2030")).toBeInTheDocument();
+  expect(table().queryByText("Feb 2030")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByText("Showing 3 of 3 rows")).toBeInTheDocument();
+  expect(screen.getByLabelText("Status")).toHaveValue("");
+  expect(screen.getByLabelText("Month")).toHaveValue("");
+});
+
+it("navigates between aggregate views and keeps each view's own filters", async () => {
+  await openExplorer();
+  fireEvent.change(screen.getByLabelText("Status"), { target: { value: "active" } });
+  expect(screen.getByText("Showing 2 of 3 rows")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Economics by currency" }));
+  expect(screen.getByRole("heading", { name: "Economics by currency" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Business growth" })).not.toBeInTheDocument();
+  expect(screen.getByText("Showing 3 of 3 rows")).toBeInTheDocument();
+  expect(screen.getByLabelText("Currency")).toHaveValue("");
+
+  fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "EUR" } });
+  expect(screen.getByText("Showing 1 of 3 rows")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Business growth" }));
+  expect(screen.getByRole("heading", { name: "Business growth" })).toBeVisible();
+  expect(screen.getByLabelText("Status")).toHaveValue("active");
+  expect(screen.getByText("Showing 2 of 3 rows")).toBeInTheDocument();
+});
+
+it("shows an explicit empty result when filters match no aggregate rows", async () => {
+  await openExplorer();
+  fireEvent.click(screen.getByRole("button", { name: "Economics by currency" }));
+  fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "EUR" } });
+  fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2030-01-01" } });
+
+  expect(screen.getByText("Showing 0 of 3 rows")).toBeInTheDocument();
+  expect(screen.getByText("No rows match the current filters.")).toBeInTheDocument();
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByText("Showing 3 of 3 rows")).toBeInTheDocument();
+  expect(screen.getByRole("table", { name: "Economics by currency aggregate rows" })).toBeVisible();
+});
+
+it("searches connection records by provider without inventing rows", async () => {
+  await openExplorer();
+  fireEvent.click(screen.getByRole("button", { name: "Connection records" }));
+  fireEvent.change(screen.getByLabelText("Search provider"), { target: { value: "GOOG" } });
+
+  expect(screen.getByText("Showing 1 of 3 rows")).toBeInTheDocument();
+  const table = within(screen.getByRole("table", { name: "Connection records aggregate rows" }));
+  expect(table.getByText("google")).toBeInTheDocument();
+  expect(table.queryByText("stripe")).not.toBeInTheDocument();
+});
+
+it("resets filters and re-reads the four aggregate sources on Refresh", async () => {
+  const api = await openExplorer();
+  expect(api.aggregateRequests()).toHaveLength(4);
+  fireEvent.change(screen.getByLabelText("Status"), { target: { value: "active" } });
+  expect(screen.getByText("Showing 2 of 3 rows")).toBeInTheDocument();
+
+  refresh();
+
+  await waitFor(() => expect(screen.getByText("Showing 3 of 3 rows")).toBeInTheDocument());
+  expect(screen.getByLabelText("Status")).toHaveValue("");
+  expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+  expect(api.aggregateRequests()).toHaveLength(8);
+});
+
+it("offers only supported read-only aggregate controls", async () => {
+  await openExplorer();
+
+  expect(screen.queryByRole("button", { name: /export/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(screen.getByText(/Filters narrow the authorized aggregate rows/)).toBeInTheDocument();
+  expect(screen.getByText(/Exports, per-record drilldown and write actions are not offered here/)).toBeInTheDocument();
 });

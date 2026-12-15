@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Chart } from "../components/Chart";
 import { Unavailable } from "../components/PageKit";
 import {
@@ -19,21 +20,32 @@ import { formatCount, formatTimestamp } from "../lib/format";
  * are no per-business connection records, no credentials anywhere (none
  * exist in the dataset), and no reconnect/retry workflow — recovery actions
  * belong to the business owner, so no such buttons are rendered.
+ *
+ * The provider filter is URL-driven (`/integrations?provider=<name>`), so a
+ * scoped drilldown from Overview or from the health inventory lands on the
+ * same recorded observation. An unknown provider never silently broadens the
+ * view: it is stated, and all recorded providers are listed.
  */
 
 type StatusFilter = "all" | AdapterHealthSnapshot["status"];
-type ProviderFilter = "all" | string;
 
 export default function Integrations() {
-  const adapters = adapterHealthSnapshots();
-  const [providerFilter, setProviderFilter] = useState<ProviderFilter>("all");
+  // The snapshot selector returns a fresh array; memoise it so the
+  // investigation effect only re-runs when the recorded scope changes.
+  const adapters = useMemo(() => adapterHealthSnapshots(), []);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [selected, setSelected] = useState<string>(adapters[0]?.kind ?? "");
+  const [selected, setSelected] = useState<string | null>(null);
 
   const providers = useMemo(
     () => Array.from(new Set(adapters.map((a) => a.provider))),
     [adapters],
   );
+
+  const providerParam = (searchParams.get("provider") ?? "").trim();
+  const providerFilter =
+    providers.find((p) => p.toLowerCase() === providerParam.toLowerCase()) ?? "all";
+  const unmatchedProvider = providerParam !== "" && providerFilter === "all" ? providerParam : null;
 
   const rows = useMemo(
     () =>
@@ -45,11 +57,34 @@ export default function Integrations() {
     [adapters, providerFilter, statusFilter],
   );
 
+  // The investigation follows the filtered scope: when the current selection
+  // is filtered out, the first visible provider is investigated instead.
+  useEffect(() => {
+    setSelected((current) =>
+      current && rows.some((r) => r.kind === current) ? current : rows[0]?.kind ?? null,
+    );
+  }, [rows]);
+
   const selectedAdapter = adapters.find((a) => a.kind === selected) ?? null;
   const failures = recentFailures();
   const failureRates = apiFailureRateByMonth();
   const labels = months().map(shortMonthLabel);
-  const checkedAt = adapters[0]?.checkedAt;
+  const filtersActive = providerFilter !== "all" || statusFilter !== "all" || unmatchedProvider !== null;
+
+  function applyProvider(next: string) {
+    const params = new URLSearchParams(searchParams);
+    if (next === "all") {
+      params.delete("provider");
+    } else {
+      params.set("provider", next);
+    }
+    setSearchParams(params, { replace: true });
+  }
+
+  function clearFilters() {
+    setStatusFilter("all");
+    setSearchParams(new URLSearchParams(), { replace: true });
+  }
 
   return (
     <section aria-labelledby="integrations-heading">
@@ -57,6 +92,14 @@ export default function Integrations() {
         <h1 id="integrations-heading">Integration monitoring</h1>
         <p className="page-subtitle">
           Recorded provider observations, platform-wide. Connection status does not confirm delivery.
+        </p>
+        <p className="page-actions">
+          <span className="observed-at">
+            Observed {adapters[0] ? formatTimestamp(adapters[0].checkedAt) : "—"} UTC · demo snapshot
+          </span>
+          <Link className="btn btn-ghost" to="/health">
+            Open system health
+          </Link>
         </p>
       </header>
 
@@ -66,7 +109,7 @@ export default function Integrations() {
           <select
             className="select-input"
             value={providerFilter}
-            onChange={(e) => setProviderFilter(e.target.value)}
+            onChange={(e) => applyProvider(e.target.value)}
           >
             <option value="all">All providers</option>
             {providers.map((p) => (
@@ -95,18 +138,30 @@ export default function Integrations() {
             <option value="all">Not recorded per business</option>
           </select>
         </label>
+        {filtersActive ? (
+          <button type="button" className="btn btn-ghost" onClick={clearFilters}>
+            Clear filters
+          </button>
+        ) : null}
         <span className="toolbar-note">{rows.length} shown</span>
       </div>
       <p className="panel-note data-view-note">
         Provider observations apply to the whole platform. Per-business connection records are not
         part of this dataset, so a business filter cannot be applied honestly.
       </p>
+      {unmatchedProvider ? (
+        <p className="panel-note data-view-note" role="status">
+          No recorded provider matches “{unmatchedProvider}”, so every recorded provider is shown.
+          Recorded providers: {providers.join(", ")}.
+        </p>
+      ) : null}
 
       <div className="table-wrap">
         <table className="data-table">
           <thead>
             <tr>
               <th>Provider</th>
+              <th>Business</th>
               <th>Capability</th>
               <th>State</th>
               <th className="num">Errors (24h)</th>
@@ -119,6 +174,14 @@ export default function Integrations() {
             {rows.map((a) => (
               <tr key={a.kind}>
                 <td>{a.provider}</td>
+                <td>
+                  <span
+                    className="unavailable-marker"
+                    title="Connection records are recorded platform-wide; no per-business connection exists in this dataset."
+                  >
+                    Not recorded
+                  </span>
+                </td>
                 <td>{a.kind}</td>
                 <td>
                   <span className={`pill pill-${a.status}`}>
@@ -128,7 +191,7 @@ export default function Integrations() {
                 </td>
                 <td className="num">{formatCount(a.errorCount24h)}</td>
                 <td className="num">{formatCount(a.p95LatencyMs)} ms</td>
-                <td>{checkedAt ? formatTimestamp(checkedAt) : "—"}</td>
+                <td>{formatTimestamp(a.checkedAt)}</td>
                 <td>
                   <button
                     type="button"
@@ -143,7 +206,7 @@ export default function Integrations() {
             ))}
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={7}>
+                <td colSpan={8}>
                   <p className="empty-state">No providers match the current filters.</p>
                 </td>
               </tr>
@@ -180,6 +243,24 @@ export default function Integrations() {
               <dd>{formatTimestamp(selectedAdapter.checkedAt)} UTC</dd>
             </div>
             <div className="kv-row">
+              <dt>Business scope</dt>
+              <dd>
+                <Unavailable reason="This observation is recorded platform-wide; per-business connection records are not part of this dataset." />
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Revoked token</dt>
+              <dd>
+                <Unavailable reason="A recorded aggregate adapter state cannot distinguish a revoked credential from any other outage." />
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Scope loss</dt>
+              <dd>
+                <Unavailable reason="Granted scopes are not recorded for this connection, so scope loss cannot be observed here." />
+              </dd>
+            </div>
+            <div className="kv-row">
               <dt>Credentials</dt>
               <dd>
                 <Unavailable reason="No credentials or secrets exist in this dataset, and none would be displayed." />
@@ -194,10 +275,22 @@ export default function Integrations() {
           </dl>
           <p className="panel-note">
             A recorded connection status is an observation at check time — it does not confirm that
-            provider delivery is currently succeeding.
+            provider delivery is currently succeeding. Recorded delivery events are in{" "}
+            <Link className="link" to="/audit">
+              audit &amp; incidents
+            </Link>
+            ; adapter-level status for every capability is on{" "}
+            <Link className="link" to="/health">
+              system health
+            </Link>
+            .
           </p>
         </article>
-      ) : null}
+      ) : (
+        <p className="panel-note">
+          No investigation panel is shown because the current filters match no recorded provider.
+        </p>
+      )}
 
       <div className="panel-grid">
         <article className="panel">

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { recentFailures, tenantDirectory, type FailureEvent } from "../data/api";
 import { formatCount, formatTimestamp } from "../lib/format";
 
@@ -23,12 +23,14 @@ export default function Audit() {
   const tenants = tenantDirectory();
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
-  const [businessFilter, setBusinessFilter] = useState<BusinessFilter>("all");
-
-  const businessNamesWithEvents = useMemo(() => {
-    const names = new Set(failures.map((f) => f.tenantName));
-    return tenants.filter((t) => names.has(t.tenant.name));
-  }, [failures, tenants]);
+  const [params, setParams] = useSearchParams();
+  const businessId = params.get('business');
+  const businessFilter: BusinessFilter = businessId === null ? 'all' :
+    tenants.find(t => t.tenant.id === businessId)?.tenant.name ?? '';
+  function setBusinessFilter(name: string) {
+    const selected = tenants.find(t => t.tenant.name === name);
+    setParams(selected ? { business: selected.tenant.id } : {}, { replace: true });
+  }
 
   const rows = useMemo(
     () =>
@@ -101,7 +103,8 @@ export default function Audit() {
             onChange={(e) => setBusinessFilter(e.target.value)}
           >
             <option value="all">All businesses</option>
-            {businessNamesWithEvents.map((t) => (
+            {!businessFilter && <option value="">Business not found</option>}
+            {tenants.map((t) => (
               <option key={t.tenant.id} value={t.tenant.name}>
                 {t.tenant.name}
               </option>

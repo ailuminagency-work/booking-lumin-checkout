@@ -1,20 +1,27 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Chart } from "../components/Chart";
+import { DataViewNote } from "../components/PageKit";
 import { tenantDirectory, type TenantDirectoryRow } from "../data/api";
 import { formatCount, formatDate, usd } from "../lib/format";
 
 /**
  * COMMAND 02 — Business directory.
  *
- * Search and filters query the recorded directory only. The recorded
- * directory carries usage aggregates per business — it has no profile data
- * beyond slug, status, and join date, so no additional profile filter is
- * invented. Each row opens its exact business record.
+ * Search, status and plan filters query the recorded directory only. The
+ * directory carries the recorded profile identifier (slug), the recorded
+ * plan assignment, status, join date and usage aggregates — nothing else, so
+ * no additional profile dimension is invented. Each row opens its exact
+ * business record, and the plan/usage cells carry the business id into the
+ * scoped subscription and usage views (never a hardcoded sample id).
  */
 
-type SortKey = "name" | "status" | "bookings30d" | "gmv30d" | "joined";
+type SortKey = "name" | "status" | "plan" | "bookings30d" | "gmv30d" | "joined";
 type StatusFilter = "all" | "active" | "inactive";
+type PlanFilter = "all" | string;
+
+/** Bounded page size — the directory never renders an unbounded table. */
+const PAGE_SIZE = 10;
 
 const sortValue = (row: TenantDirectoryRow, key: SortKey): string | number => {
   switch (key) {
@@ -22,6 +29,8 @@ const sortValue = (row: TenantDirectoryRow, key: SortKey): string | number => {
       return row.tenant.name.toLowerCase();
     case "status":
       return row.tenant.status;
+    case "plan":
+      return row.tenant.planMinorUnits;
     case "bookings30d":
       return row.bookings30d;
     case "gmv30d":
@@ -32,15 +41,28 @@ const sortValue = (row: TenantDirectoryRow, key: SortKey): string | number => {
 };
 
 export default function Businesses() {
+  const directory = useMemo(() => tenantDirectory(), []);
+  const plans = useMemo(
+    () =>
+      Array.from(new Set(directory.map((r) => r.tenant.planMinorUnits))).sort((a, b) => a - b),
+    [directory],
+  );
+
   const [sortKey, setSortKey] = useState<SortKey>("gmv30d");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [filter, setFilter] = useState<StatusFilter>("all");
+  const [params, setParams] = useSearchParams();
+  const status = params.get("status");
+  const filter: StatusFilter = status === "active" || status === "inactive" ? status : "all";
+  const setFilter = (value: StatusFilter) => setParams(value === "all" ? {} : { status: value }, { replace: true });
+  const [planFilter, setPlanFilter] = useState<PlanFilter>("all");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const all = tenantDirectory().filter((r) => {
+    const all = directory.filter((r) => {
       if (filter !== "all" && r.tenant.status !== filter) return false;
+      if (planFilter !== "all" && String(r.tenant.planMinorUnits) !== planFilter) return false;
       if (
         q &&
         !r.tenant.name.toLowerCase().includes(q) &&
@@ -55,7 +77,7 @@ export default function Businesses() {
       const cmp = av < bv ? -1 : av > bv ? 1 : 0;
       return sortDir === "asc" ? cmp : -cmp;
     });
-  }, [sortKey, sortDir, filter, search]);
+  }, [directory, sortKey, sortDir, filter, planFilter, search]);
 
   const toggleSort = (key: SortKey) => {
     if (key === sortKey) {
@@ -69,15 +91,25 @@ export default function Businesses() {
   const sortIndicator = (key: SortKey) =>
     key === sortKey ? (sortDir === "asc" ? " ▲" : " ▼") : "";
 
-  const filtersActive = filter !== "all" || search !== "";
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  // Clamp instead of resetting in an effect: filters that shrink the result
+  // set can never leave the pager on a page that no longer exists.
+  const currentPage = Math.min(page, pageCount);
+  const firstIndex = (currentPage - 1) * PAGE_SIZE;
+  const visible = rows.slice(firstIndex, firstIndex + PAGE_SIZE);
+
+  const filtersActive = filter !== "all" || planFilter !== "all" || search !== "";
   function clearFilters() {
     setFilter("all");
+    setPlanFilter("all");
     setSearch("");
+    setPage(1);
   }
 
   const headers: Array<{ key: SortKey; label: string; numeric?: boolean }> = [
     { key: "name", label: "Business" },
     { key: "status", label: "Status" },
+    { key: "plan", label: "Plan", numeric: true },
     { key: "bookings30d", label: "Bookings (30d)", numeric: true },
     { key: "gmv30d", label: "GMV (30d)", numeric: true },
     { key: "joined", label: "Joined" },
@@ -87,8 +119,16 @@ export default function Businesses() {
     <section aria-labelledby="businesses-heading">
       <header className="page-header">
         <h1 id="businesses-heading">Businesses</h1>
-        <p className="page-subtitle">Tenant directory — usage aggregates only</p>
+        <p className="page-subtitle">
+          Tenant directory — recorded profile, plan and usage aggregates only
+        </p>
       </header>
+
+      <DataViewNote>
+        Recorded tenant directory: profile identifier (slug), status, plan assignment, join date
+        and monthly booking/GMV aggregates. Customer records and contact details are not part of
+        this dataset.
+      </DataViewNote>
 
       <div className="toolbar" role="group" aria-label="Filter businesses">
         <label className="toolbar-field">
@@ -98,7 +138,10 @@ export default function Businesses() {
             className="search-input"
             placeholder="Name or slug"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
           />
         </label>
         {(["all", "active", "inactive"] as const).map((f) => (
@@ -107,17 +150,40 @@ export default function Businesses() {
             type="button"
             className={`filter-btn ${filter === f ? "is-active" : ""}`}
             aria-pressed={filter === f}
-            onClick={() => setFilter(f)}
+            onClick={() => {
+              setFilter(f);
+              setPage(1);
+            }}
           >
-            {f === "all" ? "All" : f === "active" ? "Active" : "Inactive"}
+            {f === "all" ? "All statuses" : f === "active" ? "Active" : "Inactive"}
           </button>
         ))}
+        <label className="toolbar-field">
+          <span>Plan</span>
+          <select
+            className="select-input"
+            value={planFilter}
+            onChange={(e) => {
+              setPlanFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="all">All plans</option>
+            {plans.map((p) => (
+              <option key={p} value={String(p)}>
+                {usd(p)} / month
+              </option>
+            ))}
+          </select>
+        </label>
         {filtersActive ? (
           <button type="button" className="btn btn-ghost" onClick={clearFilters}>
             Clear filters
           </button>
         ) : null}
-        <span className="toolbar-note">{rows.length} shown</span>
+        <span className="toolbar-note" role="status" aria-live="polite">
+          {rows.length} shown
+        </span>
       </div>
 
       <div className="table-wrap">
@@ -125,25 +191,29 @@ export default function Businesses() {
           <thead>
             <tr>
               {headers.map((h) => (
-                <th key={h.key} className={h.numeric ? "num" : undefined} aria-sort={
-                  h.key === sortKey ? (sortDir === "asc" ? "ascending" : "descending") : "none"
-                }>
+                <th
+                  key={h.key}
+                  className={h.numeric ? "num" : undefined}
+                  aria-sort={
+                    h.key === sortKey ? (sortDir === "asc" ? "ascending" : "descending") : "none"
+                  }
+                >
                   <button type="button" className="th-sort" onClick={() => toggleSort(h.key)}>
                     {h.label}
                     {sortIndicator(h.key)}
                   </button>
                 </th>
               ))}
+              <th>Profile</th>
               <th>12-month trend</th>
               <th>Record</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {visible.map((r) => (
               <tr key={r.tenant.id}>
                 <td>
                   <span className="tenant-name">{r.tenant.name}</span>
-                  <span className="tenant-slug">{r.tenant.slug}</span>
                 </td>
                 <td>
                   <span className={`pill pill-${r.tenant.status === "active" ? "ok" : "muted"}`}>
@@ -151,9 +221,21 @@ export default function Businesses() {
                     {r.tenant.status}
                   </span>
                 </td>
+                <td className="num">
+                  <Link
+                    className="link"
+                    to={`/subscriptions?business=${encodeURIComponent(r.tenant.id)}`}
+                    aria-label={`Plan for ${r.tenant.name}: ${usd(r.tenant.planMinorUnits)} per month`}
+                  >
+                    {usd(r.tenant.planMinorUnits)} / month
+                  </Link>
+                </td>
                 <td className="num">{formatCount(r.bookings30d)}</td>
                 <td className="num">{usd(r.gmv30dMinorUnits)}</td>
                 <td>{formatDate(r.tenant.joinedAt)}</td>
+                <td>
+                  <code className="code-chip">{r.tenant.slug}</code>
+                </td>
                 <td>
                   <Chart
                     variant="sparkline"
@@ -164,13 +246,20 @@ export default function Businesses() {
                 <td>
                   <Link className="link" to={`/businesses/${r.tenant.id}`}>
                     Open
+                  </Link>{" "}
+                  <Link
+                    className="link"
+                    to={`/usage?business=${encodeURIComponent(r.tenant.id)}`}
+                    aria-label={`Usage for ${r.tenant.name}`}
+                  >
+                    Usage
                   </Link>
                 </td>
               </tr>
             ))}
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={7}>
+                <td colSpan={9}>
                   <p className="empty-state">No businesses match the current filters.</p>
                 </td>
               </tr>
@@ -178,6 +267,31 @@ export default function Businesses() {
           </tbody>
         </table>
       </div>
+
+      {rows.length > PAGE_SIZE ? (
+        <nav className="pagination" aria-label="Business directory pages">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setPage(currentPage - 1)}
+            disabled={currentPage === 1}
+          >
+            Previous
+          </button>
+          <span className="pagination-status" role="status" aria-live="polite">
+            Showing {firstIndex + 1}–{Math.min(firstIndex + PAGE_SIZE, rows.length)} of{" "}
+            {rows.length} · page {currentPage} of {pageCount}
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setPage(currentPage + 1)}
+            disabled={currentPage === pageCount}
+          >
+            Next
+          </button>
+        </nav>
+      ) : null}
     </section>
   );
 }
