@@ -88,6 +88,24 @@ export async function detailingStory(actions){
   await page.reload();
   await detail(pack.name);
   await inspect('detail-overview');
+  const writesBeforeDetail=writes.length;
+  await link('Resources',page.getByRole('navigation',{name:'Catalog sections'})).click();
+  await button('Open details',card(bay.name)).click();
+  await page.waitForURL(url=>url.pathname==='/services/resources/'+bay.id);
+  await page.getByRole('heading',{level:1,name:bay.name,exact:true}).waitFor();
+  await inspect('resource-detail');
+  await page.reload();
+  await page.getByRole('heading',{level:1,name:bay.name,exact:true}).waitFor();
+  // Use the linked offering itself, with exact resource and service identifiers.
+  const offering=page.getByRole('link',{name:pack.name,exact:true});
+  assert.equal(await offering.getAttribute('href'),'/services/'+item.id);
+  await button('Edit resource').click();
+  assert.equal(await field('Resource name').inputValue(),bay.name);
+  await button('Cancel').click();
+  await offering.click();
+  await detail(pack.name);
+  assert.equal(writes.length,writesBeforeDetail);
+  check('A · Resource detail route survives reload, exposes real linked offering, and Cancel does not write');
   await keys(button('Edit'));
   assert.equal(await field('Duration (minutes)').inputValue(),'150');
   assert.equal(await field('Mobile surcharge').inputValue().then(Number),12.5);

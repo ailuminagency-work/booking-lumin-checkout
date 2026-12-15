@@ -92,6 +92,17 @@ describe('owner calendar schedule and inspector',()=>{
     expect(second.style.height).toBe('50%');
     expect(first.style.left).not.toBe(second.style.left);
   });
+  it('does not lose a reservation crossing the repeated hour at the end of daylight saving',()=>{
+    const held={id:'fold',kind:'held' as const,start:'2026-11-01T08:45:00Z',end:'2026-11-01T09:15:00Z',
+      serviceId,resourceId,bookingId:null,quantity:1,label:'Repeated hour reservation'};
+    const data=OwnerCalendar.parse({...calendar([held,{...held,id:'later',label:'Later appointment',
+      start:'2026-11-01T18:00:00Z',end:'2026-11-01T19:00:00Z'}],1),date:'2026-11-01',timezone:'America/Los_Angeles'});
+    view(data);
+    expect(screen.getByText(/Showing an agenda because/)).toBeVisible();
+    const event=screen.getByRole('button',{name:/Repeated hour reservation/});
+    expect(event).toHaveTextContent(/1:45 AM GMT-7.*1:15 AM GMT-8/);
+    expect(screen.getByRole('button',{name:/Later appointment/})).toBeVisible();
+  });
   it('reports an honest empty period instead of an invented schedule',()=>{
     view(calendar([]));
     expect(screen.getAllByRole('status').some(node=>/No recorded events for this period/.test(node.textContent??''))).toBe(true);

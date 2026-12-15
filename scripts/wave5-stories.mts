@@ -32,6 +32,30 @@ export async function detailingJourney(actions){
   await ui.ready();
   assert.equal((await read()).revision,0);
   await inspect('auto-overview');
+  const canvas=page.getByRole('region',{name:'Journey canvas'});
+  for(const width of [1280,390]){
+    await page.setViewportSize({width,height:950});
+    const canvasPane=button('Canvas');
+    if(await canvasPane.isVisible())await canvasPane.click();
+    await canvas.waitFor();
+    await button('Zoom in',canvas).click();
+    await canvas.getByText('125%',{exact:true}).waitFor();
+    await button('Reset zoom',canvas).click();
+    assert.equal(await button('Reset zoom',canvas).isDisabled(),true);
+    await canvas.getByText('Minimap',{exact:true}).click();
+    const jump=canvas.getByRole('button',{name:/^Jump to step /}).last();
+    const target=(await jump.getAttribute('aria-label')).split(': ').slice(1).join(': ');
+    await jump.click();
+    const focused=canvas.getByRole('region',{name:'Scrollable booking flow'}).locator('button[aria-current=true]');
+    assert.ok((await focused.innerText()).includes(target));
+    assert.equal(await focused.evaluate(el=>el===document.activeElement),true);
+    assert.ok(await canvas.getByRole('region',{name:'Scrollable booking flow'}).evaluate(el=>el.scrollTop>0));
+    if(await button('Inspector').isVisible())await button('Inspector').click();
+    assert.equal(await field('Label',page.getByRole('region',{name:'Step inspector'})).inputValue(),target);
+  }
+  await page.setViewportSize({width:1280,height:950});
+  assert.equal(writes.length,0);
+  check('A · Desktop and mobile canvas zoom, minimap scroll, focus and inspector selection do not mutate the draft');
   await edit();
   for(const core of ['availability','quote','hold','payment','confirmation']){
     assert.equal(await button('Remove',await ui.selectStep(row(core))).count(),0);

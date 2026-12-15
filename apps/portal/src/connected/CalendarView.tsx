@@ -79,8 +79,15 @@ function segmentMinutes(value:string){
 }
 function ScheduleGrid({data,days,events,select}:{data:OwnerCalendar;days:string[];events:CalendarEvent[];select:(e:CalendarEvent,el:HTMLElement|null)=>void}){
   const zone=data.timezone;
-  const dayEvents=days.map(day=>events.filter(e=>occursOn(e,day,zone))
-    .map(e=>({event:e,segment:daySegment(e,day,zone)}))
+  const segments=days.map(day=>events.filter(e=>occursOn(e,day,zone))
+    .map(e=>({event:e,segment:daySegment(e,day,zone)})));
+  // An offset change can reverse a wall-clock interval; sub-minute work can
+  // also have equal displayed endpoints. Never silently drop either event.
+  if(segments.some(rows=>rows.some(row=>!row.segment)))return <>
+    <p role="status">Showing an agenda because some recorded intervals cannot be represented accurately on the time grid.</p>
+    <Agenda data={data} days={days} events={events} select={select}/>
+  </>;
+  const dayEvents=segments.map(rows=>rows
     .filter((row):row is {event:CalendarEvent;segment:NonNullable<ReturnType<typeof daySegment>>}=>!!row.segment)
     .sort((a,b)=>a.segment.startMinute-b.segment.startMinute));
   const scheduled=dayEvents.map(rows=>{
