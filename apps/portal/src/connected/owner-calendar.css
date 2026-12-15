@@ -83,3 +83,5 @@
 @media(max-width:520px){
  .owner-calendar .calendar-gridview{font-size:.8rem}
 }
+
+.owner-calendar .calendar-grid-day{margin:0;padding:.5rem .25rem;border-bottom:1px solid var(--catalog-line);border-right:1px solid var(--catalog-line);text-align:center;font-size:.72rem;overflow-wrap:anywhere;line-height:1.3;font-weight:650;color:var(--catalog-ink)}

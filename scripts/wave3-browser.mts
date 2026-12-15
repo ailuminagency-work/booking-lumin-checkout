@@ -121,7 +121,7 @@ export async function exerciseInventory(fixture){
       if(!await link('Services & Pricing').isVisible())await button('Menu').click();
       await link('Services & Pricing').click();
       await page.waitForURL(ownerOrigin+'/services');
-      await link('Resources').waitFor();
+      await link('Resources',page.getByRole('navigation',{name:'Catalog sections'})).waitFor();
     };
     const relogin=async()=>{
       await page.setViewportSize({width:1280,height:960});

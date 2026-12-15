@@ -40,7 +40,7 @@ function eventDetailList(event:CalendarEvent,data:OwnerCalendar){
 }
 function EventInspector({event,data,close}:{event:CalendarEvent;data:OwnerCalendar;close:()=>void}){
   const heading=useRef<HTMLHeadingElement>(null);
-  useEffect(()=>{heading.current?.focus();},[]);
+  useEffect(()=>{heading.current?.focus();},[event.id]);
   return <aside className="calendar-inspector" aria-label="Selected reservation"
     onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();close();}}}>
     <header>
@@ -106,6 +106,8 @@ function ScheduleGrid({data,days,events,select}:{data:OwnerCalendar;days:string[
   const showNow=days.includes(nowDay)&&nowMinute>=hourFrom&&nowMinute<=hourTo;
   return <div className="calendar-gridview" role="group" aria-label="Schedule grid">
     <div className="calendar-grid-inner" style={{gridTemplateColumns:'4rem repeat('+days.length+',minmax(0,1fr))'}}>
+      <span className="calendar-grid-day" aria-hidden="true"/>
+      {days.map(day=><h3 key={day} className="calendar-grid-day">{dateLabel(day)}</h3>)}
       <div className="calendar-axis" aria-hidden="true" style={{height:axisHeight+'rem'}}>
         {ticks.map(minute=><span key={minute} className="calendar-tick" style={{top:((minute-hourFrom)/span)*100+'%'}}>
           {String(Math.floor(minute/60)).padStart(2,'0')}:00</span>)}
@@ -120,14 +122,14 @@ function ScheduleGrid({data,days,events,select}:{data:OwnerCalendar;days:string[
           {scheduled[index]!.map(({event,segment,lane})=>{
             const {startMinute:start,endMinute:end}=segment;
             const overlaps=scheduled[index]!.reduce((count,row)=>Math.max(count,row.lane+1),1);
-            return <button key={event.id} type="button" className={'calendar-block tone-'+tones[event.kind]}
+            return <button key={event.id} type="button" data-calendar-event-id={event.id} className={'calendar-block tone-'+tones[event.kind]}
               data-span={segment.startsHere&&segment.endsHere?undefined:segment.startsHere?'starts':segment.endsHere?'ends':'spanning'}
               style={{top:((start-hourFrom)/span)*100+'%',height:Math.max(((end-start)/span)*100,3)+'%',
                 width:`calc(${100/overlaps}% - 3px)`,left:`${lane/overlaps*100}%`}}
               aria-label={[statuses[event.kind],event.label,instantLabel(event.start,zone)+' to '+instantLabel(event.end,zone),
                 !segment.startsHere||!segment.endsHere?'Part of a longer reservation':undefined].filter(Boolean).join(' · ')}
               onClick={e=>select(event,e.currentTarget)}>
-              <strong>{event.label}</strong>
+              <strong>{statuses[event.kind]} · {event.label}</strong>
               <span>{segment.from.slice(11)}–{segment.until.slice(11)}</span>
             </button>;
           })}
@@ -141,7 +143,7 @@ function Agenda({data,days,events,select}:{data:OwnerCalendar;days:string[];even
     return <section key={day} className="calendar-date" aria-label={dateLabel(day)}>
       <h3>{dateLabel(day)}</h3>
       {!items.length&&<p>No recorded events.</p>}
-      {items.map(event=><button key={event.id} type="button" className="calendar-event" onClick={e=>select(event,e.currentTarget)}>
+      {items.map(event=><button key={event.id} type="button" data-calendar-event-id={event.id} className="calendar-event" onClick={e=>select(event,e.currentTarget)}>
         <EventLabel event={event} data={data}/>
       </button>)}
     </section>;
@@ -150,15 +152,11 @@ function Agenda({data,days,events,select}:{data:OwnerCalendar;days:string[];even
 
 export function CalendarView({data,reload}:{data:OwnerCalendar;reload:()=>void}){
   const [params,setParams]=useSearchParams();
-  const [selected,setSelected]=useState<CalendarEvent>();
+  const [selectedId,setSelectedId]=useState<string>();
   const trigger=useRef<HTMLButtonElement|null>(null);
+  const restore=useRef<string>();
+  const schedule=useRef<HTMLDivElement>(null);
   const compact=useCompactCalendar();
-  useEffect(()=>{
-    if(!selected&&trigger.current){
-      trigger.current.focus();
-      trigger.current=null;
-    }
-  },[selected]);
   const [stale,setStale]=useState(false);
   const filter=params.get('resource')||'';
   const maintenance=data.inventory.resources.filter(r=>r.maintenance&&(!filter||filter===r.id));
@@ -166,7 +164,17 @@ export function CalendarView({data,reload}:{data:OwnerCalendar;reload:()=>void})
   const previous=changeDay(data.date,-data.days),next=changeDay(data.date,data.days);
   const events=data.events.filter(e=>!filter||e.resourceId===filter||(!e.resourceId&&e.kind==='closure'))
     .sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  const selected=events.find(e=>e.id===selectedId);
   const legendKinds=[...new Set(events.map(e=>e.kind))];
+  useEffect(()=>{
+    if(selectedId&&!selected){setSelectedId(undefined);trigger.current=null;restore.current=undefined;}
+    if(!selectedId&&restore.current){
+      const target=trigger.current?.isConnected?trigger.current:Array.from(schedule.current?.querySelectorAll<HTMLButtonElement>('button[data-calendar-event-id]')??[]).find(el=>el.dataset.calendarEventId===restore.current);
+      target?.focus();
+      trigger.current=null;restore.current=undefined;
+    }
+  },[selectedId,selected,compact]);
+  function close(){restore.current=selectedId;setSelectedId(undefined);}
   useEffect(()=>{
     const mark=()=>setStale(true);
     const id=setTimeout(mark,60000);
@@ -179,7 +187,7 @@ export function CalendarView({data,reload}:{data:OwnerCalendar;reload:()=>void})
   }
   function select(event:CalendarEvent,element:HTMLElement|null){
     trigger.current=element instanceof HTMLButtonElement?element:null;
-    setSelected(event);
+    setSelectedId(event.id);
   }
   return <section className="catalog-body calendar-workspace">
     <div className="catalog-heading">
@@ -215,7 +223,7 @@ export function CalendarView({data,reload}:{data:OwnerCalendar;reload:()=>void})
         {' '}<Link to="/services/resources">Review resources</Link></p>
     </div>}
     <div className={'calendar-layout'+(selected?' has-inspector':'')}>
-      <div className="calendar-schedule">
+      <div className="calendar-schedule" ref={schedule}>
         {events.length?
           (compact?
             <Agenda data={data} days={days} events={events} select={select}/>:
@@ -226,7 +234,7 @@ export function CalendarView({data,reload}:{data:OwnerCalendar;reload:()=>void})
           <p>States recorded in this period. Unlisted states have no events here.</p>
         </div>}
       </div>
-      {selected&&<EventInspector data={data} event={selected} close={()=>setSelected(undefined)}/>}
+      {selected&&<EventInspector data={data} event={selected} close={close}/>}
     </div>
   </section>;
 }

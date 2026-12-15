@@ -22,7 +22,7 @@ export async function detailingJourney(actions){
   const service=catalog.detail;
   const ui=journeyControls(actions,page,auto,service);
   const {button,field,link,title,edit,read,validate,publish,save,custom,label,row}=ui;
-  await keys(link('Booking Form'));
+  await keys(link('Booking Journey',page.getByRole('navigation',{name:'Portal sections'})));
   await ui.ready();
   const [refreshed]=await Promise.all([
     page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/owner-journey'),
