@@ -1,13 +1,21 @@
 import { useEffect } from 'react';
 
-const checkout = 'https://booking-lumin-checkout-staging.netlify.app';
-const parents = ['https://booking-lumin-portal-staging.netlify.app', 'https://deploy-preview-97--booking-lumin-portal-staging.netlify.app'];
+const parentsByCheckoutOrigin = new Map([
+  ['https://booking-lumin-checkout-staging.netlify.app', [
+    'https://booking-lumin-portal-staging.netlify.app',
+    'https://deploy-preview-97--booking-lumin-portal-staging.netlify.app',
+  ]],
+  ['https://booking-lumin-checkout-staging-staging.up.railway.app', [
+    'https://booking-lumin-portal-staging-staging.up.railway.app',
+  ]],
+]);
 const message = 'booking-lumin-staging:escape';
 
 // No customer data or booking action crosses this staging-only accessibility bridge.
 export function installStagingInstallEscape(stage: boolean, child: Window = window): () => void {
   const page = child.location;
-  if (!stage || page.origin !== checkout || page.search || page.hash || child.parent === child ||
+  const parents = parentsByCheckoutOrigin.get(page.origin);
+  if (!stage || !parents || page.search || page.hash || child.parent === child ||
       !/^\/checkout\/flow\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/?$/.test(page.pathname)) return () => {};
   const pending = new Set<number>();
   const onKey = (event: KeyboardEvent) => {

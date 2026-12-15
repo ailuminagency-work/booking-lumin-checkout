@@ -17,7 +17,7 @@ export function validCustomerFieldText(value:string):boolean{
 /** V5 pins additional customer information separately from catalog selections.
  * This contract does not enable publishing, submit a request, or price answers. */
 export const PaidCustomerFieldRender=z.object({
- versionId:z.string().uuid(),renderSchemaVersion:z.literal(5),
+ versionId:z.string().guid(),renderSchemaVersion:z.literal(5),
  submissionMode:z.literal('paid_customer_field_request'),paymentMode:z.literal('staging_mock'),simulated:z.literal(true),
  service:PaidSimpleService,publication:PaidSimplePublication,
  customerFields:CustomerDraftFields.refine(fields=>fields.every(field=>validCustomerFieldText(field.label)),'Invalid field label encoding'),
@@ -27,7 +27,17 @@ export const isPaidCustomerFieldRender=(value:unknown):value is PaidCustomerFiel
 
 /** Only syntactic bounds here. The installed immutable definitions must also be
  * passed to validatePaidCustomerFieldAnswers before accepting a request. */
-export const CustomerFieldAnswers=z.record(CustomerDraftTextField.shape.id,z.string().max(1000).refine(validCustomerFieldText,'Invalid customer text'))
+const OwnAnswerObject=z.custom<Record<string,unknown>>(value=>{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const prototype=Object.getPrototypeOf(value);
+ if(prototype!==Object.prototype&&prototype!==null)return false;
+ const keys=Reflect.ownKeys(value);
+ return keys.length<=10&&keys.every(key=>{
+  const descriptor=Object.getOwnPropertyDescriptor(value,key);
+  return typeof key==='string'&&descriptor?.enumerable===true&&'value'in descriptor&&CustomerDraftTextField.shape.id.safeParse(key).success;
+ });
+},'Invalid customer answer object');
+export const CustomerFieldAnswers=OwnAnswerObject.pipe(z.record(CustomerDraftTextField.shape.id,z.string().max(1000).refine(validCustomerFieldText,'Invalid customer text')))
  .refine(answers=>Object.keys(answers).length<=10,'Too many customer answers');
 export type CustomerFieldAnswers=z.infer<typeof CustomerFieldAnswers>;
 

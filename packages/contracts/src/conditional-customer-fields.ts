@@ -43,7 +43,7 @@ const OwnAnswerObject=z.custom<Record<string,unknown>>(value=>{
  const prototype=Object.getPrototypeOf(value);
  if(prototype!==Object.prototype&&prototype!==null)return false;
  const keys=Reflect.ownKeys(value);
- return keys.length<=10&&keys.every(key=>{const descriptor=Object.getOwnPropertyDescriptor(value,key);return typeof key==='string'&&descriptor?.enumerable===true&&'value' in descriptor;});
+ return keys.length<=10&&keys.every(key=>{const descriptor=Object.getOwnPropertyDescriptor(value,key);return typeof key==='string'&&descriptor?.enumerable===true&&'value' in descriptor&&FieldId.safeParse(key).success;});
 },'Invalid customer answer object');
 export const ConditionalCustomerFieldAnswers=OwnAnswerObject.pipe(z.record(FieldId,Text));
 export type ConditionalCustomerFieldAnswers=z.infer<typeof ConditionalCustomerFieldAnswers>;

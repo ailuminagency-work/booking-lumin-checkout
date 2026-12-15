@@ -1,5 +1,5 @@
 import {z} from 'zod';
-const uuid=z.string().uuid().transform(value=>value.toLowerCase());
+const uuid=z.string().guid().transform(value=>value.toLowerCase());
 const recordedAt=z.string().min(20).max(27).datetime().refine(value=>Number.isFinite(Date.parse(value)),'Invalid recorded timestamp');
 const receipt=z.object({channel:z.enum(['email','sms']),recordedAt}).strict();
 /** Persisted successful-send receipt history only; no customer delivery or provider proof. */

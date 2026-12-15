@@ -6,7 +6,7 @@ import {DetailingCatalogRender} from '@lumin/workflow';
 import {createPricingEngine} from '@lumin/core';
 import {FlowError,readAvailabilitySlots} from './repository';
 import {reserveBookingInTransaction} from './reservation';
-const Context=z.object({service:DetailingOfferReceipt.innerType().shape.service,catalog:DetailingCatalogRender.shape.catalog,scheduling:DetailingSchedulingReceipt,render:DetailingCatalogRender,installationId:z.string().uuid(),expiresAt:z.string().datetime({offset:true})}).strict();
+const Context=z.object({service:DetailingOfferReceipt.shape.service,catalog:DetailingCatalogRender.shape.catalog,scheduling:DetailingSchedulingReceipt,render:DetailingCatalogRender,installationId:z.string().guid(),expiresAt:z.string().datetime({offset:true})}).strict();
 const Target=z.object({context:Context,receipt:DetailingRequestReceipt}).strict();
 export interface DetailingReservationApi{request(hash:string,origin:string,input:DetailingReservationInput):Promise<DetailingRequestReceipt>;hold(hash:string,origin:string):Promise<DetailingHoldReceipt>;}
 export function createDetailingReservationApi(pool:Pool,approvedInput:readonly string[],clock=()=>Date.now()):DetailingReservationApi{

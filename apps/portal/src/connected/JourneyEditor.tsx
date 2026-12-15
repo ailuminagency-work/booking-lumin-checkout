@@ -1,0 +1,156 @@
+import {useRef,useState,type ReactNode} from 'react';
+import type {InventoryService} from '@lumin/contracts';
+import type {JourneyContract,JourneyDocument,JourneyStep} from '@lumin/workflow';
+import {JourneyCanvas,StepIcon,conditionLabel,stepType} from './JourneyCanvas';
+import {JourneyTabs,type JourneyView} from './JourneyTabs';
+
+type Props={service:InventoryService;document:JourneyDocument;change:(next:JourneyDocument)=>void;
+  validate:()=>void;contract?:JourneyContract;settings:ReactNode;history:ReactNode;validationState:string;
+  publicationState:string;canValidate:boolean;resource?:string};
+const custom=(s?:JourneyStep)=>s?.kind==='note'||s?.kind==='question';
+const newId=()=>'custom_'+crypto.randomUUID().replaceAll('-','').slice(0,12);
+const library=[['question','Custom question','Collect a short text answer.'],
+  ['note','Information note','Show an instruction without collecting an answer.']] as const;
+
+export function JourneyEditor({service,document,change,validate,contract,settings,history,validationState,publicationState,canValidate,resource}:Props){
+  const {steps}=document;
+  const [view,selectView]=useState<JourneyView>('builder');
+  const [selected,select]=useState(steps[0]?.id??'');
+  const [zoom,resize]=useState(100);
+  const [pane,setPane]=useState<'steps'|'canvas'|'inspector'>('steps');
+  const labelRef=useRef<HTMLInputElement>(null),libraryTitle=useRef<HTMLHeadingElement>(null),dragged=useRef<string>();
+  const paneNav=useRef<HTMLDivElement>(null),inspectorTitle=useRef<HTMLHeadingElement>(null);
+  const index=Math.max(0,steps.findIndex(step=>step.id===selected));
+  const step=steps[index]!;
+  const total=steps.filter(custom).length;
+  const review=steps.findIndex(s=>s.kind==='review');
+  const canAdd=total<10&&steps.length<56&&review>=0;
+  const editable=custom(step);
+  const c=step.condition;
+  const mode=service.detailing?.serviceMode;
+  const group=['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'].includes(service.mode)&&service.capacity>1;
+  const category=service.rental&&service.categoryId;
+  const outdated=c?.field==='location'?(!mode||(mode!=='Both'&&mode.toLowerCase()!==c.value)):
+    c?.field==='category'?c.value!==category:c?.field==='guests'&&(!group||c.value>=service.capacity);
+  const option=outdated?'outdated':c?.field==='location'?c.value:c?.field??'always';
+  const validatedStep=contract?.steps.find(s=>s.id===step.id);
+  function focusLabel(){requestAnimationFrame(()=>labelRef.current?.focus());}
+  function inspect(id:string){
+    select(id);
+    if(paneNav.current?.getClientRects().length){
+      setPane('inspector');requestAnimationFrame(()=>inspectorTitle.current?.focus());
+    }
+  }
+  function update(patch:Partial<JourneyStep>){
+    change({...document,steps:steps.map(s=>s.id===step.id?{...s,...patch}:s)});
+  }
+  function replace(next:JourneyStep[],id:string,focus=true){
+    change({...document,steps:next});select(id);
+    if(focus)focusLabel();
+  }
+  function insert(row:JourneyStep,at=review){
+    if(!canAdd)return;
+    const next=steps.slice();next.splice(at,0,row);
+    selectView('builder');setPane('inspector');replace(next,row.id);
+  }
+  function reorder(from:number,to:number,focus=true){
+    if(from===to||!custom(steps[from])||!custom(steps[to]))return;
+    const next=steps.slice(),[moving]=next.splice(from,1);next.splice(to,0,moving!);
+    replace(next,moving!.id,focus);
+  }
+  return <JourneyTabs view={view} select={selectView}>{tab=>{
+    if(tab==='settings')return settings;
+    if(tab==='history')return history;
+    if(tab==='library')return <section className="jc-panel jc-full-panel">
+      <h2 ref={libraryTitle} tabIndex={-1}>Step library</h2>
+      <p>{total} of 10 custom steps. Custom steps appear before review; required booking steps come from the offering.</p>
+      <div className="jc-library">{library.map(([kind,title,description])=><article key={kind}>
+        <div><h3>{title}</h3><p>{description}</p></div>
+        <button type="button" disabled={!canAdd} onClick={()=>insert({kind,id:newId(),label:'',condition:null,required:false})}>
+          {kind==='question'?'Add question':'Add note'}
+        </button>
+      </article>)}</div>
+    </section>;
+    return <div className="jc-builder" data-pane={pane}>
+      <div className="jc-mobile-panes" ref={paneNav} role="group" aria-label="Builder panels">
+        {([['steps','Steps'],['canvas','Canvas'],['inspector','Inspector']] as const).map(([key,name])=>
+          <button type="button" key={key} aria-pressed={key===pane} onClick={()=>setPane(key)}>{name}</button>)}
+      </div>
+      <section className="jc-panel jc-steps" aria-label="Journey steps">
+        <header className="jc-panel-head"><div><h2>Steps</h2><p>{steps.length} steps · {total} custom</p></div>
+          <button type="button" onClick={()=>{selectView('library');requestAnimationFrame(()=>libraryTitle.current?.focus());}}>+ Add step</button>
+        </header>
+        <ol className="jc-step-list">{steps.map((item,i)=><li key={item.id} data-step={item.id} draggable={custom(item)}
+          onDragStart={e=>{
+            if(!custom(item)||e.currentTarget.closest('fieldset:disabled')){e.preventDefault();return;}
+            dragged.current=item.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',item.id);
+          }} onDragEnd={()=>{dragged.current=undefined;}}
+          onDragOver={e=>{if(dragged.current&&custom(item)){e.preventDefault();e.dataTransfer.dropEffect='move';}}}
+          onDrop={e=>{if(!dragged.current||!custom(item)||e.currentTarget.closest('fieldset:disabled'))return;
+            e.preventDefault();reorder(steps.findIndex(s=>s.id===dragged.current),i);dragged.current=undefined;
+          }}>
+          <button type="button" className="jc-step" aria-current={i===index} onClick={()=>inspect(item.id)}>
+            <StepIcon step={item}/><span><strong>{i+1}. {item.label||'Untitled step'}</strong>
+              <small>{item.condition?'Conditional':custom(item)?'Custom':'Fixed'} · {stepType(item)}</small></span>
+            {custom(item)&&<span className="jc-grip" aria-hidden="true">⠿</span>}
+          </button>
+        </li>)}</ol>
+      </section>
+      <JourneyCanvas steps={steps} active={step.id} select={inspect} zoom={zoom} resize={resize}/>
+      <section className="jc-panel jc-inspector" aria-label="Step inspector" data-selected-step={step.id}>
+        <header className="jc-panel-head"><div><h2 ref={inspectorTitle} tabIndex={-1}>Step inspector</h2><p>Step {index+1} of {steps.length}</p></div>
+          <div className="jc-zoom"><button type="button" aria-label="Previous step" disabled={index===0} onClick={()=>select(steps[index-1]!.id)}>‹</button>
+            <button type="button" aria-label="Next step" disabled={index===steps.length-1} onClick={()=>select(steps[index+1]!.id)}>›</button></div>
+        </header>
+        <div className="jc-inspector-body">
+          <div className="jc-inspector-step"><StepIcon step={step}/><div><strong>{step.label||'Untitled step'}</strong><small>{stepType(step)}</small></div></div>
+          <label>Label <span aria-hidden="true">*</span><input ref={labelRef} value={step.label} required maxLength={200}
+            aria-invalid={!step.label.trim()} onChange={e=>update({label:e.target.value})}/></label>
+          {!step.label.trim()&&<p className="jc-field-issue">Enter a label for this step.</p>}
+          <dl className="jc-step-meta"><div><dt>Field type</dt><dd>{validatedStep?.inputType==='none'?'No input':validatedStep?.inputType??stepType(step)}</dd></div>
+            {step.kind!=='question'&&step.kind!=='phone'&&<div><dt>Required</dt><dd>{step.kind==='mobile_address'?'On mobile visits':step.required?'Yes':'No'}</dd></div>}
+          </dl>
+          {(step.kind==='question'||step.kind==='phone')&&<label className="jc-checkbox">
+            <input type="checkbox" checked={step.required} onChange={e=>update({required:e.target.checked})}/> Required</label>}
+          <div className="jc-rule">
+            <h3>Visibility</h3>
+            {editable&&(mode||category||group||c)?<><label>Show when
+              <select value={option} onChange={e=>{
+                const v=e.target.value;
+                update({condition:v==='guests'?{field:'guests',op:'gt',value:1}:
+                  v==='category'&&category?{field:'category',op:'eq',value:category}:
+                  v==='mobile'||v==='shop'?{field:'location',op:'eq',value:v}:null});
+              }}>
+                <option value="always">Always</option>
+                {outdated&&<option value="outdated" disabled>Previous rule no longer applies</option>}
+                {mode&&mode!=='Shop'&&<option value="mobile">Mobile visit</option>}
+                {mode&&mode!=='Mobile'&&<option value="shop">Shop visit</option>}
+                {category&&<option value="category">This rental category</option>}
+                {group&&<option value="guests">Group size</option>}
+              </select></label>
+              {c&&<p><strong>Rule:</strong> {conditionLabel(c)}</p>}
+              {c?.field==='guests'&&<label>More than<input type="number" min={1} max={service.capacity-1} step={1}
+                value={c.value||''} aria-invalid={outdated||c.value<1||!Number.isInteger(c.value)}
+                onChange={e=>update({condition:{...c,value:Number(e.target.value)}})}/></label>}
+              {outdated&&<p className="jc-field-issue">This rule no longer matches the offering. Choose a supported rule or Always.</p>}
+            </>:<p>{conditionLabel(c)}{!editable&&c?' · Set by the offering':''}</p>}
+          </div>
+          {editable&&<div className="jc-custom-actions" aria-label="Custom step actions">
+            <button type="button" onClick={()=>reorder(index,index-1)} disabled={!custom(steps[index-1])}>Move up</button>
+            <button type="button" onClick={()=>reorder(index,index+1)} disabled={!custom(steps[index+1])}>Move down</button>
+            <button type="button" disabled={!canAdd} onClick={()=>insert({...step,id:newId()},index+1)}>Duplicate</button>
+            <button type="button" className="jc-danger" onClick={()=>replace(steps.filter(s=>s.id!==step.id),(steps[index+1]??steps[index-1])!.id)}>Remove</button>
+          </div>}
+          <details><summary>Validation rules</summary><p>Labels are required. The journey check reviews the entire sequence and its dependencies.</p>
+            {!!validatedStep?.validation.length&&<ul>{validatedStep.validation.map(rule=><li key={rule}>{rule.replaceAll('_',' ')}</li>)}</ul>}
+          </details>
+          <details><summary>Pricing effects</summary><p>Prices and price rules come from the offering. They cannot be edited on this step.</p></details>
+          <details><summary>Resources</summary><p>{resource?`${resource} is linked to this offering.`:'No dedicated resource is shown for this offering.'} Allocation is checked by the booking system.</p></details>
+          <button type="button" disabled={!canValidate} onClick={validate}>Validate step</button>
+        </div>
+        <div className="jc-assurance"><h3>Assurance</h3><dl><div><dt>Structure</dt><dd>{validationState}</dd></div>
+          <div><dt>Publication</dt><dd>{publicationState}</dd></div></dl></div>
+      </section>
+    </div>;
+  }}</JourneyTabs>;
+}

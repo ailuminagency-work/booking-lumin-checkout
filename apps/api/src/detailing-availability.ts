@@ -5,8 +5,8 @@ import {DetailingAvailabilityQuery,DetailingAvailabilityReceipt,DetailingOfferRe
 import {DetailingCatalogRender} from '@lumin/workflow';
 import {FlowError,readAvailabilitySlots} from './repository';
 
-const Context=z.object({service:DetailingOfferReceipt.innerType().shape.service,catalog:DetailingCatalogRender.shape.catalog,
- scheduling:DetailingSchedulingReceipt,render:DetailingCatalogRender,installationId:z.string().uuid(),expiresAt:z.string().datetime({offset:true})}).strict();
+const Context=z.object({service:DetailingOfferReceipt.shape.service,catalog:DetailingCatalogRender.shape.catalog,
+ scheduling:DetailingSchedulingReceipt,render:DetailingCatalogRender,installationId:z.string().guid(),expiresAt:z.string().datetime({offset:true})}).strict();
 export type DetailingAvailabilityReader=(hash:string,origin:string,query:DetailingAvailabilityQuery)=>Promise<DetailingAvailabilityReceipt>;
 export function createDetailingAvailabilityReader(pool:Pool,approvedInput:readonly string[],clock=()=>Date.now()):DetailingAvailabilityReader{
  const approved=PublishDetailingDraft.shape.allowedOrigins.parse([...approvedInput]);

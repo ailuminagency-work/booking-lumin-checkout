@@ -70,7 +70,7 @@ export const CreateBookingRequest = z.object({
 export type CreateBookingRequest = z.infer<typeof CreateBookingRequest>;
 
 export const BookingRecord = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   tenantId: TenantId,
   /** Human-facing reference, e.g. "LMN-3F8K2Q". Unique per tenant. */
   reference: z.string().min(6),
@@ -81,7 +81,7 @@ export const BookingRecord = z.object({
   slotEnd: z.string().datetime(),
   customer: CustomerDetails,
   address: Address.optional(),
-  paymentId: z.string().uuid().nullable(),
+  paymentId: z.string().guid().nullable(),
   idempotencyKey: z.string(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
@@ -89,7 +89,7 @@ export const BookingRecord = z.object({
 export type BookingRecord = z.infer<typeof BookingRecord>;
 
 export const BookingStateChange = z.object({
-  bookingId: z.string().uuid(),
+  bookingId: z.string().guid(),
   from: BookingState,
   to: BookingState,
   at: z.string().datetime(),
@@ -109,10 +109,10 @@ export interface BookingEngine {
 }
 
 export const Refund = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   tenantId: TenantId,
-  bookingId: z.string().uuid(),
-  paymentId: z.string().uuid(),
+  bookingId: z.string().guid(),
+  paymentId: z.string().guid(),
   amount: Money,
   reason: z.string().optional(),
   createdAt: z.string().datetime(),

@@ -2,7 +2,7 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {FlowError} from './repository';
 import {mockPaymentsEnabled} from './mock-payment';
-const Id=z.string().uuid().refine(v=>v===v.toLowerCase());
+const Id=z.string().guid().refine(v=>v===v.toLowerCase());
 export const PaidJourneyMockPaymentReceipt=z.object({schemaVersion:z.literal(1),versionId:Id,installationId:Id,serviceId:Id,bookingId:Id,paymentId:Id,reference:z.string().regex(/^LMN-[A-F0-9]{32}$/),state:z.literal('confirmed'),replayed:z.boolean(),provider:z.literal('staging_mock'),simulated:z.literal(true),amount:z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),currency:z.string().regex(/^[A-Z]{3}$/)}).strict().refine(r=>r.reference==='LMN-'+r.bookingId.replaceAll('-','').toUpperCase());
 export type PaidJourneyMockPaymentWriter=(hash:string,origin:string)=>Promise<z.infer<typeof PaidJourneyMockPaymentReceipt>>;
 /** Dedicated staging-only evidence; SQL derives pinned money and calls sole confirmation authority. */

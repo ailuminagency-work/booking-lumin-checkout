@@ -6,6 +6,7 @@ import {LOCAL_FIXTURE as F} from "./fixtures";
 import {createFlowHttpServer} from "./http";
 import {createTenantProfileReader,createAvailabilityReader,createFlowRepository} from "./repository";
 import {createDraftWriter} from "./draft";
+import {createRentalMockPaymentWriter, RentalMockPaymentReceipt} from "./rental-mock-payment";
 
 const blocked=["DATABASE_URL","PGHOSTADDR","PGSERVICE","PGSERVICEFILE","PGPASSFILE","PGOPTIONS"];
 if(process.env.LOCAL_HARNESS!=="1"||process.env.FLOW_TEST_DISPOSABLE!=="1"||process.env.PGHOST!=="127.0.0.1"||process.env.PGUSER!=="postgres"||!/^(?:\d{4,5})$/.test(process.env.PGPORT??"")||!/^lumin_[a-z0-9_]+$/.test(process.env.PGDATABASE??"")||blocked.some(key=>process.env[key]!==undefined))throw Error("explicit disposable loopback rental HTTP fixture configuration required");
@@ -19,9 +20,9 @@ const slotStart=new Date(day.getTime()+10*60*60*1000).toISOString(),slotEnd=new 
 const rentalSelection={serviceId:service,itemQuantities:{},addonIds:[],answers:{},rentalPeriods:1};
 const Profile=z.object({schemaVersion:z.literal(1),profile:z.object({id:z.literal(tenant),name:z.literal("HTTP Rental"),slug:z.string().startsWith("rental-"),timezone:z.literal("UTC"),currency:z.literal("USD"),status:z.literal("active")}).strict()}).strict();
 const Slots=z.object({schemaVersion:z.literal(1),serviceId:z.literal(service),durationMinutes:z.literal(60),slots:z.array(z.object({start:z.string().datetime(),end:z.string().datetime(),remainingCapacity:z.number().int().positive()}).strict())}).strict();
-const Draft=z.object({schemaVersion:z.literal(1),bookingId:z.string().uuid(),reference:z.string().min(1),state:z.literal("draft")}).strict();
+const Draft=z.object({schemaVersion:z.literal(1),bookingId:z.string().guid(),reference:z.string().min(1),state:z.literal("draft")}).strict();
 type ReservationResult={result:"GRANTED"|"NO_CAPACITY";reservation_id:string|null;reservation_status:"held"|"consumed"|null;expires_at:string|null};
-const server=createFlowHttpServer({repository:createFlowRepository(pool),authenticateOwner:identity,ownerOrigins:[F.ownerOrigin],customerOrigins:[F.customerOrigin],tenantProfile:createTenantProfileReader(pool),availability:createAvailabilityReader(pool,()=>new Date().toISOString()),draft:createDraftWriter(pool)});
+const server=createFlowHttpServer({repository:createFlowRepository(pool),authenticateOwner:identity,ownerOrigins:[F.ownerOrigin],customerOrigins:[F.customerOrigin],tenantProfile:createTenantProfileReader(pool),availability:createAvailabilityReader(pool,()=>new Date().toISOString()),draft:createDraftWriter(pool),rentalMockPayment:createRentalMockPaymentWriter(pool,{BOOKING_LUMIN_ENV:"staging",BOOKING_LUMIN_FAKE_PAYMENTS:"1"})});
 let base="";
 async function request(path:string,body:unknown|undefined,token=ownerToken){const response=await fetch(base+path,{method:body===undefined?"GET":"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{origin:F.ownerOrigin,authorization:"Bearer "+token,"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});assert.match(response.headers.get("content-type")??"",/^application\/json/);return{status:response.status,body:await response.json()};}
 async function success<T>(path:string,schema:z.ZodType<T>,body:unknown|undefined,token=ownerToken){const reply=await request(path,body,token);assert.equal(reply.status,200);return schema.parse(z.object({ok:z.literal(true),data:z.unknown()}).strict().parse(reply.body).data);}
@@ -51,5 +52,53 @@ try{
  const attempts=await Promise.all([reserve(tenant,resource,bookingA.bookingId),reserve(tenant,resource,bookingB.bookingId)]);assert.deepEqual(attempts.map(x=>x.result).sort(),["GRANTED","NO_CAPACITY"]);const winner=attempts.find(x=>x.result==="GRANTED")!,loser=attempts.find(x=>x.result==="NO_CAPACITY")!;assert.equal(winner.reservation_status,"held");assert.ok(winner.reservation_id);assert.deepEqual(loser,{result:"NO_CAPACITY",reservation_id:null,reservation_status:null,expires_at:null});
  const foreign=await reserve(foreignTenant,resource,foreignBooking.bookingId);assert.deepEqual(foreign,{result:"NO_CAPACITY",reservation_id:null,reservation_status:null,expires_at:null});const winnerBooking=attempts[0]?.result==="GRANTED"?bookingA.bookingId:bookingB.bookingId;const replay=await reserve(tenant,resource,winnerBooking);assert.equal(replay.result,"GRANTED");assert.equal(replay.reservation_id,winner.reservation_id);assert.equal(new Date(replay.expires_at as string).toISOString(),new Date(winner.expires_at as string).toISOString());
  const persisted=await pool.query("select count(*)::int n from public.resource_reservations where tenant_id=$1 and resource_id=$2 and status in ('held','consumed')",[tenant,resource]);assert.equal(persisted.rows[0]?.n,1);const effects=await pool.query("select (select count(*)::int from public.payments where booking_id in ($1::uuid,$2::uuid,$3::uuid)) payments,(select count(*)::int from public.capacity_holds where booking_id in ($1::uuid,$2::uuid,$3::uuid)) capacity_holds,(select count(*)::int from public.bookings where id in ($1::uuid,$2::uuid,$3::uuid) and state='confirmed') confirmed",[bookingA.bookingId,bookingB.bookingId,foreignBooking.bookingId]);assert.deepEqual(effects.rows[0],{payments:0,capacity_holds:0,confirmed:0});assert.equal(await release(winnerBooking),1);const after=await pool.query("select count(*)::int n from public.resource_reservations where tenant_id=$1 and resource_id=$2 and status in ('held','consumed')",[tenant,resource]);assert.equal(after.rows[0]?.n,0);
- console.log("PASS disposable HTTP rental flow plus scoped service-role resource race: authenticated profile/availability/draft, one GRANTED/one NO_CAPACITY, foreign-resource denial, idempotent replay, release, and no payment/capacity/confirmation side effects");
-}finally{try{server.closeAllConnections();if(server.listening)await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));await pool.query("delete from public.tenants where id in ($1::uuid,$2::uuid)",[tenant,foreignTenant]);await pool.query("delete from auth.users where id in ($1::uuid,$2::uuid,$3::uuid)",[owner,staff,foreignOwner]);assert.equal((await pool.query("select count(*)::int count from public.tenants where id in ($1::uuid,$2::uuid)",[tenant,foreignTenant])).rows[0].count,0);assert.equal((await pool.query("select count(*)::int count from auth.users where id in ($1::uuid,$2::uuid,$3::uuid)",[owner,staff,foreignOwner])).rows[0].count,0);}finally{await pool.end();}}
+ console.log("PASS disposable HTTP rental draft and scoped service-role resource race: one GRANTED/one NO_CAPACITY, replay and release without payment or confirmation");
+
+ // Exercise the real staging-only HTTP payment adapter after a genuine hold.
+ assert.equal((await reserve(tenant,resource,winnerBooking)).reservation_status,"held");
+ const loserBooking=winnerBooking===bookingA.bookingId?bookingB.bookingId:bookingA.bookingId;
+ assert.equal((await reserve(tenant,resource,loserBooking)).result,"NO_CAPACITY");
+ const paymentPath="/api/bookings/rental-mock-payment?tenantId="+tenant;
+ const receiptContract=RentalMockPaymentReceipt.extend({schemaVersion:z.literal(1)}).strict();
+ const winningPayment={bookingId:winnerBooking};
+ const [first,second]=await Promise.all([
+  request(paymentPath,winningPayment),
+  request(paymentPath,winningPayment),
+ ]);
+ for(const response of [first,second]){
+  assert.equal(response.status,200,`Held rental must confirm through the mock-payment route (${response.body.code??"no code"})`);
+ }
+ const envelope=z.object({ok:z.literal(true),data:receiptContract}).strict();
+ const firstReceipt=envelope.parse(first.body).data,secondReceipt=envelope.parse(second.body).data;
+ const [confirmed,replayed]=firstReceipt.replayed?[secondReceipt,firstReceipt]:[firstReceipt,secondReceipt];
+ assert.deepEqual(confirmed,{schemaVersion:1,bookingId:winnerBooking,paymentId:confirmed.paymentId,state:"confirmed",provider:"staging_mock",simulated:true,replayed:false});
+ assert.deepEqual(replayed,{...confirmed,replayed:true});
+ assert.deepEqual(await request(paymentPath,{bookingId:loserBooking}),{status:409,body:{ok:false,code:"CONFLICT"}});
+ assert.equal((await reserve(tenant,resource,loserBooking)).result,"NO_CAPACITY");
+
+ const final=await pool.query(`select b.id,b.state,b.payment_id,b.pricing,
+  (select count(*)::int from public.payments p where p.booking_id=b.id) as payment_count,
+  (select count(*)::int from public.booking_state_history h where h.booking_id=b.id and h.to_state='confirmed') as confirmation_count,
+  (select count(*)::int from public.durable_outbox o where o.booking_id=b.id and o.event_type='booking.confirmed') as confirmation_events
+  from public.bookings b where b.tenant_id=$1 and b.id=any($2::uuid[])`,[tenant,[winnerBooking,loserBooking]]);
+ assert.equal(final.rows.length,2);
+ const winnerState=final.rows.find(row=>row.id===winnerBooking),loserState=final.rows.find(row=>row.id===loserBooking);
+ assert.equal(winnerState?.state,"confirmed");
+ assert.equal(winnerState?.payment_id,confirmed.paymentId);
+ assert.deepEqual(winnerState?.pricing.total,{amount:15000,currency:"USD"});
+ assert.deepEqual(winnerState?.pricing.deposit,{amount:0,currency:"USD"});
+ assert.equal(winnerState?.payment_count,1);
+ assert.equal(winnerState?.confirmation_count,1);
+ assert.equal(winnerState?.confirmation_events,1);
+ assert.deepEqual(loserState,{id:loserBooking,state:"draft",payment_id:null,pricing:{},payment_count:0,confirmation_count:0,confirmation_events:0});
+ const consumed=await pool.query(`select booking_id,status,quantity from public.resource_reservations
+  where tenant_id=$1 and resource_id=$2 and booking_id=any($3::uuid[])`,[tenant,resource,[winnerBooking,loserBooking]]);
+ assert.deepEqual(consumed.rows,[{booking_id:winnerBooking,status:"consumed",quantity:1}]);
+ const payment=await pool.query("select state,provider,amount::int,currency from public.payments where id=$1 and booking_id=$2",[confirmed.paymentId,winnerBooking]);
+ assert.deepEqual(payment.rows,[{state:"succeeded",provider:"staging_mock",amount:15000,currency:"USD"}]);
+ console.log("PASS concurrent rental mock-payment HTTP: one confirmation and one replay, resource consumed, exhausted loser has no payment or confirmation");
+}finally{
+ // Keep confirmation history and the outbox intact. The disposable runner drops the database.
+ try{server.closeAllConnections();if(server.listening)await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+ finally{await pool.end();}
+}

@@ -4,8 +4,8 @@ import { createAvailabilityEngine } from '@lumin/core';
 import type { AvailabilityRule,AvailabilityOverride,SchedulingPolicy } from '@lumin/contracts';
 import { FlowError } from './repository';
 
-export const HoldInput=z.object({bookingId:z.string().uuid()}).strict();
-export const HoldReceipt=z.object({bookingId:z.string().uuid(),holdId:z.string().uuid(),status:z.literal('active'),expiresAt:z.string().datetime({offset:true})}).strict();
+export const HoldInput=z.object({bookingId:z.string().guid()}).strict();
+export const HoldReceipt=z.object({bookingId:z.string().guid(),holdId:z.string().guid(),status:z.literal('active'),expiresAt:z.string().datetime({offset:true})}).strict();
 export type ReservationWriter=(actor:string,tenant:string,booking:string)=>Promise<z.infer<typeof HoldReceipt>>;
 /** Existing RPC owns atomic capacity accounting. No caller-controlled capacity or TTL. */
 export function createReservationWriter(pool:Pool,clock=()=>new Date().toISOString()):ReservationWriter{return async(actor,tenant,booking)=>{
@@ -30,9 +30,23 @@ export function createReservationWriter(pool:Pool,clock=()=>new Date().toISOStri
 export async function reserveBookingInTransaction(client:PoolClient,tenant:string,booking:string,clock:()=>string,expectedService?:string){
   const stored=await client.query(`select b.slot_start,b.slot_end,b.selection->>'serviceId' as service_id from public.bookings b where b.id=$1::uuid and b.tenant_id=$2::uuid and b.state='draft' for update`,[booking,tenant]);
   const b=stored.rows[0];if(!b)throw new FlowError('NOT_AVAILABLE');
-  const service=z.string().uuid().parse(b.service_id);
+  const service=z.string().guid().parse(b.service_id);
   if(expectedService&&service!==expectedService)throw new FlowError('FORBIDDEN');
   const start=new Date(b.slot_start).toISOString(),end=new Date(b.slot_end).toISOString();
+  const slot=await findScheduledServiceSlot(client,tenant,service,start,end,clock);
+  // Reject stale/mismatched retry tuples before the legacy booking-id lookup.
+  const old=(await client.query(`select tenant_id,service_id,slot_start,slot_end from public.capacity_holds where booking_id=$1::uuid`,[booking])).rows[0];
+  if(old&&(old.tenant_id!==tenant||old.service_id!==service||new Date(old.slot_start).toISOString()!==start||new Date(old.slot_end).toISOString()!==end))throw new FlowError('CONFLICT');
+  const row=(await client.query(`select * from public.reserve_capacity($1::uuid,$2::uuid,$3::timestamptz,$4::timestamptz,$5::uuid,$6::integer,interval '5 minutes')`,[tenant,service,start,end,booking,slot.remainingCapacity])).rows[0];
+  if(row?.result==='NO_CAPACITY')throw new FlowError('CONFLICT');
+  if(row?.result!=='GRANTED'||row.hold_status!=='active')throw new FlowError('INTERNAL_ERROR');
+  const receipt=HoldReceipt.parse({bookingId:booking,holdId:row.hold_id,status:row.hold_status,expiresAt:new Date(row.expires_at).toISOString()});
+  if(Date.parse(receipt.expiresAt)<=Date.parse(clock()))throw new FlowError('CONFLICT');
+  return receipt;
+}
+
+/** Resolve the current exact slot against tenant-owned schedule inputs. Callers lock the schedule before reading. */
+export async function findScheduledServiceSlot(client:PoolClient,tenant:string,service:string,start:string,end:string,clock:()=>string){
   const base=(await client.query(`select s.duration_minutes,t.timezone from public.services s join public.tenants t on t.id=s.tenant_id where s.id=$1::uuid and s.tenant_id=$2::uuid and s.active`,[service,tenant])).rows[0];
   if(!base)throw new FlowError('NOT_AVAILABLE');
   // Resource/group allocation is a different authority: do not issue partial holds.
@@ -43,13 +57,5 @@ export async function reserveBookingInTransaction(client:PoolClient,tenant:strin
   if(!policy)throw new FlowError('NOT_AVAILABLE');
   const slot=createAvailabilityEngine().getSlots({tenantTimezone:base.timezone,serviceId:service,durationMinutes:Number(base.duration_minutes),policy,rules,overrides,existing:[],now:clock(),from:start,to:start}).find(s=>s.start===start&&s.end===end);
   if(!slot)throw new FlowError('NOT_AVAILABLE');
-  // Reject stale/mismatched retry tuples before the legacy booking-id lookup.
-  const old=(await client.query(`select tenant_id,service_id,slot_start,slot_end from public.capacity_holds where booking_id=$1::uuid`,[booking])).rows[0];
-  if(old&&(old.tenant_id!==tenant||old.service_id!==service||new Date(old.slot_start).toISOString()!==start||new Date(old.slot_end).toISOString()!==end))throw new FlowError('CONFLICT');
-  const row=(await client.query(`select * from public.reserve_capacity($1::uuid,$2::uuid,$3::timestamptz,$4::timestamptz,$5::uuid,$6::integer,interval '5 minutes')`,[tenant,service,start,end,booking,slot.remainingCapacity])).rows[0];
-  if(row?.result==='NO_CAPACITY')throw new FlowError('CONFLICT');
-  if(row?.result!=='GRANTED'||row.hold_status!=='active')throw new FlowError('INTERNAL_ERROR');
-  const receipt=HoldReceipt.parse({bookingId:booking,holdId:row.hold_id,status:row.hold_status,expiresAt:new Date(row.expires_at).toISOString()});
-  if(Date.parse(receipt.expiresAt)<=Date.parse(clock()))throw new FlowError('CONFLICT');
-  return receipt;
+  return slot;
 }

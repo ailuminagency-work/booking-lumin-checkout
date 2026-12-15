@@ -1,0 +1,98 @@
+import { Link, useLocation } from "react-router-dom";
+import { formatMoney } from "@lumin/contracts";
+import { PortalIcon } from "../../components/icons";
+import type { PaymentRow } from "./PaymentRegister";
+import { describePayment, paymentProviderLabel } from "./PaymentRegister";
+import { LxHeader, LxPill } from "./shared";
+import "./records.css";
+import "./payments.css";
+
+export type PaymentDetailRow = PaymentRow & { bookingHref?: string };
+
+// Only the recorded booking-linked state is available, so each state explains
+// the one supported next step instead of implying provider recovery actions.
+const guidance: Record<string, string> = {
+  Unknown: "Refresh the recorded status before taking any further action; do not start another charge to resolve an unknown result.",
+  Processing: "A processing result is not final. Refresh the recorded status instead of starting another charge.",
+  Failed: "A failed state does not authorize another charge from this screen; the business owner decides the next step with the provider.",
+  Refunded: "Refund amounts and receipts are not included in this record, and no refund can be initiated here.",
+  "Partially refunded": "Refund amounts and receipts are not included in this record, and no refund can be initiated here.",
+  Unavailable: "No provider state is recorded for this payment in this snapshot.",
+};
+
+export function PaymentDetail({ paymentId, row, loading, status, refresh, scope }: {
+  paymentId: string; row?: PaymentDetailRow; loading?: boolean; status?: string;
+  refresh?: () => void; scope: string;
+}) {
+  const { search } = useLocation();
+  const [label, tone] = describePayment(row?.state);
+  const provider = paymentProviderLabel(row?.provider);
+  const note = label === undefined ? undefined : guidance[label];
+  const refunded = label === "Refunded" || label === "Partially refunded";
+  return <div className="owner-records owner-payments">
+    <LxHeader title="Payment details" subtitle={scope} eyebrow="Management / Payments / Detail">
+      <Link className="payments-open" to={`/payments${search}`}>← Back to payments</Link>
+      {refresh && <button type="button" onClick={refresh} disabled={loading}>Refresh status</button>}
+    </LxHeader>
+    {!row ? <section className="lx-panel"><div className="record-empty" role={status && !loading ? "alert" : "status"}>{status ?? "This payment was not found in the current workspace records."}</div></section> :
+      <div className="owner-record-grid">
+        <div>
+          <section className="lx-panel" aria-labelledby="payment-record-heading">
+            <header className="record-heading"><span className="record-icon"><PortalIcon name="payments" size={20} /></span><div>
+              <h2 id="payment-record-heading">Payment record</h2><code>{paymentId}</code>
+            </div><LxPill tone={tone}>{label}</LxPill></header>
+            <dl className="record-pairs">
+              <div><dt>Reservation</dt><dd>{row.bookingReference}</dd></div>
+              <div><dt>Recorded amount</dt><dd>{row.amount ? formatMoney(row.amount, "en-US", "code") : "Unavailable"}</dd></div>
+              <div><dt>Currency</dt><dd>{row.amount?.currency ?? "Unavailable"}</dd></div>
+              <div><dt>Provider</dt><dd>{provider ?? "Unavailable"}</dd></div>
+              <div><dt>State</dt><dd>{label}</dd></div>
+              <div><dt>Refund authority</dt><dd>Not supported on this screen</dd></div>
+            </dl>
+            {note && <p className="record-note">{note}</p>}
+          </section>
+          <section className="lx-panel" aria-labelledby="payment-observations-heading">
+            <header className="record-heading"><div><h2 id="payment-observations-heading">Provider observations</h2><p>Immutable provider facts are not part of this booking-linked record; only the recorded state is shown.</p></div></header>
+            <ol className="payment-timeline">
+              <li className="payment-observation">
+                <span className="payment-observation-dot" aria-hidden="true" />
+                <div className="payment-observation-body">
+                  <strong>Recorded state: {label}</strong>
+                  <small>Source: {scope}</small>
+                  <details className="payment-observation-detail">
+                    <summary>Show observation detail</summary>
+                    <dl>
+                      <div><dt>Payment reference</dt><dd><code>{paymentId}</code></dd></div>
+                      <div><dt>Reservation</dt><dd>{row.bookingReference}</dd></div>
+                      <div><dt>Provider</dt><dd>{provider ?? "Unavailable"}</dd></div>
+                      <div><dt>Provider receipt identifier</dt><dd>Not included in this record</dd></div>
+                      <div><dt>Provider event timestamps</dt><dd>Not included in this record</dd></div>
+                      <div><dt>Card or provider secret data</dt><dd>Never shown on this screen</dd></div>
+                    </dl>
+                  </details>
+                </div>
+              </li>
+            </ol>
+          </section>
+        </div>
+        <div>
+          <section className="lx-panel" aria-labelledby="payment-booking-heading">
+            <header className="record-heading"><div><h2 id="payment-booking-heading">Related booking</h2><p>{row.bookingReference}</p></div></header>
+            {row.bookingHref
+              ? <Link className="payments-open" to={row.bookingHref}>Open related booking</Link>
+              : <p className="record-note">No booking destination is available for this reference in this workspace.</p>}
+          </section>
+          <section className="lx-panel" aria-labelledby="payment-reconciliation-heading">
+            <header className="record-heading"><div><h2 id="payment-reconciliation-heading">Reconciliation</h2><p>Recorded provider facts only. This view cannot refund, retry a charge or resolve a provider dispute.</p></div></header>
+            <dl className="record-pairs payment-checks">
+              <div><dt>External refund observation</dt><dd>{refunded ? "Recorded provider state only; amount and receipt are not included." : "None included in this record."}</dd></div>
+              <div><dt>Amount against booking total</dt><dd>Unavailable; the booking total is not part of this record.</dd></div>
+              <div><dt>Duplicate receipt check</dt><dd>Unavailable; receipt identifiers are not part of this record.</dd></div>
+              <div><dt>Provider timeout</dt><dd>Unavailable; no provider event timeline is part of this record.</dd></div>
+              <div><dt>Source</dt><dd>{scope}</dd></div>
+            </dl>
+          </section>
+        </div>
+      </div>}
+  </div>;
+}

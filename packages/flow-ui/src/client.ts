@@ -36,7 +36,7 @@ export function createFlowClient(base:string,localHarness=false,fetcher:typeof f
   if(session.reference!==undefined&&session.reference!==result.reference)throw new FlowError('INTERNAL_ERROR');
   session.reference=result.reference;return result;
  }
- const customerFieldRequest=z.object({schemaVersion:z.literal(2),idempotencyKey:z.string().min(16).max(128),answers:z.object({}).strict(),customerAnswers:z.record(z.string()),customer:z.object({name:z.string().trim().min(1).max(200),email:z.string().trim().email().max(254)}).strict(),requestedStart:z.string().datetime({offset:true}).transform(value=>new Date(value).toISOString())}).strict();
+ const customerFieldRequest=z.object({schemaVersion:z.literal(2),idempotencyKey:z.string().min(16).max(128),answers:z.object({}).strict(),customerAnswers:z.record(z.string(),z.string()),customer:z.object({name:z.string().trim().min(1).max(200),email:z.string().trim().email().max(254)}).strict(),requestedStart:z.string().datetime({offset:true}).transform(value=>new Date(value).toISOString())}).strict();
  async function submitCustomerFields(token:string,input:{schemaVersion:2;idempotencyKey:string;answers:Record<string,never>;customerAnswers:CustomerFieldAnswers;customer:{name:string;email:string};requestedStart:string}){
   const session=customerFieldSessions.get(token);
   if(!session||session.expiresAt<=Date.now())throw new FlowError('UNAUTHENTICATED');
@@ -78,13 +78,13 @@ export function createFlowClient(base:string,localHarness=false,fetcher:typeof f
   try{const value=await Promise.race([call(path,schema,undefined,{},controller.signal),stopped]);if(at!==generation)throw new FlowError('UNAUTHENTICATED');return value;}
   finally{clearTimeout(timer);startupCancels.delete(cancel);}
  }
- const tenant=(id:string)=>'?tenantId='+encodeURIComponent(z.string().uuid().parse(id));
- const uuid=(id:string)=>z.string().uuid().parse(id);
+ const tenant=(id:string)=>'?tenantId='+encodeURIComponent(z.string().guid().parse(id));
+ const uuid=(id:string)=>z.string().guid().parse(id);
  async function availability(token:string,from:string,to:string){
   const instant=z.string().datetime({offset:true});
   const start=Date.parse(from),end=Date.parse(to);
   if(!/^[A-Za-z0-9_-]{43}$/.test(token)||!instant.safeParse(from).success||!instant.safeParse(to).success||!Number.isFinite(end-start)||end<=start||end-start>7*86400000)throw new FlowError('INVALID_REQUEST');
-  const schema=z.object({schemaVersion:z.literal(1),serviceId:z.string().uuid(),durationMinutes:z.number().int().min(5).max(1440),slots:z.array(z.object({start:instant,end:instant,remainingCapacity:z.number().int().positive()}).strict()).max(10080)}).strict().superRefine((value,ctx)=>{
+  const schema=z.object({schemaVersion:z.literal(1),serviceId:z.string().guid(),durationMinutes:z.number().int().min(5).max(1440),slots:z.array(z.object({start:instant,end:instant,remainingCapacity:z.number().int().positive()}).strict()).max(10080)}).strict().superRefine((value,ctx)=>{
    const seen=new Set<string>();
    for(const slot of value.slots){const a=Date.parse(slot.start),b=Date.parse(slot.end);if(!Number.isFinite(a)||!Number.isFinite(b)||a<start||a>end||b-a!==value.durationMinutes*60000||seen.has(new Date(a).toISOString()))ctx.addIssue({code:'custom',message:'Invalid availability'});else seen.add(new Date(a).toISOString());}
   });
@@ -99,22 +99,22 @@ export function createFlowClient(base:string,localHarness=false,fetcher:typeof f
  availability,
  hold:(token:string)=>{
   if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new FlowError('INVALID_REQUEST');
-  return call('/api/flow-sessions/hold',z.object({schemaVersion:z.literal(1),bookingId:z.string().uuid(),holdId:z.string().uuid(),status:z.literal('active'),expiresAt:z.string().datetime({offset:true}).refine(value=>Number.isFinite(Date.parse(value)))}).strict(),token,{});
+  return call('/api/flow-sessions/hold',z.object({schemaVersion:z.literal(1),bookingId:z.string().guid(),holdId:z.string().guid(),status:z.literal('active'),expiresAt:z.string().datetime({offset:true}).refine(value=>Number.isFinite(Date.parse(value)))}).strict(),token,{});
  },
  mockPayment:(token:string)=>{
   if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new FlowError('INVALID_REQUEST');
-  return call('/api/flow-sessions/mock-payment',z.object({schemaVersion:z.literal(1),bookingId:z.string().uuid(),paymentId:z.string().uuid(),state:z.literal('confirmed'),replayed:z.boolean(),provider:z.literal('staging_mock'),simulated:z.literal(true)}).strict(),token,{});
+  return call('/api/flow-sessions/mock-payment',z.object({schemaVersion:z.literal(1),bookingId:z.string().guid(),paymentId:z.string().guid(),state:z.literal('confirmed'),replayed:z.boolean(),provider:z.literal('staging_mock'),simulated:z.literal(true)}).strict(),token,{});
  },
  services:(token:string,id:string)=>call('/api/services'+tenant(id),z.object({services:z.array(ServiceRender).max(100)}).strict(),token),
  flows:(token:string,id:string)=>call('/api/flows'+tenant(id),FlowList,token),
  draft:(token:string,id:string,flow:string)=>call('/api/flows/'+uuid(flow)+'/draft'+tenant(id),Draft,token),
- save:(token:string,id:string,flow:string,body:{expectedRevision:number;serviceId:string;name:string;config:FlowConfig})=>call('/api/flows/'+uuid(flow)+'/draft'+tenant(id),z.object({flowId:z.string().uuid(),revision:z.number().int().positive()}).strict(),token,body),
- publish:(token:string,id:string,flow:string,body:{expectedRevision:number;allowedOrigins:string[]})=>call('/api/flows/'+uuid(flow)+'/publish'+tenant(id),z.object({versionId:z.string().uuid(),installationId:z.string().uuid(),hostedPath:z.string().regex(/^\/checkout\/flow\/[0-9a-f-]{36}$/i)}).strict(),token,body),
+ save:(token:string,id:string,flow:string,body:{expectedRevision:number;serviceId:string;name:string;config:FlowConfig})=>call('/api/flows/'+uuid(flow)+'/draft'+tenant(id),z.object({flowId:z.string().guid(),revision:z.number().int().positive()}).strict(),token,body),
+ publish:(token:string,id:string,flow:string,body:{expectedRevision:number;allowedOrigins:string[]})=>call('/api/flows/'+uuid(flow)+'/publish'+tenant(id),z.object({versionId:z.string().guid(),installationId:z.string().guid(),hostedPath:z.string().regex(/^\/checkout\/flow\/[0-9a-f-]{36}$/i)}).strict(),token,body),
  configurableFlows:(token:string,id:string)=>call('/api/configurable-flows'+tenant(id),FlowList,token),
  configurableDraft:(token:string,id:string,flow:string)=>call('/api/configurable-flows/'+uuid(flow)+'/draft'+tenant(id),ConfigurableDraft,token),
- saveConfigurable:(token:string,id:string,flow:string,body:{expectedRevision:number;serviceId:string;name:string;authoring:ConfigurableAuthoringV2})=>call('/api/configurable-flows/'+uuid(flow)+'/draft'+tenant(id),z.object({flowId:z.string().uuid(),revision:z.number().int().positive(),authoringVersion:z.literal(2)}).strict(),token,body),
- publishConfigurable:(token:string,id:string,flow:string,body:{expectedRevision:number;allowedOrigins:string[]})=>call('/api/configurable-flows/'+uuid(flow)+'/publish'+tenant(id),z.object({versionId:z.string().uuid(),installationId:z.string().uuid(),renderSchemaVersion:z.literal(2),hostedPath:z.string().regex(/^\/checkout\/flow\/[0-9a-f-]{36}$/i)}).strict(),token,body),
- requests:(token:string,id:string)=>call('/api/requests'+tenant(id),z.object({requests:z.array(z.object({id:z.string().uuid(),reference:z.string(),state:z.literal('draft'),slotStart:z.string().datetime({offset:true}),createdAt:z.string().datetime({offset:true})}).strict()).max(100)}).strict(),token),
+ saveConfigurable:(token:string,id:string,flow:string,body:{expectedRevision:number;serviceId:string;name:string;authoring:ConfigurableAuthoringV2})=>call('/api/configurable-flows/'+uuid(flow)+'/draft'+tenant(id),z.object({flowId:z.string().guid(),revision:z.number().int().positive(),authoringVersion:z.literal(2)}).strict(),token,body),
+ publishConfigurable:(token:string,id:string,flow:string,body:{expectedRevision:number;allowedOrigins:string[]})=>call('/api/configurable-flows/'+uuid(flow)+'/publish'+tenant(id),z.object({versionId:z.string().guid(),installationId:z.string().guid(),renderSchemaVersion:z.literal(2),hostedPath:z.string().regex(/^\/checkout\/flow\/[0-9a-f-]{36}$/i)}).strict(),token,body),
+ requests:(token:string,id:string)=>call('/api/requests'+tenant(id),z.object({requests:z.array(z.object({id:z.string().guid(),reference:z.string(),state:z.literal('draft'),slotStart:z.string().datetime({offset:true}),createdAt:z.string().datetime({offset:true})}).strict()).max(100)}).strict(),token),
  session:(installation:string)=>startup(installation,z.object({sessionToken:z.string().regex(/^[A-Za-z0-9_-]{43}$/),expiresAt:z.string().datetime({offset:true}),render:SessionRender}).strict()),
  customerFieldSession:async(installation:string)=>{
   const at=generation;

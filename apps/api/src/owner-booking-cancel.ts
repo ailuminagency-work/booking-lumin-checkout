@@ -50,7 +50,27 @@ export const OwnerBookingCancelReceipt = z.object({
 export type OwnerBookingCancelReceipt = z.infer<typeof OwnerBookingCancelReceipt>;
 export type OwnerBookingCancelWriter = (actor: string, tenant: string, booking: string, expectedState: string) => Promise<OwnerBookingCancelReceipt>;
 
-const CANCELLABLE = 'confirmed';
+export const OWNER_BOOKING_CANCELLABLE_STATE = 'confirmed';
+export const OwnerBookingCancellation = z.object({expectedState: z.literal(OWNER_BOOKING_CANCELLABLE_STATE)}).strict();
+export type OwnerBookingCancellation = z.infer<typeof OwnerBookingCancellation>;
+
+/** Null means migration 0142 is absent. The existing writer keeps its
+ * trigger-guarded legacy behavior while the detail reader withholds capability. */
+export async function readOwnerBookingCancellationEligibility(
+  client: PoolClient, actor: string, tenant: string, booking: string,
+): Promise<boolean | null> {
+  const {rows: [probe]} = await client.query<{installed: boolean}>(
+    "select to_regprocedure('public.owner_booking_cancellation_eligibility(uuid,uuid,uuid)') is not null as installed",
+  );
+  if (probe?.installed === false) return null;
+  if (probe?.installed !== true) return false;
+  const {rows} = await client.query<{eligible: boolean}>(
+    'select public.owner_booking_cancellation_eligibility($1::uuid,$2::uuid,$3::uuid) as eligible',
+    [actor, tenant, booking],
+  );
+  return rows.length === 1 && rows[0]?.eligible === true;
+}
+
 const ISO = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
 const LOCK_SQL = `select b.state, p.state as payment_state,
  to_char(b.updated_at at time zone 'UTC',${ISO}) as updated_at
@@ -59,7 +79,7 @@ const LOCK_SQL = `select b.state, p.state as payment_state,
  where b.tenant_id = $1::uuid and b.id = $2::uuid
  for update of b`;
 const CANCEL_SQL = `update public.bookings set state='cancelled'
- where tenant_id = $1::uuid and id = $2::uuid and state = '${CANCELLABLE}'
+ where tenant_id = $1::uuid and id = $2::uuid and state = '${OWNER_BOOKING_CANCELLABLE_STATE}'
  returning to_char(updated_at at time zone 'UTC',${ISO}) as cancelled_at`;
 
 function mapError(error: unknown): FlowError {
@@ -114,7 +134,10 @@ export function createOwnerBookingCancelWriter(pool: Pool): OwnerBookingCancelWr
       if (current !== expectedState) throw new FlowError('CONFLICT');
       // Only confirmed -> cancelled is legal; anything else is refused here
       // rather than left to the trigger, so the caller gets a clear reason.
-      if (current !== CANCELLABLE) throw new FlowError('UNSUPPORTED_CONFIG');
+      if (current !== OWNER_BOOKING_CANCELLABLE_STATE) throw new FlowError('UNSUPPORTED_CONFIG');
+      if (await readOwnerBookingCancellationEligibility(client, actor, tenant, booking) === false) {
+        throw new FlowError('UNSUPPORTED_CONFIG');
+      }
       const updated = await client.query(CANCEL_SQL, [tenant, booking]);
       if (updated.rows.length !== 1) throw new FlowError('CONFLICT');
       await client.query('commit');

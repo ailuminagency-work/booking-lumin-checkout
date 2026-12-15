@@ -1,0 +1,89 @@
+/* The same rules run in the owner's preview and the installation's shadow root.
+   Only inert, validated presentation values enter these properties. */
+.adapted-journey {
+  --site-pad:var(--site-spacing);
+  --site-control-radius:min(14px, var(--site-radius));
+  --site-line:color-mix(in srgb,var(--site-text) 24%,var(--site-surface));
+  display:block; width:100%; min-width:0; box-sizing:border-box;
+  background:var(--site-surface); color:var(--site-text); border-radius:var(--site-radius);
+  font:400 16px/1.5 var(--site-body),system-ui,sans-serif; text-align:start;
+  text-transform:none; letter-spacing:normal; overflow-wrap:anywhere; color-scheme:normal;
+}
+.adapted-journey *, .adapted-journey *::before, .adapted-journey *::after {box-sizing:border-box}
+.adapted-journey[data-layout=compact] {--site-pad:min(12px, var(--site-spacing))}
+.adapted-journey[data-layout=tablet] {--site-pad:calc(1.25 * var(--site-spacing))}
+.adapted-journey[data-layout=desktop] {--site-pad:calc(1.5 * var(--site-spacing))}
+.adapted-journey[data-card=raised] {box-shadow:0 8px 28px color-mix(in srgb,var(--site-secondary) 16%,transparent)}
+.adapted-journey .site-preview, .adapted-journey .journey-surface {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:calc(.5 * var(--site-pad));
+  padding:var(--site-pad); border-radius:inherit; margin:0; width:100%;
+  color:inherit; background:inherit; font:inherit; text-align:inherit;
+}
+.adapted-journey .site-preview {padding-bottom:0}
+.adapted-journey .site-example {
+  padding:var(--site-spacing); border-radius:var(--site-radius); color:inherit;
+  border:1px solid var(--site-line); border-inline-start:5px solid var(--site-primary);
+}
+.adapted-journey .site-preview strong {color:inherit; font-weight:650}
+.adapted-journey .journey-surface :is(h2,h3) {
+  color:inherit; margin:0; font:600 1.1em/1.3 var(--site-heading),system-ui,sans-serif;
+  letter-spacing:normal; text-transform:none;
+}
+.adapted-journey .journey-surface h2 {font-size:1.65em}
+.adapted-journey[data-layout=desktop] .journey-surface h2 {font-size:2em}
+.adapted-journey :is(.site-preview,.journey-surface) :is(p,small) {
+  color:inherit; font:inherit; margin:0; text-transform:none; letter-spacing:normal;
+}
+.adapted-journey .journey-surface small {font-size:.9em}
+.adapted-journey .journey-surface section {
+  display:grid; gap:8px; grid-template-columns:minmax(0,1fr);
+  padding:var(--site-pad) 0; background:none; color:inherit; box-shadow:none;
+  border:0; border-top:1px solid var(--site-line); border-radius:0; margin:0; min-width:0;
+}
+.adapted-journey .journey-surface :is([data-field=availability],[data-field=resource],[data-field=quote],[data-field=payment],[data-field=confirmation]) {
+  border:1px solid var(--site-line); border-radius:var(--site-radius); padding:var(--site-pad);
+}
+.adapted-journey[data-card=raised] .journey-surface section:is([data-field=resource],[data-field=quote]) {
+  box-shadow:0 4px 12px color-mix(in srgb,var(--site-secondary) 12%,transparent);
+}
+.adapted-journey :is(.site-preview,.journey-surface) label {
+  display:flex; gap:8px; align-items:center; color:inherit; font:inherit; min-height:44px;
+  text-transform:none; letter-spacing:normal; margin:0;
+}
+.adapted-journey .journey-surface .journey-progress, .adapted-journey .site-preview label {
+  flex-direction:column; align-items:stretch; min-width:0;
+}
+.adapted-journey .journey-surface progress {width:100%; height:10px; accent-color:var(--site-primary)}
+.adapted-journey :is(.site-preview,.journey-surface) :is(select,input:not([type=checkbox]),button) {
+  box-sizing:border-box; min-height:46px; min-width:0; width:100%; max-width:100%;
+  padding:10px 12px; font:inherit; color:inherit; background:var(--site-surface);
+  margin:0; border:1px solid var(--site-text); border-radius:var(--site-control-radius);
+  box-shadow:none; letter-spacing:normal; text-transform:none; white-space:normal;
+}
+.adapted-journey :is(.site-preview,.journey-surface) select {white-space:nowrap; text-overflow:ellipsis}
+.adapted-journey[data-input=filled] :is(.site-preview,.journey-surface) :is(select,input:not([type=checkbox])) {
+  border:2px solid var(--site-text); box-shadow:inset 4px 0 var(--site-primary);
+}
+.adapted-journey .journey-surface label input[type=checkbox] {
+  width:20px; height:20px; min-height:20px; flex:none; margin:0; accent-color:var(--site-primary);
+}
+.adapted-journey .site-preview button[type=button], .adapted-journey .site-preview button[type=button]:hover {
+  color:var(--site-ink); background:var(--site-primary); border:0; border-radius:0;
+  cursor:pointer; font-weight:600;
+}
+.adapted-journey[data-button=rounded] .site-preview button[type=button] {border-radius:var(--site-control-radius)}
+.adapted-journey[data-button=pill] .site-preview button[type=button] {border-radius:999px}
+.adapted-journey :is(.site-preview,.journey-surface) :focus-visible {outline:3px solid var(--site-text); outline-offset:3px}
+@media (prefers-reduced-motion:no-preference) {
+  .adapted-journey[data-motion=subtle] .site-preview button {transition:transform .16s ease}
+  .adapted-journey[data-motion=subtle] .site-preview button:hover {transform:translateY(-2px)}
+}
+.journey-start {
+  box-sizing:border-box; font:inherit; line-height:1.5; overflow-wrap:anywhere;
+  color:inherit; padding:16px; border:1px solid currentColor; border-radius:inherit;
+}
+.journey-start button {
+  background:transparent; color:inherit; font:inherit; border:1px solid currentColor;
+  border-radius:inherit; min-height:44px; padding:8px 16px; cursor:pointer;
+}
+.journey-start button:focus-visible {outline:3px solid currentColor; outline-offset:3px}

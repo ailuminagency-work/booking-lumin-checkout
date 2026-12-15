@@ -3,7 +3,7 @@ export {ConfirmationReceiptHistory} from '@lumin/contracts';
 import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod';
 import {FlowError} from './repository';
-const uuid=z.string().uuid().transform(value=>value.toLowerCase());
+const uuid=z.string().guid().transform(value=>value.toLowerCase());
 export type ConfirmationReceiptHistoryReader=(authenticatedActorId:string,tenantId:string,bookingId:string)=>Promise<ConfirmationReceiptHistory>;
 const tenantRow=z.object({id:uuid,status:z.literal('active')}).strict();
 const ownerRow=z.object({tenant_id:uuid,user_id:uuid,role:z.literal('BUSINESS_OWNER')}).strict();

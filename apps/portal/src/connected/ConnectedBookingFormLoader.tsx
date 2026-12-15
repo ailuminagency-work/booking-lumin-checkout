@@ -2,7 +2,7 @@ import {useEffect,useState,type ComponentProps,type ComponentType} from 'react';
 import type {PaidSimplePublisher} from './PaidSimplePublisher';
 type EditorProps=ComponentProps<typeof PaidSimplePublisher>;
 export type BookingFormEditorLoader=()=>Promise<{default:ComponentType<EditorProps>}>;
-const loadOwnerEditor:BookingFormEditorLoader=()=>import('./PaidSimplePublisher').then(module=>({default:module.PaidSimplePublisher}));
+const loadOwnerEditor:BookingFormEditorLoader=()=>import('./ConnectedOwnerBookingForm').then(module=>({default:module.ConnectedOwnerBookingForm}));
 type LoadState={status:'loading'}|{status:'error'}|{status:'ready';Editor:ComponentType<EditorProps>};
 function BookingFormLoading(){return <section aria-label="Booking Form loading"><h1>Booking Form</h1><p role="status" aria-live="polite">Opening the Booking Form editor...</p></section>;}
 function BookingFormLoadError({retry}:{retry:()=>void}){return <section aria-label="Booking Form loading error"><h1>Booking Form</h1><p role="alert">The Booking Form editor could not be opened. Your signed-in session and saved operation state remain in memory.</p><button type="button" onClick={retry}>Try opening Booking Form again</button><p>This retries opening the editor. It does not repeat a save or publication.</p></section>;}

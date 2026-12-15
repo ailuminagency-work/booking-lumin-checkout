@@ -3,7 +3,7 @@ import {BusinessProfile,InitializeBusinessProfile} from '@lumin/contracts';
 import {z} from 'zod';
 import {FlowError} from './repository';
 export type BusinessProfileInitializer=(actor:string,tenant:string,input:InitializeBusinessProfile)=>Promise<BusinessProfile>;
-const Uuid=z.string().uuid().transform(s=>s.toLowerCase());
+const Uuid=z.string().guid().transform(s=>s.toLowerCase());
 /** One fixed owner-rechecked insert-only RPC. Existing profile reads never authorize replay. */
 export function createBusinessProfileInitializer(pool:Pool):BusinessProfileInitializer{return async(actor,tenant,input)=>{
  const a=Uuid.safeParse(actor),t=Uuid.safeParse(tenant),b=InitializeBusinessProfile.safeParse(input);

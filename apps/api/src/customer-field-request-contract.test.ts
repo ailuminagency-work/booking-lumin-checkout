@@ -13,6 +13,12 @@ describe('explicit informational customer request boundary remains closed pendin
   expect(CustomerFieldRequestInput.safeParse({...input,customerAnswers:JSON.parse('{"__proto__":"x"}')}).success).toBe(false);
   expect(CustomerFieldRequestInput.parse({...input,customerAnswers:{custom_access:'😀'}}).customerAnswers).toEqual({custom_access:'😀'});
  });
+ it('rejects reserved priced-answer keys before Zod can silently remove them',()=>{
+  for(const key of ['__proto__','constructor','prototype']){
+   const answers=JSON.parse(`{"${key}":{"quantity":1}}`);
+   expect(RequestInput.safeParse({idempotencyKey:input.idempotencyKey,answers,customer:input.customer,requestedStart:input.requestedStart}).success).toBe(false);
+  }
+ });
  it('does not route this new envelope through the legacy request or session-result contracts',()=>{
   expect(RequestInput.safeParse(input).success).toBe(false);
   expect(RequestInput.parse({idempotencyKey:input.idempotencyKey,answers:{},customer:input.customer,requestedStart:input.requestedStart}).answers).toEqual({});

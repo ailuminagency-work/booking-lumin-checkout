@@ -21,16 +21,22 @@ export function createConfirmationOutboxQueue(pool:Pool,tenantId:string):Confirm
   }
   async function rpc(sql:string,values:unknown[]){
     let client:PoolClient|undefined;
+    let discard=false;
     try{
       client=await pool.connect();await client.query('begin');
       await client.query("set local statement_timeout='10s'");await client.query('set local role service_role');
       const result=await client.query(sql,values);await client.query('commit');return result;
     }catch{
-      await client?.query('rollback').catch(()=>{});
+      try { await client?.query('rollback'); } catch { discard=true; }
       throw new Error('CONFIRMATION_QUEUE_UNAVAILABLE');
-    }finally{client?.release();}
+    }finally{client?.release(discard);}
   }
-  async function flag(sql:string,values:unknown[]){return (await rpc(sql,values)).rows[0]?.result===true;}
+  async function flag(sql:string,values:unknown[]){
+    const {rows}=await rpc(sql,values);
+    // Missing or unreadable evidence cannot authorize another delivery.
+    if(rows.length!==1 || typeof rows[0]?.result!=='boolean') throw new Error('CONFIRMATION_QUEUE_UNAVAILABLE');
+    return rows[0].result;
+  }
   return {
     async leaseConfirmed(tenant,limit,seconds){
       if(tenant!==tenantId || !Number.isInteger(limit) || limit<1 || limit>100 || !Number.isInteger(seconds) || seconds<1 || seconds>300)throw invalid();

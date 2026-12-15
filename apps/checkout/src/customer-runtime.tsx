@@ -1,0 +1,307 @@
+import { Component, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { AdaptedShell } from '@lumin/flow-ui';
+import { BookingFailure, runBooking, type BookingState, type BookingCommand, type BookingProblem } from '@lumin/runtime-client';
+import { AvailableOptions, BookingFields, BookingSummary, bookingDeadline, configurationFields, customerFields,
+  initialConfiguration, customerLimit, customerHint, type Configuration, type Customer, type Issue } from './customer-runtime-form';
+
+const guidance: Record<BookingProblem | 'STORAGE', string> = {
+  NOT_AVAILABLE: 'Nothing is available for this selection. Try a different date or configuration.',
+  RESOURCE_CHANGED: 'This resource is no longer available. Choose a different time or resource.',
+  CAPACITY_CHANGED: 'Remaining capacity has changed. Check a smaller party or another departure.',
+  HOLD_EXPIRED: 'The hold expired. Check availability again to make a new selection.',
+  PRICE_CHANGED: 'The price changed and this quote is no longer valid. If you submitted payment, contact the business before trying again. Otherwise, open the latest booking link in a new tab for a new quote.',
+  INVALID_CUSTOMER: 'Check the requested customer details.',
+  ELIGIBILITY_FAILED: 'This selection does not meet the booking requirements. Check the highlighted information.',
+  PAYMENT_ACTION_REQUIRED: 'The provider requires another step. Check your payment status before continuing.',
+  PAYMENT_PROCESSING: 'The payment is processing. Do not pay again. Check the status for confirmation.',
+  PAYMENT_FAILED: 'The provider reported a failed payment. Check the status before starting again.',
+  PAYMENT_UNKNOWN: 'The payment result is unknown. Do not pay again. Check the status or contact the business.',
+  BOOKING_CONFLICT: 'This reservation has changed. Check its current status before continuing.',
+  JOURNEY_UPDATED: 'The booking form changed. If you submitted payment, check the status and contact the business before trying again. Otherwise, open the latest booking link in a new tab.',
+  INTEGRATION_UNAVAILABLE: 'The booking service is unavailable. Check the status before trying again.',
+  TEMPORARY_FAILURE: 'We could not verify the latest booking status. Check the status before continuing.',
+  SESSION_EXPIRED: 'This session expired. If you submitted payment, contact the business before trying again. Otherwise, open the booking link in a new tab to start again.',
+  INVALID_CONFIGURATION: 'Check the selected options, address and dates before continuing.',
+  CAPABILITY_UNSUPPORTED: 'This configuration is unavailable for online booking. Contact the business for help.',
+  STORAGE: 'The booking session could not be saved or restored. Allow tab storage and check the status before continuing.',
+};
+const pendingText: Record<BookingCommand['action'],string> = {
+  status:'Checking your booking…',availability:'Checking availability…',quote:'Getting your quote…',
+  hold:'Securing your selection…',customer:'Checking your details…',pay:'Verifying your test payment…',restart:'Releasing your selection…',
+};
+const titles: Record<BookingState['phase'],string> = {
+  CONFIGURE:'Choose your options', QUOTED:'Review your selection', HELD:'Your details', REVIEW:'Review booking',
+  CONFIRMED:'Booking confirmed', EXPIRED:'Selection expired', PROCESSING:'Payment processing', UNKNOWN:'Payment status unknown',
+  FAILED:'Payment failed', ACTION_REQUIRED:'Payment action required',
+  COMPLETED:'Booking completed', CANCELLED:'Booking cancelled',
+};
+const waiting: Partial<Record<BookingState['phase'],BookingProblem>> = {
+  PROCESSING:'PAYMENT_PROCESSING',UNKNOWN:'PAYMENT_UNKNOWN',ACTION_REQUIRED:'PAYMENT_ACTION_REQUIRED',FAILED:'PAYMENT_FAILED',
+};
+// A compact, non-interactive progress track for the steps a guest can act on.
+// Recovery phases keep the step they belong to, so the track never claims a
+// later step than the authoritative state reports. No control is invented.
+const stages = ['Options','Time','Details','Payment','Confirmed'] as const;
+const stageOf: Record<BookingState['phase'],number> = {
+  CONFIGURE:0, QUOTED:1, HELD:2, REVIEW:3,
+  PROCESSING:3, UNKNOWN:3, ACTION_REQUIRED:3, FAILED:3, EXPIRED:1,
+  CONFIRMED:4, COMPLETED:4, CANCELLED:4,
+};
+function PhaseTrack({phase}: {phase: BookingState['phase']}) {
+  const current = stageOf[phase];
+  return <ol className="phase-track" aria-label="Booking progress">
+    {stages.map((name,index)=><li key={name} aria-current={index===current ? 'step' : undefined}
+      className={index<current ? 'done' : index===current ? 'current' : 'todo'}>
+      <span className="phase-index" aria-hidden="true">{index+1}</span>
+      <span>{index===stages.length-1 && phase==='CANCELLED' ? 'Cancelled' : name}</span>
+    </li>)}
+  </ol>;
+}
+
+function Unavailable({check,message}: {check:()=>void; message:string}) {
+  return <div role="alert" className="journey-start">
+    <strong>Booking status unavailable</strong>
+    <p>{message}</p>
+    <button type="button" onClick={check}>Check status</button>
+  </div>;
+}
+
+class RecoveryBoundary extends Component<{children: ReactNode; check:()=>void}> {
+  override state = {failed: false};
+  static getDerivedStateFromError() { return {failed:true}; }
+  override render() {
+    return this.state.failed ? <Unavailable check={this.props.check} message={guidance.TEMPORARY_FAILURE}/> : this.props.children;
+  }
+}
+
+export function BookingInstallation({siteId,api}: {siteId:string;api:string}) {
+  const [attempt,retry] = useState(0);
+  return <RecoveryBoundary key={attempt} check={()=>retry(i=>i+1)}>
+    <Booking siteId={siteId.trim().toLowerCase()} api={api}/>
+  </RecoveryBoundary>;
+}
+
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+// No customer answers, prices, payment results or receipts in browser storage.
+// A blocked write must stop before we submit a nonrecoverable request.
+function savedKey(key:string, expected?:string) {
+  const prior = sessionStorage.getItem(key);
+  if ((expected && prior!==expected) || (prior!==null && !uuid.test(prior))) throw Error();
+  const value = prior ?? crypto.randomUUID();
+  sessionStorage.setItem(key,value);
+  if (sessionStorage.getItem(key)!==value) throw Error();
+  return value;
+}
+
+function Booking({siteId,api}: {siteId:string;api:string}) {
+  const store = 'booking-lumin:transaction:v1:'+api+':'+siteId;
+  const identity = useRef<string>();
+  const pending = useRef(false);
+  const generation = useRef(0);
+  const root = useRef<HTMLDivElement>(null);
+  const [state,setState] = useState<BookingState>();
+  const [answers,configure] = useState<Configuration>({});
+  const [customer,fill] = useState<Customer>({});
+  const [busy,setBusy] = useState<BookingCommand['action']>();
+  const [issue,fail] = useState<Issue>();
+  const [blocked,lock] = useState(false);
+  const [hasOptions,setOptions] = useState(false);
+  const [elapsed,setElapsed] = useState(false);
+  const sentAt = useRef(0);
+  const phase = state?.phase;
+  const quote = state?.quote;
+  const deadline = bookingDeadline(state);
+
+  useEffect(()=>{
+    if (!deadline || !state) return;
+    // Start from the request timestamp. A slow reply must not extend
+    // the apparent payment window. Only a fresh server read proves expiry.
+    const ms = Date.parse(deadline)-Date.parse(state.now)-(performance.now()-sentAt.current);
+    if (ms<=0) {setElapsed(true);return;}
+    const timer = window.setTimeout(()=>setElapsed(true),ms);
+    return ()=>window.clearTimeout(timer);
+  },[state,deadline]);
+
+  // Focus the committed step once its fieldset is enabled. An animation frame
+  // can run before React commits the response or after a newer step takes over.
+  const focusTarget = useRef<string>();
+  useLayoutEffect(()=>{
+    if (busy || !focusTarget.current) return;
+    const selector=focusTarget.current;
+    focusTarget.current=undefined;
+    const find=(value:string)=>root.current?.querySelector<HTMLElement>(value);
+    (find(selector) ?? find('[role=alert]'))?.focus();
+  },[busy,issue,state]);
+  function reject(problem: Issue, mustCheck:boolean) {
+    fail(problem);lock(mustCheck);
+    if (mustCheck || ['RESOURCE_CHANGED','NOT_AVAILABLE','CAPACITY_CHANGED'].includes(problem.code)) setOptions(false);
+    focusTarget.current=problem.field && !mustCheck ?
+      'input[aria-invalid=true], select[aria-invalid=true], fieldset[aria-invalid=true] input' : '[role=alert]';
+  }
+  async function send(command:BookingCommand) {
+    if (pending.current) return;
+    const epoch = ++generation.current;
+    focusTarget.current=undefined;
+    pending.current = true;
+    setBusy(command.action);
+    if (command.action!=='status' || !state) fail(undefined);
+    const started = performance.now();
+    let timer:number | undefined;
+    try {
+      try {
+        identity.current = savedKey(store,identity.current);
+        if (command.action==='pay')
+          command = {...command,idempotencyKey:savedKey(store+':pay:'+command.quoteId)};
+      } catch {
+        reject({code:'STORAGE'},true);
+        return;
+      }
+      const value = await Promise.race([runBooking(api,siteId,identity.current,command),new Promise<never>((_,error)=>{
+        timer=window.setTimeout(()=>error(new BookingFailure(command.action==='pay'?'PAYMENT_UNKNOWN':'TEMPORARY_FAILURE')),16000);
+      })]);
+      if (generation.current!==epoch) return;
+      if (value.website.profile.origin!==location.origin || value.website.siteId!==siteId)
+        throw new BookingFailure('INTEGRATION_UNAVAILABLE');
+      sentAt.current=started;
+      const until=bookingDeadline(value);
+      setElapsed(!!until && Date.parse(until)-Date.parse(value.now)<=performance.now()-started);
+      setState(value);lock(false);fail(undefined);
+      const searching = command.action==='availability' && value.phase==='CONFIGURE';
+      setOptions(searching && value.options.length>0);
+      // A successful status read can follow a lost outbound request. Retain
+      // unsent inputs only in memory and strictly within their own step.
+      const sameStep=command.action==='status' && state?.website.versionId===value.website.versionId &&
+        state.phase===value.phase;
+      if (command.action!=='availability' && !(sameStep && value.phase==='CONFIGURE')) {
+        configure(initialConfiguration(value));
+        if (!(sameStep && value.phase==='HELD' && state.quote?.id===value.quote?.id && state.hold?.id===value.hold?.id))
+          fill(value.customer);
+      }
+      if (searching && !value.options.length) reject({code:'NOT_AVAILABLE'},false);
+      else if (searching) focusTarget.current='[data-field=availability] h3';
+      else if (state) focusTarget.current='h2';
+    } catch(error) {
+      if (generation.current!==epoch) return;
+      const problem = error instanceof BookingFailure ? error : new BookingFailure(
+        command.action==='pay'?'PAYMENT_UNKNOWN':'TEMPORARY_FAILURE');
+      const canCorrect = (command.action==='availability' || command.action==='quote') &&
+        ['INVALID_CONFIGURATION','ELIGIBILITY_FAILED','NOT_AVAILABLE','RESOURCE_CHANGED','CAPACITY_CHANGED'].includes(problem.code) ||
+        command.action==='hold' && ['NOT_AVAILABLE','RESOURCE_CHANGED','CAPACITY_CHANGED'].includes(problem.code) ||
+        command.action==='customer' && ['INVALID_CUSTOMER','ELIGIBILITY_FAILED'].includes(problem.code);
+      reject({code:problem.code,field:problem.field},!canCorrect);
+    } finally {
+      window.clearTimeout(timer);
+      if (generation.current===epoch) {pending.current=false;setBusy(undefined);}
+    }
+  }
+  const check=()=>void send({action:'status'});
+  useEffect(()=>{
+    // Back/forward cache restores can resurrect a review after a different
+    // tab paid. Hide stale actions and ignore the page's pre-navigation reply.
+    function restored(event:PageTransitionEvent) {
+      if (!event.persisted) return;
+      pending.current=false;
+      setState(undefined);
+      fail(undefined);
+      check();
+    }
+    window.addEventListener('pageshow',restored);
+    return ()=>window.removeEventListener('pageshow',restored);
+  });
+  useEffect(()=>{
+    check();
+    return ()=>{generation.current++;pending.current=false;};
+  },[]);
+
+  const guidanceText = issue ? guidance[issue.code as keyof typeof guidance] ?? guidance.TEMPORARY_FAILURE : '';
+  if (!state) return issue ? <Unavailable check={check} message={guidanceText}/> :
+    <div className="journey-start" role="status">Checking your booking…</div>;
+
+  const {website} = state;
+  const {contract} = website;
+  const fields = phase==='CONFIGURE' ? configurationFields(contract,answers) : customerFields(state);
+  const field = fields.find(f=>f.id===issue?.field);
+  const update = (id:string,value:Configuration[string])=>{
+    fail(undefined);
+    if (phase==='HELD') {
+      fill(old=>({...old,[id]:String(value)}));
+      return;
+    }
+    setOptions(false);
+    const next = {...answers,[id]:value};
+    const visible = configurationFields(contract,next);
+    for (const key of Object.keys(next))
+      if (!visible.some(f=>f.id===key) || next[key]==='') delete next[key];
+    configure(next);
+  };
+  const next = (action:'hold'|'restart'|'pay')=>{
+    if (quote) void send({action,quoteId:quote.id,idempotencyKey:crypto.randomUUID()});
+  };
+  function submit(e:FormEvent) {
+    e.preventDefault();
+    if (pending.current || blocked || elapsed) return;
+    if (phase==='CONFIGURE') void send({action:'availability',answers});
+    if (phase==='HELD' && quote) {
+      const tooLong=fields.find(f=>f.kind!=='note' && (customer[f.id]?.trim().length ?? 0)>customerLimit(f));
+      if (tooLong) return reject({code:'INVALID_CUSTOMER',field:tooLong.id},false);
+      const visible = Object.fromEntries(fields.filter(f=>f.kind!=='note' && customer[f.id]?.trim())
+        .map(f=>[f.id,customer[f.id]!.trim()]));
+      void send({action:'customer',quoteId:quote.id,customer:visible,idempotencyKey:crypto.randomUUID()});
+    }
+  }
+  const notice = waiting[state.phase];
+  const staleOption = issue && ['NOT_AVAILABLE','RESOURCE_CHANGED','CAPACITY_CHANGED'].includes(issue.code);
+  const restart = quote && ['QUOTED','HELD','REVIEW','EXPIRED','FAILED'].includes(state.phase);
+  return <AdaptedShell profile={website.profile} versionId={website.versionId} state={state.phase}>
+    <div ref={root} className="journey-surface customer-runtime" data-testid="customer-runtime"
+      data-phase={phase} data-version={website.versionId}>
+      <header>
+        <small>Staging · Test reservations only</small>
+        <h2 tabIndex={-1}>{titles[state.phase]}</h2>
+        <strong>{contract.serviceName}</strong>
+        <p>All times in {contract.timezone}.</p>
+        <PhaseTrack phase={state.phase}/>
+      </header>
+      {issue && <div id="runtime-problem" role="alert" className="site-example" tabIndex={-1} data-issue={issue.code}>
+        {field && <strong>{field.label} · </strong>}{field && issue.code==='INVALID_CUSTOMER' ? customerHint(field) : guidanceText}
+      </div>}
+      {busy && <p className="booking-busy" role="status">{pendingText[busy]}</p>}
+      {blocked ? <button type="button" disabled={!!busy} onClick={check}>Check status</button> :
+        <fieldset className="booking-body" disabled={!!busy}>
+          {state.reference && <div className="site-example booking-confirmed" role="status">
+            Booking reference · <strong data-testid="booking-reference">{state.reference}</strong>
+            {phase==='CANCELLED' && <p>The reservation was cancelled. The test payment remains recorded.</p>}
+            {state.currentAssignment && phase==='CONFIRMED' && <p>The business updated your reservation. The current details are below.</p>}
+            <p>This is a test reservation. No real money was charged.</p>
+          </div>}
+          {quote && <BookingSummary state={state}/>}
+          {notice && <p className="site-example booking-notice" role="status">{guidance[notice]}</p>}
+          {phase==='EXPIRED' && <p className="booking-notice" role="status">This selection is no longer held. Check fresh availability.</p>}
+          {elapsed && deadline && <p className="booking-notice" role="status">The displayed deadline has passed. Check the current status before continuing.</p>}
+          {phase==='CONFIGURE' && <>
+            <form onSubmit={submit} className="booking-body">
+              <BookingFields state={state} fields={fields} values={answers} update={update} issue={issue}/>
+              <button className="primary" type="submit">Check availability</button>
+            </form>
+            {hasOptions && <AvailableOptions state={state} select={option=>
+              void send({action:'quote',answers,option,idempotencyKey:crypto.randomUUID()})}/>}
+          </>}
+          {!elapsed && !staleOption && phase==='QUOTED' && <button className="primary" type="button"
+            onClick={()=>next('hold')}>Hold selection</button>}
+          {!elapsed && phase==='HELD' && <form onSubmit={submit} className="booking-body">
+            <BookingFields state={state} fields={fields} values={customer} update={update} issue={issue}/>
+            <button className="primary" type="submit">Review booking</button>
+          </form>}
+          {!elapsed && phase==='REVIEW' && <section className="booking-payment" data-field="payment">
+            <h3>Test payment</h3>
+            <p>Use fictional details. This test payment cannot charge a card.</p>
+            <button className="primary" type="button" onClick={()=>next('pay')}>Pay with test provider</button>
+          </section>}
+          {(notice || elapsed && deadline) && <button type="button" onClick={check}>Check status</button>}
+          {restart && <button type="button" onClick={()=>next('restart')}>
+            {phase==='EXPIRED'||phase==='FAILED' ? 'Start again' : 'Change selection'}
+          </button>}
+        </fieldset>}
+    </div>
+  </AdaptedShell>;
+}

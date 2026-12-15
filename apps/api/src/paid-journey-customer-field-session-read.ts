@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {PaidJourneyCustomerFieldRender} from '@lumin/workflow';
 import {paidJourneyCustomerFieldSessionExpiryValid} from './paid-journey-customer-field-session';
 import {FlowError} from './repository';
-const Uuid=z.string().uuid().refine(value=>value===value.toLowerCase());
+const Uuid=z.string().guid().refine(value=>value===value.toLowerCase());
 const Origin=z.string().max(2048).refine(value=>{try{const url=new URL(value);return url.protocol==='https:'&&url.origin===value&&!value.includes('*');}catch{return false;}});
 const Origins=z.array(Origin).min(1).max(20).refine(values=>new Set(values).size===values.length);
 /** Internal metadata only. Never expose this result as a public session receipt. */

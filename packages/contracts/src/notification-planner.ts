@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {BusinessTimezone} from './business-profile';
 import {EVENT_NAMES} from './events';
 import {NotificationConfig} from './notifications';
-const uuid=z.string().uuid().transform(value=>value.toLowerCase());
+const uuid=z.string().guid().transform(value=>value.toLowerCase());
 const channels=z.array(z.enum(['email','sms'])).max(2).refine(value=>new Set(value).size===value.length);
 const locale=z.string().min(2).max(35).regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/);
 const text=(max:number,multiline=false)=>z.string().min(1).max(max).refine(value=>!(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(value))&&(multiline||!/[\n\t]/.test(value))&&!/[\ud800-\udfff]/u.test(value));

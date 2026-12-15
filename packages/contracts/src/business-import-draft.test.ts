@@ -15,6 +15,11 @@ it('accepts sourced service and proposed price only as pending evidence',()=>{
   expect(parse({...draft,candidates:[{...service,decision:'rejected'},price]})).toBe(false);
 });
 
+it('keeps extracted text within the original UTF-16 storage bound',()=>{
+  expect(parse({...draft,candidates:[{...service,value:'😀'.repeat(2000)}]})).toBe(true);
+  expect(parse({...draft,candidates:[{...service,value:'😀'.repeat(2001)}]})).toBe(false);
+});
+
 it('allows sparse, image-only and no-booking evidence without inventing missing facts',()=>{
   const image={...service,source:{type:'website_image',url:'https://example-business.test/gallery',observedAt:source.observedAt},validation:{state:'needs_clarification',reason:'Image text is uncertain'}};
   expect(parse({...draft,candidates:[image]})).toBe(true);
@@ -42,8 +47,9 @@ it('requires contradictions and multiple currencies to be explicit and pending',
 it('keeps unsupported or unclear business type under review',()=>{
   const type={...service,id:'type-tour',fieldKey:'business.type',kind:'business_type',value:'TOUR'};
   expect(parse({...draft,candidates:[type]})).toBe(false);
-  expect(parse({...draft,candidates:[{...type,validation:{state:'unsupported',reason:'Tour is not a supported business type'}}]})).toBe(true);
+  expect(parse({...draft,candidates:[{...type,validation:{state:'unsupported',reason:'TOUR is not a supported code'}}]})).toBe(true);
   expect(parse({...draft,candidates:[{...type,value:'HOUSEKEEPING'}]})).toBe(true);
+  expect(parse({...draft,candidates:[{...type,value:'TOURS_EXPERIENCES'}]})).toBe(true);
 });
 
 it('requires clarification for an incomplete or outdated price',()=>{

@@ -1,5 +1,5 @@
 import {z} from 'zod';
-const Uuid=z.string().uuid();
+const Uuid=z.string().guid();
 const Count=z.number().int().min(0).max(1000000);
 const Receipt=z.object({versionId:Uuid,installationId:Uuid,renderSchemaVersion:z.union([z.literal(3),z.literal(4)]),hostedPath:z.string()}).strict().refine(r=>r.hostedPath===`/checkout/flow/${r.installationId}`);
 export const PaidInstallHealth=z.object({

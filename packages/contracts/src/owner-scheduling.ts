@@ -1,6 +1,6 @@
 import {z} from "zod";
 import {BusinessTimezone} from "./business-profile";
-const Id=z.string().uuid().transform(s=>s.toLowerCase());
+const Id=z.string().guid().transform(s=>s.toLowerCase());
 const Window=z.object({weekday:z.number().int().min(0).max(6),startMinute:z.number().int().min(0).max(1439),endMinute:z.number().int().min(1).max(1440),capacity:z.literal(1)}).strict();
 const validWindow=(w:z.infer<typeof Window>)=>w.endMinute>w.startMinute;
 const sorted=(windows:readonly z.infer<typeof Window>[])=>windows.every((w,i)=>i===0||w.weekday>windows[i-1]!.weekday);

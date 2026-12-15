@@ -1,7 +1,7 @@
 import type {Pool} from 'pg';
 import {z} from 'zod';
 import {FlowError} from './repository';
-const Uuid=z.string().uuid().transform(s=>s.toLowerCase());
+const Uuid=z.string().guid().transform(s=>s.toLowerCase());
 export const ConditionalCustomerFieldRollbackInput=z.object({expectedCurrentVersionId:Uuid,targetVersionId:Uuid}).strict();
 export const ConditionalCustomerFieldRollbackReceipt=z.object({flowId:Uuid,versionId:Uuid,installationId:Uuid,renderSchemaVersion:z.union([z.literal(3),z.literal(5),z.literal(6)]),hostedPath:z.string()}).strict().refine(r=>r.hostedPath===`/checkout/flow/${r.installationId}`);
 export type ConditionalCustomerFieldRollback=(actor:string,tenant:string,flow:string,input:z.infer<typeof ConditionalCustomerFieldRollbackInput>)=>Promise<z.infer<typeof ConditionalCustomerFieldRollbackReceipt>>;

@@ -41,7 +41,27 @@ vi.mock("@lumin/runtime-client", async importOriginal => {
 };
 });
 
-const labels = ["Home", "Bookings", "Booking Form", "Services & Pricing", "Settings"];
+const labels = [
+  "Dashboard",
+  "Calendar",
+  "Bookings",
+  "Customers",
+  "Leads",
+  "Booking Form",
+  "Services & Pricing",
+  "Resources",
+  "Workforce",
+  "Booking Journey",
+  "Availability",
+  "Media",
+  "Payments",
+  "Documents",
+  "Communications",
+  "Analytics",
+  "Integrations",
+  "Settings",
+  "Operator AI",
+];
 const tenant = "11111111-1111-4111-8111-111111111111";
 function portal(path = "/") {
   return render(<MemoryRouter initialEntries={[path]}><PortalApplication /></MemoryRouter>);
@@ -56,18 +76,23 @@ beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("VITE_RUNTIME_MODE", "mock"); 
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); window.history.replaceState({}, "", "/"); });
 
 describe("Portal navigation migration", () => {
-  it.each(["mock", "supabase"])("uses exactly five ordered primary destinations in %s mode", async mode => {
-    vi.stubEnv("VITE_RUNTIME_MODE", mode);
-    vi.stubEnv("VITE_SUPABASE_URL", "");
+  it("offers every demo workspace screen from the primary navigation", () => {
     portal();
-    const links = within(await screen.findByRole("navigation", { name: "Portal sections" })).getAllByRole("link");
-    expect(links).toHaveLength(5);
+    const links = within(screen.getByRole("navigation", { name: "Portal sections" })).getAllByRole("link");
+    expect(links).toHaveLength(labels.length);
     labels.forEach((label, index) => expect(links[index]).toHaveTextContent(label));
-    if (mode === "supabase") {
-      expect(screen.getByRole("alert")).toHaveTextContent("configuration is missing or invalid");
-      expect(screen.queryByTestId("stat-week-revenue")).not.toBeInTheDocument();
-      expect(screen.queryByText(/sample data stays/)).not.toBeInTheDocument();
-    }
+  });
+
+  it("keeps private destinations off the invalid connected configuration page", async () => {
+    connected();
+    vi.stubEnv("VITE_SUPABASE_URL", "");
+    await import("../connected/ConnectedPortal");
+    portal();
+    expect(await screen.findByRole("alert")).toHaveTextContent("configuration is missing or invalid");
+    expect(screen.queryByRole("navigation", { name: "Portal sections" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Menu" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("stat-week-revenue")).not.toBeInTheDocument();
+    expect(screen.queryByText(/sample data stays/)).not.toBeInTheDocument();
   });
 
   it.each([
@@ -100,7 +125,7 @@ describe("Portal navigation migration", () => {
     expect(screen.getByRole("status")).toHaveTextContent("not available yet");
   });
 
-  it.each(["/workers", "/pricing", "/invoices", "/calendar/map", "/embed/flows/new"])("does not invent working controls for %s", path => {
+  it.each(["/pricing", "/invoices", "/calendar/map", "/embed/flows/new"])("does not invent working controls for %s", path => {
     portal(path);
     expect(screen.getByRole("status")).toHaveTextContent("not available yet");
     expect(within(screen.getByRole("main")).queryByRole("button")).not.toBeInTheDocument();
@@ -134,14 +159,20 @@ describe("Portal navigation migration", () => {
     runtime.services.mockResolvedValue([{ id: "service", tenant_id: tenant, name: "Connected service", active: true }]);
     runtime.setServiceActive.mockResolvedValue(undefined);
     portal("/bookings");
+    expect(await screen.findByRole("heading", { name: "Sign in to your business" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Portal sections" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "owner@example.test" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "synthetic-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("LIVE-REQUEST")).toBeInTheDocument();
     expect(screen.getByText("CONFIRMED-BOOKING")).toBeInTheDocument();
-    expect(screen.getByText("Confirmed")).toBeInTheDocument();
+    const confirmedBooking = screen.getByRole("row", { name: /CONFIRMED-BOOKING/ });
+    expect(within(confirmedBooking).getByRole("cell", { name: "Confirmed" })).toBeInTheDocument();
     expect(runtime.bookings).toHaveBeenCalledWith(tenant);
     const navigation = screen.getByRole("navigation", { name: "Portal sections" });
+    expect(within(navigation).getAllByRole("link").map(link => link.textContent)).toEqual([
+      "Home", "Bookings", "Booking Form", "Services & Pricing", "Settings",
+    ]);
     fireEvent.click(within(navigation).getByRole("link", { name: /Services & Pricing/ }));
     expect(await screen.findByText(/Connected service/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Deactivate" }));
@@ -160,6 +191,7 @@ describe("Portal navigation migration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(runtime.signOut).toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Sign in to your business" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Portal sections" })).not.toBeInTheDocument();
     expect(screen.queryByText("LIVE-REQUEST")).not.toBeInTheDocument();
     expect(screen.queryByText("CONFIRMED-BOOKING")).not.toBeInTheDocument();
   });

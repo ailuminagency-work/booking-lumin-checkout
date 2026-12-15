@@ -17,6 +17,7 @@ import {
   TenancyError,
   money,
 } from "@lumin/contracts";
+import { listTemplates } from "@lumin/templates";
 import type {
   AuditEvent,
   AvailabilityOverride,
@@ -98,14 +99,62 @@ export function setServiceActive(
   store.notify();
 }
 
+/**
+ * Adopt a ready-made template as a real service for this tenant. Adopting the
+ * same template twice re-activates the service it already created.
+ */
+export function adoptTemplate(
+  ctx: TenantContext,
+  templateKey: string,
+  store: PortalStore = appStore,
+): Service | null {
+  const template = listTemplates().find((t) => t.key === templateKey);
+  if (!template) return null;
+  const existing = scoped(ctx, store.services).find((s) => s.name === template.title);
+  if (existing) {
+    existing.active = true;
+    store.notify();
+    return existing;
+  }
+  const tenant = getTenant(ctx, store);
+  const service = template.build({
+    tenantId: ctx.tenantId,
+    currency: tenant.currency,
+    timezone: tenant.timezone,
+  });
+  store.services.push(service);
+  store.notify();
+  return service;
+}
+
 /** Lowest meaningful "from" price for a service card. Integer minor units. */
 export function servicePriceFrom(service: Service): Money {
   if (service.archetype === "rental" && service.rental) {
     return money(service.rental.pricePerPeriod * service.rental.minPeriods, service.currency);
   }
   if (service.archetype === "cart" && service.items.length > 0) {
+    // The cheapest order a customer can actually place: every item at its
+    // minimum quantity. With no minimums, show the cheapest single item.
+    const minimumOrder = service.items.reduce(
+      (sum, it) => sum + it.minQty * it.unitPrice,
+      service.basePrice,
+    );
+    if (minimumOrder > 0) return money(minimumOrder, service.currency);
     const min = service.items.reduce((m, it) => Math.min(m, it.unitPrice), Number.MAX_SAFE_INTEGER);
     return money(min, service.currency);
+  }
+  // Configurable services can be priced entirely by their required choices.
+  if (service.basePrice === 0) {
+    const required = service.questions.filter(
+      (q) => q.required && (q.kind === "single_choice" || q.kind === "multi_choice") && q.choices.length > 0,
+    );
+    if (required.length > 0) {
+      const amount = required.reduce(
+        (sum, q) => sum + Math.min(...q.choices.map((c) => c.priceDelta)),
+        0,
+      );
+      return money(amount, service.currency);
+    }
   }
   return money(service.basePrice, service.currency);
 }

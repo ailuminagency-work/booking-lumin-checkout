@@ -83,9 +83,9 @@ export interface PaymentProvider {
 }
 
 export const PaymentRecord = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   tenantId: TenantId,
-  bookingId: z.string().uuid(),
+  bookingId: z.string().guid(),
   provider: z.string(),
   providerIntentId: z.string(),
   state: PaymentState,

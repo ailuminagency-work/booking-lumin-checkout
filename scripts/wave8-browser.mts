@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+import {alertContrast,body,button,dialog,field,heading,keyboard,link,nav,ownerBrowser,shown} from './wave8-browser-host.mts';
+import {contacts} from './wave8-contacts.mts';
+import {checkDetail,projections,record} from './wave8-reconciliation.mts';
+import {rentalStory} from './wave8-rental.mts';
+
+const saved='Saved and verified.';
+const mobile={width:390,height:815};
+
+async function detailing(test,harness){
+  const {page,inspect,faults,save,posts}=test;
+  const {pool,rows:{detail,move,cancel,day},check}=harness;
+  faults.read=true;
+  await keyboard(page,link(page,'View bookings'));
+  await button(page,'Retry').waitFor();
+  await alertContrast(page.locator('.owner-operations'));
+  assert.equal(await page.getByTestId('operations-list').count(),0);
+  faults.read=false;
+  await button(page,'Retry').click();
+  const list=page.getByTestId('operations-list');
+  await shown(list,'3 of 3 bookings');
+  const reads=test.reads.length;
+  await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/owner-operations'),
+    button(page,'Refresh').click(),
+  ]);
+  await shown(list,'3 of 3 bookings');
+  assert.equal(test.reads.length,reads+1);
+  await inspect('bookings');
+  await field(list,'Search bookings').fill('does not match');
+  await shown(list,'No bookings match these filters.');
+  await button(list,'Clear filters').click();
+  await field(list,'Scheduled date').fill(day[3]);
+  await field(list,'Offering').selectOption(move.site.service.id);
+  await field(list,'Booking state').selectOption('confirmed');
+  await shown(list,'1 of 3 bookings');
+  await link(list,move.reference).waitFor();
+  await button(list,'Clear filters').click();
+  await field(list,'Sort by').selectOption('latest');
+  assert.deepEqual(await list.getByRole('link').allTextContents(),[cancel.reference,move.reference,detail.reference]);
+  await field(list,'Search bookings').fill(detail.contact.email);
+  await keyboard(page,link(list,detail.reference));
+  await checkDetail(page,detail,'Confirmed · Upcoming');
+  assert.match(await body(page).innerText(),/Paint Protection/);
+  await inspect('detailing-booking');
+  await keyboard(page,button(page,'Add note'));
+  await field(dialog(page),'Internal note').waitFor();
+  await page.keyboard.press('Escape');
+  await dialog(page).waitFor({state:'hidden'});
+  assert.ok(await button(page,'Add note').evaluate(el=>document.activeElement===el));
+  assert.equal(posts.length,0);
+  check('Sign-in, dashboard, dependency failure, retry, search, filters, sort, keyboard and Escape focus restoration');
+
+  await keyboard(page,button(page,'Mark arrived'));
+  assert.equal((await save('Confirm arrival','arrive',true)).phase,'ARRIVED');
+  await page.setViewportSize(mobile);
+  await button(page,'Start job').click();
+  faults.drop=true;
+  assert.equal((await save('Confirm start','start')).phase,'IN_SERVICE');
+  assert.equal(faults.dropped,1);
+  await page.reload();
+  await checkDetail(page,detail,'Confirmed · In service');
+  await record(pool,detail,'confirmed','IN_SERVICE',['arrive','start']);
+  await button(page,'Add note').click();
+  const note='Checked the requested paint finish.';
+  await field(page,'Internal note').fill(note);
+  await save('Save note','note');
+  await button(page,'Complete').click();
+  await save('Confirm completion','complete');
+  await page.reload();
+  await checkDetail(page,detail,'Completed · Completed');
+  await shown(body(page),note);
+  assert.equal(await button(page,'Complete').count(),0);
+  assert.equal(await button(page,'Cancel booking').count(),0);
+  await record(pool,detail,'completed','COMPLETED',['arrive','start','note','complete']);
+  await projections(page,detail,'Completed');
+  check('A · Arrival, start with acknowledged write lost, readback without second write, mobile notes and completion, calendar, paid snapshot and customer history');
+}
+
+async function reschedule(test,harness){
+  const {rows:{day,move},check,pool,ownerOrigin,calendar}=harness;
+  const {page,inspect,posts,save,previews}=test;
+  const path=ownerOrigin+'/bookings/'+move.id;
+  await page.goto(path);
+  await heading(page,move.reference);
+  // Duplicate the active tab as in Wave 5. An unrelated new tab correctly
+  // starts a new session and cannot impersonate this owner's stale edit.
+  const [other]=await Promise.all([page.waitForEvent('popup'),page.evaluate(()=>{window.open(location.href,'_blank');})]);
+  await heading(other,move.reference);
+  await button(other,'Cancel booking').click();
+  await field(other,'Reason').fill('Stale tab');
+  const {actor,tenant}=move.site.owner;
+  const options=async start=>(await calendar.check(actor,tenant,{serviceId:move.site.service.id,periods:1,
+    quantity:1,resourceId:move.resourceId,start})).options;
+  const old=move.start;
+  assert.equal((await options(old)).length,0);
+  await button(page,'Reschedule').click();
+  await field(page,'New date').fill(day[5]);
+  await button(page,'Check availability').click();
+  const radio=dialog(page).getByRole('radio').first();
+  await radio.waitFor();
+  const preview=previews.at(-1).data;
+  assert.equal(preview.issue,null);
+  assert.equal(preview.due,0);
+  assert.ok(await button(page,'Confirm reschedule').isDisabled());
+  await radio.check();
+  await inspect('reschedule');
+  const result=await save('Confirm reschedule','reschedule');
+  const [chosen]=preview.options;
+  assert.deepEqual([result.start,result.end,result.resourceId],[chosen.start,chosen.end,chosen.resourceId]);
+  move.start=chosen.start;move.end=chosen.end;
+  assert.equal((await options(old)).length,1);
+  assert.equal((await options(move.start)).length,0);
+  const before=posts.length;
+  await button(other,'Confirm cancellation').click();
+  await button(other,'Reload current records').waitFor();
+  assert.equal(posts.length,before+1);
+  assert.equal(posts.at(-1).status,409);
+  assert.equal(await other.getByText(saved).count(),0);
+  await button(other,'Reload current records').click();
+  await checkDetail(other,move,'Confirmed · Upcoming');
+  await other.close();
+  await page.reload();
+  await checkDetail(page,move,'Confirmed · Upcoming');
+  const sql=await record(pool,move,'confirmed','UPCOMING',['reschedule']);
+  assert.deepEqual([sql.occupied_start,sql.occupied_end],[sql.slot_start,sql.slot_end]);
+  check('Reschedule preview, slot transfer, stale second-tab cancellation 409, recovery and payment preservation');
+}
+
+async function cancellation(test,harness){
+  const {page,inspect,save,reads,identity}=test;
+  const {rows:{cancel,move},pool,check,calendar,revoke}=harness;
+  const {actor,tenant}=cancel.site.owner;
+  const options=async()=>(await calendar.check(actor,tenant,{serviceId:cancel.site.service.id,start:cancel.start,
+    quantity:1,resourceId:cancel.resourceId,periods:1})).options;
+  await nav(page,'Bookings').click();
+  await link(page,cancel.reference).click();
+  await checkDetail(page,cancel,'Confirmed · Upcoming');
+  assert.equal((await options()).length,0);
+  await button(page,'Cancel booking').click();
+  await field(page,'Reason').fill('Schedule change');
+  await inspect('cancellation');
+  await save('Confirm cancellation','cancel');
+  // The earlier list shares records with the operations workspace. Navigating
+  // immediately after cancellation must not leave its pre-cancel snapshot.
+  await nav(page,'Earlier bookings').click();
+  const earlier=page.getByRole('row').filter({hasText:cancel.reference});
+  await shown(earlier,'Cancelled');
+  await link(earlier,cancel.reference).click();
+  await heading(page,cancel.reference);
+  await page.reload();
+  await checkDetail(page,cancel,'Cancelled · Cancelled');
+  await shown(body(page),'Schedule change');
+  assert.equal(await button(page,'Cancel booking').count(),0);
+  assert.equal(await button(page,'Reschedule').count(),0);
+  assert.equal(reads.at(-1).bookings.find(row=>row.id===cancel.id).paymentState,'succeeded');
+  await record(pool,cancel,'cancelled','CANCELLED',['cancel']);
+  assert.equal((await options()).length,1);
+  await projections(page,cancel,'Cancelled');
+  check('E · Future cancellation releases resource and capacity, preserves succeeded payment, updates earlier list, activity, calendar and customer');
+  await nav(page,'Bookings').click();
+  await link(page,move.reference).click();
+  await button(page,'Add note').click();
+  await field(page,'Internal note').fill('Must not persist');
+  revoke(identity);
+  await button(page,'Save note').click();
+  await button(page,'Sign in').waitFor();
+  assert.equal(await page.getByText(saved).count(),0);
+  await record(pool,move,'confirmed','UPCOMING',['reschedule']);
+  check('Expired owner session during a mutation returns to sign-in without a write or false success');
+}
+
+async function tours({page,save,inspect},{rows,check,pool}){
+  await link(page,'View bookings').click();
+  await shown(page,'2 of 2 bookings');
+  await page.setViewportSize(mobile);
+  for(const item of [rows.charter,rows.shared]){
+    await field(page,'Offering').selectOption(item.site.service.id);
+    await shown(page,'1 of 2 bookings');
+    await link(page,item.reference).click();
+    await checkDetail(page,item,'Confirmed · Upcoming');
+    assert.equal(await button(page,'Record pickup').count(),0);
+    assert.equal(await button(page,'Start job').count(),0);
+    await button(page,'Check in').click();
+    const checked=await save('Confirm check-in','checkIn');
+    assert.equal(checked.phase,'CHECKED_IN');
+    if(item===rows.charter)await inspect('charter-checked-in');
+    await button(page,'Complete').click();
+    await save('Confirm completion','complete');
+    await page.reload();
+    await checkDetail(page,item,'Completed · Completed');
+    const text=await body(page).innerText();
+    assert.ok(text.includes(item===rows.charter?'Sea Glass':'Sunset cruiser'));
+    const guestCount=body(page).locator('dt').filter({hasText:/^Quantity$/}).locator('xpath=following-sibling::dd[1]');
+    assert.equal(await guestCount.innerText(),String(item.answers.guests));
+    if(item===rows.charter)assert.ok(text.includes('Party captain'));
+    await record(pool,item,'completed','COMPLETED',['checkIn','complete']);
+    await nav(page,'Bookings').click();
+    await shown(page,'2 of 2 bookings');
+  }
+  check('D · Private charter and shared tour, guest data, mobile check-in, completion, reload, history and settled payment');
+}
+
+export async function exerciseOperations(harness){
+  harness.check=message=>{harness.proof.checks.push(message);console.log('PASS',message);};
+  const {detail,fleet,island}=harness.rows.sites;
+  const failures=[];
+  for(const [site,story] of [
+    [detail,async test=>{
+      await detailing(test,harness);
+      await contacts(test,harness);
+      await reschedule(test,harness);
+      await cancellation(test,harness);
+    }],
+    [fleet,test=>rentalStory(test,harness)],
+    [island,test=>tours(test,harness)],
+  ]){
+    try{await ownerBrowser(harness,site,story);}
+    catch(error){console.error('FAILED',site.key,error);failures.push(error);}
+  }
+  if(failures.length)throw Error(failures.length+' owner operations stories failed');
+}

@@ -6,7 +6,7 @@ import { z } from "zod";
 import {PaidJourneyDraft,PaidJourneyDraftReceipt} from './paid-journey-draft';
 import { isDeepStrictEqual } from "node:util";
 import { PaidConditionalCustomerFieldRender,PaidCustomerFieldRender,CustomerFieldAnswers,PaidOptionRender,PaidSimplePresentation, PaidSimpleRender, ConfigurableAuthoringV2, ConfigurableCatalog, normalizeConfigurablePublication } from "@lumin/workflow";
-export const Uuid=z.string().uuid();
+export const Uuid=z.string().guid();
 /** Owner cancel input. Only an identity and the state the owner believed it was
  * in; no price, state target, tenant or payment field is accepted. */
 export const OwnerBookingCancelInput=z.object({bookingId:Uuid,expectedState:z.enum(['draft','pending_payment','confirmed','completed','cancelled','refunded','failed'])}).strict();
@@ -33,7 +33,18 @@ export const PaidCustomerFieldDraft=SavePaidCustomerFieldDraft.omit({expectedRev
 export const PaidConditionalCustomerFieldDraft=SavePaidSimpleDraft.omit({expectedRevision:true}).extend({schemaVersion:z.literal(3),customerFields:ConditionalCustomerFields,flowId:Uuid,revision:PaidSimpleDraftRevision}).strict().refine(postgresV2Strings,'Invalid database text');
 export const AnyPaidSimpleDraft=z.union([PaidSimpleDraft,PaidCustomerFieldDraft,PaidConditionalCustomerFieldDraft]);
 export const PaidSimpleDraftList=z.object({drafts:z.array(AnyPaidSimpleDraft).max(50)}).strict().refine(list=>list.drafts.every((d,i)=>i===0||list.drafts[i-1]!.flowId<d.flowId));
-export const RequestInput=z.object({idempotencyKey:z.string().min(16).max(128),answers:z.record(Key,z.union([z.object({quantity:z.number().int().min(0).max(10000)}).strict(),z.object({choiceIds:z.array(Key).max(50).refine(v=>new Set(v).size===v.length)}).strict()])).refine(v=>Object.keys(v).length<=50),customer:z.object({name:z.string().trim().min(1).max(200),email:z.string().trim().email().max(254)}).strict(),requestedStart:z.string().datetime({offset:true}).transform(s=>new Date(s).toISOString())}).strict();
+const OwnRequestAnswers=z.custom<Record<string,unknown>>(value=>{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const prototype=Object.getPrototypeOf(value);
+ if(prototype!==Object.prototype&&prototype!==null)return false;
+ const keys=Reflect.ownKeys(value);
+ return keys.length<=50&&keys.every(key=>{
+  const descriptor=Object.getOwnPropertyDescriptor(value,key);
+  return typeof key==='string'&&descriptor?.enumerable===true&&'value' in descriptor&&Key.safeParse(key).success;
+ });
+},'Invalid request answers');
+const RequestAnswers=OwnRequestAnswers.pipe(z.record(Key,z.union([z.object({quantity:z.number().int().min(0).max(10000)}).strict(),z.object({choiceIds:z.array(Key).max(50).refine(v=>new Set(v).size===v.length)}).strict()])));
+export const RequestInput=z.object({idempotencyKey:z.string().min(16).max(128),answers:RequestAnswers,customer:z.object({name:z.string().trim().min(1).max(200).refine(s=>s.length<=200,'Name exceeds UTF-16 bound'),email:z.string().trim().email().max(254).refine(s=>s.length<=254,'Email exceeds UTF-16 bound')}).strict(),requestedStart:z.string().datetime({offset:true}).transform(s=>new Date(s).toISOString())}).strict();
 /** Explicit V5 informational request boundary, intentionally not wired to the
  * legacy submit RPC. Acceptance additionally requires immutable field validation. */
 export const CustomerFieldRequestInput=RequestInput.extend({schemaVersion:z.literal(2),answers:z.object({}).strict(),customerAnswers:CustomerFieldAnswers}).strict();

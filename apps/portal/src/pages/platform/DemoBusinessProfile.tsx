@@ -1,0 +1,78 @@
+import { useState, type FormEvent } from "react";
+import type { Tenant } from "@lumin/contracts";
+import { usePortal } from "../../components/PortalProvider";
+import { updateTenantSettings } from "../../data/api";
+import { KitCard, KitPill } from "./kit";
+
+const TIMEZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Mexico_City", "America/Sao_Paulo", "Europe/London", "Europe/Amsterdam", "Europe/Berlin", "Asia/Tokyo", "Australia/Sydney"];
+const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "MXN", "BRL", "JPY"];
+type Profile = Pick<Tenant, "name" | "timezone" | "currency">;
+
+export function DemoBusinessProfile({ tenant }: { tenant: Tenant }) {
+  const { ctx, store } = usePortal();
+  const [draft, setDraft] = useState<Profile>(() => ({ name: tenant.name, timezone: tenant.timezone, currency: tenant.currency }));
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const editable = ctx.role === "BUSINESS_OWNER";
+  const dirty = draft.name !== tenant.name || draft.timezone !== tenant.timezone || draft.currency !== tenant.currency;
+  const options = (values: string[], saved: string) => [...new Set([...values, saved])];
+  function change(values: Partial<Profile>) {
+    setDraft(current => ({ ...current, ...values }));
+    setNotice("");
+    setError("");
+  }
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editable || !dirty) return;
+    const name = draft.name.trim();
+    if (!name || name.length > 200) {
+      setError("Enter a business name of 1–200 characters.");
+      (event.currentTarget.elements.namedItem("businessName") as HTMLInputElement | null)?.focus();
+      return;
+    }
+    const patch: Partial<Profile> = {};
+    if (name !== tenant.name) patch.name = name;
+    if (draft.timezone !== tenant.timezone) patch.timezone = draft.timezone;
+    if (draft.currency !== tenant.currency) patch.currency = draft.currency;
+    if (Object.keys(patch).length) {
+      updateTenantSettings(ctx, patch, store);
+      setNotice("Changes saved in this demo session.");
+    }
+    setDraft(current => ({ ...current, name }));
+  }
+  function cancel() {
+    setDraft({ name: tenant.name, timezone: tenant.timezone, currency: tenant.currency });
+    setError("");
+    setNotice("Unsaved changes discarded.");
+  }
+
+  return <KitCard id="profile" icon="building" title="Business profile" description="Manage identity, timezone and pricing defaults for this demo." actions={<KitPill>Local demo</KitPill>}>
+    {!editable && <p className="owp-note">Only an owner can edit this demo profile.</p>}
+    <form noValidate onSubmit={save}>
+      <fieldset className="owp-filters" disabled={!editable}>
+        <legend>Identity and locale</legend>
+        <label>Business name<input name="businessName" required maxLength={200} value={draft.name}
+          aria-invalid={!!error} aria-describedby={error ? "demo-business-name-error" : undefined}
+          onChange={e => change({ name: e.target.value })} /></label>
+        <label>Timezone<select value={draft.timezone} onChange={e => change({ timezone: e.target.value })}>
+          {options(TIMEZONES, tenant.timezone).map(zone => <option key={zone}>{zone}</option>)}
+        </select></label>
+        <label>Currency<select value={draft.currency} onChange={e => change({ currency: e.target.value })}>
+          {options(CURRENCIES, tenant.currency).map(code => <option key={code}>{code}</option>)}
+        </select></label>
+      </fieldset>
+      {error && <p role="alert" id="demo-business-name-error">{error}</p>}
+      <p className="kit-hint">Timezone changes affect local time displays. Currency is a default; existing service prices and bookings retain their stored currency.</p>
+      <dl className="kit-facts">
+        <div><dt>Operating profile</dt><dd>Not recorded</dd></div>
+        <div><dt>Support email</dt><dd>Not recorded</dd></div>
+        <div><dt>Business address</dt><dd>Not recorded</dd></div>
+      </dl>
+      {editable && <div className="kit-page-actions" aria-label="Profile actions">
+        <button type="submit" className="btn btn-primary" disabled={!dirty}>Save changes</button>
+        <button type="button" className="btn btn-secondary" disabled={!dirty} onClick={cancel}>Cancel</button>
+      </div>}
+      {notice && <p role="status">{notice}</p>}
+    </form>
+  </KitCard>;
+}

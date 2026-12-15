@@ -41,6 +41,7 @@ do $$declare role text;fn text;begin
  assert (select relrowsecurity and relforcerowsecurity from pg_class where oid='public.paid_journey_customer_field_requests'::regclass);
  foreach role in array array['anon','authenticated','service_role'] loop
   assert not has_table_privilege(role,'public.paid_journey_customer_field_requests','SELECT,INSERT,UPDATE,DELETE');
+  assert has_function_privilege(role,'public.owner_booking_form_answers(uuid,uuid,uuid)','EXECUTE')=(role='service_role');
   foreach fn in array array['public.paid_journey_customer_field_hold_target(text,text)','public.submit_paid_journey_customer_field_hold_request(text,text,text,jsonb,jsonb,timestamptz)'] loop assert has_function_privilege(role,fn,'EXECUTE')=(role='service_role');end loop;
   assert not has_function_privilege(role,'lumin.paid_journey_customer_field_hold_context(text,text)','EXECUTE');
   assert not has_function_privilege(role,'lumin.paid_journey_customer_field_request_payload(jsonb,jsonb,jsonb,timestamptz)','EXECUTE');
@@ -64,4 +65,24 @@ insert into public.paid_journey_customer_field_sessions select repeat('5',64),te
 select pg_temp.must_fail($q$select public.paid_journey_customer_field_hold_target(repeat('5',64),'https://checkout.example.test')$q$,'42501');
 update public.paid_journey_publication_generations set generation=generation+1 where flow_id='85500000-0000-4000-8000-000000000004';
 select pg_temp.must_fail($q$select public.paid_journey_customer_field_hold_target(repeat('3',64),'https://checkout.example.test')$q$,'42501');
+-- The historical labels must survive a new publication and catalog changes.
+do $$
+begin
+ perform public.save_paid_journey_customer_field_draft('85500000-0000-4000-8000-000000000001','85500000-0000-4000-8000-000000000002','85500000-0000-4000-8000-000000000004','85500000-0000-4000-8000-000000000003',1,
+  (select jsonb_set(form,'{customerFields,1,label}',to_jsonb('Updated code'::text)) from fixture));
+ perform public.publish_paid_journey_customer_field_draft('85500000-0000-4000-8000-000000000001','85500000-0000-4000-8000-000000000002','85500000-0000-4000-8000-000000000004',2,'85500000-0000-4000-8000-000000000011','85500000-0000-4000-8000-000000000012','["https://checkout.example.test"]','["https://checkout.example.test"]');
+end$$;
+update public.services set base_price=13000,active=false where id='85500000-0000-4000-8000-000000000003';
+select set_config('test.v9_booking_id',result->>'bookingId',true) from submitted;
+set local role service_role;
+do $$
+declare booking uuid:=current_setting('test.v9_booking_id')::uuid;result jsonb;
+begin
+ result:=public.owner_booking_form_answers('85500000-0000-4000-8000-000000000001','85500000-0000-4000-8000-000000000002',booking);
+ assert result=jsonb_build_object('schemaVersion',1,'tenantId','85500000-0000-4000-8000-000000000002','bookingId',booking,'status','recorded',
+  'provenance',jsonb_build_object('flowId','85500000-0000-4000-8000-000000000004','versionId','85500000-0000-4000-8000-000000000005','renderSchemaVersion',9,'draftRevision',1),
+  'answers','[{"fieldId":"custom_gate","label":"Gate","value":"yes"},{"fieldId":"custom_code","label":"Code","value":"exact"}]'::jsonb),
+  'Owner must read only the pinned V9 answers';
+end$$;
+reset role;
 rollback;

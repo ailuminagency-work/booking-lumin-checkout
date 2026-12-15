@@ -4,7 +4,7 @@ import {PaidSimplePublication,PaidSimpleService} from './paidPublication';
 
 /** V6 is informational only. It must not be accepted by a legacy V5 route. */
 export const PaidConditionalCustomerFieldRender=z.object({
- versionId:z.string().uuid(),renderSchemaVersion:z.literal(6),
+ versionId:z.string().guid(),renderSchemaVersion:z.literal(6),
  submissionMode:z.literal('paid_conditional_customer_field_request'),
  paymentMode:z.literal('staging_mock'),simulated:z.literal(true),
  service:PaidSimpleService,publication:PaidSimplePublication,

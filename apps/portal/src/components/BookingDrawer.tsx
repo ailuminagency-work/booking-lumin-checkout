@@ -1,13 +1,18 @@
+import { useState } from "react";
 import { formatMoney } from "@lumin/contracts";
+import type { BookingState } from "@lumin/contracts";
 import {
   getBooking,
   getBookingHistory,
   getService,
+  getTenant,
   legalNextStates,
   transitionBooking,
 } from "../data/api";
+import { fmtDateTime, fmtSlot } from "../data/i18n";
 import { usePortal } from "./PortalProvider";
-import { STATE_LABELS, StateBadge, formatInstant, formatSlot } from "./ui";
+import { STATE_LABELS, StateBadge } from "./ui";
+import { useDrawerFocus } from "./useDrawerFocus";
 
 /**
  * Booking detail: full price breakdown, state history, and action buttons
@@ -16,6 +21,9 @@ import { STATE_LABELS, StateBadge, formatInstant, formatSlot } from "./ui";
  */
 export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClose: () => void }) {
   const { ctx, store } = usePortal();
+  const [pending, setPending] = useState<BookingState | null>(null);
+  const drawerRef = useDrawerFocus(onClose);
+  const tenant = getTenant(ctx, store);
   const booking = getBooking(ctx, bookingId, store);
   if (!booking) return null;
   const service = getService(ctx, booking.selection.serviceId, store);
@@ -23,7 +31,14 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
   const nextStates = legalNextStates(booking.state);
 
   return (
-    <aside className="drawer" role="dialog" aria-modal="false" aria-label={`Booking ${booking.reference}`}>
+    <aside
+      className="drawer"
+      role="dialog"
+      aria-modal="false"
+      aria-label={`Booking ${booking.reference}`}
+      tabIndex={-1}
+      ref={drawerRef}
+    >
       <div className="drawer-header">
         <div>
           <h2 className="drawer-title">{booking.reference}</h2>
@@ -49,11 +64,11 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
         </div>
         <div>
           <dt>Slot</dt>
-          <dd>{formatSlot(booking.slotStart, booking.slotEnd)}</dd>
+          <dd>{fmtSlot(tenant, booking.slotStart, booking.slotEnd)}</dd>
         </div>
         <div>
           <dt>Created</dt>
-          <dd>{formatInstant(booking.createdAt)}</dd>
+          <dd>{fmtDateTime(tenant, booking.createdAt)}</dd>
         </div>
       </dl>
 
@@ -122,7 +137,7 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
                 <span className="history-states">
                   {STATE_LABELS[h.from]} → {STATE_LABELS[h.to]}
                 </span>
-                <span className="muted">{formatInstant(h.at)}</span>
+                <span className="muted">{fmtDateTime(tenant, h.at)}</span>
                 {h.reason ? <span className="history-reason">{h.reason}</span> : null}
               </li>
             ))}
@@ -134,15 +149,38 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
         <h3 id={`bd-actions-${booking.id}`}>Actions</h3>
         {nextStates.length === 0 ? (
           <p className="muted">No manual actions are available. Payment states are managed by the payment system.</p>
+        ) : pending ? (
+          <div className="confirm-panel" role="alert">
+            <p className="confirm-question">
+              Mark {booking.reference} as {STATE_LABELS[pending].toLowerCase()}? This can’t be undone.
+            </p>
+            <div className="action-row">
+              <button
+                type="button"
+                className="btn btn-primary"
+                autoFocus
+                data-confirm-transition
+                onClick={() => {
+                  transitionBooking(ctx, booking.id, pending, "Portal action", store);
+                  setPending(null);
+                }}
+              >
+                Yes, mark {STATE_LABELS[pending].toLowerCase()}
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => setPending(null)}>
+                Keep as is
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="action-row" data-testid="transition-actions">
             {nextStates.map((to) => (
               <button
                 key={to}
                 type="button"
-                className={`btn ${to === "confirmed" || to === "completed" ? "btn-primary" : "btn-secondary"}`}
+                className="btn btn-secondary"
                 data-transition-to={to}
-                onClick={() => transitionBooking(ctx, booking.id, to, "Portal action", store)}
+                onClick={() => setPending(to)}
               >
                 Mark {STATE_LABELS[to].toLowerCase()}
               </button>

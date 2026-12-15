@@ -12,6 +12,8 @@
 #   - roster-http.integration.ts (roster provision/edit/snapshot over HTTP)
 #   - phase-a-golden.integration.ts (first complete housekeeping adapter flow:
 #     profile, availability, draft, hold, fake payment and atomic confirmation)
+#   - housekeeping-persisted.integration.ts (V9 owner-authored publication,
+#     customer checkout and persisted owner booking readback over HTTP)
 #   - phase-a-health.integration.ts (factory-bound local health contract and
 #     route-boundary checks; hosted readiness remains a separate gate)
 #   - phase-a-rental-concurrency.integration.ts (resource-capacity race,
@@ -62,6 +64,18 @@ unset DATABASE_URL PGHOSTADDR PGSERVICE PGSERVICEFILE PGPASSFILE PGOPTIONS
 export PGPORT="${PGPORT:-5432}"
 export PGUSER="${PGUSER:-postgres}"
 
+# This guarded fixture verifies the actual PostgreSQL bind address. In GitHub
+# Actions the runner reaches the disposable container through the published port.
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  [[ "${CI:-}" == true && "$PGPORT" == 5432 && "$PGUSER" == postgres ]]
+  [[ "${POSTGRES_SERVICE_ID:-}" =~ ^[a-f0-9]{12,64}$ ]]
+  expected_host="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$POSTGRES_SERVICE_ID")"
+  [[ "$expected_host" =~ ^(10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+|192\.168\.[0-9]+\.[0-9]+)$ ]]
+  actual_admin="$(psql -X -v ON_ERROR_STOP=1 -d postgres -Atc "select host(inet_server_addr())||'|'||inet_server_port()||'|'||current_database()||'|'||current_user")"
+  [[ "$actual_admin" == "$expected_host|5432|postgres|postgres" ]] || { echo 'Disposable admin target mismatch'; exit 1; }
+  export HOUSEKEEPING_FIXTURE_CI_DATABASE_HOST="$expected_host"
+fi
+
 # A FRESH DATABASE PER HARNESS.
 #
 # These harnesses used to share one database, which coupled them: `reservation`
@@ -100,14 +114,49 @@ TSX="${ROOT}/node_modules/.bin/tsx"
 status=0
 n=0
 for harness in \
+  src/provider-processing-authority.integration.mjs \
+  src/payment-attestation.integration.mjs \
+  src/payment-restart-facts.integration.mjs \
+  src/payment-request-envelope.integration.mjs \
+  src/payment-event-receipts.integration.mjs \
+  src/quarantined-receipt-crash.integration.mjs \
+  src/success-receipt-v2-upgrade.integration.mjs \
+  src/success-receipt-facts-v2.integration.mjs \
+  src/refund-receipt-facts-v3.integration.mjs \
+  src/charge-reconciliation-assessment.integration.mjs \
+  src/refund-source-associations.integration.mjs \
+  src/refund-source-association-upgrade.integration.mjs \
+  src/refund-receipt-v3-upgrade.integration.mjs \
+  src/scoped-failure-crash.integration.mjs \
+  src/scoped-success-crash.integration.mjs \
+  src/owner-payment-attention.integration.mjs \
+  src/owner-payment-attention-acknowledgment.integration.mjs \
+  src/late-success-resource-release.integration.mjs \
+  src/scoped-success-receipts.integration.mjs \
+  src/scoped-failure-receipts.integration.mjs \
+  src/scoped-financial-denial.integration.mjs \
+  src/payment-identity-cutover.integration.mjs \
+  src/legacy-webhook-transaction.integration.mjs \
+  src/payment-provenance.integration.mjs \
+  src/legacy-payment-recording.integration.mjs \
   src/pg-http.integration.ts \
   src/roster-http.integration.ts \
   src/phase-a-golden.integration.ts \
   src/phase-a-http-golden.integration.ts \
+  src/housekeeping-persisted.integration.ts \
+  src/housekeeping-cancellation.integration.ts \
+  src/owner-booking-service-reschedule.integration.ts \
+  src/owner-booking-service-reschedule-discovery.integration.ts \
+  src/confirmation-queue-recovery.integration.ts \
+  src/owner-booking-test-receipt.integration.ts \
+  src/paid-journey-customer-field-payment-recovery.integration.ts \
+  src/owner-booking-period-counts.integration.ts \
   src/phase-a-health.integration.ts \
   src/phase-a-rental-concurrency.integration.ts \
   src/phase-a-detailing-flow.integration.ts \
   src/phase-a-detailing-http.integration.ts \
+  src/detailing-fulfillment-reservation.integration.ts \
+  src/detailing-fulfillment-hold.integration.ts \
   src/phase-a-rental-http.integration.ts \
   src/rental-confirmation.integration.ts \
   src/draft.integration.ts \
@@ -119,12 +168,39 @@ for harness in \
 do
   n=$((n + 1))
   DB="lumin_r2a_$$_${n}"
+  case "$harness" in
+    src/housekeeping-persisted.integration.ts|src/housekeeping-cancellation.integration.ts|src/owner-booking-test-receipt.integration.ts|src/paid-journey-customer-field-payment-recovery.integration.ts)
+      DB="lumin_housekeeping_$$_${n}" ;;
+    src/owner-booking-period-counts.integration.ts)
+      DB="lumin_dashboard_counts_$$_${n}" ;;
+    src/confirmation-queue-recovery.integration.ts)
+      DB="lumin_notify_receipt_$$_${n}" ;;
+    src/owner-booking-service-reschedule-discovery.integration.ts)
+      DB="lumin_housekeeping_service_move_discovery_$$_${n}" ;;
+    src/owner-booking-service-reschedule.integration.ts)
+      DB="lumin_housekeeping_service_move_$$_${n}" ;;
+    src/detailing-fulfillment-reservation.integration.ts)
+      DB="lumin_detailing_0146_$$_${n}" ;;
+    src/detailing-fulfillment-hold.integration.ts)
+      DB="lumin_detailing_0147_$$_${n}" ;;
+  esac
   CREATED+=("${DB}")
   psql -q -d postgres -c "create database ${DB} template ${TEMPLATE}"
   echo "== running ${harness} on ${DB} =="
   # Every harness runs to completion even after one fails, so a single red
   # harness still reports the others.
-  if ! PGDATABASE="${DB}" "${TSX}" "${harness}"; then
+  runner=("${TSX}")
+  case "$harness" in
+    src/owner-booking-service-reschedule-discovery.integration.ts|src/owner-booking-service-reschedule.integration.ts|src/confirmation-queue-recovery.integration.ts)
+      runner=(node --import "${ROOT}/apps/api/scripts/deny-external-network.mjs" --import tsx) ;;
+    src/phase-a-http-golden.integration.ts|src/housekeeping-persisted.integration.ts|src/housekeeping-cancellation.integration.ts|src/owner-booking-test-receipt.integration.ts|src/owner-booking-period-counts.integration.ts|src/detailing-fulfillment-reservation.integration.ts|src/detailing-fulfillment-hold.integration.ts|src/paid-journey-customer-field-payment-recovery.integration.ts)
+      # Guard fresh-process journeys. Authentication and payment remain synthetic.
+      runner=(node --import "${ROOT}/apps/api/scripts/deny-external-network.mjs" --import tsx) ;;
+  esac
+  if [[ "$harness" == src/housekeeping-cancellation.integration.ts ]]; then
+    runner=(env OWNER_CANCELLATION_TEST_SCHEMA=0142 "${runner[@]}")
+  fi
+  if ! PGDATABASE="${DB}" "${runner[@]}" "${harness}"; then
     echo "FAIL: ${harness}"
     status=1
   fi

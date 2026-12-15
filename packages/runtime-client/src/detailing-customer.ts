@@ -8,14 +8,14 @@ export class DetailingCustomerError extends Error {
 const Session=z.object({sessionToken:z.string().regex(/^[A-Za-z0-9_-]{43}$/),expiresAt:z.string().datetime({offset:true}),render:DetailingCatalogRender}).strict();
 export type DetailingCustomerSession=z.infer<typeof Session>;
 const Failure=z.object({ok:z.literal(false),code:z.enum(['INVALID_REQUEST','UNAUTHENTICATED','FORBIDDEN','CONFLICT','NOT_AVAILABLE','UNSUPPORTED_CONFIG','INTERNAL_ERROR','RATE_LIMITED'])}).strict();
-const uuid=z.string().uuid().transform(v=>v.toLowerCase());
-const FinancialIdentity=z.object({schemaVersion:z.literal(1),versionId:z.string().uuid(),installationId:z.string().uuid(),serviceId:z.string().uuid(),bookingId:z.string().uuid(),provider:z.literal('staging_mock'),simulated:z.literal(true)}).strict();
+const uuid=z.string().guid().transform(v=>v.toLowerCase());
+const FinancialIdentity=z.object({schemaVersion:z.literal(1),versionId:z.string().guid(),installationId:z.string().guid(),serviceId:z.string().guid(),bookingId:z.string().guid(),provider:z.literal('staging_mock'),simulated:z.literal(true)}).strict();
 export const DetailingCustomerPaymentReadiness=z.discriminatedUnion('state',[
  FinancialIdentity.extend({state:z.literal('draft'),canPay:z.literal(true),canConfirm:z.literal(false)}).strict(),
  FinancialIdentity.extend({state:z.literal('confirmed'),canPay:z.literal(false),canConfirm:z.literal(true)}).strict()
 ]);
 export type DetailingCustomerPaymentReadiness=z.infer<typeof DetailingCustomerPaymentReadiness>;
-export const DetailingCustomerPaymentReceipt=FinancialIdentity.extend({paymentId:z.string().uuid(),state:z.literal('confirmed'),replayed:z.boolean()}).strict();
+export const DetailingCustomerPaymentReceipt=FinancialIdentity.extend({paymentId:z.string().guid(),state:z.literal('confirmed'),replayed:z.boolean()}).strict();
 export type DetailingCustomerPaymentReceipt=z.infer<typeof DetailingCustomerPaymentReceipt>;
 type FinancialPending='readiness_pending'|'payment_pending'|'confirmation_pending';
 type Context={installationId:string;session:DetailingCustomerSession;quote?:DetailingQuoteReceipt;availability?:DetailingAvailabilityReceipt};

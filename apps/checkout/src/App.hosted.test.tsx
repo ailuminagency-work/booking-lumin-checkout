@@ -3,6 +3,86 @@ import {it,expect,vi,afterEach} from 'vitest';
 import {HostedInstallationFlow} from './App';
 const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
 const denial=(code:string)=>new Response(JSON.stringify({ok:false,code}),{status:422});
+it.each([
+  ['/flow', '/', 'demo'],
+  ['/flow/', '/', 'supabase'],
+  ['/checkout/flow', '/', 'supabase'],
+  ['/checkout/flow/', '/checkout/', 'demo'],
+  ['/checkout/flow/' + id + '/extra', '/', 'demo'],
+  ['/checkout/flow/' + id + '//', '/checkout/', 'supabase'],
+  ['/checkout//flow/' + id, '/', 'supabase'],
+  ['/checkout//flow/' + id, '/checkout/', 'demo'],
+  ['/checkout//journey/flow/' + id, '/', 'demo'],
+  ['/checkout/journey//flow/' + id, '/', 'supabase'],
+  ['/checkout//journey-fields/flow/' + id, '/', 'supabase'],
+  ['/checkout/detailing', '/', 'demo'],
+  ['/checkout//detailing/flow/' + id, '/', 'demo'],
+  ['/checkout/detailing/flow/not-an-installation', '/', 'supabase'],
+  ['/checkout/detailing/flow/' + id + '/extra', '/checkout/', 'supabase'],
+  ['/journey/flow', '/', 'supabase'],
+  ['/journey/flow/', '/checkout/', 'demo'],
+  ['/checkout/journey/flow', '/', 'demo'],
+  ['/checkout/journey/flow//', '/checkout/', 'supabase'],
+  ['/checkout/journey/flow/' + id + '/extra', '/', 'supabase'],
+  ['/preview/flow', '/preview/', 'demo'],
+  ['/checkout/preview/journey/flow', '/checkout/preview/', 'supabase'],
+  ['/checkout/preview//flow/' + id, '/checkout/preview/', 'demo'],
+])('rejects malformed published route %s at base %s in %s mode', async (pathname, base, mode) => {
+  vi.stubGlobal('location', { protocol: 'https:', pathname });
+  vi.stubEnv('BASE_URL', base);
+  vi.stubEnv('VITE_RUNTIME_MODE', mode);
+  vi.stubEnv('VITE_SUPABASE_URL', 'https://child.supabase.co');
+  vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_stagingpublic');
+  vi.stubEnv('VITE_TENANT_ID', id);
+  vi.stubEnv('VITE_FLOW_API_URL', 'https://api.example');
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  const { default: App } = await import('./App');
+  render(<App />);
+  expect(screen.getByRole('heading', { name: 'Booking link unavailable' })).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('Ask the business for its current booking link.');
+  expect(screen.queryByRole('heading', { name: 'Request a service' })).toBeNull();
+  expect(screen.queryByRole('navigation', { name: 'Checkout progress' })).toBeNull();
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['/detailing/flow/' + id, '/'],
+  ['/checkout/detailing/flow/' + id + '/', '/checkout/'],
+])('opens only the V2 Detailing route for %s at base %s', async (pathname, base) => {
+  vi.stubGlobal('location', {protocol: 'https:', pathname});
+  vi.stubEnv('BASE_URL', base);
+  vi.stubEnv('VITE_FLOW_API_URL', 'https://api.example');
+  const fetcher = vi.fn(async (_url: string) => denial('UNSUPPORTED_CONFIG'));
+  vi.stubGlobal('fetch', fetcher);
+  const {default: App} = await import('./App');
+  render(<App />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Ask the business for its current booking link.');
+  expect(fetcher.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    '/api/detailing-fulfillment-installations/' + id + '/sessions',
+  ]);
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it.each([
+  ['/flow/' + id, '/'],
+  ['/checkout/flow/' + id + '/', '/'],
+  ['/checkout/flow/' + id, '/checkout/'],
+  ['/checkout/preview/flow/' + id + '/', '/checkout/preview/'],
+])('opens the intended legacy installation for %s at base %s', async (pathname, base) => {
+  vi.stubGlobal('location', { protocol: 'https:', pathname });
+  vi.stubEnv('BASE_URL', base);
+  vi.stubEnv('VITE_FLOW_API_URL', 'https://api.example');
+  const fetcher = vi.fn(async (_url: string) => denial('NOT_AVAILABLE'));
+  vi.stubGlobal('fetch', fetcher);
+  const { default: App } = await import('./App');
+  render(<App />);
+  await screen.findByRole('alert');
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['https://api.example/api/installations/' + id + '/sessions']);
+  expect(screen.queryByRole('heading', { name: 'Booking link unavailable' })).toBeNull();
+});
+
 it.each(['/journey/flow/'+id,'/checkout/journey/flow/'+id])('dispatches explicit V8 route %s without consuming a legacy session',async pathname=>{
  vi.resetModules();vi.stubGlobal('location',{protocol:'https:',pathname});vi.stubEnv('BASE_URL','/');vi.stubEnv('VITE_RUNTIME_ENV','staging');vi.stubEnv('VITE_RUNTIME_MODE','supabase');vi.stubEnv('VITE_SUPABASE_URL','https://child.supabase.co');vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY','sb_publishable_stagingpublic');vi.stubEnv('VITE_TENANT_ID',id);vi.stubEnv('VITE_FLOW_API_URL','https://api.example');
  const fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);const App=(await import('./App')).default;render(<App/>);

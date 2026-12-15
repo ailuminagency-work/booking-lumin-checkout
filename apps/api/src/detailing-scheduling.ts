@@ -2,7 +2,7 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {CreateDetailingScheduling,DetailingSchedulingReceipt,detailingSchedulingReceiptMatches} from '@lumin/contracts';
 import {FlowError} from './repository';
-const Uuid=z.string().uuid().transform(s=>s.toLowerCase());
+const Uuid=z.string().guid().transform(s=>s.toLowerCase());
 export type DetailingSchedulingCreator=(actor:string,tenant:string,service:string,input:CreateDetailingScheduling)=>Promise<DetailingSchedulingReceipt>;
 export function createDetailingSchedulingCreator(pool:Pool):DetailingSchedulingCreator{return async(actor,tenant,service,input)=>{
  const ids=z.tuple([Uuid,Uuid,Uuid]).safeParse([actor,tenant,service]),body=CreateDetailingScheduling.safeParse(input);if(!ids.success||!body.success)throw new FlowError('INVALID_REQUEST');[actor,tenant,service]=ids.data;

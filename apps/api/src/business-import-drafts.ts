@@ -4,7 +4,7 @@ import {CreateBusinessImportDraft} from '@lumin/contracts';
 import {capabilityEnabled} from './capability-flags';
 import {FlowError} from './repository';
 
-const Uuid=z.string().uuid().transform(value=>value.toLowerCase());
+const Uuid=z.string().guid().transform(value=>value.toLowerCase());
 const IdempotencyKey=z.string().min(16).max(128).regex(/^[A-Za-z0-9_-]+$/);
 export const SaveBusinessImportDraft=z.object({
   idempotencyKey:IdempotencyKey,

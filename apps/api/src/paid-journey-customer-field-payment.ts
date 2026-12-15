@@ -2,7 +2,7 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {FlowError} from './repository';
 import {mockPaymentsEnabled} from './mock-payment';
-const Id=z.string().uuid().refine(value=>value===value.toLowerCase());
+const Id=z.string().guid().refine(value=>value===value.toLowerCase());
 const Origin=z.string().max(2048).refine(value=>{try{const url=new URL(value);return url.protocol==='https:'&&url.origin===value&&!value.includes('*');}catch{return false;}});
 export const PaidJourneyCustomerFieldMockPaymentReceipt=z.object({schemaVersion:z.literal(2),versionId:Id,installationId:Id,serviceId:Id,bookingId:Id,paymentId:Id,reference:z.string().regex(/^LMN-[A-F0-9]{32}$/),state:z.literal('confirmed'),replayed:z.boolean(),provider:z.literal('staging_mock'),simulated:z.literal(true),realPayment:z.literal(false),productionMoney:z.literal(false),amount:z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),currency:z.string().regex(/^[A-Z]{3}$/)}).strict().refine(value=>value.reference==='LMN-'+value.bookingId.replaceAll('-','').toUpperCase());
 export type PaidJourneyCustomerFieldMockPaymentReceipt=Readonly<z.infer<typeof PaidJourneyCustomerFieldMockPaymentReceipt>>;

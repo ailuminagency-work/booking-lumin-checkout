@@ -9,6 +9,25 @@ function fixture(values:unknown[]=[scope()]){const statements:string[]=[],query=
 afterEach(()=>vi.clearAllMocks());
 describe('private current V9 authoritative availability',()=>{
  it('uses only hashed session scope and existing capacity engine, returns immutable public aliases without private metadata',async()=>{const f=fixture(),result=await f.reader('a'.repeat(64),origin,window);expect(result).toEqual({schemaVersion:2,installationId:id,versionId:id,...computed});expect(compute).toHaveBeenCalledWith(f.client,id,id,{timezone:'UTC',duration_minutes:60},'2030-01-01T00:00:00.000Z','2030-01-02T00:00:00.000Z',expect.any(Function));expect(f.query.mock.calls.filter(([sql])=>sql.includes('availability_scope'))).toHaveLength(2);expect(f.statements).toContain('set local role service_role');expect(f.statements).toContain('commit');expect(f.statements.join(' ')).not.toMatch(/insert|update|delete|hold|confirm|payment/i);for(const value of [result,result.slots,result.slots[0]])expect(Object.isFrozen(value)).toBe(true);});
+ it('returns only slots contained within the window and keeps accepted slots immutable',async()=>{
+  const f=fixture();
+  compute.mockResolvedValue({...computed,slots:[
+   ...computed.slots,
+   {start:'2030-01-01T10:30:00.000Z',end:'2030-01-01T11:30:00.000Z',remainingCapacity:1},
+   {start:'2030-01-01T11:00:00.000Z',end:'2030-01-01T12:00:00.000Z',remainingCapacity:1},
+  ]});
+  const result=await f.reader('a'.repeat(64),origin,{from:'2030-01-01T10:00:00Z',to:'2030-01-01T11:00:00Z'});
+  expect(result.slots).toEqual(computed.slots);
+  expect(Object.isFrozen(result.slots)).toBe(true);
+  expect(Object.isFrozen(result.slots[0])).toBe(true);
+  expect(f.statements).toContain('commit');
+ });
+ it('rejects an authoritative start after the requested window even if the slot would be filtered',async()=>{
+  const f=fixture();
+  compute.mockResolvedValue({...computed,slots:[{start:'2030-01-01T11:30:00.000Z',end:'2030-01-01T12:30:00.000Z',remainingCapacity:1}]});
+  await expect(f.reader('a'.repeat(64),origin,{from:'2030-01-01T10:00:00Z',to:'2030-01-01T11:00:00Z'})).rejects.toMatchObject({code:'INTERNAL_ERROR'});
+  expect(f.statements).not.toContain('commit');
+ });
  it.each([{...window,tenantId:other},{...window,serviceId:other},{...window,price:1},{from:'2030-01-01T00:00:00Z',to:'2030-01-09T00:00:00Z'},{from:'2030-02-30T00:00:00Z',to:'2030-03-01T00:00:00Z'},{from:window.to,to:window.from}])('rejects query authority or invalid range before pool',async input=>{const f=fixture();await expect(f.reader('a'.repeat(64),origin,input)).rejects.toMatchObject({code:'INVALID_REQUEST'});expect(f.connect).not.toHaveBeenCalled();});
  it.each(['*',origin+'/', 'http://checkout.example.test'])('rejects invalid origin %s before pool',async o=>{const f=fixture();await expect(f.reader('a'.repeat(64),o,window)).rejects.toMatchObject({code:'INVALID_REQUEST'});expect(f.connect).not.toHaveBeenCalled();});
  it('rejects unapproved origin and malformed hash before pool',async()=>{const f=fixture();await expect(f.reader('a'.repeat(64),'https://foreign.example.test',window)).rejects.toMatchObject({code:'FORBIDDEN'});await expect(f.reader('rawtoken',origin,window)).rejects.toMatchObject({code:'INVALID_REQUEST'});expect(f.connect).not.toHaveBeenCalled();});

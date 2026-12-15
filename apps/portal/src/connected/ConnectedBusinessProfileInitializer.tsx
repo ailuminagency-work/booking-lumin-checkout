@@ -1,9 +1,8 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {BusinessType,type BusinessProfile} from '@lumin/contracts';
+import {BusinessTypeLabels as names,BusinessType,type BusinessProfile} from '@lumin/contracts';
 import {BusinessOnboardingError,type RuntimeClient,type BusinessProfileInitializationInput} from '@lumin/runtime-client';
 type Client=Pick<RuntimeClient,'initializeBusinessProfile'|'businessProfileInitializationState'>;
 type Props={client:Client;tenantId:string;role?:string;uninitialized:boolean;blocked:boolean;onStateChange:()=>void;onInitialized:(profile:BusinessProfile)=>void};
-const names:Record<BusinessType,string>={HOUSEKEEPING:'Housekeeping',AUTO_DETAILING:'Auto detailing',VEHICLE_RENTAL:'Vehicle rental',EQUIPMENT_RENTAL:'Equipment rental',EVENT_RENTAL:'Event rental',JUNK_REMOVAL:'Junk removal'};
 export function ConnectedBusinessProfileInitializer(props:Props){if(props.role!=='BUSINESS_OWNER'||!props.tenantId)return null;return <OwnerInitializer {...props}/>;}
 function OwnerInitializer({client,tenantId,uninitialized,blocked,onStateChange,onInitialized}:Props){
  const [type,setType]=useState(''),[error,setError]=useState(''),[review,setReview]=useState<{client:Client;tenantId:string;body:BusinessProfileInitializationInput}|null>(null);

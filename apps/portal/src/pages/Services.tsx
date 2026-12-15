@@ -1,9 +1,12 @@
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { listTemplates } from "@lumin/templates";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
-import { getService, getTenant, listServices, servicePriceFrom, setServiceActive } from "../data/api";
+import { adoptTemplate, getService, getTenant, listServices, servicePriceFrom, setServiceActive } from "../data/api";
 import { fmtMoney } from "../data/i18n";
+import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
+import "./platform/platform.css";
 
 const ARCHETYPE_LABELS = {
   simple: "Simple",
@@ -15,83 +18,205 @@ const ARCHETYPE_LABELS = {
 export function ServicesPage() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
   const services = listServices(ctx, store);
+
+  const rows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return services.filter(
+      (s) =>
+        (status === "all" || s.active === (status === "active")) &&
+        (!needle ||
+          s.name.toLowerCase().includes(needle) ||
+          (s.description ?? "").toLowerCase().includes(needle)),
+    );
+  }, [services, query, status]);
 
   return (
     <div>
-      <PageHeader
+      <LxHeader
         title="Services"
         subtitle="What customers can book. Archetypes are flow presets over one shared service model."
-      />
+      >
+        <Link className="btn btn-secondary" to="/services/templates">
+          Templates
+        </Link>
+        <Link className="btn btn-secondary" to="/services/resources">
+          Resources
+        </Link>
+      </LxHeader>
+
       {services.length === 0 ? (
         <EmptyState title="No services configured" hint="Service creation ships with the backend." />
       ) : (
-        <div className="card-grid">
-          {services.map((s) => (
-            <article key={s.id} className={`service-card ${s.active ? "" : "service-inactive"}`}>
-              <div className="service-card-top">
-                <span className={`badge archetype-${s.archetype}`}>{ARCHETYPE_LABELS[s.archetype]}</span>
-                <label className="toggle">
-                  <input
-                    type="checkbox"
-                    checked={s.active}
-                    onChange={(e) => setServiceActive(ctx, s.id, e.target.checked, store)}
-                    aria-label={`${s.name} active`}
-                  />
-                  <span className="toggle-track" aria-hidden="true" />
-                  <span className="toggle-label">{s.active ? "Active" : "Inactive"}</span>
-                </label>
-              </div>
-              <h2 className="service-name">
-                <Link to={`/services/${s.id}`}>{s.name}</Link>
-              </h2>
-              <p className="muted service-desc">{s.description || "No description."}</p>
-              <div className="service-card-bottom">
-                <span className="service-price">
-                  from <strong>{fmtMoney(tenant, servicePriceFrom(s))}</strong>
-                </span>
-                <span className="muted">{s.durationMinutes} min</span>
-              </div>
-            </article>
-          ))}
-        </div>
+        <>
+          <LxToolbar>
+            <label className="lx-search">
+              <span className="visually-hidden">Search offerings</span>
+              <input
+                type="search"
+                placeholder="Search offerings by name or description…"
+                aria-label="Search offerings"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+            <label className="lx-sort">
+              Status
+              <select
+                aria-label="Filter offerings by status"
+                value={status}
+                onChange={(e) => setStatus(e.target.value === "active" ? "active" : e.target.value === "inactive" ? "inactive" : "all")}
+              >
+                <option value="all">All statuses</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </label>
+            <div className="lx-chips" role="group" aria-label="Filter offerings by status">
+              {(["all", "active", "inactive"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="lx-chip"
+                  aria-pressed={status === value}
+                  onClick={() => setStatus(value)}
+                >
+                  {value === "all" ? "All statuses" : value === "active" ? "Active" : "Inactive"}
+                </button>
+              ))}
+            </div>
+          </LxToolbar>
+
+          <p className="lx-muted" role="status">
+            {rows.length === services.length
+              ? `${rows.length} ${rows.length === 1 ? "offering" : "offerings"} in this catalog.`
+              : `${rows.length} of ${services.length} offerings match these filters.`}
+          </p>
+
+          {rows.length === 0 ? (
+            <p className="lx-muted">No offering matches these filters.</p>
+          ) : (
+            <LxTable columns={["Offering", "Pricing model", "Duration", "Price from", "Status", ""]}>
+              {rows.map((s) => (
+                <tr key={s.id} className={s.active ? "" : "service-inactive"}>
+                  <td>
+                    <span className="lx-cell-main">
+                      <span>
+                        <strong>
+                          <Link to={`/services/${s.id}`}>{s.name}</Link>
+                        </strong>
+                        <small>
+                          <span className={`badge archetype-${s.archetype}`}>{ARCHETYPE_LABELS[s.archetype]}</span>
+                          {s.description ? ` ${s.description}` : " No description."}
+                        </small>
+                      </span>
+                    </span>
+                  </td>
+                  <td>{ARCHETYPE_LABELS[s.archetype]}</td>
+                  <td className="num">{s.durationMinutes} min</td>
+                  <td className="num">{fmtMoney(tenant, servicePriceFrom(s))}</td>
+                  <td>
+                    <LxPill tone={s.active ? "green" : "grey"}>{s.active ? "Active" : "Inactive"}</LxPill>
+                  </td>
+                  <td>
+                    <label className="toggle">
+                      <input
+                        type="checkbox"
+                        checked={s.active}
+                        onChange={(e) => setServiceActive(ctx, s.id, e.target.checked, store)}
+                        aria-label={`${s.name} active`}
+                      />
+                      <span className="toggle-track" aria-hidden="true" />
+                      <span className="toggle-label">{s.active ? "Active" : "Inactive"}</span>
+                    </label>
+                  </td>
+                </tr>
+              ))}
+            </LxTable>
+          )}
+          <p className="lx-muted">
+            Activation controls whether the offering appears for new bookings in this workspace. It
+            does not change an existing reservation or its recorded price. Service creation ships
+            with the backend.
+          </p>
+        </>
       )}
 
       <section className="panel" aria-label="Template catalog">
         <div className="panel-header">
           <h2>Adopt a template</h2>
         </div>
-        <p className="muted">
-          Preview any @lumin/templates archetype configured for this tenant — one shared engine set,
-          the vertical is the data.
-        </p>
-        <div className="card-grid" data-testid="template-catalog">
-          {listTemplates().map((t) => {
-            const preview = t.build({
-              tenantId: ctx.tenantId,
-              currency: tenant.currency,
-              timezone: tenant.timezone,
-            });
-            return (
-              <article key={t.key} className="service-card" data-testid={`template-${t.key}`}>
-                <div className="service-card-top">
-                  <span className={`badge archetype-${t.archetype}`}>
-                    {ARCHETYPE_LABELS[t.archetype]}
-                  </span>
-                </div>
-                <h3 className="service-name">{t.title}</h3>
-                <p className="muted service-desc">{preview.description || "No description."}</p>
-                <div className="service-card-bottom">
-                  <span className="service-price">
-                    from <strong>{fmtMoney(tenant, servicePriceFrom(preview))}</strong>
-                  </span>
-                  <span className="muted">{preview.durationMinutes} min</span>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+        <TemplateCatalog />
       </section>
+    </div>
+  );
+}
+
+/** Template previews shared by the Services page and the standalone Templates page. */
+export function TemplateCatalog() {
+  const { ctx, store } = usePortal();
+  const tenant = getTenant(ctx, store);
+  const services = listServices(ctx, store);
+
+  return (
+    <>
+      <p className="muted">
+        Preview a ready-made setup for another type of business. Every template runs on the same
+        booking engine — the vertical is just data.
+      </p>
+      <div className="card-grid" data-testid="template-catalog">
+        {listTemplates().map((t) => {
+          const preview = t.build({
+            tenantId: ctx.tenantId,
+            currency: tenant.currency,
+            timezone: tenant.timezone,
+          });
+          const adopted = services.find((s) => s.name === preview.name);
+          return (
+            <article key={t.key} className="service-card" data-testid={`template-${t.key}`}>
+              <div className="service-card-top">
+                <span className={`badge archetype-${t.archetype}`}>
+                  {ARCHETYPE_LABELS[t.archetype]}
+                </span>
+              </div>
+              <h3 className="service-name">{t.title}</h3>
+              <p className="muted service-desc">{preview.description || "No description."}</p>
+              <div className="service-card-bottom">
+                <span className="service-price">
+                  from <strong>{fmtMoney(tenant, servicePriceFrom(preview))}</strong>
+                </span>
+                <span className="muted">{preview.durationMinutes} min</span>
+              </div>
+              <div className="template-actions">
+                {adopted ? (
+                  <Link className="btn btn-secondary" to={`/services/${adopted.id}`}>
+                    Added — view service →
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => adoptTemplate(ctx, t.key, store)}
+                  >
+                    Adopt template
+                  </button>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+export function TemplatesPage() {
+  return (
+    <div>
+      <PageHeader title="Templates" />
+      <TemplateCatalog />
     </div>
   );
 }
@@ -142,7 +267,7 @@ export function ServiceDetailPage() {
         </div>
         <div>
           <dt>Tax rate</dt>
-          <dd>{service.taxRateBp} bp</dd>
+          <dd>{`${(service.taxRateBp / 100).toFixed(2).replace(/\.?0+$/, "")}%`}</dd>
         </div>
       </dl>
 
