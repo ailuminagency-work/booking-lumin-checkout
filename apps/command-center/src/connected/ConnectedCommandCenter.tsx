@@ -1,11 +1,13 @@
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {createRuntimeClient,PlatformAggregateAccessError,type RuntimeConfig} from '@lumin/runtime-client';
+import {formatMoney,hasDefinedMinorUnits} from '@lumin/contracts';
 
 type Tables=Awaited<ReturnType<ReturnType<typeof createRuntimeClient>['aggregates']>>;
 type TableKey=keyof Tables;
 type AggregateRow=Record<string,unknown>;
 
 const requestDeadlineMs=15_000;
+const aggregateRowLimit=1000;
 const monthNames=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] as const;
 const numberFormat=new Intl.NumberFormat('en-US');
 
@@ -35,7 +37,7 @@ async function beforeDeadline<T>(controller:AbortController,request:(signal:Abor
  * rows in the browser and never invent a query, a sample row, an export or a
  * per-record drilldown the backend does not expose.
  */
-interface ColumnSpec{readonly field:string;readonly label:string;readonly numeric?:boolean;readonly pill?:boolean}
+interface ColumnSpec{readonly field:string;readonly label:string;readonly numeric?:boolean;readonly money?:boolean;readonly pill?:boolean}
 interface FilterSpec{readonly field:string;readonly label:string;readonly kind:'select'|'search';readonly allLabel?:string;readonly placeholder?:string}
 interface SortSpec{readonly field:string;readonly direction:'asc'|'desc'}
 interface ViewSpec{
@@ -87,14 +89,12 @@ const ECONOMICS_VIEW:ViewSpec={
  key:'platform_economics',
  title:'Economics by currency',
  blueprint:'COMMAND 05 · Economics',
- purpose:'Merchant volume, external refunds and platform revenue per month and currency. Amounts stay in minor units and are never summed across currencies.',
+ purpose:'Recorded merchant volume and external refunds per month and currency. Platform subscription and transaction revenue are not connected. Currencies are never combined.',
  columns:[
   {field:'month',label:'Month'},
   {field:'currency',label:'Currency'},
-  {field:'merchant_gmv',label:'Merchant volume',numeric:true},
-  {field:'refunded_amount',label:'External refunds',numeric:true},
-  {field:'subscription_revenue',label:'Subscription revenue',numeric:true},
-  {field:'transaction_revenue',label:'Transaction revenue',numeric:true}
+  {field:'merchant_gmv',label:'Merchant volume',numeric:true,money:true},
+  {field:'refunded_amount',label:'External refunds',numeric:true,money:true}
  ],
  filters:[
   {field:'currency',label:'Currency',kind:'select',allLabel:'All currencies'},
@@ -150,6 +150,16 @@ function optionLabel(field:string,value:string):string{
 
 function displayValue(column:ColumnSpec,row:AggregateRow):string{
  const value=row[column.field];
+ if(column.money){
+  const currency=row.currency;
+  if(typeof currency!=='string'||!hasDefinedMinorUnits(currency))return 'Unavailable — unknown currency';
+  // PostgREST can return bigint as decimal text. Never round an unsafe number
+  // into a purported exact currency value or default an unknown currency.
+  const integer=typeof value==='string'&&/^-?\d+$/.test(value)?Number(value):value;
+  if(typeof integer==='number'&&Number.isSafeInteger(integer))return formatMoney({amount:integer,currency},'en-US','code');
+  if(typeof value==='string'&&/^-?\d+$/.test(value))return value+' minor units ('+currency+')';
+  return 'Unavailable — invalid amount';
+ }
  if(typeof value==='number')return column.numeric?numberFormat.format(value):String(value);
  if(typeof value==='string'){
   if(column.field==='month')return formatMonth(value);
@@ -198,6 +208,9 @@ function sortRows(rows:readonly AggregateRow[],sort:readonly SortSpec[]):Aggrega
 }
 
 export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
+ return <AggregateWorkspace key={JSON.stringify([config.url,config.tenantId,config.publishableKey])} config={config}/>;
+}
+function AggregateWorkspace({config}:{config:RuntimeConfig}){
  const client=useMemo(()=>{try{return createRuntimeClient(config)}catch{return null}},[config.url,config.publishableKey,config.tenantId]);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[signedIn,setSignedIn]=useState(false),[tables,setTables]=useState<Tables|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [loadedAt,setLoadedAt]=useState<number|null>(null);
@@ -217,6 +230,7 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
   setBusy(true);
   setError('');
   setTables(null);
+  setLoadedAt(null);
   try{
    const result=await beforeDeadline(beginRequest(),signal=>client.aggregates(signal));
    if(current===generation.current){
@@ -283,6 +297,7 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
 
  const activeView=VIEWS.find(view=>view.key===viewKey)??BUSINESS_VIEW;
  const activeRows=tables?tables[activeView.key]:[];
+ const capped=activeRows.length>=aggregateRowLimit;
  const visibleRows=sortRows(activeRows.filter(row=>matchesFilters(activeView,row,filters)),activeView.sort);
  const filtersActive=activeView.filters.some(spec=>Boolean((filters[`${activeView.key}:${spec.field}`]??'').trim()));
  const filteredCount=(view:ViewSpec)=>tables?tables[view.key].filter(row=>matchesFilters(view,row,filters)).length:0;
@@ -334,6 +349,7 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
      <p className="page-eyebrow">{activeView.blueprint}</p>
      <h2 className="panel-title" id={`${activeView.key}-heading`}>{activeView.title}</h2>
      <p className="panel-note">{activeView.purpose}</p>
+     {capped&&<p className="data-view-note" role="status"><span className="note-tag">Source limit</span>The 1,000-row source limit was reached. More records may exist; filters and counts apply only to loaded rows.</p>}
      {activeRows.length===0?<p className="empty-state">No recorded data.</p>:<>
       <div className="toolbar" role="group" aria-label={`Filter ${activeView.title}`}>
        {activeView.filters.map(spec=>{
@@ -345,7 +361,7 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
         </label>;
         return <label className="toolbar-field" key={key}>
          <span>{spec.label}</span>
-         <select className="select-input" value={value} onChange={e=>setFilter(spec.field,e.target.value)}>
+         <select aria-label={spec.label} className="select-input" value={value} onChange={e=>setFilter(spec.field,e.target.value)}>
           <option value="">{spec.allLabel??`All ${spec.label.toLowerCase()}s`}</option>
           {filterOptions(activeRows,spec.field).map(option=><option key={option} value={option}>{optionLabel(spec.field,option)}</option>)}
          </select>
@@ -354,7 +370,7 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
        {filtersActive&&<button type="button" className="btn btn-ghost" onClick={clearViewFilters}>Clear filters</button>}
        <span className="toolbar-note" aria-live="polite">Showing {visibleRows.length} of {activeRows.length} rows</span>
       </div>
-      {visibleRows.length===0?<p className="empty-state">No rows match the current filters.</p>:<div className="table-wrap" role="region" aria-label={`${activeView.title} rows`} tabIndex={0}>
+      {visibleRows.length===0?<p className="empty-state">{capped?'No loaded rows match the current filters. Additional records may exist.':'No rows match the current filters.'}</p>:<div className="table-wrap" role="region" aria-label={`${activeView.title} rows`} tabIndex={0}>
        <table className="data-table" aria-label={`${activeView.title} aggregate rows`}>
         <thead><tr>{activeView.columns.map(column=><th key={column.field} scope="col" className={column.numeric?'num':undefined}>{column.label}</th>)}</tr></thead>
         <tbody>{visibleRows.map((row,index)=>{
@@ -370,7 +386,7 @@ export function ConnectedCommandCenter({config}:{config:RuntimeConfig}){
       </div>}
      </>}
     </section>
-    <p className="panel-note">Amounts are minor units, grouped by currency. Platform billing is not connected. Recorded connection statuses do not confirm provider availability. Each view is limited to 1,000 rows.</p>
+    <p className="panel-note">Recorded amounts are grouped by currency. Platform billing is not connected. Recorded connection statuses do not confirm provider availability. Each view is limited to 1,000 rows.</p>
    </>}
   </>}
   </>}

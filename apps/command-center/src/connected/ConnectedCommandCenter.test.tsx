@@ -101,14 +101,14 @@ const aggregateRows: Record<string, Array<Record<string, unknown>>> = {
   ],
 };
 
-function explorerTransport() {
+function explorerTransport(source=aggregateRows) {
   const fetcher = vi.fn<typeof fetch>(async (input) => {
     const path = new URL(String(input)).pathname;
     if (path === "/auth/v1/token") return Response.json({ access_token: "synthetic-session" });
     if (path === "/auth/v1/user") return Response.json({ id: user });
     if (path === "/rest/v1/platform_admins") return Response.json([{ user_id: user }]);
-    const table = Object.keys(aggregateRows).find((name) => path === `/rest/v1/${name}`);
-    if (table) return Response.json(aggregateRows[table]);
+    const table = Object.keys(source).find((name) => path === `/rest/v1/${name}`);
+    if (table) return Response.json(source[table]);
     throw new Error("Unexpected request in Command Center test");
   });
   vi.stubGlobal("fetch", fetcher);
@@ -391,4 +391,45 @@ it("offers only supported read-only aggregate controls", async () => {
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(screen.getByText(/Filters narrow the authorized aggregate rows/)).toBeInTheDocument();
   expect(screen.getByText(/Exports, per-record drilldown and write actions are not offered here/)).toBeInTheDocument();
+});
+
+it("displays currency amounts in their contractual units and never displays placeholder billing revenue", async () => {
+  explorerTransport({...aggregateRows,platform_economics:[
+    ...aggregateRows.platform_economics!,
+    {month:"2030-03-01",currency:"JPY",merchant_gmv:1250,refunded_amount:10,subscription_revenue:0,transaction_revenue:0},
+    {month:"2030-03-01",currency:"KWD",merchant_gmv:"1234",refunded_amount:5,subscription_revenue:0,transaction_revenue:0},
+    {month:"2030-03-01",currency:"USD",merchant_gmv:"9007199254740995",refunded_amount:9007199254740992},
+    {month:"2030-03-01",currency:"???",merchant_gmv:1234,refunded_amount:0}
+  ]});
+  render(<ConnectedCommandCenter config={config}/>);enterCredentials();await screen.findByRole("heading",{name:"Business growth"});
+  fireEvent.click(screen.getByRole("button",{name:"Economics by currency"}));
+  const table=within(screen.getByRole("table",{name:"Economics by currency aggregate rows"}));
+  expect(table.getByText(/USD\s+1,200\.00/)).toBeVisible();
+  expect(table.getByText(/EUR\s+900\.00/)).toBeVisible();
+  expect(table.getByText(/JPY\s+1,250/)).toBeVisible();
+  expect(table.getByText(/KWD\s+1\.234/)).toBeVisible();
+  expect(table.getByText("9007199254740995 minor units (USD)")).toBeVisible();
+  expect(table.getByText("Unavailable — invalid amount")).toBeVisible();
+  expect(table.getAllByText("Unavailable — unknown currency")).toHaveLength(2);
+  expect(table.queryByRole("columnheader",{name:"Subscription revenue"})).toBeNull();
+  expect(table.queryByRole("columnheader",{name:"Transaction revenue"})).toBeNull();
+  expect(screen.getByText(/Platform subscription and transaction revenue are not connected/)).toBeVisible();
+});
+
+it("discloses a potentially incomplete source at the 1,000-row ceiling without implying a total", async()=>{
+  const source={...aggregateRows,platform_business_stats:Array.from({length:1000},(_,i)=>({month:"2030-01-01",status:"active",tenants_created:i,tenants_total_to_date:i}))};
+  explorerTransport(source);render(<ConnectedCommandCenter config={config}/>);enterCredentials();
+  await screen.findByRole("heading",{name:"Business growth"});
+  expect(screen.getByRole("status")).toHaveTextContent("More records may exist");
+  expect(screen.getByText("Showing 1000 of 1000 rows")).toBeVisible();
+  fireEvent.click(screen.getByRole("button",{name:"Requests by state"}));
+  expect(screen.queryByText(/source limit was reached/)).toBeNull();
+});
+
+it("clears loaded aggregates and identity when the connected environment changes",async()=>{
+  explorerTransport();const view=render(<ConnectedCommandCenter config={config}/>);enterCredentials();
+  await screen.findByRole("heading",{name:"Business growth"});
+  view.rerender(<ConnectedCommandCenter config={{...config,url:"https://other.example.test"}}/>);
+  expect(screen.getByRole("heading",{name:"Administrator sign-in"})).toBeVisible();
+  expect(screen.queryByRole("table")).toBeNull();expect(screen.queryByText(/Aggregates read/)).toBeNull();
 });
