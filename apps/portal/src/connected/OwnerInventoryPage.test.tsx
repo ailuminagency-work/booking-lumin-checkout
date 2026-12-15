@@ -114,7 +114,7 @@ it('opens the scoped resource record from the list and edits using the existing 
  expect(screen.getByRole('link',{name:'Back to resources'})).toHaveAttribute('href','/services/resources');
  expect(saveInventory).not.toHaveBeenCalled();
  fireEvent.click(button('Edit resource'));
- set('Name','Updated crew');
+ set('Resource name','Updated crew');
  saveInventory.mockResolvedValue({...empty,revision:1,lastObjectId:id,resources:[{...crew,name:'Updated crew'}]});
  fireEvent.click(button('Save resource'));
  expect(await screen.findByText('Saved and verified.')).toBeVisible();
