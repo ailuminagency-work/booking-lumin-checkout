@@ -5,6 +5,7 @@ import {SettingsError, type RuntimeClient} from '@lumin/runtime-client';
 import {ConnectedNotificationSettings} from './ConnectedNotificationSettings';
 import {ConnectedServiceAvailability} from './ConnectedServiceAvailability';
 import {BusinessEditor, WebsiteSummary} from './BusinessEditor';
+import {ConnectedIntegrationsOverview} from './ConnectedIntegrationsOverview';
 import {ProviderEditor, providerStatus} from './ProviderEditor';
 import './operating-settings.css';
 
@@ -85,17 +86,20 @@ function OwnerSettings({client,tenantId,role}:Props){
       <ReadState snapshot={profile}/>
       {profile.value&&<p>{profile.value.name} · {profile.value.timezone}</p>}
       <ReadState snapshot={providers}/>
-      <nav className="settings-groups" aria-label="Settings sections">
-        {(home?groups:integrations).filter(key=>providers.error?.kind!=='unsupported'||
-          !integrations.some(id=>id===key)).map(key=><Link to={'/settings/'+key} key={key} aria-label={sections[key][0]}>
-          <strong>{sections[key][0]}</strong><span>{sections[key][1]}</span>
-          <small>{status(key,profile.value,providers.value)}</small>
-        </Link>)}
-      </nav>
-      {home&&<div className="settings-actions">
-        <Link to="/settings/business-type">Business type &amp; template</Link>
-        <Link to="/settings/availability">Service availability</Link>
-      </div>}
+      {home?<>
+        <nav className="settings-groups" aria-label="Settings sections">
+          {groups.filter(key=>providers.error?.kind!=='unsupported'||
+            !integrations.some(id=>id===key)).map(key=><Link to={'/settings/'+key} key={key} aria-label={sections[key][0]}>
+            <strong>{sections[key][0]}</strong><span>{sections[key][1]}</span>
+            <small>{status(key,profile.value,providers.value)}</small>
+          </Link>)}
+        </nav>
+        <div className="settings-actions">
+          <Link to="/settings/business-type">Business type &amp; template</Link>
+          <Link to="/settings/availability">Service availability</Link>
+        </div>
+      </>:<ConnectedIntegrationsOverview providers={providers.value} busy={providers.busy}
+        timezone={profile.value?.timezone} websiteUrl={profile.value?.websiteUrl}/>}
     </>;
   }else if(id==='availability'){
     body=<ConnectedServiceAvailability client={client} tenantId={tenantId}/>;
@@ -117,6 +121,8 @@ function OwnerSettings({client,tenantId,role}:Props){
   return <section className="operating-settings" aria-label="Connected settings">
     {!home&&<Link to="/settings">← Back to settings</Link>}
     <h1>{home?'Settings':id?sections[id][0]:'Settings section not found'}</h1>
+    {id==='integrations'&&<p className="settings-subtitle">Review the test provider connections recorded for this business.
+      {' '}Connect, verify or disconnect in the existing settings sections.</p>}
     {body}
   </section>;
 }

@@ -1,158 +1,80 @@
-import type { IntegrationKind } from "@lumin/contracts";
+import type { IntegrationConnection } from "@lumin/contracts";
+import { Link } from "react-router-dom";
 import { usePortal } from "../components/PortalProvider";
 import { PageHeader } from "../components/ui";
-import { listIntegrations } from "../data/api";
+import { getTenant, listIntegrations } from "../data/api";
+import { KitCard, KitPill } from "./platform/kit";
 import "./platform/owner-pages.css";
 
-const KIND_META: Record<IntegrationKind, { title: string; blurb: string }> = {
-  payment: { title: "Payment", blurb: "Charge customers at checkout." },
-  calendar: { title: "Calendar", blurb: "Sync confirmed bookings to a calendar." },
-  notification: { title: "Communications", blurb: "Email / SMS confirmations and reminders." },
-  webhook: { title: "Developer access", blurb: "Push booking events to your own systems." },
-};
-
 const PROVIDER_LABELS: Record<string, string> = {
-  mock: "Mock Provider",
-  stripe: "Stripe",
-  mercado_pago: "Mercado Pago",
-  mollie: "Mollie",
-  google_calendar: "Google Calendar",
-  email_smtp: "Email (SMTP)",
-  sms_gateway: "SMS Gateway",
-  custom_endpoint: "Custom Endpoint",
+  mock: "Mock Provider", stripe: "Stripe", mercado_pago: "Mercado Pago", mollie: "Mollie",
+  google_calendar: "Google Calendar", email_smtp: "Email (SMTP)", sms_gateway: "SMS Gateway", custom_endpoint: "Custom Endpoint",
 };
+const STATES = { not_connected: "Not connected", connected: "Connected (demo)", error: "Error", revoked: "Revoked" } as const;
+const CAPABILITIES = { payment: "Payments", calendar: "Calendar", notification: "Communications", webhook: "Developer access" } as const;
+const GROUPS = [
+  { title: "Payments", icon: "wallet", description: "Collect payment at checkout.", kind: "payment" },
+  { title: "Calendar", icon: "calendar", description: "Sync bookings to a calendar.", kind: "calendar" },
+  { title: "Communications", icon: "mail", description: "Email and SMS adapters.", kind: "notification" },
+  { title: "Website", icon: "globe", description: "Preview the booking form for your website.", kind: null },
+  { title: "Developer access", icon: "code", description: "Send booking events to your systems.", kind: "webhook" },
+] as const;
 
-/** Groups per the owner integrations reference: payments, calendar, communications, website, developer access. */
-const GROUPS: Array<{ title: string; blurb: string; kinds: IntegrationKind[] }> = [
-  { title: "Payments", blurb: "Charge customers at checkout.", kinds: ["payment"] },
-  { title: "Calendar", blurb: "Sync confirmed bookings to a calendar.", kinds: ["calendar"] },
-  { title: "Communications", blurb: "Email and SMS confirmations and reminders.", kinds: ["notification"] },
-  { title: "Website", blurb: "Publish or embed on your own website.", kinds: [] },
-  { title: "Developer access", blurb: "Push booking events to your own systems.", kinds: ["webhook"] },
-];
+function name(row: IntegrationConnection) { return PROVIDER_LABELS[row.provider] ?? row.provider; }
+function badge(row: IntegrationConnection) {
+  return <KitPill tone={row.status === "error" || row.status === "revoked" ? "amber" : "grey"}>{STATES[row.status]}</KitPill>;
+}
+function checkTime(row: IntegrationConnection, format: Intl.DateTimeFormat) {
+  return row.lastCheckAt ? <time dateTime={row.lastCheckAt}>{format.format(new Date(row.lastCheckAt))}</time> : "Not verified";
+}
 
 export function IntegrationsPage() {
   const { ctx, store } = usePortal();
   const connections = listIntegrations(ctx, store);
+  const format = new Intl.DateTimeFormat("en-US", { timeZone: getTenant(ctx, store).timezone, dateStyle: "medium", timeStyle: "short" });
 
   return (
     <div className="owp">
-      <PageHeader
-        title="Integrations"
-        subtitle="Approved provider adapters and their connection health."
-      />
-      <p className="note-banner" role="note">
-        Every connection starts NOT CONNECTED — no inherited credentials, ever. Connections are enabled after
-        security gates pass. Development runs entirely on mock providers.
-      </p>
-
-      {GROUPS.map(group => {
-        const groupConnections = group.kinds.length
-          ? connections.filter(c => group.kinds.includes(c.kind))
-          : [];
-        return (
-          <section key={group.title} className="panel" aria-label={`${group.title} integrations`}>
-            <div className="panel-header">
-              <h2>{group.title}</h2>
-              <span className="muted">{group.blurb}</span>
-            </div>
-            {groupConnections.length ? (
-              <div className="integration-grid">
-                {groupConnections.map(c => (
-                  <article key={c.id} className="integration-card">
-                    <div className="integration-top">
-                      <h3>{PROVIDER_LABELS[c.provider] ?? c.provider}</h3>
-                      <span className={`pill pill-${c.status}`}>
-                        {c.status === "not_connected" ? "Not connected" : c.status}
-                      </span>
-                    </div>
-                    {c.provider === "mock" ? (
-                      <p className="muted">Built-in development provider — nothing to connect.</p>
-                    ) : (
-                      <p className="muted">Connects per-tenant; credentials never reach the browser.</p>
-                    )}
-                    {c.provider === "mock" ? (
-                      <span className="pill pill-used">Used in development</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        disabled
-                        aria-disabled="true"
-                        title="Connections are enabled after security gates pass"
-                      >
-                        Connect
-                      </button>
-                    )}
-                    <details className="owp-details">
-                      <summary>View details</summary>
-                      <dl className="owp-pairs" style={{ marginTop: 8 }}>
-                        <div>
-                          <dt>Scope</dt>
-                          <dd>No authorization granted</dd>
-                        </div>
-                        <div>
-                          <dt>Account label</dt>
-                          <dd>Not available — no credentials stored</dd>
-                        </div>
-                        <div>
-                          <dt>Last verified</dt>
-                          <dd>Never verified</dd>
-                        </div>
-                      </dl>
-                    </details>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <div className="owp-empty" role="status">
+      <PageHeader title="Integrations" subtitle="Review provider adapters and their recorded connection state.">
+        <Link className="kit-btn" to="/settings#operations">Back to settings</Link>
+      </PageHeader>
+      <p className="owp-scope" role="note">Local demo · No external accounts are authorized or verified from this workspace.</p>
+      <div className="owp-integration-layout">
+        <div className="owp-connection-groups" aria-label="Provider connections">
+          {GROUPS.map(group => {
+            const rows = connections.filter(row => row.kind === group.kind);
+            return <KitCard key={group.title} icon={group.icon} title={group.title} description={group.description}>
+              {rows.length ? <div className="integration-grid">{rows.map(row => (
+                <article key={row.id} className="integration-card">
+                  <div className="integration-top"><h3>{name(row)}</h3>{badge(row)}</div>
+                  <details className="owp-details">
+                    <summary aria-label={`View details for ${name(row)}`}>View details</summary>
+                    <dl className="owp-pairs">
+                      <div><dt>Authorization scope</dt><dd>Not recorded</dd></div>
+                      <div><dt>Account label</dt><dd>Not recorded</dd></div>
+                      <div><dt>Last verified</dt><dd>{checkTime(row, format)}</dd></div>
+                      {row.lastError && <div><dt>Recorded issue</dt><dd>{row.lastError}</dd></div>}
+                    </dl>
+                  </details>
+                </article>
+              ))}</div> : <div className="owp-empty">
                 <strong>No {group.title.toLowerCase()} integration configured</strong>
-                <p>
-                  This workspace has no {group.title.toLowerCase()} adapter to connect. A supported provider
-                  appears here only when it is offered for this workspace.
-                </p>
-              </div>
-            )}
-          </section>
-        );
-      })}
-
-      <section className="panel" aria-labelledby="integration-health-heading">
-        <div className="panel-header">
-          <h2 id="integration-health-heading">Connection health</h2>
-          <span className="muted">Recorded verification evidence only.</span>
+                {group.kind === null && <p><Link to="/embed">Open Booking Form</Link></p>}
+              </div>}
+            </KitCard>;
+          })}
         </div>
-        <p className="owp-note" style={{ marginTop: 0 }}>
-          A connection is reported healthy only with authoritative provider readback. No connection has been
-          verified in this workspace.
-        </p>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Provider</th>
-                <th scope="col">Capability</th>
-                <th scope="col">State</th>
-                <th scope="col">Last verified</th>
-              </tr>
-            </thead>
-            <tbody>
-              {connections.map(c => (
-                <tr key={c.id}>
-                  <th scope="row">{PROVIDER_LABELS[c.provider] ?? c.provider}</th>
-                  <td>{KIND_META[c.kind].title}</td>
-                  <td>
-                    <span className={`pill pill-${c.status}`}>
-                      {c.status === "not_connected" ? "Not connected" : c.status}
-                    </span>
-                  </td>
-                  <td>{c.lastCheckAt ? c.lastCheckAt : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+        <KitCard icon="shield" title="Connection health" description="Recorded demo evidence only; this does not run a provider health check.">
+          {connections.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Connection health table">
+            <table className="data-table">
+              <thead><tr><th scope="col">Provider</th><th scope="col">Capability</th><th scope="col">State</th><th scope="col">Last verified</th></tr></thead>
+              <tbody>{connections.map(row => <tr key={row.id}>
+                <th scope="row">{name(row)}</th><td>{CAPABILITIES[row.kind]}</td><td>{badge(row)}</td><td>{checkTime(row, format)}</td>
+              </tr>)}</tbody>
+            </table>
+          </div> : <p role="status">No connection records in this workspace.</p>}
+        </KitCard>
+      </div>
     </div>
   );
 }

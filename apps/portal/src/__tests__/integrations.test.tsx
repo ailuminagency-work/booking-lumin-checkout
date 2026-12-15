@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { IntegrationsPage } from "../pages/Integrations";
@@ -6,13 +7,8 @@ import { createStore, demoContext } from "../data/mockTenant";
 
 afterEach(cleanup);
 
-function renderIntegrations() {
-  const store = createStore();
-  render(
-    <PortalProvider ctx={demoContext} store={store}>
-      <IntegrationsPage />
-    </PortalProvider>,
-  );
+function renderIntegrations(store = createStore()) {
+  render(<MemoryRouter><PortalProvider ctx={demoContext} store={store}><IntegrationsPage /></PortalProvider></MemoryRouter>);
 }
 
 describe("Owner 25 — Integrations", () => {
@@ -38,8 +34,22 @@ describe("Owner 25 — Integrations", () => {
     expect(screen.queryByText("Connected")).toBeNull();
   });
 
-  it("never offers an inert Add connection action", () => {
-    renderIntegrations();
-    expect(screen.queryByRole("button", { name: /add connection/i })).toBeNull();
+  it("shows recorded evidence only for the exact provider and offers no mock write", () => {
+    const store = createStore();
+    const stripe = store.integrations.find(row => row.provider === "stripe" && row.tenantId === demoContext.tenantId)!;
+    stripe.status = "revoked";
+    stripe.lastCheckAt = "2026-09-01T13:00:00Z";
+    stripe.lastError = "Access was revoked";
+    renderIntegrations(store);
+    const detail = screen.getByLabelText("View details for Stripe");
+    fireEvent.click(detail);
+    expect(detail.closest("details")).toHaveAttribute("open");
+    expect(within(detail.closest("details")!).getByText("Access was revoked")).toBeInTheDocument();
+    const table = within(screen.getByRole("table"));
+    const row = table.getByRole("row", { name: /stripe/i });
+    expect(within(row).getByText("Revoked")).toBeInTheDocument();
+    expect(row.querySelector("time")).toHaveAttribute("datetime", stripe.lastCheckAt);
+    expect(screen.queryByRole("button", { name: /connect/i })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open Booking Form" })).toHaveAttribute("href", "/embed");
   });
 });

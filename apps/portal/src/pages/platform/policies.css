@@ -1,0 +1,32 @@
+/* Owner 23 — Policies & agreements. Scoped to .pol so the shared owner
+   workspace styles used by other platform screens stay untouched. */
+
+/* The grid already spaces its columns; avoid a double gap between panels. */
+.pol .owp-grid > div > .lx-panel + .lx-panel { margin-top: 0; }
+
+.pol-fields { display: grid; gap: 10px; margin: 14px 0 0; }
+.pol-fields > div { padding: 11px 13px; border: 1px solid #e4e4f1; border-radius: 10px; min-width: 0; }
+.pol-fields dt { font-size: 0.8rem; font-weight: 600; color: #60617b; }
+.pol-fields dd { margin: 4px 0 0; font-weight: 650; color: #4a4d78; }
+.pol-fields dd span { display: block; margin-top: 3px; font-weight: 400; font-size: 0.78rem; color: #8a8db0; line-height: 1.5; }
+
+.pol-readiness { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pol-readiness li { display: grid; gap: 4px; justify-items: start; padding: 11px 13px;
+  border: 1px solid #e4e4f1; border-radius: 10px; min-width: 0; }
+.pol-readiness strong { font-size: 0.85rem; color: #1b1747; }
+.pol-readiness li > span:not(.lx-pill) { color: #60617b; font-size: 0.82rem; line-height: 1.55; overflow-wrap: anywhere; }
+
+/* Document-like readable typography for policy wording. */
+.pol-paper { margin: 14px 0 0; padding: 14px 16px; border: 1px solid #eef0f8; border-radius: 10px; background: #fbfaff;
+  font-family: ui-serif, Georgia, "Times New Roman", serif; font-size: 0.9rem; line-height: 1.7;
+  color: #3d3f5c; max-width: 62ch; overflow-wrap: anywhere; }
+
+.pol-unsupported { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pol-unsupported li { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border: 1px solid #eef0f8; border-radius: 10px; min-width: 0; }
+.pol-unsupported li > span:not(.lx-pill) { flex: 1 1 12ch; min-width: 0; color: #60617b; font-size: 0.82rem; line-height: 1.5; overflow-wrap: anywhere; }
+.pol-unsupported strong { display: block; color: #1b1747; font-size: 0.85rem; margin-bottom: 2px; }
+
+@container (max-width: 480px) {
+  .pol-unsupported li .lx-pill { order: 2; }
+}

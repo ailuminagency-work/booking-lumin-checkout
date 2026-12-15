@@ -1,14 +1,25 @@
 import { useId, useState } from "react";
+import type { IntegrationConnection } from "@lumin/contracts";
 import { PortalIcon } from "../../components/icons";
-import { LxHeader, LxPill } from "./shared";
+import { usePortal } from "../../components/PortalProvider";
+import { getTenant, listIntegrations, listRecentEvents } from "../../data/api";
+import { instantLabel } from "../../connected/calendar-time";
+import { LxHeader, LxPill, LxTable } from "./shared";
 import "./platform.css";
 import "./owner-pages.css";
+import "./communications.css";
 
 /**
- * Owner 22 — Communications. Transactional message templates and delivery
- * attempts. Honest state: this workspace has no delivery log and no message
- * template source, so queue rows, the search/channel/status filters, retry and
- * template authoring writes are not offered. No message is ever sent from here.
+ * Owner 22 — Communications. Configure and review transactional messages and
+ * delivery attempts.
+ *
+ * Honest state: this workspace has no delivery log, so the queue, its channel
+ * and status filters, the message inspector, retry and every template write are
+ * not offered and no message is sent, queued or retried from here. What IS
+ * recorded in this workspace is read-only and shown as such: the booking domain
+ * events that a message would be triggered by (clearly labelled as events, not
+ * deliveries) and the notification provider records with their connection
+ * status (a provider record never sends anything by itself).
  */
 
 const TABS = [
@@ -23,10 +34,59 @@ const TEMPLATE_ROWS = [
   { name: "Cancellation notice", note: "Sent when a booking is cancelled." },
 ];
 
+/** Every required delivery state, reported honestly as not recorded here. */
+const DELIVERY_STATES = [
+  { name: "Queued", meaning: "Accepted for delivery. Queue acceptance is not delivery." },
+  { name: "Delivered", meaning: "The provider reported a successful hand-off to the recipient." },
+  { name: "Retryable", meaning: "A failed attempt that may be retried without changing the message identity." },
+  { name: "Failed", meaning: "A recorded attempt that will not be retried automatically." },
+  { name: "Dead-letter", meaning: "An attempt set aside after the retry policy is exhausted." },
+  { name: "Uncertain", meaning: "The outcome could not be verified. It is never retried automatically." },
+] as const;
+
+const PROVIDER_LABELS: Record<string, string> = {
+  mock: "Built-in mock provider",
+  email_smtp: "Email (SMTP)",
+  sms_gateway: "SMS gateway",
+};
+
+const CONNECTION_LABELS: Record<IntegrationConnection["status"], [string, string]> = {
+  not_connected: ["Not connected", "grey"],
+  connected: ["Connected", "green"],
+  error: ["Connection error", "red"],
+  revoked: ["Revoked", "amber"],
+};
+
+const EVENT_LIMIT = 100;
+
+function eventLabel(name: string) {
+  const text = name.replace(/[._]/g, " ").trim();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : name;
+}
+
+function eventReference(event: { data: Record<string, unknown> }) {
+  const reference = event.data["reference"];
+  return typeof reference === "string" && reference.trim() ? reference : "";
+}
+
 export function CommunicationsPage() {
+  const { ctx, store } = usePortal();
+  const timezone = getTenant(ctx, store).timezone;
+  const events = listRecentEvents(ctx, EVENT_LIMIT, store);
+  const eventTypes = [...new Set(events.map(event => event.name))].sort();
+  const channelProviders = listIntegrations(ctx, store).filter(connection => connection.kind === "notification");
   const [tab, setTab] = useState<Tab>("queue");
+  const [query, setQuery] = useState("");
+  const [eventType, setEventType] = useState("");
   const id = useId();
-  return <div className="owp">
+  const search = query.trim().toLowerCase();
+  const visible = events.filter(event => {
+    const reference = eventReference(event);
+    return (!eventType || event.name === eventType)
+      && (!search || [event.name, eventLabel(event.name), reference].some(value => value.toLowerCase().includes(search)));
+  });
+  const filtered = !!(search || eventType);
+  return <div className="owp comms">
     <LxHeader title="Communications" subtitle="Review transactional messages, delivery attempts and templates." eyebrow="Management / Communications" />
     <p className="owp-scope" role="note">Local demo · message delivery is not connected. No messages are sent, queued or retried in this workspace.</p>
 
@@ -62,6 +122,48 @@ export function CommunicationsPage() {
             <strong>No delivery log connected</strong>
             <p>Delivery attempts are not recorded in this workspace, so queue rows and the search, channel and status filters are not available.</p>
           </div>
+          <p className="owp-note">Queue acceptance would not be delivery: a queued message is only accepted for sending, and the reported state must come from the provider.</p>
+        </section>
+        <section className="lx-panel comms-events" aria-labelledby="comms-events-heading">
+          <header className="owp-panel-head">
+            <span className="owp-icon"><PortalIcon name="zap" size={19} /></span>
+            <div>
+              <h2 id="comms-events-heading">Recorded domain events</h2>
+              <p>Booking events saved in this workspace, not delivery attempts</p>
+            </div>
+            <LxPill tone="blue">{events.length} recorded</LxPill>
+          </header>
+          <fieldset className="owp-filters">
+            <legend>Filter recorded events</legend>
+            <label>Search events
+              <input type="search" placeholder="Event or booking reference" value={query} onChange={event => setQuery(event.target.value)} />
+            </label>
+            <label>Event type
+              <select value={eventType} onChange={event => setEventType(event.target.value)}>
+                <option value="">All event types</option>
+                {eventTypes.map(name => <option key={name} value={name}>{eventLabel(name)}</option>)}
+              </select>
+            </label>
+          </fieldset>
+          <div className="owp-results">
+            <p role="status">
+              {!events.length ? "No domain events are recorded for this workspace."
+                : !visible.length ? "No recorded events match these filters."
+                : `${visible.length} of ${events.length} recorded events`}
+            </p>
+            {filtered ? <button type="button" onClick={() => { setQuery(""); setEventType(""); }}>Clear filters</button> : null}
+          </div>
+          {visible.length ? <LxTable columns={["Event", "Booking", "Recorded"]}>
+            {visible.map(event => {
+              const reference = eventReference(event);
+              return <tr key={event.id}>
+                <th scope="row"><span className="lx-cell-main"><strong>{eventLabel(event.name)}</strong><small><code>{event.name}</code></small></span></th>
+                <td>{reference || "Not linked"}</td>
+                <td>{instantLabel(event.at, timezone)}</td>
+              </tr>;
+            })}
+          </LxTable> : null}
+          <p className="owp-note">These are recorded booking events in {timezone}. No message was queued, sent or retried from them, no recipient is listed, and no provider status is reported.</p>
         </section>
       </div>
       <div>
@@ -77,6 +179,22 @@ export function CommunicationsPage() {
             <strong>No delivery selected</strong>
             <p>A saved delivery record is required to review its event, destination, attempt count and outcome. Message retry is not offered without a connected delivery log.</p>
           </div>
+        </section>
+        <section className="lx-panel" aria-labelledby="comms-states-heading">
+          <header className="owp-panel-head">
+            <span className="owp-icon"><PortalIcon name="shield" size={19} /></span>
+            <div>
+              <h2 id="comms-states-heading">Delivery states</h2>
+              <p>What each state means; none are reported here</p>
+            </div>
+            <LxPill tone="grey">Not reported</LxPill>
+          </header>
+          <ul className="comms-legend">
+            {DELIVERY_STATES.map(state => <li key={state.name}>
+              <span><strong>{state.name}</strong><small>{state.meaning}</small></span>
+              <LxPill tone="grey">Not reported</LxPill>
+            </li>)}
+          </ul>
         </section>
       </div>
     </div>
@@ -100,6 +218,28 @@ export function CommunicationsPage() {
           ))}
         </ul>
         <p className="owp-note">Template authoring, activation and test sends need the notification settings capability, which this workspace does not include. No message is sent automatically.</p>
+      </section>
+      <section className="lx-panel" aria-labelledby="comms-channels-heading">
+        <header className="owp-panel-head">
+          <span className="owp-icon"><PortalIcon name="mail" size={19} /></span>
+          <div>
+            <h2 id="comms-channels-heading">Channel providers</h2>
+            <p>Notification providers recorded for this workspace</p>
+          </div>
+        </header>
+        {channelProviders.length ? <ul className="lx-list comms-providers">
+          {channelProviders.map(connection => {
+            const [label, tone] = CONNECTION_LABELS[connection.status];
+            return <li className="lx-row" key={connection.id}>
+              <span className="lx-row-main">
+                <strong>{PROVIDER_LABELS[connection.provider] ?? connection.provider}</strong>
+                <small>{connection.lastCheckAt ? `Last checked ${instantLabel(connection.lastCheckAt, timezone)}` : "Never verified"}</small>
+              </span>
+              <LxPill tone={tone}>{label}</LxPill>
+            </li>;
+          })}
+        </ul> : <div className="owp-empty" role="status"><strong>No channel provider recorded</strong><p>This workspace has no notification provider record to review.</p></div>}
+        <p className="owp-note">Connection status only. A recorded provider sends nothing by itself, credentials never reach the browser, and no test message is offered here.</p>
       </section>
     </div>
   </div>;

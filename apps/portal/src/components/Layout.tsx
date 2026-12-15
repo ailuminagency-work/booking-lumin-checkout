@@ -37,6 +37,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/analytics", label: "Analytics", glyph: "analytics", demo: true },
   { to: "/integrations", label: "Integrations", glyph: "integrations", demo: true },
   { to: "/settings", label: "Settings", glyph: "settings" },
+  { to: "/operator", label: "Operator AI", glyph: "sparkles", demo: true },
 ];
 
 /** Presentation only: connected mode never reads the demo tenant store. */

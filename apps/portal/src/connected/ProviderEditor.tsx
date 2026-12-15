@@ -9,12 +9,12 @@ const providers={
   email:['Email','Test email','Checks the email delivery adapter. No messages go to customers.'],
   sms:['SMS','Test SMS','Checks the SMS delivery adapter. No messages go to customers.'],
 };
-const label:Record<ProviderSettingsStatus,string>={
+export const providerStateLabel:Record<ProviderSettingsStatus,string>={
   ACTION_REQUIRED:'Action required',NOT_CONNECTED:'Not connected',UNKNOWN:'Unknown',DEGRADED:'Degraded',
   CONNECTED:'Connected',DISCONNECTED:'Disconnected',AUTHORIZING:'Authorizing',EXPIRED:'Expired',
   CONNECTING:'Connecting',VERIFYING:'Verifying',
 };
-const guidance:Partial<Record<ProviderSettingsStatus,string>>={
+export const providerStateGuidance:Partial<Record<ProviderSettingsStatus,string>>={
   ACTION_REQUIRED:'Access needs attention. Reconnect to verify the account again.',
   UNKNOWN:'Verification was inconclusive. Check again before relying on this connection.',
   DEGRADED:'Some capabilities are unavailable. Check status again or reconnect.',
@@ -24,8 +24,8 @@ const guidance:Partial<Record<ProviderSettingsStatus,string>>={
 
 export function providerStatus(snapshot:ProviderSettingsState|undefined,key:ProviderKey){
   const item=snapshot?.connections.find(c=>c.provider===key);
-  if(!item)return label.UNKNOWN;
-  return item.status==='CONNECTED'?'Configured':label[item.status];
+  if(!item)return providerStateLabel.UNKNOWN;
+  return item.status==='CONNECTED'?'Configured':providerStateLabel[item.status];
 }
 
 type Decision=Extract<ProviderSettingsRequest,{action:'callback'}>['decision'];
@@ -123,10 +123,10 @@ export function ProviderEditor({client,initial,section,businessName}:Props){
       const refreshable=item.accountLabel&&['CONNECTED','UNKNOWN','DEGRADED'].includes(status);
       return <section className="settings-record" key={key} aria-label={name+' provider'} tabIndex={-1}>
         <div className="settings-heading"><h2>{title}</h2>
-          <span role="status" data-status={status}>{label[status]}</span>
+          <span role="status" data-status={status}>{providerStateLabel[status]}</span>
         </div>
         <p>{purpose}</p>
-        {guidance[status]&&<p>{guidance[status]}</p>}
+        {providerStateGuidance[status]&&<p>{providerStateGuidance[status]}</p>}
         {status!=='CONNECTING'&&status!=='VERIFYING'&&<>
           {item.accountLabel&&<p>{item.accountLabel}</p>}
           {item.capabilities.length>0&&<p>Verified capabilities · {item.capabilities.join(' · ')}</p>}

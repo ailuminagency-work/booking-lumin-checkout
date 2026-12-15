@@ -1,69 +1,55 @@
-import { MOBILE_OPTIMIZATION_NOTE } from "@lumin/media";
-import { PortalIcon } from "../components/icons";
+import { useState } from "react";
+import { usePortal } from "../components/PortalProvider";
 import { PageHeader } from "../components/ui";
-import { LxPill } from "./platform/shared";
 import { portalMediaLibrary } from "../data/media";
+import { KitCard, KitIcon, KitPill } from "./platform/kit";
 import "./platform/owner-pages.css";
 
-/**
- * Owner 27 — Media library. Business-owned service images and brand assets.
- * Honest state: assets come from the in-memory mock storage provider only.
- * Uploads, replacement and deletion need a connected storage service, so no
- * write control is offered. Usage links (service cover, brand logo, …) are not
- * recorded for these assets, and the mock provider stores no image data, so no
- * thumbnails are rendered.
- */
 export function MediaLibraryPage() {
+  const { ctx } = usePortal();
+  return <MediaRegister key={ctx.tenantId} tenantId={ctx.tenantId} />;
+}
+
+function MediaRegister({ tenantId }: { tenantId: string }) {
+  const [search, setSearch] = useState("");
+  const assets = portalMediaLibrary.filter(({ asset }) => asset.tenantId === tenantId);
+  const query = search.trim().toLowerCase();
+  const visible = assets.filter(({ label, asset }) => [label, asset.mimeType, asset.altText].some(value => value?.toLowerCase().includes(query)));
+
   return (
     <div className="owp">
-      <PageHeader
-        title="Media Library"
-        subtitle="Tenant images and their responsive variant plan (mock storage, no processing)."
-      />
-      <p className="muted">{MOBILE_OPTIMIZATION_NOTE}</p>
+      <PageHeader title="Media library" subtitle="Review your workspace’s service images and brand assets." />
       <p className="owp-scope" role="note">
-        Local demo · mock in-memory storage. Upload, replace and delete are not offered: no connected storage
-        service exists, and assets are not tagged with a usage (service cover, brand logo, gallery image…), so
-        usage links are not recorded.
+        Local demo · Only sample asset metadata is available. Uploads, file URLs and usage links require connected storage.
       </p>
-
-      <section aria-labelledby="media-assets-heading">
-        <header className="owp-panel-head">
-          <span className="owp-icon"><PortalIcon name="media" size={19} /></span>
-          <div>
-            <h2 id="media-assets-heading">Assets</h2>
-            <p>{portalMediaLibrary.length} stored asset records with metadata</p>
-          </div>
-          <LxPill tone="grey">Mock storage</LxPill>
-        </header>
-        <div className="owp-media-grid">
-          {portalMediaLibrary.map(entry => (
-            <article className="owp-asset" key={entry.asset.id} data-testid={`asset-${entry.asset.id}`}>
+      <KitCard icon="media" title="Assets" description="Browse the sample records and review planned image sizes and available metadata." actions={<KitPill>Demo metadata</KitPill>}>
+        {assets.length > 0 && <fieldset className="owp-filters"><legend>Find assets</legend>
+          <label>Search media<input type="search" value={search} placeholder="Name, file type or alt text" onChange={e => setSearch(e.target.value)} /></label>
+        </fieldset>}
+        <p className="owp-results" role="status">{visible.length} of {assets.length} asset records</p>
+        {visible.length === 0 ? <div className="owp-empty">
+          <strong>{assets.length ? "No matching assets" : "No assets in this workspace"}</strong>
+          <p>{assets.length ? "Try another name, file type or alt text." : "No sample metadata is available for the selected workspace."}</p>
+        </div> : <div className="owp-media-grid">
+          {visible.map(({ asset, label, variantCount }) => (
+            <article className="owp-asset" key={asset.id} data-testid={`asset-${asset.id}`}>
               <div className="owp-asset-top">
-                <span className="owp-asset-icon" aria-hidden="true"><PortalIcon name="image" size={20} /></span>
-                <span>
-                  <strong>{entry.label}</strong>
-                  <small>{entry.asset.mimeType} · {entry.asset.width}×{entry.asset.height}px</small>
-                </span>
-                <LxPill tone="grey">Stored</LxPill>
+                <span className="owp-asset-icon" aria-hidden="true"><KitIcon name="image" size={20} /></span>
+                <span><strong>{label}</strong><small>{asset.mimeType} · {asset.width}×{asset.height}px</small></span>
               </div>
-              <dl>
-                <div><dt>Type</dt><dd>{entry.asset.kind}</dd></div>
-                <div><dt>Size</dt><dd>{entry.asset.width}×{entry.asset.height}px</dd></div>
-                <div><dt>Alt text</dt><dd>{entry.asset.altText}</dd></div>
-                <div><dt>Responsive variants</dt><dd data-testid={`variants-${entry.asset.id}`}>{entry.variantCount}</dd></div>
-                <div><dt>Usage</dt><dd>Not recorded</dd></div>
-                <div><dt>Storage key</dt><dd><code>{entry.asset.storageKey}</code></dd></div>
-                <div><dt>URL</dt><dd><code>{entry.publicUrl}</code></dd></div>
-              </dl>
+              <details className="owp-details">
+                <summary aria-label={`Manage ${label}`}>Manage</summary>
+                <dl>
+                  <dt>Alt text</dt><dd>{asset.altText || "Not recorded"}</dd>
+                  <dt>File size</dt><dd>Not recorded</dd>
+                  <dt>Usage</dt><dd>Not recorded</dd>
+                  <dt>Responsive variants</dt><dd data-testid={`variants-${asset.id}`}>{variantCount} planned</dd>
+                </dl>
+              </details>
             </article>
           ))}
-        </div>
-        <p className="owp-note">
-          File sizes, thumbnails and signed URLs are not available from the mock provider. The variant counts come
-          from the shared responsive variant plan; no pixels are processed.
-        </p>
-      </section>
+        </div>}
+      </KitCard>
     </div>
   );
 }

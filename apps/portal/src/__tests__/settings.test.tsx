@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { SettingsPage } from "../pages/Settings";
@@ -6,68 +7,52 @@ import { createStore, demoContext, type PortalStore } from "../data/mockTenant";
 
 afterEach(cleanup);
 
-function renderSettings(store = createStore()) {
-  render(
-    <PortalProvider ctx={demoContext} store={store}>
-      <SettingsPage />
-    </PortalProvider>,
-  );
+function renderSettings(ctx = demoContext, store = createStore()) {
+  render(<MemoryRouter><PortalProvider ctx={ctx} store={store}><SettingsPage /></PortalProvider></MemoryRouter>);
   return store;
 }
-
-const settingsEvents = (store: PortalStore) => store.events.filter((e) => e.name === "tenant.settings_updated");
-const tenantName = (store: PortalStore) => store.tenants.find((t) => t.id === demoContext.tenantId)!.name;
+const events = (store: PortalStore) => store.events.filter(e => e.name === "tenant.settings_updated");
+const tenant = (store: PortalStore) => store.tenants.find(t => t.id === demoContext.tenantId)!;
+const save = () => screen.getByRole("button", { name: "Save changes" });
 
 describe("Business settings", () => {
-  it("records one change per committed edit, not one per keystroke", () => {
+  it("saves the exact changed demo fields once and reads back the saved profile on remount", () => {
     const store = renderSettings();
-    const before = settingsEvents(store).length;
-    const input = screen.getByLabelText("Business name");
-
-    for (const value of ["Demo Services Co A", "Demo Services Co AB", "Demo Services Co ABC"]) {
-      fireEvent.change(input, { target: { value } });
-    }
-
-    // Typing alone changes nothing and records nothing.
-    expect(tenantName(store)).toBe("Demo Services Co");
-    expect(settingsEvents(store)).toHaveLength(before);
-
-    fireEvent.blur(input);
-
-    expect(tenantName(store)).toBe("Demo Services Co ABC");
-    expect(settingsEvents(store)).toHaveLength(before + 1);
+    const before = events(store).length;
+    const name = screen.getByLabelText("Business name");
+    fireEvent.change(name, { target: { value: "Saved Studio" } });
+    fireEvent.blur(name);
+    fireEvent.change(screen.getByLabelText("Timezone"), { target: { value: "Europe/London" } });
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "EUR" } });
+    expect(tenant(store).name).toBe("Demo Services Co");
+    expect(events(store)).toHaveLength(before);
+    fireEvent.click(save());
+    expect(tenant(store)).toMatchObject({ name: "Saved Studio", timezone: "Europe/London", currency: "EUR" });
+    expect(events(store)).toHaveLength(before + 1);
+    expect(events(store).at(-1)?.data).toEqual({ fields: ["name", "timezone", "currency"] });
+    expect(save()).toBeDisabled();
+    cleanup();
+    renderSettings(demoContext, store);
+    expect(screen.getByLabelText("Business name")).toHaveValue("Saved Studio");
   });
 
-  it("saves once through the Save button and then disables it", () => {
+  it("validates before saving and cancels back to saved values", () => {
     const store = renderSettings();
-    const before = settingsEvents(store).length;
-    fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Saved Studio" } });
-    const save = screen.getByRole("button", { name: "Save name" });
-    expect(save).toBeEnabled();
-
-    fireEvent.click(save);
-
-    expect(tenantName(store)).toBe("Saved Studio");
-    expect(settingsEvents(store)).toHaveLength(before + 1);
-    expect(screen.getByRole("button", { name: "Save name" })).toBeDisabled();
+    const before = events(store).length;
+    const name = screen.getByLabelText("Business name");
+    fireEvent.change(name, { target: { value: "   " } });
+    fireEvent.click(save());
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a business name");
+    expect(name).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(name).toHaveValue("Demo Services Co");
+    expect(events(store)).toHaveLength(before);
   });
 
-  it("commits on Enter and keeps the previous name when the field is emptied", () => {
-    const store = renderSettings();
-    const before = settingsEvents(store).length;
-    const input = screen.getByLabelText("Business name");
-
-    fireEvent.change(input, { target: { value: "Renamed Studio" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-
-    expect(tenantName(store)).toBe("Renamed Studio");
-    expect(settingsEvents(store)).toHaveLength(before + 1);
-
-    fireEvent.change(input, { target: { value: "   " } });
-    fireEvent.blur(input);
-
-    expect(tenantName(store)).toBe("Renamed Studio");
-    expect(input).toHaveValue("Renamed Studio");
-    expect(settingsEvents(store)).toHaveLength(before + 1);
+  it("does not present writable fields or simulated notification toggles to staff", () => {
+    renderSettings({ ...demoContext, role: "BUSINESS_STAFF" });
+    expect(screen.getByLabelText("Business name")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 });

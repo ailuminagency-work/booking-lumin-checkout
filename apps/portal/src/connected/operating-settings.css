@@ -1,6 +1,7 @@
 .booking-studio .operating-settings {min-width:0;overflow-wrap:anywhere}
 .operating-settings h1 {margin-block:16px 22px}
 .operating-settings h2 {margin:0;font-size:1.2rem}
+.operating-settings .settings-subtitle {margin:0 0 6px;color:var(--ops-soft-ink);line-height:1.5;max-width:62ch}
 .operating-settings :is(p,dd) {line-height:1.5}
 .operating-settings .settings-groups,.settings-fields,.settings-facts {
   display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin-block:18px
