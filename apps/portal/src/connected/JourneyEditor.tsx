@@ -104,7 +104,7 @@ export function JourneyEditor({service,document,change,validate,contract,setting
         </header>
         <div className="jc-inspector-body">
           <div className="jc-inspector-step"><StepIcon step={step}/><div><strong>{step.label||'Untitled step'}</strong><small>{stepType(step)}</small></div></div>
-          <label>Label <span aria-hidden="true">*</span><input ref={labelRef} value={step.label} required maxLength={200}
+          <label>Label <span aria-hidden="true">*</span><input aria-label="Label" ref={labelRef} value={step.label} required maxLength={200}
             aria-invalid={!step.label.trim()} onChange={e=>update({label:e.target.value})}/></label>
           {!step.label.trim()&&<p className="jc-field-issue">Enter a label for this step.</p>}
           <dl className="jc-step-meta"><div><dt>Field type</dt><dd>{validatedStep?.inputType==='none'?'No input':validatedStep?.inputType??stepType(step)}</dd></div>
@@ -115,7 +115,7 @@ export function JourneyEditor({service,document,change,validate,contract,setting
           <div className="jc-rule">
             <h3>Visibility</h3>
             {editable&&(mode||category||group||c)?<><label>Show when
-              <select value={option} onChange={e=>{
+              <select aria-label="Show when" value={option} onChange={e=>{
                 const v=e.target.value;
                 update({condition:v==='guests'?{field:'guests',op:'gt',value:1}:
                   v==='category'&&category?{field:'category',op:'eq',value:category}:

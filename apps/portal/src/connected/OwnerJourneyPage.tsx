@@ -226,7 +226,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     {!active?<p>No published versions yet.</p>:<>
       <p>Current: revision {active.revision} · {date(active.publishedAt)}</p>
       <p>{!snapshot.installationId?'No installation bound':snapshot.publishedIssues.length?'Installation needs an update':'Version bound · Website health not verified here'}</p>
-      <label>Published version<select value={history} onChange={e=>selectVersion(e.target.value)}>
+      <label>Published version<select aria-label="Published version" value={history} onChange={e=>selectVersion(e.target.value)}>
         {snapshot.versions.map(v=><option value={v.versionId} key={v.versionId}>
           Revision {v.revision} · {date(v.publishedAt)}{v===active?' (current)':''}</option>)}
       </select></label>
@@ -252,7 +252,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
         aria-describedby={publishHint?'jc-publish-hint':undefined} onClick={()=>void perform('review')}>Publish</button>
     </>}</JourneyHeading>
     {!fatal&&<div className="jc-offering jc-panel">
-      <label>Offering<select value={service.id} disabled={dirty||unavailable} onChange={e=>choose(e.target.value)}>
+      <label>Offering<select aria-label="Offering" value={service.id} disabled={dirty||unavailable} onChange={e=>choose(e.target.value)}>
         {inventory.services.filter(s=>s.mode!=='RESERVATION_GROUP').map(s=>
           <option key={s.id} value={s.id}>{s.name}{s.active?'':' (inactive)'}</option>)}
       </select></label>
