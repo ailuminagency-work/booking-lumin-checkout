@@ -1,13 +1,150 @@
+/* Customer Journey runtime presentation.
+   Approved Journey neutrals (navy, lavender, white cards) are layered over the
+   business-owned installation. The business stays authoritative: --site-primary
+   and the shell's data-button / data-input / data-card / data-motion appearance
+   settings are only read here, never redefined, and every rule is scoped to
+   .customer-runtime inside this installation's shadow root. */
 .customer-runtime {
   --booking-gap:max(12px,var(--site-pad));
+  --journey-navy:#211d40;
+  --journey-navy-2:#393063;
+  --journey-ink:#22223b;
+  --journey-ink-soft:#514e66;
+  --journey-lavender:#eee9ff;
+  --journey-lavender-2:#f6f3fd;
+  --journey-line:#e6e1ef;
+  --journey-edge:#cdc2ec;
+  --journey-card:#fff;
+  --journey-chip:min(12px,var(--site-control-radius));
 }
+.adapted-journey .customer-runtime {gap:var(--booking-gap)}
+
+/* Phase header: page title, service identity and the compact progress track. */
+.adapted-journey .customer-runtime header {
+  display:grid; gap:4px; padding:var(--site-pad); border-radius:var(--site-radius);
+  color:#fff; background:linear-gradient(120deg,var(--journey-navy),var(--journey-navy-2));
+}
+.adapted-journey .customer-runtime header small {
+  color:#ded6f7; font-size:.72em; font-weight:650; letter-spacing:.09em; text-transform:uppercase;
+}
+.adapted-journey .customer-runtime header strong {color:#fff; font-weight:600}
+.adapted-journey .customer-runtime header p {color:#e3ddf6}
+.adapted-journey .customer-runtime .phase-track {
+  display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 0; padding:0; list-style:none;
+}
+.adapted-journey .customer-runtime .phase-track li {
+  display:flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px;
+  border:1px solid rgb(255 255 255/26%); background:rgb(255 255 255/10%);
+  color:#e3ddf6; font-size:.75em; font-weight:600; line-height:1.6;
+}
+.adapted-journey .customer-runtime .phase-track .phase-index {font-variant-numeric:tabular-nums; opacity:.85}
+.adapted-journey .customer-runtime .phase-track li.done {
+  border-color:transparent; background:#ded6f7; color:var(--journey-navy);
+}
+.adapted-journey .customer-runtime .phase-track li[aria-current=step] {
+  border-color:transparent; background:#fff; color:var(--journey-navy); font-weight:700;
+}
+.adapted-journey[data-layout=compact] .customer-runtime .phase-track li,
+.adapted-journey[data-layout=mobile] .customer-runtime .phase-track li {
+  font-size:.7em; padding:2px 8px;
+}
+
+/* Journey cards: quote summary, availability and the test payment panel. */
+.adapted-journey .customer-runtime section:is(.booking-summary,.booking-options,.booking-payment) {
+  background:var(--journey-card); color:var(--journey-ink);
+  border:1px solid var(--journey-line); border-radius:var(--site-radius);
+  padding:var(--site-pad);
+}
+.adapted-journey .customer-runtime section:is(.booking-summary,.booking-options,.booking-payment)
+  :is(h3,h4) {color:var(--journey-navy)}
+.adapted-journey[data-card=raised] .customer-runtime
+  section:is(.booking-summary,.booking-options,.booking-payment) {
+  box-shadow:0 8px 22px rgb(33 29 64/9%);
+}
+
+/* Status surfaces. The business accent stays on the leading edge. */
+.adapted-journey .customer-runtime .site-example {
+  padding:var(--site-pad); border-radius:var(--site-radius);
+  border:1px solid var(--journey-line); border-inline-start:5px solid var(--site-primary);
+  background:var(--journey-card); color:var(--journey-ink);
+}
+.adapted-journey .customer-runtime .booking-confirmed {background:var(--journey-lavender-2)}
+.adapted-journey .customer-runtime .booking-notice {
+  margin:0; padding:12px 14px; border-radius:var(--journey-chip);
+  background:var(--journey-lavender-2); color:var(--journey-ink);
+  border:1px solid var(--journey-line);
+}
+.adapted-journey .customer-runtime [role=alert] {
+  background:var(--journey-lavender-2); color:var(--journey-navy);
+  border-color:var(--journey-edge); border-inline-start:5px solid var(--site-primary);
+}
+.adapted-journey .customer-runtime [role=alert] strong {color:var(--journey-navy)}
+.adapted-journey .customer-runtime .booking-busy {
+  margin:0; padding:10px 12px; border-radius:var(--journey-chip);
+  background:var(--journey-lavender); color:var(--journey-navy); font-weight:600;
+}
+
+/* Reservation summary: selection and price read as separate groups. */
+.adapted-journey .customer-runtime .booking-summary > strong {color:var(--journey-navy); font-size:1.05em}
+.adapted-journey .customer-runtime .booking-summary .summary-group {
+  margin:6px 0 0; color:var(--journey-ink-soft);
+  font-size:.74em; font-weight:700; letter-spacing:.1em; text-transform:uppercase;
+}
+.adapted-journey .customer-runtime .booking-details {border-top:1px solid var(--journey-line); padding-top:10px}
+.adapted-journey .customer-runtime .booking-prices {
+  border-top:1px solid var(--journey-line); padding-top:10px; font-variant-numeric:tabular-nums;
+}
+.adapted-journey .customer-runtime .booking-prices div:last-child {
+  margin-top:6px; padding:8px 10px; border-radius:var(--journey-chip);
+  background:var(--journey-lavender); color:var(--journey-navy);
+  border-inline-start:4px solid var(--site-primary); font-size:1.05em; font-weight:700;
+}
+.adapted-journey .customer-runtime .booking-prices div:last-child dd {font-weight:700}
+
+/* Available times read as selectable cards; the accent marks the active one. */
+.adapted-journey .customer-runtime .booking-times {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));
+}
+.adapted-journey .customer-runtime .booking-times button[data-testid=booking-option] {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:2px; text-align:start;
+  min-height:64px; padding:12px 14px; border-radius:var(--site-control-radius);
+  border:1px solid var(--journey-line); background:var(--journey-card); color:var(--journey-ink);
+}
+.adapted-journey .customer-runtime .booking-times button[data-testid=booking-option] strong {
+  color:var(--journey-navy); font-weight:700;
+}
+.adapted-journey .customer-runtime .booking-times button[data-testid=booking-option] span {
+  color:var(--journey-ink-soft); font-size:.92em;
+}
+.adapted-journey .customer-runtime .booking-times button[data-testid=booking-option]:hover {
+  box-shadow:inset 0 0 0 2px var(--site-primary);
+}
+
+/* Buttons. The primary action keeps the business accent and its appearance. */
+.adapted-journey .customer-runtime button:not(.primary) {
+  background:var(--journey-card); color:var(--journey-navy); font-weight:600;
+  border:1px solid var(--journey-edge); border-radius:var(--site-control-radius);
+}
+.adapted-journey .customer-runtime button:not(.primary):enabled:hover {
+  border-color:var(--journey-navy); background:var(--journey-lavender-2);
+}
+.adapted-journey[data-button=rounded] .customer-runtime button:not(.primary) {border-radius:var(--site-control-radius)}
+.adapted-journey[data-button=pill] .customer-runtime button:not(.primary) {border-radius:999px}
+.adapted-journey .customer-runtime button.primary {
+  background:var(--site-primary); color:var(--site-ink); font-weight:650;
+  min-height:48px; border:0; border-radius:0;
+}
+.adapted-journey[data-button=rounded] .customer-runtime button.primary {border-radius:var(--site-control-radius)}
+.adapted-journey[data-button=pill] .customer-runtime button.primary {border-radius:999px}
+.adapted-journey .customer-runtime button {cursor:pointer}
+.adapted-journey .customer-runtime button:disabled {opacity:.7; cursor:wait}
+
+/* Form layout stays on the business surface and keeps business input styling. */
 .customer-runtime .booking-body,.customer-runtime .booking-field,.customer-runtime .booking-times,
 .customer-runtime .booking-field fieldset {
   border:0; padding:0; margin:0; width:100%; min-width:0; display:grid;
   grid-template-columns:minmax(0,1fr); gap:var(--booking-gap);
 }
-.customer-runtime header {display:grid; gap:6px}
-.customer-runtime header small {color:var(--site-text)}
 .customer-runtime .booking-field {gap:4px}
 .customer-runtime .booking-field fieldset {gap:0}
 .customer-runtime .booking-field legend {padding:0; font-weight:600}
@@ -17,25 +154,14 @@
 .customer-runtime .booking-control span {font-weight:600}
 .customer-runtime .booking-control small {font-weight:400}
 .customer-runtime .booking-field [aria-invalid=true] {outline:2px solid var(--site-text); outline-offset:1px}
-.customer-runtime .booking-times {grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
-.adapted-journey .customer-runtime button {cursor:pointer}
-.customer-runtime button[data-testid=booking-option] {
-  display:grid; grid-template-columns:minmax(0,1fr); gap:4px; text-align:start;
-}
-.customer-runtime button[data-testid=booking-option]:hover {box-shadow:inset 0 0 0 2px var(--site-primary)}
-.adapted-journey .customer-runtime button.primary {
-  background:var(--site-primary); color:var(--site-ink); font-weight:650;
-  min-height:48px; border:0; border-radius:0;
-}
-.adapted-journey[data-button=rounded] .customer-runtime button.primary {border-radius:var(--site-control-radius)}
-.adapted-journey[data-button=pill] .customer-runtime button.primary {border-radius:999px}
-.customer-runtime button:disabled {opacity:.7; cursor:wait}
+
+/* Key/value rows. */
 .customer-runtime dl,.customer-runtime dd {margin:0}
 .customer-runtime dl {display:grid; grid-template-columns:minmax(0,1fr); gap:6px}
 .customer-runtime dl div {display:flex; flex-wrap:wrap; gap:4px 12px; justify-content:space-between}
+.customer-runtime dt,.customer-runtime dd {min-width:0}
 .customer-runtime dd {font-weight:600}
-.customer-runtime .booking-prices {border-top:1px solid var(--site-line); padding-top:12px; font-variant-numeric:tabular-nums}
-.customer-runtime .booking-prices div:last-child {font-size:1.15em; color:var(--site-primary); font-weight:600}
+
 @media (prefers-reduced-motion:no-preference) {
   .adapted-journey[data-motion=subtle] .customer-runtime button {transition:transform .16s ease}
   .adapted-journey[data-motion=subtle] .customer-runtime button:enabled:hover {transform:translateY(-2px)}

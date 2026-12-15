@@ -36,6 +36,8 @@ export function SlotPicker() {
   const { state, dispatch } = useCheckout();
   const service = getService(state.selection?.serviceId);
   const [slots, setSlots] = useState<Slot[] | null>(null);
+  const [availabilityError, setAvailabilityError] = useState(false);
+  const [revision, retryAvailability] = useState(0);
   // Stable "now" for resource-availability reads across this render session.
   const [nowIso] = useState(() => new Date().toISOString());
   const [selectedDate, setSelectedDate] = useState<string | null>(
@@ -49,6 +51,7 @@ export function SlotPicker() {
     dispatch({ type: "SLOT_AVAILABILITY_PENDING", pending: true });
     let cancelled = false;
     setSlots(null);
+    setAvailabilityError(false);
     void (async () => {
       let result: Slot[] = [];
       try {
@@ -67,7 +70,8 @@ export function SlotPicker() {
           to: new Date(Date.now() + policy.horizonDays * 24 * 60 * 60 * 1000).toISOString(),
         });
       } catch {
-        result = []; // fail closed: unprovable availability shows no times
+        // Fail closed: a failed read is not an empty availability calendar.
+        if (!cancelled) setAvailabilityError(true);
       }
       if (!cancelled) {
         setSlots([...result].sort((a, b) => a.start.localeCompare(b.start)));
@@ -76,7 +80,7 @@ export function SlotPicker() {
     return () => {
       cancelled = true;
     };
-  }, [service?.id]);
+  }, [service?.id, revision, dispatch]);
 
   useEffect(() => {
     if (slots === null || !service) return;
@@ -93,7 +97,7 @@ export function SlotPicker() {
   if (slots === null) {
     return (
       <section aria-labelledby="slot-heading">
-        <h2 id="slot-heading">Pick a time</h2>
+        <h2 id="slot-heading">Choose your date and time</h2>
         <p role="status" className="visually-hidden">
           Loading available times
         </p>
@@ -125,9 +129,20 @@ export function SlotPicker() {
   if (dateKeys.length === 0) {
     return (
       <section aria-labelledby="slot-heading">
-        <h2 id="slot-heading">Pick a time</h2>
-        <p className="empty">No times available</p>
-        <p className="muted">Please check back soon — new times open up regularly.</p>
+        <h2 id="slot-heading">Choose your date and time</h2>
+        {availabilityError ? (
+          <>
+            <p className="empty" role="alert">Availability could not be checked.</p>
+            <button type="button" className="btn secondary" onClick={() => retryAvailability(value => value + 1)}>
+              Retry availability
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="empty" role="status">No times available</p>
+            <p className="muted">Please check back soon — new times open up regularly.</p>
+          </>
+        )}
       </section>
     );
   }
@@ -151,7 +166,7 @@ export function SlotPicker() {
     <section aria-labelledby="slot-heading">
       <div className="step-layout">
         <div>
-      <h2 id="slot-heading">Pick a time</h2>
+      <h2 id="slot-heading">Choose your date and time</h2>
       <p className="muted">
         Times shown in {tenant.timezone.replace("_", " ")} · {service.durationMinutes} min
       </p>

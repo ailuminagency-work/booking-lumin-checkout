@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createPricingEngine } from "@lumin/core";
 import { LuminError, type PriceBreakdown } from "@lumin/contracts";
 import { getService } from "../config/demoTenant";
@@ -22,13 +23,34 @@ function initials(name: string): string {
     .toUpperCase();
 }
 
+/** "1 × Detailing bay" for a resource-backed service, or null when none apply. */
+function resourceLabel(serviceId: string): string | null {
+  const requirements = requirementsForService(serviceId);
+  if (requirements.length === 0) return null;
+  return requirements
+    .map(
+      (requirement) =>
+        `${requirement.quantityRequired} × ${
+          resourcesById.get(requirement.resourceId)?.name ?? requirement.resourceId
+        }`,
+    )
+    .join(", ");
+}
+
 /**
- * Live price summary. The breakdown is recomputed from the selection on EVERY
- * render by the shared pricing engine — no client-side totals are ever stored
- * (the server-side run of the same engine is the amount that gets charged).
+ * Quotation & review step (customer blueprint 04).
+ *
+ * Live price review. The breakdown is recomputed from the selection on EVERY
+ * render by the shared pricing engine — no client-side total is ever stored and
+ * no amount is locked here (the booking engine's stored breakdown is the one
+ * charged). This step never writes: Back/Continue belong to the shared wizard
+ * footer, and the only other controls are the existing GOTO edit links and a
+ * local disclosure of how fees/tax are derived.
  */
 export function Summary() {
   const { state, dispatch } = useCheckout();
+  // Presentation-only disclosure state; nothing about the quote is cached.
+  const [showCalculation, setShowCalculation] = useState(false);
   const service = getService(state.selection?.serviceId);
 
   if (!service || !state.selection) {
@@ -38,8 +60,8 @@ export function Summary() {
   // Price the EFFECTIVE selection (base + any @lumin/workflow pricing effects).
   // For a service with no flow this equals the base selection, so the money math
   // is byte-for-byte unchanged.
-  const { effectiveSelection } = workflowView(service, state.selection);
-  const requirements = requirementsForService(service.id);
+  const { effectiveSelection, disqualified } = workflowView(service, state.selection);
+  const resources = resourceLabel(service.id);
   const showcase = showcaseFor(service.id);
 
   let breakdown: PriceBreakdown | null = null;
@@ -49,22 +71,15 @@ export function Summary() {
   } catch (err) {
     error =
       err instanceof LuminError && err.code === "INVALID_SELECTION"
-        ? "Your selections are incomplete. Go back and review your options."
-        : "We couldn't price this selection. Go back and review your options.";
+        ? "Your selections are incomplete, so there is no quote to show. Go back and review your options."
+        : "We couldn't price this selection, so no amount is shown. Go back and review your options.";
   }
 
-  return (
-    <section aria-labelledby="summary-heading">
-      {showcase && (
-        <div className="summary-hero">
-          <img src={showcase.image} alt="" />
-          <span className="summary-hero-rating">
-            <StarRating rating={showcase.rating} count={showcase.reviewCount} compact />
-          </span>
-        </div>
-      )}
+  const slotLabel = state.slot ? display.dateTime(state.slot.start) : null;
 
-      <p className="eyebrow">Your order</p>
+  return (
+    <section aria-labelledby="summary-heading" className="quote-step">
+      <p className="eyebrow">Quotation</p>
       <h2 id="summary-heading">{service.name}</h2>
       <p className="summary-meta">
         <ClockIcon size={14} />
@@ -72,11 +87,17 @@ export function Summary() {
         {showcase && showcase.tags.length > 0 ? ` · ${showcase.tags.join(" · ")}` : ""}
       </p>
       <p className="muted">{service.description}</p>
+      <p className="step-lead">
+        Check your date, time and estimated total before entering your contact details.
+      </p>
 
       <div className="summary-edit-row">
         <span className="muted">Need a change?</span>
         <button type="button" className="link-btn" onClick={() => dispatch({ type: "GOTO", step: "service" })}>
           Change service
+        </button>
+        <button type="button" className="link-btn" onClick={() => dispatch({ type: "GOTO", step: "slot" })}>
+          {slotLabel ? "Change time" : "Choose a time"}
         </button>
         {hasConfiguration(service) && (
           <button
@@ -100,16 +121,19 @@ export function Summary() {
         </ul>
       )}
 
-      {requirements.length > 0 && (
-        <p className="muted resource-note" data-testid="summary-resource-note">
-          Requires{" "}
-          {requirements
-            .map(
-              (r) =>
-                `${r.quantityRequired} × ${resourcesById.get(r.resourceId)?.name ?? r.resourceId}`,
-            )
-            .join(", ")}{" "}
-          (mock resource).
+      {disqualified.length > 0 && (
+        <p className="field-error" role="alert">
+          These choices can&apos;t be booked as configured:{" "}
+          {disqualified.map((entry) => entry.message).join(" ")}{" "}
+          {hasConfiguration(service) && (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => dispatch({ type: "GOTO", step: "configure" })}
+            >
+              Review options
+            </button>
+          )}
         </p>
       )}
 
@@ -119,54 +143,134 @@ export function Summary() {
         </p>
       )}
 
-      {breakdown && (
-        <div className="price-breakdown">
-          <h3 className="price-heading">Price details</h3>
-          <ul className="price-lines">
-            {breakdown.lines.map((line, i) => (
-              <li key={`${line.code}-${i}`} className="price-line">
-                <span>
-                  {line.label}
-                  {line.quantity > 1 && <span className="muted"> × {line.quantity}</span>}
-                </span>
-                <span>{display.money(line.amount)}</span>
-              </li>
-            ))}
-          </ul>
-          <dl className="price-totals">
-            <div className="price-total-row">
-              <dt>Subtotal</dt>
-              <dd data-testid="summary-subtotal">{display.money(breakdown.subtotal)}</dd>
+      <div className="quote-layout">
+        {/* Itemized quote: current known values only. Every amount comes from the
+            pricing engine's breakdown; an unpriceable selection shows "unavailable"
+            rather than a fabricated or zero total. */}
+        <div className="reserve-summary" aria-labelledby="quote-heading">
+          <h3 id="quote-heading">Review your reservation</h3>
+          <dl className="reserve-summary-rows">
+            <div className="reserve-summary-row">
+              <dt>Offering</dt>
+              <dd>{service.name}</dd>
             </div>
-            <div className="price-total-row">
-              <dt>Tax</dt>
-              <dd data-testid="summary-tax">{display.money(breakdown.tax)}</dd>
+            <div className="reserve-summary-row">
+              <dt>Required resource</dt>
+              <dd data-testid="summary-resource-note">
+                {resources ?? <span className="muted">None required</span>}
+              </dd>
             </div>
-            {breakdown.deposit.amount > 0 && (
-              <div className="price-total-row">
-                <dt>Deposit</dt>
-                <dd data-testid="summary-deposit">{display.money(breakdown.deposit)}</dd>
+            <div className="reserve-summary-row">
+              <dt>Date</dt>
+              <dd>
+                {slotLabel ?? (
+                  <span className="muted">Choose a time before continuing</span>
+                )}
+              </dd>
+            </div>
+            {breakdown ? (
+              <>
+                <div className="reserve-summary-row">
+                  <dt>Subtotal</dt>
+                  <dd data-testid="summary-subtotal">{display.money(breakdown.subtotal)}</dd>
+                </div>
+                <div className="reserve-summary-row">
+                  <dt>Taxes &amp; fees</dt>
+                  <dd data-testid="summary-tax">{display.money(breakdown.tax)}</dd>
+                </div>
+                {breakdown.deposit.amount > 0 && (
+                  <div className="reserve-summary-row">
+                    <dt>Deposit</dt>
+                    <dd data-testid="summary-deposit">{display.money(breakdown.deposit)}</dd>
+                  </div>
+                )}
+                <div className="reserve-summary-row grand">
+                  <dt>Total</dt>
+                  <dd data-testid="summary-total">{display.money(breakdown.total)}</dd>
+                </div>
+              </>
+            ) : (
+              <div className="reserve-summary-row grand">
+                <dt>Total</dt>
+                <dd>
+                  <span className="muted">Unavailable — this selection can&apos;t be priced.</span>
+                </dd>
               </div>
             )}
-            <div className="price-total-row grand">
-              <dt>Total</dt>
-              <dd data-testid="summary-total">{display.money(breakdown.total)}</dd>
-            </div>
           </dl>
-          <p className="rate-basis">
-            {service.taxRateBp > 0
-              ? `Tax is applied at ${(service.taxRateBp / 100).toFixed(2)}% of the subtotal.`
-              : "This service is not taxed."}
-            {breakdown.deposit.amount > 0 &&
-              " A deposit is collected together with this payment."}
+          <p className="reserve-summary-note">
+            {breakdown
+              ? `All amounts are in ${breakdown.total.currency}.`
+              : "No amount is shown until every required choice is made — unavailable is not the same as zero."}
           </p>
-          <p className="rate-basis">
-            Live estimate from the shared pricing engine. The exact amount is recalculated
-            when your booking is created and confirmed by the payment step — no time is held
-            yet.
+          <p className="reserve-summary-note">
+            Your time is not held and this estimate does not lock the price. Availability and the
+            exact amount are checked before payment. This review creates no quote, so there is no
+            expiry to count down: the total is recalculated from your choices every time it is
+            shown and can never go stale.
           </p>
+          {resources && (
+            <p className="reserve-summary-note">
+              Resource availability shown here is demo data, not a confirmed assignment.
+            </p>
+          )}
         </div>
-      )}
+
+        {breakdown && (
+          <div className="price-breakdown">
+            <h3 className="price-heading">Itemized charges</h3>
+            <ul className="price-lines">
+              {breakdown.lines.map((line, i) => (
+                <li key={`${line.code}-${i}`} className="price-line">
+                  <span>
+                    {line.label}
+                    {line.quantity > 1 && <span className="muted"> × {line.quantity}</span>}
+                  </span>
+                  <span>{display.money(line.amount)}</span>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              className="link-btn"
+              aria-expanded={showCalculation}
+              aria-controls="quote-calculation"
+              onClick={() => setShowCalculation((open) => !open)}
+            >
+              {showCalculation ? "Hide fee & tax detail" : "How fees and tax are calculated"}
+            </button>
+            {showCalculation && (
+              <div id="quote-calculation">
+                <p className="rate-basis">
+                  {service.taxRateBp > 0
+                    ? `Tax is applied at ${(service.taxRateBp / 100).toFixed(2)}% of the subtotal (${display.money(breakdown.tax)} on ${display.money(breakdown.subtotal)}).`
+                    : "No tax rate is configured for this service, so tax is a real 0.00 — not missing data."}
+                </p>
+                {breakdown.deposit.amount > 0 && (
+                  <p className="rate-basis">
+                    A deposit of {display.money(breakdown.deposit)} is collected together with this
+                    payment, on top of the {display.money(breakdown.total)} total.
+                  </p>
+                )}
+                <p className="rate-basis">
+                  The amount charged is the breakdown the booking engine stores on your booking,
+                  which is recalculated before payment — this on-screen estimate is never sent as
+                  an amount.
+                </p>
+                <p className="rate-basis">
+                  This review is re-priced from your current choices on every render, so there is
+                  no cached quote to refresh and no refresh control to press.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <p className="rate-basis">
+        Changing your choices recalculates this quote and clears any time you already picked, so
+        review the new total before continuing.
+      </p>
 
       {showcase && (
         <section className="summary-reviews" aria-labelledby="reviews-heading">

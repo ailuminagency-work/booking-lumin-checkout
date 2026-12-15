@@ -1,0 +1,119 @@
+/* Customer blueprint 01 — service selection presentation.
+   Scoped to `.selection-step` so nothing leaks into other steps. Tenant
+   branding still comes from the shell (--accent, --font, radii, shadows); this
+   file only adds the offering-card details, the state pill and the terms
+   disclosure. Selectors are prefixed so they win over the base `.service-*`
+   rules regardless of stylesheet order. */
+
+.selection-step .service-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.selection-step .offering {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Rate basis: published starting point, never a client-computed price. */
+.selection-step .service-rate {
+  display: grid;
+  gap: 2px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.selection-step .service-rate-label {
+  color: var(--ink-soft);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.selection-step .service-rate-value {
+  color: var(--ink);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.selection-step .service-price {
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Explicit Select / Selected state on the card itself. */
+.selection-step .offering-state {
+  justify-self: start;
+  margin-top: 6px;
+  padding: 5px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--accent-strong);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.selection-step .service-card[aria-pressed="true"] .offering-state {
+  background: var(--accent);
+  color: #102d30;
+}
+
+/* Accurate terms disclosure (duration, item prices, add-ons, tax). */
+.selection-step .offering-terms {
+  padding: 2px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.selection-step .offering-terms > summary {
+  padding: 12px 0;
+  color: var(--accent-strong);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.selection-step .offering-terms > summary:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.selection-step .offering-terms-list {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.selection-step .offering-terms-row {
+  display: grid;
+  gap: 2px;
+}
+
+.selection-step .offering-terms-row dt {
+  color: var(--ink-soft);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.selection-step .offering-terms-row dd {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* Desktop: a two-column catalog keeps the card text readable. */
+@media (min-width: 900px) {
+  .selection-step .service-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

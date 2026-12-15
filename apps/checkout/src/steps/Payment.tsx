@@ -216,46 +216,35 @@ export function Payment() {
       )}
 
       {!booking && state.paymentStatus === "working" ? (
-        <div aria-hidden="true">
-          <div className="skeleton card-skeleton" />
+        <div>
+          <p role="status" className="muted">Preparing your payment…</p>
+          <div className="skeleton card-skeleton" aria-hidden="true" />
         </div>
       ) : booking ? (
         <>
-          <div className="payment-method">
-            <div className="section-head">
-              <h3>Payment method</h3>
-              <span className="pay-badge">
-                <ShieldIcon size={12} />
-                Simulated
-              </span>
-            </div>
-            <div className="credit-card">
-              <div className="credit-card-top">
-                <span className="credit-card-chip" aria-hidden="true" />
-                <span className="credit-card-brand">
-                  <CreditCardIcon size={14} />
-                  Mock pay
-                </span>
+          <div className="step-layout">
+            <div>
+              <div className="payment-method" role="group" aria-labelledby="payment-method-heading">
+                <div className="section-head">
+                  <h3 id="payment-method-heading"><CreditCardIcon /> Payment method</h3>
+                  <span className="pay-badge"><ShieldIcon size={12} /> Simulated</span>
+                </div>
+                <p>Mock payment provider — this is a simulated payment, no real charge occurs.</p>
+                <p className="muted">No card details are collected or stored.</p>
               </div>
-              <p className="credit-card-number" aria-hidden="true">
-                •••• •••• •••• 4242
-              </p>
-              <div className="credit-card-bottom">
-                <span>Demo card</span>
-                <span className="credit-card-circles" aria-hidden="true">
-                  <i />
-                  <i />
-                </span>
+              <div className="honest-note" role="note">
+                <strong>Policies and agreements.</strong> This demo has no published terms or
+                cancellation policy to accept. Payment does not record policy acceptance.
               </div>
+              <div className="pay-actions">
+                <button type="button" className="btn secondary" disabled={!ready || working} onClick={() => void pay("failed")}>
+                  Simulate failure
+                </button>
+              </div>
+              {working && <p role="status" className="muted">Processing…</p>}
             </div>
-            <p className="muted">Mock payment provider — this is a simulated payment, no real charge occurs.</p>
-            <p className="muted">
-              No card details are ever collected or stored by this checkout; the card above
-              is a visual placeholder only.
-            </p>
-          </div>
-
-          <div className="pay-summary">
+            <aside className="step-aside pay-summary" aria-labelledby="payment-summary-heading">
+              <h3 id="payment-summary-heading">Reservation summary</h3>
             <div className="pay-summary-head">
               {showcase && <img src={showcase.image} alt="" />}
               <div className="pay-summary-title">
@@ -297,32 +286,10 @@ export function Payment() {
                 <dd>{chargeAmount ? display.money(chargeAmount) : ""}</dd>
               </div>
             </dl>
+            </aside>
           </div>
-
-          <div className="pay-actions">
-            <button
-              type="button"
-              className="btn secondary"
-              disabled={!ready || working}
-              onClick={() => void pay("failed")}
-            >
-              Simulate failure
-            </button>
-          </div>
-          {working && (
-            <p role="status" className="muted">
-              Processing…
-            </p>
-          )}
         </>
       ) : null}
-
-      <div className="honest-note" role="note">
-        <strong>Terms &amp; cancellation policy.</strong> This demo checkout has no published
-        terms or cancellation policy to accept, and it does not record acceptance of any
-        terms. Nothing here promises a refund. For anything about your booking, contact the
-        business with your booking reference.
-      </div>
 
       {state.paymentStatus === "failed" && (!booking || !state.intentId) && (
         <button type="button" className="btn primary" onClick={() => void ensureBookingAndIntent()}>

@@ -1,4 +1,4 @@
-import type { ChangeEvent } from "react";
+import { useEffect, useRef, type ChangeEvent } from "react";
 import { useCheckout } from "../state/checkout";
 import { validateCustomerDraft, type CustomerDraft } from "../state/validation";
 import { getService } from "../config/demoTenant";
@@ -53,6 +53,11 @@ export function CustomerForm() {
   const service = getService(state.selection?.serviceId);
   const showErrors = state.attempted["customer"] === true;
   const issues = showErrors ? validateCustomerDraft(draft).issues : {};
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (showErrors) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [showErrors]);
 
   const patch = (p: Partial<CustomerDraft>) => dispatch({ type: "SET_CUSTOMER_DRAFT", patch: p });
 
@@ -60,12 +65,13 @@ export function CustomerForm() {
     <section aria-labelledby="customer-heading">
       <div className="step-layout">
         <div>
-      <h2 id="customer-heading">Your details</h2>
+      <h2 id="customer-heading">Your information</h2>
       <p className="step-lead">
         We ask only for what the business needs to fulfil your booking. Name and email are
         required; phone is optional.
       </p>
       <form
+        ref={formRef}
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
@@ -169,9 +175,8 @@ export function CustomerForm() {
         )}
       </form>
       <p className="honest-note">
-        <strong>What is not collected.</strong> This checkout does not ask for marketing
-        consent or store payment details, and no terms acceptance is recorded here. Only the
-        fields above are sent with your booking.
+        <strong>Booking contact only.</strong> This form does not collect marketing consent,
+        payment details or policy acceptance.
       </p>
         </div>
         <div className="step-aside">

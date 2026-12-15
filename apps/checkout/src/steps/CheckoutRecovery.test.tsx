@@ -35,7 +35,7 @@ describe("checkout recovery", () => {
     expect(JSON.parse(screen.getByTestId("checkout-state").textContent!).step).toBe("slot");
     await act(async () => finish());
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(JSON.parse(screen.getByTestId("checkout-state").textContent!)).toEqual(valid ? { step: "customer", slot: first } : { step: "slot", slot: null });
+    expect(JSON.parse(screen.getByTestId("checkout-state").textContent!)).toEqual(valid ? { step: "summary", slot: first } : { step: "slot", slot: null });
   });
 
   it("clears the previous day's hidden slot when choosing another date", async () => {
@@ -49,7 +49,18 @@ describe("checkout recovery", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/choose a time/i);
     fireEvent.click(within(screen.getByRole("group", { name: "Choose a start time" })).getByRole("button"));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(JSON.parse(screen.getByTestId("checkout-state").textContent!)).toEqual({ step: "customer", slot: second });
+    expect(JSON.parse(screen.getByTestId("checkout-state").textContent!)).toEqual({ step: "summary", slot: second });
+  });
+
+  it("distinguishes a failed availability check from an empty calendar and can retry", async () => {
+    vi.spyOn(engines, "listExistingHolds").mockRejectedValueOnce(new Error("unavailable")).mockResolvedValue([]);
+    vi.spyOn(engines.availabilityEngine, "getSlots").mockReturnValue([first]);
+    render(<CheckoutProvider initialState={{ ...createFreshState(), step: "slot", selection: emptySelection(simpleService.id) }}><ConditionalSlotStep /></CheckoutProvider>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Availability could not be checked");
+    expect(screen.queryByText("No times available")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry availability" }));
+    expect(await screen.findByRole("group", { name: "Choose a start time" })).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("clears a restored slot that refreshed availability no longer contains", async () => {
@@ -106,7 +117,7 @@ describe("checkout recovery", () => {
 
   it("includes the deposit in the receipt's paid amount, matching the payment button", () => {
     const state = createFreshState();
-    const booking: BookingRecord = { id: "11111111-1111-4111-8111-111111111111", tenantId: TENANT_ID, reference: "LMN-TEST01", state: "confirmed", selection: emptySelection(simpleService.id), pricing: { lines: [], subtotal: { amount: 10000, currency: "USD" }, tax: { amount: 0, currency: "USD" }, deposit: { amount: 2500, currency: "USD" }, total: { amount: 10000, currency: "USD" } }, slotStart: first.start, slotEnd: first.end, customer: { name: "Test", email: "test@example.test" }, paymentId: null, idempotencyKey: state.idempotencyKey, createdAt: first.start, updatedAt: first.start };
+    const booking: BookingRecord = { id: "11111111-1111-4111-8111-111111111111", tenantId: TENANT_ID, reference: "LMN-TEST01", state: "confirmed", selection: emptySelection(simpleService.id), pricing: { lines: [], subtotal: { amount: 10000, currency: "USD" }, tax: { amount: 0, currency: "USD" }, deposit: { amount: 2500, currency: "USD" }, total: { amount: 10000, currency: "USD" } }, slotStart: first.start, slotEnd: first.end, customer: { name: "Test", email: "test@example.test" }, paymentId: "22222222-2222-4222-8222-222222222222", idempotencyKey: state.idempotencyKey, createdAt: first.start, updatedAt: first.start };
     render(<CheckoutProvider initialState={{ ...state, step: "confirmation", booking }}><Confirmation /></CheckoutProvider>);
     expect(screen.getByText("Paid").parentElement).toHaveTextContent("$125.00");
   });

@@ -1,6 +1,6 @@
 import { HostedFlow } from "./flows/HostedFlow";
 import { useStagingInstallEscape } from "./staging-install-escape";
-import { Component, Suspense, lazy, useCallback, useState, type CSSProperties, type ReactNode } from "react";
+import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { STEP_LABELS, visibleStepsFor, WizardControls } from "./components/WizardControls";
 import { branding, getService } from "./config/demoTenant";
@@ -68,14 +68,30 @@ function Shell() {
   const service = getService(state.selection?.serviceId);
   const steps = visibleStepsFor(service);
   const activeIndex = steps.indexOf(state.step);
+  const shell = useRef<HTMLElement>(null);
+  const previousStep = useRef(state.step);
+
+  useEffect(() => {
+    if (previousStep.current === state.step) return;
+    previousStep.current = state.step;
+    const heading = shell.current?.querySelector<HTMLElement>("h2");
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    shell.current?.scrollIntoView?.({ block: "start" });
+  }, [state.step]);
 
   return (
-    <main className="checkout-card checkout-shell">
+    <main className="checkout-card checkout-shell" ref={shell}>
       <header className="checkout-header">
         <span className="logo" aria-hidden="true">
           {branding.logoText}
         </span>
-        <h1>{branding.businessName}</h1>
+        <div className="customer-brand-copy">
+          <p>Online reservations</p>
+          <h1>{branding.businessName}</h1>
+        </div>
+        <span className="customer-preview-label">Demo checkout</span>
       </header>
 
       <nav aria-label="Checkout progress">

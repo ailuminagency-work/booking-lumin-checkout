@@ -122,7 +122,7 @@ function interval(option: Pick<BookingOption,'start'|'end'>, zone: string) {
 
 export function AvailableOptions({state, select}: {state:BookingState; select:(option:BookingOption)=>void}) {
   const {contract} = state.website;
-  return <section data-field="availability">
+  return <section data-field="availability" className="booking-options">
     <h3 tabIndex={-1}>Available times</h3>
     <p>Choose a time to see your quote. Availability is checked again when you place a hold.</p>
     <div className="booking-times">
@@ -136,18 +136,20 @@ export function AvailableOptions({state, select}: {state:BookingState; select:(o
   </section>;
 }
 
-function Answers({state}: {state: BookingState}) {
+// Read-only rows for the reservation summary. Only values the business already
+// returned are shown; nothing is recalculated or inferred in the browser.
+function answerRows(state: BookingState) {
   const fields = [...configurationFields(state.website.contract,state.answers), ...customerFields(state)];
   const values: Configuration = {...state.answers,...state.customer};
-  return <>{fields.map(field=>{
+  return fields.flatMap(field=>{
     const value = values[field.id];
     if (value == null || value === '' || field.id === 'date' || field.id === 'return_date' ||
         (field.id === 'periods' && state.currentAssignment) ||
-        (field.id === 'mobile_address' && value === state.quote?.location)) return null;
+        (field.id === 'mobile_address' && value === state.quote?.location)) return [];
     const summary = (Array.isArray(value) ? value : [value]).map(item=>
       field.choices.find(c=>c.id===item)?.label ?? String(item)).join(', ');
-    return summary && <div key={field.id}><dt>{field.label}</dt><dd>{summary}</dd></div>;
-  })}</>;
+    return summary ? [{id: field.id, label: field.label, summary}] : [];
+  });
 }
 
 export function bookingDeadline(state?: BookingState) {
@@ -163,14 +165,19 @@ export function BookingSummary({state}: {state: BookingState}) {
   if (!q) return null;
   const price = (amount: number) => formatMoney({amount,currency:q.currency},'en-US','code');
   const deadline = bookingDeadline(state);
-  return <section data-field="quote">
+  const rows = answerRows(state);
+  return <section data-field="quote" className="booking-summary">
     <h3>{state.reference ? 'Booking details' : 'Your quote'}</h3>
     <p>{interval(state.currentAssignment??q.option,contract.timezone)}</p>
     <strong>{(state.currentAssignment??q.option).resourceName}</strong>
     {q.location && <p>{q.location}</p>}
-    <dl className="booking-details">
-      <Answers state={state}/>
-    </dl>
+    {rows.length > 0 && <>
+      <h4 className="summary-group">Your selection</h4>
+      <dl className="booking-details">
+        {rows.map(row=><div key={row.id}><dt>{row.label}</dt><dd>{row.summary}</dd></div>)}
+      </dl>
+    </>}
+    <h4 className="summary-group">Price</h4>
     <dl className="booking-prices">
       {q.lines.map((line,i)=><div key={i}><dt>{line.label}</dt><dd>{price(line.amount)}</dd></div>)}
       <div><dt>Tax</dt><dd>{price(q.tax)}</dd></div>

@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { addMoney } from "@lumin/contracts";
-import { getService } from "../config/demoTenant";
+import { addMoney, type BookingState } from "@lumin/contracts";
+import { branding, getService } from "../config/demoTenant";
 import { showcaseFor } from "../config/serviceShowcase";
 import { useCheckout } from "../state/checkout";
 import { display } from "../lib/i18n";
+import { requirementsForService } from "../lib/resources";
+import { resourcesById } from "../config/resources";
 import { CheckIcon } from "../components/Icons";
 
 /** Basic-format UTC stamp for an iCalendar DTSTART/DTEND value. */
@@ -19,6 +21,52 @@ function icsText(value: string): string {
   return value.replaceAll("\\", "\\\\").replaceAll(",", "\\,").replaceAll(";", "\\;");
 }
 
+/**
+ * Honest labels for a booking that is NOT a confirmed reservation. Blueprint 08
+ * requires that a pending or unknown state never renders as confirmed, so the
+ * screen shows what the record actually says and what is (not) held.
+ */
+const NOT_CONFIRMED: Record<
+  Exclude<BookingState, "confirmed">,
+  { label: string; detail: string }
+> = {
+  draft: {
+    label: "Not submitted",
+    detail: "This booking was never sent for payment, so nothing is reserved or charged.",
+  },
+  pending_payment: {
+    label: "Awaiting payment",
+    detail:
+      "Availability was checked and the booking is waiting for payment — it is not confirmed yet.",
+  },
+  failed: {
+    label: "Payment failed",
+    detail: "Payment did not complete, so this booking is not confirmed and no time is held.",
+  },
+  cancelled: {
+    label: "Cancelled",
+    detail: "This booking was cancelled, so it is not a confirmed reservation.",
+  },
+  refunded: {
+    label: "Refunded",
+    detail: "This booking was cancelled and refunded, so it is not a confirmed reservation.",
+  },
+  completed: {
+    label: "Completed",
+    detail: "This booking has already taken place, so it is not an upcoming reservation.",
+  },
+};
+
+/**
+ * Confirmation + receipt presentation (customer blueprints 08, 09 and 10).
+ *
+ * Success is shown ONLY for a booking the engine stored as `confirmed`; every
+ * other state renders a recovery panel instead. The receipt below is rendered
+ * from that confirmed booking record — this demo issues no separate document, so
+ * no download, emailed copy or scoped management link is offered or implied.
+ * The only actions are ones with real bindings: a locally built calendar file,
+ * the browser's own print, and a reset to start again.
+ */
 export function Confirmation() {
   const { state, dispatch } = useCheckout();
   const [calendarNote, setCalendarNote] = useState<string | null>(null);
@@ -27,21 +75,102 @@ export function Confirmation() {
   if (!booking) {
     return (
       <section aria-labelledby="confirm-heading">
-        <h2 id="confirm-heading">No booking found</h2>
-        <p className="empty">We couldn't find a confirmed booking in this session.</p>
-        <button
-          type="button"
-          className="btn primary"
-          onClick={() => dispatch({ type: "RESET" })}
-        >
-          Start a new booking
-        </button>
+        <p className="eyebrow">Confirmation</p>
+        <h2 id="confirm-heading">No confirmed booking in this session</h2>
+        <p className="empty">
+          We couldn't find a confirmed booking here, so there is nothing to confirm, print or
+          manage. No payment was initiated from this screen.
+        </p>
+        <div className="honest-note" role="note">
+          <strong>Already submitted a payment?</strong> This demo checkout has no booking lookup, so
+          a reference can't be used to retrieve a booking from here. If you already have a reference,
+          keep it and contact the business before starting another booking.
+        </div>
+        <div className="receipt-actions">
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => dispatch({ type: "RESET" })}
+          >
+            Start a new booking
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (booking.state !== "confirmed") {
+    const copy = NOT_CONFIRMED[booking.state];
+    const canReturnToPayment =
+      booking.state === "pending_payment" || booking.state === "failed";
+    return (
+      <section aria-labelledby="confirm-heading">
+        <p className="eyebrow">Confirmation</p>
+        <h2 id="confirm-heading">Booking not confirmed</h2>
+        <p className="muted">
+          This booking's recorded state is <strong>{copy.label}</strong>. {copy.detail}
+        </p>
+        <dl className="receipt-details">
+          <div className="receipt-row">
+            <dt>Reference</dt>
+            <dd>{booking.reference}</dd>
+          </div>
+          <div className="receipt-row">
+            <dt>Status</dt>
+            <dd>{copy.label}</dd>
+          </div>
+          <div className="receipt-row">
+            <dt>When</dt>
+            <dd>{display.dateTime(booking.slotStart)}</dd>
+          </div>
+          <div className="receipt-row">
+            <dt>Quoted amount</dt>
+            <dd>{display.money(addMoney(booking.pricing.total, booking.pricing.deposit))}</dd>
+          </div>
+        </dl>
+        <div className="honest-note" role="note">
+          <strong>No confirmation or receipt is issued for a booking in this state.</strong> This
+          demo checkout can't cancel, refund or look a booking up, and nothing on this screen
+          promises a refund.
+        </div>
+        <div className="receipt-actions">
+          {canReturnToPayment && (
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => dispatch({ type: "GOTO", step: "payment" })}
+            >
+              Return to payment
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => dispatch({ type: "RESET" })}
+          >
+            Start a new booking
+          </button>
+        </div>
       </section>
     );
   }
 
   const service = getService(booking.selection.serviceId);
   const showcase = showcaseFor(booking.selection.serviceId);
+  const paid = addMoney(booking.pricing.total, booking.pricing.deposit);
+  const requirements = requirementsForService(booking.selection.serviceId);
+  const resourceText =
+    requirements.length > 0
+      ? requirements
+          .map(
+            (requirement) =>
+              `${requirement.quantityRequired} × ${
+                resourcesById.get(requirement.resourceId)?.name ?? requirement.resourceId
+              }`,
+          )
+          .join(", ")
+      : null;
+  const paymentRecorded = booking.paymentId != null;
 
   /**
    * Local, genuine calendar file built from this confirmed booking record —
@@ -97,12 +226,14 @@ export function Confirmation() {
       <div className="receipt-check" aria-hidden="true">
         <CheckIcon size={30} />
       </div>
+      <p className="eyebrow">Confirmation</p>
       <h2 id="confirm-heading">Booking confirmed</h2>
       <p className="muted">
-        You're all set — this confirmation comes from the booking engine after it verified
-        the payment. Keep this reference handy for the day of your booking.
+        {paymentRecorded ? "Your simulated payment was verified. " : "No payment record is linked to this reservation. "}
+        Keep the reference below for the day of your booking.
       </p>
 
+      {/* Reservation panel: the confirmed booking record itself. */}
       <div className="ticket">
         <div className="ticket-head">
           {showcase && <img src={showcase.image} alt="" />}
@@ -112,11 +243,15 @@ export function Confirmation() {
           </div>
         </div>
         <div className="ticket-divider" aria-hidden="true" />
-        <p className="ticket-label">Booking reference</p>
+        <p className="ticket-label">Reservation reference</p>
         <p className="receipt-reference">
           <strong>{booking.reference}</strong>
         </p>
         <dl className="receipt-details">
+          <div className="receipt-row">
+            <dt>Status</dt>
+            <dd>Confirmed</dd>
+          </div>
           <div className="receipt-row">
             <dt>When</dt>
             <dd>{display.dateTime(booking.slotStart)}</dd>
@@ -129,6 +264,12 @@ export function Confirmation() {
             <dt>Email</dt>
             <dd>{booking.customer.email}</dd>
           </div>
+          {resourceText && (
+            <div className="receipt-row">
+              <dt>Resource</dt>
+              <dd>{resourceText}</dd>
+            </div>
+          )}
           {booking.address && (
             <div className="receipt-row">
               <dt>Address</dt>
@@ -138,21 +279,59 @@ export function Confirmation() {
               </dd>
             </div>
           )}
+          <div className="receipt-row">
+            <dt>Total</dt>
+            <dd>{display.money(paid)}</dd>
+          </div>
         </dl>
       </div>
 
-      <div className="price-breakdown">
-        <ul className="price-lines">
-          {booking.pricing.lines.map((line, i) => (
-            <li key={`${line.code}-${i}`} className="price-line">
-              <span>
-                {line.label}
-                {line.quantity > 1 && <span className="muted"> × {line.quantity}</span>}
-              </span>
-              <span>{display.money(line.amount)}</span>
-            </li>
-          ))}
-        </ul>
+      {/* Receipt document (blueprint 10): rendered only from the confirmed
+          booking record. No card data, no fabricated proof of payment. */}
+      <section className="ticket" aria-labelledby="receipt-document-heading">
+        <div className="section-head">
+          <h3 id="receipt-document-heading">Receipt</h3>
+          <span className="muted">{display.dateTime(booking.createdAt)}</span>
+        </div>
+        <dl className="receipt-details">
+          <div className="receipt-row">
+            <dt>Business</dt>
+            <dd>{branding.businessName}</dd>
+          </div>
+          <div className="receipt-row">
+            <dt>Offering</dt>
+            <dd>{service?.name ?? "Unavailable"}</dd>
+          </div>
+          <div className="receipt-row">
+            <dt>Customer</dt>
+            <dd>{booking.customer.name}</dd>
+          </div>
+          <div className="receipt-row">
+            <dt>Currency</dt>
+            <dd>{booking.pricing.total.currency}</dd>
+          </div>
+          <div className="receipt-row">
+            <dt>Recorded payment</dt>
+            <dd>
+              {paymentRecorded
+                ? "Paid — simulated demo payment, no real charge"
+                : "No payment record linked to this booking"}
+            </dd>
+          </div>
+        </dl>
+        {booking.pricing.lines.length > 0 && (
+          <ul className="price-lines">
+            {booking.pricing.lines.map((line, i) => (
+              <li key={`${line.code}-${i}`} className="price-line">
+                <span>
+                  {line.label}
+                  {line.quantity > 1 && <span className="muted"> × {line.quantity}</span>}
+                </span>
+                <span>{display.money(line.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         <dl className="price-totals">
           <div className="price-total-row">
             <dt>Subtotal</dt>
@@ -169,17 +348,35 @@ export function Confirmation() {
             </div>
           )}
           <div className="price-total-row grand">
-            <dt>Paid</dt>
-            <dd>{display.money(addMoney(booking.pricing.total, booking.pricing.deposit))}</dd>
+            {/* The confirmed amount is always labelled "Paid"; whether a payment
+                record is linked is stated in the row above, never implied here. */}
+            <dt>{paymentRecorded ? "Paid" : "Total"}</dt>
+            <dd>{display.money(paid)}</dd>
           </div>
         </dl>
-      </div>
+      </section>
 
-      <p className="muted">
-        A receipt for this booking would be emailed to {booking.customer.email}. Email
-        delivery is simulated in this demo — no message was actually sent, so print or keep
-        this page.
-      </p>
+      {/* Documents (blueprint 09 presentation): what exists, and what does not. */}
+      <section aria-labelledby="documents-heading" className="what-next-block">
+        <h3 id="documents-heading">Your documents</h3>
+        <dl className="receipt-details">
+          <div className="receipt-row">
+            <dt>Receipt</dt>
+            <dd>Shown on this page — use Print receipt to keep a copy</dd>
+          </div>
+          <div className="receipt-row">
+            <dt>Policy</dt>
+            <dd>
+              <span className="muted">No policy is published for this demo business</span>
+            </dd>
+          </div>
+        </dl>
+        <div className="honest-note" role="note">
+          <strong>No separate document is issued.</strong> This demo checkout doesn't generate,
+          email or store a downloadable receipt or policy file, so there is nothing to open or
+          download. The receipt above is rendered from the confirmed booking record.
+        </div>
+      </section>
 
       <section aria-labelledby="what-next-heading" className="what-next-block">
         <h3 id="what-next-heading">What happens next</h3>
@@ -187,11 +384,16 @@ export function Confirmation() {
           <li>Keep your booking reference — the business will ask for it.</li>
           <li>Print this page as your receipt, or save the calendar file.</li>
           <li>
-            To change or cancel this booking, contact the business with your reference —
-            this demo checkout has no online booking management.
+            To change or cancel this reservation, contact the business with your reference. This
+            demo checkout has no online reservation management, and it never cancels or refunds
+            anything.
           </li>
         </ul>
       </section>
+
+      <p className="muted">
+        Email delivery is simulated in this demo. No receipt was sent to {booking.customer.email}.
+      </p>
 
       <div className="receipt-actions">
         <button

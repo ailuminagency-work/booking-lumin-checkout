@@ -38,6 +38,25 @@ const titles: Record<BookingState['phase'],string> = {
 const waiting: Partial<Record<BookingState['phase'],BookingProblem>> = {
   PROCESSING:'PAYMENT_PROCESSING',UNKNOWN:'PAYMENT_UNKNOWN',ACTION_REQUIRED:'PAYMENT_ACTION_REQUIRED',FAILED:'PAYMENT_FAILED',
 };
+// A compact, non-interactive progress track for the steps a guest can act on.
+// Recovery phases keep the step they belong to, so the track never claims a
+// later step than the authoritative state reports. No control is invented.
+const stages = ['Options','Time','Details','Payment','Confirmed'] as const;
+const stageOf: Record<BookingState['phase'],number> = {
+  CONFIGURE:0, QUOTED:1, HELD:2, REVIEW:3,
+  PROCESSING:3, UNKNOWN:3, ACTION_REQUIRED:3, FAILED:3, EXPIRED:1,
+  CONFIRMED:4, COMPLETED:4, CANCELLED:4,
+};
+function PhaseTrack({phase}: {phase: BookingState['phase']}) {
+  const current = stageOf[phase];
+  return <ol className="phase-track" aria-label="Booking progress">
+    {stages.map((name,index)=><li key={name} aria-current={index===current ? 'step' : undefined}
+      className={index<current ? 'done' : index===current ? 'current' : 'todo'}>
+      <span className="phase-index" aria-hidden="true">{index+1}</span>
+      <span>{index===stages.length-1 && phase==='CANCELLED' ? 'Cancelled' : name}</span>
+    </li>)}
+  </ol>;
+}
 
 function Unavailable({check,message}: {check:()=>void; message:string}) {
   return <div role="alert" className="journey-start">
@@ -241,23 +260,24 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
         <h2 tabIndex={-1}>{titles[state.phase]}</h2>
         <strong>{contract.serviceName}</strong>
         <p>All times in {contract.timezone}.</p>
+        <PhaseTrack phase={state.phase}/>
       </header>
       {issue && <div id="runtime-problem" role="alert" className="site-example" tabIndex={-1} data-issue={issue.code}>
         {field && <strong>{field.label} · </strong>}{field && issue.code==='INVALID_CUSTOMER' ? customerHint(field) : guidanceText}
       </div>}
-      {busy && <p role="status">{pendingText[busy]}</p>}
+      {busy && <p className="booking-busy" role="status">{pendingText[busy]}</p>}
       {blocked ? <button type="button" disabled={!!busy} onClick={check}>Check status</button> :
         <fieldset className="booking-body" disabled={!!busy}>
-          {state.reference && <div className="site-example" role="status">
+          {state.reference && <div className="site-example booking-confirmed" role="status">
             Booking reference · <strong data-testid="booking-reference">{state.reference}</strong>
             {phase==='CANCELLED' && <p>The reservation was cancelled. The test payment remains recorded.</p>}
             {state.currentAssignment && phase==='CONFIRMED' && <p>The business updated your reservation. The current details are below.</p>}
             <p>This is a test reservation. No real money was charged.</p>
           </div>}
           {quote && <BookingSummary state={state}/>}
-          {notice && <p className="site-example" role="status">{guidance[notice]}</p>}
-          {phase==='EXPIRED' && <p role="status">This selection is no longer held. Check fresh availability.</p>}
-          {elapsed && deadline && <p role="status">The displayed deadline has passed. Check the current status before continuing.</p>}
+          {notice && <p className="site-example booking-notice" role="status">{guidance[notice]}</p>}
+          {phase==='EXPIRED' && <p className="booking-notice" role="status">This selection is no longer held. Check fresh availability.</p>}
+          {elapsed && deadline && <p className="booking-notice" role="status">The displayed deadline has passed. Check the current status before continuing.</p>}
           {phase==='CONFIGURE' && <>
             <form onSubmit={submit} className="booking-body">
               <BookingFields state={state} fields={fields} values={answers} update={update} issue={issue}/>
@@ -272,10 +292,11 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
             <BookingFields state={state} fields={fields} values={customer} update={update} issue={issue}/>
             <button className="primary" type="submit">Review booking</button>
           </form>}
-          {!elapsed && phase==='REVIEW' && <>
+          {!elapsed && phase==='REVIEW' && <section className="booking-payment" data-field="payment">
+            <h3>Test payment</h3>
             <p>Use fictional details. This test payment cannot charge a card.</p>
             <button className="primary" type="button" onClick={()=>next('pay')}>Pay with test provider</button>
-          </>}
+          </section>}
           {(notice || elapsed && deadline) && <button type="button" onClick={check}>Check status</button>}
           {restart && <button type="button" onClick={()=>next('restart')}>
             {phase==='EXPIRED'||phase==='FAILED' ? 'Start again' : 'Change selection'}
