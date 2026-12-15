@@ -18,3 +18,9 @@ it('does not load a demo journey when connected capability is absent',()=>{
  render(<MemoryRouter initialEntries={['/booking-journey']}><PortalRoutes mode="connected"/></MemoryRouter>);
  expect(screen.getByRole('status')).toHaveTextContent('not available yet');
 });
+
+it('explains the missing connected media contract, with no pretend upload',()=>{
+ render(<MemoryRouter initialEntries={['/media']}><PortalRoutes mode="connected"/></MemoryRouter>);
+ expect(screen.getByText(/Connected file storage, uploads and asset usage/)).toBeVisible();
+ expect(screen.queryByRole('button',{name:/upload/i})).toBeNull();
+});

@@ -20,13 +20,13 @@ describe("Media Library view", () => {
     }
   });
 
-  it("filters metadata and binds each Manage disclosure to its own asset", () => {
+  it("filters metadata and binds each metadata disclosure to its own asset", () => {
     renderMedia();
     const first = portalMediaLibrary[0]!;
     fireEvent.change(screen.getByRole("searchbox", { name: "Search media" }), { target: { value: first.label } });
     expect(screen.getAllByRole("article")).toHaveLength(1);
     const article = within(screen.getByTestId(`asset-${first.asset.id}`));
-    const manage = article.getByLabelText(`Manage ${first.label}`);
+    const manage = article.getByLabelText(`View metadata for ${first.label}`);
     fireEvent.click(manage);
     expect(manage.closest("details")).toHaveAttribute("open");
     expect(article.getByTestId(`variants-${first.asset.id}`)).toHaveTextContent(`${first.variantCount} planned`);

@@ -38,7 +38,7 @@ function MediaRegister({ tenantId }: { tenantId: string }) {
                 <span><strong>{label}</strong><small>{asset.mimeType} · {asset.width}×{asset.height}px</small></span>
               </div>
               <details className="owp-details">
-                <summary aria-label={`Manage ${label}`}>Manage</summary>
+                <summary aria-label={`View metadata for ${label}`}>View metadata</summary>
                 <dl>
                   <dt>Alt text</dt><dd>{asset.altText || "Not recorded"}</dd>
                   <dt>File size</dt><dd>Not recorded</dd>

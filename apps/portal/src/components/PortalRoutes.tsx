@@ -68,7 +68,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="embed" element={demo ? <CheckoutConfigPage /> : journey ?? embed ?? <UnavailablePage title="Embed Builder" />} />
     {journey&&<Route path="embed/legacy" element={embed??<UnavailablePage title="Booking Form" />}/>}
     <Route path="embed/*" element={<UnavailablePage title="Embed Builder" />} />
-    <Route path="media" element={page("Media", <MediaLibraryPage />)} />
+    <Route path="media" element={demo?<MediaLibraryPage/>:<UnavailablePage title="Media library"><p>Connected file storage, uploads and asset usage are not supported by the current runtime contract.</p></UnavailablePage>} />
     <Route path="integrations" element={!demo&&connectedIntegrations?<Navigate replace to="/settings/integrations"/>:page("Integrations", <IntegrationsPage />)} />
     <Route path="integrations/*" element={<UnavailablePage title="Integrations" />} />
     <Route path="settings" element={demo?<SettingsPage />:settings??<UnavailablePage title="Settings" />} />

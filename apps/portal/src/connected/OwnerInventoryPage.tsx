@@ -98,6 +98,8 @@ function Catalog({tenantId,client,legacy}:Props){
   const resources=path==='/services/resources',categories=path==='/services/categories',creating=path==='/services/new';
   const list=path==='/services'||resources||categories;
   const detail=data?.services.find(s=>path==='/services/'+s.id);
+  const resourcePath=path.startsWith('/services/resources/');
+  const resourceDetail=data?.resources.find(r=>path==='/services/resources/'+r.id);
   const title=resources?'Resources':categories?'Categories':'Offerings';
   const reset=()=>{setEdit(undefined);setSaved('');setFailure(undefined);setQuery('');setFilter('all');};
   useEffect(()=>{
@@ -159,12 +161,12 @@ function Catalog({tenantId,client,legacy}:Props){
   const editor:EditTarget|undefined=creating?{action:'service'}:edit;
   return <section className="owner-catalog owner-inventory">
     <header className="catalog-header"><div><p className="catalog-kicker">Business catalog</p>
-      <h1 tabIndex={-1}>{detail?.name??(creating?'New offering':'Services & Pricing')}</h1>
+      <h1 tabIndex={-1}>{detail?.name??resourceDetail?.name??(creating?'New offering':resourcePath?'Resource detail':resources?'Resources':categories?'Categories':'Services & Pricing')}</h1>
       <p>Active means enabled in your catalog. Scheduling and publication are separate.</p>
     </div></header>
     <section className="catalog-body">
       {!failure?.reload&&<nav className="catalog-heading" aria-label="Catalog sections">
-        {(['Offerings','Resources','Categories'] as const).map(n=><NavLink end key={n}
+        {(['Offerings','Resources','Categories'] as const).map(n=><NavLink end={n!=='Resources'} key={n}
           to={n==='Offerings'?'/services':'/services/'+n.toLowerCase()}
           aria-disabled={saving} onClick={e=>{if(saving)e.preventDefault();else reset();}}>{n}</NavLink>)}
       </nav>}
@@ -193,8 +195,25 @@ function Catalog({tenantId,client,legacy}:Props){
           <div><State item={item}/><h3>{item.name}</h3><Summary data={data} item={item}/></div>
           <div className="inventory-actions">{'questions' in item?
             <button disabled={saving} onClick={()=>{reset();navigate('/services/'+item.id);}}>Open details</button>:
-            <button disabled={saving} onClick={()=>start(targetFor(item))}>Edit</button>}{action(item)}</div>
-        </article>)}</>:<div className="inventory-detail-view">
+            <>{'kind' in item&&<button disabled={saving} onClick={()=>{reset();navigate('/services/resources/'+item.id);}}>Open details</button>}
+              <button disabled={saving} onClick={()=>start(targetFor(item))}>Edit</button></>}{action(item)}</div>
+        </article>)}</>:resourcePath?<div className="inventory-detail-view">
+          <Link to="/services/resources" onClick={reset}>Back to resources</Link>
+          {resourceDetail?<><div className="catalog-heading"><State item={resourceDetail}/><div className="inventory-actions">
+            <button className="inventory-primary" disabled={saving} onClick={()=>start({action:'resource',item:resourceDetail})}>Edit resource</button>{action(resourceDetail)}</div></div>
+            <div className="inventory-detail-grid">
+              <section className="inventory-detail"><h2>Resource details</h2><Summary data={data} item={resourceDetail}/>
+              <p>Turnaround {resourceDetail.turnaroundMinutes} minutes</p>
+              {resourceDetail.vehicle?.maintenanceNote&&<p>Maintenance note: {resourceDetail.vehicle.maintenanceNote}</p>}</section>
+              <section className="inventory-detail"><h2>Linked offerings</h2>
+              {data.services.some(s=>s.resourceId===resourceDetail.id||!!resourceDetail.categoryId&&s.categoryId===resourceDetail.categoryId)?
+              <ul>{data.services.filter(s=>s.resourceId===resourceDetail.id||!!resourceDetail.categoryId&&s.categoryId===resourceDetail.categoryId).map(s=>
+                <li key={s.id}><Link to={'/services/'+s.id}>{s.name}</Link>{s.resourceId!==resourceDetail.id?' · linked by category':''}</li>)}</ul>:
+              <p>No offerings currently reference this resource or its category.</p>}</section>
+            </div>
+            <p className="inventory-boundary">Availability and capacity are checked by the booking system. Resource edits do not rewrite an existing booking.</p></>:
+            <p role="alert">This resource was not found in your business.</p>}
+          </div>:<div className="inventory-detail-view">
           <Link to="/services" onClick={reset}>Back to offerings</Link>
           {detail?<><div className="catalog-heading"><State item={detail}/><div className="inventory-actions">
             <button className="inventory-primary" disabled={saving} onClick={()=>start({action:'service',item:detail})}>Edit</button>{action(detail)}</div></div>

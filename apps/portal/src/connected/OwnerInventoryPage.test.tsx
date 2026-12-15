@@ -102,3 +102,39 @@ describe('owner inventory controls',()=>{
     expect(screen.queryByText('Edit')).toBeNull();
   });
 });
+
+const crew:OwnerInventory['resources'][number]={id,name:'Synthetic crew',kind:'crew',mode:'exclusive',capacity:1,turnaroundMinutes:15,
+ active:true,maintenance:false,locationId:null,categoryId:null,vehicle:null};
+
+it('opens the scoped resource record from the list and edits using the existing inventory contract',async()=>{
+ const {inventory,saveInventory}=start({...empty,resources:[crew]},'BUSINESS_OWNER','/services/resources');
+ fireEvent.click(await screen.findByRole('button',{name:'Open details'}));
+ expect(await screen.findByRole('heading',{name:'Synthetic crew'})).toBeVisible();
+ expect(screen.getByText('Turnaround 15 minutes')).toBeVisible();
+ expect(screen.getByRole('link',{name:'Back to resources'})).toHaveAttribute('href','/services/resources');
+ expect(saveInventory).not.toHaveBeenCalled();
+ fireEvent.click(button('Edit resource'));
+ set('Name','Updated crew');
+ saveInventory.mockResolvedValue({...empty,revision:1,lastObjectId:id,resources:[{...crew,name:'Updated crew'}]});
+ fireEvent.click(button('Save resource'));
+ expect(await screen.findByText('Saved and verified.')).toBeVisible();
+ expect(screen.getByRole('heading',{name:'Updated crew'})).toBeVisible();
+ expect(inventory).toHaveBeenCalledWith(tenant);
+ expect(saveInventory.mock.calls[0]?.[1]).toMatchObject({action:'resource',revision:0,resource:{id,name:'Updated crew'}});
+});
+it('rejects a missing resource detail and exposes no edit action',async()=>{
+ const {saveInventory}=start(empty,'BUSINESS_OWNER','/services/resources/'+id);
+ expect(await screen.findByRole('alert')).toHaveTextContent('resource was not found');
+ expect(screen.queryByRole('button',{name:'Edit resource'})).toBeNull();
+ expect(saveInventory).not.toHaveBeenCalled();
+});
+it('supports direct scoped resource route reload and denies staff before a read',async()=>{
+ const data={...empty,resources:[crew]};
+ const result=start(data,'BUSINESS_OWNER','/services/resources/'+id);
+ expect(await screen.findByRole('heading',{name:'Synthetic crew'})).toBeVisible();
+ expect(result.inventory).toHaveBeenCalledWith(tenant);
+ cleanup();
+ const denied=start(data,'BUSINESS_STAFF','/services/resources/'+id);
+ expect(screen.getByRole('alert')).toHaveTextContent('Only a business owner');
+ expect(denied.inventory).not.toHaveBeenCalled();
+});
