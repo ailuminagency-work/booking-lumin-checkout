@@ -47,7 +47,7 @@ assert.ok(!(await readdir(cwd)).some(f=>/^\.env(?:\.local|\.production(?:\.local
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>
   /^(path|home|temp|tmp|tmpdir|lang|systemroot|windir|userprofile|comspec|localappdata|appdata|playwright_browsers_path|display|xauthority|wayland_display|xdg_runtime_dir)$/i.test(k)));
 
-async function check(test,pool,site,day){
+async function check(test,pool,site,date,day){
   const {page,runtime,data}=test;
   const field=name=>runtime.getByLabel(name,{exact:true});
   const click=name=>runtime.getByRole('button',{name,exact:true}).click();
@@ -58,7 +58,19 @@ async function check(test,pool,site,day){
   await field('Party size').fill('6');
   await field('Snorkeling').check();
   await click('Find sailings');
-  await runtime.getByTestId('booking-option').filter({hasText:'5:00 PM'}).first().click();
+  // A 3 PM sailing also displays “5:00 PM” as its end time. Match the
+  // actual Aruba departure and independently verify the displayed interval.
+  const choices=runtime.getByTestId('booking-option');
+  await choices.first().waitFor();
+  const offered=data('availability','CONFIGURE').options;
+  assert.equal(await choices.count(),offered.length);
+  const index=offered.findIndex(o=>Date.parse(o.start)===Date.parse(date+'T17:00:00-04:00'));
+  assert.ok(index>=0,'Expected a 5 PM Aruba departure');
+  const sailing=choices.nth(index);
+  assert.match(await sailing.innerText(),/5:00\s*PM/);
+  await sailing.click();
+  await runtime.getByRole('button',{name:'Reserve your places',exact:true}).waitFor();
+  assert.deepEqual(data('quote','QUOTED').quote.option,offered[index]);
   await click('Reserve your places');
   await field('Full name').waitFor();
   await page.reload();
@@ -69,21 +81,38 @@ async function check(test,pool,site,day){
   await field(site.question).fill('Test Traveler');
   await click('Check your passenger details');
   await field('Approved test card').check();
-  assert.equal(data('customer','REVIEW').quote.due,50500);
-  await click('Pay with test provider');
+  const review=data('customer','REVIEW');
+  assert.equal(review.quote.due,50500);
+  // Two real tabs submit different mutation IDs for the same reservation.
+  await test.payInBothTabs(review);
   const ref=runtime.getByTestId('booking-reference');
   await ref.waitFor();
   const receipt=data('pay','CONFIRMED');
   assert.equal(await ref.innerText(),receipt.reference);
+  await test.checkDuplicate(receipt);
   await page.reload();
   await ref.waitFor();
   assert.equal(await ref.innerText(),receipt.reference);
   const restored=data('status','CONFIRMED');
   assert.equal(restored.paymentId,receipt.paymentId);
   const story={id:'shared',site,total:50500,quantity:6,guests:6,bufferMinutes:0,addonId:'snorkel',contact};
-  await reconcile(pool,story,restored);
+  const record=await reconcile(pool,story,restored);
   test.verify();
-  console.log('Verified the month picker, quote, hold, guest details, approved test card, reload and owner readback for one shared tour.');
+  // Count the entire fresh tenant, including any orphan rows a duplicate
+  // submission might otherwise hide from the booking-scoped reconciliation.
+  const {rows:[counts]}=await pool.query(`
+    select (select count(*)::int from public.bookings where tenant_id=$1) bookings,
+           (select count(*)::int from public.payments where tenant_id=$1) payments,
+           (select count(*)::int from public.website_test_attempts where tenant_id=$1) attempts,
+           (select count(*)::int from public.customers where tenant_id=$1) customers,
+           (select count(*)::int from lumin.website_allocations where tenant_id=$1) allocations,
+           (select count(*)::int from public.durable_outbox where tenant_id=$1 and event_type='booking.confirmed') confirmations`,
+    [site.owner.tenant]);
+  assert.deepEqual(counts,{bookings:1,payments:1,attempts:1,customers:1,allocations:1,confirmations:1});
+  console.log('Verified date, quote, hold, guest details and reload. Concurrent test payments returned the same receipt.',
+    {reference:record.reference,paymentId:record.paymentId,...counts});
+  return {id:record.bookingId,reference:record.reference,paymentId:record.paymentId,quote:restored.quote,contact,site,
+    start:record.start};
 }
 
 const report=await mkdtemp(join(tmpdir(),'lumin-tour-'));
@@ -118,30 +147,43 @@ try{
       const host=createWebsiteHost();
       const websiteLocal=await listen(host.server);
       const banner='<aside style="padding:1rem;margin:0 0 1rem;background:#fff;border-radius:1rem;line-height:1.55">'+
-        '<b>Local test only</b> · Use fictional details. No real card is needed. Closing this window clears all test bookings.'+
+        '<b>Local test only</b> · Use fictional details and the built-in test card. '+
+        (designer?'After confirmation, open Bookings in the owner window to check your reference and calendar. Close both windows to discard the trial.':
+          'Close this window to discard the trial.')+
         '<br>Try '+day+' at 5 PM Aruba time. Choose 6 guests to see the group host question.</aside>';
-      const snippet=designer?await (await import('./try-journey-design.mts')).chooseDesign({
-        env,report,site,apiOrigin,checkoutOrigin,listen,pool,website,host,websiteLocal,checkoutLocal,
-        apiLocal,browser,request,proof,selfCheck}):
-        '<lumin-journey-booking site-id="'+site.siteId+'" calendar-design="month"></lumin-journey-booking>'+
-        '<script type="module" src="'+checkoutOrigin+'/journey-embed.js"></script>';
-      const url=host.install(site,banner+snippet,'/'+site.key);
-      // The manual ID avoids the acceptance suite's deliberate failures and retries.
-      const test=await openCustomer({browser,websiteLocal,checkoutLocal,apiLocal,apiOrigin,checkoutOrigin,proof,report},site,'manual');
-      const {page,runtime}=test;
-      await page.setViewportSize({width:1080,height:840});
-      await page.goto(url);
-      await runtime.getByLabel('Departure date',{exact:true}).first().waitFor();
-      if(designer&&selfCheck){
-        const cover=page.locator('img[alt="Local trial image"]').first();
-        await cover.waitFor();
-        assert.ok(await cover.evaluate(async image=>{await image.decode();return image.naturalWidth>0;}));
-        console.log('The editor export rendered the uploaded image on the separate booking site.');
+      async function runGuest(snippet,owner){
+        const url=host.install(site,banner+snippet,'/'+site.key);
+        // The manual ID avoids the acceptance suite's deliberate failures and retries.
+        const test=await openCustomer({browser,websiteLocal,checkoutLocal,apiLocal,apiOrigin,checkoutOrigin,proof,report},site,'manual');
+        const {page,runtime}=test;
+        if(owner)assert.notEqual(page.context(),owner.page.context(),'Guest must not share the owner session');
+        await page.setViewportSize({width:1080,height:840});
+        await page.goto(url);
+        await runtime.getByLabel('Departure date',{exact:true}).first().waitFor();
+        if(designer&&selfCheck){
+          const cover=page.locator('img[alt="Local trial image"]').first();
+          await cover.waitFor();
+          assert.ok(await cover.evaluate(async image=>{await image.decode();return image.naturalWidth>0;}));
+          console.log('The editor export rendered the uploaded image on the separate booking site.');
+        }
+        if(selfCheck){
+          const item=await check(test,pool,site,date,day);
+          if(owner)await owner.verifyBooking(item);
+        }else{
+          console.log('Use fictional details and the built-in test cards.',owner?
+            'Use Bookings in the owner window to view the confirmed reservation. Close both windows to discard this session.':
+            'Close the guest window to discard this session.');
+          const windows=owner?[page,owner.page]:[page];
+          await Promise.all(windows.map(tab=>tab.isClosed()?undefined:tab.waitForEvent('close',{timeout:0})));
+        }
       }
-      if(selfCheck)await check(test,pool,site,day);
-      else{
-        console.log('The sunset tour is ready in Chromium. Use fictional details and the built-in test cards. Close that window to discard this session.');
-        await page.waitForEvent('close',{timeout:0});
+      if(designer){
+        const {withDesigner}=await import('./try-journey-design.mts');
+        await withDesigner({env,report,site,date,apiOrigin,checkoutOrigin,listen,pool,website,host,websiteLocal,checkoutLocal,
+          apiLocal,browser,request,proof,selfCheck},runGuest);
+      }else{
+        await runGuest('<lumin-journey-booking site-id="'+site.siteId+'" calendar-design="month"></lumin-journey-booking>'+
+          '<script type="module" src="'+checkoutOrigin+'/journey-embed.js"></script>');
       }
     }finally{
       await browser.close();

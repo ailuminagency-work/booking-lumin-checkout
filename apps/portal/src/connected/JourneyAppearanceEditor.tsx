@@ -37,6 +37,44 @@ export async function preparePhoto(file:File):Promise<Photo>{
   }finally{bitmap.close();}
 }
 
+
+// Same bounded, presentation-only payload as the embedded widget. No merchant,
+// workflow, customer or installation identifiers travel with a design.
+const designLimit=1_300_000;
+const invalidDesign='Choose a valid design JSON with a calendar and up to four distinct, readable photos. Your current design was kept.';
+export async function readJourneyDesign(file:File):Promise<JourneyAppearance>{
+  if(!/\.json$/i.test(file.name)||!file.size||file.size>designLimit)
+    throw Error('Choose a design JSON file up to 1.3 MB.');
+  try{
+    const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+    const decoded=JourneyAppearance.parse(JSON.parse(text));
+    // JSON.parse normally accepts repeated object keys, keeping only the last.
+    // After strict shape validation every non-string colon must belong to one
+    // of the two root keys or the two keys of an image.
+    let inString=false,keys=0;
+    for(let i=0;i<text.length;i++){
+      if(inString&&text[i]==='\\')i++;
+      else if(text[i]==='"')inString=!inString;
+      else if(!inString&&text[i]===':')keys++;
+    }
+    if(keys!==2+decoded.photos.length*2)throw Error(invalidDesign);
+    if(new Set(decoded.photos.map(p=>p.src)).size!==decoded.photos.length)throw Error(invalidDesign);
+    const photos:Photo[]=[];
+    for(const {src,alt} of decoded.photos){
+      // Reject noncanonical encoding. Never fetch a URL or put imported bytes
+      // directly in the DOM. Decode pixels and reencode via the upload path.
+      const data=src.slice(src.indexOf(',')+1);
+      const binary=atob(data);
+      if(btoa(binary)!==data)throw Error(invalidDesign);
+      const bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
+      const type=src.startsWith('data:image/webp;')?'image/webp':'image/jpeg';
+      const photo=await preparePhoto(new File([bytes],'design-photo',{type}));
+      if(photos.some(p=>p.src===photo.src))throw Error(invalidDesign);
+      photos.push({...photo,alt});
+    }
+    return JourneyAppearance.parse({calendar:decoded.calendar,photos});
+  }catch{throw Error(invalidDesign);}
+}
 // Never store customer answers, credentials or booking state with public design assets.
 function designStore(key:string,value?:JourneyAppearance){
   return new Promise<JourneyAppearance>((resolve,reject)=>{
@@ -131,6 +169,32 @@ export function AppearanceEditor({model,name,demo=false}:{model:ReturnType<typeo
     }catch(e){fail(e instanceof Error?e.message:fileError);}
     finally{lock(false);}
   }
+  async function importDesign(file?:File){
+    if(!file||!ready||busy||changed)return;
+    fail('');report('');lock(true);
+    try{
+      const next=await readJourneyDesign(file);
+      update(next);
+      report('Design imported for review. Choose Apply design to keep it or Undo changes to restore your previous design.');
+    }catch(error){fail(error instanceof Error?error.message:invalidDesign);}
+    finally{lock(false);}
+  }
+  function downloadDesign(){
+    if(!ready||busy||changed)return;
+    fail('');report('');
+    try{
+      const file=new Blob([installationAppearance(appearance)],{type:'application/json'});
+      const url=URL.createObjectURL(file);
+      const link=document.createElement('a');
+      try{
+        link.href=url;
+        link.download='booking-lumin-design.json';
+        document.body.append(link);
+        link.click();
+        report('Design file prepared. Use Import design JSON in the other editor.');
+      }finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
+    }catch{fail('Unable to prepare the design file. Check your browser download settings and retry.');}
+  }
   async function apply(){
     if(busy||!changed)return;
     lock(true);fail('');
@@ -176,6 +240,18 @@ export function AppearanceEditor({model,name,demo=false}:{model:ReturnType<typeo
         <button type="button" disabled={!changed} className="journey-primary" onClick={()=>void apply()}>Apply design</button>
         <button type="button" disabled={!changed} onClick={()=>update(appearance)}>Undo changes</button>
         <button type="button" disabled={draft.calendar==='native'&&!photos.length} onClick={()=>update(basicAppearance)}>Reset design</button>
+      </div>
+      <div>
+        <strong>Transfer design</strong>
+        <p>Move your applied calendar layout and public photos between editors. This file excludes booking steps, dates and business settings.</p>
+        <div className="appearance-buttons">
+          <button type="button" disabled={changed} onClick={downloadDesign}>Download design JSON</button>
+          <label className="appearance-picker">Import design JSON
+            <input type="file" aria-label="Import design JSON" accept=".json,application/json" disabled={changed}
+              onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';void importDesign(file);}}/>
+          </label>
+        </div>
+        <p>{changed?'Apply or undo your edits to transfer a design.':'Up to 1.3 MB. Review imported photos before applying them.'}</p>
       </div>
     </fieldset>
     {demo&&<LocalCustomerView draft={draft} name={name}/>}

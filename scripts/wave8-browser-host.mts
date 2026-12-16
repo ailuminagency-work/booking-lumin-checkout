@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {OwnerOperations,MovePreview} from '@lumin/contracts';
-import {BookingRequest,BookingState,WebsiteSession} from '@lumin/workflow';
+import {BookingRequest,BookingState,WebsiteSession,JourneyDocument,SaveJourney} from '@lumin/workflow';
 
 const endpoint='/api/owner-operations';
 const widths=[320,390,768,1280,1920];
@@ -45,6 +45,23 @@ export async function keyboard(page,target){
   throw Error('Keyboard did not reach '+target);
 }
 
+// Only the isolated Journey trial opts into validating and saving a draft.
+// Never forward a publication, rollback, another offering or another tenant.
+function trialDraft(req,url,identity,site){
+  if(req.headers().origin!==identity.ownerOrigin||req.headers().authorization!=='Bearer '+identity.token||
+     url.search!=='?tenantId='+identity.tenant)return false;
+  try{
+    const input=req.postDataJSON();
+    if(url.pathname==='/api/owner-journey/validate')
+      return JourneyDocument.parse(input).serviceId===site.service.id;
+    if(url.pathname==='/api/owner-journey'){
+      const save=SaveJourney.parse(input);
+      return save.action==='save'&&save.serviceId===site.service.id&&save.document.serviceId===site.service.id;
+    }
+  }catch{return false;}
+  return false;
+}
+
 export async function ownerBrowser(harness,site,run){
   const {browser,apiOrigin,authOrigin,ownerOrigin,proof,report,login,persist}=harness;
   const identity=await login(site.owner);
@@ -68,7 +85,8 @@ export async function ownerBrowser(harness,site,run){
     const guest=guestBooking||guestPreview;
     const website=harness.sites.get(url.origin);
     const local=module?harness.checkoutLocal:guest?harness.guestLocal:api?identity.apiLocal:auth?identity.identityLocal:owner?ownerOrigin:website;
-    const allowedPost=operation||preview||guest||(owner&&path==='/_portal/session')||(auth&&path==='/auth/v1/token');
+    const draft=harness.trialDrafts===true&&api&&method==='POST'&&path.startsWith('/api/owner-journey')&&trialDraft(req,url,identity,site);
+    const allowedPost=draft||operation||preview||guest||(api&&path==='/api/owner-calendar/check')||(owner&&path==='/_portal/session')||(auth&&path==='/auth/v1/token');
     if(!local||website&&(path!=='/'||url.search||req.headers().authorization)||
       !['GET','OPTIONS'].includes(method)&&!(method==='POST'&&allowedPost)){
       errors.push('Unexpected origin or mutation');return route.abort();

@@ -55,6 +55,23 @@ export async function detailingJourney(actions){
   await upload({...original,steps:original.steps.filter(s=>s.kind!=='payment')});
   await page.getByText(/Import rejected by journey validation/).waitFor();
   assert.equal((await read()).draft,null);
+  const template={format:'booking-lumin/steps-v1',mode:service.mode,
+    steps:[{...original.steps[0],label:'Custom label from preview'}]};
+  await upload({...template,mode:'SCHEDULED_CAPACITY'});
+  await page.getByText(/Choose an offering that matches/).waitFor();
+  const [verified]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/owner-journey/validate'),
+    upload(template),
+  ]);
+  assert.equal(verified.status(),200);
+  assert.equal(verified.request().postDataJSON().serviceId,service.id);
+  await ui.message('Imported journey validated. Review it, then Save draft to store your changes.');
+  assert.equal(await title.inputValue(),'Custom label from preview');
+  assert.equal((await read()).draft,null);
+  await ui.settingsAction('Discard changes');
+  assert.equal(await title.inputValue(),service.name);
+  if(!await imported.isVisible())await page.getByText('Import or export journey JSON',{exact:true}).click();
+  check('Preview template uses the real offering ID, rejects a different mode, and requires server validation without a write');
   const replacement={...original,steps:original.steps.map(s=>s.kind==='service'?{...s,label:'Imported booking journey'}:s)};
   await upload(replacement);
   await ui.message('Imported journey validated. Review it, then Save draft to store your changes.');

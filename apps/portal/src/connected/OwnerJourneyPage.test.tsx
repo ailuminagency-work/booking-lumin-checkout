@@ -163,6 +163,24 @@ it('opens photos and an interactive calendar directly on the demo map without a 
   expect(screen.queryByRole('button',{name:/Publish|Pay with test provider/})).toBeNull();
 });
 
+it('selects each minimap destination by step ID and keeps focus on its canvas node',()=>{
+  render(<BookingJourneyComposerPage/>);
+  const steps=screen.getByRole('region',{name:'Journey steps'}).querySelectorAll<HTMLElement>('[data-step]');
+  const nodes=within(screen.getByRole('region',{name:'Scrollable booking flow'})).getAllByRole('button');
+  const inspector=screen.getByRole('region',{name:'Step inspector'});
+  for(const index of [steps.length-1,1,0]){
+    fireEvent.click(screen.getByText('Minimap'));
+    const jump=screen.getByRole('button',{name:new RegExp(`^Jump to step ${index+1}:`)});
+    fireEvent.click(jump);
+    expect(jump.closest('details')).not.toHaveAttribute('open');
+    expect(jump).toHaveAttribute('aria-current','true');
+    expect(nodes[index]).toHaveFocus();
+    expect(nodes[index]).toHaveAttribute('aria-current','true');
+    expect(within(steps[index]!).getByRole('button')).toHaveAttribute('aria-current','true');
+    expect(inspector).toHaveAttribute('data-selected-step',steps[index]!.getAttribute('data-step'));
+  }
+});
+
 it('keeps list and canvas selection aligned while using keyboard tabs and reordering only custom steps',async()=>{
   render(<BookingJourneyComposerPage/>);
   const builder=tab('Journey Builder');builder.focus();fireEvent.keyDown(builder,{key:'ArrowRight'});

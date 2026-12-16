@@ -3,6 +3,8 @@ import {Link,useSearchParams} from 'react-router-dom';
 import type {InventoryService,OwnerInventory} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {defaultJourney,JourneyDocument,type JourneyContract,type OwnerJourney,type SaveJourney} from '@lumin/workflow';
+import {parseJourneyImport} from './JourneyTemplate';
+import {JourneyAvailability} from './JourneyAvailability';
 import {JourneyPayments} from './JourneyPayments';
 import {AppearanceEditor,useJourneyAppearance} from './JourneyAppearanceEditor';
 import {JourneyPhotos} from '@lumin/flow-ui/src/JourneyPresentation';
@@ -182,7 +184,8 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       try{parsed=JSON.parse(await readJourneyFile(file));}
       catch{throw new SettingsError('invalid');}
       if(!mounted.current)return;
-      const input=JourneyDocument.safeParse(parsed);
+      const input=parseJourneyImport(parsed,service,saved);
+      if(!input.success&&input.reason==='mode'){fail('Choose an offering that matches the example type used for these steps.');return;}
       if(!input.success){fail('This file is not a supported journey document. Export a journey JSON file from the composer first.');return;}
       if(input.data.serviceId!==service.id){fail('This journey belongs to a different offering. Select its original offering before importing.');return;}
       const result=await client.validateJourney(tenantId,input.data);
@@ -281,7 +284,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
   const publishHint=dirty||!snapshot.draft?'Save the draft before publishing.':published?'This draft is already published.':
     issues.length?'Resolve the listed issues before publishing.':!draftValid.success?'Check the step labels and rules.':'';
   const fileTools=<details className="jc-file-tools"><summary>Import or export journey JSON</summary>
-    <p>Import a previously exported document for this offering. The server checks its structure before it enters your draft. Save draft is required to store it.</p>
+    <p>Import an exported document for this offering or a steps template from a matching example. Templates merge into the saved steps. A full document replaces them in the editor. The server checks its structure before it enters your draft. Save draft is required to store it.</p>
     <p>Add photos in Photos &amp; calendar. The journey JSON contains steps only. Video and document attachments are unavailable.</p>
     <div className="jc-file-actions">
       <label>Import journey JSON<input type="file" aria-label="Import journey JSON" accept=".json,application/json"
@@ -359,6 +362,8 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       {locked&&!fatal&&<><p>Reloading replaces any unsaved changes with the latest saved draft.</p>
         <button type="button" onClick={()=>{edits.delete(key);reload();}}>Reload journey</button></>}
     </div>
+    {!fatal&&!locked&&<JourneyAvailability key={key+'/'+snapshot.revision+'/'+design.appearance.calendar} tenantId={tenantId} design={design.appearance.calendar}
+      client={client} service={service} workspace={snapshot} disabled={unavailable}/>}
     {!fatal&&!locked&&<AppearanceEditor model={design} name={service.name}/>}
     {!fatal&&!locked&&typeof client.journeyPaymentStatus==='function'&&<JourneyPayments client={client} tenant={tenantId}/>}
     {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">

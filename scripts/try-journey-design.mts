@@ -21,10 +21,103 @@ import {createOwnerBookingDetailReader} from '../apps/api/src/owner-bookings';
 import {createDetailingFixtureIdentity,detailingFixtureIdentityOrigin} from './detailing-owner-portal-fixture.mts';
 import {createFrontendServer} from './serve-frontend.mjs';
 import {syntheticSites} from './wave6-host.mts';
-import {ownerBrowser,button,heading} from './wave8-browser-host.mts';
+import {CalendarProof,formatMoney} from '@lumin/contracts';
+import {checkDetail,localMinute} from './wave8-reconciliation.mts';
+import {ownerBrowser,button,heading,link,shown,body} from './wave8-browser-host.mts';
 
-export async function chooseDesign({env,report,site,apiOrigin,checkoutOrigin,listen,pool,website,host,
-  websiteLocal,checkoutLocal,apiLocal,browser,request,proof,selfCheck}){
+async function checkAvailability(page,site,date,quantity,free){
+  const panel=page.locator('.jc-availability');
+  const time=date+'T17:00';
+  if(!await panel.evaluate(el=>el.open))await panel.locator('summary').click();
+  const start=panel.locator('input[name=start]');
+  if(await start.getAttribute('type')==='time'){
+    const datePicker=panel.getByRole('group',{name:'Booking date calendar'});
+    const label=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',dateStyle:'full'}).format(new Date(date+'T00:00:00Z'));
+    await datePicker.waitFor();
+    const day=datePicker.getByRole('button',{name:label,exact:true});
+    if(!await day.count())await datePicker.locator('.calendar-next').click();
+    await day.click();
+    assert.equal(await panel.locator('input[type=date]').inputValue(),date);
+    await start.fill('17:00');
+  }else await start.fill(time);
+  await panel.locator('input[name=quantity]').fill(String(quantity));
+  const [reply]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/owner-calendar/check'),
+    button(panel,'Check this time').click(),
+  ]);
+  assert.equal(reply.status(),200);
+  const proof=CalendarProof.parse((await reply.json()).data);
+  assert.equal(proof.tenantId,site.owner.tenant);
+  assert.equal(proof.serviceId,site.service.id);
+  assert.equal(localMinute(proof.start),time);
+  assert.equal(proof.quantity,quantity);
+  const available=quantity<=free;
+  assert.deepEqual(proof.options.map(o=>[o.resourceId,o.remaining]),available?[[site.service.resourceId,free]]:[]);
+  const status=panel.getByRole('status');
+  await shown(status,available?'Available':'Not available');
+  if(available)await shown(status,'Sunset cruiser · '+free+' seats free before booking');
+  console.log('Verified the Journey availability control at',time,'Aruba time for',quantity,'guests.',
+    available?free+' seats available.':'Insufficient seats.');
+}
+
+async function checkDraft(page,site,files,title){
+  const label=page.getByRole('region',{name:'Step inspector'}).getByLabel('Label',{exact:true});
+  assert.equal(await label.inputValue(),site.initial.draft.steps[0].label);
+  await page.getByText('Import or export journey JSON',{exact:true}).click();
+  await page.getByLabel('Import journey JSON',{exact:true}).setInputFiles(files.steps);
+  await shown(page,'Imported journey validated. Review it, then Save draft to store your changes.');
+  assert.equal(await label.inputValue(),title);
+  assert.equal((await site.read()).revision,site.initial.revision);
+  await button(page,'Test Journey').click();
+  await shown(page,'Validation passed.');
+  await button(page,'Save draft').click();
+  await shown(page,'Draft saved and verified.');
+  await page.reload();
+  assert.equal(await label.inputValue(),title);
+  const saved=await site.read();
+  assert.equal(saved.draft.steps[0].label,title);
+  assert.equal(saved.revision,site.initial.revision+1);
+  assert.equal(saved.activeVersionId,site.initial.activeVersionId);
+  assert.deepEqual(saved.versions,site.initial.versions);
+  console.log('Verified a Journey label edit, server validation and saved draft after reload. The published journey stayed unchanged.');
+}
+
+async function verifyBooking(page,item,date){
+  await page.bringToFront();
+  await link(page,'Bookings').click();
+  const list=page.getByTestId('operations-list');
+  await shown(list,'1 of 1 bookings');
+  assert.equal(new URL(page.url()).pathname,'/bookings');
+  assert.deepEqual(await list.getByRole('link').allTextContents(),[item.reference]);
+  await link(list,item.reference).click();
+  await checkDetail(page,item,'Confirmed · Upcoming');
+  await link(body(page),'View on calendar').click();
+  const event=page.locator('button.calendar-event').filter({hasText:'Confirmed'}).filter({hasText:item.site.service.name});
+  await event.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('date'),localMinute(item.start).slice(0,10));
+  await page.reload();
+  await event.click();
+  const popup=page.getByRole('dialog');
+  await shown(popup,item.id);
+  await shown(popup,'Confirmed');
+  await link(popup,'Open booking').click();
+  await heading(page,item.reference);
+  await link(page,'Payments').click();
+  await shown(page,'1 of 1 payment records');
+  await link(page,'Open payment information for '+item.reference).click();
+  await heading(page,'Payment details');
+  const payment=page.getByRole('region',{name:'Payment record'});
+  await shown(payment,formatMoney({amount:item.quote.due,currency:'USD'},'en-US','code'));
+  await shown(payment,'Simulated provider');
+  assert.equal(localMinute(item.start),date+'T17:00');
+  await page.goto(new URL('/embed?service='+item.site.service.id,page.url()).href,{waitUntil:'domcontentloaded'});
+  await checkAvailability(page,item.site,date,6,item.site.service.capacity-6);
+  await checkAvailability(page,item.site,date,item.site.service.capacity-5,item.site.service.capacity-6);
+  console.log('Owner portal verified the guest reference, contact, payment, and calendar event after reload.',item.reference);
+}
+
+export async function withDesigner({env,report,site,date,apiOrigin,checkoutOrigin,listen,pool,website,host,
+  websiteLocal,checkoutLocal,apiLocal,browser,request,proof,selfCheck},runGuest){
   const cwd=resolve('apps/portal'),dist=join(report,'portal');
   assert.ok(!(await readdir(cwd)).some(f=>/^\.env(?:\.local|\.production(?:\.local)?)?$/.test(f)),'Use a clean portal without .env overrides.');
   execFileSync(process.execPath,[resolve('node_modules/vite/bin/vite.js'),'build','--outDir',dist,'--logLevel','error'],{
@@ -51,12 +144,17 @@ export async function chooseDesign({env,report,site,apiOrigin,checkoutOrigin,lis
     }));
     return {...identity,identityLocal,apiLocal};
   }
-  let code='';
+  const previewModule=selfCheck?await import('./try-journey-preview.mts'):null;
+  const files=previewModule?await previewModule.exportPreviewFiles(browser):null;
   const sites=new Map([[site.origin,websiteLocal+'/'+syntheticSites.indexOf(site.origin)]]);
   await ownerBrowser({browser,request,apiOrigin,authOrigin:detailingFixtureIdentityOrigin,ownerOrigin,proof,report,
-    login,sites,checkoutOrigin,checkoutLocal,guestLocal:apiLocal,persist:async()=>{}},site,async({page,context})=>{
+    login,sites,trialDrafts:true,checkoutOrigin,checkoutLocal,guestLocal:apiLocal,persist:async()=>{}},site,async({page,context})=>{
     await page.goto(ownerOrigin+'/embed?service='+site.service.id);
     await heading(page,'Booking Journey Composer');
+    if(selfCheck){
+      await checkDraft(page,site,files,previewModule.previewTitle);
+      await checkAvailability(page,site,date,6,site.service.capacity);
+    }
     await button(page,'Website & installation').click();
     const root=page.getByRole('region',{name:'Website adaptation'});
     const preview=root.getByRole('textbox',{name:'Installation code',exact:true});
@@ -73,12 +171,10 @@ export async function chooseDesign({env,report,site,apiOrigin,checkoutOrigin,lis
     await test.waitFor();
     const look=root.locator('.journey-look').first();
     await look.locator('summary').click();
-    await look.getByRole('button',{name:/Month/}).click();
     if(selfCheck){
-      const buffer=await look.getByRole('button',{name:/Month/}).screenshot();
-      await look.getByLabel('Add photos',{exact:true}).setInputFiles({name:'calendar.png',mimeType:'image/png',buffer});
-      await look.getByLabel('Photo 1 description').fill('Local trial image');
-    }
+      await look.getByLabel('Import design JSON',{exact:true}).setInputFiles(files.design);
+      await look.getByText(/Design imported for review/).waitFor();
+    }else await look.getByRole('button',{name:/Month/}).click();
     await button(look,'Apply design').click();
     await look.getByText(/Design saved on this device/).waitFor();
     const start=button(root,'Download test booking HTML');
@@ -89,7 +185,7 @@ export async function chooseDesign({env,report,site,apiOrigin,checkoutOrigin,lis
         const note=document.createElement('p');
         note.setAttribute('role','note');
         note.style.cssText='padding:12px;background:#eef2ff;border-radius:12px;color:#25225c;font-weight:600';
-        note.textContent='Local trial · Pick a calendar and add photos here. Select Apply design, then scroll down to Download test booking HTML. Your test booking will open automatically. Closing the trial clears your data.';
+        note.textContent='Local trial · Pick a calendar and add photos here. Select Apply design, then scroll down to Download test booking HTML. Your test booking will open automatically. Return to Bookings in this window after confirmation. Draft edits save separately in this trial. Publishing is disabled. Close both windows to discard the trial.';
         el.querySelector('summary').after(note);
       });
       await look.scrollIntoViewIfNeeded();
@@ -98,13 +194,17 @@ export async function chooseDesign({env,report,site,apiOrigin,checkoutOrigin,lis
     const downloaded=page.waitForEvent('download',{timeout:selfCheck?12000:0,
       predicate:file=>file.suggestedFilename()==='lumin-test-booking.html'});
     if(selfCheck)await start.click();
-    const file=await downloaded;
-    code=await readFile(await file.path(),'utf8');
+    const file=await downloaded.catch(error=>{
+      if(!selfCheck&&page.isClosed())return null;
+      throw error;
+    });
+    if(!file)return;
+    const code=await readFile(await file.path(),'utf8');
     assert.equal(code,await test.inputValue());
     assert.ok(code.includes('const {mountBooking}')&&code.includes(site.siteId)&&code.includes(checkoutOrigin+'/journey-embed.js'));
     if(selfCheck)assert.ok(code.includes('Local trial image'));
     await file.delete();
+    // Stay in the authenticated owner callback throughout the separate guest session.
+    await runGuest(code,{page,verifyBooking:item=>verifyBooking(page,item,date)});
   });
-  assert.ok(code);
-  return code;
 }

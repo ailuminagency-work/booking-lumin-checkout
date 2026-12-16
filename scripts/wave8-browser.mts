@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {wallMinute} from '../apps/portal/src/connected/calendar-time';
 import {formatMoney} from '@lumin/contracts';
 import {alertContrast,body,button,dialog,field,heading,keyboard,link,nav,ownerBrowser,shown} from './wave8-browser-host.mts';
 import {contacts} from './wave8-contacts.mts';
@@ -295,6 +296,24 @@ async function journeyInstallation(test,harness,site,allowlisted){
   await page.goto(ownerOrigin+'/embed?service='+site.service.id);
   await heading(page,'Booking Journey Composer');
   if(allowlisted){
+    const schedule=page.locator('.jc-availability');
+    await schedule.locator('summary').click();
+    const time=schedule.locator('input[name=start]');
+    const zone=(await schedule.locator('summary span').textContent()).trim();
+    const booked=wallMinute(harness.rows.move.start,zone);
+    const countChecks=()=>test.trace.filter(([method,path,status])=>
+      method==='POST'&&path==='/api/owner-calendar/check'&&status===200).length;
+    const previous=countChecks();
+    await time.fill(booked);
+    await button(schedule,'Check this time').click();
+    await schedule.getByText('Not available',{exact:true}).waitFor({timeout:8000});
+    await time.fill(harness.rows.day[5]+booked.slice(10));
+    assert.equal(await schedule.locator('[role=status] strong').count(),0);
+    await button(schedule,'Check this time').click();
+    await schedule.getByText('Available',{exact:true}).waitFor({timeout:8000});
+    assert.equal(countChecks(),previous+2);
+    await schedule.locator('summary').click();
+    check('Journey checked an occupied and a free start against the owner API and cleared the old result on date change.');
     const payments=page.locator('.journey-merchant');
     await payments.locator('summary').click();
     await button(payments,'Check payment connections').click();
@@ -339,6 +358,24 @@ async function journeyInstallation(test,harness,site,allowlisted){
     await look.locator('figure img[alt^="Sunset"]').waitFor();
     await button(look,'Apply design').click();
     await look.getByText(/Design saved on this device/).waitFor();
+    const transfer=page.waitForEvent('download',{timeout:8000});
+    await button(look,'Download design JSON').click();
+    const exported=await transfer;
+    assert.equal(exported.suggestedFilename(),'booking-lumin-design.json');
+    const stream=await exported.createReadStream(),parts=[];
+    for await(const chunk of stream)parts.push(chunk);
+    const buffer=Buffer.concat(parts);
+    assert.ok(buffer.length>100&&buffer.length<1300000);
+    await button(look,'Reset design').click();
+    await button(look,'Apply design').click();
+    await look.getByText(/Design saved on this device/).waitFor();
+    await look.getByLabel('Import design JSON',{exact:true}).setInputFiles({
+      name:'booking-lumin-design.json',mimeType:'application/json',buffer});
+    await look.getByText(/Design imported for review/).waitFor({timeout:8000});
+    assert.equal(await preview.count(),0);
+    await button(look,'Apply design').click();
+    await look.getByText(/Design saved on this device/).waitFor();
+    check('Browser downloaded the applied design, reset it and restored the file through the reviewed import.');
     await page.reload();
     await heading(page,'Booking Journey Composer');
     await button(page,'Website & installation').click();
