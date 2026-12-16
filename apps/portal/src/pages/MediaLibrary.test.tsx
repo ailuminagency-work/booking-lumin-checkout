@@ -15,11 +15,11 @@ describe("Demo media library", () => {
     expect(note.textContent).not.toMatch(/connected storage/i);
   });
 
-  it("says inside each Manage disclosure that the asset cannot be changed here, and offers no control", () => {
+  it("says inside each metadata disclosure that the asset cannot be changed here, and offers no control", () => {
     render(<PortalProvider ctx={demoContext}><MediaLibraryPage /></PortalProvider>);
     const first = portalMediaLibrary[0]!;
     const article = screen.getByTestId(`asset-${first.asset.id}`);
-    const manage = within(article).getByLabelText(`Manage ${first.label}`);
+    const manage = within(article).getByLabelText(`View metadata for ${first.label}`);
     fireEvent.click(manage);
     const panel = manage.closest("details")!;
     expect(panel).toHaveTextContent("Replacing or deleting this asset and copying its file URL are not available yet.");
