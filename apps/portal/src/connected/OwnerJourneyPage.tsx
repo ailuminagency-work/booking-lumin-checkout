@@ -29,6 +29,16 @@ const messages={
 };
 const kind=(error:unknown)=>error instanceof SettingsError?error.kind:'dependency';
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+const maxJourneyFileSize=64*1024;
+function readJourneyFile(file:File):Promise<string>{
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>typeof reader.result==='string'?resolve(reader.result):reject(new Error('Invalid file'));
+    reader.onerror=()=>reject(new Error('Unreadable file'));
+    reader.onabort=()=>reject(new Error('File read cancelled'));
+    reader.readAsText(file);
+  });
+}
 
 export function OwnerJourneyPage(props:Props){
   const [params,select]=useSearchParams();
@@ -93,7 +103,7 @@ function SettingsLegacyLink({shown}:{shown:(value:boolean)=>void}){
 }
 
 function JourneyHeading({children}:{children?:React.ReactNode}){
-  return <header className="jc-header"><div><p className="catalog-kicker">Business / Booking Form · Staging</p>
+  return <header className="jc-header"><div><p className="catalog-kicker">Business / Booking Journey · Staging</p>
     <h1>Booking Journey Composer</h1><p>Design and validate the steps customers see when they book an offering.</p></div>
     {children&&<div className="jc-header-actions">{children}</div>}
   </header>;
@@ -119,7 +129,8 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
   const [preview,show]=useState<{contract:JourneyContract;versionId?:string}>();
   const [issues,setIssues]=useState(snapshot.issues);
   const [size,resize]=useState(1280);
-  const notice=useRef<HTMLDivElement>(null),pending=useRef(false),dialogOpener=useRef<Element|null>(null);
+  const notice=useRef<HTMLDivElement>(null),pending=useRef(false),dialogOpener=useRef<Element|null>(null),mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const saved=snapshot.draft??initial;
   const dirty=!same(saved,draft);
   const active=snapshot.versions.find(v=>v.versionId===snapshot.activeVersionId);
@@ -149,6 +160,56 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     window.addEventListener('beforeunload',warn);
     return ()=>window.removeEventListener('beforeunload',warn);
   },[dirty]);
+  function checkContract(contract:JourneyContract|null){
+    if(contract&&(contract.inventoryRevision!==snapshot.inventoryRevision||contract.calendarRevision!==snapshot.calendarRevision||
+      contract.timezone!==snapshot.timezone||
+      (pickup&&contract.steps.find(s=>s.kind==='pickup_location')?.choices[0]?.label!==pickup.name)))
+      throw new SettingsError('stale');
+  }
+  async function importFile(file:File){
+    if(locked||pending.current||dirty)return;
+    clear();
+    if(file.size>maxJourneyFileSize||!file.name.toLowerCase().endsWith('.json')){
+      fail('Choose a journey JSON file, up to 64 KB.');notice.current?.focus();return;
+    }
+    pending.current=true;setBusy('Checking imported journey…');
+    try{
+      let parsed:unknown;
+      try{parsed=JSON.parse(await readJourneyFile(file));}
+      catch{throw new SettingsError('invalid');}
+      if(!mounted.current)return;
+      const input=JourneyDocument.safeParse(parsed);
+      if(!input.success){fail('This file is not a supported journey document. Export a journey JSON file from the composer first.');return;}
+      if(input.data.serviceId!==service.id){fail('This journey belongs to a different offering. Select its original offering before importing.');return;}
+      const result=await client.validateJourney(tenantId,input.data);
+      if(!mounted.current)return;
+      checkContract(result.contract);
+      if(!result.contract||result.issues.length){
+        fail('Import rejected by journey validation. '+(result.issues.join(' ')||'The server did not return a verified contract.'));
+        return;
+      }
+      change(input.data);
+      setValidation(result.contract);
+      announce(same(saved,input.data)?'Imported journey matches the current draft. No changes made.':'Imported journey validated. Review it, then Save draft to store your changes.');
+    }catch(e){
+      if(!mounted.current)return;
+      const problem=kind(e);
+      fail(problem==='invalid'?'Could not read a valid journey JSON file. Choose a different file.':messages[problem]);
+      if(problem==='stale'||problem==='session'||problem==='forbidden')lock(true);
+    }finally{
+      pending.current=false;
+      if(mounted.current){setBusy('');requestAnimationFrame(()=>notice.current?.focus());}
+    }
+  }
+  function exportFile(){
+    if(!draftValid.success||locked||pending.current)return;
+    const url=URL.createObjectURL(new Blob([JSON.stringify(draftValid.data,null,2)+'\n'],{type:'application/json'}));
+    const link=window.document.createElement('a');
+    link.href=url;link.download='booking-journey-'+service.id+'.json';
+    window.document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    announce('Journey JSON prepared for download. No booking or payment data is included.');
+  }
   async function perform(action:SaveJourney['action']|'validate'|'preview'|'review'){
     if(locked||pending.current)return;
     confirm(undefined);
@@ -164,10 +225,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     try{
       if(action==='validate'||action==='preview'||action==='review'){
         const result=await client.validateJourney(tenantId,draft);
-        if(result.contract&&(result.contract.inventoryRevision!==snapshot.inventoryRevision||
-          result.contract.calendarRevision!==snapshot.calendarRevision||result.contract.timezone!==snapshot.timezone||
-          (pickup&&result.contract.steps.find(s=>s.kind==='pickup_location')?.choices[0]?.label!==pickup.name)))
-          throw new SettingsError('stale');
+        checkContract(result.contract);
         setIssues(result.issues);
         if(result.contract){
           setValidation(result.contract);
@@ -218,6 +276,16 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
   const saveBlocked=unavailable||!draftValid.success||(!dirty&&!!snapshot.draft);
   const publishHint=dirty||!snapshot.draft?'Save the draft before publishing.':published?'This draft is already published.':
     issues.length?'Resolve the listed issues before publishing.':!draftValid.success?'Check the step labels and rules.':'';
+  const fileTools=<details className="jc-file-tools"><summary>Import or export journey JSON</summary>
+    <p>Import a previously exported document for this offering. The server checks its structure before it enters your draft. Save draft is required to store it.</p>
+    <p>Image, video and document attachments are not supported by this journey contract.</p>
+    <div className="jc-file-actions">
+      <label>Import journey JSON<input type="file" aria-label="Import journey JSON" accept=".json,application/json"
+        disabled={unavailable||dirty} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void importFile(file);}}/></label>
+      <button type="button" disabled={unavailable||!draftValid.success} onClick={exportFile}>Export journey JSON</button>
+    </div>
+    {dirty&&<p>Save or discard the current edits before importing another journey.</p>}
+  </details>;
   const date=(value:string)=>new Date(value).toLocaleString(undefined,{timeZone:snapshot.timezone});
   const settings=<section className="jc-panel jc-full-panel">
     <h2>Journey settings</h2><p>{service.name} · {modeNames[service.mode]}</p>
@@ -289,7 +357,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     </div>
     {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">
       <JourneyEditor document={draft} service={service} change={change} contract={contract} resource={unit}
-        validate={()=>void perform('validate')} canValidate={draftValid.success} settings={settings} history={versions}
+        validate={()=>void perform('validate')} canValidate={draftValid.success} settings={settings} history={versions} fileTools={fileTools}
         validationState={editorHint} publicationState={publicationState}/>
     </fieldset>}
     {decision&&<JourneyDialog title={decision==='publish'?'Publish this form?':'Restore this publication?'} close={closeDecision}>

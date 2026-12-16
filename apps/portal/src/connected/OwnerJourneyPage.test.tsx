@@ -306,3 +306,40 @@ it('keeps Rollback, Refresh and Website & installation unusable while the draft 
   }finally{vi.unstubAllEnvs();}
 // Two full save-and-publish rounds: leave room for a busy machine.
 },15000);
+
+
+it('opens direct authoring from the builder and stores the edited question only through the owner API',async()=>{
+  const {writes,read}=await start();
+  await screen.findByRole('tab',{name:'Journey Builder'});
+  click('Add question');fill('Access instructions');
+  fireEvent.click(screen.getByRole('checkbox',{name:'Required'}));
+  expect(within(screen.getByRole('region',{name:'Scrollable booking flow'})).getByRole('button',{name:/Access instructions/})).toBeVisible();
+  expect(writes).toHaveLength(0);
+  click('Save draft');await screen.findByText('Draft saved and verified.');
+  expect(read().draft?.steps.find(s=>s.kind==='question')).toMatchObject({label:'Access instructions',required:true});
+});
+it('rejects malformed, foreign and server-invalid journey files and imports a validated same-offering draft without writing',async()=>{
+  const {writes,read,trace}=await start();
+  await screen.findByRole('tab',{name:'Journey Builder'});
+  const summary=screen.getByText('Import or export journey JSON');
+  // jsdom does not toggle details with a synthetic click.
+  summary.closest('details')!.open=true;
+  const file=screen.getByLabelText('Import journey JSON');
+  const upload=(content:string,name='journey.json')=>fireEvent.change(file,{target:{files:[new File([content],name,{type:'application/json'})]}});
+  upload('not JSON');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not read a valid journey JSON file');
+  upload(JSON.stringify({...defaultJourney(service),serviceId:id(99)}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('different offering');
+  const original=defaultJourney(service),invalid={...original,steps:original.steps.filter(s=>s.kind!=='payment')};
+  upload(JSON.stringify(invalid));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Import rejected by journey validation');
+  expect(writes).toHaveLength(0);expect(read().draft).toBeNull();
+  const changed={...original,steps:original.steps.map(s=>s.kind==='service'?{...s,label:'Imported journey label'}:s)};
+  upload(JSON.stringify(changed));
+  await screen.findByText('Imported journey validated. Review it, then Save draft to store your changes.');
+  expect(label()).toHaveValue('Imported journey label');
+  expect(file).toBeDisabled();expect(writes).toHaveLength(0);
+  expect(trace.filter(v=>v==='POST /api/owner-journey/validate')).toHaveLength(2);
+  click('Save draft');await screen.findByText('Draft saved and verified.');
+  expect(read().draft).toEqual(changed);expect(writes).toHaveLength(1);
+});

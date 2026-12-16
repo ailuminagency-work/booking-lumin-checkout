@@ -423,7 +423,7 @@ export function ConnectedPortal({
  // The workspace title: the identity-verified owner name where the owner setup identity read is live, otherwise the
  // business name of the operations snapshot, read on Home. Both verify the owner before any name is shown.
  const workspaceName=tenant?(wave1?membershipLabel(tenant):businessName??`Business ${tenant}`):"Business Portal";
- return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" showNavigation={signedIn} showPayments={paymentsAvailable} connectedDestinations={connectedDestinations} tenantName={workspaceName} roleLabel={signedIn ? friendlyRole(role) : "Signed out"}>
+ return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" showNavigation={signedIn} showPayments={paymentsAvailable} connectedDestinations={connectedDestinations} connectedCapabilities={{journey:journeyEnabled&&role==='BUSINESS_OWNER'}} tenantName={workspaceName} roleLabel={signedIn ? friendlyRole(role) : "Signed out"}>
   {signedIn && import.meta.env.VITE_RUNTIME_ENV === "staging" && <p className="note-banner" role="note">STAGING / TEST — connected workspace. Use test data only.</p>}
   {!client ? <section><h1>Business Portal</h1><p role="alert">Connected mode configuration is missing or invalid.</p></section> : !signedIn ?
    <ConnectedSignIn resumeEnabled={wave1} email={email} password={password} busy={busy} error={error} staging={staging}

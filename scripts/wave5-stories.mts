@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {checkLocation,journeyControls} from './wave5-controls.mts';
 import {pinned} from './wave5-reconciliation.mts';
 
@@ -24,7 +25,7 @@ export async function detailingJourney(actions){
   const {button,field,link,title,edit,read,validate,publish,save,custom,label,row}=ui;
   // The composer's own tabs, located as wave5-controls does. (`tab` below is the second browser tab.)
   const composerTab=name=>page.getByRole('tab',{name,exact:true});
-  await keys(link('Booking Form'));
+  await keys(link('Booking Journey'));
   await ui.ready();
   assert.ok(actions.assetRequests.some(path=>/OwnerJourneyPage-/.test(path)));
   assert.ok(!actions.assetRequests.some(path=>/OwnerInventoryPage-/.test(path)));
@@ -37,6 +38,38 @@ export async function detailingJourney(actions){
   await ui.ready();
   assert.equal((await read()).revision,0);
   await inspect('auto-overview');
+  // Verify the actual download, strict same-offering upload, server validation,
+  // protected operation rejection and direct authoring before any saved mutation.
+  await page.getByText('Import or export journey JSON',{exact:true}).click();
+  await inspect('auto-file-controls');
+  const imported=field('Import journey JSON');
+  const downloadPromise=page.waitForEvent('download');
+  await button('Export journey JSON').click();
+  const archive=await downloadPromise;
+  const original=JSON.parse(await readFile(await archive.path(),'utf8'));
+  assert.equal(original.serviceId,service.id);
+  assert.deepEqual(original.steps.map(s=>s.kind),['service','package','vehicle','addons','location','mobile_address','availability','quote','hold','name','email','phone','review','payment','confirmation']);
+  const upload=async doc=>imported.setInputFiles({name:'journey.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))});
+  await upload({...original,serviceId:rental.tenant});
+  await page.getByText(/This journey belongs to a different offering/).waitFor();
+  await upload({...original,steps:original.steps.filter(s=>s.kind!=='payment')});
+  await page.getByText(/Import rejected by journey validation/).waitFor();
+  assert.equal((await read()).draft,null);
+  const replacement={...original,steps:original.steps.map(s=>s.kind==='service'?{...s,label:'Imported booking journey'}:s)};
+  await upload(replacement);
+  await ui.message('Imported journey validated. Review it, then Save draft to store your changes.');
+  assert.equal(await title.inputValue(),'Imported booking journey');
+  assert.equal(await imported.isDisabled(),true);
+  await ui.settingsAction('Discard changes');
+  assert.equal(await title.inputValue(),service.name);
+  await button('Add question').click();
+  const directQuestion=page.locator('[data-selected-step^="custom_"]');
+  await label(directQuestion).fill('Direct question from builder');
+  assert.equal(await custom.count(),1);
+  await ui.settingsAction('Discard changes');
+  assert.equal(await custom.count(),0);
+  assert.equal(writes.length,0);
+  check('A · Real JSON download, wrong-offering and protected-step rejection, server-validated import, direct authoring, and discard without a write');
   const canvas=page.getByRole('region',{name:'Journey canvas'});
   for(const width of [1280,390]){
     await page.setViewportSize({width,height:950});

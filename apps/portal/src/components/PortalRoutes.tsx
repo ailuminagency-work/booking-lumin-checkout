@@ -51,7 +51,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="operator" element={page("Booking Lumin Operator AI", <OperatorPage />)} />
     <Route path="analytics" element={analytics ?? page("Analytics", <AnalyticsPage />)} />
     {/* The connected composer answers at /embed; the demo composer's path leads there instead of a dead end. */}
-    <Route path="booking-journey" element={!demo&&journey?<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}}/>:page("Booking Journey", <BookingJourneyComposerPage />)} />
+    <Route path="booking-journey" element={!demo&&journey?<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}}/>:demo?<BookingJourneyComposerPage/>:<UnavailablePage title="Booking Journey"><p>The connected journey editor requires an enabled owner journey service, inventory and calendar. The local example cannot save to this business.</p>{embed&&<Link to="/embed">Open existing booking forms</Link>}</UnavailablePage>} />
     <Route path="customers" element={operations ?? page("Customers", <CustomersPage />)} />
     <Route path="customers/:customerId" element={operations ?? <UnavailablePage title="Customer detail" />} />
     <Route path="leads/:leadId" element={operations ?? <UnavailablePage title="Lead detail" />} />

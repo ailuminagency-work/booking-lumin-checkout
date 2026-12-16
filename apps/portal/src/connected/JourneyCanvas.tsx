@@ -1,4 +1,4 @@
-import {useRef} from 'react';
+import {useEffect,useRef} from 'react';
 import type {JourneyStep} from '@lumin/workflow';
 import {PortalIcon} from '../components/icons';
 
@@ -21,6 +21,15 @@ export function StepIcon({step}:{step:JourneyStep}){
 export function JourneyCanvas({steps,active,select,jumpSelect,zoom,resize}:{steps:JourneyStep[];active:string;select:(id:string)=>void;jumpSelect:(id:string)=>void;zoom:number;resize:(n:number)=>void}){
   const viewport=useRef<HTMLDivElement>(null),map=useRef<HTMLDetailsElement>(null);
   const nodes=useRef(new Map<string,HTMLButtonElement>());
+  // Selecting from the step list also reveals the corresponding graph node.
+  // Scroll the canvas itself rather than the surrounding page.
+  useEffect(()=>{
+    const canvas=viewport.current,node=nodes.current.get(active);
+    if(!canvas||!node||!canvas.getClientRects().length)return;
+    const frame=canvas.getBoundingClientRect(),box=node.getBoundingClientRect();
+    if(box.top<frame.top)canvas.scrollTop+=box.top-frame.top-12;
+    else if(box.bottom>frame.bottom)canvas.scrollTop+=box.bottom-frame.bottom+12;
+  },[active,zoom]);
   function jump(id:string){
     const canvas=viewport.current,node=nodes.current.get(id);
     if(!canvas||!node)return;

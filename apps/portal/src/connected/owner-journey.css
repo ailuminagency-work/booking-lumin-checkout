@@ -103,3 +103,26 @@
   .owner-journey .jc-tabs [role=tab] { justify-content:flex-start; font-size:12px; padding-inline:4px; }
   .owner-journey .jc-step-list { max-height:16rem; }
 }
+
+/* Authoring controls live beside the map, not hidden in the settings pane. */
+.owner-journey .jc-authoring { display:flex; align-items:center; flex-wrap:wrap; gap:12px 16px; padding:12px 14px; margin-bottom:12px; }
+.owner-journey .jc-authoring > div:first-child { flex:1 1 16rem; min-width:0; }
+.owner-journey .jc-authoring strong { display:block; }
+.owner-journey .jc-authoring p,.owner-journey .jc-editor-help { margin:4px 0 0; color:var(--jc-quiet); font-size:13px; }
+.owner-journey .jc-authoring-actions,.owner-journey .jc-file-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+.owner-journey .jc-authoring-actions button { min-height:44px; }
+.owner-journey .jc-file-tools { flex:1 0 100%; min-width:0; border-top:1px solid var(--jc-line); padding-top:4px; }
+.owner-journey .jc-file-tools summary { min-height:44px; padding-block:10px; cursor:pointer; color:#5030c5; font-size:13px; font-weight:650; }
+.owner-journey .jc-file-tools label { flex:1 1 15rem; min-width:0; margin:0; }
+.owner-journey .jc-file-tools input[type=file] { max-width:100%; min-width:0; width:100%; }
+.owner-journey .jc-file-tools p { margin:6px 0; }
+.owner-journey .jc-inspector h2:focus-visible { outline:3px solid var(--jc-violet); outline-offset:3px; border-radius:3px; }
+.owner-journey .jc-step,.owner-journey .jc-node { min-height:44px; transition:background-color 120ms ease,border-color 120ms ease; }
+@media (prefers-reduced-motion:reduce) {
+  .owner-journey .jc-step,.owner-journey .jc-node { transition:none; }
+}
+
+.owner-journey .jc-file-tools input[type=file] { padding:4px 8px; }
+.owner-journey .jc-file-tools input[type=file]::file-selector-button { font:inherit; font-weight:650; color:#5030c5; background:var(--jc-selected); border:1px solid #c4b1f7; border-radius:6px; padding:8px 10px; margin-inline-end:8px; cursor:pointer; }
+.owner-journey .jc-file-tools input[type=file]:disabled::file-selector-button { cursor:not-allowed; }
+.owner-journey .jc-file-tools input[type=file]:not(:disabled)::file-selector-button:hover { background:#e0d8fe; }

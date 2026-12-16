@@ -182,7 +182,7 @@ export async function exerciseJourneys(fixture){
     const failurePage=await ownerPage(rental);
     const before=writes.length;
     faults.journeyAsset=true;
-    await link('Booking Form',failurePage.getByRole('navigation',{name:'Portal sections'})).click();
+    await link('Booking Journey',failurePage.getByRole('navigation',{name:'Portal sections'})).click();
     const openingError=failurePage.getByRole('alert').filter({hasText:'This page could not be opened'});
     await openingError.waitFor();
     assert.ok(faults.journeyAssetFaults>0);

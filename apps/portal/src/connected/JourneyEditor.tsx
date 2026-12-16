@@ -1,4 +1,4 @@
-import {useRef,useState,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import type {InventoryService} from '@lumin/contracts';
 import type {JourneyContract,JourneyDocument,JourneyStep} from '@lumin/workflow';
 import {JourneyCanvas,StepIcon,conditionLabel,stepType} from './JourneyCanvas';
@@ -6,20 +6,20 @@ import {JourneyTabs,type JourneyView} from './JourneyTabs';
 
 type Props={service:InventoryService;document:JourneyDocument;change:(next:JourneyDocument)=>void;
   validate:()=>void;contract?:JourneyContract;settings:ReactNode;history:ReactNode;validationState:string;
-  publicationState:string;canValidate:boolean;resource?:string};
+  publicationState:string;canValidate:boolean;resource?:string;fileTools?:ReactNode};
 const custom=(s?:JourneyStep)=>s?.kind==='note'||s?.kind==='question';
 const newId=()=>'custom_'+crypto.randomUUID().replaceAll('-','').slice(0,12);
 const library=[['question','Custom question','Collect a short text answer.'],
   ['note','Information note','Show an instruction without collecting an answer.']] as const;
 
-export function JourneyEditor({service,document,change,validate,contract,settings,history,validationState,publicationState,canValidate,resource}:Props){
+export function JourneyEditor({service,document,change,validate,contract,settings,history,validationState,publicationState,canValidate,resource,fileTools}:Props){
   const {steps}=document;
   const [view,selectView]=useState<JourneyView>('builder');
   const [selected,select]=useState(steps[0]?.id??'');
   const [zoom,resize]=useState(100);
   const [pane,setPane]=useState<'steps'|'canvas'|'inspector'>('steps');
   const labelRef=useRef<HTMLInputElement>(null),libraryTitle=useRef<HTMLHeadingElement>(null),dragged=useRef<string>();
-  const paneNav=useRef<HTMLDivElement>(null),inspectorTitle=useRef<HTMLHeadingElement>(null);
+  const inspectorTitle=useRef<HTMLHeadingElement>(null),list=useRef<HTMLOListElement>(null);
   const index=Math.max(0,steps.findIndex(step=>step.id===selected));
   const step=steps[index]!;
   const total=steps.filter(custom).length;
@@ -36,10 +36,24 @@ export function JourneyEditor({service,document,change,validate,contract,setting
   const validatedStep=contract?.steps.find(s=>s.id===step.id);
   function focusLabel(){requestAnimationFrame(()=>labelRef.current?.focus());}
   function inspect(id:string){
-    select(id);
-    if(paneNav.current?.getClientRects().length){
-      setPane('inspector');requestAnimationFrame(()=>inspectorTitle.current?.focus());
-    }
+    select(id);setPane('inspector');
+    // On tablet the inspector sits below both panels, and on narrow screens
+    // it is a separate pane. Bring it into view on every screen size.
+    requestAnimationFrame(()=>{
+      inspectorTitle.current?.focus({preventScroll:true});
+      inspectorTitle.current?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+    });
+  }
+  useEffect(()=>{
+    const container=list.current;
+    const item=container?.querySelector<HTMLLIElement>('[data-step="'+step.id+'"]');
+    if(!container||!item||!container.getClientRects().length)return;
+    const box=container.getBoundingClientRect(),row=item.getBoundingClientRect();
+    if(row.top<box.top)container.scrollTop+=row.top-box.top;
+    else if(row.bottom>box.bottom)container.scrollTop+=row.bottom-box.bottom;
+  },[step.id,view,pane]);
+  function add(kind:'question'|'note'){
+    insert({kind,id:newId(),label:'',condition:null,required:false});
   }
   function update(patch:Partial<JourneyStep>){
     change({...document,steps:steps.map(s=>s.id===step.id?{...s,...patch}:s)});
@@ -66,13 +80,24 @@ export function JourneyEditor({service,document,change,validate,contract,setting
       <p>{total} of 10 custom steps. Custom steps appear before review; required booking steps come from the offering.</p>
       <div className="jc-library">{library.map(([kind,title,description])=><article key={kind}>
         <div><h3>{title}</h3><p>{description}</p></div>
-        <button type="button" disabled={!canAdd} onClick={()=>insert({kind,id:newId(),label:'',condition:null,required:false})}>
+        <button type="button" disabled={!canAdd} onClick={()=>add(kind)}>
           {kind==='question'?'Add question':'Add note'}
         </button>
       </article>)}</div>
     </section>;
-    return <div className="jc-builder" data-pane={pane}>
-      <div className="jc-mobile-panes" ref={paneNav} role="group" aria-label="Builder panels">
+    return <>
+      <section className="jc-authoring jc-panel" aria-label="Journey authoring">
+        <div><strong>Edit your booking flow</strong><p>Select a step from the list or map to edit its settings. Add customer questions and notes before review.</p></div>
+        <div className="jc-authoring-actions">
+          <button type="button" onClick={()=>inspect(step.id)}>Edit selected step</button>
+          <button type="button" disabled={!canAdd} onClick={()=>add('question')}>Add question</button>
+          <button type="button" disabled={!canAdd} onClick={()=>add('note')}>Add note</button>
+        </div>
+        {!canAdd&&<p>Custom step limit reached, or the required review step is missing.</p>}
+        {fileTools}
+      </section>
+      <div className="jc-builder" data-pane={pane}>
+      <div className="jc-mobile-panes" role="group" aria-label="Builder panels">
         {([['steps','Steps'],['canvas','Canvas'],['inspector','Inspector']] as const).map(([key,name])=>
           <button type="button" key={key} aria-pressed={key===pane} onClick={()=>setPane(key)}>{name}</button>)}
       </div>
@@ -80,7 +105,7 @@ export function JourneyEditor({service,document,change,validate,contract,setting
         <header className="jc-panel-head"><div><h2>Steps</h2><p>{steps.length} steps · {total} custom</p></div>
           <button type="button" onClick={()=>{selectView('library');requestAnimationFrame(()=>libraryTitle.current?.focus());}}>+ Add step</button>
         </header>
-        <ol className="jc-step-list">{steps.map((item,i)=><li key={item.id} data-step={item.id} draggable={custom(item)}
+        <ol className="jc-step-list" ref={list}>{steps.map((item,i)=><li key={item.id} data-step={item.id} draggable={custom(item)}
           onDragStart={e=>{
             if(!custom(item)||e.currentTarget.closest('fieldset:disabled')){e.preventDefault();return;}
             dragged.current=item.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',item.id);
@@ -103,9 +128,10 @@ export function JourneyEditor({service,document,change,validate,contract,setting
             <button type="button" aria-label="Next step" disabled={index===steps.length-1} onClick={()=>select(steps[index+1]!.id)}>›</button></div>
         </header>
         <div className="jc-inspector-body">
-          <div className="jc-inspector-step"><StepIcon step={step}/><div><strong>{step.label||'Untitled step'}</strong><small>{stepType(step)}</small></div></div>
+          <div className="jc-inspector-step"><StepIcon step={step}/><div><strong>{step.label||'Untitled step'}</strong><small>{stepType(step)} · {editable?'Custom step':'Protected booking step'}</small></div></div>
           <label>Label <span aria-hidden="true">*</span><input aria-label="Label" ref={labelRef} value={step.label} required maxLength={200}
             aria-invalid={!step.label.trim()} onChange={e=>update({label:e.target.value})}/></label>
+          {!editable&&<p className="jc-editor-help">You can change the customer-facing label{step.kind==='phone'?' and whether a phone number is required':''}. The booking operation and its order are protected.</p>}
           {!step.label.trim()&&<p className="jc-field-issue">Enter a label for this step.</p>}
           <dl className="jc-step-meta"><div><dt>Field type</dt><dd>{validatedStep?.inputType==='none'?'No input':validatedStep?.inputType??stepType(step)}</dd></div>
             {step.kind!=='question'&&step.kind!=='phone'&&<div><dt>Required</dt><dd>{step.kind==='mobile_address'?'On mobile visits':step.required?'Yes':'No'}</dd></div>}
@@ -151,6 +177,6 @@ export function JourneyEditor({service,document,change,validate,contract,setting
         <div className="jc-assurance"><h3>Assurance</h3><dl><div><dt>Structure</dt><dd>{validationState}</dd></div>
           <div><dt>Publication</dt><dd>{publicationState}</dd></div></dl></div>
       </section>
-    </div>;
+    </div></>;
   }}</JourneyTabs>;
 }
