@@ -26,6 +26,9 @@ export async function detailingJourney(actions){
   const composerTab=name=>page.getByRole('tab',{name,exact:true});
   await keys(link('Booking Form'));
   await ui.ready();
+  assert.ok(actions.assetRequests.some(path=>/OwnerJourneyPage-/.test(path)));
+  assert.ok(!actions.assetRequests.some(path=>/OwnerInventoryPage-/.test(path)));
+  check('Cold authenticated dashboard defers editor assets; Journey loads composer on demand only');
   const [refreshed]=await Promise.all([
     page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/owner-journey'),
     button('Refresh').click(),
