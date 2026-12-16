@@ -1,11 +1,13 @@
 import { createPricingEngine } from "@lumin/core";
 import {
+  addMoney,
   type PriceBreakdown,
   type Selection,
   type Service,
   type Slot,
 } from "@lumin/contracts";
 import { display } from "../lib/i18n";
+import { validateSelection } from "../state/validation";
 import { requirementsForService } from "../lib/resources";
 import { resourcesById } from "../config/resources";
 import { workflowView } from "../lib/workflow";
@@ -30,8 +32,13 @@ export interface ReservationSummaryProps {
  * - Pricing runs through the SAME shared engine as the Summary step, and the
  *   server-side run of that engine remains the only amount that is charged.
  * - Amounts are labelled "estimated" so they are never mistaken for a final
- *   quote, and an incomplete selection shows an explicit "unavailable" state
- *   instead of a fabricated number.
+ *   quote, and an incomplete selection (one the wizard would not let through,
+ *   such as an empty cart the engine would price at 0.00) shows an explicit
+ *   "unavailable" state instead of a fabricated number.
+ * - "Your choices" lists what is priced: the customer's choices plus anything
+ *   the service's flow adds on its own, marked as included automatically.
+ * - A deposit is its own row, and the estimated total is what is due at
+ *   payment (subtotal + tax + deposit), so the rows add up.
  * - No time is held by this panel; the schedule row says so plainly.
  */
 export function ReservationSummary({
@@ -42,27 +49,39 @@ export function ReservationSummary({
 }: ReservationSummaryProps) {
   const flow = workflowView(service, selection);
   const requirements = requirementsForService(service.id);
+  const bookable =
+    flow.disqualified.length === 0 &&
+    validateSelection(service, selection, flow.hiddenQuestionIds).length === 0;
 
   let breakdown: PriceBreakdown | null = null;
-  try {
-    breakdown = pricingEngine.price(service, flow.effectiveSelection);
-  } catch {
-    // An incomplete/invalid selection has no honest estimate. The engine is
-    // still the authority; we only stop displaying numbers.
-    breakdown = null;
+  if (bookable) {
+    try {
+      breakdown = pricingEngine.price(service, flow.effectiveSelection);
+    } catch {
+      // An incomplete/invalid selection has no honest estimate. The engine is
+      // still the authority; we only stop displaying numbers.
+      breakdown = null;
+    }
   }
+  const amountDue = breakdown ? addMoney(breakdown.total, breakdown.deposit) : null;
 
+  // Itemise what is priced: the effective selection, which includes anything
+  // the flow added on its own (e.g. engine bay cleaning for a truck).
+  const priced = flow.effectiveSelection;
+  const automatic = " (included automatically)";
   const choices: string[] = [];
   for (const item of service.items) {
-    const qty = selection.itemQuantities[item.id] ?? 0;
-    if (qty > 0) choices.push(`${item.name} × ${qty}`);
+    const qty = priced.itemQuantities[item.id] ?? 0;
+    const own = selection.itemQuantities[item.id] ?? 0;
+    if (qty > 0) choices.push(`${item.name} × ${qty}${qty !== own ? automatic : ""}`);
   }
   for (const addon of service.addons) {
-    if (selection.addonIds.includes(addon.id)) choices.push(addon.name);
+    if (!priced.addonIds.includes(addon.id)) continue;
+    choices.push(`${addon.name}${selection.addonIds.includes(addon.id) ? "" : automatic}`);
   }
   for (const question of service.questions) {
     if (flow.hiddenQuestionIds.has(question.id)) continue; // hidden → not answered
-    const answer = selection.answers[question.id];
+    const answer = priced.answers[question.id];
     if (!answer) continue;
     if (question.kind === "quantity") {
       if ((answer.quantity ?? 0) > 0) choices.push(`${question.prompt}: ${answer.quantity}`);
@@ -119,9 +138,15 @@ export function ReservationSummary({
               <dt>Taxes &amp; fees</dt>
               <dd>{display.money(breakdown.tax)}</dd>
             </div>
+            {breakdown.deposit.amount > 0 && (
+              <div className="reserve-summary-row">
+                <dt>Deposit</dt>
+                <dd>{display.money(breakdown.deposit)}</dd>
+              </div>
+            )}
             <div className="reserve-summary-row grand">
               <dt>Estimated total</dt>
-              <dd>{display.money(breakdown.total)}</dd>
+              <dd>{display.money(amountDue ?? breakdown.total)}</dd>
             </div>
           </>
         ) : (

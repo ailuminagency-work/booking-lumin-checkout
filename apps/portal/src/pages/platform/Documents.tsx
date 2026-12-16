@@ -6,8 +6,9 @@ import "./records.css";
 import "./documents.css";
 
 /**
- * Owner 21 — Invoices & documents. Issue and manage supported receipts,
- * invoices and agreements.
+ * Owner 21 — Invoices & documents. The page a document register would fill:
+ * receipts, invoices and agreements. None is connected yet, so it explains
+ * what is missing instead of offering to issue or manage anything.
  *
  * Honest state: this workspace has no tenant-scoped document collection, no
  * issuance operation, no PDF renderer and no delivery event log. Nothing here
@@ -57,7 +58,7 @@ const NOT_OFFERED = [
 
 export function DocumentsPage({ connected = false }: { connected?: boolean }) {
   return <div className="owner-records">
-    <LxHeader title="Invoices & documents" subtitle="Issue and manage supported receipts, invoices and agreements." eyebrow="Management / Documents" />
+    <LxHeader title="Invoices & documents" subtitle="Receipts, invoices and agreements. The document register is not available in this workspace." eyebrow="Management / Documents" />
     <p className="doc-scope" role="note">{!connected && "Local demo · "}No document register is connected. Nothing on this page issues, sends, downloads or voids a document.</p>
     <div className="owner-record-grid owner-record-grid-docs">
       <div>
@@ -89,7 +90,7 @@ export function DocumentsPage({ connected = false }: { connected?: boolean }) {
           <dl className="doc-states">
             {DOCUMENT_STATES.map(state => <div key={state.name}>
               <dt>{state.name}</dt>
-              <dd>{state.meaning}<span className="doc-state-flag">Not reported in this workspace</span></dd>
+              <dd>{state.meaning} <span className="doc-state-flag">Not reported in this workspace</span></dd>
             </div>)}
           </dl>
         </section>

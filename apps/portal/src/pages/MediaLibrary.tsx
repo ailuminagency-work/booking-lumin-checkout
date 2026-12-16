@@ -20,7 +20,7 @@ function MediaRegister({ tenantId }: { tenantId: string }) {
     <div className="owp">
       <PageHeader title="Media library" subtitle="Review your workspace’s service images and brand assets." />
       <p className="owp-scope" role="note">
-        Local demo · Only sample asset metadata is available. Uploads, file URLs and usage links require connected storage.
+        Local demo · Only sample asset metadata is available. Uploads, file URLs and usage links are not available yet.
       </p>
       <KitCard icon="media" title="Assets" description="Browse the sample records and review planned image sizes and available metadata." actions={<KitPill>Demo metadata</KitPill>}>
         {assets.length > 0 && <fieldset className="owp-filters"><legend>Find assets</legend>
@@ -45,6 +45,7 @@ function MediaRegister({ tenantId }: { tenantId: string }) {
                   <dt>Usage</dt><dd>Not recorded</dd>
                   <dt>Responsive variants</dt><dd data-testid={`variants-${asset.id}`}>{variantCount} planned</dd>
                 </dl>
+                <p className="owp-note">Replacing or deleting this asset and copying its file URL are not available yet. Only recorded details are shown.</p>
               </details>
             </article>
           ))}

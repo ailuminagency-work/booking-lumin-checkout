@@ -5,8 +5,10 @@ export function ConnectedCheckout({config}:{config:RuntimeConfig}){
  const client=useMemo(()=>{try{return createRuntimeClient(config)}catch{return null}},[config.url,config.publishableKey,config.tenantId]);
  const [services,setServices]=useState<ServiceRow[]>([]),[service,setService]=useState(''),[date,setDate]=useState(''),[name,setName]=useState(''),[email,setEmail]=useState('');
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState('');
+ // A failed catalog read is not an empty catalog: only a successful read may say no services are available.
+ const [catalogFailed,setCatalogFailed]=useState(false);
  const key=useRef<string|undefined>(undefined);
- useEffect(()=>{let live=true;if(!client){setLoading(false);return}setLoading(true);client.services().then(rows=>{if(live){setServices(rows);setService(rows[0]?.id??'')}}).catch(()=>{if(live)setError('The service catalog could not be loaded. Reload to retry.')}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[client]);
+ useEffect(()=>{let live=true;if(!client){setLoading(false);return}setLoading(true);setCatalogFailed(false);client.services().then(rows=>{if(live){setServices(rows);setService(rows[0]?.id??'')}}).catch(()=>{if(live){setCatalogFailed(true);setError('The service catalog could not be loaded. Reload to retry.')}}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[client]);
  const changed=()=>{key.current=undefined;setError('')};
  async function submit(e:FormEvent){e.preventDefault();if(!client||busy||saved)return;setError('');setBusy(true);
   try{const selected=services.find(s=>s.id===service);const start=new Date(date);if(!selected||!Number.isFinite(start.getTime())||start.getTime()<=Date.now())throw Error('Choose a service and a future date.');
@@ -30,6 +32,7 @@ export function ConnectedCheckout({config}:{config:RuntimeConfig}){
     <button type="button" className="btn primary request-submit" onClick={()=>{setSaved('');key.current=undefined;setDate('')}}>Start another request</button>
    </section>
    :loading?<p role="status" className="request-status">Loading services…</p>
+   :catalogFailed?null
    :services.length===0?<p className="request-empty">No active simple services are available for requests.</p>
    :<form className="request-panel request-form" onSubmit={submit}><fieldset className="request-fields" disabled={busy}>
     <label className="request-field request-field-wide"><span className="request-field-label">Service</span><select value={service} onChange={e=>{changed();setService(e.target.value)}} required>{services.map(s=><option key={s.id} value={s.id}>{s.name} · {s.duration_minutes} minutes</option>)}</select></label>

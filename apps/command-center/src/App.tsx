@@ -107,11 +107,29 @@ function DemoWorkspace() {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLElement>(null);
+  const banner = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setOpen(false);
     main.current?.focus({ preventScroll: true });
     document.documentElement.scrollTop = 0;
   }, [pathname]);
+  // The sticky sample-data banner wraps to a different height at each width and
+  // text size. Its measured height goes on the page content as --demo-bar-h, so
+  // focus and in-page links inside the content stop below the banner
+  // (journey.css, .demo-content).
+  useEffect(() => {
+    const bar = banner.current;
+    const content = main.current;
+    if (!bar || !content) return;
+    const update = () =>
+      content.style.setProperty("--demo-bar-h", `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+    update();
+    // Not available in every environment (jsdom under test, for example).
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
   return (
       <div className="shell" onKeyDown={event => {
         if (event.key === 'Escape' && open) { setOpen(false); toggle.current?.focus(); }
@@ -138,7 +156,13 @@ function DemoWorkspace() {
                         to={item.to}
                         end={item.end}
                         className={({ isActive }) => `nav-link ${isActive ? "is-active" : ""}`}
-                        onClick={() => setOpen(false)}
+                        onClick={() => {
+                          // Closing the phone menu hides the link that holds focus. When the
+                          // path does not change (the current page, or only its query), the
+                          // route effect below never runs, so move focus to the page here.
+                          if (open) main.current?.focus({ preventScroll: true });
+                          setOpen(false);
+                        }}
                       >
                         <CommandIcon name={item.to} />{item.label}
                       </NavLink>
@@ -153,8 +177,8 @@ function DemoWorkspace() {
             <p>These figures are examples, not business activity.</p>
           </footer>
         </aside>
-        <main className="content" tabIndex={-1} ref={main}>
-          <div className="scope-bar"><span><CommandIcon name="/permissions" /> Platform administration</span><span role="status">DEMO · SAMPLE DATA — not connected to business records.</span></div>
+        <main className="content demo-content" tabIndex={-1} ref={main}>
+          <div className="scope-bar demo-scope-bar" ref={banner}><span><CommandIcon name="/permissions" /> Platform administration</span><span role="status">DEMO · SAMPLE DATA — not connected to business records.</span></div>
           <Routes>
             <Route path="/" element={<Overview />} />
             <Route path="/businesses" element={<Businesses />} />

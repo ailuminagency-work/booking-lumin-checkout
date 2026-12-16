@@ -11,10 +11,10 @@ import { formatCount, formatTimestamp } from "../lib/format";
  * support backend is absent, label the screen a proposal, hide write
  * controls, and never render a fake case register.
  *
- * The scoped alternatives below are read-only screens over data that *is*
- * recorded (the operational event feed and adapter observations). They are
- * links, never case actions: no case is created, assigned, or resolved by
- * following them.
+ * The scoped alternatives below are read-only demo screens over the sample
+ * dataset (the failure event feed and adapter observations). They are links,
+ * never case actions: no case is created, assigned, or resolved by following
+ * them.
  */
 export default function Support() {
   const failures = recentFailures();
@@ -88,18 +88,20 @@ export default function Support() {
       </article>
 
       <article className="panel">
-        <h2 className="panel-title">Scoped alternatives — recorded, read-only</h2>
+        <h2 className="panel-title">Scoped alternatives — sample data, read-only</h2>
         <p className="panel-note">
-          Until an authorized support backend is connected, these recorded views answer the questions
-          a case register would answer. Following a link creates no case and changes no record.
+          Until an authorized support backend is connected, these read-only views of the sample data
+          show the kind of questions a case register would answer. Following a link creates no case
+          and changes no record.
         </p>
         <ul className="attention-list">
           <li className="attention-item">
-            <span className="attention-title">Recorded operational events</span>
+            <span className="attention-title">Sample operational events</span>
             <span className="attention-meta">
               {formatCount(failures.length)} events in the platform feed
               {latestEvent ? ` · most recent ${formatTimestamp(latestEvent)} UTC` : ""} · booking
-              attempts, webhook receipts, function errors. No case state, owner, or note is attached.
+              failures and function errors in the sample feed. No case state, owner, or note is
+              attached.
             </span>
             <Link className="link" to="/audit">
               Open audit &amp; incidents
@@ -108,8 +110,8 @@ export default function Support() {
           <li className="attention-item">
             <span className="attention-title">Provider observations</span>
             <span className="attention-meta">
-              {adapters.length} adapter observations, platform-wide · connection state is recorded;
-              delivery success and per-business scope are not.
+              {adapters.length} adapter observations, platform-wide · the sample holds connection
+              state, not delivery success or per-business scope.
             </span>
             <Link className="link" to="/integrations">
               Open integration monitoring
@@ -118,8 +120,8 @@ export default function Support() {
           <li className="attention-item">
             <span className="attention-title">Service health and release evidence</span>
             <span className="attention-meta">
-              Recorded adapter status and API failure rate; release gates, revisions, and
-              environments are not recorded.
+              Sample adapter status and API failure rate; release gates, revisions, and environments
+              are not part of the sample.
             </span>
             <Link className="link" to="/health">
               Open system health
@@ -128,7 +130,7 @@ export default function Support() {
           <li className="attention-item">
             <span className="attention-title">Business records</span>
             <span className="attention-meta">
-              Directory entries and recorded activity for the business named in a reported issue.
+              Sample directory entries and activity for a business named in a reported issue.
             </span>
             <Link className="link" to="/businesses">
               Open businesses

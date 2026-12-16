@@ -25,6 +25,12 @@ export function BookingsPage() {
   const [stateFilter, setStateFilter] = useState<BookingState | "all">("all");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Counts openings; the drawer is keyed by it (see below).
+  const [opening, setOpening] = useState(0);
+  const open = (bookingId: string) => {
+    setSelectedId(bookingId);
+    setOpening((count) => count + 1);
+  };
 
   const bookings = listBookings(ctx, { state: stateFilter, search }, store);
   const counts = getBookingStateCounts(ctx, store);
@@ -113,7 +119,7 @@ export function BookingsPage() {
                       <button
                         type="button"
                         className="link-button bk-ref"
-                        onClick={() => setSelectedId(b.id)}
+                        onClick={() => open(b.id)}
                         aria-label={`Open booking ${b.reference}`}
                       >
                         {b.reference}
@@ -143,7 +149,12 @@ export function BookingsPage() {
         </div>
       </div>
 
-      {selectedId ? <BookingDrawer bookingId={selectedId} onClose={() => setSelectedId(null)} /> : null}
+      {/* Keyed by opening: every opening, of another booking or of the one already
+          showing, mounts a fresh drawer, so focus moves into it (Escape then closes it)
+          and nothing pending on the previous booking carries over. */}
+      {selectedId ? (
+        <BookingDrawer key={opening} bookingId={selectedId} onClose={() => setSelectedId(null)} />
+      ) : null}
     </div>
   );
 }

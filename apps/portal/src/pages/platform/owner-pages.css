@@ -4,6 +4,8 @@
 
 .owp { container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
 .owp .lx-panel { min-width: 0; }
+/* `hidden` has to win over the classes here that set `display` (.owp-grid on a tab panel, for one). */
+.owp [hidden] { display: none !important; }
 .owp :is(a, button, input, select, summary):focus-visible { outline: 3px solid #6040e9; outline-offset: 2px; }
 
 .owp-scope { display: flex; gap: 8px; align-items: baseline; margin: 0 0 16px; padding: 10px 14px;
@@ -61,12 +63,12 @@
 .owp-asset { display: grid; gap: 10px; padding: 14px; border: 1px solid #e4e4f1; border-radius: 12px; background: #fff; }
 .owp-asset-top { display: flex; gap: 10px; align-items: center; }
 .owp-asset-top strong { display: block; font-size: 0.95rem; }
-.owp-asset-top small { display: block; color: #8a8db0; font-size: 0.78rem; }
+.owp-asset-top small { display: block; color: #5f6389; font-size: 0.78rem; }
 .owp-asset-top .lx-pill { margin-inline-start: auto; align-self: flex-start; }
 .owp-asset-icon { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center;
   background: #eeeafe; color: #5030c5; flex: none; }
 .owp-asset dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 0; font-size: 0.8rem; }
-.owp-asset dt { color: #8a8db0; font-weight: 600; }
+.owp-asset dt { color: #5f6389; font-weight: 600; }
 .owp-asset dd { margin: 0; color: #2b2a4a; min-width: 0; overflow-wrap: anywhere; }
 .owp-asset dd code { font-size: 0.72rem; }
 
@@ -77,10 +79,13 @@
 .owp-pair { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px;
   align-items: start; margin-bottom: 16px; }
 .owp-pair > section { min-width: 0; }
-.owp-chart { display: flex; align-items: flex-end; gap: clamp(6px, 2vw, 18px); height: 156px; padding: 8px 2px 0; }
-.owp-chart-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column;
-  align-items: center; justify-content: flex-end; gap: 6px; }
-.owp-chart-bar { width: 100%; max-width: 42px; min-height: 4px; border-radius: 8px 8px 4px 4px;
+/* One grid row holds a track per bar and the next holds the labels, so every track has the same height and a label
+   never takes room from its bar. A bar is drawn from the foot of its track at its share of the largest value. */
+.owp-chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+  column-gap: clamp(6px, 2vw, 18px); row-gap: 6px; height: 156px; padding: 8px 2px 0; }
+.owp-chart-col { display: contents; }
+.owp-chart-track { position: relative; justify-self: center; width: 100%; max-width: 42px; min-height: 0; }
+.owp-chart-bar { position: absolute; left: 0; right: 0; bottom: 0; min-height: 4px; border-radius: 8px 8px 4px 4px;
   background: linear-gradient(180deg, #7a5cf7, #5b3df5); }
 .owp-chart-bar[data-empty="true"] { background: #e3e5f2; }
 .owp-chart-label { width: 100%; font-size: 11px; color: #60617b; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -108,6 +113,25 @@
   color: #4b2fd0; font-size: 12px; font-weight: 650; box-shadow: none; cursor: pointer; }
 .owp-open:hover { border-color: #d5d0f7; background: #faf9ff; }
 .owp-open[aria-pressed="true"] { border-color: #8b73ff; background: #faf9ff; box-shadow: 0 0 0 1px #8b73ff inset; }
+/* A record that opens on its own page is a link drawn like the Open button. */
+.owp-analytics a.owp-open { display: inline-flex; align-items: center; text-decoration: none; }
+.owp-analytics-snapshot { margin: 0 0 14px; }
+.owp-analytics-help { margin: 0 0 10px; }
+/* The results line is its own live region, with Clear filters beside it rather than inside it. */
+.owp-analytics .owp-results > p { margin: 0; min-width: 0; }
+/* Figures and table words stay whole: "USD 2,472.00" or "Unavailable" never splits inside a word. The tiles step
+   from four to two to one column with the page, and a table wider than its panel scrolls inside its own frame. */
+.owp-analytics .lx-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.owp-analytics .lx-stat-value { overflow-wrap: normal; }
+.owp-analytics .lx-table .data-table :is(th, td) { overflow-wrap: normal; }
+.owp-analytics .owp-open { white-space: nowrap; }
+@container (max-width: 900px) { .owp-analytics .lx-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 440px) { .owp-analytics .lx-stat-grid { grid-template-columns: minmax(0, 1fr); } }
+/* A control that is busy stays in the tab order and keeps the focus. It is dimmed by colour, not opacity, which would
+   fade its focus ring below 3:1. */
+.owp-analytics .owp-button[aria-disabled="true"],
+.owp-analytics .owp-button[aria-disabled="true"]:hover { cursor: not-allowed; transform: none; filter: none;
+  border-color: #e3e5f2; background: #f4f4f9; color: #5f6389; }
 
 /* Operator — explicit mode indicator, evidence ledger and manual screens. */
 .owp-subhead { margin: 14px 0 8px; font-size: 0.85rem; color: #4a4d78; }
@@ -132,7 +156,7 @@
   border-radius: 12px; background: #fff; }
 .owp-links li > span { flex: 1; min-width: 0; }
 .owp-links strong { display: block; font-size: 13.5px; color: #1b1747; }
-.owp-links small { color: #8a8db0; font-size: 12px; }
+.owp-links small { color: #5f6389; font-size: 12px; }
 
 @container (max-width: 900px) {
   .owp-pair { grid-template-columns: minmax(0, 1fr); }
