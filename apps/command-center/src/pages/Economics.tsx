@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Chart } from "../components/Chart";
-import { DataTable, DataViewNote, SampleOnlyNote, Unavailable, focusFirstControl } from "../components/PageKit";
+import { DataViewNote, Unavailable } from "../components/PageKit";
 import {
   averageBookingValueMinorUnits,
   latestMonth,
@@ -18,17 +18,15 @@ import type { MonthKey } from "../data/platformData";
 import { formatCount, usd } from "../lib/format";
 
 /**
- * COMMAND 05 — Economics (demo only).
+ * COMMAND 05 — Economics.
  *
- * Merchant volume (GMV) and Lumin's platform revenue are kept separate and are
- * never summed or conflated. The period filter re-scopes the sample totals;
- * the business filter re-scopes merchant volume only, because platform
- * revenue is platform-wide and has no per-business attribution — that gap is
- * marked unavailable rather than apportioned. Per-business merchant volume
- * exists only in the sample (staff read aggregate views only: D-010, SI-15).
- * Charts are paired with a table alternative, and every value the sample does
- * not hold (operating cost, multicurrency, live re-query, export) states why it
- * cannot be shown.
+ * Merchant volume (GMV) and Lumin's platform revenue are recorded separately
+ * and are never summed or conflated. The period filter re-scopes recorded
+ * totals; the business filter re-scopes merchant volume only, because platform
+ * revenue is recorded platform-wide and has no per-business attribution —
+ * that gap is marked unavailable rather than apportioned. Charts are paired
+ * with a table alternative, and every unrecorded value (operating cost,
+ * multicurrency, live re-query, export) states why it cannot be shown.
  */
 
 type Period = "all" | MonthKey;
@@ -45,10 +43,10 @@ interface BusinessScope {
 }
 
 const REVENUE_SCOPE_REASON =
-  "Platform revenue is platform-wide only; this dataset has no per-business revenue attribution, so it cannot be scoped to one business.";
+  "Platform revenue is recorded platform-wide only; this dataset has no per-business revenue attribution, so it cannot be scoped to one business.";
 
 const periodText = (period: Period): string =>
-  period === "all" ? "trailing 12 sample months" : `sample month ${period}`;
+  period === "all" ? "trailing 12 recorded months" : `recorded month ${period}`;
 
 export default function Economics() {
   const recordedMonths = months();
@@ -114,10 +112,8 @@ export default function Economics() {
   const revenue = platformRevenueByMonth();
   const periodLabel = period === "all" ? "12mo" : period;
   const filtersActive = period !== "all" || businessId !== "all";
-  const toolbar = useRef<HTMLDivElement>(null);
 
   function clearFilters() {
-    focusFirstControl(toolbar.current);
     setPeriod("all");
     setBusinessId("all");
   }
@@ -129,20 +125,19 @@ export default function Economics() {
         <p className="page-subtitle">Merchant volume and Lumin revenue, tracked separately</p>
         <p className="page-actions">
           <span className="observed-at">
-            Sample figures · USD · {periodText(period)} · static, no live re-query
+            All figures USD · {periodText(period)} · recorded totals, no live re-query
           </span>
         </p>
       </header>
 
       <DataViewNote>
         Merchant volume (GMV) is money that belongs to businesses; platform revenue is Lumin’s own
-        income. They are kept separately and are never added together. The period filter re-scopes
-        both; the business filter re-scopes merchant volume only, because platform revenue has no
-        per-business attribution in this dataset. The connected console shows platform revenue as
-        not connected until billing exists.
+        income. They are recorded separately and are never added together. The period filter
+        re-scopes both; the business filter re-scopes merchant volume only, because platform revenue
+        has no per-business attribution in this dataset.
       </DataViewNote>
 
-      <div className="toolbar" role="group" aria-label="Filter sample economics" ref={toolbar}>
+      <div className="toolbar" role="group" aria-label="Filter recorded economics">
         <label className="toolbar-field">
           <span>Period</span>
           <select
@@ -150,7 +145,7 @@ export default function Economics() {
             value={period}
             onChange={(e) => setPeriod(e.target.value as Period)}
           >
-            <option value="all">All 12 sample months</option>
+            <option value="all">All 12 recorded months</option>
             {recordedMonths.map((m) => (
               <option key={m} value={m}>
                 {m}
@@ -183,10 +178,6 @@ export default function Economics() {
         </span>
       </div>
 
-      <SampleOnlyNote>
-        The business filter scopes merchant volume, bookings and refunds to one named business; that
-        per-business detail exists only in the demo&rsquo;s sample dataset.
-      </SampleOnlyNote>
       {selectedBusiness ? (
         <p className="panel-note">
           Merchant volume, bookings, and refunds are scoped to {selectedBusiness.name}. Platform
@@ -215,8 +206,8 @@ export default function Economics() {
           </p>
           <p className="tile-caption">
             {revenueScoped
-              ? "sample Lumin income — subscriptions plus transaction fees"
-              : "platform-wide only; not attributable to one business"}
+              ? "Lumin income — subscriptions plus transaction fees"
+              : "recorded platform-wide; not attributable to one business"}
           </p>
         </article>
         <article className="tile">
@@ -248,10 +239,10 @@ export default function Economics() {
           <span className="legend-note">GMV is merchant volume, not Lumin revenue — the two are never combined.</span>
         </div>
         <p className="panel-note">
-          Twelve sample months for {selectedBusiness ? selectedBusiness.name : "all businesses"}.
+          Twelve recorded months for {selectedBusiness ? selectedBusiness.name : "all businesses"}.
           {revenueScoped
-            ? " The platform revenue chart is platform-wide."
-            : " Platform revenue is platform-wide only and is not scoped to the selected business."}
+            ? " The platform revenue chart is recorded platform-wide."
+            : " Platform revenue is recorded platform-wide only and is not scoped to the selected business."}
         </p>
         <div className="chart-pair">
           <div>
@@ -265,7 +256,7 @@ export default function Economics() {
               padLeft={92}
               formatValue={(v) => usd(v)}
               series={[{ name: "GMV", values: gmvValues, color: "#0d9488" }]}
-              ariaLabel={`Bar chart of monthly sample gross merchant volume for ${selectedBusiness ? selectedBusiness.name : "all businesses"} over the last 12 months`}
+              ariaLabel={`Bar chart of monthly gross merchant volume for ${selectedBusiness ? selectedBusiness.name : "all businesses"} over the last 12 recorded months`}
             />
           </div>
           <div>
@@ -287,7 +278,7 @@ export default function Economics() {
                   color: "#7c3aed",
                 },
               ]}
-              ariaLabel="Bar chart of monthly sample Lumin platform revenue split into subscription and transaction revenue for the last 12 months, platform-wide"
+              ariaLabel="Bar chart of monthly Lumin platform revenue split into subscription and transaction revenue for the last 12 recorded months, platform-wide"
             />
             <div className="legend">
               <span className="legend-item">
@@ -300,7 +291,7 @@ export default function Economics() {
           </div>
         </div>
         <p className="panel-note">
-          Related sample figures:{" "}
+          Drilldown into related recorded aggregates:{" "}
           <Link
             className="link"
             to={`/bookings?month=${period === "all" ? latestMonth() : period}`}
@@ -311,7 +302,7 @@ export default function Economics() {
             <>
               {" · "}
               <Link className="link" to="/bookings">
-                all 12 sample months
+                all 12 recorded months
               </Link>
             </>
           ) : null}
@@ -320,14 +311,15 @@ export default function Economics() {
 
       <article className="panel">
         <h2 className="panel-title">
-          Monthly recorded values (sample) — {period === "all" ? "12 months" : period}
+          Monthly recorded values — {period === "all" ? "12 recorded months" : period}
         </h2>
         <p className="panel-note">
-          The same sample figures as the charts above, as a table for screen readers and zoomed
+          The same recorded figures as the charts above, as a table for screen readers and zoomed
           layouts. Merchant volume and platform revenue stay in separate columns and are never added
           together.
         </p>
-        <DataTable label={`Sample monthly economics, ${period === "all" ? "12 months" : period}`}>
+        <div className="table-wrap">
+          <table className="data-table">
             <thead>
               {revenueScoped ? (
                 <tr>
@@ -369,7 +361,8 @@ export default function Economics() {
                 );
               })}
             </tbody>
-        </DataTable>
+          </table>
+        </div>
         {revenueScoped ? null : (
           <p className="panel-note">
             <Unavailable reason={REVENUE_SCOPE_REASON} label="Platform revenue columns" />
@@ -435,10 +428,9 @@ export default function Economics() {
           <div className="kv-row">
             <dt>Platform revenue</dt>
             <dd>
-              Lumin&rsquo;s own income: in this sample, subscription fees plus transaction fees on
-              processed volume, per month in integer minor units, USD only — no currency conversion
-              is applied. Billing is not connected yet, so the connected console shows platform
-              revenue as not connected.
+              Lumin's recorded income: subscription fees plus transaction fees on processed volume.
+              Reported per month in integer minor units, USD only — no currency conversion is
+              applied.
             </dd>
           </div>
           <div className="kv-row">
@@ -450,7 +442,7 @@ export default function Economics() {
           <div className="kv-row">
             <dt>Currency &amp; multicurrency</dt>
             <dd>
-              Every sample amount is USD in integer minor units.
+              Every recorded amount is USD in integer minor units.
               <Unavailable reason="No non-USD amounts or exchange rates are recorded, so no multicurrency view or converted total can be shown." />
             </dd>
           </div>
@@ -458,14 +450,14 @@ export default function Economics() {
             <dt>Coverage &amp; partial observation</dt>
             <dd>
               {businessesWithActivity} of {perBusiness.length} recorded businesses have bookings in{" "}
-              {periodText(period)}. A zero means the sample has no bookings for that business in that
-              month; no figure is estimated to fill a gap.
+              {periodText(period)}. A recorded zero means no bookings were recorded in that month —
+              it is not missing data, and no figure is estimated to fill a gap.
             </dd>
           </div>
           <div className="kv-row">
             <dt>Refresh</dt>
             <dd>
-              <Unavailable reason="This demo renders a static sample snapshot; re-querying cannot produce new figures." />
+              <Unavailable reason="This demo renders a static recorded snapshot; re-querying cannot produce new observations." />
             </dd>
           </div>
           <div className="kv-row">

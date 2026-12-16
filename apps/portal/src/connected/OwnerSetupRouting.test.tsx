@@ -106,3 +106,36 @@ it('discards a delayed membership response if another tab signs out during sessi
   expect(screen.getByRole('button',{name:'Sign in'})).toBeVisible();
   expect(sessionStorage.getItem('booking-lumin:portal-reload:v1')).toBeNull();
 });
+
+it.each([true,false])('validates a one-use secondary business reload hint against fresh membership (authorized=%s)',async authorized=>{
+  vi.stubEnv('VITE_OWNER_SETUP_STAGING','true');
+  vi.stubGlobal('crypto',webcrypto);
+  const {rememberRouteReloadTenant,takeRouteReloadTenant}=await import('./route-reload-hint');
+  const second='44444444-4444-4444-8444-444444444444';
+  const profileReads:string[]=[];
+  vi.stubGlobal('fetch',vi.fn<typeof fetch>(async input=>{
+    const url=new URL(String(input),'https://portal.example.test');
+    if(url.pathname==='/_portal/session')return new Response('ab'.repeat(32));
+    if(url.pathname==='/auth/v1/user')return json({id:user});
+    if(url.pathname==='/rest/v1/tenant_members')return json([tenant,...(authorized?[second]:[])].map(tenant_id=>({tenant_id,role:'BUSINESS_OWNER'})));
+    if(url.pathname==='/api/business-profile'){
+      const selected=url.searchParams.get('tenantId')!;
+      profileReads.push(selected);
+      return json({ok:true,data:{tenantId:selected,schemaVersion:1,templateVersion:1,businessType:'HOUSEKEEPING'}});
+    }
+    if(url.pathname==='/rest/v1/services'||url.pathname==='/rest/v1/bookings')return json([]);
+    return json({},503);
+  }));
+  await rememberPortal('synthetic-private-session-credential',config.url,()=>true);
+  expect(rememberRouteReloadTenant(second)).toBe(true);
+  render(<MemoryRouter initialEntries={['/embed']}><ConnectedPortal config={config} staging/></MemoryRouter>);
+  await screen.findByRole('button',{name:'Sign out'});
+  expect(screen.getByLabelText('Business')).toHaveValue(authorized?second:tenant);
+  expect(profileReads.length).toBeGreaterThanOrEqual(1);
+  expect([...new Set(profileReads)]).toEqual([authorized?second:tenant]);
+  expect(takeRouteReloadTenant()).toBeUndefined();
+  if(!authorized){
+    await screen.findByRole('heading',{name:/^Dashboard$/});
+    expect(screen.getByText(/previously selected business could not be restored/i)).toBeVisible();
+  }
+});

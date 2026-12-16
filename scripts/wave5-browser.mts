@@ -23,8 +23,8 @@ export async function exerciseJourneys(fixture){
     }
     if(reserve===1)calls++;
   };
-  const contexts=[],trace=[],errors=[],writes=[],sessions=[],sessionTokens=new Set<string>();
-  const faults={drop:false,block:false,read:false,wrongScope:false,customer:false,dropCount:0,blockCount:0,scopeCount:0};
+  const contexts=[],trace=[],errors=[],writes=[],sessions=[],assetRequests=[],sessionTokens=new Set<string>();
+  const faults={drop:false,block:false,read:false,wrongScope:false,customer:false,dropCount:0,blockCount:0,scopeCount:0,journeyAsset:false,journeyAssetFaults:0};
   async function request(path,identity,origin,body,expected){
     await pace();
     const response=await fetch(apiLocal+path,{method:body?'POST':'GET',redirect:'error',
@@ -66,7 +66,11 @@ export async function exerciseJourneys(fixture){
         (customer&&request.headers().authorization)||(!identity&&api&&!customer)){
         errors.push('Unexpected destination, credential or mutation');return route.abort();
       }
-      if(owner)return route.continue();
+      if(owner){
+        if(path.startsWith('/assets/')&&path.endsWith('.js'))assetRequests.push(path);
+        if(faults.journeyAsset&&/OwnerJourneyPage-.*\.js$/.test(path)){faults.journeyAssetFaults++;return route.abort();}
+        return route.continue();
+      }
       if(validate&&method==='POST'&&faults.validation){faults.validation=false;return route.abort();}
       if(customer&&method==='POST'&&faults.customer){faults.customer=false;return route.abort();}
       if(journey&&method==='GET'&&faults.read)return route.abort();
@@ -170,10 +174,37 @@ export async function exerciseJourneys(fixture){
   try{
     await page.goto(ownerOrigin+'/');
     await signIn(page,auto);
+    assert.ok(!assetRequests.some(path=>/Owner(?:Inventory|Journey)Page-/.test(path)), 'Editor modules must not load on the dashboard');
     const actions={pool,auto,rental,tour,staff,catalog,ownerOrigin,checkoutOrigin,api,session,page,
-      button,link,field,keys,inspect,ownerPage,guestPage,signIn,signOutIn,faults,trace,writes,sessions,check,pace,revoke:fixture.revoke};
+      button,link,field,keys,inspect,ownerPage,guestPage,signIn,signOutIn,faults,trace,writes,sessions,check,pace,assetRequests,revoke:fixture.revoke};
     await detailingJourney(actions);
     await profileJourneys(actions);
+    const failurePage=await ownerPage(rental);
+    const before=writes.length;
+    faults.journeyAsset=true;
+    await link('Booking Journey',failurePage.getByRole('navigation',{name:'Portal sections'})).click();
+    const openingError=failurePage.getByRole('alert').filter({hasText:'This page could not be opened'});
+    await openingError.waitFor();
+    assert.ok(faults.journeyAssetFaults>0);
+    assert.equal(await failurePage.getByRole('heading',{name:'Booking Journey Composer',exact:true}).count(),0);
+    assert.equal(await button('Sign out',failurePage).isVisible(),true);
+    const reload=button('Reload portal',failurePage);
+    await reload.waitFor();
+    assert.equal(await failurePage.getByRole('heading',{name:'Booking Journey',exact:true}).evaluate(el=>el===document.activeElement),true);
+    assert.equal(writes.length,before);
+    faults.journeyAsset=false;
+    const [recovered]=await Promise.all([failurePage.waitForResponse(r=>{const url=new URL(r.url());return r.request().method()==='GET'&&url.pathname===ownerEndpoint&&url.searchParams.get('tenantId')===rental.tenant&&url.searchParams.get('serviceId')===catalog.vehicle.id;}),failurePage.waitForNavigation({waitUntil:'load'}),reload.click()]);
+    assert.equal(recovered.status(),200);
+    await failurePage.getByRole('heading',{name:'Booking Journey Composer',exact:true}).waitFor();
+    assert.equal(await field('Business',failurePage).inputValue(),rental.tenant);
+    await failurePage.getByRole('tab',{name:'Journey Builder',exact:true}).waitFor();
+    await field('Offering',failurePage).selectOption(catalog.vehicle.id);
+    await failurePage.waitForURL(url=>url.pathname==='/embed'&&url.searchParams.get('service')===catalog.vehicle.id);
+    await failurePage.getByRole('region',{name:'Journey canvas'}).waitFor();
+    await failurePage.getByRole('button',{name:'Test Journey',exact:true}).waitFor();
+    assert.equal(await field('Offering',failurePage).inputValue(),catalog.vehicle.id);
+    assert.equal(writes.length,before);
+    check('Real composer asset outage fails visibly, preserves sign-in, and explicit reload recovers the authorized rental offering without writes');
     assert.deepEqual(errors,[]);
     assert.equal(trace.filter(event=>event[2]===429).length,0);
     check('Only authorized loopback requests, bounded writes, no rate limits or uncaught browser exceptions');

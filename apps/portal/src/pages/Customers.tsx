@@ -21,15 +21,8 @@ export function CustomersPage() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // Counts openings; the drawer is keyed by it (see below).
-  const [opening, setOpening] = useState(0);
-  const open = (customerId: string) => {
-    setSelectedId(customerId);
-    setOpening((count) => count + 1);
-  };
   const [query, setQuery] = useState("");
-  // "Latest" is the booking with the latest slot, upcoming ones included.
-  const [sort, setSort] = useState<"latest" | "name">("latest");
+  const [sort, setSort] = useState<"recent" | "name">("recent");
   const customers = listCustomers(ctx, store);
 
   const rows = useMemo(() => {
@@ -88,9 +81,9 @@ export function CustomersPage() {
                 <select
                   aria-label="Sort customers"
                   value={sort}
-                  onChange={(e) => setSort(e.target.value === "name" ? "name" : "latest")}
+                  onChange={(e) => setSort(e.target.value === "name" ? "name" : "recent")}
                 >
-                  <option value="latest">Latest booking</option>
+                  <option value="recent">Most recent booking</option>
                   <option value="name">Name</option>
                 </select>
               </label>
@@ -111,14 +104,14 @@ export function CustomersPage() {
                   "Email",
                   "Phone",
                   "Bookings",
-                  "Latest booking",
+                  "Most recent booking",
                   "Lifetime value",
                   "",
                 ]}
               >
                 {rows.map((c) => {
                   const bookings = listCustomerBookings(ctx, c.id, store);
-                  const latestBooking = bookings.reduce<BookingRecord | null>(
+                  const recent = bookings.reduce<BookingRecord | null>(
                     (latest, b) =>
                       !latest || Date.parse(b.slotEnd) > Date.parse(latest.slotEnd) ? b : latest,
                     null,
@@ -137,9 +130,9 @@ export function CustomersPage() {
                       <td>{c.details.phone ?? "—"}</td>
                       <td className="num">{bookings.length}</td>
                       <td>
-                        {latestBooking ? (
-                          <time dateTime={latestBooking.slotEnd}>
-                            {fmtSlot(tenant, latestBooking.slotStart, latestBooking.slotEnd)}
+                        {recent ? (
+                          <time dateTime={recent.slotEnd}>
+                            {fmtSlot(tenant, recent.slotStart, recent.slotEnd)}
                           </time>
                         ) : (
                           <span className="lx-muted">No bookings yet.</span>
@@ -152,7 +145,7 @@ export function CustomersPage() {
                         <button
                           type="button"
                           className="link-button"
-                          onClick={() => open(c.id)}
+                          onClick={() => setSelectedId(c.id)}
                           aria-label={`Open customer ${c.details.name}`}
                         >
                           Open
@@ -167,11 +160,7 @@ export function CustomersPage() {
         )}
       </div>
 
-      {/* Keyed by opening: every opening, of another customer or of the one already showing,
-          mounts a fresh drawer and moves focus into it, so Escape then closes it. */}
-      {selected ? (
-        <CustomerDrawer key={opening} customer={selected} onClose={() => setSelectedId(null)} />
-      ) : null}
+      {selected ? <CustomerDrawer customer={selected} onClose={() => setSelectedId(null)} /> : null}
     </div>
   );
 }

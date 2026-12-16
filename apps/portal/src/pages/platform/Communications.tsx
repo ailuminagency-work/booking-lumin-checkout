@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { IntegrationConnection } from "@lumin/contracts";
 import { PortalIcon } from "../../components/icons";
 import { usePortal } from "../../components/PortalProvider";
@@ -57,7 +57,6 @@ const CONNECTION_LABELS: Record<IntegrationConnection["status"], [string, string
   revoked: ["Revoked", "amber"],
 };
 
-/** The page lists and searches at most this many events: the newest ones. */
 const EVENT_LIMIT = 100;
 
 function eventLabel(name: string) {
@@ -73,17 +72,13 @@ function eventReference(event: { data: Record<string, unknown> }) {
 export function CommunicationsPage() {
   const { ctx, store } = usePortal();
   const timezone = getTenant(ctx, store).timezone;
-  // One more than the page lists tells whether older events exist beyond the ones shown.
-  const recent = listRecentEvents(ctx, EVENT_LIMIT + 1, store);
-  const capped = recent.length > EVENT_LIMIT;
-  const events = capped ? recent.slice(0, EVENT_LIMIT) : recent;
+  const events = listRecentEvents(ctx, EVENT_LIMIT, store);
   const eventTypes = [...new Set(events.map(event => event.name))].sort();
   const channelProviders = listIntegrations(ctx, store).filter(connection => connection.kind === "notification");
   const [tab, setTab] = useState<Tab>("queue");
   const [query, setQuery] = useState("");
   const [eventType, setEventType] = useState("");
   const id = useId();
-  const searchField = useRef<HTMLInputElement>(null);
   const search = query.trim().toLowerCase();
   const visible = events.filter(event => {
     const reference = eventReference(event);
@@ -134,15 +129,14 @@ export function CommunicationsPage() {
             <span className="owp-icon"><PortalIcon name="zap" size={19} /></span>
             <div>
               <h2 id="comms-events-heading">Recorded domain events</h2>
-              <p>Events saved in this workspace, not delivery attempts</p>
+              <p>Booking events saved in this workspace, not delivery attempts</p>
             </div>
-            <LxPill tone="blue">{capped ? `Newest ${EVENT_LIMIT}` : `${events.length} recorded`}</LxPill>
+            <LxPill tone="blue">{events.length} recorded</LxPill>
           </header>
-          {capped ? <p className="owp-note">More than {EVENT_LIMIT} events are recorded in this workspace. Only the newest {EVENT_LIMIT} are listed and searched here.</p> : null}
           <fieldset className="owp-filters">
             <legend>Filter recorded events</legend>
             <label>Search events
-              <input ref={searchField} type="search" placeholder="Event or booking reference" value={query} onChange={event => setQuery(event.target.value)} />
+              <input type="search" placeholder="Event or booking reference" value={query} onChange={event => setQuery(event.target.value)} />
             </label>
             <label>Event type
               <select value={eventType} onChange={event => setEventType(event.target.value)}>
@@ -154,12 +148,10 @@ export function CommunicationsPage() {
           <div className="owp-results">
             <p role="status">
               {!events.length ? "No domain events are recorded for this workspace."
-                : !visible.length ? (capped ? `None of the newest ${EVENT_LIMIT} recorded events match these filters.` : "No recorded events match these filters.")
-                : capped ? `${visible.length} of the newest ${EVENT_LIMIT} recorded events`
+                : !visible.length ? "No recorded events match these filters."
                 : `${visible.length} of ${events.length} recorded events`}
             </p>
-            {/* The button leaves with the filters it clears, so the keyboard goes to the search field, not the page body. */}
-            {filtered ? <button type="button" onClick={() => { setQuery(""); setEventType(""); searchField.current?.focus(); }}>Clear filters</button> : null}
+            {filtered ? <button type="button" onClick={() => { setQuery(""); setEventType(""); }}>Clear filters</button> : null}
           </div>
           {visible.length ? <LxTable columns={["Event", "Booking", "Recorded"]}>
             {visible.map(event => {
@@ -171,7 +163,7 @@ export function CommunicationsPage() {
               </tr>;
             })}
           </LxTable> : null}
-          <p className="owp-note">These are events recorded in this workspace, with times in {timezone}. No message was queued, sent or retried from them, no recipient is listed, and no provider status is reported.</p>
+          <p className="owp-note">These are recorded booking events in {timezone}. No message was queued, sent or retried from them, no recipient is listed, and no provider status is reported.</p>
         </section>
       </div>
       <div>

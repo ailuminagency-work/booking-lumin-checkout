@@ -39,32 +39,21 @@ const waiting: Partial<Record<BookingState['phase'],BookingProblem>> = {
   PROCESSING:'PAYMENT_PROCESSING',UNKNOWN:'PAYMENT_UNKNOWN',ACTION_REQUIRED:'PAYMENT_ACTION_REQUIRED',FAILED:'PAYMENT_FAILED',
 };
 // A compact, non-interactive progress track for the steps a guest can act on.
-// The step comes from the authoritative phase alone. CONFIGURE covers both the
-// options and the choice of a time, so it shows Time only while the server's
-// available times are listed. A time is not secured until the hold succeeds, so
-// QUOTED and EXPIRED stay on Time, and recovery phases keep the step they belong
-// to: the track never claims a later step than the state reports.
-export const bookingStages = ['Options','Time','Details','Payment','Confirmed'] as const;
+// Recovery phases keep the step they belong to, so the track never claims a
+// later step than the authoritative state reports. No control is invented.
+const stages = ['Options','Time','Details','Payment','Confirmed'] as const;
 const stageOf: Record<BookingState['phase'],number> = {
-  CONFIGURE:0, QUOTED:1, EXPIRED:1, HELD:2, REVIEW:3,
-  PROCESSING:3, UNKNOWN:3, ACTION_REQUIRED:3, FAILED:3,
+  CONFIGURE:0, QUOTED:1, HELD:2, REVIEW:3,
+  PROCESSING:3, UNKNOWN:3, ACTION_REQUIRED:3, FAILED:3, EXPIRED:1,
   CONFIRMED:4, COMPLETED:4, CANCELLED:4,
 };
-export function bookingStage(phase: BookingState['phase'], choosingTime = false) {
-  return phase==='CONFIGURE' && choosingTime ? 1 : stageOf[phase];
-}
-// Done steps carry a check mark and "completed" for assistive technology; the
-// current step is filled and marked aria-current, so no state relies on colour.
-export function PhaseTrack({phase,choosingTime=false}: {phase: BookingState['phase']; choosingTime?: boolean}) {
-  const current = bookingStage(phase,choosingTime);
+function PhaseTrack({phase}: {phase: BookingState['phase']}) {
+  const current = stageOf[phase];
   return <ol className="phase-track" aria-label="Booking progress">
-    {bookingStages.map((name,index)=><li key={name} aria-current={index===current ? 'step' : undefined}
+    {stages.map((name,index)=><li key={name} aria-current={index===current ? 'step' : undefined}
       className={index<current ? 'done' : index===current ? 'current' : 'todo'}>
-      {index<current ? <svg className="phase-check" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-        <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
-      </svg> : <span className="phase-index" aria-hidden="true">{index+1}</span>}
-      <span>{index===bookingStages.length-1 && phase==='CANCELLED' ? 'Cancelled' : name}</span>
-      {index<current && <span className="visually-hidden"> (completed)</span>}
+      <span className="phase-index" aria-hidden="true">{index+1}</span>
+      <span>{index===stages.length-1 && phase==='CANCELLED' ? 'Cancelled' : name}</span>
     </li>)}
   </ol>;
 }
@@ -145,11 +134,7 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
   },[busy,issue,state]);
   function reject(problem: Issue, mustCheck:boolean) {
     fail(problem);lock(mustCheck);
-    // Any refusal of the configuration withdraws the listed times, as any edit
-    // of it does (update): the server has not accepted these options, so no
-    // stale time stays on offer and the track returns to Options.
-    if (mustCheck || ['INVALID_CONFIGURATION','ELIGIBILITY_FAILED','RESOURCE_CHANGED','NOT_AVAILABLE','CAPACITY_CHANGED']
-      .includes(problem.code)) setOptions(false);
+    if (mustCheck || ['RESOURCE_CHANGED','NOT_AVAILABLE','CAPACITY_CHANGED'].includes(problem.code)) setOptions(false);
     focusTarget.current=problem.field && !mustCheck ?
       'input[aria-invalid=true], select[aria-invalid=true], fieldset[aria-invalid=true] input' : '[role=alert]';
   }
@@ -275,7 +260,7 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
         <h2 tabIndex={-1}>{titles[state.phase]}</h2>
         <strong>{contract.serviceName}</strong>
         <p>All times in {contract.timezone}.</p>
-        <PhaseTrack phase={state.phase} choosingTime={phase==='CONFIGURE' && hasOptions}/>
+        <PhaseTrack phase={state.phase}/>
       </header>
       {issue && <div id="runtime-problem" role="alert" className="site-example" tabIndex={-1} data-issue={issue.code}>
         {field && <strong>{field.label} · </strong>}{field && issue.code==='INVALID_CUSTOMER' ? customerHint(field) : guidanceText}

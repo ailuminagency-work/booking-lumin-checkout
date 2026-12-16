@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { PortalIcon } from "../../components/icons";
-import { initials } from "./shared";
 import "./kit.css";
 
 /**
@@ -136,6 +135,13 @@ export function KitSwitchRow({
 }
 
 export function KitAvatar({ name, size = 40 }: { name: string; size?: number }) {
+  const initials = name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
   const hue = [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360;
   return (
     <span
@@ -143,7 +149,7 @@ export function KitAvatar({ name, size = 40 }: { name: string; size?: number }) 
       aria-hidden="true"
       style={{ width: size, height: size, background: `hsl(${hue} 72% 95%)`, color: `hsl(${hue} 52% 36%)` }}
     >
-      {initials(name)}
+      {initials}
     </span>
   );
 }

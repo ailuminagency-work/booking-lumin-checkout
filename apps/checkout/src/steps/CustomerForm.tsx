@@ -54,16 +54,10 @@ export function CustomerForm() {
   const showErrors = state.attempted["customer"] === true;
   const issues = showErrors ? validateCustomerDraft(draft).issues : {};
   const formRef = useRef<HTMLFormElement>(null);
-  // Every failed Continue records a new `attempted` object (the ATTEMPT action),
-  // even when errors are already showing. Keying on it moves focus to the first
-  // invalid field on EVERY failed attempt, not only the first one, so the field
-  // and its error (aria-describedby) are announced each time.
-  const attempts = state.attempted;
 
   useEffect(() => {
-    if (attempts["customer"] !== true) return;
-    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [attempts]);
+    if (showErrors) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [showErrors]);
 
   const patch = (p: Partial<CustomerDraft>) => dispatch({ type: "SET_CUSTOMER_DRAFT", patch: p });
 

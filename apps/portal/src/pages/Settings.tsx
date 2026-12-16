@@ -1,6 +1,4 @@
-import { useEffect } from "react";
-import type { Tenant } from "@lumin/contracts";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { usePortal } from "../components/PortalProvider";
 import { getTenant, listMembers } from "../data/api";
 import { DemoBusinessProfile } from "./platform/DemoBusinessProfile";
@@ -19,20 +17,13 @@ const OPERATIONS = [
   { to: "/policies", title: "Policies", hint: "Customer terms and acceptance requirements." },
   { to: "/integrations", title: "Integrations", hint: "Provider adapters and connection health." },
 ] as const;
-const STATUS_LABELS: Record<Tenant["status"], string> = { active: "Active", inactive: "Inactive", suspended: "Suspended" };
 
 export function SettingsPage() {
   const { ctx, store } = usePortal();
-  const { hash } = useLocation();
   const tenant = getTenant(ctx, store);
   const members = listMembers(ctx, store);
   const owner = members.find(member => member.role === "BUSINESS_OWNER");
   const localTime = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: tenant.timezone }).format(new Date(store.now));
-  // A router link to a section (Integrations' "Back to settings" opens /settings#operations) scrolls to it.
-  // The browser does this by itself only when it loads the whole document.
-  useEffect(() => {
-    if (hash.length > 1) document.getElementById(hash.slice(1))?.scrollIntoView?.();
-  }, [hash]);
 
   return (
     <div className="settings-page owp">
@@ -47,7 +38,7 @@ export function SettingsPage() {
           <KitAvatar name={tenant.name} size={52} />
           <div className="kit-hero-text">
             <div className="kit-hero-title"><h2>{tenant.name}</h2><span className="kit-hero-badge"><i aria-hidden="true" /> Local demo</span></div>
-            <p className="kit-hero-sub">{owner ? `Owned by ${owner.name} · ` : ""}{tenant.currency} default currency · {members.length} members</p>
+            <p className="kit-hero-sub">{owner ? `Owned by ${owner.name} · ` : ""}{tenant.currency} pricing · {members.length} members</p>
             <div className="kit-hero-chips">
               <span><KitIcon name="globe" size={14} /> {tenant.timezone.replace(/_/g, " ")}</span>
               <span><KitIcon name="clock" size={14} /> {localTime} workspace time</span>
@@ -57,7 +48,7 @@ export function SettingsPage() {
         </div>
       </section>
       <div className="settings-layout">
-        <nav className="settings-nav" aria-label="On this page">
+        <nav className="settings-nav" aria-label="Settings sections">
           <p>On this page</p>
           {SECTIONS.map(section => <a key={section.id} href={`#${section.id}`}><KitIcon name={section.icon} size={16} />{section.label}</a>)}
         </nav>
@@ -90,7 +81,7 @@ export function SettingsPage() {
         <aside className="settings-aside" aria-label="Workspace details">
           <KitCard icon="sparkles" title="Workspace" description="Saved workspace facts.">
             <dl className="kit-facts">
-              <div><dt>Status</dt><dd><KitPill tone={tenant.status === "active" ? "green" : "grey"}>{STATUS_LABELS[tenant.status]}</KitPill></dd></div>
+              <div><dt>Status</dt><dd><KitPill tone={tenant.status === "active" ? "green" : "grey"}>{tenant.status}</KitPill></dd></div>
               <div><dt>Workspace ID</dt><dd><code>{tenant.id}</code></dd></div>
               <div><dt>Booking slug</dt><dd>{tenant.slug}</dd></div>
               <div><dt>Currency</dt><dd>{tenant.currency}</dd></div>

@@ -1,12 +1,5 @@
 # Owner 19 — Payments register handoff
 
-> **Superseded in part — 2026-12-15.** Since commit `2c35c7a`, two statements in this handoff no longer match the code. The text below is kept as the original record.
->
-> - **A connected payment detail exists.** `/payments/:paymentId` renders `apps/portal/src/pages/platform/PaymentDetail.tsx`, fed by `apps/portal/src/connected/ConnectedPayments.tsx`. It shows the one booking-linked row with that payment ID from the same owner-operations snapshot; an unmatched or ambiguous ID shows no record. It is read-only and owner-only under the existing Owner Operations staging capability. It still has no provider timeline, receipt IDs, refund action or reconciliation history.
-> - **Open goes to the payment, not the booking.** In the connected register, Open links to `/payments/<paymentId>` and keeps the register's filters in the query string. The booking is reached from the detail's "Open related booking" link, `/bookings/<bookingId>#payment`, where the booking page brings its Payment section into view and focus once the record has loaded.
->
-> The detail's own control ledger is in `docs/OWNER_SCREEN_REFERENCE_HANDOFF.md`.
-
 Baseline: `system100/active-source-integration` at `57dc0fd370ed75d4b05f70e064046834eb039f85`. The intended `base44/frontend-system100` branch at `174fe88f022b1453115f874fdcbe8a20d3e24ab0` was seven commits behind without unique commits; no switch or deployment. The named visual references were not supplied, so the written Owner 19 layout and existing Lumin design tokens drove the design.
 
 Existing `/payments` now renders `PaymentsPage` in demo and `ConnectedPayments` where an existing capability authorizes a source. Both use `PaymentRegister`. No flags were activated. The connected `/payments/:paymentId` fallback remains unavailable; the demo's existing route only presents a read-only local reference. No Owner 20 connected detail implementation, provider changes, new endpoints, database changes or real transactions.

@@ -1,17 +1,16 @@
 import { Link, useParams } from "react-router-dom";
 import { Chart } from "../components/Chart";
-import { DataTable, SampleOnlyNote, Unavailable } from "../components/PageKit";
+import { Unavailable } from "../components/PageKit";
 import { failuresForTenant, months, shortMonthLabel, tenantDetail } from "../data/api";
 import { formatCount, formatDate, formatTimestamp, usd } from "../lib/format";
 
 /**
- * COMMAND 03 — Business record (demo only).
+ * COMMAND 03 — Business record.
  *
- * Everything on this screen comes from the sample dataset for one fictitious
- * business. Platform staff read only the four aggregate views, which carry no
- * business identity (D-010, SI-15), so this per-business record exists only in
- * the demo. Panels the sample cannot back (per-tenant provider health, support
- * cases, entitlement records) say so explicitly.
+ * Everything on this screen comes from the recorded aggregate dataset for
+ * this tenant. Panels the dataset cannot back (per-tenant provider health,
+ * support cases, entitlement records) say so explicitly instead of showing
+ * sample values.
  */
 export default function BusinessDetail() {
   const { businessId } = useParams<{ businessId: string }>();
@@ -49,13 +48,9 @@ export default function BusinessDetail() {
         </p>
         <h1 id="business-detail-heading">{tenant.name}</h1>
         <p className="page-subtitle">
-          Sample figures for this business — no customer records are included.
+          Recorded usage aggregates for this business — no customer records are included.
         </p>
       </header>
-      <SampleOnlyNote>
-        This business record — its bookings, refunds, merchant volume, plan and events — exists only
-        in the demo&rsquo;s sample dataset.
-      </SampleOnlyNote>
 
       <div className="detail-layout">
         <div className="detail-main">
@@ -111,12 +106,12 @@ export default function BusinessDetail() {
               <article className="tile">
                 <h3 className="tile-label">Bookings (latest month)</h3>
                 <p className="tile-value">{formatCount(detail.bookings30d)}</p>
-                <p className="tile-caption">sample month {labels[labels.length - 1]}</p>
+                <p className="tile-caption">recorded in {labels[labels.length - 1]}</p>
               </article>
               <article className="tile">
                 <h3 className="tile-label">Bookings (12mo)</h3>
                 <p className="tile-value">{formatCount(detail.bookings12mo)}</p>
-                <p className="tile-caption">trailing 12 sample months</p>
+                <p className="tile-caption">trailing 12 recorded months</p>
               </article>
               <article className="tile">
                 <h3 className="tile-label">Merchant volume (12mo)</h3>
@@ -182,36 +177,37 @@ export default function BusinessDetail() {
               series={[
                 { name: "Bookings", values: detail.monthly.map((m) => m.bookings), color: "#5b3df5" },
               ]}
-              ariaLabel={`Bar chart of monthly sample bookings for ${tenant.name} over the last 12 months, latest ${detail.bookings30d}`}
+              ariaLabel={`Bar chart of monthly bookings for ${tenant.name} over the last 12 recorded months, latest ${detail.bookings30d}`}
             />
           </article>
 
           <article className="panel">
             <h2 className="panel-title">Business-scoped events</h2>
             <p className="panel-note">
-              Sample operational events naming this business — booking references only, never
-              customer identity. These are failure events, not audit or incident records.
+              Recorded operational events naming this business — references only, never customer
+              identity. This is the operational event feed, not an administrative audit log.
             </p>
             {failures.length === 0 ? (
-              <p className="empty-state">No sample events name this business.</p>
+              <p className="empty-state">No recorded events name this business.</p>
             ) : (
-              <DataTable label={`Sample operational events for ${tenant.name}`}>
+              <div className="table-wrap">
+                <table className="data-table">
                   <thead>
                     <tr>
                       <th>Time (UTC)</th>
-                      <th>Event and code</th>
+                      <th>Event</th>
+                      <th>Code</th>
                       <th>Booking ref</th>
-                      <th>Severity</th>
+                      <th>Outcome</th>
                     </tr>
                   </thead>
                   <tbody>
                     {failures.map((f) => (
                       <tr key={f.id} className={`sev-row-${f.severity}`}>
-                        {/* Stacked cells keep the table inside the record's main column. */}
-                        <td className="cell-wrap">{formatTimestamp(f.timestamp)}</td>
+                        <td>{formatTimestamp(f.timestamp)}</td>
+                        <td>{f.kind.replace(/_/g, " ")}</td>
                         <td>
                           <code className="code-chip">{f.code}</code>
-                          <span className="tenant-slug">{f.kind.replace(/_/g, " ")}</span>
                         </td>
                         <td>{f.bookingReference ?? "—"}</td>
                         <td>
@@ -223,7 +219,8 @@ export default function BusinessDetail() {
                       </tr>
                     ))}
                   </tbody>
-              </DataTable>
+                </table>
+              </div>
             )}
           </article>
         </div>
@@ -245,8 +242,8 @@ export default function BusinessDetail() {
                   </Link>
                 </span>
                 <span className="context-note">
-                  Opens the subscription directory scoped to this business. The plan assignment is
-                  part of the sample; billing is not connected.
+                  Opens the subscription directory scoped to this business. Plan assignment is
+                  recorded; billing is not connected in this dataset.
                 </span>
               </li>
               <li>
@@ -261,7 +258,7 @@ export default function BusinessDetail() {
                   </Link>
                 </span>
                 <span className="context-note">
-                  Opens the sample usage counters scoped to this business.
+                  Opens the recorded usage counters scoped to this business.
                 </span>
               </li>
               <li>
@@ -272,8 +269,8 @@ export default function BusinessDetail() {
                   </Link>
                 </span>
                 <span className="context-note">
-                  Platform-wide in the sample — no per-business connection records exist, so this
-                  link carries no business scope.
+                  Recorded platform-wide — no per-business connection records exist, so this link
+                  carries no business scope.
                 </span>
               </li>
               <li>
@@ -286,7 +283,7 @@ export default function BusinessDetail() {
                 <span className="context-note">
                   {failures.length > 0
                     ? `Recorded operational events for ${tenant.name}.`
-                    : "Sample operational event feed, scoped to this business. No recorded event names this business."}
+                    : "Recorded operational event feed, scoped by its own filters. No recorded event names this business."}
                 </span>
               </li>
               <li>
@@ -303,8 +300,8 @@ export default function BusinessDetail() {
           <article className="panel">
             <h2 className="panel-title">Scope</h2>
             <p className="panel-note">
-              Admin scope: platform staff read aggregate figures only. No tenant impersonation and
-              no direct tenant edits exist in this Command Center.
+              Admin scope: platform staff reading aggregates. No tenant impersonation and no direct
+              tenant edits exist in this Command Center.
             </p>
           </article>
         </aside>

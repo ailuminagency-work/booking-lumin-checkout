@@ -44,7 +44,7 @@ export function OperatorPage() {
   const integrations = listIntegrations(ctx, store);
   const connected = integrations.filter(connection => connection.status === "connected").length;
   return <div className="owp">
-    <LxHeader title="Booking Lumin Operator AI" subtitle="Operator service status, workspace context and the manual screens to use instead." eyebrow="Workspace / Operator">
+    <LxHeader title="Booking Lumin Operator AI" subtitle="Persistent intelligence and controlled execution over the existing domain APIs." eyebrow="Workspace / Operator">
       <Link className="owp-link-button" to="/bookings">
         <PortalIcon name="bookings" size={15} />Open manual bookings
       </Link>

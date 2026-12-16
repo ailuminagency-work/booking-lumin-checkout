@@ -27,8 +27,8 @@ it("summarises the loaded snapshot per currency and never adds currencies togeth
   renderRegister();
   expect(screen.getByRole("heading", { name: "Payment snapshot" })).toBeVisible();
   expect(screen.getByText(/Not a complete ledger, and never net revenue/)).toBeVisible();
-  expect(within(card("Collected")).getByText("2")).toBeVisible();
-  expect(within(card("Collected")).getByText("USD 75.00")).toBeVisible();
+  expect(within(card("Succeeded")).getByText("2")).toBeVisible();
+  expect(within(card("Succeeded")).getByText("USD 75.00")).toBeVisible();
   expect(within(card("Pending")).getByText("1")).toBeVisible();
   expect(within(card("Pending")).getByText("EUR 70.00")).toBeVisible();
   // An unrecognised provider state is not counted as collected.
@@ -89,14 +89,13 @@ it("keeps an empty snapshot and an unloaded snapshot distinct", () => {
   renderRegister({ rows: [{ ...rows[0]!, amount: undefined, state: undefined }] });
   expect(screen.queryByRole("heading", { name: "Payment snapshot" })).toBeNull();
   expect(screen.getByRole("table")).toBeVisible();
-  expect(screen.getByText("No provider state is recorded for these records, so an unknown outcome cannot be identified here.")).toBeVisible();
+  expect(screen.getByText(/Some records have no provider state/)).toBeVisible();
   cleanup();
   renderRegister({ rows: undefined });
   expect(screen.queryByRole("heading", { name: "Payment snapshot" })).toBeNull();
   expect(screen.queryByRole("table")).toBeNull();
   expect(screen.queryByLabelText("Search payments")).toBeNull();
-  // Nothing is claimed about a snapshot that was not read: no false absence either.
-  expect(screen.queryByText("Unknown provider outcome")).toBeNull();
+  expect(screen.getByText(/Unknown provider outcomes cannot be assessed/)).toBeVisible();
   expect(screen.queryByText(/No unknown provider outcome is recorded/)).toBeNull();
   expect(screen.getByText("Historical payment attention is unavailable in this workspace.")).toBeVisible();
 });

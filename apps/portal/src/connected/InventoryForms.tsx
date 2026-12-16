@@ -1,7 +1,6 @@
 import {useState,type FormEvent,type ReactNode} from 'react';
-import {inventoryModes,inventoryResourceKinds,inventoryScopeError,minorUnitFactor,SaveOwnerInventory,type OwnerInventory,
-  type InventoryResource,type InventoryCategory,type InventoryQuestion,type InventoryService,type InventoryServiceMode,
-  type InventoryResourceKind} from '@lumin/contracts';
+import {inventoryModes,inventoryResourceKinds,minorUnitFactor,type OwnerInventory,type InventoryResource,type InventoryCategory,
+  type InventoryQuestion,type InventoryService,type InventoryServiceMode,type InventoryResourceKind} from '@lumin/contracts';
 
 export type EditTarget={action:'service';item?:InventoryService}|{action:'resource';item?:InventoryResource}|{action:'category';item?:InventoryCategory};
 type Data=OwnerInventory;
@@ -38,51 +37,29 @@ function Location({data,value,required=false}:{data:Data;value?:string|null;requ
     {data.locations.filter(l=>l.active||value===l.id).map(l=><option key={l.id} value={l.id}>{l.name}{l.active?'':' (inactive)'}</option>)}
   </Picker>;
 }
-// A section with an id is a jump target of the section navigation, which moves focus to it.
 function Section({title,children,id}:{title:string;children:ReactNode;id?:string}){
-  return <fieldset className="inventory-fields" id={id} tabIndex={id?-1:undefined}><legend>{title}</legend>{children}</fieldset>;
+  return <fieldset className="inventory-fields" id={id}><legend>{title}</legend>{children}</fieldset>;
 }
-type ReadinessRow={label:string;state:'ready'|'attention'|'pending';note:string};
-// What the catalog itself answers for this saved offering when it is, or would
-// be, active: the contract's activation rules, then the owner-scoped check that
-// the catalog save and the Journey validation both run. Null means nothing
-// blocks its location and resource. Otherwise this is the catalog's own reason.
-function fulfillmentBlocker(data:Data,item:InventoryService):string|null{
-  const request=SaveOwnerInventory.safeParse({action:'service',revision:data.revision,idempotencyKey:item.id,
-    service:{...item,active:true}});
-  if(!request.success)return request.error.issues.find(issue=>issue.code==='custom')?.message??
-    'The saved record does not meet the catalog rules.';
-  return inventoryScopeError(data,request.data);
-}
-// Readiness is derived from the saved catalog only, through the rules the
-// catalog enforces. A tick never appears beside something the catalog reports
-// as blocked, and no schedule, availability or publication is claimed here.
+type ReadinessRow={label:string;state:'ready'|'partial'|'attention'|'pending';note:string};
+// Readiness reflects the last saved record only. It never claims a schedule,
+// publication or price that the owner has not saved.
 export function ServiceReadiness({data,item}:{data:Data;item?:InventoryService}){
-  const rows:ReadinessRow[]=[];
-  if(!item){
-    for(const label of ['Required details','Pricing','Resource mapping','Catalog activation'])
-      rows.push({label,state:'pending',note:'Not saved yet'});
-  }else{
-    // A saved offering always has its required name. The description is optional.
-    rows.push({label:'Required details',state:'ready',
-      note:item.description?'Name and description saved':'Name saved · description is optional'});
-    if(item.mode==='RESERVATION_GROUP'){
-      // An outline has no price or allocation to report and can never be activated.
-      rows.push({label:'Catalog activation',state:'pending',note:'Package outlines cannot be activated'});
-    }else{
-      const blocker=fulfillmentBlocker(data,item);
-      const resource=data.resources.find(r=>r.id===item.resourceId),category=data.categories.find(c=>c.id===item.categoryId);
-      rows.push({label:'Pricing',state:'ready',note:'Saved in '+data.currency},
-        {label:'Resource mapping',state:blocker?'attention':'ready',note:blocker??(resource?resource.name+' · eligible for this offering':
-          category?category.name+' · category with an eligible unit':'No resource required')},
-        // Catalog activation only. Schedules and availability are set and checked elsewhere.
-        {label:'Catalog activation',state:item.active&&!blocker?'ready':'attention',
-          note:!item.active?'Not activated':blocker?'Active, but the catalog reports a blocker':'Active in your catalog'});
-    }
-  }
+  const outline=item?.mode==='RESERVATION_GROUP';
+  const bound=!!item?.resourceId||!!item?.categoryId;
+  const rows:ReadinessRow[]=[
+    {label:'Required details',state:!item?'pending':item.name&&item.description?'ready':'partial',
+      note:!item?'Save a draft first':item.name&&item.description?'Name and description saved':item.name?'Description missing':'Name missing'},
+    {label:'Pricing',state:outline?'ready':!item?'pending':'ready',
+      note:outline?'Package outline · no price':!item?'Save a draft first':'Saved in '+data.currency},
+    {label:'Resource mapping',state:outline?'ready':!item?'pending':bound?'ready':item.mode==='SCHEDULED_CAPACITY'?'attention':'partial',
+      note:outline?'Package outline · no allocation':!item?'Save a draft first':bound?'Bound resource saved':
+        item.mode==='SCHEDULED_CAPACITY'?'A shared-capacity resource is required':'No required resource'},
+    {label:'Availability',state:!item?'pending':item.active?'ready':'attention',
+      note:!item?'Save a draft first':item.active?'Active in your catalog':'Not activated'},
+  ];
   return <aside className="inventory-readiness" aria-label="Readiness checklist">
     <h2>Readiness checklist</h2>
-    <p>From the saved catalog. Activation, scheduling and Journey publication are separate.</p>
+    <p>From the last saved record. Activation, scheduling and Journey publication are separate.</p>
     <ul>{rows.map(row=><li key={row.label} data-state={row.state}>
       <strong>{row.label}</strong><span>{row.note}</span>
     </li>)}</ul>
@@ -99,7 +76,7 @@ function ResourceInputs({data,item}:{data:Data;item?:InventoryResource}){
   const fleet=['vehicle','atv','motorcycle'].includes(kind);
   const v=item?.vehicle;
   return <>
-    <Section id="inv-allocation" title="Allocation">
+    <Section title="Allocation">
       <Picker name="kind" title="Resource type" value={kind} change={s=>setKind(s as InventoryResourceKind)}>
         {kinds.map(k=><option key={k} value={k}>{kindNames[k]}</option>)}
       </Picker>
@@ -144,10 +121,9 @@ function readResource(f:FormData){
     vehicle:f.has('make')?{make:str('make'),model:str('model'),year:int('year'),plate:str('fleet'),odometer:int('km'),maintenanceNote:str('maintenanceNote')}:null};
 }
 
-// The form owns the booking mode so its section navigation can follow it.
-function ServiceInputs({data,item,mode,setMode}:{data:Data;item?:InventoryService;mode:InventoryServiceMode;
-  setMode:(mode:InventoryServiceMode)=>void}){
+function ServiceInputs({data,item}:{data:Data;item?:InventoryService}){
   const modes=inventoryModes(data.businessType);
+  const [mode,setMode]=useState(item?.mode??(modes.includes('CONFIGURABLE_PACKAGE')?'CONFIGURABLE_PACKAGE':modes[0]!));
   const [serviceMode,setServiceMode]=useState<string>(item?.detailing?.serviceMode??'');
   const [vehicles,setVehicles]=useState(()=>item?.detailing?.vehicles??[{id:key(),label:'',multiplierBp:10000}]);
   const [addons,setAddons]=useState(item?.addons??[]);
@@ -266,22 +242,8 @@ function readService(f:FormData,data:Data,active:boolean){
     })};
 }
 
-// The jump list names only the sections the form renders for the current
-// booking mode. A package outline renders no pricing, options, questions or
-// fulfillment; only a detailing package has its own "Package options".
-function serviceSections(mode:InventoryServiceMode):readonly (readonly [string,string])[]{
-  if(mode==='RESERVATION_GROUP')return [['inv-general','General']];
-  return [['inv-general','General'],['inv-pricing','Pricing'],
-    [mode==='CONFIGURABLE_PACKAGE'?'inv-options':'inv-options-fallback','Options'],
-    ['inv-questions','Questions'],['inv-fulfillment','Fulfillment']];
-}
-
 export function InventoryForm({data,target,busy,save,cancel}:{data:Data;target:EditTarget;busy:boolean;save:(value:unknown)=>void;cancel:()=>void}){
   const [invalid,setInvalid]=useState(false);
-  const [mode,setMode]=useState<InventoryServiceMode>(()=>{
-    const modes=inventoryModes(data.businessType);
-    return (target.action==='service'?target.item?.mode:undefined)??(modes.includes('CONFIGURABLE_PACKAGE')?'CONFIGURABLE_PACKAGE':modes[0]!);
-  });
   function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     if(busy)return;
@@ -293,27 +255,27 @@ export function InventoryForm({data,target,busy,save,cancel}:{data:Data;target:E
   }
   const name=target.action==='category'?'Category name':target.action==='resource'?'Resource name':'Name';
   const jump=(id:string)=>()=>{
-    const section=document.getElementById(id);
-    if(!section)return;
-    section.scrollIntoView({block:'start'});
-    // Keyboard and screen-reader users continue from the section they jumped to.
-    section.focus({preventScroll:true});
+    // Package options exist only for the detailing package mode; every other
+    // mode still has optional extras and questions to review.
+    const targetSection=document.getElementById(id)??document.getElementById(id+'-fallback');
+    targetSection?.scrollIntoView({block:'start'});
   };
-  const sections:readonly (readonly [string,string])[]=target.action==='service'?serviceSections(mode):
-    target.action==='resource'?[['inv-allocation','Allocation']]:[];
+  const sections=target.action==='service'?
+    [['inv-general','General'],['inv-pricing','Pricing'],['inv-options','Options'],['inv-questions','Questions'],['inv-fulfillment','Fulfillment']] as const:
+    target.action==='resource'?[['inv-allocation','Allocation']] as const:[] as const;
   return <div className="inventory-editor-workspace">
     <form className="inventory-editor" onSubmit={submit} onInvalid={()=>setInvalid(true)} onInput={()=>setInvalid(false)}>
       <fieldset disabled={busy}>
         <legend>{target.item?'Edit':'New'} {target.action}</legend>
         {!!sections.length&&<nav className="inventory-sections" aria-label="Offering sections">
-          {sections.map(([id,label])=><button key={label} type="button" onClick={jump(id)}>{label}</button>)}
+          {sections.map(([id,label])=><button key={id} type="button" onClick={jump(id)}>{label}</button>)}
         </nav>}
-        <div id="inv-general" role="group" aria-label="General" tabIndex={-1} className={target.action==='resource'?'inventory-general':''}>
+        <div id="inv-general" className={target.action==='resource'?'inventory-general':''}>
           <Field name="name" title={name} value={target.item?.name}/>
           {target.action!=='resource'&&<Field name="description" title="Description" max={2000} value={target.item?.description} optional/>}
         </div>
-        {target.action==='service'&&<ServiceInputs data={data} item={target.item} mode={mode} setMode={setMode}/>}
-        {target.action==='resource'&&<ResourceInputs data={data} item={target.item}/>}
+        {target.action==='service'&&<ServiceInputs data={data} item={target.item}/>}
+        {target.action==='resource'&&<div id="inv-allocation"><ResourceInputs data={data} item={target.item}/></div>}
         {invalid&&<p role="alert">Check the highlighted field. Amounts must be nonnegative and use the business currency precision.</p>}
         <div className="inventory-actions"><button className="inventory-primary" type="submit">{busy?'Saving…':'Save '+target.action}</button>
           <button type="button" onClick={cancel}>Cancel</button></div>

@@ -82,7 +82,7 @@ function Shell() {
   }, [state.step]);
 
   return (
-    <main className="checkout-card checkout-shell demo-wizard" ref={shell}>
+    <main className="checkout-card checkout-shell" ref={shell}>
       <header className="checkout-header">
         <span className="logo" aria-hidden="true">
           {branding.logoText}

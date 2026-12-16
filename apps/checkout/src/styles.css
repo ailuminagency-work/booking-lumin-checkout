@@ -3,20 +3,13 @@
 /* Booking Lumin Checkout — mobile-first, white-label via --accent. */
 
 :root {
-  /* Fallback accent of the REAL customer flows (hosted, detailing, rental,
-     connected, the error fallback) whenever no published accent is set inline.
-     They paint white text on it and use it for the focus ring, so it must keep
-     at least 4.5:1 against #fff. The demo wizard never reads this value: its
-     mint arrives inline from the tenant branding (App.tsx) and the
-     .demo-wizard tokens at the end of this file. */
-  --accent: #4f46e5;
+  --accent: #3ec9bf;
   --accent-strong: #2aa9a0;
   --accent-soft: #e6f8f6;
   --accent-tint: #f3fbfa;
   --ink: #1e2b33;
   --ink-soft: #7c8b94;
-  /* Hairline of the real flows' form controls; the demo wizard sets its own. */
-  --line: #e4e4ee;
+  --line: #e9eff1;
   --bg: #f2f7f7;
   --card: #ffffff;
   --surface: #f8fbfb;
@@ -38,17 +31,12 @@
 
 body {
   margin: 0;
-  /* no-repeat: a real-flow page shorter than the viewport must not tile the
-     glow into visible bands below its card. */
   background:
-    radial-gradient(1100px 520px at 50% -12%, #e2f6f3 0%, rgba(226, 246, 243, 0) 62%) no-repeat,
+    radial-gradient(1100px 520px at 50% -12%, #e2f6f3 0%, rgba(226, 246, 243, 0) 62%),
     var(--bg);
   color: var(--ink);
   font-family: var(--font);
-  /* 16px: the real flows' form controls inherit this size, and iOS Safari
-     zooms the page when a focused control is smaller. The demo wizard keeps
-     its own 15px text on .demo-wizard (its inputs stay at 16px). */
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -208,16 +196,10 @@ h2 {
     filter 140ms ease;
 }
 
-/* Outside the demo wizard a primary button is the accent with white text (the
-   error fallback that replaces a crashed real flow uses it).
-   Inside .checkout-shell, which the demo wizard AND the real connected request
-   page carry, the fill and resting shadow come from `.checkout-shell
-   .btn.primary` in customer-blueprints.css (it loads after this file). The
-   demo wizard adds only its dark label ink (with the other .demo-wizard rules
-   at the end of this file) and the hover glow below. */
 .btn.primary {
-  background: var(--accent);
+  background: linear-gradient(135deg, #4ad3c8 0%, #33c0b5 100%);
   color: #fff;
+  box-shadow: var(--shadow-accent);
 }
 
 .btn.secondary {
@@ -230,8 +212,7 @@ h2 {
   transform: translateY(-1px);
 }
 
-/* Demo wizard only: a mint glow on hover. */
-.demo-wizard .btn.primary:hover:not(:disabled) {
+.btn.primary:hover:not(:disabled) {
   box-shadow: 0 12px 28px rgba(62, 201, 191, 0.4);
 }
 
@@ -283,25 +264,6 @@ a:focus-visible {
 
 .wizard-controls .btn.primary {
   flex: 1;
-}
-
-/* Keyboard focus must never land underneath the sticky bar. When the browser
-   scrolls a focused wizard control into view it keeps the bar's height, plus
-   room for the control's own focus ring, clear below it. The bar's own buttons
-   are always visible and need no margin. (Demo wizard only: no real flow has
-   the sticky bar.) */
-.demo-wizard a,
-.demo-wizard button,
-.demo-wizard input,
-.demo-wizard select,
-.demo-wizard textarea,
-.demo-wizard [tabindex] {
-  scroll-margin-bottom: calc(var(--wizard-bar-height) + 10px);
-}
-
-.demo-wizard .wizard-controls a,
-.demo-wizard .wizard-controls button {
-  scroll-margin-bottom: 0;
 }
 
 /* Service picker — photo cards in the reference's result-card language */
@@ -642,16 +604,9 @@ a:focus-visible {
   cursor: pointer;
 }
 
-/* The arrows stay focusable at the first and last month (aria-disabled), so
-   the dimmed look covers both ways of saying "nothing further". Only the
-   chevron is dimmed: opacity on the button would fade its focus ring too. */
-.calendar-nav:disabled,
-.calendar-nav[aria-disabled="true"] {
-  cursor: not-allowed;
-}
-.calendar-nav:disabled svg,
-.calendar-nav[aria-disabled="true"] svg {
+.calendar-nav:disabled {
   opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .calendar-weekdays {
@@ -707,26 +662,16 @@ a:focus-visible {
   cursor: default;
 }
 
-/* The chosen day: dark ink on the mint fill (7:1) inside a solid ring, so the
-   selection never rests on colour alone. Hover — which sticks after a tap on
-   touch screens — and focus keep exactly this look. */
-.calendar-day.selected,
-.calendar-day.selected:hover {
+.calendar-day.selected {
   background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 700;
-  box-shadow:
-    inset 0 0 0 2px var(--on-accent),
-    0 6px 14px rgba(62, 201, 191, 0.35);
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(62, 201, 191, 0.35);
 }
 
-/* "Times on <day>" and the count: on a narrow phone the count moves to its own
-   line rather than splitting the day ("Dec / 31"). */
 .calendar-selected {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 8px;
   margin-bottom: 10px;
   padding: 10px 14px;
   border-radius: 14px;
@@ -812,8 +757,7 @@ a:focus-visible {
   width: 22px;
   height: 22px;
   margin-top: 2px;
-  /* See .checkbox-field: the ticked fill has to carry the control's edge. */
-  accent-color: var(--accent-strong);
+  accent-color: var(--accent);
   flex-shrink: 0;
 }
 
@@ -894,13 +838,6 @@ a:focus-visible {
   gap: 12px;
   padding: 4px 0;
   font-size: 0.92rem;
-}
-
-/* An amount is never squeezed or split; the label beside it wraps instead. */
-.price-line-amount {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  text-align: right;
 }
 
 .price-totals {
@@ -1003,24 +940,12 @@ a:focus-visible {
   border-color: var(--accent);
 }
 
-/* The chosen time: dark ink on the mint fill (7:1), bold, inside a 2px solid
-   edge (border + inset ring), so it is told apart without colour. Hover and
-   focus keep this look. */
 .slot-btn.selected,
-.slot-btn[aria-pressed="true"],
-.slot-btn.selected:hover:not(:disabled),
-.slot-btn[aria-pressed="true"]:hover:not(:disabled) {
-  border-color: var(--on-accent);
+.slot-btn[aria-pressed="true"] {
+  border-color: var(--accent);
   background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 700;
-  box-shadow: inset 0 0 0 1px var(--on-accent);
-}
-
-/* The remaining-units badge is small text; on the chosen time it is not dimmed. */
-.slot-btn.selected .slot-resource,
-.slot-btn[aria-pressed="true"] .slot-resource {
-  opacity: 1;
+  color: #fff;
+  font-weight: 600;
 }
 
 /* Forms */
@@ -1035,25 +960,15 @@ a:focus-visible {
   font-size: 0.88rem;
 }
 
-/* Every text-entry control in the wizard shows its edge at rest, at least 3:1
-   against the surface around it and against its own fill — not only once it
-   has focus. (:where keeps this from outranking the focus and error colours.) */
-.demo-wizard :where(input:not([type="checkbox"], [type="radio"]), select, textarea) {
-  border: 1px solid var(--field-border);
-}
-
 .form-field input[type="text"],
 .form-field input[type="email"],
 .form-field input[type="tel"] {
   min-height: var(--touch);
   padding: 0 14px;
-  border: 1px solid var(--field-border);
+  border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--surface);
   font: inherit;
-  /* The wizard's text is 15px; a focused control under 16px makes iOS Safari
-     zoom the page, so the entry text never drops below 16px. */
-  font-size: max(16px, 1em);
   width: 100%;
   color: var(--ink);
   transition:
@@ -1079,9 +994,7 @@ a:focus-visible {
 .checkbox-field input {
   width: 22px;
   height: 22px;
-  /* A ticked box is filled with this colour, and that fill is its only edge:
-     the deeper accent keeps it at least 3:1 against the page. */
-  accent-color: var(--accent-strong);
+  accent-color: var(--accent);
 }
 
 .field-error {
@@ -1532,12 +1445,9 @@ a:focus-visible {
 .hosted-flow-card fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 16px; }
 .hosted-flow-card.paid-form-layout-compact fieldset { gap: 8px; }
 .hosted-flow-card label { display: grid; gap: 6px; min-width: 0; }
-.hosted-flow-card input, .hosted-flow-card select, .hosted-flow-card textarea {
+.hosted-flow-card input, .hosted-flow-card select {
   box-sizing: border-box; min-height: 44px; max-width: 100%; min-width: 0;
   padding: 10px; border: 1px solid var(--line); border-radius: 12px; font: inherit;
-  /* Never below 16px, whatever the inherited size: iOS Safari zooms the page
-     when a smaller control takes focus. */
-  font-size: max(16px, 1em);
 }
 .hosted-flow-card button {
   min-height: 44px; max-width: 100%; margin-top: 12px; padding: 10px 16px;
@@ -1546,7 +1456,6 @@ a:focus-visible {
 }
 .hosted-flow-card button:disabled { opacity: .55; cursor: not-allowed; }
 .hosted-flow-card input:focus-visible, .hosted-flow-card select:focus-visible,
-.hosted-flow-card textarea:focus-visible,
 .hosted-flow-card button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /* --- Customer reference screens: reservation summary panel + honest notes ---
@@ -1716,48 +1625,13 @@ a:focus-visible {
   font-size: 1rem;
 }
 
-/* Confirmation: the demo receipt and its payment line say plainly that no real
-   payment happened (on screen and in the printed page). */
-.demo-receipt-note {
-  color: var(--ink);
-  font-size: 0.88rem;
-}
-
-.demo-payment-tag {
-  display: block;
-  color: var(--ink-soft);
-  font-size: 0.8rem;
-  font-weight: 500;
-}
-
-/* Keep the demo's mint surfaces while giving their labels readable contrast.
-   The demo wizard's own type size, hairline and contrast tokens live here, on
-   its own container class, so they cannot reach the real flows through :root,
-   body or the .checkout-shell class the connected request page shares. */
-.demo-wizard {
+/* Keep the demo's mint surfaces while giving their labels readable contrast. */
+.checkout-shell {
   --ink-soft: #536570;
   --accent-strong: #126f69;
-  /* Ink for labels that sit on the mint accent (7:1 on #3ec9bf). */
-  --on-accent: #102d30;
-  --line: #e9eff1;
-  /* Resting edge of text-entry controls: 4.4:1 on the card, 4.2:1 on --surface. */
-  --field-border: #6b7b85;
-  /* Height of the sticky Back / Continue bar: its padding plus one button. */
-  --wizard-bar-height: calc(var(--touch) + 30px + env(safe-area-inset-bottom, 0px));
-  font-size: 15px;
 }
-
-@media (min-width: 600px) {
-  .demo-wizard {
-    --wizard-bar-height: calc(var(--touch) + 40px);
-  }
-}
-
-/* Dark ink for labels on the demo's mint. Never on .checkout-shell: on the
-   connected request page the primary button is the indigo fallback accent,
-   where this ink reads at 2.6:1 and white reads at 5.6:1. */
-.demo-wizard .checkout-header h1,
-.demo-wizard .progress [aria-current="step"],
-.demo-wizard .btn.primary {
+.checkout-shell .checkout-header h1,
+.checkout-shell .progress [aria-current="step"],
+.checkout-shell .btn.primary {
   color: #102d30;
 }

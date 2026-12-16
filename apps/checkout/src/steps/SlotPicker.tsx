@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import type { Slot } from "@lumin/contracts";
 import { getService, locale, policy, tenant } from "../config/demoTenant";
 import { availabilityEngine, listExistingHolds } from "../engines";
@@ -43,8 +43,7 @@ export function SlotPicker() {
   const [selectedDate, setSelectedDate] = useState<string | null>(
     state.slot ? dateKeyInTz(state.slot.start, tenant.timezone) : null,
   );
-  // The month on show. Only the month arrows set it; null follows the selected date.
-  const [viewMonth, setViewMonth] = useState<string | null>(null);
+  const [activeMonth, setActiveMonth] = useState<string | null>(null);
   const resourceBacked = service ? isResourceBacked(service.id) : false;
 
   useEffect(() => {
@@ -95,34 +94,43 @@ export function SlotPicker() {
 
   if (!service) return <p className="empty">Choose a service first.</p>;
 
+  if (slots === null) {
+    return (
+      <section aria-labelledby="slot-heading">
+        <h2 id="slot-heading">Choose your date and time</h2>
+        <p role="status" className="visually-hidden">
+          Loading available times
+        </p>
+        <div className="skeleton calendar-skeleton" aria-hidden="true" />
+        <div className="skeleton-grid" aria-hidden="true">
+          <div className="skeleton slot" />
+          <div className="skeleton slot" />
+          <div className="skeleton slot" />
+          <div className="skeleton slot" />
+          <div className="skeleton slot" />
+          <div className="skeleton slot" />
+        </div>
+      </section>
+    );
+  }
+
   const byDate = new Map<string, Slot[]>();
-  for (const slot of slots ?? []) {
+  for (const slot of slots) {
     const key = dateKeyInTz(slot.start, tenant.timezone);
     const bucket = byDate.get(key);
     if (bucket) bucket.push(slot);
     else byDate.set(key, [slot]);
   }
   const dateKeys = [...byDate.keys()];
+  const activeDate =
+    selectedDate && byDate.has(selectedDate) ? selectedDate : (dateKeys[0] ?? null);
+  const activeSlots = activeDate ? (byDate.get(activeDate) ?? []) : [];
 
-  if (slots === null || dateKeys.length === 0) {
+  if (dateKeys.length === 0) {
     return (
-      <SlotStep>
-        {slots === null ? (
-          <>
-            <p role="status" className="visually-hidden">
-              Loading available times
-            </p>
-            <div className="skeleton calendar-skeleton" aria-hidden="true" />
-            <div className="skeleton-grid" aria-hidden="true">
-              <div className="skeleton slot" />
-              <div className="skeleton slot" />
-              <div className="skeleton slot" />
-              <div className="skeleton slot" />
-              <div className="skeleton slot" />
-              <div className="skeleton slot" />
-            </div>
-          </>
-        ) : availabilityError ? (
+      <section aria-labelledby="slot-heading">
+        <h2 id="slot-heading">Choose your date and time</h2>
+        {availabilityError ? (
           <>
             <p className="empty" role="alert">Availability could not be checked.</p>
             <button type="button" className="btn secondary" onClick={() => retryAvailability(value => value + 1)}>
@@ -135,24 +143,15 @@ export function SlotPicker() {
             <p className="muted">Please check back soon — new times open up regularly.</p>
           </>
         )}
-      </SlotStep>
+      </section>
     );
   }
 
-  const activeDate =
-    selectedDate && byDate.has(selectedDate) ? selectedDate : (dateKeys[0] ?? null);
-  const activeSlots = activeDate ? (byDate.get(activeDate) ?? []) : [];
-
   const months = [...new Set(dateKeys.map((key) => key.slice(0, 7)))];
-  // Browsing months changes only the month on show. The selected date, a time
-  // chosen on it and any booking prepared for that time stay as they are; the
-  // grid marks the selected date when its month is on show, and the times list
-  // names its own date, so it never reads as belonging to the month on show.
-  const month =
-    viewMonth && months.includes(viewMonth) ? viewMonth : (activeDate ?? dateKeys[0]!).slice(0, 7);
+  const month = activeMonth && months.includes(activeMonth)
+    ? activeMonth
+    : (activeDate ?? dateKeys[0]!).slice(0, 7);
   const monthIndex = months.indexOf(month);
-  const atFirstMonth = monthIndex <= 0;
-  const atLastMonth = monthIndex < 0 || monthIndex >= months.length - 1;
   const cells = monthCells(month);
   const [year, monthNumber] = month.split("-").map(Number);
 
@@ -163,26 +162,11 @@ export function SlotPicker() {
     }
   }
 
-  /** Past either end there is nothing to open, and nothing changes. */
-  function showMonth(target: string | undefined) {
-    if (target) setViewMonth(target);
-  }
-
-  // One resource check per time of the active day, shared by the count and the
-  // buttons below so the two can never disagree about what is selectable.
-  const slotStatuses = activeSlots.map((slot) =>
-    resourceBacked
-      ? resourceStatusForSlot(service.id, { start: slot.start, end: slot.end }, nowIso)
-      : null,
-  );
-  const selectableCount = slotStatuses.filter(
-    (status) => status == null || status.satisfiable,
-  ).length;
-
   return (
-    <SlotStep
-      aside={<ReservationSummary service={service} selection={state.selection!} slot={state.slot} />}
-    >
+    <section aria-labelledby="slot-heading">
+      <div className="step-layout">
+        <div>
+      <h2 id="slot-heading">Choose your date and time</h2>
       <p className="muted">
         Times shown in {tenant.timezone.replace("_", " ")} · {service.durationMinutes} min
       </p>
@@ -198,27 +182,22 @@ export function SlotPicker() {
 
       <div className="calendar">
         <div className="calendar-head">
-          {/* aria-disabled, not disabled: an arrow that reaches the first or
-              last month must keep the keyboard focus it was pressed with. */}
           <button
             type="button"
             className="calendar-nav"
             aria-label="Previous month"
-            aria-disabled={atFirstMonth}
-            onClick={() => showMonth(months[monthIndex - 1])}
+            disabled={monthIndex <= 0}
+            onClick={() => setActiveMonth(months[monthIndex - 1] ?? null)}
           >
             <ChevronLeftIcon size={16} />
           </button>
-          {/* Announced when an arrow changes it: focus stays on the arrow. */}
-          <span className="calendar-title" aria-live="polite">
-            {monthLabel(month)}
-          </span>
+          <span className="calendar-title">{monthLabel(month)}</span>
           <button
             type="button"
             className="calendar-nav"
             aria-label="Next month"
-            aria-disabled={atLastMonth}
-            onClick={() => showMonth(months[monthIndex + 1])}
+            disabled={monthIndex < 0 || monthIndex >= months.length - 1}
+            onClick={() => setActiveMonth(months[monthIndex + 1] ?? null)}
           >
             <ChevronRightIcon size={16} />
           </button>
@@ -259,30 +238,21 @@ export function SlotPicker() {
       </div>
 
       {activeDate && (
-        <div className="calendar-selected" id="slot-times-date">
+        <div className="calendar-selected">
           <CalendarIcon size={15} />
-          {/* The layout separates the date from the count; read aloud, the full stop makes the pause. */}
-          <strong>
-            Times on {display.dayLabel(activeSlots[0]!.start)}
-            <span className="visually-hidden">.</span>
-          </strong>
+          <strong>{display.dayLabel(activeSlots[0]!.start)}</strong>
           <span className="muted">
-            {selectableCount === 0
-              ? "No times available on this day"
-              : `${selectableCount} ${selectableCount === 1 ? "time" : "times"} available`}
+            {activeSlots.length} {activeSlots.length === 1 ? "time" : "times"} available
           </span>
         </div>
       )}
 
-      <div
-        className="slot-grid"
-        role="group"
-        aria-label="Choose a start time"
-        aria-describedby={activeDate ? "slot-times-date" : undefined}
-      >
-        {activeSlots.map((slot, index) => {
+      <div className="slot-grid" role="group" aria-label="Choose a start time">
+        {activeSlots.map((slot) => {
           const chosen = state.slot?.start === slot.start;
-          const rstat = slotStatuses[index] ?? null;
+          const rstat = resourceBacked
+            ? resourceStatusForSlot(service.id, { start: slot.start, end: slot.end }, nowIso)
+            : null;
           const blocked = rstat != null && !rstat.satisfiable;
           return (
             <button
@@ -315,26 +285,10 @@ export function SlotPicker() {
         })}
       </div>
       {state.attempted.slot && !state.slot && <p role="alert">Please choose a time before continuing.</p>}
-    </SlotStep>
-  );
-}
-
-/**
- * The step's frame, identical in the loading, empty and loaded states: the
- * wizard moves focus to this heading when the step opens, and the heading must
- * be the SAME element once availability arrives. Rendering it at another place
- * in the tree replaced the focused node and dropped focus to the page body.
- * Only the class of the outer box changes (React keeps the element).
- */
-function SlotStep({ aside, children }: { aside?: ReactNode; children: ReactNode }) {
-  return (
-    <section aria-labelledby="slot-heading">
-      <div className={aside ? "step-layout" : undefined}>
-        <div>
-          <h2 id="slot-heading">Choose your date and time</h2>
-          {children}
         </div>
-        {aside && <div className="step-aside">{aside}</div>}
+        <div className="step-aside">
+          <ReservationSummary service={service} selection={state.selection!} slot={state.slot} />
+        </div>
       </div>
     </section>
   );

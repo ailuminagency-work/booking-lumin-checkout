@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { Tenant } from "@lumin/contracts";
 import { usePortal } from "../../components/PortalProvider";
 import { updateTenantSettings } from "../../data/api";
@@ -13,19 +13,9 @@ export function DemoBusinessProfile({ tenant }: { tenant: Tenant }) {
   const [draft, setDraft] = useState<Profile>(() => ({ name: tenant.name, timezone: tenant.timezone, currency: tenant.currency }));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const noticeRef = useRef<HTMLParagraphElement>(null);
-  const announce = useRef(false);
   const editable = ctx.role === "BUSINESS_OWNER";
-  // Save stores the trimmed name, so a name that differs only by surrounding spaces is not a change.
-  const dirty = draft.name.trim() !== tenant.name || draft.timezone !== tenant.timezone || draft.currency !== tenant.currency;
+  const dirty = draft.name !== tenant.name || draft.timezone !== tenant.timezone || draft.currency !== tenant.currency;
   const options = (values: string[], saved: string) => [...new Set([...values, saved])];
-  useEffect(() => {
-    // Save and Cancel disable themselves once nothing is left to save, which would drop keyboard focus
-    // to the page. Focus moves to the message that says what happened instead.
-    if (!announce.current || !notice) return;
-    announce.current = false;
-    noticeRef.current?.focus();
-  }, [notice]);
   function change(values: Partial<Profile>) {
     setDraft(current => ({ ...current, ...values }));
     setNotice("");
@@ -46,7 +36,6 @@ export function DemoBusinessProfile({ tenant }: { tenant: Tenant }) {
     if (draft.currency !== tenant.currency) patch.currency = draft.currency;
     if (Object.keys(patch).length) {
       updateTenantSettings(ctx, patch, store);
-      announce.current = true;
       setNotice("Changes saved in this demo session.");
     }
     setDraft(current => ({ ...current, name }));
@@ -54,14 +43,13 @@ export function DemoBusinessProfile({ tenant }: { tenant: Tenant }) {
   function cancel() {
     setDraft({ name: tenant.name, timezone: tenant.timezone, currency: tenant.currency });
     setError("");
-    announce.current = true;
     setNotice("Unsaved changes discarded.");
   }
 
   return <KitCard id="profile" icon="building" title="Business profile" description="Manage identity, timezone and pricing defaults for this demo." actions={<KitPill>Local demo</KitPill>}>
     {!editable && <p className="owp-note">Only an owner can edit this demo profile.</p>}
-    <form noValidate onSubmit={save} style={{ display: "grid", gap: 14 }}>
-      <fieldset className="owp-filters" disabled={!editable} style={{ margin: 0 }}>
+    <form noValidate onSubmit={save}>
+      <fieldset className="owp-filters" disabled={!editable}>
         <legend>Identity and locale</legend>
         <label>Business name<input name="businessName" required maxLength={200} value={draft.name}
           aria-invalid={!!error} aria-describedby={error ? "demo-business-name-error" : undefined}
@@ -73,23 +61,18 @@ export function DemoBusinessProfile({ tenant }: { tenant: Tenant }) {
           {options(CURRENCIES, tenant.currency).map(code => <option key={code}>{code}</option>)}
         </select></label>
       </fieldset>
-      {error && <p role="alert" id="demo-business-name-error" style={{ margin: 0 }}>{error}</p>}
-      {/* What the demo store really does with these values (data/api.ts): every booking time is formatted in the
-          tenant timezone, template services take the tenant currency, and the revenue and lifetime value sums
-          add booking amounts and label the sum with the tenant currency. */}
-      <p className="kit-hint">Changing the timezone changes how every booking time is displayed, existing bookings included.
-        {" "}Changing the currency sets it for services added from templates and relabels the dashboard revenue and customer
-        {" "}lifetime value totals without converting them; each booking and service keeps the currency it was priced in.</p>
+      {error && <p role="alert" id="demo-business-name-error">{error}</p>}
+      <p className="kit-hint">Timezone changes affect local time displays. Currency is a default; existing service prices and bookings retain their stored currency.</p>
       <dl className="kit-facts">
         <div><dt>Operating profile</dt><dd>Not recorded</dd></div>
         <div><dt>Support email</dt><dd>Not recorded</dd></div>
         <div><dt>Business address</dt><dd>Not recorded</dd></div>
       </dl>
-      {editable && <div className="kit-page-actions" role="group" aria-label="Profile actions">
+      {editable && <div className="kit-page-actions" aria-label="Profile actions">
         <button type="submit" className="btn btn-primary" disabled={!dirty}>Save changes</button>
         <button type="button" className="btn btn-secondary" disabled={!dirty} onClick={cancel}>Cancel</button>
       </div>}
-      {notice && <p role="status" tabIndex={-1} ref={noticeRef} style={{ margin: 0 }}>{notice}</p>}
+      {notice && <p role="status">{notice}</p>}
     </form>
   </KitCard>;
 }

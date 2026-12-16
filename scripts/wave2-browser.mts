@@ -168,11 +168,14 @@ export async function exerciseSettings(fixture){
     await inspect('edit-business');
     await keys(button('Save changes'));
     await saved();
+    await page.locator('.portal-account-label strong').filter({hasText:identity.name}).waitFor();
+    assert.equal((await pool.query('select name from public.tenants where id=$1',[tenant])).rows[0].name,identity.name);
     await visible('+12025550101');
     assert.equal((await stored()).phone,'+12025550101');
     assert.equal((await api(operating)).phone,'+12025550101');
     await page.reload();
     await visible('+12025550101');
+    await page.locator('.portal-account-label strong').filter({hasText:identity.name}).waitFor();
     await button('Sign out').click();
     await login(page,owner);
     await settings(page);
@@ -312,9 +315,13 @@ export async function exerciseSettings(fixture){
     await page.goto(ownerOrigin+'/integrations');
     await page.waitForURL(ownerOrigin+'/settings/integrations');
     await page.getByRole('heading',{name:'Integrations',exact:true}).waitFor();
-    await page.getByRole('link',{name:'Calendar',exact:true}).getByText('Configured',{exact:true}).waitFor();
+    const calendarCard=page.getByRole('article',{name:'Calendar',exact:true});
+    await calendarCard.locator('[data-status="CONNECTED"]').filter({hasText:/^Connected \(test\)$/}).waitFor();
+    const calendarSettings=calendarCard.getByRole('link',{name:'Open calendar settings',exact:true});
+    assert.equal(await calendarSettings.getAttribute('href'),'/settings/calendar');
     await inspect('integrations');
-    await page.getByRole('link',{name:'Calendar',exact:true}).click();
+    await calendarSettings.click();
+    await page.waitForURL(ownerOrigin+'/settings/calendar');
     await page.getByRole('region',{name:'Calendar provider'}).locator('[data-status="CONNECTED"]').waitFor();
     check('E · Direct integrations alias routes to the verified calendar connection');
 

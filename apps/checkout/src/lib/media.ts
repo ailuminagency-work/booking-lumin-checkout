@@ -22,12 +22,6 @@ export interface UploadedMedia {
   attachment: MediaAttachment;
   /** Deterministic public URL for the stored original (mock host). */
   publicUrl: string;
-  /**
-   * The name the customer's file had, for display. The storage key is an
-   * internal path (tenant and session ids), never shown. Absent on media
-   * restored from a session saved before this field existed.
-   */
-  fileName?: string;
 }
 
 let seq = 0;
@@ -75,12 +69,7 @@ export async function mockUploadPhoto(input: MockUploadInput): Promise<UploadedM
     sortOrder: 0,
   });
 
-  return {
-    asset,
-    attachment,
-    publicUrl: mediaStorage.getPublicUrl(input.tenantId, key),
-    fileName: input.fileName,
-  };
+  return { asset, attachment, publicUrl: mediaStorage.getPublicUrl(input.tenantId, key) };
 }
 
 /** Deterministic placeholder bytes so the mock upload needs no real file input. */

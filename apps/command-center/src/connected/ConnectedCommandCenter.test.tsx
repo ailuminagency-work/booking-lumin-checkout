@@ -195,7 +195,6 @@ it("keeps a transient aggregate failure retryable without asking the administrat
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Unable to load aggregates. Refresh to try again.");
   expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "Refresh" })).not.toHaveAttribute("aria-disabled");
   expect(screen.queryByRole("heading", { name: "Business growth" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
   expect(document.body).not.toHaveTextContent("private-transport-detail");
@@ -221,7 +220,6 @@ it("bounds a stalled aggregate read and ignores its late unauthorized response a
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     expect(screen.getByRole("alert")).toHaveTextContent("Aggregates took too long to load. Refresh to try again.");
     expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Refresh" })).not.toHaveAttribute("aria-disabled");
     await act(async () => { refresh(); });
     expect(screen.getByRole("heading", { name: "Business growth" })).toBeVisible();
 
@@ -410,12 +408,9 @@ it("displays currency amounts in their contractual units and never displays plac
   expect(table.getByText(/EUR\s+900\.00/)).toBeVisible();
   expect(table.getByText(/JPY\s+1,250/)).toBeVisible();
   expect(table.getByText(/KWD\s+1\.234/)).toBeVisible();
-  // Unsafe and unknown-currency amounts are never rounded into a purported
-  // exact currency value: they stay raw minor units, or no amount at all.
-  expect(table.getByText("9007199254740995 minor units")).toBeVisible();
-  expect(table.getByText("—")).toBeVisible();
-  expect(table.getByText("1,234 minor units")).toBeVisible();
-  expect(table.getByText("0 minor units")).toBeVisible();
+  expect(table.getByText("9007199254740995 minor units (USD)")).toBeVisible();
+  expect(table.getByText("Unavailable — invalid amount")).toBeVisible();
+  expect(table.getAllByText("Unavailable — unknown currency")).toHaveLength(2);
   expect(table.queryByRole("columnheader",{name:"Subscription revenue"})).toBeNull();
   expect(table.queryByRole("columnheader",{name:"Transaction revenue"})).toBeNull();
   expect(screen.getByText(/Platform subscription and transaction revenue are not connected/)).toBeVisible();

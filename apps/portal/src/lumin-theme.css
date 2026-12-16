@@ -1,20 +1,18 @@
 /* Booking Lumin platform design language: navy sidebar, violet accent, white cards on a soft lavender canvas.
-   Imported after styles.css; re-maps the shared --ops-* tokens for the owner portal only.
-   Muted text (#5f6389) keeps 4.5:1 on the lavender canvas and on every tinted surface it is drawn on; text on the
-   accent uses --ops-on-accent, never --ops-ink. */
+   Imported after styles.css; re-maps the shared --ops-* tokens for the owner portal only. */
 .booking-studio {
   --ops-accent:#5b3df5; --ops-on-accent:#fff; --ops-ink:#1b1747; --ops-text:#1b1747;
-  --ops-soft-ink:#5f6389; --ops-muted:#5f6389; --ops-line:#e3e5f2; --ops-paper-line:#e3e5f2;
+  --ops-soft-ink:#6a6e93; --ops-muted:#6a6e93; --ops-line:#e3e5f2; --ops-paper-line:#e3e5f2;
   --ops-paper:#fff; --ops-panel:#fff; --ops-panel-raised:#f3f4fb; --ops-shell:#f3f4fb; --ops-bg:#f3f4fb;
-  --ops-focus:#7a5cf7; --ops-radius:14px;
-  --bg:#f3f4fb; --surface:#fff; --border:#e3e5f2; --text:#1b1747; --text-muted:#5f6389;
+  --ops-focus:#8b73ff; --ops-radius:14px;
+  --bg:#f3f4fb; --surface:#fff; --border:#e3e5f2; --text:#1b1747; --text-muted:#6a6e93;
   --accent:#5b3df5; --accent-soft:#ece8ff; --lumin-navy:#1c1347; --lumin-navy-2:#2a1d6b;
   padding:0; background:var(--bg); color:var(--text);
 }
 .booking-studio :is(.panel,.service-card,.integration-card,.table-wrap,.empty-state,.form-stack,.error-screen,.stat-card,.summary-card,.drawer,.workspace-tools,.dashboard-columns > .panel:last-child),
 .content > section:not(.connected-bookings,.workspace-signin),
 .booking-studio [role="tabpanel"], .booking-studio [role="dialog"][aria-modal="true"] > div {
-  --text:#1b1747; --text-muted:#5f6389; --surface:#fff; --bg:#f3f4fb; --border:#e3e5f2;
+  --text:#1b1747; --text-muted:#6a6e93; --surface:#fff; --bg:#f3f4fb; --border:#e3e5f2;
   --accent:#5b3df5; --accent-soft:#ece8ff; color-scheme:light;
 }
 .booking-studio :is(.stat-card,.summary-card,.drawer,.workspace-tools,.dashboard-columns > .panel:last-child) { background:#fff; color:#1b1747; border:1px solid #e3e5f2 }
@@ -27,20 +25,11 @@
 .booking-studio .summary-icon { background:#ece8ff; border-color:transparent; color:#5b3df5; border-radius:12px }
 .booking-studio h1 { font-size:clamp(1.6rem,2.1vw,2.1rem); font-weight:750; letter-spacing:-.03em; color:#1b1747 }
 .booking-studio h2 { font-weight:700; letter-spacing:-.02em; color:#1b1747 }
-.booking-studio .page-subtitle,.booking-studio .muted { color:#5f6389 }
+.booking-studio .page-subtitle,.booking-studio .muted { color:#6a6e93 }
 .booking-studio :where(button,.btn) { border-radius:10px; border-color:#dcdff0; background:#fff; color:#1b1747; box-shadow:0 1px 2px rgb(27 23 71/5%) }
 .booking-studio :is(.btn-primary,fieldset.form-stack > button,.tab-active,button[aria-selected="true"]) { background:#5b3df5; color:#fff; border-color:transparent; border-radius:10px; box-shadow:0 4px 12px rgb(91 61 245/28%) }
-/* The connected catalog and booking actions (inventory.css) draw --ops-ink on --ops-accent, which was navy on violet
-   (2.72:1) under this theme. Their label takes the on-accent colour; the hover state keeps its own colours. */
-.booking-studio .owner-inventory .inventory-primary { color:var(--ops-on-accent) }
 .booking-studio :where(input:not([type="checkbox"],[type="radio"],[type="color"]),select,textarea) { border-radius:10px; border-color:#dcdff0; background:#fff; color:#1b1747 }
 .booking-studio :is(input[type="radio"],input[type="checkbox"]) { accent-color:#5b3df5 }
-/* Field boundaries keep 3:1 against white, the canvas and their own white fill (#8286a6: 3.55:1 and 3.24:1; the lines
-   above and the component rules drew 1.14:1 to 2.93:1). Only the colour changes, never the width, so nothing moves.
-   :root lifts it above the component rules (up to 0,3,1 in operating-settings.css). Disabled fields keep their lighter
-   line, the customer-site previews keep the site's own colours, and the bookings search keeps its focus-within colour. */
-:root .booking-studio :is(input:not([type="checkbox"],[type="radio"],[type="color"],[type="range"],[type="file"],[type="hidden"],[type="submit"],[type="button"],[type="reset"],[type="image"]),select,textarea):not(:disabled,:is(.journey-surface,.site-preview) *),
-:root .booking-studio .bk-search:not(:focus-within) { border-color:#8286a6 }
 .booking-studio .panel :is(input:not([type="checkbox"],[type="radio"],[type="color"]),select,textarea),
 .booking-studio fieldset.form-stack > label > :is(select,input,textarea) { border-color:#dcdff0 }
 .booking-studio .tabs,.booking-studio [role="tablist"] { background:#fff; border:1px solid #e3e5f2; border-radius:12px }
@@ -55,10 +44,7 @@
 .booking-studio .note-banner { background:#fff8e6 }
 .booking-studio a { color:#5b3df5 }
 .booking-studio .skip-link { color:#fff }
-/* The focus ring keeps 3:1 on white, on the canvas and on the tinted surfaces (#7a5cf7; #8b73ff fell to 2.8:1 on grid lines and
-   lavender fills). On the navy sidebar it is white: violet would vanish into the active item's violet glow. */
-.booking-studio :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible { outline:3px solid #7a5cf7; box-shadow:none }
-.booking-studio .portal-masthead :is(a,button,input,select,summary,[tabindex]):focus-visible { outline-color:#fff }
+.booking-studio :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible { outline:3px solid #8b73ff; box-shadow:none }
 .workspace-mode::before { background:#5b3df5 }
 .booking-studio .workspace-mode { background:#ece8ff; border-color:transparent; color:#4b2fd0 }
 
@@ -84,8 +70,7 @@
 .portal-operator-ai span:last-child { display:grid; font-size:13px; line-height:1.25 }
 .portal-operator-ai small { color:#a9a2dc; font-size:11px; display:flex; align-items:center; gap:5px }
 .portal-operator-ai i { width:7px; height:7px; border-radius:50%; background:#3ddc84 }
-/* The signed-in column sits beside the sidebar; the signed-out entry screen keeps the centred column of styles.css. */
-:where(.booking-studio:not(.portal-entry)) .content { max-width:1500px; margin:0 }
+.content { max-width:1500px; margin:0 }
 
 @media (min-width:841px) {
   .portal-frame { display:grid; grid-template-columns:248px minmax(0,1fr); align-items:start }
@@ -120,7 +105,7 @@
 .booking-studio :where(button,.btn):active:not(:disabled) { transform:translateY(0) scale(.985) }
 .booking-studio :is(.btn-primary,button[aria-selected="true"]) { background:linear-gradient(135deg,#6f52ff,#5b3df5 62%,#4c2fe0) }
 .booking-studio :is(.btn-primary,button[aria-selected="true"]):hover:not(:disabled) { box-shadow:0 10px 22px -8px rgb(91 61 245/60%) }
-.booking-studio :where(button,.btn):focus-visible { outline:3px solid #7a5cf7; outline-offset:2px }
+.booking-studio :where(button,.btn):focus-visible { outline:3px solid #8b73ff; outline-offset:2px }
 
 /* Sidebar: richer icons, group rails and a softer active state */
 .portal-primary .nav-link { position:relative; transition:background .18s ease, color .18s ease, transform .18s ease }

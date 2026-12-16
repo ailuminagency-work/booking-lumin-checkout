@@ -31,8 +31,10 @@
   cursor: pointer;
 }
 
-/* No focus-visible override here: the shell's dark ring (customer-blueprints.css,
-   7:1 on white) applies. The accent ring was 2:1 on this surface. */
+.configurator-step .summary-drawer-toggle:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
 
 .configurator-step .summary-drawer[open] > .summary-drawer-toggle {
   padding-bottom: 10px;

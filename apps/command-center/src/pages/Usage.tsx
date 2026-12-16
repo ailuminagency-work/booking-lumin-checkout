@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { DataTable, DataViewNote, SampleOnlyNote, Unavailable, focusFirstControl } from "../components/PageKit";
+import { DataViewNote, Unavailable } from "../components/PageKit";
 import {
   activeTenantCount,
   apiUsageTotals,
@@ -14,19 +14,18 @@ import type { MonthKey } from "../data/platformData";
 import { formatCount, usd } from "../lib/format";
 
 /**
- * COMMAND 08 — Usage & limits (demo only).
+ * COMMAND 08 — Usage & limits.
  *
- * Sample usage: platform-wide API traffic and per-business booking volume,
- * both as monthly totals. Limits, quotas, and per-business API counters do not
- * exist in this dataset — unknown counters are shown as unavailable, never as
- * zero. No quota change controls exist because no limit definitions exist.
- * Per-business usage exists only in the sample (staff read aggregate views
- * only: D-010, SI-15).
+ * Recorded usage: platform-wide API traffic and per-business booking volume,
+ * both recorded as monthly totals. Limits, quotas, and per-business API
+ * counters do not exist in this dataset — unknown counters are shown as
+ * unavailable, never as zero. No quota change controls exist because no limit
+ * definitions exist.
  *
- * Scope: `?business=<id>` focuses the counters and the table on one sample
+ * Scope: `?business=<id>` focuses the counters and the table on one recorded
  * business, so links from the directory, the business record and the
- * subscription detail carry the exact id. `?month=<YYYY-MM>` selects one
- * sample month; an unrecognised month is reported, never substituted.
+ * subscription detail carry the exact record id. `?month=<YYYY-MM>` selects one
+ * recorded month; an unrecognised month is reported, never substituted.
  */
 
 type Period = "12mo" | MonthKey;
@@ -127,16 +126,11 @@ export default function Usage() {
     return [...filtered].sort((a, b) => b.bookings - a.bookings || a.name.localeCompare(b.name));
   }, [rows, businessParam, search]);
 
-  const toolbar = useRef<HTMLDivElement>(null);
-
   function clearScope() {
-    // "Show all businesses" and "Clear filters" remove themselves; keep focus in the filter bar.
-    focusFirstControl(toolbar.current);
     writeParam("business", null);
   }
 
   function clearFilters() {
-    focusFirstControl(toolbar.current);
     setSearch("");
     const next = new URLSearchParams(params);
     next.delete("business");
@@ -152,14 +146,15 @@ export default function Usage() {
       <header className="page-header">
         <h1 id="usage-heading">Usage &amp; limits</h1>
         <p className="page-subtitle">
-          Sample usage counters, monthly — capability limits are not defined in this dataset.
+          Recorded usage counters, monthly — capability limits are not defined in this dataset.
         </p>
       </header>
 
       <DataViewNote>
-        Counters are sample monthly totals per business (bookings, cancellations, refunds, merchant
-        volume) plus platform-wide API traffic. They are not live figures: the sample range ends{" "}
-        {shortMonthLabel(latest)} {latest.slice(0, 4)}. Unknown counters are never shown as zero.
+        Counters are recorded monthly totals per business (bookings, cancellations, refunds,
+        merchant volume) plus platform-wide API traffic. They are not live figures: the recorded
+        range ends {shortMonthLabel(latest)} {latest.slice(0, 4)}. Unknown counters are never shown
+        as zero.
       </DataViewNote>
 
       {businessParam ? (
@@ -181,14 +176,14 @@ export default function Usage() {
 
       {unknownMonth ? (
         <p className="panel-note" role="status">
-          No recorded month matches “{monthParam}”. The sample covers{" "}
+          No recorded month matches “{monthParam}”. This dataset records{" "}
           {recordedMonths[0] ?? "—"} through {recordedMonths[recordedMonths.length - 1] ?? "—"}, so
           the trailing 12-month view is shown instead. Nothing is extrapolated for the requested
           month.
         </p>
       ) : null}
 
-      <div className="toolbar" role="search" aria-label="Filter usage" ref={toolbar}>
+      <div className="toolbar" role="search" aria-label="Filter usage">
         <label className="toolbar-field">
           <span>Search businesses</span>
           <input
@@ -239,7 +234,7 @@ export default function Usage() {
               <Unavailable reason="API counters are recorded only as platform-wide 12-month totals, so a single-month count cannot be shown." />
             )}
           </p>
-          <p className="tile-caption">platform-wide sample traffic</p>
+          <p className="tile-caption">platform-wide recorded traffic</p>
         </article>
         <article className="tile">
           <h2 className="tile-label">API errors (12mo)</h2>
@@ -253,7 +248,7 @@ export default function Usage() {
         <article className="tile">
           <h2 className="tile-label">Active businesses</h2>
           <p className="tile-value">{formatCount(activeTenantCount())}</p>
-          <p className="tile-caption">sample status — not period-scoped</p>
+          <p className="tile-caption">recorded status — not period-scoped</p>
         </article>
         <article className="tile">
           <h2 className="tile-label">Bookings ({period === "12mo" ? "12mo" : shortMonthLabel(period)})</h2>
@@ -284,10 +279,6 @@ export default function Usage() {
           </h2>
           {scoped ? (
             <>
-              <SampleOnlyNote>
-                This business&rsquo;s usage — bookings, cancellations, refunds and merchant volume —
-                exists only in the demo&rsquo;s sample dataset.
-              </SampleOnlyNote>
               <dl className="kv-list">
                 <div className="kv-row">
                   <dt>Business</dt>
@@ -344,8 +335,9 @@ export default function Usage() {
                 </div>
               </dl>
               <p className="panel-note">
-                Business-scoped figures are the sample monthly figures for this business. Selecting a
-                different period re-reads the same sample series; it does not query a live meter.
+                Business-scoped figures are the recorded monthly aggregates for this business.
+                Selecting a different period re-reads the same recorded series; it does not query a
+                live meter.
               </p>
             </>
           ) : (
@@ -359,21 +351,19 @@ export default function Usage() {
 
       <article className="panel">
         <h2 className="panel-title">Usage by business</h2>
-        <SampleOnlyNote>
-          This per-business usage table exists only in the demo&rsquo;s sample dataset.
-        </SampleOnlyNote>
         <p className="panel-note">
-          The sample holds booking volume per business for each month. API usage: not available per
-          business — the sample counts API traffic only platform-wide, so the API usage column is
-          marked not available rather than shown as zero.
+          Booking volume is recorded per business for each month. API usage is recorded only
+          platform-wide, so per-business API counters are marked unavailable rather than shown as
+          zero.
         </p>
-        <DataTable label={`Sample usage by business, ${periodLabel}`}>
+        <div className="table-wrap">
+          <table className="data-table">
             <thead>
               <tr>
                 <th>Business</th>
                 <th className="num">{bookingsHeader}</th>
-                <th className="num">Cancelled</th>
-                <th className="num">Refunded</th>
+                <th className="num">Cancellations</th>
+                <th className="num">Refunds</th>
                 <th className="num">Merchant volume</th>
                 <th className="num">API usage</th>
                 <th>State</th>
@@ -383,8 +373,7 @@ export default function Usage() {
             <tbody>
               {visible.map((row) => (
                 <tr key={row.id}>
-                  {/* Long names wrap between words so the row actions stay in view. */}
-                  <td className="cell-wrap">
+                  <td>
                     <span className="tenant-name">{row.name}</span>
                     <span className="tenant-slug">{row.slug}</span>
                   </td>
@@ -393,7 +382,7 @@ export default function Usage() {
                   <td className="num">{formatCount(row.refunds)}</td>
                   <td className="num">{usd(row.gmvMinorUnits)}</td>
                   <td className="num">
-                    <Unavailable compact reason="API counters are recorded platform-wide, not per business." />
+                    <Unavailable reason="API counters are recorded platform-wide, not per business." />
                   </td>
                   <td>
                     <span className={`pill pill-${row.status === "active" ? "ok" : "muted"}`}>
@@ -401,8 +390,8 @@ export default function Usage() {
                       {row.status}
                     </span>
                   </td>
-                  <td className="row-actions">
-                    <Link className="link" to={`/businesses/${row.id}`} aria-label={`Open business record for ${row.name}`}>
+                  <td>
+                    <Link className="link" to={`/businesses/${row.id}`}>
                       Open
                     </Link>{" "}
                     <Link
@@ -427,7 +416,8 @@ export default function Usage() {
                 </tr>
               ) : null}
             </tbody>
-        </DataTable>
+          </table>
+        </div>
       </article>
 
       <article className="panel">

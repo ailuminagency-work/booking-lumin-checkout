@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Link,useSearchParams} from 'react-router-dom';
 import type {InventoryService,OwnerInventory} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
@@ -34,8 +34,6 @@ export function OwnerJourneyPage(props:Props){
   const [params,select]=useSearchParams();
   const [attempt,setAttempt]=useState(0);
   const [website,openWebsite]=useState(false);
-  // True only while the composer's Settings tab is showing its own "Earlier forms" link.
-  const [settingsLink,showSettingsLink]=useState(false);
   const selected=params.get('service');
   const [result,setResult]=useState<Loaded|'empty'>();
   const [error,setError]=useState('');
@@ -75,21 +73,9 @@ export function OwnerJourneyPage(props:Props){
          {' '}<Link to="/services">Services &amp; Pricing</Link></div>:
        !result||result.service.id!==selected?<p className="catalog-message" role="status">Loading your offering and form…</p>:
        <Composer key={result.service.id} {...props} {...result} reload={reload}
-         website={website} openWebsite={openWebsite} settingsLink={showSettingsLink} choose={service=>select({service})}/>}
+         website={website} openWebsite={openWebsite} choose={service=>select({service})}/>}
     </div>
-    {/* Earlier published forms stay reachable from every state: loading, a failed read, no offering,
-        an expired session and every composer view. The Settings tab carries the same link while it is
-        open, so exactly one link named "Earlier forms" exists at a time. */}
-    {!settingsLink&&<p className="catalog-message"><Link to="/embed/legacy">Earlier forms</Link></p>}
   </section>;
-}
-
-// The composer's own "Earlier forms" link, in the Settings tab. It reports while it is on
-// screen so the page-level link above steps aside instead of rendering a second one.
-function SettingsLegacyLink({shown}:{shown:(value:boolean)=>void}){
-  // Layout effect: the page swaps the two links before the browser paints either state.
-  useLayoutEffect(()=>{shown(true);return ()=>shown(false);},[shown]);
-  return <Link to="/embed/legacy">Earlier forms</Link>;
 }
 
 function JourneyHeading({children}:{children?:React.ReactNode}){
@@ -100,9 +86,8 @@ function JourneyHeading({children}:{children?:React.ReactNode}){
 }
 
 type Decision='publish'|'rollback';
-type ComposerProps=Props&Loaded&{choose:(id:string)=>void;reload:()=>void;website:boolean;openWebsite:(value:boolean)=>void;
-  settingsLink:(shown:boolean)=>void};
-function Composer({client,tenantId,inventory,service,workspace,initial,choose,reload,edits,website,openWebsite,settingsLink}:ComposerProps){
+type ComposerProps=Props&Loaded&{choose:(id:string)=>void;reload:()=>void;website:boolean;openWebsite:(value:boolean)=>void};
+function Composer({client,tenantId,inventory,service,workspace,initial,choose,reload,edits,website,openWebsite}:ComposerProps){
   const key=tenantId+'/'+service.id;
   const [retained]=useState(()=>edits.get(key));
   const stale=!!retained&&(retained.revision!==workspace.revision||retained.inventoryRevision!==workspace.inventoryRevision||
@@ -232,7 +217,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     <p>Manage authoritative pricing and resources in <Link to="/services">Services &amp; Pricing</Link> and hours in <Link to="/settings/availability">Availability</Link>.</p>
     <div className="journey-actions"><button type="button" disabled={!dirty} onClick={()=>change(saved)}>Discard changes</button>
       <button type="button" disabled={same(initial,draft)} onClick={()=>change(initial)}>Use profile defaults</button>
-      <SettingsLegacyLink shown={settingsLink}/></div>
+      <Link to="/embed/legacy">Earlier forms</Link></div>
     {contract&&<details className="journey-code"><summary>Implementation contract · {validation?'Validated form':'Published version'}</summary>
       <pre>{JSON.stringify(contract,null,2)}</pre></details>}
   </section>;
@@ -267,7 +252,6 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
         aria-describedby={publishHint?'jc-publish-hint':undefined} onClick={()=>void perform('review')}>Publish</button>
     </>}</JourneyHeading>
     {!fatal&&<div className="jc-offering jc-panel">
-      {/* Keep the explicit name: the Wave 5 browser acceptance finds this control by the exact label "Offering". */}
       <label>Offering<select aria-label="Offering" value={service.id} disabled={dirty||unavailable} onChange={e=>choose(e.target.value)}>
         {inventory.services.filter(s=>s.mode!=='RESERVATION_GROUP').map(s=>
           <option key={s.id} value={s.id}>{s.name}{s.active?'':' (inactive)'}</option>)}

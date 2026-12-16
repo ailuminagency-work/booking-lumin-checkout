@@ -26,23 +26,7 @@ body {font-family:'DM Sans',sans-serif}
 .sidebar {scrollbar-width:thin;scrollbar-color:#514878 transparent}
 .pagination,.page-actions {display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-block:16px}
 .pagination {justify-content:flex-end}
-.table-wrap .data-table td:has(.unavailable:not(.unavailable-compact)) {white-space:normal;min-width:190px}
-/* Header labels may wrap so a long label never widens its column past its values. */
-.data-table th {white-space:normal;overflow-wrap:normal;word-break:normal}
-/* Tables in half-width panels shrink with the panel instead of overflowing it. */
-.data-table-compact {min-width:0}
-.table-wrap:focus-visible {outline:3px solid var(--focus);outline-offset:2px}
-/* Positioned so visually hidden text inside a table scrolls and clips with it,
-   instead of widening the page. */
-.table-wrap,.unavailable-compact {position:relative}
-.data-table td.cell-wrap {white-space:normal;min-width:6.5em}
-/* Row actions stack, so the action column stays narrow enough to stay in view. */
-.data-table td.row-actions .link {display:block;width:max-content}
-.data-table td.row-actions .link + .link {margin:6px 0 0}
-/* Trend sparklines scale (the chart has a viewBox) so the row actions stay in view. */
-.data-table .chart-sparkline {width:104px;height:30px}
-@media(max-width:1366px) and (min-width:1025px) {.detail-layout {grid-template-columns:minmax(0,1fr) 280px}}
-.visually-hidden {position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.table-wrap .data-table td:has(.unavailable) {white-space:normal;min-width:190px}
 .panel+.unsupported-panel,.unsupported-panel+.panel {margin-top:18px}
 .shell .unsupported-panel {max-width:none}
 .scope-bar [role=status] {text-wrap:pretty}
@@ -53,15 +37,6 @@ body {font-family:'DM Sans',sans-serif}
 .scope-bar span,.shell .btn {display:inline-flex;align-items:center;gap:8px}
 .scope-bar [role=status] {background:#e7e2fa;border-radius:20px;color:#4b3986;font-size:12px;padding:5px 12px}
 .scope-bar [role=status]::before {content:'';width:7px;height:7px;border-radius:50%;background:#7657df}
-/* The demo's sample-data marker stays in view while the page scrolls. */
-.demo-scope-bar {position:sticky;top:0;z-index:5;background:var(--bg);margin-inline:calc(-1 * clamp(18px,2.6vw,46px));padding-inline:clamp(18px,2.6vw,46px)}
-/* Focus and in-page links inside the demo content stop below that banner, with
-   room for the focus ring. DemoWorkspace (App.tsx) writes the banner's measured
-   height to --demo-bar-h; the fallback only applies until it is measured. The
-   offset is a scroll margin on the content's own elements, not html
-   scroll-padding, so moving focus through the separately scrolling sidebar
-   never scrolls the page. */
-.demo-content * {scroll-margin-top:calc(var(--demo-bar-h,100px) + 12px)}
 .page-header h1 {font-size:clamp(27px,2.5vw,38px);line-height:1.23;letter-spacing:-.045em;margin-bottom:6px}
 .page-header {margin-bottom:24px}
 .page-actions {flex-wrap:wrap}
@@ -69,7 +44,6 @@ body {font-family:'DM Sans',sans-serif}
 .btn-primary {color:#122c32;background:#44d1c3;box-shadow:none;padding:10px 17px;font-weight:700}
 .btn-primary:hover {background:#34bbaf;color:#102329;border-color:transparent}
 .btn:disabled {opacity:.6;cursor:not-allowed}
-.btn[aria-disabled=true] {opacity:.6;cursor:progress}
 .panel,.tile,.table-wrap,.toolbar-field,.detail-layout>* {min-width:0}
 .tile-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr))}
 .panel-grid,.chart-pair {grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px}
@@ -78,7 +52,6 @@ body {font-family:'DM Sans',sans-serif}
 .panel-note {font-size:13px;line-height:1.6}
 .tile-value :is(.pill,.unavailable) {letter-spacing:normal;font-weight:500}
 .table-wrap + :is(.panel,.panel-grid) {margin-top:18px}
-.table-wrap + .panel-note {margin-top:10px}
 .data-table td > .link + .link {margin-left:12px}
 .tile-label {font-size:13px;text-transform:none;letter-spacing:0}
 .tile-value {font-size:clamp(21px,1.88vw,32px);letter-spacing:-.045em}
@@ -92,10 +65,8 @@ body {font-family:'DM Sans',sans-serif}
 .metric,.attention-link,.provider-row {color:inherit;text-decoration:none}
 .metric {padding:17px;display:block}
 .metric .icon-box {margin-bottom:12px}
-.metric:nth-child(2) .icon-box,.attention-link.tone-ok .icon-box {background:#def8f4;color:#09766b}
-.metric:nth-child(3) .icon-box,.attention-link.tone-degraded .icon-box {background:#fff0db;color:#975615}
-/* Attention icons follow the item's own status, never its position in the list. */
-.attention-link.tone-down .icon-box {background:var(--down-bg);color:var(--down)}
+.metric:nth-child(2) .icon-box,.attention-link:nth-child(3) .icon-box {background:#def8f4;color:#09766b}
+.metric:nth-child(3) .icon-box,.attention-link:nth-child(2) .icon-box {background:#fff0db;color:#975615}
 .metric:last-child {background:linear-gradient(120deg,#332b63,#514291);color:white;border:none}
 .metric:last-child .icon-box {background:#ffffff1a;color:#75efdf}
 .metric:last-child :is(.tile-label,.tile-caption) {color:#eeebff}
@@ -129,7 +100,6 @@ summary {cursor:pointer;color:var(--accent-strong);font-weight:600;padding:10px 
   .scope-bar {font-size:12px;margin-bottom:18px;padding-block:13px}
   .scope-bar [role=status] {font-size:11px;padding:4px 8px}
   .shell .content {padding-inline:14px}
-  .demo-scope-bar {margin-inline:-14px;padding-inline:14px}
   .toolbar-field,.search-input,.select-input {min-width:0;max-width:100%}
   .toolbar-field {flex:1 1 200px}
   .btn,.select-input,.search-input,.nav-link,.filter-btn {min-height:44px}

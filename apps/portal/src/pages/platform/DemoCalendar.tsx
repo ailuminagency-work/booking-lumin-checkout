@@ -6,12 +6,10 @@ import { StateBadge } from "../../components/ui";
 import { changeDay, dateLabel, wallMinute } from "../../connected/calendar-time";
 import { getService, getTenant, listBookings } from "../../data/api";
 import { fmtSlot } from "../../data/i18n";
-import { LxHeader, useDateDraft, useOwnUrlWrites } from "./shared";
+import { LxHeader } from "./shared";
 import "./platform.css";
 import "./records.css";
 import "./demo-calendar.css";
-
-const isDate = (value: string) => CalendarDate.safeParse(value).success;
 
 export function DemoCalendarPage() {
   const { ctx, store } = usePortal();
@@ -33,15 +31,11 @@ export function DemoCalendarPage() {
   const booking = selected?.scope === scope ? bookings.find(row => row.booking.id === selected.id)?.booking : undefined;
   const previous = changeDay(date, -days.length), next = changeDay(date, days.length);
   useEffect(() => { if (booking) heading.current?.focus(); }, [booking?.id]);
-  // What is typed into "Calendar date" stays in the field until it is a complete date the user has finished
-  // with. Only then does the calendar move, once, replacing the history entry instead of adding one per step.
-  const dateDraft = useDateDraft(date, isDate, value => move(value, week, ownWrite), true);
-  const ownWrite = useOwnUrlWrites(() => dateDraft.reset(date));
 
-  function move(nextDate: string, nextWeek = week, options?: typeof ownWrite) {
-    if (isDate(nextDate)) {
+  function move(nextDate: string, nextWeek = week) {
+    if (CalendarDate.safeParse(nextDate).success) {
       setSelected(undefined);
-      setParams({ date: nextDate, ...(nextWeek ? { view: "week" } : {}) }, options);
+      setParams({ date: nextDate, ...(nextWeek ? { view: "week" } : {}) });
     }
   }
   function close() { setSelected(undefined); trigger.current?.focus(); }
@@ -54,11 +48,11 @@ export function DemoCalendarPage() {
       <header className="record-heading"><div><h2 id="demo-calendar-heading">{week ? "7 days from " : ""}{dateLabel(date)}</h2><p>{tenant.timezone} · Showing existing bookings, not live availability</p></div></header>
       <div className="demo-calendar-toolbar">
         <div role="group" aria-label="Date navigation">
-          <button type="button" onClick={() => move(previous)} disabled={!isDate(previous)}>Previous</button>
+          <button type="button" onClick={() => move(previous)} disabled={!CalendarDate.safeParse(previous).success}>Previous</button>
           <button type="button" onClick={() => move(today)}>Today</button>
-          <button type="button" onClick={() => move(next)} disabled={!isDate(next)}>Next</button>
+          <button type="button" onClick={() => move(next)} disabled={!CalendarDate.safeParse(next).success}>Next</button>
         </div>
-        <label>Calendar date<input type="date" min="1900-01-01" max="9998-12-31" {...dateDraft.bind} /></label>
+        <label>Calendar date<input type="date" min="1900-01-01" max="9998-12-31" value={date} onChange={e => move(e.target.value)} /></label>
         <div role="group" aria-label="Calendar view">
           <button type="button" aria-pressed={!week} onClick={() => move(date, false)}>Day</button>
           <button type="button" aria-pressed={week} onClick={() => move(date, true)}>Week</button>
@@ -71,12 +65,11 @@ export function DemoCalendarPage() {
             return <section className="demo-calendar-day" key={day} aria-label={dateLabel(day)}>
               {week && <h3>{dateLabel(day)}</h3>}
               {!scheduled.length && <p className="record-note">No recorded bookings.</p>}
-              {scheduled.map(({booking: row, startDay}) => <button className="demo-calendar-event" type="button" key={row.id}
+              {scheduled.map(({booking: row}) => <button className="demo-calendar-event" type="button" key={row.id}
                 aria-pressed={booking?.id === row.id} onClick={e => { trigger.current = e.currentTarget; setSelected({ id: row.id, scope }); }}>
                 <strong>{row.reference}</strong>
                 <span>{getService(ctx, row.selection.serviceId, store)?.name ?? "Offering unavailable"}</span>
-                {/* A booking that began on an earlier day has no start time on this one. */}
-                <small>{startDay === day ? wallMinute(row.slotStart, tenant.timezone).slice(11) : `Continues from ${dateLabel(startDay)}`} · <StateBadge state={row.state} /></small>
+                <small>{wallMinute(row.slotStart, tenant.timezone).slice(11)} · <StateBadge state={row.state} /></small>
               </button>)}
             </section>;
           })}

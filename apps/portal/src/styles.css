@@ -1303,7 +1303,7 @@ fieldset.form-stack > button:disabled {
 .attention-record { padding:14px; border:1px solid var(--border); border-radius:12px }
 .attention-conflict { border-inline-start:3px solid #b3771a; padding:8px; background:#fff5dd; color:#634514 }
 .booking-studio :is(details,dialog,[role="dialog"] > div) { border-radius:14px }
-.booking-studio :where(section[aria-label="Connected settings"]) nav[aria-label="Settings sections"] a { display:block; padding:7px 12px; border:1px solid var(--border); border-radius:var(--ops-pill); font-size:13px; text-decoration:none }
+.booking-studio nav[aria-label="Settings sections"] a { display:block; padding:7px 12px; border:1px solid var(--border); border-radius:var(--ops-pill); font-size:13px; text-decoration:none }
 .booking-studio nav[aria-label="Settings sections"] a[aria-current="page"] { background:var(--ops-accent); color:var(--ops-on-accent) }
 .booking-studio [role="tabpanel"]:empty { padding:0; border:0 }
 .booking-studio .content > .portal-form-editor {

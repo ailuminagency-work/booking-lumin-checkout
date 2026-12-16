@@ -8,7 +8,7 @@
 .pol-fields > div { padding: 11px 13px; border: 1px solid #e4e4f1; border-radius: 10px; min-width: 0; }
 .pol-fields dt { font-size: 0.8rem; font-weight: 600; color: #60617b; }
 .pol-fields dd { margin: 4px 0 0; font-weight: 650; color: #4a4d78; }
-.pol-fields dd span { display: block; margin-top: 3px; font-weight: 400; font-size: 0.78rem; color: #5f6389; line-height: 1.5; }
+.pol-fields dd span { display: block; margin-top: 3px; font-weight: 400; font-size: 0.78rem; color: #8a8db0; line-height: 1.5; }
 
 .pol-readiness { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .pol-readiness li { display: grid; gap: 4px; justify-items: start; padding: 11px 13px;

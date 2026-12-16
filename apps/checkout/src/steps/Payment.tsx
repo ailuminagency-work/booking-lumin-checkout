@@ -14,7 +14,6 @@ import { display } from "../lib/i18n";
 import { workflowView } from "../lib/workflow";
 import { showcaseFor } from "../config/serviceShowcase";
 import { CreditCardIcon, ShieldIcon } from "../components/Icons";
-import { PriceLineList } from "../components/PriceLineList";
 
 const AVAILABILITY_CODES = new Set([
   "SLOT_UNAVAILABLE",
@@ -254,7 +253,19 @@ export function Payment() {
                 {state.customer && <span className="muted">{state.customer.name}</span>}
               </div>
             </div>
-            {booking.pricing.lines.length > 0 && <PriceLineList lines={booking.pricing.lines} />}
+            {booking.pricing.lines.length > 0 && (
+              <ul className="price-lines">
+                {booking.pricing.lines.map((line, i) => (
+                  <li key={`${line.code}-${i}`} className="price-line">
+                    <span>
+                      {line.label}
+                      {line.quantity > 1 && <span className="muted"> × {line.quantity}</span>}
+                    </span>
+                    <span>{display.money(line.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             <dl className="price-totals">
               <div className="price-total-row">
                 <dt>Subtotal</dt>

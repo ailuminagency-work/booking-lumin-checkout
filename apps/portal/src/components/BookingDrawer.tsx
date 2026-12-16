@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { formatMoney } from "@lumin/contracts";
 import type { BookingState } from "@lumin/contracts";
 import {
@@ -22,28 +22,7 @@ import { useDrawerFocus } from "./useDrawerFocus";
 export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClose: () => void }) {
   const { ctx, store } = usePortal();
   const [pending, setPending] = useState<BookingState | null>(null);
-  // A confirmation is asked about one booking only. If this drawer is given
-  // another booking, the question is dropped before anything is rendered, so it
-  // can never be shown for, or applied to, a booking it was not asked about.
-  const [askedAbout, setAskedAbout] = useState(bookingId);
-  if (askedAbout !== bookingId) {
-    setAskedAbout(bookingId);
-    setPending(null);
-  }
   const drawerRef = useDrawerFocus(onClose);
-  // Answering the confirmation removes the button that had focus. Focus then
-  // goes back to the button that asked (dismissed) or to the drawer (confirmed).
-  const focusAfterAnswer = useRef<BookingState | "drawer" | null>(null);
-  useLayoutEffect(() => {
-    const target = focusAfterAnswer.current;
-    focusAfterAnswer.current = null;
-    const drawer = drawerRef.current;
-    if (!target || !drawer) return;
-    const asker =
-      target === "drawer" ? null : drawer.querySelector<HTMLElement>(`[data-transition-to="${target}"]`);
-    if (asker) asker.focus();
-    else drawer.focus({ preventScroll: true });
-  }, [pending, drawerRef]);
   const tenant = getTenant(ctx, store);
   const booking = getBooking(ctx, bookingId, store);
   if (!booking) return null;
@@ -179,25 +158,16 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
               <button
                 type="button"
                 className="btn btn-primary"
+                autoFocus
                 data-confirm-transition
                 onClick={() => {
                   transitionBooking(ctx, booking.id, pending, "Portal action", store);
-                  focusAfterAnswer.current = "drawer";
                   setPending(null);
                 }}
               >
                 Yes, mark {STATE_LABELS[pending].toLowerCase()}
               </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                // The safe answer takes focus, so holding Enter cannot change a booking by accident.
-                autoFocus
-                onClick={() => {
-                  focusAfterAnswer.current = pending;
-                  setPending(null);
-                }}
-              >
+              <button type="button" className="btn btn-secondary" onClick={() => setPending(null)}>
                 Keep as is
               </button>
             </div>

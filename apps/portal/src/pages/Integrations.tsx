@@ -17,7 +17,7 @@ const GROUPS = [
   { title: "Calendar", icon: "calendar", description: "Sync bookings to a calendar.", kind: "calendar" },
   { title: "Communications", icon: "mail", description: "Email and SMS adapters.", kind: "notification" },
   { title: "Website", icon: "globe", description: "Preview the booking form for your website.", kind: null },
-  { title: "Developer access", icon: "send", description: "Send booking events to your systems.", kind: "webhook" },
+  { title: "Developer access", icon: "code", description: "Send booking events to your systems.", kind: "webhook" },
 ] as const;
 
 function name(row: IntegrationConnection) { return PROVIDER_LABELS[row.provider] ?? row.provider; }
@@ -32,9 +32,6 @@ export function IntegrationsPage() {
   const { ctx, store } = usePortal();
   const connections = listIntegrations(ctx, store);
   const format = new Intl.DateTimeFormat("en-US", { timeZone: getTenant(ctx, store).timezone, dateStyle: "medium", timeStyle: "short" });
-  // A provider that serves several groups (the mock adapter) gets the group in its disclosure name.
-  const names = connections.map(name);
-  const repeated = new Set(names.filter((label, index) => names.indexOf(label) !== index));
 
   return (
     <div className="owp">
@@ -43,7 +40,7 @@ export function IntegrationsPage() {
       </PageHeader>
       <p className="owp-scope" role="note">Local demo · No external accounts are authorized or verified from this workspace.</p>
       <div className="owp-integration-layout">
-        <div className="owp-connection-groups" role="group" aria-label="Provider connections">
+        <div className="owp-connection-groups" aria-label="Provider connections">
           {GROUPS.map(group => {
             const rows = connections.filter(row => row.kind === group.kind);
             return <KitCard key={group.title} icon={group.icon} title={group.title} description={group.description}>
@@ -51,7 +48,7 @@ export function IntegrationsPage() {
                 <article key={row.id} className="integration-card">
                   <div className="integration-top"><h3>{name(row)}</h3>{badge(row)}</div>
                   <details className="owp-details">
-                    <summary aria-label={`View details for ${name(row)}${repeated.has(name(row)) ? ` (${group.title})` : ""}`}>View details</summary>
+                    <summary aria-label={`View details for ${name(row)}`}>View details</summary>
                     <dl className="owp-pairs">
                       <div><dt>Authorization scope</dt><dd>Not recorded</dd></div>
                       <div><dt>Account label</dt><dd>Not recorded</dd></div>

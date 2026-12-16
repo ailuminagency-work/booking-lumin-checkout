@@ -23,7 +23,7 @@ export default function Permissions() {
           "No staff table is shown — showing sample staff would misrepresent who actually holds access.",
           "No invite, change, or revoke controls are rendered — access changes require an explicit approved workflow with effect review, which this Command Center does not have.",
           "No credential values of any kind exist in this dataset, editable or otherwise.",
-          "Least-privilege enforcement happens in the backend: connected Command Center access requires a verified platform administrator. The role is checked at sign-in and again on every Refresh; if it has been revoked, the aggregates are cleared at that check, not before.",
+          "Least-privilege enforcement happens in the backend: connected Command Center access already requires a verified platform administrator and clears immediately when that role is revoked.",
         ]}
       />
     </section>

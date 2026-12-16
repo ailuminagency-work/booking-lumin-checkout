@@ -11,20 +11,6 @@
   --accent-tint: #f8f7fc;
   --shadow-md: 0 20px 50px #24194418;
   min-width: 0;
-  /* break-word, not anywhere: a word is only split when it cannot fit on a line
-     of its own. "anywhere" also shrinks every flex cell below its longest word,
-     so amounts and short labels beside other text split mid-word on phones
-     ("$150.0 / 0", "Whe / n"). */
-  overflow-wrap: break-word;
-}
-
-/* Free-text values (names, emails, addresses, references) can be one long
-   unbroken string. These cells may break anywhere so they shrink inside their
-   row; the labels and amounts beside them keep whole words. */
-.checkout-shell .receipt-row dd,
-.checkout-shell .pay-summary-title,
-.checkout-shell .ticket-title {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
@@ -67,8 +53,6 @@
   margin-top: 0;
 }
 .checkout-shell .step-lead { margin-bottom: 16px; }
-/* The fill of every shell's primary button: the demo wizard's (dark ink from
-   .demo-wizard in styles.css) and the connected request page's (white label). */
 .checkout-shell .btn.primary {
   background: color-mix(in srgb, var(--accent), #fff 6%);
   box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 29%, transparent);
