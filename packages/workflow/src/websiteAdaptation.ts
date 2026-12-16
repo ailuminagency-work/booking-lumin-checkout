@@ -55,11 +55,15 @@ export const WebsiteWorkspace=z.strictObject({
   tenantId:id,serviceId:id,revision,lastMutationId:id.nullable(),profile:SiteProfile.nullable(),
   installation:z.strictObject({siteId:id,...pin,origin:WebsiteOrigin,compatibility:z.literal(1)}).nullable(),
   health:z.enum(['HEALTHY','UPDATE_REQUIRED','BROKEN','UNKNOWN']),issues:z.array(z.string().min(1)),
+  // Positive, owner-only server evidence. Absence means no test entry is
+  // advertised. It is not a customer capability or a reservation promise.
+  testBookingAvailable:z.literal(true).optional(),
 // The receipt belongs to the writer. Other authorized owners read the same
 // revision without that receipt and cannot claim it as proof of their save.
 }).refine(s=>(s.revision===0)===(s.profile===null)&&(s.revision>0||s.lastMutationId===null)&&
   (s.installation?s.revision>=2:s.health==='UNKNOWN')&&
-  (s.health!=='HEALTHY'||(s.installation&&s.profile&&s.installation.origin===s.profile.origin&&!s.issues.length)));
+  (s.health!=='HEALTHY'||(s.installation&&s.profile&&s.installation.origin===s.profile.origin&&!s.issues.length))&&
+  (!s.testBookingAvailable||s.health==='HEALTHY'));
 export type WebsiteWorkspace=z.infer<typeof WebsiteWorkspace>;
 export const WebsiteSession=z.strictObject({siteId:id,...pin,contract:JourneyContract,profile:SiteProfile,revision:revision.min(2)});
 export type WebsiteSession=z.infer<typeof WebsiteSession>;

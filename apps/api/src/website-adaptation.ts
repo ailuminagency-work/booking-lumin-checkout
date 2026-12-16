@@ -15,7 +15,8 @@ const verification=z.object({ready:z.boolean(),fresh:z.boolean()}).passthrough()
 const proofScope=z.object({tenantId:id,serviceId:id,publicationRevision:z.number().int().positive()}).passthrough();
 
 function reconcileWebsite(value:unknown,journey:OwnerJourney):WebsiteWorkspace{
-  const {ready,fresh,...data}=verification.parse(value);
+  // The database DTO cannot grant a process-scoped test booking capability.
+  const {ready,fresh,testBookingAvailable:_untrustedTestBooking,...data}=verification.parse(value);
   const result=WebsiteWorkspace.parse({...data,health:'UNKNOWN',issues:[]});
   const {tenantId,serviceId,installation,profile,revision}=result;
   if(tenantId!==journey.tenantId||serviceId!==journey.serviceId||
@@ -40,7 +41,8 @@ function reconcileWebsite(value:unknown,journey:OwnerJourney):WebsiteWorkspace{
   return result;
 }
 
-export function createWebsiteApi(pool:Pool,checkoutOrigin:string):WebsiteApi{
+export function createWebsiteApi(pool:Pool,checkoutOrigin:string,options:{testBookingSiteIds?:readonly string[]}={}):WebsiteApi{
+  const permittedTestSites=new Set(options.testBookingSiteIds??[]);
   const journey=createOwnerJourneyApi(pool,checkoutOrigin);
 
   // Never hold a pool connection while calling the existing Journey API.
@@ -91,6 +93,11 @@ export function createWebsiteApi(pool:Pool,checkoutOrigin:string):WebsiteApi{
         if(request.action==='install'&&['BROKEN','UPDATE_REQUIRED'].includes(workspace.health))
           throw new FlowError('CONFLICT');
       }
+      // Only advertise the existing booking runtime when the SAME server
+      // allowlist permits this exact active, verified site. No authorization
+      // is added to the database, and the guest runtime rechecks everything.
+      if(workspace.health==='HEALTHY'&&workspace.installation&&permittedTestSites.has(workspace.installation.siteId))
+        return WebsiteWorkspace.parse({...workspace,testBookingAvailable:true});
       return workspace;
     });
   }

@@ -83,6 +83,16 @@ export async function testWebsiteAdaptation(pool:Pool){
   assert.deepEqual(bound,repeat);
   assert.equal(bound.health,'UNKNOWN');
   const site=bound.installation!.siteId;
+  const authorized=createWebsiteApi(pool,checkout,{testBookingSiteIds:[site]});
+  const unauthorized=createWebsiteApi(pool,checkout,{testBookingSiteIds:[randomUUID()]});
+  const availability=async()=>({
+    allowlisted:(await authorized.read(owner,tenant,serviceId)).testBookingAvailable,
+    foreign:(await unauthorized.read(owner,tenant,serviceId)).testBookingAvailable,
+    disabled:(await read()).testBookingAvailable,
+  });
+  assert.deepEqual(await availability(),{allowlisted:undefined,foreign:undefined,disabled:undefined});
+  await assert.rejects(authorized.read(staff,tenant,serviceId),{code:'FORBIDDEN'});
+  await assert.rejects(authorized.write(owner,tenant,{...save(2,profile),testBookingAvailable:true} as unknown as ChangeWebsite),{code:'INVALID_REQUEST'});
   assert.notEqual(site,v1.installationId);
   assert.equal(bound.lastMutationId,bind.idempotencyKey);
   await assert.rejects(write(install(2,v1)),{code:'CONFLICT'});
@@ -95,6 +105,8 @@ export async function testWebsiteAdaptation(pool:Pool){
     profile,revision:2,contract:v1.versions[0]!.contract});
   assert.doesNotMatch(JSON.stringify(page),/Internal vessel|Private metadata|"token"|token_hash|:5500[,}]/);
   assert.equal((await read()).health,'HEALTHY');
+  assert.deepEqual(await availability(),{allowlisted:true,foreign:undefined,disabled:undefined});
+  assert.equal('testBookingAvailable' in page,false);
   const otherOwner=randomUUID();
   await pool.query('insert into auth.users(id,email) values($1,$2)',[otherOwner,otherOwner+'@example.test']);
   await pool.query("insert into public.tenant_members(tenant_id,user_id,role) values($1,$2,'BUSINESS_OWNER')",[tenant,otherOwner]);
@@ -107,7 +119,9 @@ export async function testWebsiteAdaptation(pool:Pool){
   assert.deepEqual((await pool.query('select revoked from public.owner_journey_sessions where tenant_id=$1',[tenant])).rows,[{revoked:true}]);
   await pool.query("update public.website_installations set last_loaded_at=now()-interval '16 minutes' where id=$1",[site]);
   assert.equal((await read()).health,'UNKNOWN');
+  assert.deepEqual(await availability(),{allowlisted:undefined,foreign:undefined,disabled:undefined});
   await load();
+  assert.equal((await availability()).allowlisted,true);
   const styles=[save(2,{...profile,radius:14}),save(2,{...profile,radius:20})];
   const edits=await Promise.allSettled(styles.map(write));
   assert.equal(edits.filter(r=>r.status==='fulfilled').length,1);
@@ -138,6 +152,7 @@ export async function testWebsiteAdaptation(pool:Pool){
   assert.equal((await load()).profile.spacing,20);
   const moved=await write(save(4,{...profile,origin:other}));
   assert.equal(moved.health,'UPDATE_REQUIRED');
+  assert.equal((await availability()).allowlisted,undefined);
   assert.equal(moved.installation!.siteId,site);
   await assert.rejects(load(),{code:'CONFLICT'});
   await assert.rejects(web.session(other,site),{code:'FORBIDDEN'});
@@ -147,6 +162,7 @@ export async function testWebsiteAdaptation(pool:Pool){
   await assert.rejects(load(),{code:'FORBIDDEN'});
   assert.equal((await web.session(other,second)).versionId,v1.activeVersionId);
   assert.equal((await read()).health,'HEALTHY');
+  assert.equal((await availability()).allowlisted,undefined,'An old allowlisted site must not authorize its replacement');
   const v2=await publish(2,'New lead guest label');
   assert.equal((await read()).health,'UPDATE_REQUIRED');
   await assert.rejects(web.session(other,second),{code:'CONFLICT'});

@@ -52,3 +52,16 @@ it('rejects implausible healthy receipts',()=>{
 });
 it.each([origin+':0',origin+':443',origin+'/path','https://*.example.test','null','ftp://x.example.test'])(
   'requires a canonical permitted website origin',s=>expect(WebsiteOrigin.safeParse(s).success).toBe(false));
+
+
+it('accepts only positive server test-booking evidence on a current verified installation',async()=>{
+  const verified={...installed,health:'HEALTHY',testBookingAvailable:true};
+  const {client}=setup(verified);
+  expect(await client.website(tenantId,serviceId)).toEqual(verified);
+  for(const patch of [{health:'UNKNOWN'},{health:'BROKEN'},{health:'UPDATE_REQUIRED'},{installation:null},
+    {profile:null},{issues:['Drift']},{testBookingAvailable:false},{testBookingAvailable:'true'}]){
+    expect(WebsiteWorkspace.safeParse({...verified,...patch}).success).toBe(false);
+    await expect(setup({...verified,...patch}).client.website(tenantId,serviceId)).rejects.toMatchObject({kind:'dependency'});
+  }
+  expect((await setup(installed).client.website(tenantId,serviceId)).testBookingAvailable).toBeUndefined();
+});

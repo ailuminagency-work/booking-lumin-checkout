@@ -88,13 +88,13 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     const host=createWebsiteHost();
     const checkoutLocal=await listen(await createFrontendServer('checkout',checkout.dist,{embedOrigins:syntheticSites}));
     const site=rows.sites.detail,siteIds=[site.siteId];
-    const snippet='<div id="entry"></div><script type="module">import {mountBooking} from "'+checkoutOrigin+
-      '/journey-embed.js";mountBooking(document.getElementById("entry"),"'+site.siteId+'");</script>';
-    assert.equal(host.install(site,snippet),site.origin+'/');
+    // The owner browser obtains both embed blocks from the actual editor.
+    // No handwritten test-booking snippet can bypass the Journey installer.
+    const website=createWebsiteApi(pool,checkoutOrigin,{testBookingSiteIds:siteIds});
     const provider=await openPaymentFixture(pool,checkoutOrigin,siteIds,listen);
     const booking=createRuntimeApi(pool,checkoutOrigin,{siteIds,simulate:provider.simulate});
     const guestLocal=await listen(createFlowHttpServer({repository:createFlowRepository(pool),ownerOrigins:[],
-      customerOrigins:[checkoutOrigin],booking}));
+      customerOrigins:[checkoutOrigin],booking,website}));
     const siteLocal=await listen(host.server);
     const sites=new Map(syntheticSites.map((origin,index)=>[origin,siteLocal+'/'+index]));
     const tokens=new Map<string,string>();
@@ -104,7 +104,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       businessProfile:business.read,ownerSetup:createOwnerSetupApi(pool),ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),
       tenantProfile:createTenantProfileReader(pool),notificationAuthoring:true,notificationPlannerConfig:createNotificationPlannerConfigApi(pool),
       operatingSettings:createOperatingSettingsApi(pool),ownerInventory:createOwnerInventoryApi(pool),ownerCalendar:calendar,
-      ownerJourney:createOwnerJourneyApi(pool,checkoutOrigin),website:createWebsiteApi(pool,checkoutOrigin),
+      ownerJourney:createOwnerJourneyApi(pool,checkoutOrigin),website,
       ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerOperations:createOwnerOperationsApi(pool)};
     // Different businesses each use their own local server and synthetic
     // identity. All tabs of an owner hit the same listener and the same DB.
@@ -118,7 +118,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       return {...identity,identityLocal,apiLocal};
     };
     await exerciseOperations({browser,request,pool,rows,calendar,sites,ownerOrigin,apiOrigin,authOrigin:detailingFixtureIdentityOrigin,
-      checkoutOrigin,checkoutLocal,guestLocal,provider,proof,report,persist,login,revoke:identity=>tokens.delete(identity.token)});
+      checkoutOrigin,checkoutLocal,guestLocal,provider,proof,report,persist,login,installSnippet:(target,snippet)=>host.install(target,snippet),revoke:identity=>tokens.delete(identity.token)});
     const {rows:[counts]}=await pool.query("select (select count(*)::int from public.bookings) bookings,"+
       "(select count(*)::int from public.payments) payments,(select count(*)::int from public.refunds) refunds,"+
       "(select count(*)::int from public.website_test_attempts) attempts,(select count(*)::int from public.customers) customers");

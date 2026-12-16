@@ -70,6 +70,8 @@ export function websiteControls(actions,page,site){
   }
   async function snippet(state){
     const control=field('Installation code');
+    assert.equal(await root.getByRole('textbox',{name:'Test booking installation code',exact:true}).count(),0);
+    assert.equal(await root.getByText(/Test booking code is unavailable/).count(),1);
     assert.equal(await control.isEditable(),false);
     const html=await control.inputValue();
     assert.ok(html.includes(state.installation.siteId));

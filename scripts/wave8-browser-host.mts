@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {OwnerOperations,MovePreview} from '@lumin/contracts';
-import {BookingRequest,BookingState} from '@lumin/workflow';
+import {BookingRequest,BookingState,WebsiteSession} from '@lumin/workflow';
 
 const endpoint='/api/owner-operations';
 const widths=[320,390,768,1280,1920];
@@ -63,7 +63,9 @@ export async function ownerBrowser(harness,site,run){
     const api=url.origin===apiOrigin,owner=url.origin===ownerOrigin,auth=url.origin===authOrigin;
     const operation=api&&path===endpoint,preview=api&&path===endpoint+'/preview';
     const module=url.origin===harness.checkoutOrigin&&path==='/journey-embed.js'&&method==='GET';
-    const guest=api&&path==='/api/website-booking'&&method==='POST';
+    const guestBooking=api&&path==='/api/website-booking'&&method==='POST';
+    const guestPreview=api&&path==='/api/website-session'&&method==='POST';
+    const guest=guestBooking||guestPreview;
     const website=harness.sites.get(url.origin);
     const local=module?harness.checkoutLocal:guest?harness.guestLocal:api?identity.apiLocal:auth?identity.identityLocal:owner?ownerOrigin:website;
     const allowedPost=operation||preview||guest||(owner&&path==='/_portal/session')||(auth&&path==='/auth/v1/token');
@@ -88,7 +90,14 @@ export async function ownerBrowser(harness,site,run){
       if(api)trace.push([method,path,response.status()]);
       if(guest||module)assert.equal(response.headers()['access-control-allow-origin'],site.origin);
       if(module)assert.equal(createHash('sha256').update(await response.body()).digest('hex'),proof.moduleSha256);
-      if(guest){
+      if(guestPreview){
+        assert.equal(response.status(),200);
+        const data=WebsiteSession.parse((await response.json()).data);
+        assert.equal(data.siteId,site.siteId);
+        assert.equal(data.versionId,site.initial.activeVersionId);
+        assert.equal('testBookingAvailable' in data,false);
+      }
+      if(guestBooking){
         const input=BookingRequest.parse(req.postDataJSON());
         assert.equal(input.siteId,site.siteId);
         assert.equal(response.status(),200);
@@ -128,7 +137,7 @@ export async function ownerBrowser(harness,site,run){
         await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
         const viewport=document.documentElement.clientWidth;
         const list=document.documentElement.scrollWidth>viewport+1?['document']:[];
-        for(const el of document.querySelectorAll(':is(.owner-operations,.owner-payments) :is(button,input,select,a,textarea,summary)')){
+        for(const el of document.querySelectorAll(':is(.owner-operations,.owner-payments,.owner-journey) :is(button,input,select,a,textarea,summary)')){
           const b=el.getBoundingClientRect();
           if(b.width&&(b.left< -1||b.right>viewport+1))list.push(el.tagName+' '+el.textContent.slice(0,60));
         }

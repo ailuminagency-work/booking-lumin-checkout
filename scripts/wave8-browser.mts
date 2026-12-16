@@ -285,11 +285,65 @@ async function workspaceIdentity(harness){
   check('Two independently authorized owner accounts, exact profile names, cross-tenant reads denied, sign-out clears identity, no writes');
 }
 
+// Prove the actual Journey editor -> website preview -> server-granted test
+// booking embed handoff. The existing lead conversion story later uses this
+// exact emitted code to complete and reconcile a staging test reservation.
+async function journeyInstallation(test,harness,site,allowlisted){
+  const {page,context,inspect,posts,guestReplies}=test;
+  const {ownerOrigin,checkoutOrigin,installSnippet,check}=harness;
+  const baseline=posts.length;
+  await page.goto(ownerOrigin+'/embed?service='+site.service.id);
+  await heading(page,'Booking Journey Composer');
+  await button(page,'Website & installation').click();
+  const root=page.getByRole('region',{name:'Website adaptation',exact:true});
+  const preview=root.getByRole('textbox',{name:'Installation code',exact:true});
+  const testEntry=root.getByRole('textbox',{name:'Test booking installation code',exact:true});
+  await preview.waitFor();
+  assert.equal(await testEntry.count(),0,'No test booking snippet before verified website load');
+  const code=await preview.inputValue();
+  assert.match(code,/const \{mount\}/);
+  assert.ok(code.includes(site.siteId)&&code.includes(checkoutOrigin+'/journey-embed.js'));
+  assert.doesNotMatch(code,/mountBooking|authorization|access_token|service_role/i);
+  assert.equal(installSnippet(site,code),site.origin+'/');
+  const guest=await context.newPage();
+  try{
+    await guest.goto(site.origin+'/');
+    await guest.getByTestId('journey-surface').waitFor();
+    assert.equal(await guest.getByTestId('customer-runtime').count(),0);
+  }finally{await guest.close();}
+  await button(root,'Refresh status').click();
+  await root.getByText('Preview health · HEALTHY',{exact:true}).waitFor();
+  if(allowlisted){
+    await testEntry.waitFor();
+    const booking=await testEntry.inputValue();
+    assert.match(booking,/const \{mountBooking\}/);
+    assert.ok(booking.includes(site.siteId)&&booking.includes(checkoutOrigin+'/journey-embed.js'));
+    assert.doesNotMatch(booking,/authorization|access_token|service_role|password/i);
+    assert.equal(await testEntry.isEditable(),false);
+    await inspect('journey-authorized-test-installation');
+    assert.equal(installSnippet(site,booking),site.origin+'/');
+    check('Journey installer emits the actual test booking module only after the exact authorized site loads its preview');
+  }else{
+    assert.equal(await testEntry.count(),0,'A healthy but unlisted site is preview-only');
+    await root.getByText(/Test booking code is unavailable/).waitFor();
+    check('Healthy but unlisted Journey installation remains preview-only');
+  }
+  assert.equal(posts.length,baseline);assert.equal(guestReplies.length,0);
+  await page.goto(ownerOrigin+'/');
+  await heading(page,'Dashboard');
+}
+
 export async function exerciseOperations(harness){
   harness.check=message=>{harness.proof.checks.push(message);console.log('PASS',message);};
   const {detail,fleet,island}=harness.rows.sites;
   const failures=[];
+  // A website setup and the subsequent daily operations are distinct owner
+  // sessions. Use separate local API listeners (same real database/host) so
+  // the compressed acceptance script cannot exhaust a single 120/minute
+  // address budget. Do not change the API's rate limit or guest enforcement.
   for(const [site,story] of [
+    [detail,test=>journeyInstallation(test,harness,detail,true)],
+    [fleet,test=>journeyInstallation(test,harness,fleet,false)],
     [detail,async test=>{
       await detailing(test,harness);
       await contacts(test,harness);

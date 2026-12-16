@@ -212,6 +212,15 @@ function main(): void {
     },
   });
 
+  // The editor may advertise only the same staging capability and exact site
+  // allowlist that will be passed to the existing customer runtime.
+  const journeyTestBooking=process.env.BOOKING_LUMIN_ENV==='staging'&&
+    process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'&&process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&
+    process.env.BOOKING_LUMIN_OWNER_JOURNEY==='1'&&process.env.BOOKING_LUMIN_WEBSITE_ADAPTATION==='1'&&
+    customerOrigins.includes('https://booking-lumin-checkout-staging-staging.up.railway.app')&&
+    process.env.BOOKING_LUMIN_CUSTOMER_RUNTIME==='1'&&ownerBookingOperationsEnabled(process.env)&&mockPaymentsEnabled(process.env);
+  const journeyTestSiteIds=journeyTestBooking?
+    (process.env.BOOKING_LUMIN_TEST_BOOKING_SITES??'').split(',').map(id=>id.trim()).filter(Boolean):[];
   const flowServer = createFlowHttpServer({
     repository: createFlowRepository(pool),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_AUTHORING==='1'&&process.env.BOOKING_LUMIN_JOURNEY_PUBLICATION==='1'?{paidJourneyCustomerFieldPublication:createPaidJourneyCustomerFieldPublicationOperations(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldPublicRead:createPaidJourneyCustomerFieldPublicReader(pool,customerOrigins),paidJourneyCustomerFieldSessionIssue:createPaidJourneyCustomerFieldSessionIssuer(pool,customerOrigins),paidJourneyCustomerFieldSessionRead:createPaidJourneyCustomerFieldSessionReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldAvailability:createPaidJourneyCustomerFieldAvailabilityReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldHold:createPaidJourneyCustomerFieldHoldWriter(pool,{configuredCustomerOrigins:customerOrigins}),...(mockPaymentsEnabled(process.env)?{
@@ -252,11 +261,9 @@ function main(): void {
       customerOrigins.includes('https://booking-lumin-checkout-staging-staging.up.railway.app')
       ?{ownerJourney:createOwnerJourneyApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app'),
         ...(process.env.BOOKING_LUMIN_WEBSITE_ADAPTATION==='1'?{
-          website:createWebsiteApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app'),
-          ...(process.env.BOOKING_LUMIN_CUSTOMER_RUNTIME==='1'&&ownerBookingOperationsEnabled(process.env)&&mockPaymentsEnabled(process.env)?{
-            booking:createRuntimeApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app',{
-              siteIds:(process.env.BOOKING_LUMIN_TEST_BOOKING_SITES??'').split(',').map(id=>id.trim()).filter(Boolean),
-            }),
+          website:createWebsiteApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app',{testBookingSiteIds:journeyTestSiteIds}),
+          ...(journeyTestBooking?{
+            booking:createRuntimeApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app',{siteIds:journeyTestSiteIds}),
           }:{}),
           ...(websiteDiscoveryEnabled(process.env)?{websiteDiscoveryStyle:createStyleDiscovery()}:{}),
         }:{})}:{}),

@@ -24,18 +24,21 @@ type Props={client:RuntimeClient['settings'];journey:OwnerJourney;version:Journe
 const proposed='Review the proposed style before saving.';
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 
-function snippet(checkout:string,siteId:string){
+function snippet(checkout:string,siteId:string,mode:'preview'|'test-booking'='preview'){
+  const entry=mode==='test-booking'?'mountBooking':'mount';
+  const unavailable=mode==='test-booking'?'Staging reservations unavailable. Refresh to retry. No reservation was made.':
+    'Preview unavailable. Refresh to retry. No reservation was made.';
   return [
-    '<div id="journey-'+siteId+'">Loading booking preview…</div>',
+    '<div id="journey-'+siteId+'">'+(mode==='test-booking'?'Loading staging test booking…':'Loading booking preview…')+'</div>',
     '<script type="module">',
     'const host = document.getElementById("journey-'+siteId+'");',
     'try {',
-    '  const {mount} = await Promise.race([',
+    '  const {'+entry+'} = await Promise.race([',
     '    import("'+checkout+'/journey-embed.js"),',
     '    new Promise((_,reject) => setTimeout(reject,12000))',
     '  ]);',
-    '  mount(host,"'+siteId+'");',
-    '} catch { host.textContent = "Preview unavailable. Refresh to retry. No reservation was made."; }',
+    '  '+entry+'(host,"'+siteId+'");',
+    '} catch { host.textContent = "'+unavailable+'"; }',
     '</script>',
   ].join('\n');
 }
@@ -59,6 +62,8 @@ export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
   const installed=site&&site.origin===current?.profile?.origin&&site.versionId===version.versionId&&
     site.installationId===installationId&&current?.health!=='BROKEN'&&current?.health!=='UPDATE_REQUIRED';
   const urlOK=WebsiteOrigin.safeParse(draft.origin).success;
+
+  const testBookingAvailable=installed&&current?.testBookingAvailable===true&&current.health==='HEALTHY'&&!journey.publishedIssues.length;
   const canInstall=!!installationId&&!!current?.profile&&!dirty&&!installed&&
     !journey.publishedIssues.length&&current.health!=='BROKEN';
   function apply(next:WebsiteWorkspace,fresh?:OwnerJourney){
@@ -151,7 +156,7 @@ export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
         <strong>Preview health · {drift?'UPDATE_REQUIRED':locked?'UNKNOWN':current.health}</strong>
         {dirty&&<p>Health applies to the saved style. Changes below are unsaved.</p>}
         <p>Revision {current.revision} · Health reflects a verified server request in the 15 minutes before the last check.
-          Open the site to check its appearance. Booking and payment are disabled.</p>
+          Open the site to check its appearance. The preview itself does not book or collect payment.</p>
         {!locked&&current.issues.map(issue=><p key={issue}>{issue}</p>)}
         <button disabled={!!busy||dirty||locked} onClick={()=>void execute('refresh')}>Refresh status</button>
       </div>
@@ -202,6 +207,15 @@ export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
           <p>Allow {site.origin} on the Checkout host. Paste this block once where the form belongs. For Framer, use the site ID in the preview component.</p>
           <p>Site ID · {site.siteId}<br/>Version · {site.versionId}</p>
           <label>Installation code<textarea readOnly rows={7} value={snippet(checkoutOrigin,site.siteId)} onFocus={e=>e.target.select()}/></label>
+          {testBookingAvailable?<section className="site-test-entry" aria-label="Staging test booking">
+            <h3>Staging test booking</h3>
+            <p className="site-test-warning">Authorized for this exact site. This code runs the existing staging booking flow with a simulated payment provider.
+              Use fictional details only. It creates test reservation records; it does not collect real money.</p>
+            <p>Replace the preview block with this test block on the approved site. Do not place both blocks on the same page.
+              In Framer, use the same site ID with the test booking option.</p>
+            <label>Test booking installation code<textarea readOnly rows={7}
+              value={snippet(checkoutOrigin,site.siteId,'test-booking')} onFocus={e=>e.target.select()}/></label>
+          </section>:<p className="site-test-status">Test booking code is unavailable. The existing server must authorize this installation and verify a recent preview load.</p>}
         </div>}
         <div className="catalog-tools journey-tools">
           <label>Customer state<select value={variant} onChange={e=>show(SiteVariant.parse(e.target.value))}>
