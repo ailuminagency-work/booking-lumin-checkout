@@ -1,6 +1,7 @@
 import {useRef,useState} from 'react';
 import type {InventoryService} from '@lumin/contracts';
 import {defaultJourney,JourneyDocument} from '@lumin/workflow';
+import {AppearanceEditor,useJourneyAppearance} from '../../connected/JourneyAppearanceEditor';
 import {JourneyEditor} from '../../connected/JourneyEditor';
 import '../../connected/service-catalog.css';
 import '../../connected/owner-journey.css';
@@ -13,6 +14,7 @@ const example:InventoryService={id:'cf7aedc5-898d-4a19-b5cf-aaae171efffa',mode:'
 const initial=()=>defaultJourney(example);
 
 export function BookingJourneyComposerPage(){
+  const design=useJourneyAppearance('demo/booking-journey/'+example.id);
   const [draft,setDraft]=useState(initial);
   const [checked,check]=useState(false);
   const notice=useRef<HTMLParagraphElement>(null);
@@ -26,7 +28,8 @@ export function BookingJourneyComposerPage(){
         <button type="button" className="journey-primary" onClick={test}>Test Journey</button></div>
     </header>
     <div className="jc-offering jc-panel"><div><strong>{example.name}</strong>
-      <p>Edits stay on this page. Connected preview, draft saving and staging publication require an authorized workspace.</p></div></div>
+      <p>Try the customer design here. Workflow edits last until you leave. Reservations and publishing require a connected business.</p></div></div>
+    <AppearanceEditor model={design} name={example.name} demo/>
     <p ref={notice} tabIndex={-1} className="journey-notice" role="status">{checked&&(valid?
       'Local structure check passed. Schedule and publication were not checked.':
       'The local structure check found invalid labels or rules. Review the edited steps.')}</p>

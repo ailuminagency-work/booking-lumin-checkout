@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {JourneyCalendar} from '@lumin/flow-ui/src/journey-calendar';
 import {basicAppearance,JourneyAppearance,JourneyPhotos,installationAppearance} from '@lumin/flow-ui/src/JourneyPresentation';
 import '@lumin/flow-ui/src/journey-photos.css';
 import '@lumin/flow-ui/src/journey-calendar.css';
@@ -90,7 +91,25 @@ export function useJourneyAppearance(key:string){
   return {appearance,ready,storageError,save,draft,edit,busy,lock,changed,pending};
 }
 
-export function AppearanceEditor({model,name}:{model:ReturnType<typeof useJourneyAppearance>; name:string}){
+// In the browser-only editor dates demonstrate the picker, never inventory.
+function LocalCustomerView({draft,name}:{draft:JourneyAppearance;name:string}){
+  const [date,pick]=useState('');
+  const now=new Date();
+  const today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000;
+  const min=new Date(today*86400000).toISOString().slice(0,10);
+  return <aside className="appearance-customer adapted-journey journey-design-preview" aria-label="Customer design preview">
+    <div className="appearance-caption"><strong>Customer preview</strong><span>Local only</span></div>
+    <JourneyPhotos appearance={draft} name={name}/>
+    <div className="journey-surface">
+      <label>Choose a date<input type="date" value={date} min={min} max={new Date((today+3650)*86400000).toISOString().slice(0,10)} onChange={e=>pick(e.target.value)} /></label>
+      {draft.calendar!=='native'&&<JourneyCalendar previewOnly design={draft.calendar} label="Preview date" value={date}
+        bounds={{min:today,max:today+3650,today,step:1}} choose={pick}/>}
+    </div>
+    <p>Try a date to see how selection works. This preview does not check availability or reserve a time.</p>
+  </aside>;
+}
+
+export function AppearanceEditor({model,name,demo=false}:{model:ReturnType<typeof useJourneyAppearance>; name:string;demo?:boolean}){
   const {appearance,ready,storageError,save,draft,edit,busy,lock,changed}=model;
   const [error,fail]=useState('');
   const [feedback,report]=useState('');
@@ -117,19 +136,21 @@ export function AppearanceEditor({model,name}:{model:ReturnType<typeof useJourne
     lock(true);fail('');
     const saved=await save(draft);
     edit(undefined);
-    report(saved?'Design saved on this device. Copy the updated installation code to your website.':
+    report(demo?(saved?'Design saved in this browser for the local demo.':'Applied in this tab only.'):
+      saved?'Design saved on this device. Copy the updated installation code to your website.':
       'Applied in this tab only. Copy the updated code before leaving.');
     lock(false);
   }
-  return <details className="journey-look jc-panel">
+  return <details className="journey-look jc-panel" open={demo||undefined}>
     <summary>Photos &amp; calendar <span>{photos.length} / 4 photos · {designs.find(d=>d[0]===draft.calendar)?.[1]}{changed?' · Unsaved':''}</span></summary>
+    <div className={demo?'appearance-studio':undefined}>
     <fieldset disabled={!ready||busy}>
       <legend>Customer calendar</legend>
       <div className="appearance-choices">{designs.map(([key,title,caption])=>
         <button key={key} type="button" onClick={()=>update({...draft,calendar:key})} aria-pressed={draft.calendar===key}>
           <strong>{title}</strong><small>{caption}</small>
         </button>)}</div>
-      <p>Choose a style for {name}. Dates are checked against your business schedule when a customer requests availability.</p>
+      <p>{demo?'Choose a layout to try it in the customer preview.':<>Choose a style for {name}. Dates are checked against your business schedule when a customer requests availability.</>}</p>
       <div className="appearance-media">
         <div>
           <strong>Experience photos</strong>
@@ -139,7 +160,7 @@ export function AppearanceEditor({model,name}:{model:ReturnType<typeof useJourne
               disabled={photos.length===4} onChange={e=>{const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';void add(files);}}/>
           </label>
         </div>
-        {!!photos.length&&<JourneyPhotos name={name} appearance={draft}/>}
+        {!demo&&!!photos.length&&<JourneyPhotos name={name} appearance={draft}/>}
       </div>
       {photos.map((photo,i)=><div className="appearance-row" key={photo.src.slice(-90)+i}>
         <img alt="" src={photo.src}/>
@@ -149,16 +170,19 @@ export function AppearanceEditor({model,name}:{model:ReturnType<typeof useJourne
           aria-label={'Make photo '+(i+1)+' the cover'}>Make cover</button>}
         <button type="button" aria-label={'Remove photo '+(i+1)} onClick={()=>update({...draft,photos:photos.filter((_,j)=>i!==j)})}>Remove</button>
       </div>)}
-      <p>Saved in this browser for this offering. Your photos are resized and embedded in the website code. They are not uploaded to a shared media library. Replace the code after a design change.</p>
+      <p>{demo?'Apply design saves photos and the calendar style in this browser only. The date selection is temporary.':
+        'Saved in this browser for this offering. Your photos are resized and embedded in the website code. They are not uploaded to a shared media library. Replace the code after a design change.'}</p>
       <div className="appearance-buttons">
         <button type="button" disabled={!changed} className="journey-primary" onClick={()=>void apply()}>Apply design</button>
         <button type="button" disabled={!changed} onClick={()=>update(appearance)}>Undo changes</button>
         <button type="button" disabled={draft.calendar==='native'&&!photos.length} onClick={()=>update(basicAppearance)}>Reset design</button>
       </div>
     </fieldset>
+    {demo&&<LocalCustomerView draft={draft} name={name}/>}
+    </div>
     {error&&<p role="alert">{error}</p>}
     {storageError&&<p>This browser could not access design storage. Changes only last in this tab.</p>}
-    <p role="status">{busy?'Preparing your design…':feedback|| (changed?'Apply or undo your changes before leaving this screen or copying the website code.':'')}</p>
+    <p role="status">{busy?'Preparing your design…':feedback||(changed?(demo?'Apply or undo your changes before leaving.':'Apply or undo your changes before leaving this screen or copying the website code.'):'')}</p>
   </details>;
 }
 

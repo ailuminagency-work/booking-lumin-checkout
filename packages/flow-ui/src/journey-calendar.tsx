@@ -58,8 +58,8 @@ export function dateAttributes({min,max,step}:Bounds) {
   return {min:asISO(Math.min(lastAllowed,min)),max:asISO(max),step};
 }
 
-type Props = {design:Exclude<CalendarDesign,'native'>;label:string;value:string;bounds:Bounds;choose:(iso:string)=>void};
-export function JourneyCalendar({design,label,value,bounds,choose}:Props) {
+type Props = {previewOnly?:boolean;design:Exclude<CalendarDesign,'native'>;label:string;value:string;bounds:Bounds;choose:(iso:string)=>void};
+export function JourneyCalendar({design,label,value,bounds,choose,previewOnly=false}:Props) {
   const {today,min,max,step} = bounds;
   const strip = design==='strip';
   const selected = toDay(value);
@@ -133,6 +133,6 @@ export function JourneyCalendar({design,label,value,bounds,choose}:Props) {
         <span>{dateNumber(d)}</span>
       </button>)}
     </div>
-    <small>Choose a date, then check availability.</small>
+    {!previewOnly&&<small>Choose a date, then check availability.</small>}
   </div>;
 }

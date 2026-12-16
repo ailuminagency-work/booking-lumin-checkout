@@ -144,6 +144,25 @@ it('does not fetch private offering data for staff',async()=>{
   expect(trace).toEqual([]);
 });
 
+it('opens photos and an interactive calendar directly on the demo map without a booking or payment action',async()=>{
+  render(<BookingJourneyComposerPage/>);
+  const images=screen.getByLabelText('Add photos');
+  expect(images.closest('details')).toHaveAttribute('open');
+  await waitFor(()=>expect(images).toBeEnabled());
+  click('Month Full calendar');
+  const picker=screen.getByRole('group',{name:'Preview date calendar'});
+  const today=picker.querySelector('button[aria-current=date]')!;
+  fireEvent.click(today);
+  expect(today).toHaveAttribute('aria-pressed','true');
+  expect(screen.getByLabelText('Choose a date')).not.toHaveValue('');
+  click('Week Seven days');
+  expect(button('Next week')).toBeEnabled();
+  expect(screen.queryByText(/then check availability/i)).toBeNull();
+  click('Undo changes');
+  expect(screen.queryByRole('group',{name:'Preview date calendar'})).toBeNull();
+  expect(screen.queryByRole('button',{name:/Publish|Pay with test provider/})).toBeNull();
+});
+
 it('keeps list and canvas selection aligned while using keyboard tabs and reordering only custom steps',async()=>{
   render(<BookingJourneyComposerPage/>);
   const builder=tab('Journey Builder');builder.focus();fireEvent.keyDown(builder,{key:'ArrowRight'});
