@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {formatMoney} from '@lumin/contracts';
 import {alertContrast,body,button,dialog,field,heading,keyboard,link,nav,ownerBrowser,shown} from './wave8-browser-host.mts';
 import {contacts} from './wave8-contacts.mts';
 import {checkDetail,projections,record} from './wave8-reconciliation.mts';
@@ -201,6 +202,58 @@ async function tours({page,save,inspect},{rows,check,pool}){
   check('D · Private charter and shared tour, guest data, mobile check-in, completion, reload, history and settled payment');
 }
 
+async function paymentReconciliation(test,harness){
+  const {page,inspect,faults,reads,posts}=test;
+  const {pool,rows:{rental},ownerOrigin,check}=harness;
+  const {rows:[record]}=await pool.query(`select p.amount,p.currency,p.state,b.pricing from public.payments p
+    join public.bookings b on b.tenant_id=p.tenant_id and b.id=p.booking_id where p.id=$1 and p.tenant_id=$2`,[rental.paymentId,rental.tenantId]);
+  assert.equal(record.state,'succeeded');
+  assert.ok(record.pricing.deposit.amount>0);
+  const amount=Number(record.amount);
+  assert.ok(Number.isSafeInteger(amount));
+  assert.equal(amount,record.pricing.total.amount+record.pricing.deposit.amount);
+  const writes=posts.length;
+  await page.setViewportSize({width:1280,height:960});
+  await page.goto(ownerOrigin+'/payments');
+  await shown(page,'2 of 2 payment records');
+  assert.equal(reads.at(-1).tenantId,rental.tenantId);
+  await inspect('payment-register');
+  await link(page,'Filter to succeeded records').click();
+  await field(page,'Search payments').fill(rental.paymentId);
+  await shown(page,'1 of 2 payment records');
+  const open=page.getByRole('link',{name:'Open payment information for '+rental.reference,exact:true});
+  await keyboard(page,open);
+  await heading(page,'Payment details');
+  await page.getByText(/Matches recorded booking total plus deposit.*does not establish settlement/).waitFor();
+  const pairs=page.getByRole('region',{name:'Reconciliation'});
+  await shown(pairs,formatMoney(record.pricing.deposit,'en-US','code'));
+  await shown(pairs,formatMoney(record.pricing.total,'en-US','code'));
+  const payment=page.getByRole('region',{name:'Payment record'});
+  await shown(payment,formatMoney({amount,currency:record.currency},'en-US','code'));
+  await shown(payment,'Simulated provider');
+  await inspect('payment-detail');
+  await page.getByText('Show observation detail',{exact:true}).click();
+  await shown(page,'Provider event timestamps');
+  await link(page,'← Back to payments').click();
+  await shown(page,'1 of 2 payment records');
+  assert.equal(await field(page,'Search payments').inputValue(),rental.paymentId);
+  faults.read=true;
+  await button(page,'Refresh records').click();
+  await page.getByText(/Payment records could not be verified/).waitFor();
+  await shown(page,'Unknown provider outcomes cannot be assessed until payment records are available.');
+  assert.equal(await page.getByText('No unknown provider outcome is recorded in this snapshot.',{exact:true}).count(),0);
+  assert.equal(await page.getByRole('table').count(),0);
+  await inspect('payment-unavailable');
+  faults.read=false;
+  await button(page,'Refresh records').click();
+  await shown(page,'1 of 2 payment records');
+  await shown(page,'No unknown provider outcome is recorded in this snapshot.');
+  assert.equal(posts.length,writes);
+  const {rows:[after]}=await pool.query('select amount,currency,state from public.payments where id=$1',[rental.paymentId]);
+  assert.deepEqual(after,{amount:record.amount,currency:record.currency,state:record.state});
+  check('Payment register, filtered navigation, exact persisted total + deposit, simulated-provider distinction, unavailable read, recovery, no mutation');
+}
+
 export async function exerciseOperations(harness){
   harness.check=message=>{harness.proof.checks.push(message);console.log('PASS',message);};
   const {detail,fleet,island}=harness.rows.sites;
@@ -212,7 +265,7 @@ export async function exerciseOperations(harness){
       await reschedule(test,harness);
       await cancellation(test,harness);
     }],
-    [fleet,test=>rentalStory(test,harness)],
+    [fleet,async test=>{await rentalStory(test,harness);await paymentReconciliation(test,harness);}],
     [island,test=>tours(test,harness)],
   ]){
     try{await ownerBrowser(harness,site,story);}

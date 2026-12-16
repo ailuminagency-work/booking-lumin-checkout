@@ -28,7 +28,9 @@ export async function record(pool,item,state,phase,actions){
   assert.equal(row.payment,'succeeded');
   assert.equal(row.currency,'USD');
   assert.equal(Number(row.amount),item.quote.due);
-  assert.equal(row.pricing.total.amount,item.quote.due);
+  assert.equal(row.pricing.total.amount,item.quote.total);
+  assert.equal(row.pricing.deposit.amount,item.quote.deposit);
+  assert.equal(row.pricing.total.amount+row.pricing.deposit.amount,item.quote.due);
   assert.equal(row.quote_id,item.quote.id);
   assert.equal(row.version_id,item.site.initial.activeVersionId);
   assert.equal(row.resource_id,item.resourceId);

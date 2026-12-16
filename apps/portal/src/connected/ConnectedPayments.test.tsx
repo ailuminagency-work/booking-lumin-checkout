@@ -87,6 +87,8 @@ it("refreshes through a GET, withholds stale rows on failure, and clears records
   fail(503); fireEvent.click(screen.getByRole("button", { name: "Refresh records" }));
   expect(await screen.findByText(/Payment records could not be verified/)).toBeVisible();
   expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.getByText(/Unknown provider outcomes cannot be assessed/)).toBeVisible();
+  expect(screen.queryByText(/No unknown provider outcome is recorded/)).toBeNull();
   fail(200); fireEvent.click(screen.getByRole("button", { name: "Refresh records" }));
   await screen.findByText("6 of 6 payment records");
   expect(reads).toEqual(Array(3).fill("/api/owner-operations"));
@@ -100,7 +102,8 @@ it("resolves the exact payment, links its booking, and retains filters when retu
   expect(await screen.findByRole("heading", { name: "Payment record" })).toBeVisible();
   expect(screen.getByText("Recorded state: Unknown")).toBeVisible();
   expect(screen.getByRole("link", { name: "Open related booking" })).toHaveAttribute("href", `/bookings/${id(15)}#payment`);
-  expect(screen.getByText(/USD\s50\.00/)).toBeVisible();
+  expect(screen.getAllByText(/USD\s50\.00/)).toHaveLength(2);
+  expect(screen.getByText(/Matches recorded booking total plus deposit/)).toBeVisible();
   expect(screen.getByRole("link", { name: /Back to payments/ })).toHaveAttribute("href", "/payments?state=unknown");
   fail(503); fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
   expect(await screen.findByText(/Payment records could not be verified/)).toBeVisible();

@@ -33,8 +33,8 @@ export function paymentProviderLabel(provider?: string) {
  * group is a count of records in the current snapshot — never a revenue claim.
  */
 const groups = [
-  { key: "collected", label: "Collected", records: "succeeded records", states: ["succeeded"],
-    definition: "Provider state succeeded. Recorded amount only, never net of refunds." },
+  { key: "collected", label: "Succeeded", records: "succeeded records", states: ["succeeded"],
+    definition: "Recorded provider state succeeded. Simulated provider records are not funds; not net of refunds." },
   { key: "pending", label: "Pending", records: "pending records", states: ["requires_payment", "processing"],
     definition: "Awaiting payment, or still processing at the provider." },
   { key: "unknown", label: "Unknown", records: "unknown-outcome records", states: ["unknown"],
@@ -70,6 +70,7 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
   const options = new Set(rows?.map(row => stateKey(row.state)));
   const unknownCount = rows?.filter(row => stateKey(row.state) === "unknown").length ?? 0;
   const unrecorded = rows?.filter(row => row.state === undefined).length ?? 0;
+  const failed = rows?.filter(row => stateKey(row.state) === "failed").length ?? 0;
   function set(name: string, value: string) {
     const next = new URLSearchParams(params);
     if (value) next.set(name, value); else next.delete(name);
@@ -115,7 +116,7 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
       <div className="payments-summary-head">
         <h2 id="payments-summary-heading">Payment snapshot</h2>
         <p>{rows.length
-          ? `Counts and recorded amounts across the ${rows.length} booking-linked record${rows.length === 1 ? "" : "s"} in this snapshot${unrecorded ? `, ${unrecorded} without a recorded provider state` : ""}. Not a complete ledger, and never net revenue.`
+          ? `Counts and recorded amounts across the ${rows.length} booking-linked record${rows.length === 1 ? "" : "s"} in this snapshot${unrecorded ? `, ${unrecorded} without a recorded provider state` : ""}${failed ? `, ${failed} failed` : ""}. Not a complete ledger, and never net revenue.`
           : "No payment record is loaded in this snapshot."}</p>
       </div>
       <ul className="payments-metrics">
@@ -155,13 +156,13 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
             {filtered && <button type="button" onClick={() => setParams({}, { replace: true })}>Clear filters</button>}
           </div>
           {!!visible?.length && <>
-            <div className="payments-table"><LxTable columns={["Payment", "Booking", "Amount", "Provider state", "Action"]}>
+            <div className="payments-table"><LxTable columns={["Payment", "Booking", "Recorded amount", "Provider state", "Action"]}>
               {visible.map(row => <tr key={row.id}><th scope="row"><code>{row.id}</code></th><td><strong>{row.bookingReference}</strong><small>{dateLabel(row.day)}</small></td>
                 <td>{amount(row)}</td><td>{providerState(row)}</td><td>{open(row)}</td></tr>)}
             </LxTable></div>
             <ul className="payments-mobile-list" aria-label="Transactions">{visible.map(row => <li key={row.id}>
               <div><strong>{row.bookingReference}</strong><small>{dateLabel(row.day)}</small></div><div>{providerState(row)}</div>
-              <code>{row.id}</code><div><small>Amount</small><strong>{amount(row)}</strong></div>{open(row)}
+              <code>{row.id}</code><div><small>Recorded amount</small><strong>{amount(row)}</strong></div>{open(row)}
             </li>)}</ul>
           </>}
         </>}
@@ -173,7 +174,7 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
         <ul className="payments-attention-rows">
           <li>
             <div><strong>Unknown provider outcome</strong>
-              <small>{unknownCount ? `${unknownCount} record${unknownCount === 1 ? "" : "s"} in this snapshot ${unknownCount === 1 ? "has" : "have"} no verified provider outcome.` : "No unknown provider outcome is recorded in this snapshot."}</small>
+              <small>{unknownCount ? `${unknownCount} record${unknownCount === 1 ? "" : "s"} in this snapshot ${unknownCount === 1 ? "has" : "have"} no verified provider outcome.` : !rows ? "Unknown provider outcomes cannot be assessed until payment records are available." : unrecorded ? "Some records have no provider state; unknown outcomes cannot be ruled out." : "No unknown provider outcome is recorded in this snapshot."}</small>
             </div>
             {unknownCount > 0 && <Link className="payments-open" to={unknownTarget()} aria-label={`Review ${unknownCount} unknown provider outcome record${unknownCount === 1 ? "" : "s"}`}>Review</Link>}
           </li>

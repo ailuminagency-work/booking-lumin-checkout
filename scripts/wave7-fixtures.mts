@@ -13,7 +13,7 @@ import {syntheticSites} from './wave6-host.mts';
 
 const aruba=JSON.parse(await readFile(new URL('./fixtures/aruba-life-style.json',import.meta.url),'utf8'));
 
-export async function prepareRuntimeFixtures(pool,checkoutOrigin,{rentalChecks=false}={}){
+export async function prepareRuntimeFixtures(pool,checkoutOrigin,{rentalChecks=false,rentalDeposit=false}={}){
   const {rows:[scope]}=await pool.query('select current_database() as db,host(inet_server_addr()) as host');
   assert.match(scope.db,/^lumin_phase_a_wave1_/);
   assert.equal(scope.host,'127.0.0.1');
@@ -45,7 +45,7 @@ export async function prepareRuntimeFixtures(pool,checkoutOrigin,{rentalChecks=f
   }
   const auto=await business('AUTO_DETAILING'),rental=await business('VEHICLE_RENTAL'),tour=await business('TOURS_EXPERIENCES');
   const catalog=await seedJourneys(pool,inventory,calendar,{auto,rental,tour});
-  if(rentalChecks){
+  if(rentalChecks||rentalDeposit){
     const {tenant,actor}=rental;
     const updated=await inventory.write(actor,tenant,{action:'service',idempotencyKey:randomUUID(),
       revision:(await inventory.read(actor,tenant)).revision,

@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { formatMoney } from "@lumin/contracts";
+import { formatMoney, type Money } from "@lumin/contracts";
 import { PortalIcon } from "../../components/icons";
 import type { PaymentRow } from "./PaymentRegister";
 import { describePayment, paymentProviderLabel } from "./PaymentRegister";
@@ -7,7 +7,7 @@ import { LxHeader, LxPill } from "./shared";
 import "./records.css";
 import "./payments.css";
 
-export type PaymentDetailRow = PaymentRow & { bookingHref?: string };
+export type PaymentDetailRow = PaymentRow & { bookingHref?: string; bookingTotal?: Money; deposit?: Money };
 
 // Only the recorded booking-linked state is available, so each state explains
 // the one supported next step instead of implying provider recovery actions.
@@ -19,6 +19,17 @@ const guidance: Record<string, string> = {
   "Partially refunded": "Refund amounts and receipts are not included in this record, and no refund can be initiated here.",
   Unavailable: "No provider state is recorded for this payment in this snapshot.",
 };
+
+// A successful numerical comparison is not evidence of capture, settlement or refund.
+// The existing owner-operations authority checks payment amount against total + deposit.
+function amountComparison(row: PaymentDetailRow) {
+  const { amount, bookingTotal, deposit } = row;
+  if (!bookingTotal || !deposit || !amount) return "Unavailable; the booking total or deposit is not part of this record.";
+  if (amount.currency !== bookingTotal.currency || amount.currency !== deposit.currency) return "Unavailable; recorded currencies differ.";
+  const expected = bookingTotal.amount + deposit.amount;
+  if (!Number.isSafeInteger(expected)) return "Unavailable; the recorded sum exceeds the supported range.";
+  return (amount.amount === expected ? "Matches recorded booking total plus deposit." : "Recorded amount differs from booking total plus deposit. Review with the provider.") + " This does not establish settlement or refund status.";
+}
 
 export function PaymentDetail({ paymentId, row, loading, status, refresh, scope }: {
   paymentId: string; row?: PaymentDetailRow; loading?: boolean; status?: string;
@@ -86,7 +97,9 @@ export function PaymentDetail({ paymentId, row, loading, status, refresh, scope 
             <header className="record-heading"><div><h2 id="payment-reconciliation-heading">Reconciliation</h2><p>Recorded provider facts only. This view cannot refund, retry a charge or resolve a provider dispute.</p></div></header>
             <dl className="record-pairs payment-checks">
               <div><dt>External refund observation</dt><dd>{refunded ? "Recorded provider state only; amount and receipt are not included." : "None included in this record."}</dd></div>
-              <div><dt>Amount against booking total</dt><dd>Unavailable; the booking total is not part of this record.</dd></div>
+              {row.bookingTotal && <div><dt>Booking total</dt><dd>{formatMoney(row.bookingTotal, "en-US", "code")}</dd></div>}
+              {row.deposit && <div><dt>Deposit</dt><dd>{formatMoney(row.deposit, "en-US", "code")}</dd></div>}
+              <div><dt>Amount against booking total</dt><dd>{amountComparison(row)}</dd></div>
               <div><dt>Duplicate receipt check</dt><dd>Unavailable; receipt identifiers are not part of this record.</dd></div>
               <div><dt>Provider timeout</dt><dd>Unavailable; no provider event timeline is part of this record.</dd></div>
               <div><dt>Source</dt><dd>{scope}</dd></div>

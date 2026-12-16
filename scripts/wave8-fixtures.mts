@@ -6,7 +6,7 @@ import {createRuntimeApi} from '../apps/api/src/customer-runtime';
 import {prepareRuntimeFixtures} from './wave7-fixtures.mts';
 
 export async function operationsFixtures(pool,checkoutOrigin){
-  const sites=await prepareRuntimeFixtures(pool,checkoutOrigin);
+  const sites=await prepareRuntimeFixtures(pool,checkoutOrigin,{rentalDeposit:true});
   const {rows}=await pool.query("select ((now() at time zone 'America/Aruba')::date + n)::text as day from generate_series(0,13) n order by n");
   const day=rows.map(r=>r.day);
   const api=createRuntimeApi(pool,checkoutOrigin,{siteIds:Object.values(sites).map(site=>site.siteId)});

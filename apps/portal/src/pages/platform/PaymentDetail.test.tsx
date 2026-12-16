@@ -49,7 +49,7 @@ it("links the exact related booking and returns to the filtered register", () =>
 it("states unavailable reconciliation facts instead of implying they were checked", () => {
   renderDetail(unknown);
   expect(screen.getByText("Amount against booking total")).toBeVisible();
-  expect(screen.getByText(/Unavailable; the booking total is not part of this record\./)).toBeVisible();
+  expect(screen.getByText(/Unavailable; the booking total or deposit is not part of this record\./)).toBeVisible();
   expect(screen.getByText("Duplicate receipt check")).toBeVisible();
   expect(screen.getByText("Provider timeout")).toBeVisible();
   expect(screen.getByText(/Recorded provider facts only/)).toBeVisible();
@@ -78,4 +78,19 @@ it("refreshes the recorded status without starting a payment and withholds a sta
   cleanup();
   renderDetail(undefined);
   expect(screen.getByRole("status")).toHaveTextContent("This payment was not found in the current workspace records.");
+});
+
+it("compares the recorded amount to booking total plus deposit without certifying settlement", () => {
+  renderDetail({ ...unknown, bookingTotal: { amount: 4000, currency: "USD" }, deposit: { amount: 1000, currency: "USD" } });
+  expect(screen.getByText("Booking total")).toBeVisible();
+  expect(screen.getByText("USD 40.00")).toBeVisible();
+  expect(screen.getByText("USD 10.00")).toBeVisible();
+  expect(screen.getByText(/Matches recorded booking total plus deposit.*does not establish settlement/)).toBeVisible();
+});
+it("does not convert currencies or hide a discrepancy", () => {
+  renderDetail({ ...unknown, bookingTotal: { amount: 3500, currency: "USD" }, deposit: { amount: 1000, currency: "USD" } });
+  expect(screen.getByText(/Recorded amount differs from booking total plus deposit/)).toBeVisible();
+  cleanup();
+  renderDetail({ ...unknown, bookingTotal: { amount: 4000, currency: "EUR" }, deposit: { amount: 1000, currency: "USD" } });
+  expect(screen.getByText(/Unavailable; recorded currencies differ/)).toBeVisible();
 });

@@ -45,9 +45,9 @@ export function ConnectedPayments({ client, tenantId, role, recordsEnabled, atte
   const rows: PaymentDetailRow[] | undefined = data?.bookings.map(row => ({
     id: row.paymentId, bookingReference: row.reference, start: row.start,
     href: `/payments/${encodeURIComponent(row.paymentId)}${search}`, bookingHref: `/bookings/${row.id}#payment`,
-    amount: { amount: row.paid, currency: row.pricing.total.currency }, provider: row.provider, state: row.paymentState,
+    amount: { amount: row.paid, currency: row.pricing.total.currency }, bookingTotal: row.pricing.total, deposit: row.pricing.deposit, provider: row.provider, state: row.paymentState,
   }));
-  const scope = data ? `Staging · booking-linked records only. Snapshot: ${instantLabel(data.now, data.timezone)}.` : "Booking-linked records only, not a complete payment ledger.";
+  const scope = data ? `Staging · booking-linked website records only (not a complete ledger). Snapshot: ${instantLabel(data.now, data.timezone)}.` : "Booking-linked records only, not a complete payment ledger.";
   const status = !canRead ? "Booking-linked payment records are unavailable in this workspace." : loading ? "Loading payment records…" : current?.error;
   const refresh = canRead ? () => setAttempt(value => value + 1) : undefined;
   if (paymentId) {

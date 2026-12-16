@@ -128,7 +128,7 @@ export async function ownerBrowser(harness,site,run){
         await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
         const viewport=document.documentElement.clientWidth;
         const list=document.documentElement.scrollWidth>viewport+1?['document']:[];
-        for(const el of document.querySelectorAll('.owner-operations :is(button,input,select,a,textarea,summary)')){
+        for(const el of document.querySelectorAll(':is(.owner-operations,.owner-payments) :is(button,input,select,a,textarea,summary)')){
           const b=el.getBoundingClientRect();
           if(b.width&&(b.left< -1||b.right>viewport+1))list.push(el.tagName+' '+el.textContent.slice(0,60));
         }
