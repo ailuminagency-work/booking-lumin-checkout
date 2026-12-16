@@ -18,13 +18,14 @@ export function StepIcon({step}:{step:JourneyStep}){
     ['name','email','phone','driver'].includes(step.kind)?'customers':'form';
   return <span className="jc-icon"><PortalIcon name={name}/></span>;
 }
-export function JourneyCanvas({steps,active,select,zoom,resize}:{steps:JourneyStep[];active:string;select:(id:string)=>void;zoom:number;resize:(n:number)=>void}){
+export function JourneyCanvas({steps,active,select,jumpSelect,zoom,resize}:{steps:JourneyStep[];active:string;select:(id:string)=>void;jumpSelect:(id:string)=>void;zoom:number;resize:(n:number)=>void}){
   const viewport=useRef<HTMLDivElement>(null),map=useRef<HTMLDetailsElement>(null);
   const nodes=useRef(new Map<string,HTMLButtonElement>());
   function jump(id:string){
     const canvas=viewport.current,node=nodes.current.get(id);
     if(!canvas||!node)return;
     if(map.current)map.current.open=false;
+    jumpSelect(id);
     canvas.scrollTop+=node.getBoundingClientRect().top-canvas.getBoundingClientRect().top-12;
     node.focus({preventScroll:true});
   }

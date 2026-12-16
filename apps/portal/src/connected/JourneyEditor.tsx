@@ -96,7 +96,7 @@ export function JourneyEditor({service,document,change,validate,contract,setting
           </button>
         </li>)}</ol>
       </section>
-      <JourneyCanvas steps={steps} active={step.id} select={inspect} zoom={zoom} resize={resize}/>
+      <JourneyCanvas steps={steps} active={step.id} select={inspect} jumpSelect={select} zoom={zoom} resize={resize}/>
       <section className="jc-panel jc-inspector" aria-label="Step inspector" data-selected-step={step.id}>
         <header className="jc-panel-head"><div><h2 ref={inspectorTitle} tabIndex={-1}>Step inspector</h2><p>Step {index+1} of {steps.length}</p></div>
           <div className="jc-zoom"><button type="button" aria-label="Previous step" disabled={index===0} onClick={()=>select(steps[index-1]!.id)}>‹</button>
