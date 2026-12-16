@@ -9,7 +9,7 @@ import {ConnectedIntegrationsOverview} from './ConnectedIntegrationsOverview';
 import {ProviderEditor, providerStatus} from './ProviderEditor';
 import './operating-settings.css';
 
-type Props={client:RuntimeClient;tenantId:string;role?:string};
+type Props={client:RuntimeClient;tenantId:string;role?:string;onIdentityVerified?:()=>void};
 type Snapshot<T>={value?:T;error?:SettingsError;busy:boolean};
 
 function useVerifiedRead<T>(enabled:boolean,read:()=>Promise<T>){
@@ -72,7 +72,7 @@ export function OperatingSettingsPage(props:Props){
 
 // ConnectedPortal keys this to the selected tenant, auth revision and pathname.
 // Changing any of them discards pending dialogs, responses and unsaved drafts.
-function OwnerSettings({client,tenantId,role}:Props){
+function OwnerSettings({client,tenantId,role,onIdentityVerified}:Props){
   const path=useLocation().pathname.replace(/\/+$/,'').split('/').slice(2).join('/');
   const id=Object.hasOwn(sections,path)?path as Section:null;
   const home=path==='',overview=home||id==='integrations';
@@ -116,7 +116,7 @@ function OwnerSettings({client,tenantId,role}:Props){
   }else if(id==='business'||id==='defaults'||id==='locations'||id==='domains'){
     body=<><ReadState snapshot={profile}/>
       {profile.value&&(id==='domains'?<WebsiteSummary business={profile.value}/>:
-        <BusinessEditor client={client.settings} initial={profile.value} section={id}/>)}</>;
+        <BusinessEditor client={client.settings} initial={profile.value} section={id} onIdentityVerified={onIdentityVerified}/>)}</>;
   }else body=<p role="status">No settings are available at this address.</p>;
   return <section className="operating-settings" aria-label="Connected settings">
     {!home&&<Link to="/settings">← Back to settings</Link>}

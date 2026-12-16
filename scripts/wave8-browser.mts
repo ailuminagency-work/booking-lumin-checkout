@@ -254,6 +254,37 @@ async function paymentReconciliation(test,harness){
   check('Payment register, filtered navigation, exact persisted total + deposit, simulated-provider distinction, unavailable read, recovery, no mutation');
 }
 
+// The database enforces a single business membership per account. Do not bypass
+// that invariant; verify two independently authorized owners and deny cross-tenant reads.
+async function workspaceIdentity(harness){
+  const {pool,request,rows:{sites:{detail,fleet}},check,ownerOrigin}=harness;
+  const names=new Map((await pool.query('select id,name from public.tenants where id=any($1::uuid[])',[[detail.owner.tenant,fleet.owner.tenant]])).rows.map(({id,name})=>[id,name]));
+  assert.equal(names.size,2);assert.notEqual(names.get(detail.owner.tenant),names.get(fleet.owner.tenant));
+  for(const [site,other] of [[detail,fleet],[fleet,detail]]){
+    await ownerBrowser(harness,site,async({page,identity,inspect,trace,posts})=>{
+      const header=page.locator('.portal-account-label strong'),picker=field(page,'Business');
+      await page.waitForFunction(name=>document.querySelector('.portal-account-label strong')?.textContent===name,names.get(identity.tenant));
+      assert.equal(await picker.inputValue(),identity.tenant);
+      assert.equal(await picker.locator('option:checked').innerText(),names.get(identity.tenant)+' — Owner');
+      assert.equal(await picker.locator('option').count(),1);
+      assert.equal(await picker.locator('option[value="'+other.owner.tenant+'"]').count(),0);
+      assert.notEqual(await header.innerText(),names.get(other.owner.tenant));
+      await inspect('verified-workspace-'+site.key);
+      const transport=await request.newContext();
+      try{
+        const denied=await transport.get(identity.apiLocal+'/api/profile?tenantId='+other.owner.tenant,{headers:{Origin:ownerOrigin,Authorization:'Bearer '+identity.token}});
+        assert.ok([403,404].includes(denied.status()));
+        assert.ok(!(await denied.text()).includes(names.get(other.owner.tenant)));
+      }finally{await transport.dispose();}
+      assert.ok(trace.some(([method,path,code])=>method==='GET'&&path==='/api/profile'&&code===200));
+      assert.equal(posts.length,0);
+      await button(page,'Sign out').click();await button(page,'Sign in').waitFor();
+      assert.equal(await header.count(),0);
+    });
+  }
+  check('Two independently authorized owner accounts, exact profile names, cross-tenant reads denied, sign-out clears identity, no writes');
+}
+
 export async function exerciseOperations(harness){
   harness.check=message=>{harness.proof.checks.push(message);console.log('PASS',message);};
   const {detail,fleet,island}=harness.rows.sites;
@@ -272,4 +303,5 @@ export async function exerciseOperations(harness){
     catch(error){console.error('FAILED',site.key,error);failures.push(error);}
   }
   if(failures.length)throw Error(failures.length+' owner operations stories failed');
+  await workspaceIdentity(harness);
 }

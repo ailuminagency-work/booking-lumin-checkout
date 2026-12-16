@@ -3,7 +3,7 @@ import {Link} from 'react-router-dom';
 import {BusinessTypeLabels, OperatingLocationType, SaveOperatingSettings, type OperatingSettings} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 
-type EditorProps={client:RuntimeClient['settings'];initial:OperatingSettings;section:'business'|'locations'|'defaults'};
+type EditorProps={client:RuntimeClient['settings'];initial:OperatingSettings;section:'business'|'locations'|'defaults';onIdentityVerified?:()=>void};
 type Location=OperatingSettings['locations'][number];
 const locationRoles:Record<OperatingLocationType,string>={
   shop:'Shop',pickup:'Pickup location',office:'Business address',departure:'Departure point',other:'Other',
@@ -40,7 +40,7 @@ function errorCopy(error:unknown){
   return 'Settings could not be verified. Try reading them again.';
 }
 
-export function BusinessEditor({client,initial,section}:EditorProps){
+export function BusinessEditor({client,initial,section,onIdentityVerified}:EditorProps){
   const [business,setBusiness]=useState(initial);
   const [edit,setEdit]=useState<Location|'new'|'identity'|'defaults'|null>(null);
   const [busy,setBusy]=useState(''),[notice,setNotice]=useState(''),[warning,setWarning]=useState('');
@@ -62,6 +62,7 @@ export function BusinessEditor({client,initial,section}:EditorProps){
         current.locations.length!==business.locations.length+1||
         business.locations.some(l=>l.id===current.lastLocationId)))throw new SettingsError('unknown');
       setBusiness(current);setEdit(null);setLocked(false);
+      if(section==='business')onIdentityVerified?.();
       setNotice(body?'Saved and verified.':'Current settings loaded.');
     }catch(error){
       setLocked(!(error instanceof SettingsError&&error.kind==='invalid'));

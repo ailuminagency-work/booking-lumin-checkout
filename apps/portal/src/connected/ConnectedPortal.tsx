@@ -90,6 +90,8 @@ export function ConnectedPortal({
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[members,setMembers]=useState<Membership[]>([]),[tenant,setTenant]=useState('');
  const [drafts,setDrafts]=useState<BookingRow[]>([]),[services,setServices]=useState<ServiceRow[]>([]),[signedIn,setSignedIn]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');const generation=useRef(0),sessionGeneration=useRef(0),lastPath=useRef(location.pathname);
  const [readFailures,setReadFailures]=useState(noReadFailures);
+ const [identitySerial,refreshIdentity]=useState(0);
+ const [businessIdentity,setBusinessIdentity]=useState<{client:ReturnType<typeof createRuntimeClient>;tenant:string;auth:number;serial:number;name:string}>();
  const [periodCounts,setPeriodCounts]=useState<{
   client:ReturnType<typeof createRuntimeClient>;value:OwnerBookingPeriodCounts;auth:number;
  }|null>(null);
@@ -272,6 +274,29 @@ export function ConnectedPortal({
  const currentPeriodCounts=periodCounts&&periodCounts.client===client&&periodCounts.value.tenantId===tenant
   &&periodCounts.auth===client?.authContextRevision()?periodCounts.value:null;
  const authRevision=verifiedAuth.current;
+ // Only the selected, authenticated owner workspace may show a verified name.
+ // Profile lookup is available on the established owner setup/settings capability.
+ const canReadIdentity=!!(signedIn&&!needsType&&tenant&&client&&wave1&&operatingSettings&&role==='BUSINESS_OWNER');
+ useEffect(()=>{
+  setBusinessIdentity(undefined);
+  if(!canReadIdentity||!client||authRevision===undefined)return;
+  let active=true;
+  const current=()=>active&&client.authContextRevision()===authRevision;
+  const verify=async()=>{
+   const context=await client.ownerBusinessContext(tenant);
+   if(!current()||context.tenantId!==tenant.toLowerCase())return undefined;
+   const own=await client.memberships();
+   if(!current()||!own.some(member=>member.tenant_id.toLowerCase()===context.tenantId&&member.role==='BUSINESS_OWNER'))return undefined;
+   return context.name;
+  };
+  void readByDeadline(verify(),()=>{}).then(result=>{
+   if(current()&&result.status==='fulfilled'&&result.value)setBusinessIdentity({client,tenant,auth:authRevision,serial:identitySerial,name:result.value});
+  });
+  return()=>{active=false;};
+ },[canReadIdentity,client,tenant,authRevision,identitySerial]);
+ const verifiedName=canReadIdentity&&businessIdentity?.client===client&&businessIdentity.tenant===tenant&&businessIdentity.auth===authRevision&&businessIdentity.serial===identitySerial?businessIdentity.name:undefined;
+ const membershipLabel=(id:string)=>id===tenant&&verifiedName?verifiedName:`Workspace ${id.slice(-8)}`;
+ const friendlyRole=(value?:string)=>value==='BUSINESS_OWNER'?'Owner':value==='BUSINESS_STAFF'?'Staff':'Member';
  const readBusinessTimezone=useMemo(()=>{
   if(!client||!tenant||role!=='BUSINESS_OWNER'||!config.bookingApiOrigin)return undefined;
   const session=sessionGeneration.current;
@@ -336,14 +361,14 @@ export function ConnectedPortal({
   journey:journeyEnabled&&role==='BUSINESS_OWNER',
   operations:operationsEnabled,
   integrations:operatingSettings&&role==='BUSINESS_OWNER',
- }} tenantName={tenant ? `Business ${tenant}` : "Business Portal"} roleLabel={signedIn ? (role === "BUSINESS_OWNER" ? "Owner" : role === "BUSINESS_STAFF" ? "Staff" : "Member") : "Signed out"}>
+ }} tenantName={tenant ? membershipLabel(tenant) : "Business Portal"} roleLabel={signedIn ? friendlyRole(role) : "Signed out"}>
   {signedIn && import.meta.env.VITE_RUNTIME_ENV === "staging" && <p className="note-banner" role="note">STAGING / TEST — connected workspace. Use test data only.</p>}
   {!client ? <section><h1>Business Portal</h1><p role="alert">Connected mode configuration is missing or invalid.</p></section> : !signedIn ?
    <ConnectedSignIn resumeEnabled={wave1} email={email} password={password} busy={busy} error={error} staging={staging}
     onEmailChange={setEmail} onPasswordChange={setPassword} onEmailSignIn={login} onGoogleSignIn={googleLogin}/> :
    <><div className="workspace-session"><span className="workspace-session-label">Business workspace</span><button className="btn btn-secondary" onClick={()=>endSession()}>Sign out</button>
-    {members.length > 0 && <><label>Business<select disabled={busy||creationLocked} value={tenant} onChange={e => {setTenant(e.target.value); void load(e.target.value)}}>
-     {members.map(m => <option key={m.tenant_id} value={m.tenant_id}>{m.tenant_id}  -  {m.role}</option>)}
+    {members.length > 0 && <><label>Business<select aria-label="Business" disabled={busy||creationLocked} value={tenant} onChange={e => {setBusinessIdentity(undefined);setTenant(e.target.value); void load(e.target.value)}}>
+     {members.map(m => <option key={m.tenant_id} value={m.tenant_id}>{membershipLabel(m.tenant_id)} — {friendlyRole(m.role)}</option>)}
     </select></label>{(!operatingSettings||!location.pathname.startsWith('/settings'))&&(!inventoryEnabled||!location.pathname.startsWith('/services'))&&
       !operationsRoute&&(!paymentsAvailable||!/^\/payments(?:\/|$)/.test(location.pathname))&&(!calendarEnabled||!location.pathname.startsWith('/calendar'))&&(!journeyEnabled||location.pathname.replace(/\/+$/,'')!=='/embed')&&
       <button disabled={busy} onClick={() => void load(tenant)}>Refresh</button>}</>}
@@ -353,7 +378,7 @@ export function ConnectedPortal({
       providerSettings={operatingSettings&&role==='BUSINESS_OWNER'}/>:undefined}
     operations={operationsEnabled?<OwnerOperationsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname}
       client={client.settings} tenantId={tenant} legacy={bookingDetail}/>:undefined}
-    journey={journeyEnabled?<OwnerJourneyPage edits={journeyEdits} key={tenant+":"+client.authContextRevision()} client={client.settings} tenantId={tenant} role={role}/>:undefined} connectedIntegrations={operatingSettings} calendar={calendarEnabled?<OwnerCalendarPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client.settings} tenantId={tenant} role={role}/>:undefined} dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role}/>:<ConnectedSettings nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<OwnerInventoryPage key={tenant+":"+client.authContextRevision()} client={client.settings} tenantId={tenant} role={role} legacy={serviceList}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
+    journey={journeyEnabled?<OwnerJourneyPage edits={journeyEdits} key={tenant+":"+client.authContextRevision()} client={client.settings} tenantId={tenant} role={role}/>:undefined} connectedIntegrations={operatingSettings} calendar={calendarEnabled?<OwnerCalendarPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client.settings} tenantId={tenant} role={role}/>:undefined} dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role} onIdentityVerified={()=>refreshIdentity(value=>value+1)}/>:<ConnectedSettings nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<OwnerInventoryPage key={tenant+":"+client.authContextRevision()} client={client.settings} tenantId={tenant} role={role} legacy={serviceList}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
   {signedIn && error && <p role="alert">{error}</p>}
   {signedIn&&resumeUnavailable&&<p role="status">This browser will require sign-in again after a refresh.</p>}
  </PortalShell>;

@@ -168,11 +168,14 @@ export async function exerciseSettings(fixture){
     await inspect('edit-business');
     await keys(button('Save changes'));
     await saved();
+    await page.locator('.portal-account-label strong').filter({hasText:identity.name}).waitFor();
+    assert.equal((await pool.query('select name from public.tenants where id=$1',[tenant])).rows[0].name,identity.name);
     await visible('+12025550101');
     assert.equal((await stored()).phone,'+12025550101');
     assert.equal((await api(operating)).phone,'+12025550101');
     await page.reload();
     await visible('+12025550101');
+    await page.locator('.portal-account-label strong').filter({hasText:identity.name}).waitFor();
     await button('Sign out').click();
     await login(page,owner);
     await settings(page);
