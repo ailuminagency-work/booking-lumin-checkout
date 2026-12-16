@@ -40,7 +40,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/operator", label: "Operator AI", glyph: "sparkles", demo: true, group: "Management" },
 ];
 
-<<<<<<< HEAD
 export type ConnectedNavigationCapabilities = {
   inventory?: boolean;
   calendar?: boolean;
@@ -62,10 +61,6 @@ function visibleNavigation(mode: "demo"|"connected", capabilities: ConnectedNavi
     ? {...item, label:"Booking Journey", glyph:"journey"} : item);
 }
 
-/** Presentation only: connected mode never reads the demo tenant store. */
-export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=true,showPayments=false,connectedCapabilities={}}:{
-  children:ReactNode; tenantName:string; roleLabel?:string; mode:"demo"|"connected"; showNavigation?:boolean; showPayments?:boolean; connectedCapabilities?:ConnectedNavigationCapabilities
-=======
 /** Where a sidebar item leads in the connected workspace when its screen lives under another path there. */
 const CONNECTED_TARGETS: Readonly<Record<string, string>> = { "/integrations": "/settings/integrations" };
 
@@ -87,18 +82,32 @@ function currentDestination(path: string, items: ReadonlyArray<{ target: string;
 }
 
 /** Presentation only: connected mode never reads the demo tenant store. */
-export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=true,showPayments=false,connectedDestinations=[]}:{
+export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=true,showPayments=false,connectedDestinations=[],connectedCapabilities={}}:{
   children:ReactNode; tenantName:string; roleLabel?:string; mode:"demo"|"connected"; showNavigation?:boolean; showPayments?:boolean;
   /** Sidebar paths whose connected screen is live for this business and role. Nothing is listed that would open "not available". */
-  connectedDestinations?:readonly string[]
->>>>>>> origin/claude/base44-frontend-connect
+  connectedDestinations?:readonly string[];
+  /** Capability gates derived from the same staging flags as the routes. */
+  connectedCapabilities?:ConnectedNavigationCapabilities
 }) {
   const [navOpen, setNavOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const path = useLocation().pathname;
+  // A screen enters the sidebar either because the workspace lists its path in `connectedDestinations`, or because
+  // its capability gate is live. A listed destination keeps the address its screen answers at in the connected
+  // workspace (Integrations opens the settings screen); a capability-gated item keeps its own address and the label
+  // its gate gives it, as the capability-gated sidebar has always shown it.
+  const gatedItems = visibleNavigation(mode, connectedCapabilities, showPayments);
+  const gated = new Set(mode === "connected" ? gatedItems.filter(item => item.demo).map(item => item.to) : []);
   const items = NAV_ITEMS
-    .filter(item => mode === "demo" || !item.demo || (showPayments && item.to === "/payments") || connectedDestinations.includes(item.to))
-    .map(item => ({ ...item, end: item.end ?? false, target: mode === "connected" ? CONNECTED_TARGETS[item.to] ?? item.to : item.to }));
+    .filter(item => mode === "demo" || !item.demo || (showPayments && item.to === "/payments")
+      || connectedDestinations.includes(item.to) || gated.has(item.to))
+    .map(item => {
+      const viaGate = gated.has(item.to);
+      const shown = viaGate && item.to === "/embed" && connectedCapabilities.journey
+        ? {...item, label: "Booking Journey", glyph: "journey"} : item;
+      const target = mode !== "connected" ? item.to : viaGate ? item.to : CONNECTED_TARGETS[item.to] ?? item.to;
+      return { ...shown, end: shown.end ?? false, target };
+    });
   const screen = path.replace(/\/+$/, "") || "/";
   const alias = mode === "connected" ? CONNECTED_ALIASES[screen] : undefined;
   const current = currentDestination(alias !== undefined && items.some(item => item.target === alias) ? alias : screen, items);
@@ -129,21 +138,12 @@ export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=t
         <nav id="portal-nav" className={navOpen ? "portal-primary open" : "portal-primary"}
           aria-label="Portal sections" onKeyDown={event => {if(event.key === "Escape") closeNavigation();}}>
           <button type="button" className="nav-close" onClick={closeNavigation}>Close menu <span aria-hidden="true">×</span></button>
-<<<<<<< HEAD
-          <ul>{visibleNavigation(mode,connectedCapabilities,showPayments).flatMap((item, i, all) => {
-            const previous = i > 0 ? all[i - 1]?.group : undefined;
-            const group = item.group && item.group !== previous ? item.group : undefined;
-            const link = <li key={item.to}><NavLink to={item.to}
-            end={item.end ?? (item.to === "/services" && /^\/services\/resources(?:\/|$)/.test(path))} onClick={navigateFromDrawer} title={mode === "demo" ? item.label : undefined}
-            className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>
-=======
           <ul>{items.flatMap((item, i) => {
             const group = item.group !== items[i - 1]?.group ? item.group : undefined;
             const active = item.target === current;
             const link = <li key={item.to}><Link to={item.target} aria-current={active ? "page" : undefined}
             onClick={navigateFromDrawer} title={mode === "demo" ? item.label : undefined}
             className={active ? "nav-link active" : "nav-link"}>
->>>>>>> origin/claude/base44-frontend-connect
             <PortalIcon name={item.glyph}/><span>{mode === "connected" && item.to === "/" ? "Home" : item.label}</span>
           </Link></li>;
             return group ? [<li key={"g-" + group} className="nav-group" aria-hidden="true">{group}</li>, link] : [link];

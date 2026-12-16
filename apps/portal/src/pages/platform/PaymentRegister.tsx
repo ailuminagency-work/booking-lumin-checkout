@@ -41,15 +41,9 @@ const acceptsDate = (value: string) => !value || CalendarDate.safeParse(value).s
  * charge, so the refund group shows a count and never a total.
  */
 const groups = [
-<<<<<<< HEAD
-  { key: "collected", label: "Succeeded", records: "succeeded records", states: ["succeeded"],
-    definition: "Recorded provider state succeeded. Simulated provider records are not funds; not net of refunds." },
-  { key: "pending", label: "Pending", records: "pending records", states: ["requires_payment", "processing"],
-=======
   { key: "collected", label: "Collected", records: "succeeded records", states: ["succeeded"], totals: true,
     definition: "Provider state succeeded. Recorded amount only, never net of refunds; partially refunded payments are counted under Refunds observed instead." },
   { key: "pending", label: "Pending", records: "pending records", states: ["requires_payment", "processing"], totals: true,
->>>>>>> origin/claude/base44-frontend-connect
     definition: "Awaiting payment, or still processing at the provider." },
   { key: "failed", label: "Failed", records: "failed records", states: ["failed"], totals: true,
     definition: "Provider state failed. Recorded amount only; no charge is retried from this screen." },
@@ -124,23 +118,11 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
   const query = search.trim().toLowerCase();
   const options = new Set(rows?.map(row => stateKey(row.state)));
   const unknownCount = rows?.filter(row => stateKey(row.state) === "unknown").length ?? 0;
-<<<<<<< HEAD
-  const unrecorded = rows?.filter(row => row.state === undefined).length ?? 0;
-  const failed = rows?.filter(row => stateKey(row.state) === "failed").length ?? 0;
-  function set(name: string, value: string) {
-    const next = new URLSearchParams(params);
-    if (value) next.set(name, value); else next.delete(name);
-    // An explicit provider state replaces a snapshot-group filter, so the two
-    // can never contradict each other and hide every record.
-    if (name === "state" && value) next.delete("bucket");
-    setParams(next, { replace: true });
-=======
   function clear() {
     setSearchDraft(""); setStateDraft(""); fromDraft.reset(""); toDraft.reset("");
     if (url.current.toString()) { remember(new URLSearchParams()); setParams({}, ownWrite); }
     // The button goes away with the filters, so hand focus to the first filter instead of losing it.
     searchInput.current?.focus();
->>>>>>> origin/claude/base44-frontend-connect
   }
   // A group without records has a link only while it is the active filter ("Stop filtering …"), so the link goes
   // when that filter goes: activated, or Back/Forward. If it had focus, focus moves to the group's label rather than
@@ -183,13 +165,7 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
     {rows && recorded > 0 && <section className="payments-summary" aria-labelledby="payments-summary-heading">
       <div className="payments-summary-head">
         <h2 id="payments-summary-heading">Payment snapshot</h2>
-<<<<<<< HEAD
-        <p>{rows.length
-          ? `Counts and recorded amounts across the ${rows.length} booking-linked record${rows.length === 1 ? "" : "s"} in this snapshot${unrecorded ? `, ${unrecorded} without a recorded provider state` : ""}${failed ? `, ${failed} failed` : ""}. Not a complete ledger, and never net revenue.`
-          : "No payment record is loaded in this snapshot."}</p>
-=======
         <p>{`Counts and recorded amounts across the ${rows.length} booking-linked record${rows.length === 1 ? "" : "s"} in this snapshot${unrecorded ? `, ${unrecorded} without a recorded provider state` : ""}. Not a complete ledger, and never net revenue.`}</p>
->>>>>>> origin/claude/base44-frontend-connect
       </div>
       <ul className="payments-metrics">
         {groups.map(metric => {
@@ -259,14 +235,10 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
           {/* Nothing is said about a snapshot that was not read: while loading, after a failed read, or without access to the records. */}
           {rows && <li>
             <div><strong>Unknown provider outcome</strong>
-<<<<<<< HEAD
-              <small>{unknownCount ? `${unknownCount} record${unknownCount === 1 ? "" : "s"} in this snapshot ${unknownCount === 1 ? "has" : "have"} no verified provider outcome.` : !rows ? "Unknown provider outcomes cannot be assessed until payment records are available." : unrecorded ? "Some records have no provider state; unknown outcomes cannot be ruled out." : "No unknown provider outcome is recorded in this snapshot."}</small>
-=======
               <small>{rows.length && !recorded
                 ? "No provider state is recorded for these records, so an unknown outcome cannot be identified here."
                 : unknownCount ? `${records(unknownCount)} in this snapshot ${unknownCount === 1 ? "has" : "have"} no verified provider outcome.`
                 : "No unknown provider outcome is recorded in this snapshot."}</small>
->>>>>>> origin/claude/base44-frontend-connect
             </div>
             {unknownCount > 0 && <Link className="payments-open" to={unknownTarget()} replace aria-label={`Review ${unknownCount} unknown provider outcome record${unknownCount === 1 ? "" : "s"}`}>Review</Link>}
           </li>}

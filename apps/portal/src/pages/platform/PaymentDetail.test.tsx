@@ -49,7 +49,7 @@ it("links the exact related booking and returns to the filtered register", () =>
 it("states unavailable reconciliation facts instead of implying they were checked", () => {
   renderDetail(unknown);
   expect(screen.getByText("Amount against booking total")).toBeVisible();
-  expect(screen.getByText(/Unavailable; the booking total or deposit is not part of this record\./)).toBeVisible();
+  expect(screen.getByText(/Unavailable; the booking total is not part of this record\./)).toBeVisible();
   expect(screen.getByText("Duplicate receipt check")).toBeVisible();
   expect(screen.getByText("Provider timeout")).toBeVisible();
   expect(screen.getByText(/Recorded provider facts only/)).toBeVisible();

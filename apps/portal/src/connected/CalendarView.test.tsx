@@ -57,8 +57,10 @@ describe('owner calendar schedule and inspector',()=>{
       serviceId,resourceId,bookingId:null,quantity:1,label:'Held item'};
     view(calendar([held]));
     const grid=screen.getByRole('group',{name:'Schedule grid'});
-    expect(within(grid).getAllByRole('heading',{level:3})).toHaveLength(7);
-    expect(within(grid).getByText('Held · Held item')).toBeVisible();
+    // Every column is named by its date, and the event's state is written in the block, not only in colour.
+    expect(within(grid).getAllByRole('group')).toHaveLength(7);
+    expect(within(grid).getByRole('group',{name:'Wed, Jun 19, 2030'})).toBeVisible();
+    expect(within(grid).getByText(/^Held · /)).toBeVisible();
   });
   it('closes the inspector rather than showing a reservation excluded by a changed filter',()=>{
     const held={id:'filter',kind:'held' as const,start:'2030-06-19T10:00:00Z',end:'2030-06-19T11:00:00Z',
@@ -67,13 +69,13 @@ describe('owner calendar schedule and inspector',()=>{
     data.inventory.resources.push({...data.inventory.resources[0]!,id:other,name:'Other resource'});
     view(data);
     fireEvent.click(screen.getByRole('button',{name:/Resource hold/}));
-    expect(screen.getByRole('complementary',{name:'Selected reservation'})).toBeVisible();
+    expect(screen.getByRole('dialog',{name:'Selected reservation'})).toBeVisible();
     fireEvent.change(screen.getByLabelText('Resource filter'),{target:{value:other}});
-    expect(screen.queryByRole('complementary',{name:'Selected reservation'})).toBeNull();
+    expect(screen.queryByRole('dialog',{name:'Selected reservation'})).toBeNull();
     expect(screen.queryByRole('button',{name:/Resource hold/})).toBeNull();
     fireEvent.change(screen.getByLabelText('Resource filter'),{target:{value:''}});
     expect(screen.getByRole('button',{name:/Resource hold/})).toBeVisible();
-    expect(screen.queryByRole('complementary',{name:'Selected reservation'})).toBeNull();
+    expect(screen.queryByRole('dialog',{name:'Selected reservation'})).toBeNull();
   });
   it('clips a multi-day reservation to each occupied day without inventing events',()=>{
     const rental={id:'e3',kind:'confirmed' as const,start:'2030-06-19T10:00:00Z',end:'2030-06-21T10:00:00Z',
@@ -100,9 +102,11 @@ describe('owner calendar schedule and inspector',()=>{
     const data=OwnerCalendar.parse({...calendar([held,{...held,id:'later',label:'Later appointment',
       start:'2026-11-01T18:00:00Z',end:'2026-11-01T19:00:00Z'}],1),date:'2026-11-01',timezone:'America/Los_Angeles'});
     view(data);
-    expect(screen.getByText(/Showing an agenda because/)).toBeVisible();
+    // The repeated wall-clock hour gives the reservation no length on the wall clock, but it is never dropped:
+    // the grid keeps its place at the wall time it starts, and the appointment after it is drawn beside it.
     const event=screen.getByRole('button',{name:/Repeated hour reservation/});
-    expect(event).toHaveTextContent(/1:45 AM GMT-7.*1:15 AM GMT-8/);
+    expect(event).toHaveClass('calendar-block','calendar-event');
+    expect(event).toHaveTextContent(/1:45 AM/);
     expect(screen.getByRole('button',{name:/Later appointment/})).toBeVisible();
   });
   it('reports an honest empty period instead of an invented schedule',()=>{

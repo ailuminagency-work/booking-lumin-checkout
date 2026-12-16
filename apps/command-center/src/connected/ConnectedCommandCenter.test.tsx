@@ -410,9 +410,12 @@ it("displays currency amounts in their contractual units and never displays plac
   expect(table.getByText(/EUR\s+900\.00/)).toBeVisible();
   expect(table.getByText(/JPY\s+1,250/)).toBeVisible();
   expect(table.getByText(/KWD\s+1\.234/)).toBeVisible();
-  expect(table.getByText("9007199254740995 minor units (USD)")).toBeVisible();
-  expect(table.getByText("Unavailable — invalid amount")).toBeVisible();
-  expect(table.getAllByText("Unavailable — unknown currency")).toHaveLength(2);
+  // Unsafe and unknown-currency amounts are never rounded into a purported
+  // exact currency value: they stay raw minor units, or no amount at all.
+  expect(table.getByText("9007199254740995 minor units")).toBeVisible();
+  expect(table.getByText("—")).toBeVisible();
+  expect(table.getByText("1,234 minor units")).toBeVisible();
+  expect(table.getByText("0 minor units")).toBeVisible();
   expect(table.queryByRole("columnheader",{name:"Subscription revenue"})).toBeNull();
   expect(table.queryByRole("columnheader",{name:"Transaction revenue"})).toBeNull();
   expect(screen.getByText(/Platform subscription and transaction revenue are not connected/)).toBeVisible();

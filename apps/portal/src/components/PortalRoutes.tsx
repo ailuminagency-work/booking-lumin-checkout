@@ -49,14 +49,9 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="communications" element={page("Communications", <CommunicationsPage />)} />
     <Route path="policies" element={page("Policies & Agreements", <PoliciesPage />)} />
     <Route path="operator" element={page("Booking Lumin Operator AI", <OperatorPage />)} />
-<<<<<<< HEAD
-    <Route path="analytics" element={page("Analytics", <AnalyticsPage />)} />
-    <Route path="booking-journey" element={!demo&&journey?<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}}/>:page("Booking Journey", <BookingJourneyComposerPage />)} />
-=======
     <Route path="analytics" element={analytics ?? page("Analytics", <AnalyticsPage />)} />
     {/* The connected composer answers at /embed; the demo composer's path leads there instead of a dead end. */}
-    <Route path="booking-journey" element={!demo&&journey?<Navigate replace to="/embed"/>:page("Booking Journey", <BookingJourneyComposerPage />)} />
->>>>>>> origin/claude/base44-frontend-connect
+    <Route path="booking-journey" element={!demo&&journey?<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}}/>:page("Booking Journey", <BookingJourneyComposerPage />)} />
     <Route path="customers" element={operations ?? page("Customers", <CustomersPage />)} />
     <Route path="customers/:customerId" element={operations ?? <UnavailablePage title="Customer detail" />} />
     <Route path="leads/:leadId" element={operations ?? <UnavailablePage title="Lead detail" />} />

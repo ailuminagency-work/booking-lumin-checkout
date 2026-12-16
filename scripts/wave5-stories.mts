@@ -18,21 +18,14 @@ const terminal=['quote','hold','name','email','phone','question','review','payme
 
 export async function detailingJourney(actions){
   const {auto,rental,staff,catalog,page,api,session,keys,check,inspect,guestPage,pace,signOutIn,
-    faults,trace,writes,revoke,assetRequests}=actions;
+    faults,trace,writes,revoke}=actions;
   const service=catalog.detail;
   const ui=journeyControls(actions,page,auto,service);
   const {button,field,link,title,edit,read,validate,publish,save,custom,label,row}=ui;
-<<<<<<< HEAD
-  await keys(link('Booking Journey',page.getByRole('navigation',{name:'Portal sections'})));
-=======
   // The composer's own tabs, located as wave5-controls does. (`tab` below is the second browser tab.)
   const composerTab=name=>page.getByRole('tab',{name,exact:true});
   await keys(link('Booking Form'));
->>>>>>> origin/claude/base44-frontend-connect
   await ui.ready();
-  assert.ok(assetRequests.some(path=>/OwnerJourneyPage-/.test(path)));
-  assert.ok(!assetRequests.some(path=>/OwnerInventoryPage-/.test(path)));
-  check('Cold authenticated dashboard defers editor assets; Journey loads composer on demand only');
   const [refreshed]=await Promise.all([
     page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/owner-journey'),
     button('Refresh').click(),

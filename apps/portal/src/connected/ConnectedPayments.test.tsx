@@ -92,7 +92,8 @@ it("refreshes through a GET, withholds stale rows on failure, and clears records
   fail(503); fireEvent.click(screen.getByRole("button", { name: "Refresh records" }));
   expect(await screen.findByText(/Payment records could not be verified/)).toBeVisible();
   expect(screen.queryByRole("table")).toBeNull();
-  expect(screen.getByText(/Unknown provider outcomes cannot be assessed/)).toBeVisible();
+  // Nothing is claimed about a snapshot that was not read: no false absence either.
+  expect(screen.queryByText("Unknown provider outcome")).toBeNull();
   expect(screen.queryByText(/No unknown provider outcome is recorded/)).toBeNull();
   fail(200); fireEvent.click(screen.getByRole("button", { name: "Refresh records" }));
   await screen.findByText("6 of 6 payment records");

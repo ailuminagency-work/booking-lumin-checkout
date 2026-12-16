@@ -45,14 +45,11 @@ export function ConnectedPayments({ client, tenantId, role, recordsEnabled, atte
   const rows: PaymentDetailRow[] | undefined = data?.bookings.map(row => ({
     id: row.paymentId, bookingReference: row.reference, start: row.start,
     href: `/payments/${encodeURIComponent(row.paymentId)}${search}`, bookingHref: `/bookings/${row.id}#payment`,
-<<<<<<< HEAD
-    amount: { amount: row.paid, currency: row.pricing.total.currency }, bookingTotal: row.pricing.total, deposit: row.pricing.deposit, provider: row.provider, state: row.paymentState,
-=======
     amount: { amount: row.paid, currency: row.pricing.total.currency }, provider: row.provider, state: row.paymentState,
-    // The detail breaks the recorded amount down into the booking total and deposit from the same snapshot, which
-    // lists a payment only when the two add up to it.
-    pricing: row.pricing,
->>>>>>> origin/claude/base44-frontend-connect
+    // The detail compares the recorded amount with the booking's total plus deposit from the same snapshot, and
+    // also carries the booking's pricing, which the detail breaks the amount down into when no separate totals
+    // are given. The snapshot lists a payment only when the recorded amount is that total plus deposit.
+    bookingTotal: row.pricing.total, deposit: row.pricing.deposit, pricing: row.pricing,
   }));
   const scope = data ? `Staging · booking-linked website records only (not a complete ledger). Snapshot: ${instantLabel(data.now, data.timezone)}.` : "Booking-linked records only, not a complete payment ledger.";
   const status = !canRead ? "Booking-linked payment records are unavailable in this workspace." : loading ? "Loading payment records…" : current?.error;

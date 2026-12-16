@@ -61,14 +61,9 @@ function eventDetailList(event:CalendarEvent,data:OwnerCalendar){
 }
 function EventInspector({event,data,close}:{event:CalendarEvent;data:OwnerCalendar;close:()=>void}){
   const heading=useRef<HTMLHeadingElement>(null);
-<<<<<<< HEAD
-  useEffect(()=>{heading.current?.focus();},[event.id]);
-  return <aside className="calendar-inspector" aria-label="Selected reservation"
-=======
   useEffect(()=>{heading.current?.focus();},[]);
   // A non-modal dialog: it takes focus, closes on Escape and hands focus back to the event that opened it.
   return <section role="dialog" aria-modal="false" className="calendar-inspector" aria-label="Selected reservation"
->>>>>>> origin/claude/base44-frontend-connect
     onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();close();}}}>
     <header>
       <span className={'catalog-badge tone-'+tones[event.kind]}>{statuses[event.kind]}</span>
@@ -118,21 +113,6 @@ function segmentMinutes(value:string){
   const hours=Number(value.slice(11,13)),minutes=Number(value.slice(14,16));
   return hours*60+minutes;
 }
-<<<<<<< HEAD
-function ScheduleGrid({data,days,events,select}:{data:OwnerCalendar;days:string[];events:CalendarEvent[];select:(e:CalendarEvent,el:HTMLElement|null)=>void}){
-  const zone=data.timezone;
-  const segments=days.map(day=>events.filter(e=>occursOn(e,day,zone))
-    .map(e=>({event:e,segment:daySegment(e,day,zone)})));
-  // An offset change can reverse a wall-clock interval; sub-minute work can
-  // also have equal displayed endpoints. Never silently drop either event.
-  if(segments.some(rows=>rows.some(row=>!row.segment)))return <>
-    <p role="status">Showing an agenda because some recorded intervals cannot be represented accurately on the time grid.</p>
-    <Agenda data={data} days={days} events={events} select={select}/>
-  </>;
-  const dayEvents=segments.map(rows=>rows
-    .filter((row):row is {event:CalendarEvent;segment:NonNullable<ReturnType<typeof daySegment>>}=>!!row.segment)
-    .sort((a,b)=>a.segment.startMinute-b.segment.startMinute));
-=======
 // The time axis is 3.25rem to the hour. A block is drawn at least 3% of the axis tall, and never shorter
 // than a quarter of an hour: that is a little more than its own padding and border take up, so the
 // height in its style is always its height on screen.
@@ -153,7 +133,6 @@ function ScheduleGrid({data,days,events,filtered,select}:ScheduleProps){
   // room it is drawn in, so it never covers the event after it. A stretched block that would run past the
   // end of the axis is moved up to end there.
   const minimum=Math.max(span*minimumBlockShare,minimumBlockMinutes);
->>>>>>> origin/claude/base44-frontend-connect
   const scheduled=dayEvents.map(rows=>{
     const ends:number[]=[];
     return rows.map(row=>{
@@ -174,36 +153,10 @@ function ScheduleGrid({data,days,events,filtered,select}:ScheduleProps){
   const showNow=days.includes(nowDay)&&nowMinute>=hourFrom&&nowMinute<=hourTo;
   return <div className="calendar-gridview" role="group" aria-label="Schedule grid">
     <div className="calendar-grid-inner" style={{gridTemplateColumns:'4rem repeat('+days.length+',minmax(0,1fr))'}}>
-      <span className="calendar-grid-day" aria-hidden="true"/>
-      {days.map(day=><h3 key={day} className="calendar-grid-day">{dateLabel(day)}</h3>)}
       <div className="calendar-axis" aria-hidden="true" style={{height:axisHeight+'rem'}}>
         {ticks.map(minute=><span key={minute} className="calendar-tick" style={{top:((minute-hourFrom)/span)*100+'%'}}>
           {hourLabel(minute)}</span>)}
       </div>
-<<<<<<< HEAD
-      {days.map((day,index)=>dayEvents[index]!.length===0?
-        <div key={day} className="calendar-day-col is-empty" style={{height:axisHeight+'rem'}}>
-          <p>No recorded events.</p>
-        </div>:
-        <div key={day} className="calendar-day-col" style={{height:axisHeight+'rem'}}>
-          {showNow&&nowDay===day&&<span className="calendar-now" aria-hidden="true"
-            style={{top:((nowMinute-hourFrom)/span)*100+'%'}}/>}
-          {scheduled[index]!.map(({event,segment,lane})=>{
-            const {startMinute:start,endMinute:end}=segment;
-            const overlaps=scheduled[index]!.reduce((count,row)=>Math.max(count,row.lane+1),1);
-            return <button key={event.id} type="button" data-calendar-event-id={event.id} className={'calendar-block tone-'+tones[event.kind]}
-              data-span={segment.startsHere&&segment.endsHere?undefined:segment.startsHere?'starts':segment.endsHere?'ends':'spanning'}
-              style={{top:((start-hourFrom)/span)*100+'%',height:Math.max(((end-start)/span)*100,3)+'%',
-                width:`calc(${100/overlaps}% - 3px)`,left:`${lane/overlaps*100}%`}}
-              aria-label={[statuses[event.kind],event.label,instantLabel(event.start,zone)+' to '+instantLabel(event.end,zone),
-                !segment.startsHere||!segment.endsHere?'Part of a longer reservation':undefined].filter(Boolean).join(' · ')}
-              onClick={e=>select(event,e.currentTarget)}>
-              <strong>{statuses[event.kind]} · {event.label}</strong>
-              <span>{segment.from.slice(11)}–{segment.until.slice(11)}</span>
-            </button>;
-          })}
-        </div>)}
-=======
       {days.map((day,index)=>{
         const rows=scheduled[index]!,lanes=rows.reduce((count,row)=>Math.max(count,row.lane+1),1);
         const heading=gridId+'-'+day,column={gridColumn:index+2};
@@ -229,7 +182,6 @@ function ScheduleGrid({data,days,events,filtered,select}:ScheduleProps){
           </div>
         </Fragment>;
       })}
->>>>>>> origin/claude/base44-frontend-connect
     </div>
   </div>;
 }
@@ -238,13 +190,8 @@ function Agenda({data,days,events,filtered,select}:ScheduleProps){
     const items=events.filter(e=>occursOn(e,day,data.timezone));
     return <section key={day} className="calendar-date" aria-label={dateLabel(day)}>
       <h3>{dateLabel(day)}</h3>
-<<<<<<< HEAD
-      {!items.length&&<p>No recorded events.</p>}
-      {items.map(event=><button key={event.id} type="button" data-calendar-event-id={event.id} className="calendar-event" onClick={e=>select(event,e.currentTarget)}>
-=======
       {!items.length&&<p>{filtered?'No matching events.':'No recorded events.'}</p>}
       {items.map(event=><button key={event.id} type="button" data-event={event.id} className="calendar-event" onClick={e=>select(event,e.currentTarget)}>
->>>>>>> origin/claude/base44-frontend-connect
         <EventLabel event={event} data={data}/>
       </button>)}
     </section>;
@@ -253,19 +200,12 @@ function Agenda({data,days,events,filtered,select}:ScheduleProps){
 
 export function CalendarView({data,reload}:{data:OwnerCalendar;reload:()=>void}){
   const [params,setParams]=useSearchParams();
-<<<<<<< HEAD
-  const [selectedId,setSelectedId]=useState<string>();
-  const trigger=useRef<HTMLButtonElement|null>(null);
-  const restore=useRef<string>();
-  const schedule=useRef<HTMLDivElement>(null);
-=======
   // The detail panel follows the event list: it remembers which event was opened, not a copy of it.
   // `turn` counts the presses, so every press of an event button moves focus into the panel.
   const [opened,setOpened]=useState<{id:string;turn:number}>();
   const trigger=useRef<{element:HTMLButtonElement|null;id:string}|null>(null);
   const workspace=useRef<HTMLElement>(null);
   const period=useRef<HTMLHeadingElement>(null);
->>>>>>> origin/claude/base44-frontend-connect
   const compact=useCompactCalendar();
   const [stale,setStale]=useState(false);
   const filter=params.get('resource')||'';
@@ -274,7 +214,6 @@ export function CalendarView({data,reload}:{data:OwnerCalendar;reload:()=>void})
   const previous=changeDay(data.date,-data.days),next=changeDay(data.date,data.days);
   const events=data.events.filter(e=>!filter||e.resourceId===filter||(!e.resourceId&&e.kind==='closure'))
     .sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
-  const selected=events.find(e=>e.id===selectedId);
   const legendKinds=[...new Set(events.map(e=>e.kind))];
   const selected=opened&&events.find(e=>e.id===opened.id);
   useEffect(()=>{
@@ -298,15 +237,6 @@ export function CalendarView({data,reload}:{data:OwnerCalendar;reload:()=>void})
       ??period.current;
     target?.focus();
   },[selected,opened]);
-  useEffect(()=>{
-    if(selectedId&&!selected){setSelectedId(undefined);trigger.current=null;restore.current=undefined;}
-    if(!selectedId&&restore.current){
-      const target=trigger.current?.isConnected?trigger.current:Array.from(schedule.current?.querySelectorAll<HTMLButtonElement>('button[data-calendar-event-id]')??[]).find(el=>el.dataset.calendarEventId===restore.current);
-      target?.focus();
-      trigger.current=null;restore.current=undefined;
-    }
-  },[selectedId,selected,compact]);
-  function close(){restore.current=selectedId;setSelectedId(undefined);}
   useEffect(()=>{
     const mark=()=>setStale(true);
     const id=setTimeout(mark,60000);
@@ -426,13 +356,8 @@ export function CalendarView({data,reload}:{data:OwnerCalendar;reload:()=>void})
     return 'Calendar date';
   }
   function select(event:CalendarEvent,element:HTMLElement|null){
-<<<<<<< HEAD
-    trigger.current=element instanceof HTMLButtonElement?element:null;
-    setSelectedId(event.id);
-=======
     trigger.current={element:element instanceof HTMLButtonElement?element:null,id:event.id};
     setOpened(current=>({id:event.id,turn:(current?.turn??0)+1}));
->>>>>>> origin/claude/base44-frontend-connect
   }
   return <section ref={workspace} className="catalog-body calendar-workspace">
     <div className="catalog-heading">
@@ -469,7 +394,7 @@ export function CalendarView({data,reload}:{data:OwnerCalendar;reload:()=>void})
         {' '}<Link to="/services/resources">Review resources</Link></p>
     </div>}
     <div className={'calendar-layout'+(selected?' has-inspector':'')}>
-      <div className="calendar-schedule" ref={schedule}>
+      <div className="calendar-schedule">
         {events.length?
           (compact?
             <Agenda data={data} days={days} events={events} filtered={!!filter} select={select}/>:
@@ -484,11 +409,7 @@ export function CalendarView({data,reload}:{data:OwnerCalendar;reload:()=>void})
           <p>States recorded in this period. Unlisted states have no events here.</p>
         </div>}
       </div>
-<<<<<<< HEAD
-      {selected&&<EventInspector data={data} event={selected} close={close}/>}
-=======
       {opened&&selected&&<EventInspector key={opened.turn} data={data} event={selected} close={()=>setOpened(undefined)}/>}
->>>>>>> origin/claude/base44-frontend-connect
     </div>
   </section>;
 }
