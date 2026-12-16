@@ -115,6 +115,61 @@ it('declines a truncated title when there is no complete site-name observation',
     clock().toISOString())).toThrowError('NOT_AVAILABLE');
 });
 
+it.each([true,false])('reads complete metadata from a large travel page with declared length %s',async declared=>{
+  const limit=256*1024;
+  const head='<html><head><title>Aruba travel</title><meta property="og:site_name" content="Aruba Life"></head>';
+  const start=head+'<body>';
+  const html=start+' '.repeat(limit-start.length-1)+'🌊'.repeat(128)+'</body></html>';
+  const headers:Record<string,string>={'content-type':'text/html'};
+  if(declared)headers['content-length']=String(Buffer.byteLength(html));
+  const t=transport(200,headers,html);
+  const draft=await createWebsiteDiscovery({resolve:async()=>['93.184.215.14'],request:t.request,now:clock})(url);
+  expect(draft.candidates).toHaveLength(1);
+  expect(draft.candidates[0]).toMatchObject({value:'Aruba Life',decision:'pending',fieldKey:'business.name'});
+});
+
+it('does not treat a head-like string inside a script as complete metadata',async()=>{
+  const html='<html><head><title>Early title</title><script>const example="</head>"</script>'
+    +' '.repeat(256*1024)+'<meta property="og:site_name" content="Later name"></head><body></body></html>';
+  const t=transport(200,{'content-type':'text/html'},html);
+  await expect(createWebsiteDiscovery({resolve:async()=>['93.184.215.14'],request:t.request})(url))
+    .rejects.toMatchObject({code:'NOT_AVAILABLE'});
+});
+
+it.each([0,256*1024])('preserves late conflicting head metadata with %i bytes of body padding',async padding=>{
+  const html='<html><head><meta property="og:site_name" content="One"></head>'
+    +'<meta property="og:site_name" content="Two"><body>'+ ' '.repeat(padding)+'</body></html>';
+  const t=transport(200,{'content-type':'text/html'},html);
+  await expect(createWebsiteDiscovery({resolve:async()=>['93.184.215.14'],request:t.request})(url))
+    .rejects.toMatchObject({code:'NOT_AVAILABLE'});
+});
+
+it('finishes an unknown-length page at exactly the byte cap without waiting for the rest of its body',async()=>{
+  const stream=new PassThrough();
+  const response=stream as unknown as IncomingMessage;
+  response.statusCode=200;response.headers={'content-type':'text/html'};
+  const request:Parameters<typeof createWebsiteDiscovery>[0]={
+    resolve:async()=>['93.184.215.14'],
+    request:(_url,_options,onResponse)=>{
+      const client=new EventEmitter() as ClientRequest;
+      client.destroy=vi.fn() as ClientRequest['destroy'];
+      client.end=(()=>{
+        queueMicrotask(()=>{
+          onResponse(response);
+          stream.write('<html><head><title>Island tours</title></head><body>'.padEnd(256*1024));
+        });
+        return client;
+      }) as ClientRequest['end'];
+      return client;
+    },
+  };
+  try{
+    const found=await createWebsiteDiscovery(request)(url);
+    expect(found.candidates[0]?.value).toBe('Island tours');
+    expect(stream.destroyed).toBe(true);
+  }finally{stream.destroy();}
+});
+
 it('pins a public A record, sends no credentials, and rejects query-bearing URLs',async()=>{
   const t=transport();const resolve=vi.fn(async()=>['93.184.215.14']);
   const discover=createWebsiteDiscovery({resolve,request:t.request,now:clock});
