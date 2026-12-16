@@ -232,7 +232,7 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
           <h2 id="payments-attention-heading" tabIndex={-1}>Payment attention</h2><p>Review observations separately from booking status.</p>
         </div></header>
         <ul className="payments-attention-rows">
-          {/* Nothing is said about a snapshot that was not read: while loading, after a failed read, or without access to the records. */}
+          {!rows && <li><small>Unknown provider outcomes cannot be assessed until payment records are available.</small></li>}
           {rows && <li>
             <div><strong>Unknown provider outcome</strong>
               <small>{rows.length && !recorded
