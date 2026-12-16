@@ -1,0 +1,31 @@
+import {afterEach,expect,it,vi} from 'vitest';
+import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {ConnectedRouteLoader,type ConnectedRouteModule} from './ConnectedRouteLoader';
+import type {ComponentType} from 'react';
+type Props={scope:{id:string};edits:Map<string,string>};
+const Page=({scope,edits}:Props)=><p>{scope.id}: {edits.get('draft')}</p>;
+afterEach(cleanup);
+it('loads on render, fails honestly and retries with the exact same scope and retained draft',async()=>{
+ const scope={id:'verified tenant'},edits=new Map([['draft','retained draft']]);
+ const load=vi.fn<ConnectedRouteModule<Props>>().mockRejectedValueOnce(Error('private asset detail')).mockResolvedValueOnce(Page);
+ render(<ConnectedRouteLoader title="Booking Journey" load={load} pageProps={{scope,edits}}/>);
+ expect(screen.getByRole('status')).toHaveTextContent('Opening Booking Journey');
+ expect(await screen.findByRole('alert')).toHaveTextContent('could not be opened');
+ expect(document.body).not.toHaveTextContent('private asset detail');
+ expect(screen.queryByText(/retained draft/)).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Try opening Booking Journey again'}));
+ expect(await screen.findByText('verified tenant: retained draft')).toBeVisible();
+ expect(load).toHaveBeenCalledTimes(2);
+});
+it('does not mount a late module after replacement, and passes only the current route props',async()=>{
+ let finish!:(page:ComponentType<Props>)=>void;
+ const old=vi.fn<ConnectedRouteModule<Props>>(()=>new Promise(resolve=>finish=resolve));
+ const next=vi.fn<ConnectedRouteModule<Props>>().mockResolvedValue(Page);
+ const {rerender}=render(<ConnectedRouteLoader key="prior" title="Services" load={old} pageProps={{scope:{id:'prior tenant'},edits:new Map()}}/>);
+ await act(async()=>{});
+ rerender(<ConnectedRouteLoader key="new" title="Services" load={next} pageProps={{scope:{id:'current tenant'},edits:new Map([['draft','current data']])}}/>);
+ expect(await screen.findByText('current tenant: current data')).toBeVisible();
+ await act(async()=>finish(Page));
+ expect(screen.queryByText(/prior tenant/)).toBeNull();
+ expect(screen.getByText('current tenant: current data')).toBeVisible();
+});

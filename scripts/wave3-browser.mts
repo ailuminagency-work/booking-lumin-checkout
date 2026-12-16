@@ -17,7 +17,7 @@ export async function exerciseInventory(fixture){
     // The scenarios use a real shared HTTP limiter. Give each business its own minute.
     await new Promise<void>(ok=>setTimeout(ok,Math.max(0,earliest-Date.now())));
     earliest=Date.now()+65000;
-    const tenant=owner.tenant,errors=[],trace=[],writes=[];
+    const tenant=owner.tenant,errors=[],trace=[],writes=[],assetRequests=[];
     const faults={read:false,drop:false,block:false,wrongScope:false,dropCount:0,blockCount:0,scopeCount:0};
     const api=async(body?,identity=owner,expected=200,target=tenant)=>{
       const response=await fetch(apiLocal+endpoint+'?tenantId='+target,{method:body?'POST':'GET',
@@ -44,7 +44,10 @@ export async function exerciseInventory(fixture){
       if(!local||(!['GET','OPTIONS'].includes(method)&&!(method==='POST'&&(inventory||session||login)))){
         errors.push('Unexpected destination or mutation');return route.abort();
       }
-      if(url.origin===ownerOrigin)return route.continue();
+      if(url.origin===ownerOrigin){
+        if(path.startsWith('/assets/')&&path.endsWith('.js'))assetRequests.push(path);
+        return route.continue();
+      }
       if(inventory&&method==='GET'&&faults.read)return route.abort();
       if(inventory&&method==='POST'){
         if(faults.block){faults.block=false;faults.blockCount++;return route.abort();}
@@ -113,15 +116,23 @@ export async function exerciseInventory(fixture){
       await page.setViewportSize(initial);
       proof.layouts.push(id);
     };
+    let firstEntry=true;
     const enter=async()=>{
       await fill('Email',owner.email);
       await fill('Password',owner.password);
       await button('Sign in').click();
       await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
+      if(firstEntry)assert.ok(!assetRequests.some(path=>/Owner(?:Inventory|Journey)Page-/.test(path)), 'Editor modules must not load on the dashboard');
       if(!await link('Services & Pricing').isVisible())await button('Menu').click();
       await link('Services & Pricing').click();
       await page.waitForURL(ownerOrigin+'/services');
       await link('Resources',page.getByRole('navigation',{name:'Catalog sections'})).waitFor();
+      if(firstEntry){
+        assert.ok(assetRequests.some(path=>/OwnerInventoryPage-/.test(path)));
+        assert.ok(!assetRequests.some(path=>/OwnerJourneyPage-/.test(path)));
+        firstEntry=false;
+        check('Cold authenticated dashboard defers editor assets; Services loads inventory on demand only');
+      }
     };
     const relogin=async()=>{
       await page.setViewportSize({width:1280,height:960});

@@ -5,12 +5,12 @@ import {useNavigate} from 'react-router-dom';
 import {ConnectedOverview} from './ConnectedOverview';
 import {ConnectedBookingList} from './ConnectedBookingList';
 import {OwnerCalendarPage} from './OwnerCalendarPage';
-import {OwnerJourneyPage,type PendingJourney} from './OwnerJourneyPage';
+import type {PendingJourney} from './OwnerJourneyPage';
+import {ConnectedRouteLoader} from './ConnectedRouteLoader';
 import {ConnectedPaymentAttention} from './ConnectedPaymentAttention';
 import {ConnectedPayments} from './ConnectedPayments';
 import {ConnectedSettings} from './ConnectedSettings';
 import {OperatingSettingsPage} from './OperatingSettingsPage';
-import {OwnerInventoryPage} from './OwnerInventoryPage';
 import {OwnerOperationsPage} from './OwnerOperationsPage';
 import {createVerifier} from './connection-proof';
 import {ConnectedSignIn} from './ConnectedSignIn';
@@ -27,6 +27,8 @@ import {ConnectedBusinessOnboarding} from './ConnectedBusinessOnboarding';
 import {ConnectedBusinessImportDraft} from './ConnectedBusinessImportDraft';
 import {ConnectedWebsiteDiscovery} from './ConnectedWebsiteDiscovery';
 import type {BusinessProfile,OwnerBookingPeriodCounts} from '@lumin/contracts';
+const loadJourney=()=>import('./OwnerJourneyPage').then(module=>module.OwnerJourneyPage);
+const loadInventory=()=>import('./OwnerInventoryPage').then(module=>module.OwnerInventoryPage);
 const noReadFailures={bookings:false,services:false};
 const readDeadlineMs=15_000;
 const sessionExpiredMessage='Please sign in again to view your business records.';
@@ -378,7 +380,7 @@ export function ConnectedPortal({
       providerSettings={operatingSettings&&role==='BUSINESS_OWNER'}/>:undefined}
     operations={operationsEnabled?<OwnerOperationsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname}
       client={client.settings} tenantId={tenant} legacy={bookingDetail}/>:undefined}
-    journey={journeyEnabled?<OwnerJourneyPage edits={journeyEdits} key={tenant+":"+client.authContextRevision()} client={client.settings} tenantId={tenant} role={role}/>:undefined} connectedIntegrations={operatingSettings} calendar={calendarEnabled?<OwnerCalendarPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client.settings} tenantId={tenant} role={role}/>:undefined} dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role} onIdentityVerified={()=>refreshIdentity(value=>value+1)}/>:<ConnectedSettings nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<OwnerInventoryPage key={tenant+":"+client.authContextRevision()} client={client.settings} tenantId={tenant} role={role} legacy={serviceList}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
+    journey={journeyEnabled?<ConnectedRouteLoader title="Booking Journey" load={loadJourney} key={tenant+":"+client.authContextRevision()} pageProps={{edits:journeyEdits,client:client.settings,tenantId:tenant,role}}/>:undefined} connectedIntegrations={operatingSettings} calendar={calendarEnabled?<OwnerCalendarPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client.settings} tenantId={tenant} role={role}/>:undefined} dashboard={<><ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role} onIdentityVerified={()=>refreshIdentity(value=>value+1)}/>:<ConnectedSettings nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<ConnectedRouteLoader title="Services & Resources" load={loadInventory} key={tenant+":"+client.authContextRevision()} pageProps={{client:client.settings,tenantId:tenant,role,legacy:serviceList}}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
   {signedIn && error && <p role="alert">{error}</p>}
   {signedIn&&resumeUnavailable&&<p role="status">This browser will require sign-in again after a refresh.</p>}
  </PortalShell>;
