@@ -1,7 +1,7 @@
 // @vitest-environment-options {"url":"https://site.example.test/"}
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render } from '@testing-library/react';
-import { BookingSummary } from './customer-runtime-form';
+import { AvailableOptions, BookingFields, BookingSummary, configurationFields } from './customer-runtime-form';
 import { websiteFixture } from '../../../packages/flow-ui/test/adaptedJourneyFixture';
 import { mountBooking } from './journey-embed';
 import type { BookingState } from '@lumin/runtime-client';
@@ -52,6 +52,32 @@ afterEach(()=>{
   vi.unstubAllGlobals();
   sessionStorage.clear();
   transport.mockReset();
+});
+
+it('shows pickup, return and resource instructions without changing the offered slot',()=>{
+  const steps=([
+    ['pickup_time','Collect at the counter'],['return_time','Drop off by closing'],
+    ['resource','Pick your vehicle'],
+  ] as const).map(([kind,label])=>({...website.contract.steps[0]!,kind,id:kind,label}));
+  const state:BookingState={...make('CONFIGURE'),options:[option],website:{...website,
+    contract:{...website.contract,steps}}};
+  const choose=vi.fn();
+  const view=render(<AvailableOptions state={state} select={choose}/>);
+  for(const step of steps)expect(view.getByText(step.label)).toBeTruthy();
+  fireEvent.click(view.getByRole('button',{name:/North lane/}));
+  expect(choose).toHaveBeenCalledWith(option);
+});
+
+it('keeps hourly periods numeric and explains the custom return label to assistive technology',()=>{
+  const step={...website.contract.steps[0]!,kind:'return_date' as const,inputType:'date' as const,
+    id:'return_date',label:'Plan your return'};
+  const state={...make('CONFIGURE'),website:{...website,contract:{...website.contract,
+    periodMinutes:60,minPeriods:1,maxPeriods:8,steps:[step]}}};
+  const view=render(<BookingFields state={state} fields={configurationFields(state.website.contract,{})}
+    values={{}} update={()=>{}}/>);
+  const input=view.getByRole('spinbutton',{name:'Rental periods'});
+  const hint=view.getByText('Plan your return · 1–8 periods of 60 minutes each');
+  expect(input.getAttribute('aria-describedby')).toBe(hint.id);
 });
 
 it('replaces the original hourly period count with the current assignment after an extension',()=>{

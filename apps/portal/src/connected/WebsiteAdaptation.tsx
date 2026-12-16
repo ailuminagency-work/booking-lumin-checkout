@@ -43,6 +43,34 @@ function snippet(checkout:string,siteId:string,mode:'preview'|'test-booking'='pr
   ].join('\n');
 }
 
+function InstallationCode({value,test=false}:{value:string;test?:boolean}){
+  const field=useRef<HTMLTextAreaElement>(null);
+  const [feedback,report]=useState('');
+  const [copying,setCopying]=useState(false);
+  async function copy(){
+    const target=field.current;
+    if(!target||copying)return;
+    setCopying(true);report('');
+    try{
+      await navigator.clipboard.writeText(value);
+      if(target.isConnected&&target.value===value)report(test?'Test booking code copied.':'Preview code copied.');
+    }catch{
+      if(target.isConnected&&target.value===value){
+        target.focus();target.select();
+        report('Clipboard access is unavailable. Use Copy on the selected code.');
+      }
+    }finally{setCopying(false);}
+  }
+  return <div className="site-code">
+    <label>{test?'Test booking installation code':'Installation code'}<textarea ref={field} readOnly rows={7}
+      value={value} onFocus={e=>e.target.select()}/></label>
+    <div className="site-code-actions">
+      <button type="button" disabled={copying} onClick={()=>void copy()}>{test?'Copy test booking code':'Copy preview code'}</button>
+      <span role="status">{feedback}</span>
+    </div>
+  </div>;
+}
+
 export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
   const {tenantId,serviceId,checkoutOrigin,installationId}=journey;
   const [current,setCurrent]=useState<WebsiteWorkspace>();
@@ -91,6 +119,17 @@ export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
   },[dirty,busy]);
   function edit(fields:Partial<SiteProfile>){
     setDraft({...draft,...fields});notify('');fail('');
+  }
+  function exportStyle(){
+    if(!valid.success||valid.data.platform!=='framer'||locked||pending.current)return;
+    const {origin:_origin,...presentation}=valid.data;
+    const blob=new Blob([JSON.stringify(presentation,null,2)+'\n'],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement('a');
+    link.href=url;link.download='booking-lumin-framer-style.json';
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    notify('Framer style prepared for download. The website origin is excluded.');
   }
   async function execute(action:'save'|'install'|'analyze'|'import'|'refresh',file?:File){
     if(pending.current||!current||locked)return;
@@ -168,12 +207,13 @@ export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
             <option value="generic">Website</option><option value="framer">Framer</option>
           </select></label>
           {draft.platform==='generic'?<button disabled={!urlOK} onClick={()=>void execute('analyze')}>Analyze website</button>:
-            <label>Import Framer style<input type="file" accept=".json" disabled={!urlOK} onChange={e=>{
+            <><label>Import Framer style<input type="file" accept=".json" disabled={!urlOK} onChange={e=>{
               const file=e.target.files?.[0];e.target.value='';if(file)void execute('import',file);
-            }}/></label>}
+            }}/></label>
+            <button type="button" disabled={!valid.success} onClick={exportStyle}>Export Framer style</button></>}
         </div>
         <p className="catalog-result">{draft.platform==='generic'?'Public page styles are approximations. Review the proposed values.':
-          'Import a reviewed Framer JSON style or enter the values manually. References identify design sources. Native layers stay in Framer.'}
+          'Import a Framer style JSON file up to 16 KB, or edit the fields and export a reusable style. Native layers stay in Framer.'}
           {' '}Fonts must be available on the host site.</p>
         {draft.componentRefs.length>0&&<p className="catalog-result">{draft.componentRefs.join(' · ')}</p>}
         <div className="journey-row">
@@ -206,15 +246,14 @@ export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
           <h3>Inline preview</h3>
           <p>Allow {site.origin} on the Checkout host. Paste this block once where the form belongs. For Framer, use the site ID in the preview component.</p>
           <p>Site ID · {site.siteId}<br/>Version · {site.versionId}</p>
-          <label>Installation code<textarea readOnly rows={7} value={snippet(checkoutOrigin,site.siteId)} onFocus={e=>e.target.select()}/></label>
+          <InstallationCode key={site.siteId} value={snippet(checkoutOrigin,site.siteId)}/>
           {testBookingAvailable?<section className="site-test-entry" aria-label="Staging test booking">
             <h3>Staging test booking</h3>
             <p className="site-test-warning">Authorized for this exact site. This code runs the existing staging booking flow with a simulated payment provider.
               Use fictional details only. It creates test reservation records; it does not collect real money.</p>
             <p>Replace the preview block with this test block on the approved site. Do not place both blocks on the same page.
               In Framer, use the same site ID with the test booking option.</p>
-            <label>Test booking installation code<textarea readOnly rows={7}
-              value={snippet(checkoutOrigin,site.siteId,'test-booking')} onFocus={e=>e.target.select()}/></label>
+            <InstallationCode key={site.siteId} test value={snippet(checkoutOrigin,site.siteId,'test-booking')}/>
           </section>:<p className="site-test-status">Test booking code is unavailable. The existing server must authorize this installation and verify a recent preview load.</p>}
         </div>}
         <div className="catalog-tools journey-tools">

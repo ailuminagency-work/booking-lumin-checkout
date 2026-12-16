@@ -13,7 +13,7 @@ import {syntheticSites} from './wave6-host.mts';
 
 const aruba=JSON.parse(await readFile(new URL('./fixtures/aruba-life-style.json',import.meta.url),'utf8'));
 
-export async function prepareRuntimeFixtures(pool,checkoutOrigin,{rentalChecks=false,rentalDeposit=false}={}){
+export async function prepareRuntimeFixtures(pool,checkoutOrigin,{rentalChecks=false,rentalDeposit=false,customLabels=false}={}){
   const {rows:[scope]}=await pool.query('select current_database() as db,host(inet_server_addr()) as host');
   assert.match(scope.db,/^lumin_phase_a_wave1_/);
   assert.equal(scope.host,'127.0.0.1');
@@ -67,6 +67,13 @@ export async function prepareRuntimeFixtures(pool,checkoutOrigin,{rentalChecks=f
     const publish=async(title=service.name)=>{
       const document=defaultJourney(service);
       document.steps[0].label=title;
+      if(customLabels&&key==='rental')document.steps.find(step=>step.kind==='resource').label='Select your rental vehicle';
+      if(customLabels&&key==='shared'){
+        const labels={service:'Plan your sunset departure',guests:'Party size',time:'Choose a sailing time',
+          availability:'Find sailings',quote:'Review the tour price',hold:'Reserve your places',
+          review:'Check your passenger details',payment:'Tour payment',confirmation:'Your tour is reserved'};
+        for(const step of document.steps)if(labels[step.kind])step.label=labels[step.kind];
+      }
       document.steps.splice(document.steps.findIndex(s=>s.kind==='review'),0,
         {id:'custom_000000000001',kind:'question',label:question,condition,required:true});
       const changes=current=>({serviceId,inventoryRevision:current.inventoryRevision,calendarRevision:current.calendarRevision,

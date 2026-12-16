@@ -88,9 +88,14 @@ export async function exerciseCustomers(fixture){
         assert.equal(await page.locator('lumin-journey-preview').count(),0);
         check(id+' loaded the Framer component with the selected test booking installation.');
       }
+      if(id==='shared'){
+        assert.match(await runtime.innerText(),/Plan your sunset departure/);
+        assert.equal(await field('Party size').count(),1);
+        assert.match(await runtime.innerText(),/Find sailings/);
+      }
       await inspect('configure');
       assert.equal(await page.getByTestId('booking-option').count(),0);
-      const submit=()=>focusAction('Check availability');
+      const submit=()=>focusAction(id==='shared'?'Find sailings':'Check availability');
       const date=page.locator('[data-field=date] input');
       if(site.key==='detailing'){
         await field('Vehicle type').selectOption('suv');
@@ -106,7 +111,7 @@ export async function exerciseCustomers(fixture){
         assert.equal(await field('Category').inputValue(),site.service.categoryId);
         await field('Return date').fill(days.arrive);
       }
-      if(story.guests)await field('Guest count').fill(String(story.guests));
+      if(story.guests)await field(id==='shared'?'Party size':'Guest count').fill(String(story.guests));
       await field(story.addon).check();
       await date.fill(story.date);
       if(id==='mobile'){
@@ -136,6 +141,8 @@ export async function exerciseCustomers(fixture){
         assert.equal(selected.remaining,20);
         assert.match(caption,/20 seats remaining/);
       }
+      if(id==='shared')assert.match(await runtime.innerText(),/Choose a sailing time/);
+      if(id==='rental')assert.match(await runtime.innerText(),/Select your rental vehicle/);
       await inspect('options');
       await keyboard(choice);
       const quoted=await stage('QUOTED','quote');
@@ -147,9 +154,13 @@ export async function exerciseCustomers(fixture){
         assert.equal(quoted.answers.location,id);
         assert.equal(quoted.answers.mobile_address,id==='mobile'?address:undefined);
       }
+      if(id==='shared'){
+        assert.match(await runtime.innerText(),/Review the tour price/);
+        assert.match(await runtime.innerText(),/Reserve your places/);
+      }
       await inspect('quoted');
       interrupt({before:story.block,after:story.drop});
-      await focusAction('Hold selection');
+      await focusAction(id==='shared'?'Reserve your places':'Hold selection');
       if(story.block){
         const unchanged=await recovery('hold','QUOTED');
         assert.equal(unchanged.quote.id,quoted.quote.id);
@@ -180,7 +191,7 @@ export async function exerciseCustomers(fixture){
         await field('Phone number').fill(contact.phone);
         check('Invalid phone blocked before payment and customer corrected the field in place');
       }
-      await focusAction('Review booking');
+      await focusAction(id==='shared'?'Check your passenger details':'Review booking');
       const review=story.drop==='customer'?await recovery('customer','REVIEW'):await stage('REVIEW','customer');
       assert.deepEqual(review.customer,expectedCustomer);
       assert.deepEqual(review.quote,held.quote);
@@ -191,6 +202,12 @@ export async function exerciseCustomers(fixture){
       const summary=plain(await runtime.innerText());
       for(const part of [site.service.name,story.resource,story.addon,...Object.values(expectedCustomer)])
         assert.ok(summary.includes(part),'Review must contain '+part);
+      if(id==='shared'){
+        assert.match(summary,/Check your passenger details/);
+        assert.match(summary,/Tour payment/);
+        assert.match(summary,/This test payment cannot charge a card/);
+        assert.doesNotMatch(summary,/Your tour is reserved/);
+      }
       await inspect('review');
       const asynchronous=id==='shop'||id==='shared';
       if(asynchronous)fixture.provider.defer(review.quote.id);
@@ -203,6 +220,7 @@ export async function exerciseCustomers(fixture){
         assert.equal(inFlight.reference,null);
         assert.equal(await button('Pay with test provider').count(),0);
         assert.equal(await page.getByTestId('booking-reference').count(),0);
+        if(id==='shared')assert.doesNotMatch(await runtime.innerText(),/Your tour is reserved/);
         await inspect('processing');
         let reference;
         if(id==='shop'){
@@ -231,6 +249,11 @@ export async function exerciseCustomers(fixture){
       assert.equal(await page.getByTestId('booking-reference').innerText(),receipt.reference);
       assert.equal(await page.getByTestId('payment-id').innerText(),receipt.paymentId);
       assert.equal(await button('Pay with test provider').count(),0);
+      if(id==='shared'){
+        assert.match(await runtime.innerText(),/Your tour is reserved/);
+        assert.match(await runtime.innerText(),/Booking confirmed/);
+        check('Published step labels persist from configuration through receipt without replacing provider warnings or implying early confirmation');
+      }
       await inspect('confirmed');
       const ledger=await reconcile(pool,{...story,contact},fresh);
       const duplicate=id==='rental'?await test.checkDuplicate(fresh):undefined;
@@ -239,6 +262,7 @@ export async function exerciseCustomers(fixture){
       check(id+' configured, quoted, held, reviewed and confirmed. Reload and database matched.');
       if(id==='shared'){
         await checkGuestReadback({test,pool,site,bookingId:ledger.bookingId,date:days.arrive,fresh,stage});
+        assert.doesNotMatch(await runtime.innerText(),/Your tour is reserved/);
         check('Owner moved then cancelled the departure. The returning guest saw the current schedule, then cancellation with the original paid quote.');
       }
       await persist();

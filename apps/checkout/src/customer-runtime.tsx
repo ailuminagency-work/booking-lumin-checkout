@@ -1,7 +1,7 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AdaptedShell } from '@lumin/flow-ui';
 import { BookingFailure, runBooking, type BookingState, type BookingCommand, type BookingProblem } from '@lumin/runtime-client';
-import { AvailableOptions, BookingFields, BookingSummary, bookingDeadline, configurationFields, customerFields,
+import { AvailableOptions, BookingFields, BookingSummary, authoredLabel, bookingDeadline, configurationFields, customerFields,
   initialConfiguration, customerLimit, customerHint, type Configuration, type Customer, type Issue } from './customer-runtime-form';
 
 const guidance: Record<BookingProblem | 'STORAGE', string> = {
@@ -265,6 +265,11 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
     }
   }
   const notice = waiting[state.phase];
+  // Status, payment warnings and receipt identity always come from the
+  // runtime. Authored confirmation text is only shown after a real receipt.
+  const title=phase==='CONFIGURE'?authoredLabel(contract,'service',contract.serviceName):
+    phase==='REVIEW'?authoredLabel(contract,'review','Review booking'):undefined;
+  const confirmed=phase==='CONFIRMED'&&state.reference?authoredLabel(contract,'confirmation','Confirmation'):undefined;
   const staleOption = issue && ['NOT_AVAILABLE','RESOURCE_CHANGED','CAPACITY_CHANGED'].includes(issue.code);
   const restart = quote && ['QUOTED','HELD','REVIEW','EXPIRED','FAILED'].includes(state.phase);
   return <AdaptedShell profile={website.profile} versionId={website.versionId} state={state.phase}>
@@ -272,7 +277,7 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
       data-phase={phase} data-version={website.versionId}>
       <header>
         <small>Staging · Test reservations only</small>
-        <h2 tabIndex={-1}>{titles[state.phase]}</h2>
+        <h2 tabIndex={-1}>{title??titles[state.phase]}</h2>
         <strong>{contract.serviceName}</strong>
         <p>All times in {contract.timezone}.</p>
         <PhaseTrack phase={state.phase} choosingTime={phase==='CONFIGURE' && hasOptions}/>
@@ -284,6 +289,7 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
       {blocked ? <button type="button" disabled={!!busy} onClick={check}>Check status</button> :
         <fieldset className="booking-body" disabled={!!busy}>
           {state.reference && <div className="site-example booking-confirmed" role="status">
+            {confirmed&&<h3>{confirmed}</h3>}
             Booking reference · <strong data-testid="booking-reference">{state.reference}</strong>
             {phase==='CANCELLED' && <p>The reservation was cancelled. The test payment remains recorded.</p>}
             {state.currentAssignment && phase==='CONFIRMED' && <p>The business updated your reservation. The current details are below.</p>}
@@ -296,19 +302,19 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
           {phase==='CONFIGURE' && <>
             <form onSubmit={submit} className="booking-body">
               <BookingFields state={state} fields={fields} values={answers} update={update} issue={issue}/>
-              <button className="primary" type="submit">Check availability</button>
+              <button className="primary" type="submit">{authoredLabel(contract,'availability','Check availability')??'Check availability'}</button>
             </form>
             {hasOptions && <AvailableOptions state={state} select={option=>
               void send({action:'quote',answers,option,idempotencyKey:crypto.randomUUID()})}/>}
           </>}
           {!elapsed && !staleOption && phase==='QUOTED' && <button className="primary" type="button"
-            onClick={()=>next('hold')}>Hold selection</button>}
+            onClick={()=>next('hold')}>{authoredLabel(contract,'hold','Reserve your selection')??'Hold selection'}</button>}
           {!elapsed && phase==='HELD' && <form onSubmit={submit} className="booking-body">
             <BookingFields state={state} fields={fields} values={customer} update={update} issue={issue}/>
-            <button className="primary" type="submit">Review booking</button>
+            <button className="primary" type="submit">{authoredLabel(contract,'review','Review booking')??'Review booking'}</button>
           </form>}
           {!elapsed && phase==='REVIEW' && <section className="booking-payment" data-field="payment">
-            <h3>Test payment</h3>
+            <h3>{authoredLabel(contract,'payment','Test payment')??'Test payment'}</h3>
             <p>Use fictional details. This test payment cannot charge a card.</p>
             <button className="primary" type="button" onClick={()=>next('pay')}>Pay with test provider</button>
           </section>}

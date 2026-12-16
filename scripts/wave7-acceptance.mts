@@ -49,7 +49,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
   assert.match(postgres.head,/^0173_/);
   proof.readiness=await createMigrationAttestationReader(pool)();
   assert.equal(proof.readiness.migrationHead+'.sql',postgres.head);
-  const sites=await prepareRuntimeFixtures(pool,checkoutOrigin);
+  const sites=await prepareRuntimeFixtures(pool,checkoutOrigin,{customLabels:true});
   const browser=await chromium.launch({headless:true,chromiumSandbox:true,
     args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'],
     ...(process.platform==='linux'&&process.env.CI==='true'?{executablePath:'/usr/bin/google-chrome'}:{})});

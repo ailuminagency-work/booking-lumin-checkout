@@ -1,10 +1,11 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react';
-import type {InventoryService} from '@lumin/contracts';
+import {useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import type {InventoryService,OwnerInventory} from '@lumin/contracts';
 import type {JourneyContract,JourneyDocument,JourneyStep} from '@lumin/workflow';
-import {JourneyCanvas,StepIcon,conditionLabel,stepType} from './JourneyCanvas';
+import {JourneyStepDetails} from './JourneyStepDetails';
+import {JourneyCanvas,StepIcon,conditionLabel,stepType,keepStepVisible} from './JourneyCanvas';
 import {JourneyTabs,type JourneyView} from './JourneyTabs';
 
-type Props={service:InventoryService;document:JourneyDocument;change:(next:JourneyDocument)=>void;
+type Props={service:InventoryService;inventory?:OwnerInventory;document:JourneyDocument;change:(next:JourneyDocument)=>void;
   validate:()=>void;contract?:JourneyContract;settings:ReactNode;history:ReactNode;validationState:string;
   publicationState:string;canValidate:boolean;resource?:string;fileTools?:ReactNode};
 const custom=(s?:JourneyStep)=>s?.kind==='note'||s?.kind==='question';
@@ -12,7 +13,7 @@ const newId=()=>'custom_'+crypto.randomUUID().replaceAll('-','').slice(0,12);
 const library=[['question','Custom question','Collect a short text answer.'],
   ['note','Information note','Show an instruction without collecting an answer.']] as const;
 
-export function JourneyEditor({service,document,change,validate,contract,settings,history,validationState,publicationState,canValidate,resource,fileTools}:Props){
+export function JourneyEditor({service,inventory,document,change,validate,contract,settings,history,validationState,publicationState,canValidate,resource,fileTools}:Props){
   const {steps}=document;
   const [view,selectView]=useState<JourneyView>('builder');
   const [selected,select]=useState(steps[0]?.id??'');
@@ -44,14 +45,11 @@ export function JourneyEditor({service,document,change,validate,contract,setting
       inspectorTitle.current?.scrollIntoView?.({block:'nearest',inline:'nearest'});
     });
   }
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const container=list.current;
     const item=container?.querySelector<HTMLLIElement>('[data-step="'+step.id+'"]');
-    if(!container||!item||!container.getClientRects().length)return;
-    const box=container.getBoundingClientRect(),row=item.getBoundingClientRect();
-    if(row.top<box.top)container.scrollTop+=row.top-box.top;
-    else if(row.bottom>box.bottom)container.scrollTop+=row.bottom-box.bottom;
-  },[step.id,view,pane]);
+    if(container&&item)return keepStepVisible(container,item);
+  },[step.id,steps,view,pane]);
   function add(kind:'question'|'note'){
     insert({kind,id:newId(),label:'',condition:null,required:false});
   }
@@ -168,10 +166,19 @@ export function JourneyEditor({service,document,change,validate,contract,setting
             <button type="button" className="jc-danger" onClick={()=>replace(steps.filter(s=>s.id!==step.id),(steps[index+1]??steps[index-1])!.id)}>Remove</button>
           </div>}
           <details><summary>Validation rules</summary><p>Labels are required. The journey check reviews the entire sequence and its dependencies.</p>
-            {!!validatedStep?.validation.length&&<ul>{validatedStep.validation.map(rule=><li key={rule}>{rule.replaceAll('_',' ')}</li>)}</ul>}
+            {validatedStep?<div className="jc-rule-details">
+              {!!validatedStep.choices.length&&<p><strong>Available choices</strong><br/>{validatedStep.choices.map(({label})=>label).join(' · ')}</p>}
+              {validatedStep.min!==null&&<p>Minimum {validatedStep.min}</p>}
+              {validatedStep.max!==null&&<p>Maximum {validatedStep.max}</p>}
+              <ul>{validatedStep.validation.map(rule=><li key={rule}>{rule.replaceAll('_',' ')}</li>)}</ul>
+              <p><strong>Possible issues</strong><br/>{validatedStep.failure.map(reason=>reason.toLowerCase().replaceAll('_',' ')).join(' · ')}</p>
+              <p><strong>Recovery</strong><br/>{validatedStep.recovery.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().replace(/^./,s=>s.toUpperCase())}</p>
+            </div>:inventory&&<p>Validate the journey to see this step’s checks and recovery options.</p>}
           </details>
+          {inventory?<JourneyStepDetails service={service} inventory={inventory} step={step} contract={contract}/>:<>
           <details><summary>Pricing effects</summary><p>Prices and price rules come from the offering. They cannot be edited on this step.</p></details>
           <details><summary>Resources</summary><p>{resource?`${resource} is linked to this offering.`:'No dedicated resource is shown for this offering.'} Allocation is checked by the booking system.</p></details>
+          </>}
           <button type="button" disabled={!canValidate} onClick={validate}>Validate journey</button>
         </div>
         <div className="jc-assurance"><h3>Assurance</h3><dl><div><dt>Structure</dt><dd>{validationState}</dd></div>

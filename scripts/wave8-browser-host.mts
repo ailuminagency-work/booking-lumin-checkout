@@ -120,7 +120,7 @@ export async function ownerBrowser(harness,site,run){
           else if(faults.drop){faults.drop=false;faults.dropped++;return route.abort();}
         }
       }
-      return route.fulfill({response});
+      return await route.fulfill({response});
     }catch(e){
       errors.push('Invalid local response '+path+' '+e.name);
       return route.abort().catch(()=>{});
@@ -176,6 +176,9 @@ export async function ownerBrowser(harness,site,run){
     await button(page,'Sign in').click();
     await heading(page,'Dashboard');
     await run({page,identity,inspect,save,faults,reads,posts,previews,trace,context,guestReplies});
+    // Drain pending deliveries before asserting the error log and disposing
+    // the request context that owns the fetched responses.
+    await context.unrouteAll({behavior:'wait'});
     assert.deepEqual(errors,[]);
     assert.equal(trace.filter(([,path,code])=>path.startsWith(endpoint)&&code>=500).length,0);
   }catch(error){

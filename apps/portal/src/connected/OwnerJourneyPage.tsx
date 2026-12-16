@@ -356,7 +356,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
         <button type="button" onClick={()=>{edits.delete(key);reload();}}>Reload journey</button></>}
     </div>
     {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">
-      <JourneyEditor document={draft} service={service} change={change} contract={contract} resource={unit}
+      <JourneyEditor document={draft} inventory={inventory} service={service} change={change} contract={contract} resource={unit}
         validate={()=>void perform('validate')} canValidate={draftValid.success} settings={settings} history={versions} fileTools={fileTools}
         validationState={editorHint} publicationState={publicationState}/>
     </fieldset>}

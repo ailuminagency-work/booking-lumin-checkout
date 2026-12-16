@@ -3,6 +3,13 @@ import { journeyVisible, type JourneyContract } from '@lumin/workflow';
 import type { BookingOption, BookingState } from '@lumin/runtime-client';
 
 type Step = JourneyContract['steps'][number];
+
+// Only use labels from the server-verified version pinned to this session.
+// A default label can have a shorter equivalent on a transactional control.
+export function authoredLabel(contract:JourneyContract,kind:Step['kind'],standard:string){
+  const label=contract.steps.find(step=>step.kind===kind)?.label;
+  return label&&label!==standard?label:undefined;
+}
 export type Configuration = Record<string, string | number | string[]>;
 export type Customer = Record<string, string>;
 export type Issue = {code: string; field?: string};
@@ -35,11 +42,12 @@ export function configurationFields(contract: JourneyContract, answers: Configur
     if (!journeyVisible(step, answers) || customerKinds.includes(step.kind) ||
         ['none', 'time'].includes(step.inputType) || ['availability', 'resource'].includes(step.kind)) continue;
     if (step.kind === 'return_date' && hourly(contract)) {
+      // Hourly rentals are priced by a period count. Keep the unit explicit.
       fields.push(plain('periods', 'Rental periods', 'number', contract.minPeriods, contract.maxPeriods));
     } else if (step.kind === 'pickup_date') {
       fields.push({...step, id: 'date'});
     } else {
-      fields.push(step.kind === 'guests' ? {...step, label:'Guest count'} : step);
+      fields.push(step.kind === 'guests' && step.label==='Guests' ? {...step, label:'Guest count'} : step);
     }
   }
   if (!fields.some(f => f.id === 'date')) fields.push(plain('date', 'Date', 'date'));
@@ -78,7 +86,8 @@ export function BookingFields({state, fields, values, update, issue}: {
     const hint = f.kind==='mobile_address' && contract.serviceArea
       ? 'Include the street and service area, separated by a comma. Service area · '+contract.serviceArea
       : f.id==='driver_age' ? 'Minimum age · '+f.min
-      : f.id==='periods' ? f.min+'–'+f.max+' periods of '+contract.periodMinutes+' minutes each' : undefined;
+      : f.id==='periods' ? [authoredLabel(contract,'return_date','Return date'),
+        f.min+'–'+f.max+' periods of '+contract.periodMinutes+' minutes each'].filter(Boolean).join(' · ') : undefined;
     const hintId = 'booking-hint-'+f.id;
     const selected = Array.isArray(value) ? value : [];
     const label = <>{f.label}{!f.required && <small> (optional)</small>}</>;
@@ -123,7 +132,11 @@ function interval(option: Pick<BookingOption,'start'|'end'>, zone: string) {
 export function AvailableOptions({state, select}: {state:BookingState; select:(option:BookingOption)=>void}) {
   const {contract} = state.website;
   return <section data-field="availability" className="booking-options">
-    <h3 tabIndex={-1}>Available times</h3>
+    <h3 tabIndex={-1}>{authoredLabel(contract,'time','Departure time')??'Available times'}</h3>
+    {(['pickup_time','return_time','resource'] as const).map(kind=>{
+      const label=authoredLabel(contract,kind,kind==='resource'?'Choose an available unit':kind==='pickup_time'?'Pickup time':'Return time');
+      return label?<p key={kind}>{label}</p>:null;
+    })}
     <p>Choose a time to see your quote. Availability is checked again when you place a hold.</p>
     <div className="booking-times">
       {state.options.map(option=><button type="button" data-testid="booking-option"
@@ -167,7 +180,7 @@ export function BookingSummary({state}: {state: BookingState}) {
   const deadline = bookingDeadline(state);
   const rows = answerRows(state);
   return <section data-field="quote" className="booking-summary">
-    <h3>{state.reference ? 'Booking details' : 'Your quote'}</h3>
+    <h3>{state.reference ? 'Booking details' : (authoredLabel(contract,'quote','Review your quote')??'Your quote')}</h3>
     <p>{interval(state.currentAssignment??q.option,contract.timezone)}</p>
     <strong>{(state.currentAssignment??q.option).resourceName}</strong>
     {q.location && <p>{q.location}</p>}

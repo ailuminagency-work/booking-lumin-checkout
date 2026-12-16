@@ -1,4 +1,4 @@
-import {useEffect,useRef} from 'react';
+import {useLayoutEffect,useRef} from 'react';
 import type {JourneyStep} from '@lumin/workflow';
 import {PortalIcon} from '../components/icons';
 
@@ -18,18 +18,31 @@ export function StepIcon({step}:{step:JourneyStep}){
     ['name','email','phone','driver'].includes(step.kind)?'customers':'form';
   return <span className="jc-icon"><PortalIcon name={name}/></span>;
 }
+// A pane can be display:none when a selection changes. Its measurements
+// become meaningful on reveal, on rotation, or after labels wrap. Keep
+// scrolling local to the pane so opening the map doesn't pull focus away.
+export function keepStepVisible(view:HTMLElement, node:HTMLElement){
+  function reveal(){
+    if(!view.getClientRects().length||!node.getClientRects().length)return;
+    const frame=view.getBoundingClientRect(),box=node.getBoundingClientRect();
+    if(box.top<frame.top||box.height>frame.height)view.scrollTop+=box.top-frame.top-8;
+    else if(box.bottom>frame.bottom)view.scrollTop+=box.bottom-frame.bottom+8;
+  }
+  reveal();
+  if(typeof ResizeObserver==='undefined')return;
+  const observer=new ResizeObserver(reveal);
+  observer.observe(view);
+  observer.observe(node);
+  return ()=>observer.disconnect();
+}
+
 export function JourneyCanvas({steps,active,select,jumpSelect,zoom,resize}:{steps:JourneyStep[];active:string;select:(id:string)=>void;jumpSelect:(id:string)=>void;zoom:number;resize:(n:number)=>void}){
   const viewport=useRef<HTMLDivElement>(null),map=useRef<HTMLDetailsElement>(null);
   const nodes=useRef(new Map<string,HTMLButtonElement>());
-  // Selecting from the step list also reveals the corresponding graph node.
-  // Scroll the canvas itself rather than the surrounding page.
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const canvas=viewport.current,node=nodes.current.get(active);
-    if(!canvas||!node||!canvas.getClientRects().length)return;
-    const frame=canvas.getBoundingClientRect(),box=node.getBoundingClientRect();
-    if(box.top<frame.top)canvas.scrollTop+=box.top-frame.top-12;
-    else if(box.bottom>frame.bottom)canvas.scrollTop+=box.bottom-frame.bottom+12;
-  },[active,zoom]);
+    if(canvas&&node)return keepStepVisible(canvas,node);
+  },[active,zoom,steps]);
   function jump(id:string){
     const canvas=viewport.current,node=nodes.current.get(id);
     if(!canvas||!node)return;

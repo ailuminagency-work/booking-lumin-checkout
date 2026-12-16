@@ -304,6 +304,12 @@ async function journeyInstallation(test,harness,site,allowlisted){
   assert.match(code,/const \{mount\}/);
   assert.ok(code.includes(site.siteId)&&code.includes(checkoutOrigin+'/journey-embed.js'));
   assert.doesNotMatch(code,/mountBooking|authorization|access_token|service_role/i);
+  // Read only the isolated Chromium fixture clipboard. A failed copy
+  // must leave manual selection available without reporting success.
+  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:ownerOrigin});
+  await button(root,'Copy preview code').click();
+  await root.getByText('Preview code copied.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),code);
   assert.equal(installSnippet(site,code),site.origin+'/');
   const guest=await context.newPage();
   try{
@@ -320,17 +326,27 @@ async function journeyInstallation(test,harness,site,allowlisted){
     assert.ok(booking.includes(site.siteId)&&booking.includes(checkoutOrigin+'/journey-embed.js'));
     assert.doesNotMatch(booking,/authorization|access_token|service_role|password/i);
     assert.equal(await testEntry.isEditable(),false);
+    await page.bringToFront();
+    await button(root,'Copy test booking code').click();
+    await root.getByText('Test booking code copied.',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),booking);
     await inspect('journey-authorized-test-installation');
     assert.equal(installSnippet(site,booking),site.origin+'/');
     check('Journey installer emits the actual test booking module only after the exact authorized site loads its preview');
   }else{
     assert.equal(await testEntry.count(),0,'A healthy but unlisted site is preview-only');
     await root.getByText(/Test booking code is unavailable/).waitFor();
-    check('Healthy but unlisted Journey installation remains preview-only');
+    await page.bringToFront();
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
+    await button(root,'Copy preview code').click();
+    await root.getByText(/Clipboard access is unavailable/).waitFor();
+    assert.equal(await preview.evaluate(e=>e.value.slice(e.selectionStart,e.selectionEnd)),code);
+    assert.equal(await root.getByText('Preview code copied.',{exact:true}).count(),0);
+    check('Healthy unlisted installation stays preview-only. Clipboard unavailable leaves the exact code selected');
   }
   assert.equal(posts.length,baseline);assert.equal(guestReplies.length,0);
-  await page.goto(ownerOrigin+'/');
-  await heading(page,'Dashboard');
+  // The next operation opens an independent owner context. Returning to
+  // Dashboard here starts background reads just as this context is closed.
 }
 
 export async function exerciseOperations(harness){

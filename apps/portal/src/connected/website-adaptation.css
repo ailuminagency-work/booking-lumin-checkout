@@ -10,3 +10,15 @@
 .site-config .site-test-entry p,.site-config .site-test-status{margin:0;color:#624c28;overflow-wrap:anywhere}
 .site-config .site-test-warning{font-weight:600}
 .site-config .site-test-entry textarea{background:white}
+
+.owner-journey .site-config .journey-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); align-items:start; gap:12px; margin:0 0 16px; }
+.owner-journey .site-config .journey-row:first-child { grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); align-items:end; }
+.owner-journey .site-config .journey-row :is(input,select,button) { max-width:100%; min-width:0; }
+.owner-journey .site-config .journey-row input[type=file] { padding:7px; }
+.owner-journey .site-config :is(.journey-summary,.journey-controls) { min-width:0; }
+.owner-journey .site-config .journey-summary { padding:clamp(12px,2vw,20px); border:1px solid var(--jc-line); border-radius:12px; background:white; margin-block:12px; }
+.owner-journey .site-config .journey-controls { padding:clamp(8px,1vw,16px); }
+.owner-journey .site-config .site-code-actions { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+.owner-journey .site-config .site-code-actions span { font-size:13px; color:var(--jc-ink); }
+.owner-journey .site-config .site-code textarea { max-width:100%; min-width:0; }
+.owner-journey .site-config .site-code-actions button { min-height:44px; }

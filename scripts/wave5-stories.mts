@@ -94,6 +94,45 @@ export async function detailingJourney(actions){
   await page.setViewportSize({width:1280,height:950});
   assert.equal(writes.length,0);
   check('A · Desktop and mobile canvas zoom, minimap scroll, focus and inspector selection do not mutate the draft');
+  // The map was previously left on step one if a different step was
+  // selected while the canvas was hidden. Check the actual node bounds.
+  const revealed=async()=>{
+    await page.waitForFunction(()=>{
+      const scroller=document.querySelector('.jc-canvas'),node=scroller?.querySelector('[aria-current=true]');
+      if(!node||!scroller)return false;
+      const outer=scroller.getBoundingClientRect(),inner=node.getBoundingClientRect();
+      return inner.height>0&&inner.top>=outer.top-1&&inner.bottom<=outer.bottom+1;
+    });
+  };
+  await page.setViewportSize({width:390,height:810});
+  for(const key of ['service','confirmation','service','payment']){
+    const selected=await ui.selectStep(row(key));
+    const name=await label(selected).inputValue();
+    await button('Canvas').click();
+    await revealed();
+    assert.equal(await page.locator('.jc-node[aria-current=true] strong').innerText(),name);
+  }
+  await button('Zoom in',canvas).click();await revealed();
+  await button('Reset zoom',canvas).click();await revealed();
+  await ui.selectStep(row('confirmation'));
+  await page.setViewportSize({width:1440,height:920});await revealed();
+  assert.equal(await page.locator('.jc-node[aria-current=true] strong').innerText(),'Confirmation');
+  await page.setViewportSize({width:1280,height:950});
+  await edit();
+  const inspector=page.getByRole('region',{name:'Step inspector'});
+  const details=async name=>inspector.locator('summary').filter({hasText:name}).click();
+  await details('Pricing effects');await details('Resources');
+  assert.match(await inspector.innerText(),/Package price · USD\s*150\.00/);
+  assert.match(await inspector.innerText(),/North bay/);
+  assert.match(await inspector.innerText(),/Palm Beach/);
+  await ui.selectStep(row('vehicle'));
+  assert.match(await inspector.innerText(),/SUV · 1\.25×/);
+  await ui.selectStep(row('addons'));
+  assert.match(await inspector.innerText(),/Paint Protection · USD\s*40\.00/);
+  await inspect('linked-inspector');
+  await details('Pricing effects');await details('Resources');
+  assert.equal(writes.length,0);
+  check('A · Hidden canvas reveals the selected node on return, zoom and resize. Inspector displays actual offering price, vehicle rate, add-on and bay');
   await edit();
   for(const core of ['availability','quote','hold','payment','confirmation']){
     assert.equal(await button('Remove',await ui.selectStep(row(core))).count(),0);
@@ -155,6 +194,14 @@ export async function detailingJourney(actions){
   assert.equal(writes.length,0);
   await validate();
   check('A · Interrupted validation keeps edits and can be retried without a save');
+  await ui.selectStep(row('vehicle'));
+  await details('Validation rules');
+  const checks=inspector.locator('.jc-rule-details');
+  assert.match(await checks.innerText(),/Sedan · SUV/);
+  assert.match(await checks.innerText(),/Review selection/);
+  assert.match(await checks.innerText(),/invalid choice/);
+  await details('Validation rules');
+  await edit();
   await inspect('auto-editor');
   const initial=await save();
   assert.equal(initial.revision,1);

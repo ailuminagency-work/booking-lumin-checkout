@@ -51,7 +51,19 @@ async function configure(ui,actions){
     assert.equal((await read()).revision,0);
     await upload(framer);
     await message('Review the proposed style before saving.');
-    check('Private charter · Framer import rejects non-style input, then accepts the Aruba Life style export');
+    const [file]=await Promise.all([ui.page.waitForEvent('download'),button('Export Framer style').click()]);
+    const exported=JSON.parse(await readFile(await file.path(),'utf8'));
+    assert.deepEqual(exported,framer);
+    assert.equal('origin' in exported,false);
+    await field('Heading font').fill('Temporary');
+    await upload(exported);
+    await message('Review the proposed style before saving.');
+    assert.equal(await field('Heading font').inputValue(),framer.headingFont);
+    await upload({...exported,origin:site.origin});
+    await ui.root.getByRole('alert').first().waitFor();
+    await upload(exported);
+    await message('Review the proposed style before saving.');
+    check('Private charter · Framer style export and reimport preserve all style fields, reject price and origin, and stay unsaved until confirmed');
   }
   assert.equal(writes.length,prior);
   assert.equal((await read()).revision,0);
