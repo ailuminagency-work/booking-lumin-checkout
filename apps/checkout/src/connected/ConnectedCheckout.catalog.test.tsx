@@ -8,7 +8,7 @@ const T='11111111-1111-4111-8111-111111111111',S='22222222-2222-4222-8222-222222
 const config={url:'https://example.supabase.co',publishableKey:'sb_publishable_synthetic_fixture',tenantId:T};
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
 const empty=/No active simple services are available/;
-const failure='The service catalog could not be loaded. Reload to retry.';
+const failure='The service catalog could not be loaded.';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
 it.each([
@@ -19,6 +19,7 @@ it.each([
  const fetcher=vi.fn(async(_url:RequestInfo|URL,_init?:RequestInit)=>reply());vi.stubGlobal('fetch',fetcher);
  render(<ConnectedCheckout config={config}/>);
  expect(await screen.findByRole('alert')).toHaveTextContent(failure);
+ expect(screen.getByRole('button',{name:'Retry loading services'})).toBeEnabled();
  expect(screen.queryByText(empty)).toBeNull();
  expect(screen.queryByRole('status')).toBeNull();
  expect(screen.queryByRole('button',{name:'Save unconfirmed request'})).toBeNull();

@@ -28,7 +28,6 @@ function RequestForm({config}:{config:RuntimeConfig}){
  const marker=recoveryKey(config);
  const [recovery,setRecovery]=useState<RecoveryState>(()=>initialRecovery(marker));
  const [services,setServices]=useState<ServiceRow[]>([]),[service,setService]=useState(''),[date,setDate]=useState(''),[name,setName]=useState(''),[email,setEmail]=useState('');
-<<<<<<< HEAD
  const [catalog,setCatalog]=useState<CatalogState>('loading'),[catalogRetry,setCatalogRetry]=useState(0);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState('');
  const [frozen,setFrozen]=useState(false);
@@ -71,18 +70,6 @@ function RequestForm({config}:{config:RuntimeConfig}){
    if(live.current){setSaved(result.reference);setName('');setEmail('');}
   } catch {if(live.current)setError(recoveryMessage)}
   finally {submitting.current=false;if(live.current)setBusy(false)}
-=======
- const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState('');
- // A failed catalog read is not an empty catalog: only a successful read may say no services are available.
- const [catalogFailed,setCatalogFailed]=useState(false);
- const key=useRef<string|undefined>(undefined);
- useEffect(()=>{let live=true;if(!client){setLoading(false);return}setLoading(true);setCatalogFailed(false);client.services().then(rows=>{if(live){setServices(rows);setService(rows[0]?.id??'')}}).catch(()=>{if(live){setCatalogFailed(true);setError('The service catalog could not be loaded. Reload to retry.')}}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[client]);
- const changed=()=>{key.current=undefined;setError('')};
- async function submit(e:FormEvent){e.preventDefault();if(!client||busy||saved)return;setError('');setBusy(true);
-  try{const selected=services.find(s=>s.id===service);const start=new Date(date);if(!selected||!Number.isFinite(start.getTime())||start.getTime()<=Date.now())throw Error('Choose a service and a future date.');
-   key.current??=crypto.randomUUID();const result=await client.saveDraft({serviceId:service,slotStart:start.toISOString(),slotEnd:new Date(start.getTime()+selected.duration_minutes*60_000).toISOString(),customer:{name:name.trim(),email:email.trim()},idempotencyKey:key.current});setSaved(result.reference);
-  }catch(e){setError(e instanceof Error?e.message:'Request unavailable. Retry this same request.')}finally{setBusy(false)}
->>>>>>> origin/claude/base44-frontend-connect
  }
 
  function startAnother(){
@@ -112,11 +99,6 @@ function RequestForm({config}:{config:RuntimeConfig}){
     <p role="alert" className="request-alert">The service catalog could not be loaded.</p>
     <button type="button" className="btn primary request-submit" onClick={()=>{setCatalog('loading');setCatalogRetry(value=>value+1)}}>Retry loading services</button>
    </section>
-<<<<<<< HEAD
-=======
-   :loading?<p role="status" className="request-status">Loading services…</p>
-   :catalogFailed?null
->>>>>>> origin/claude/base44-frontend-connect
    :services.length===0?<p className="request-empty">No active simple services are available for requests.</p>
    :<form className="request-panel request-form" onSubmit={submit} aria-busy={busy}>
     <fieldset className="request-fields" disabled={busy||frozen}>
