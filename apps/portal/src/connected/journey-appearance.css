@@ -1,0 +1,24 @@
+.owner-journey .journey-look{min-width:0;padding:0 16px;margin:12px 0;border:1px solid var(--jc-line,#d9dcea);border-radius:14px;background:white;color:var(--jc-ink,#181d36)}
+.owner-journey .journey-look summary{cursor:pointer;padding:14px 0;font-weight:700;min-height:44px}
+.owner-journey .journey-look summary span{font-size:12px;color:var(--jc-quiet,#54576c);padding-left:10px;font-weight:500}
+.owner-journey .journey-look fieldset{display:grid;gap:12px;min-width:0;margin:0;border:0;padding:0 0 10px}
+.owner-journey .journey-look legend{font-size:14px;padding:6px 0 12px;font-weight:650}
+.owner-journey .journey-look p{font-size:13px;line-height:1.5;color:var(--jc-quiet,#54576c);margin:4px 0 8px;overflow-wrap:anywhere}
+.owner-journey .journey-look [role=alert]{color:#9d2417}
+.owner-journey .journey-look [role=status]{color:#44359b}
+.owner-journey .appearance-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:8px}
+.owner-journey .appearance-choices button{display:grid;align-content:center;text-align:left;border:1px solid var(--jc-line);padding:12px 14px;border-radius:10px;gap:3px}
+.owner-journey .appearance-choices button[aria-pressed=true]{border-color:#6c49cd;background:#f4f1ff;color:#372389;box-shadow:inset 0 0 0 1px #6c49cd}
+.owner-journey .appearance-choices small{font-weight:450}
+.owner-journey .appearance-buttons,.owner-journey .appearance-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.owner-journey .appearance-row>img{width:66px;height:54px;object-fit:cover;border-radius:9px}
+.owner-journey .appearance-row label{flex:1 1 13rem;min-width:0}
+.owner-journey .appearance-media{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:16px;align-items:start}
+.owner-journey .journey-look .journey-photos figure img{height:185px}
+.owner-journey .journey-look :is(input,textarea){width:100%;min-width:0;max-width:100%;font-size:14px}
+.owner-journey .journey-look textarea{overflow-wrap:anywhere}
+.owner-journey .appearance-picker{display:grid;border-radius:12px;gap:9px;padding:14px;background:#f8f8fc;border:1px dashed #b1acd2;min-width:0}
+.owner-journey .appearance-picker input{padding:4px;border:none}
+.owner-journey .appearance-picker input::file-selector-button{padding:10px 12px;background:#efeafd;color:#4931a1;font-weight:600;border-radius:8px;cursor:pointer;border:1px solid #ccc2f9;margin-right:8px}
+
+.journey-design-preview { --site-primary:#5934c1;--site-ink:#fff;--site-text:#1e233d;--site-surface:#fff;--site-line:#d6d6e5;--site-radius:12px;--site-spacing:14px;--site-body:system-ui;--site-heading:system-ui; }

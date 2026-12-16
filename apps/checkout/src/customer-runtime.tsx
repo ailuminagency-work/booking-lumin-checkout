@@ -1,8 +1,10 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {SandboxPayment} from './sandbox-payment';
+import {JourneyPhotos,type JourneyAppearance} from '@lumin/flow-ui/src/JourneyPresentation';
 import { AdaptedShell } from '@lumin/flow-ui';
 import { BookingFailure, runBooking, type BookingState, type BookingCommand, type BookingProblem } from '@lumin/runtime-client';
 import { AvailableOptions, BookingFields, BookingSummary, authoredLabel, bookingDeadline, configurationFields, customerFields,
-  initialConfiguration, customerLimit, customerHint, type Configuration, type Customer, type Issue } from './customer-runtime-form';
+  initialConfiguration, updatedConfiguration, customerLimit, customerHint, type Configuration, type Customer, type Issue } from './customer-runtime-form';
 
 const guidance: Record<BookingProblem | 'STORAGE', string> = {
   NOT_AVAILABLE: 'Nothing is available for this selection. Try a different date or configuration.',
@@ -85,10 +87,10 @@ class RecoveryBoundary extends Component<{children: ReactNode; check:()=>void}> 
   }
 }
 
-export function BookingInstallation({siteId,api}: {siteId:string;api:string}) {
+export function BookingInstallation({siteId,api,appearance}: {siteId:string;api:string;appearance?:JourneyAppearance}) {
   const [attempt,retry] = useState(0);
   return <RecoveryBoundary key={attempt} check={()=>retry(i=>i+1)}>
-    <Booking siteId={siteId.trim().toLowerCase()} api={api}/>
+    <Booking siteId={siteId.trim().toLowerCase()} api={api} appearance={appearance}/>
   </RecoveryBoundary>;
 }
 
@@ -104,7 +106,7 @@ function savedKey(key:string, expected?:string) {
   return value;
 }
 
-function Booking({siteId,api}: {siteId:string;api:string}) {
+function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:JourneyAppearance}) {
   const store = 'booking-lumin:transaction:v1:'+api+':'+siteId;
   const identity = useRef<string>();
   const pending = useRef(false);
@@ -243,11 +245,7 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
       return;
     }
     setOptions(false);
-    const next = {...answers,[id]:value};
-    const visible = configurationFields(contract,next);
-    for (const key of Object.keys(next))
-      if (!visible.some(f=>f.id===key) || next[key]==='') delete next[key];
-    configure(next);
+    configure(updatedConfiguration(state,answers,id,value));
   };
   const next = (action:'hold'|'restart'|'pay')=>{
     if (quote) void send({action,quoteId:quote.id,idempotencyKey:crypto.randomUUID()});
@@ -275,6 +273,7 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
   return <AdaptedShell profile={website.profile} versionId={website.versionId} state={state.phase}>
     <div ref={root} className="journey-surface customer-runtime" data-testid="customer-runtime"
       data-phase={phase} data-version={website.versionId}>
+      {phase==='CONFIGURE'&&<JourneyPhotos appearance={appearance} name={contract.serviceName}/>}
       <header>
         <small>Staging · Test reservations only</small>
         <h2 tabIndex={-1}>{title??titles[state.phase]}</h2>
@@ -301,7 +300,7 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
           {elapsed && deadline && <p className="booking-notice" role="status">The displayed deadline has passed. Check the current status before continuing.</p>}
           {phase==='CONFIGURE' && <>
             <form onSubmit={submit} className="booking-body">
-              <BookingFields state={state} fields={fields} values={answers} update={update} issue={issue}/>
+              <BookingFields calendar={appearance?.calendar} state={state} fields={fields} values={answers} update={update} issue={issue}/>
               <button className="primary" type="submit">{authoredLabel(contract,'availability','Check availability')??'Check availability'}</button>
             </form>
             {hasOptions && <AvailableOptions state={state} select={option=>
@@ -315,8 +314,11 @@ function Booking({siteId,api}: {siteId:string;api:string}) {
           </form>}
           {!elapsed && phase==='REVIEW' && <section className="booking-payment" data-field="payment">
             <h3>{authoredLabel(contract,'payment','Test payment')??'Test payment'}</h3>
-            <p>Use fictional details. This test payment cannot charge a card.</p>
-            <button className="primary" type="button" onClick={()=>next('pay')}>Pay with test provider</button>
+            <SandboxPayment onPay={decline=>{
+              if (!quote || pending.current || blocked || elapsed) return;
+              if (!decline) return next('pay');
+              void send({action:'pay',quoteId:quote.id,idempotencyKey:crypto.randomUUID(),testInstrument:'declined_test_card'});
+            }}/>
           </section>}
           {(notice || elapsed && deadline) && <button type="button" onClick={check}>Check status</button>}
           {restart && <button type="button" onClick={()=>next('restart')}>

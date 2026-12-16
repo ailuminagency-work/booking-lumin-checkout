@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {SiteProfile,SiteVariant,WebsiteOrigin,siteContrast,type OwnerJourney,type JourneyVersion,type WebsiteWorkspace} from '@lumin/workflow';
+import {AppearanceEditor,FramerAppearance,type useJourneyAppearance} from './JourneyAppearanceEditor';
+import {installationAppearance,type JourneyAppearance,basicAppearance} from '@lumin/flow-ui/src/JourneyPresentation';
 import {AdaptedJourney} from '@lumin/flow-ui';
 import '@lumin/flow-ui/src/adapted-journey.css';
 import './website-adaptation.css';
@@ -20,11 +22,12 @@ const errors={
   dependency:'Website settings are unavailable. Check your connection and retry.',
   unknown:'Save could not be verified. Check the current profile before trying again.',
 };
-type Props={client:RuntimeClient['settings'];journey:OwnerJourney;version:JourneyVersion;close:()=>void;reload:()=>void};
+type Props={design?:ReturnType<typeof useJourneyAppearance>;client:RuntimeClient['settings'];journey:OwnerJourney;version:JourneyVersion;close:()=>void;reload:()=>void};
 const proposed='Review the proposed style before saving.';
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 
-function snippet(checkout:string,siteId:string,mode:'preview'|'test-booking'='preview'){
+function snippet(checkout:string,siteId:string,mode:'preview'|'test-booking'='preview',design:JourneyAppearance=basicAppearance){
+  const options=design.photos.length||design.calendar!=='native' ? ','+installationAppearance(design):'';
   const entry=mode==='test-booking'?'mountBooking':'mount';
   const unavailable=mode==='test-booking'?'Staging reservations unavailable. Refresh to retry. No reservation was made.':
     'Preview unavailable. Refresh to retry. No reservation was made.';
@@ -37,7 +40,7 @@ function snippet(checkout:string,siteId:string,mode:'preview'|'test-booking'='pr
     '    import("'+checkout+'/journey-embed.js"),',
     '    new Promise((_,reject) => setTimeout(reject,12000))',
     '  ]);',
-    '  '+entry+'(host,"'+siteId+'");',
+    '  '+entry+'(host,"'+siteId+'"'+options+');',
     '} catch { host.textContent = "'+unavailable+'"; }',
     '</script>',
   ].join('\n');
@@ -47,6 +50,17 @@ function InstallationCode({value,test=false}:{value:string;test?:boolean}){
   const field=useRef<HTMLTextAreaElement>(null);
   const [feedback,report]=useState('');
   const [copying,setCopying]=useState(false);
+  useEffect(()=>report(''),[value]);
+  function download(){
+    const url=URL.createObjectURL(new Blob([value],{type:'text/html;charset=utf-8'}));
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=test?'lumin-test-booking.html':'lumin-preview.html';
+    document.body.append(link);
+    link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1500);
+    report('HTML prepared. Install this block on the approved website.');
+  }
   async function copy(){
     const target=field.current;
     if(!target||copying)return;
@@ -66,12 +80,15 @@ function InstallationCode({value,test=false}:{value:string;test?:boolean}){
       value={value} onFocus={e=>e.target.select()}/></label>
     <div className="site-code-actions">
       <button type="button" disabled={copying} onClick={()=>void copy()}>{test?'Copy test booking code':'Copy preview code'}</button>
+      <button type="button" onClick={download}>{test?'Download test booking HTML':'Download preview HTML'}</button>
       <span role="status">{feedback}</span>
     </div>
   </div>;
 }
 
-export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
+export function WebsiteAdaptation({client,journey,version,close,reload,design}:Props){
+  const appearance=design?.appearance??basicAppearance;
+  const pendingDesign=design?.pending??false;
   const {tenantId,serviceId,checkoutOrigin,installationId}=journey;
   const [current,setCurrent]=useState<WebsiteWorkspace>();
   const [draft,setDraft]=useState(initial);
@@ -183,7 +200,7 @@ export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
   return <section aria-label="Website adaptation" className="site-config">
     <header className="catalog-heading"><div><h2>Website &amp; installation</h2>
       <p>Published preview · {version.contract.serviceName}</p></div>
-      <button disabled={!!busy||(!locked&&dirty)} onClick={close}>Back to journey</button>
+      <button disabled={!!busy||(!locked&&(dirty||pendingDesign))} onClick={close}>Back to journey</button>
     </header>
     <div className="journey-notice" tabIndex={-1} ref={notice}>
       {(busy||message)&&<p role="status">{busy||message}</p>}
@@ -202,9 +219,10 @@ export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
         <p>Revision {current.revision} · Health reflects a verified server request in the 15 minutes before the last check.
           Open the site to check its appearance. The preview itself does not book or collect payment.</p>
         {!locked&&current.issues.map(issue=><p key={issue}>{issue}</p>)}
-        <button disabled={!!busy||dirty||locked} onClick={()=>void execute('refresh')}>Refresh status</button>
+        <button disabled={!!busy||dirty||locked||pendingDesign} onClick={()=>void execute('refresh')}>Refresh status</button>
       </div>
-      <fieldset disabled={!!busy||locked} className="journey-controls">
+      {design&&!locked&&<AppearanceEditor model={design} name={version.contract.serviceName}/>}
+      <fieldset disabled={!!busy||locked||pendingDesign} className="journey-controls">
         <div className="journey-row">
           <label>Website origin<input type="url" placeholder="https://example.com" value={draft.origin}
             onChange={e=>edit({origin:e.target.value})}/></label>
@@ -247,18 +265,19 @@ export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
           <button disabled={!dirty} onClick={()=>{apply(current);fail('');notify('');}}>Discard style changes</button>
           {!installed&&<button disabled={!canInstall} onClick={()=>void execute('install')}>Install preview</button>}
         </div>
-        {installed&&site&&!dirty&&!locked&&<div className="journey-summary">
+        {installed&&site&&!dirty&&!locked&&!pendingDesign&&(!design||design.ready)&&<div className="journey-summary">
           <h3>Inline preview</h3>
           <p>Allow {site.origin} on the Checkout host. Paste this block once where the form belongs. For Framer, use the site ID in the preview component.</p>
           <p>Site ID · {site.siteId}<br/>Version · {site.versionId}</p>
-          <InstallationCode key={site.siteId} value={snippet(checkoutOrigin,site.siteId)}/>
+          <InstallationCode key={site.siteId} value={snippet(checkoutOrigin,site.siteId,'preview',appearance)}/>
+          {draft.platform==='framer'&&<FramerAppearance appearance={appearance}/>}
           {testBookingAvailable?<section className="site-test-entry" aria-label="Staging test booking">
             <h3>Staging test booking</h3>
             <p className="site-test-warning">Authorized for this exact site. This code runs the existing staging booking flow with a simulated payment provider.
               Use fictional details only. It creates test reservation records; it does not collect real money.</p>
             <p>Replace the preview block with this test block on the approved site. Do not place both blocks on the same page.
               In Framer, use the same site ID with the test booking option.</p>
-            <InstallationCode key={site.siteId} test value={snippet(checkoutOrigin,site.siteId,'test-booking')}/>
+            <InstallationCode key={site.siteId} test value={snippet(checkoutOrigin,site.siteId,'test-booking',appearance)}/>
           </section>:<p className="site-test-status">Test booking code is unavailable. The existing server must authorize this installation and verify a recent preview load.</p>}
         </div>}
         <div className="catalog-tools journey-tools">
@@ -270,7 +289,7 @@ export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
         </div>
       </fieldset>
       {valid.success&&!locked&&<div className="site-frame" style={{width:valid.data[width]}}>
-        <AdaptedJourney contract={version.contract} versionId={version.versionId} profile={valid.data} variant={variant}/>
+        <AdaptedJourney appearance={design?.draft??appearance} contract={version.contract} versionId={version.versionId} profile={valid.data} variant={variant}/>
       </div>}
     </>}
   </section>;

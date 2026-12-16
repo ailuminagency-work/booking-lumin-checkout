@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SiteVariant, siteContrast, type SiteProfile, type JourneyContract } from '@lumin/workflow';
+import {JourneyPhotos,type JourneyAppearance} from './JourneyPresentation';
 import { JourneySurface } from './JourneySurface';
 
 // EXAMPLES ONLY. The preview contract grants no transaction capabilities.
@@ -31,6 +32,7 @@ type Props = {
   versionId?: string;
   profile: SiteProfile;
   variant: SiteVariant;
+  appearance?:JourneyAppearance;
   onVariantChange?: (variant: SiteVariant) => void;
 };
 
@@ -70,7 +72,7 @@ export function AdaptedShell({profile, state, versionId, children}: {
   </div>;
 }
 
-export function AdaptedJourney({contract, versionId, profile, variant, onVariantChange}: Props) {
+export function AdaptedJourney({contract, versionId, profile, variant, onVariantChange, appearance}: Props) {
   const selector = useRef<HTMLSelectElement>(null);
   const [generation, reset] = useState(0);
   const [title, guidance] = examples[variant];
@@ -90,7 +92,8 @@ export function AdaptedJourney({contract, versionId, profile, variant, onVariant
         <button type="button" onClick={() => {onVariantChange('READY'); selector.current?.focus();}}>Return to form</button>}
       <button type="button" onClick={() => reset(value => value + 1)}>Reset preview fields</button>
     </div>
-    <JourneySurface key={JSON.stringify([contract.tenantId, contract.serviceId, versionId, generation, contract.steps])}
+    <JourneyPhotos appearance={appearance} name={contract.serviceName}/>
+    <JourneySurface calendar={appearance?.calendar} key={JSON.stringify([contract.tenantId, contract.serviceId, versionId, generation, contract.steps])}
       contract={contract} versionId={versionId} showProgress/>
   </AdaptedShell>;
 }

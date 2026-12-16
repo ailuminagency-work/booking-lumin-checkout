@@ -3,6 +3,9 @@ import {Link,useSearchParams} from 'react-router-dom';
 import type {InventoryService,OwnerInventory} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {defaultJourney,JourneyDocument,type JourneyContract,type OwnerJourney,type SaveJourney} from '@lumin/workflow';
+import {JourneyPayments} from './JourneyPayments';
+import {AppearanceEditor,useJourneyAppearance} from './JourneyAppearanceEditor';
+import {JourneyPhotos} from '@lumin/flow-ui/src/JourneyPresentation';
 import {JourneySurface} from '@lumin/flow-ui';
 import {configuredStagingCheckoutOrigin} from './stagingCheckoutOrigin';
 import {conditionLabel} from './JourneyCanvas';
@@ -114,6 +117,7 @@ type ComposerProps=Props&Loaded&{choose:(id:string)=>void;reload:()=>void;websit
   settingsLink:(shown:boolean)=>void};
 function Composer({client,tenantId,inventory,service,workspace,initial,choose,reload,edits,website,openWebsite,settingsLink}:ComposerProps){
   const key=tenantId+'/'+service.id;
+  const design=useJourneyAppearance(key);
   const [retained]=useState(()=>edits.get(key));
   const stale=!!retained&&(retained.revision!==workspace.revision||retained.inventoryRevision!==workspace.inventoryRevision||
     retained.calendarRevision!==workspace.calendarRevision);
@@ -270,7 +274,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     <div className="catalog-heading"><label className="catalog-search">Offering
       <select aria-label="Offering" disabled value={service.id}><option value={service.id}>{service.name}</option></select>
     </label></div>
-    <WebsiteAdaptation client={client} journey={snapshot} version={active} reload={reload} close={()=>{openWebsite(false);reload();}}/>
+    <WebsiteAdaptation design={design} client={client} journey={snapshot} version={active} reload={reload} close={()=>{openWebsite(false);reload();}}/>
   </>;
   const unavailable=locked||!!busy;
   const saveBlocked=unavailable||!draftValid.success||(!dirty&&!!snapshot.draft);
@@ -278,7 +282,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     issues.length?'Resolve the listed issues before publishing.':!draftValid.success?'Check the step labels and rules.':'';
   const fileTools=<details className="jc-file-tools"><summary>Import or export journey JSON</summary>
     <p>Import a previously exported document for this offering. The server checks its structure before it enters your draft. Save draft is required to store it.</p>
-    <p>Image, video and document attachments are not supported by this journey contract.</p>
+    <p>Add photos in Photos &amp; calendar. The journey JSON contains steps only. Video and document attachments are unavailable.</p>
     <div className="jc-file-actions">
       <label>Import journey JSON<input type="file" aria-label="Import journey JSON" accept=".json,application/json"
         disabled={unavailable||dirty} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void importFile(file);}}/></label>
@@ -316,7 +320,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       <div className="journey-actions">
         {historical&&<button type="button" onClick={e=>{dialogOpener.current=e.currentTarget;show({contract:historical.contract,versionId:historical.versionId});}}>
           View published version</button>}
-        <button type="button" disabled={!historical||history===active.versionId||dirty}
+        <button type="button" disabled={!historical||history===active.versionId||dirty||design.pending}
           onClick={e=>{dialogOpener.current=e.currentTarget;confirm('rollback');}}>Rollback</button>
         {!snapshot.publishedIssues.length&&snapshot.installationId&&<a target="_blank" rel="noopener noreferrer"
           href={snapshot.checkoutOrigin+'/journey/installation/'+snapshot.installationId}>Open installation</a>}
@@ -331,20 +335,20 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       <button type="button" disabled={unavailable||!draftValid.success} onClick={()=>void perform('preview')}>Preview</button>
       <button type="button" disabled={unavailable||!draftValid.success} onClick={()=>void perform('validate')}>Test Journey</button>
       <button type="button" disabled={saveBlocked} onClick={()=>void perform('save')}>Save draft</button>
-      <button type="button" className="journey-primary" disabled={unavailable||!canPublish||!draftValid.success}
+      <button type="button" className="journey-primary" disabled={unavailable||!canPublish||!draftValid.success||design.pending}
         aria-describedby={publishHint?'jc-publish-hint':undefined} onClick={()=>void perform('review')}>Publish</button>
     </>}</JourneyHeading>
     {!fatal&&<div className="jc-offering jc-panel">
       {/* Keep the explicit name: the Wave 5 browser acceptance finds this control by the exact label "Offering". */}
-      <label>Offering<select aria-label="Offering" value={service.id} disabled={dirty||unavailable} onChange={e=>choose(e.target.value)}>
+      <label>Offering<select aria-label="Offering" value={service.id} disabled={dirty||unavailable||design.pending} onChange={e=>choose(e.target.value)}>
         {inventory.services.filter(s=>s.mode!=='RESERVATION_GROUP').map(s=>
           <option key={s.id} value={s.id}>{s.name}{s.active?'':' (inactive)'}</option>)}
       </select></label>
       <div><strong>Revision {snapshot.revision}</strong><p id="jc-publish-hint">
         {!draftValid.success?'Enter a label for every step and check the condition values.':publishHint||'Publishing updates the staging form only.'}</p></div>
       {active&&import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true'&&
-        <button type="button" disabled={dirty||unavailable} onClick={()=>openWebsite(true)}>Website &amp; installation</button>}
-      <button type="button" disabled={dirty||unavailable} onClick={reload}>Refresh</button>
+        <button type="button" disabled={dirty||unavailable||design.pending} onClick={()=>openWebsite(true)}>Website &amp; installation</button>}
+      <button type="button" disabled={dirty||unavailable||design.pending} onClick={reload}>Refresh</button>
     </div>}
     <div ref={notice} tabIndex={-1} className="journey-notice">
       {busy||message?<p role="status">{busy||message}</p>:null}
@@ -355,6 +359,8 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       {locked&&!fatal&&<><p>Reloading replaces any unsaved changes with the latest saved draft.</p>
         <button type="button" onClick={()=>{edits.delete(key);reload();}}>Reload journey</button></>}
     </div>
+    {!fatal&&!locked&&<AppearanceEditor model={design} name={service.name}/>}
+    {!fatal&&!locked&&typeof client.journeyPaymentStatus==='function'&&<JourneyPayments client={client} tenant={tenantId}/>}
     {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">
       <JourneyEditor document={draft} inventory={inventory} service={service} change={change} contract={contract} resource={unit}
         validate={()=>void perform('validate')} canValidate={draftValid.success} settings={settings} history={versions} fileTools={fileTools}
@@ -383,7 +389,9 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
         <button key={name} aria-pressed={size===n} onClick={()=>resize(n)}>{name}</button>)}
         <button onClick={closePreview}>Close preview</button>
       </div>
-      <div style={{maxWidth:size,margin:'1rem auto 0'}}><JourneySurface {...preview}/></div>
+      <div style={{maxWidth:size,margin:'1rem auto 0'}}><div className="adapted-journey journey-design-preview">
+        <JourneyPhotos appearance={design.draft} name={service.name}/>
+        <JourneySurface {...preview} calendar={design.draft.calendar}/></div></div>
     </JourneyDialog>}
   </>;
 }

@@ -294,13 +294,67 @@ async function journeyInstallation(test,harness,site,allowlisted){
   const baseline=posts.length;
   await page.goto(ownerOrigin+'/embed?service='+site.service.id);
   await heading(page,'Booking Journey Composer');
+  if(allowlisted){
+    const payments=page.locator('.journey-merchant');
+    await payments.locator('summary').click();
+    await button(payments,'Check payment connections').click();
+    await payments.getByText('Saved connections loaded.').waitFor({timeout:8000});
+    assert.equal(posts.length,baseline,'Merchant status must be read-only');
+    await payments.locator('summary').click();
+    check('Read the authenticated merchant snapshot without a payment or connection change.');
+  }
   await button(page,'Website & installation').click();
   const root=page.getByRole('region',{name:'Website adaptation',exact:true});
   const preview=root.getByRole('textbox',{name:'Installation code',exact:true});
   const testEntry=root.getByRole('textbox',{name:'Test booking installation code',exact:true});
   await preview.waitFor();
   assert.equal(await testEntry.count(),0,'No test booking snippet before verified website load');
+  if(allowlisted){
+    const look=root.locator('.journey-look').first();
+    await look.locator('summary').click();
+    await look.getByRole('button',{name:/Month/}).click();
+    assert.equal(await preview.count(),0,'Never export the earlier design while edits are pending');
+    assert.ok(await button(root,'Back to journey').isDisabled());
+    assert.ok(await button(root,'Refresh status').isDisabled());
+    const upload=look.getByLabel('Add photos',{exact:true});
+    const image=async fill=>Buffer.from(await page.evaluate(color=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=270;canvas.height=168;
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle=color;ctx.fillRect(0,0,270,168);
+      ctx.fillStyle='#ffdd80';ctx.beginPath();ctx.arc(90,63,35,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#124456';ctx.fillRect(0,108,270,60);
+      return canvas.toDataURL('image/png').split(',')[1];
+    },fill),'base64');
+    await upload.setInputFiles({name:'invalid.png',mimeType:'image/png',buffer:Buffer.from('bad')});
+    await look.getByRole('alert').waitFor();
+    assert.equal(await look.locator('figure img').count(),0);
+    const first=await image('#2f9399'),second=await image('#d78448');
+    await upload.setInputFiles([{name:'sea.png',mimeType:'image/png',buffer:first},
+      {name:'sunset.png',mimeType:'image/png',buffer:second}]);
+    await look.getByLabel('Photo 1 description').fill('First photo');
+    await look.getByLabel('Photo 2 description').fill('Sunset </script><script>window.invalidCode=true</script>');
+    await look.getByRole('button',{name:/Show photo 2/}).click();
+    await button(look,'Make photo 2 the cover').click();
+    await look.locator('figure img[alt^="Sunset"]').waitFor();
+    await button(look,'Apply design').click();
+    await look.getByText(/Design saved on this device/).waitFor();
+    await page.reload();
+    await heading(page,'Booking Journey Composer');
+    await button(page,'Website & installation').click();
+    await preview.waitFor();
+    await root.locator('.journey-look summary').first().click();
+    await root.getByRole('button',{name:/Month/}).and(root.locator('[aria-pressed=true]')).waitFor();
+    await root.locator('.journey-look summary').first().click();
+    check('Two photo files validated, reordered and reloaded per offering with the month calendar. Corrupt image rejected.');
+  }
   const code=await preview.inputValue();
+  if(allowlisted){
+    assert.match(code,/data:image\/(webp|jpeg);base64,/);
+    assert.ok(!code.includes('</script><script>window.invalidCode'));
+    const [file]=await Promise.all([page.waitForEvent('download'),button(root,'Download preview HTML').click()]);
+    assert.equal(await (await import('node:fs/promises')).readFile(await file.path(),'utf8'),code);
+  }else assert.ok(!code.includes('data:image/'),'Another business inherited this photo');
   assert.match(code,/const \{mount\}/);
   assert.ok(code.includes(site.siteId)&&code.includes(checkoutOrigin+'/journey-embed.js'));
   assert.doesNotMatch(code,/mountBooking|authorization|access_token|service_role/i);
@@ -316,6 +370,17 @@ async function journeyInstallation(test,harness,site,allowlisted){
     await guest.goto(site.origin+'/');
     await guest.getByTestId('journey-surface').waitFor();
     assert.equal(await guest.getByTestId('customer-runtime').count(),0);
+    if(allowlisted){
+      const cover=guest.locator('.journey-photos figure img');
+      await cover.waitFor();
+      assert.match(await cover.getAttribute('alt'),/^Sunset/);
+      assert.equal(await cover.evaluate(async img=>{await img.decode();return img.naturalWidth}),270);
+      await guest.getByRole('button',{name:/Show photo 2/}).click();
+      assert.equal(await cover.getAttribute('alt'),'First photo');
+      assert.equal(await guest.evaluate(()=>window.invalidCode),undefined);
+      await guest.locator('.journey-calendar').waitFor();
+      check('Downloaded preview equals installed code. Photo navigation, escaped text and calendar verified on separate website.');
+    }
   }finally{await guest.close();}
   await button(root,'Refresh status').click();
   await root.getByText('Preview health · HEALTHY',{exact:true}).waitFor();

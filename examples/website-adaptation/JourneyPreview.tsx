@@ -4,6 +4,8 @@ import { addPropertyControls, ControlType, RenderTarget } from "framer"
 interface Props {
     siteId?: string
     testBooking?: boolean
+    design?: string
+    calendar?: "native" | "month" | "strip"
     style?: React.CSSProperties
 }
 
@@ -15,7 +17,7 @@ const id = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
  * @framerSupportedLayoutWidth any
  * @framerSupportedLayoutHeight auto
  */
-export default function JourneyPreview({ siteId = "", testBooking = false, style }: Props) {
+export default function JourneyPreview({ siteId = "", testBooking = false, design = "", calendar = "native", style }: Props) {
     const booking = testBooking === true
     const tag = booking ? "lumin-journey-booking" : "lumin-journey-preview"
     const key = typeof siteId === "string" ? siteId.trim().toLowerCase() : ""
@@ -60,7 +62,7 @@ export default function JourneyPreview({ siteId = "", testBooking = false, style
     return (
         <section aria-label={booking ? "Test booking" : "Journey preview"} style={{ ...style, minWidth: 0 }}>
             {ready ? React.createElement(tag, {
-                key, "site-id": key, style: { display: "block", width: "100%", minWidth: 0 }
+                key, "site-id": key, "calendar-design": calendar, presentation: design.trim(), style: { display: "block", width: "100%", minWidth: 0 }
             }) : (
                 <div style={{ background: "#033d4a", color: "#fff", borderRadius: 24,
                     padding: "clamp(24px,4vw,40px)", font: '16px/1.5 "Inter", sans-serif' }}>
@@ -88,5 +90,8 @@ export default function JourneyPreview({ siteId = "", testBooking = false, style
 
 addPropertyControls(JourneyPreview, {
     siteId: { type: ControlType.String, title: "Site ID", defaultValue: "" },
+    calendar: {type: ControlType.Enum, title: "Calendar", options: ["native", "month", "strip"],
+        optionTitles: ["Date field", "Month", "Week"], defaultValue: "native", hidden: props => !!props.design?.trim()},
+    design: {type: ControlType.String, title: "Design JSON", defaultValue: "", displayTextArea: true},
     testBooking: { type: ControlType.Boolean, title: "Test booking", defaultValue: false },
 })

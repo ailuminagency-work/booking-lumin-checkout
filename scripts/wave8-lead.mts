@@ -27,10 +27,17 @@ export async function bookFromLead(test,harness,lead){
     assert.equal(await guest.getByRole('banner').innerText(),'Island detailing');
     assert.equal(guest.url(),site.origin+'/');
     await stage('status','CONFIGURE');
+    const cover=guest.locator('.journey-photos figure img');
+    assert.match(await cover.getAttribute('alt'),/^Sunset/);
+    await guest.locator('.journey-calendar').waitFor();
     await field(guest,'Vehicle type').selectOption('suv');
     await field(guest,'Service location').selectOption('shop');
     await field(guest,'Paint Protection').check();
-    await guest.locator('[data-field=date] input').fill(lead.requestedDate);
+    const requested=new Intl.DateTimeFormat('en-US',{dateStyle:'full',timeZone:'UTC'}).format(new Date(lead.requestedDate+'T12:00:00Z'));
+    const day=guest.getByRole('button',{name:requested,exact:true});
+    if(!await day.count())await guest.getByRole('button',{name:'Next month'}).click();
+    await day.click();
+    assert.equal(await guest.locator('[data-field=date] input').inputValue(),lead.requestedDate);
     await button(guest,'Check availability').click();
     const options=guest.getByTestId('booking-option');
     await options.first().waitFor();

@@ -19,7 +19,9 @@ export const BookingCommand=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('quote'),...mutation,answers,option:BookingOption}),
   z.strictObject({action:z.literal('hold'),...subject}),
   z.strictObject({action:z.literal('customer'),...subject,customer}),
-  z.strictObject({action:z.literal('pay'),...subject}),
+  // The staging widget can request a refusal, never authorize success,
+  // submit card details or choose the amount or payment provider.
+  z.strictObject({action:z.literal('pay'),...subject,testInstrument:z.literal('declined_test_card').optional()}),
   z.strictObject({action:z.literal('restart'),...subject}),
 ]);
 export type BookingCommand=z.infer<typeof BookingCommand>;

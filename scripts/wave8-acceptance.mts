@@ -17,6 +17,7 @@ import {createOperatingSettingsApi} from '../apps/api/src/operating-settings';
 import {createOwnerInventoryApi} from '../apps/api/src/owner-inventory';
 import {createOwnerCalendarApi} from '../apps/api/src/owner-calendar';
 import {createWebsiteApi} from '../apps/api/src/website-adaptation';
+import {createOwnerPaymentConnectionsReader} from '../apps/api/src/owner-payment-connections';
 import {createOwnerJourneyApi} from '../apps/api/src/owner-journey';
 import {createNotificationPlannerConfigApi} from '../apps/api/src/notification-planner-config';
 import {createDetailingFixtureIdentity,detailingFixtureIdentityOrigin} from './detailing-owner-portal-fixture.mts';
@@ -104,7 +105,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       businessProfile:business.read,ownerSetup:createOwnerSetupApi(pool),ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),
       tenantProfile:createTenantProfileReader(pool),notificationAuthoring:true,notificationPlannerConfig:createNotificationPlannerConfigApi(pool),
       operatingSettings:createOperatingSettingsApi(pool),ownerInventory:createOwnerInventoryApi(pool),ownerCalendar:calendar,
-      ownerJourney:createOwnerJourneyApi(pool,checkoutOrigin),website,
+      ownerJourney:createOwnerJourneyApi(pool,checkoutOrigin),website,ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool),
       ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerOperations:createOwnerOperationsApi(pool)};
     // Different businesses each use their own local server and synthetic
     // identity. All tabs of an owner hit the same listener and the same DB.

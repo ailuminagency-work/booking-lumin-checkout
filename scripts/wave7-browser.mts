@@ -89,6 +89,7 @@ export async function exerciseCustomers(fixture){
         check(id+' loaded the Framer component with the selected test booking installation.');
       }
       if(id==='shared'){
+        await runtime.getByRole('button',{name:'Next week'}).first().waitFor();
         assert.match(await runtime.innerText(),/Plan your sunset departure/);
         assert.equal(await field('Party size').count(),1);
         assert.match(await runtime.innerText(),/Find sailings/);

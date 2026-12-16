@@ -1,0 +1,180 @@
+import {useEffect,useRef,useState} from 'react';
+import {basicAppearance,JourneyAppearance,JourneyPhotos,installationAppearance} from '@lumin/flow-ui/src/JourneyPresentation';
+import '@lumin/flow-ui/src/journey-photos.css';
+import '@lumin/flow-ui/src/journey-calendar.css';
+import './journey-appearance.css';
+
+type Photo=JourneyAppearance['photos'][number];
+const types=['image/jpeg','image/webp','image/png'];
+const designs=[['native','Date field','Compact picker'],['month','Month','Full calendar'],['strip','Week','Seven days']] as const;
+const fileError='Choose a valid JPG, PNG or WebP photo up to 8 MB.';
+export async function preparePhoto(file:File):Promise<Photo>{
+  if(!types.includes(file.type)||!file.size||file.size>8*1024*1024)throw Error(fileError);
+  const head=new Uint8Array(await file.slice(0,12).arrayBuffer());
+  const signature=String.fromCharCode(...head);
+  const type=signature.startsWith('\xff\xd8\xff')?'image/jpeg':
+    signature.startsWith('\x89PNG\r\n\x1a\n')?'image/png':
+    signature.startsWith('RIFF')&&signature.slice(8,12)==='WEBP'?'image/webp':null;
+  if(type!==file.type)throw Error(fileError);
+  const bitmap=await createImageBitmap(file).catch(()=>{throw Error(fileError);});
+  try{
+    if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>40000000)throw Error('Use a photo under 40 megapixels.');
+    const canvas=document.createElement('canvas');
+    const ctx=canvas.getContext('2d');
+    if(!ctx)throw Error('Your browser could not resize this photo.');
+    for(const size of [1440,1080,820,600]){
+      const factor=Math.min(1,size/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.max(1,Math.round(bitmap.width*factor));
+      canvas.height=Math.max(1,Math.round(bitmap.height*factor));
+      ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+      let src=canvas.toDataURL('image/webp',.83);
+      if(!src.startsWith('data:image/webp;'))src=canvas.toDataURL('image/jpeg',.8);
+      if(src.length<=310000&&/^data:image\/(webp|jpeg);base64,/.test(src))return {src,alt:''};
+    }
+    throw Error('Try a smaller photo.');
+  }finally{bitmap.close();}
+}
+
+// Never store customer answers, credentials or booking state with public design assets.
+function designStore(key:string,value?:JourneyAppearance){
+  return new Promise<JourneyAppearance>((resolve,reject)=>{
+    const request=indexedDB.open('lumin-website-design',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('designs');
+    request.onerror=()=>reject(request.error);
+    request.onblocked=()=>reject(new Error('Design storage unavailable.'));
+    request.onsuccess=()=>{
+      const db=request.result;
+      try{
+        const tx=db.transaction('designs',value?'readwrite':'readonly');
+        const store=tx.objectStore('designs');
+        if(value)store.put(value,key);
+        const read=store.get(key);
+        tx.onabort=()=>{db.close();reject(tx.error);};
+        tx.oncomplete=()=>{
+          db.close();
+          const parsed=JourneyAppearance.safeParse(read.result??basicAppearance);
+          if(!parsed.success)return reject(new Error('Invalid stored design.'));
+          resolve(parsed.data);
+        };
+      }catch(err){db.close();reject(err);}
+    };
+  });
+}
+
+export function useJourneyAppearance(key:string){
+  const [appearance,set]=useState<JourneyAppearance>(basicAppearance);
+  const [ready,loaded]=useState(false);
+  const [pendingDraft,edit]=useState<JourneyAppearance>();
+  const [busy,lock]=useState(false);
+  const draft=pendingDraft??appearance;
+  const changed=draft!==appearance;
+  const pending=busy||changed;
+  useEffect(()=>{
+    if(!pending)return;
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[pending]);
+  const [storageError,warn]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    designStore(key).then(result=>{if(active)set(result);})
+      .catch(()=>{if(active)warn(true);}).finally(()=>{if(active)loaded(true);});
+    return ()=>{active=false;};
+  },[key]);
+  async function save(value:JourneyAppearance){
+    try{const saved=await designStore(key,value);set(saved);warn(false);return true;}
+    catch{set(value);warn(true);return false;}
+  }
+  return {appearance,ready,storageError,save,draft,edit,busy,lock,changed,pending};
+}
+
+export function AppearanceEditor({model,name}:{model:ReturnType<typeof useJourneyAppearance>; name:string}){
+  const {appearance,ready,storageError,save,draft,edit,busy,lock,changed}=model;
+  const [error,fail]=useState('');
+  const [feedback,report]=useState('');
+  const photos=draft.photos;
+  function update(next:JourneyAppearance){edit(next===appearance?undefined:next);report('');fail('');}
+  async function add(files:File[]){
+    if(!files.length||busy)return;
+    fail('');report('');
+    if(photos.length+files.length>4)return fail('Choose up to four photos in total.');
+    lock(true);
+    try{
+      const next=photos.slice();
+      for(const file of files){
+        const photo=await preparePhoto(file);
+        if(next.some(p=>p.src===photo.src))throw Error('That photo is already included.');
+        next.push(photo);
+      }
+      update({...draft,photos:next});
+    }catch(e){fail(e instanceof Error?e.message:fileError);}
+    finally{lock(false);}
+  }
+  async function apply(){
+    if(busy||!changed)return;
+    lock(true);fail('');
+    const saved=await save(draft);
+    edit(undefined);
+    report(saved?'Design saved on this device. Copy the updated installation code to your website.':
+      'Applied in this tab only. Copy the updated code before leaving.');
+    lock(false);
+  }
+  return <details className="journey-look jc-panel">
+    <summary>Photos &amp; calendar <span>{photos.length} / 4 photos · {designs.find(d=>d[0]===draft.calendar)?.[1]}{changed?' · Unsaved':''}</span></summary>
+    <fieldset disabled={!ready||busy}>
+      <legend>Customer calendar</legend>
+      <div className="appearance-choices">{designs.map(([key,title,caption])=>
+        <button key={key} type="button" onClick={()=>update({...draft,calendar:key})} aria-pressed={draft.calendar===key}>
+          <strong>{title}</strong><small>{caption}</small>
+        </button>)}</div>
+      <p>Choose a style for {name}. Dates are checked against your business schedule when a customer requests availability.</p>
+      <div className="appearance-media">
+        <div>
+          <strong>Experience photos</strong>
+          <p>Up to four JPG, PNG or WebP files, 8 MB each. The first photo is the cover. Use public photos only.</p>
+          <label className="appearance-picker">Add photos
+            <input type="file" aria-label="Add photos" multiple accept="image/jpeg,image/png,image/webp"
+              disabled={photos.length===4} onChange={e=>{const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';void add(files);}}/>
+          </label>
+        </div>
+        {!!photos.length&&<JourneyPhotos name={name} appearance={draft}/>}
+      </div>
+      {photos.map((photo,i)=><div className="appearance-row" key={photo.src.slice(-90)+i}>
+        <img alt="" src={photo.src}/>
+        <label>Photo {i+1} description<input maxLength={160} placeholder={name} value={photo.alt}
+          onChange={e=>update({...draft,photos:photos.map((p,j)=>i===j?{...p,alt:e.target.value}:p)})}/></label>
+        {i>0&&<button type="button" onClick={()=>update({...draft,photos:[photo,...photos.filter((_,j)=>j!==i)]})}
+          aria-label={'Make photo '+(i+1)+' the cover'}>Make cover</button>}
+        <button type="button" aria-label={'Remove photo '+(i+1)} onClick={()=>update({...draft,photos:photos.filter((_,j)=>i!==j)})}>Remove</button>
+      </div>)}
+      <p>Saved in this browser for this offering. Your photos are resized and embedded in the website code. They are not uploaded to a shared media library. Replace the code after a design change.</p>
+      <div className="appearance-buttons">
+        <button type="button" disabled={!changed} className="journey-primary" onClick={()=>void apply()}>Apply design</button>
+        <button type="button" disabled={!changed} onClick={()=>update(appearance)}>Undo changes</button>
+        <button type="button" disabled={draft.calendar==='native'&&!photos.length} onClick={()=>update(basicAppearance)}>Reset design</button>
+      </div>
+    </fieldset>
+    {error&&<p role="alert">{error}</p>}
+    {storageError&&<p>This browser could not access design storage. Changes only last in this tab.</p>}
+    <p role="status">{busy?'Preparing your design…':feedback|| (changed?'Apply or undo your changes before leaving this screen or copying the website code.':'')}</p>
+  </details>;
+}
+
+export function FramerAppearance({appearance}:{appearance:JourneyAppearance}){
+  const [message,report]=useState('');
+  const field=useRef<HTMLTextAreaElement>(null);
+  async function copy(){
+    const target=field.current;
+    if(!target)return;
+    try{await navigator.clipboard.writeText(target.value);report('Design copied.');}
+    catch{target.focus();target.select();report('Use Copy on the selected design.');}
+  }
+  return <details className="journey-look"><summary>Framer component design</summary>
+    <p>In the Booking Lumin component, set Site ID and paste this value into Design JSON. Use one component per booking form.</p>
+    <textarea aria-label="Framer design JSON" readOnly rows={3} value={installationAppearance(appearance)} onFocus={e=>e.currentTarget.select()}/>
+    <button type="button" onClick={()=>void copy()}>Copy Framer design</button>
+    <span role="status">{message}</span>
+  </details>;
+}

@@ -1,4 +1,4 @@
-import {OwnerInventory, SaveOwnerInventory, inventoryMatches} from '@lumin/contracts';
+import {OwnerPaymentConnections,derivePaymentConnectionHealth,OwnerInventory, SaveOwnerInventory, inventoryMatches} from '@lumin/contracts';
 import {MovePreview,OwnerOperations,PreviewOwnerMove,SaveOwnerOperation,operationMatches,ownerCommandBytes} from '@lumin/contracts';
 import {JourneyDocument,JourneyValidation,OwnerJourney,SaveJourney,matchesJourney} from '@lumin/workflow';
 import {WebsiteWorkspace,ChangeWebsite,WebsiteOrigin,StyleProposal} from '@lumin/workflow';
@@ -13,7 +13,7 @@ export class SettingsError extends Error {
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 type Actor={token?:string; generation:number};
-type Endpoint='operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate'|'website-adaptation'|'website-adaptation/discover'|'owner-operations'|'owner-operations/preview';
+type Endpoint='payment-connections'|'operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate'|'website-adaptation'|'website-adaptation/discover'|'owner-operations'|'owner-operations/preview';
 
 // One authentication generation covers the entire operation, including the
 // independent read after a lost response. Never resume with a different token.
@@ -94,6 +94,19 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
   return {
     read:(tenant:string)=>read(tenant),
     providers:(tenant:string)=>providers(tenant),
+    async journeyPaymentStatus(tenant:string){
+      const snapshot=OwnerPaymentConnections.safeParse(await call({...auth()},'payment-connections',tenant));
+      if(!snapshot.success)throw new SettingsError('dependency');
+      const connections=snapshot.data.connections;
+      if(new Set(connections.map(c=>c.provider)).size!==connections.length||
+        connections.some(c=>c.health!==derivePaymentConnectionHealth(c)||
+          (c.lastObservedAt!==null&&!Number.isFinite(Date.parse(c.lastObservedAt))))){
+        throw new SettingsError('dependency');
+      }
+      // Keep provider account references outside React state.
+      return connections.map(({provider,health,blockedReason,onboardingComplete,lastObservedAt})=>
+        ({provider,health,blockedReason,onboardingComplete,lastObservedAt}));
+    },
     inventory:(tenant:string)=>inventory(tenant),
     async readOwnerOperations(tenant:string){
       const result=OwnerOperations.safeParse(await call(auth(),'owner-operations',tenant));

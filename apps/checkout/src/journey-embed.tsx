@@ -4,8 +4,11 @@ import { readPublicRuntimeConfig, readWebsiteSession } from '@lumin/runtime-clie
 import { WebsiteOrigin, type SiteVariant, type WebsiteSession } from '@lumin/workflow';
 import { AdaptedJourney } from '@lumin/flow-ui';
 import css from '@lumin/flow-ui/src/adapted-journey.css?inline';
+import {readAppearance,type JourneyAppearance} from '@lumin/flow-ui/src/JourneyPresentation';
+import photoCss from '@lumin/flow-ui/src/journey-photos.css?inline';
 import { BookingInstallation } from './customer-runtime';
 import bookingCss from './customer-runtime.css?inline';
+import calendarCss from '@lumin/flow-ui/src/journey-calendar.css?inline';
 
 // Only these public build settings can reach the standalone website module.
 function previewOrigin() {
@@ -40,7 +43,7 @@ class PreviewBoundary extends Component<{children: ReactNode; retry: () => void}
   }
 }
 
-function Reader({siteId, api, retry}: {siteId: string; api: string; retry: () => void}) {
+function Reader({siteId, api, retry,appearance}: {siteId:string; api:string; retry:()=>void; appearance:JourneyAppearance}) {
   const [session, setSession] = useState<WebsiteSession | 'failed'>();
   const [variant, change] = useState<SiteVariant>('READY');
   useEffect(() => {
@@ -71,17 +74,17 @@ function Reader({siteId, api, retry}: {siteId: string; api: string; retry: () =>
   }, [api, siteId]);
   if (session === 'failed') return <Notice retry={retry}/>;
   if (!session) return <div className="journey-start" role="status">Checking the staging preview…</div>;
-  return <AdaptedJourney contract={session.contract} versionId={session.versionId} profile={session.profile}
+  return <AdaptedJourney appearance={appearance} contract={session.contract} versionId={session.versionId} profile={session.profile}
     variant={variant} onVariantChange={change}/>;
 }
 
-function Installation({siteId}: {siteId: string}) {
+function Installation({siteId,appearance}: {siteId:string; appearance:JourneyAppearance}) {
   const [attempt, next] = useState(0);
   const api = previewOrigin();
   if (!api) return <Notice/>;
   const retry = () => next(n => n + 1);
   return <PreviewBoundary key={attempt} retry={retry}>
-    <Reader siteId={siteId} api={api} retry={retry}/>
+    <Reader appearance={appearance} siteId={siteId} api={api} retry={retry}/>
   </PreviewBoundary>;
 }
 
@@ -101,18 +104,18 @@ function attach(target: HTMLElement, content: ReactNode): () => void {
     root.unmount();
   };
   owner.dispose = dispose;
-  root.render(<><style>{css}</style>{content}</>);
+  root.render(<><style>{css+calendarCss+photoCss}</style>{content}</>);
   return dispose;
 }
 
-export function mount(target: HTMLElement, siteId: string): () => void {
-  return attach(target, <Installation siteId={siteId}/>);
+export function mount(target: HTMLElement, siteId: string, appearance?:unknown): () => void {
+  return attach(target, <Installation siteId={siteId} appearance={readAppearance(appearance)}/>);
 }
 
-export function mountBooking(target: HTMLElement, siteId: string): () => void {
+export function mountBooking(target: HTMLElement, siteId: string, appearance?:unknown): () => void {
   const api = import.meta.env.VITE_CUSTOMER_RUNTIME_STAGING === 'true' && previewOrigin();
   if (!api) return attach(target, <div className="journey-start" role="alert">Staging reservations are unavailable.</div>);
-  return attach(target, <><style>{bookingCss}</style><BookingInstallation siteId={siteId} api={api}/></>);
+  return attach(target, <><style>{bookingCss}</style><BookingInstallation siteId={siteId} api={api} appearance={readAppearance(appearance)}/></>);
 }
 
 // Framer can load this module once using a module script and render the
@@ -120,11 +123,17 @@ export function mountBooking(target: HTMLElement, siteId: string): () => void {
 function register(tag: string, render: typeof mount) {
   if (customElements.get(tag)) return;
   customElements.define(tag, class extends HTMLElement {
-    static observedAttributes = ['site-id'];
+    static observedAttributes = ['site-id','calendar-design','presentation'];
     private release?: () => void;
     connectedCallback() {
-      if (this.isConnected && this.ownerDocument === document)
-        this.release = render(this, this.getAttribute('site-id') ?? '');
+      if (this.isConnected && this.ownerDocument === document) {
+        let appearance:unknown={calendar:this.getAttribute('calendar-design')||'native',photos:[]};
+        const encoded=this.getAttribute('presentation');
+        if(encoded&&encoded.length<1300000){
+          try{appearance=JSON.parse(encoded);}catch{/* Invalid presentation cannot override the site. */}
+        }
+        this.release = render(this, this.getAttribute('site-id') ?? '',appearance);
+      }
     }
     disconnectedCallback() {
       this.release?.();

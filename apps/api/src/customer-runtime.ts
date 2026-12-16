@@ -155,6 +155,35 @@ function verify(state:Stored,calendar:OwnerCalendar){
   return {check,...proof};
 }
 
+// Read-only preflight for a server-owned test provider. This is a snapshot,
+// never permission to settle. No provider call runs inside the transaction.
+export async function readReviewedJourneyQuote(pool:Pool,checkoutOrigin:string,options:Pick<RuntimeOptions,'siteIds'>,
+  origin:string,session:Pick<BookingRequest,'siteId'|'sessionKey'>,tenantId:string,quoteId:string){
+  const parsed=BookingRequest.safeParse({...session,command:{action:'status'}});
+  if(!parsed.success||!options.siteIds.includes(parsed.data.siteId)||!WebsiteOrigin.safeParse(origin).success)
+    throw new FlowError('FORBIDDEN');
+  const request=parsed.data;
+  const key=hash(request.siteId+':'+request.sessionKey);
+  return runtimeTransaction(pool,async client=>{
+    const {state,calendar,contract}=await scope(client,checkoutOrigin,origin,request,key);
+    const {quote,hold,allocation}=state;
+    if(contract.tenantId!==tenantId)throw new FlowError('FORBIDDEN');
+    if(!calendar||state.phase!=='REVIEW'||!allocation||!hold||!quote||quote.id!==quoteId||
+       hold.id!==allocation.holdId||Date.parse(hold.expiresAt)!==Date.parse(allocation.expiresAt)||
+       state.paymentId||state.reference)return conflict();
+    validateCustomer(contract,state.answers,state.customer,state.minimumAge);
+    await assertLiveCalendarHold(client,calendar,verify(state,calendar).check,allocation);
+    const deadline=new Date(Math.min(Date.parse(quote.expiresAt),Date.parse(hold.expiresAt)));
+    const verified=await client.query('select 1 from public.website_booking_sessions s where '+
+      's.session_hash=$1 and s.tenant_id=$2 and s.booking_id=$3 and s.quote_id=$4 and s.site_id=$5 '+
+      'and clock_timestamp()<least(s.expires_at,$6::timestamptz) and not exists ('+
+      'select 1 from public.website_test_attempts a where a.tenant_id=s.tenant_id and a.booking_id=s.booking_id)',
+      [key,tenantId,allocation.bookingId,quoteId,request.siteId,deadline]);
+    if(verified.rowCount!==1)return conflict();
+    return {tenantId,bookingId:allocation.bookingId,hold,quote};
+  });
+}
+
 function runtimeCore(checkoutOrigin:string,options:RuntimeOptions){
   const enabled=new Set(options.siteIds);
   async function step(client:PoolClient,origin:string,request:ScopedCommand,key:string){
@@ -254,7 +283,8 @@ function runtimeCore(checkoutOrigin:string,options:RuntimeOptions){
         const attempt=await client.query('insert into public.website_test_attempts(id,tenant_id,booking_id,quote_id,amount,currency,'+
           'intent_id,state) select $1,$2,$3,$4,$5,$6,$7,$8 where clock_timestamp()<$9::timestamptz',
           [randomUUID(),tenant,allocation.bookingId,quote.id,quote.due,quote.currency,
-            'staging_mock:'+allocation.bookingId,options.simulate?.(quote.id)??'SUCCEEDED',deadline]);
+            'staging_mock:'+allocation.bookingId,
+            command.testInstrument==='declined_test_card'?'FAILED':(options.simulate?.(quote.id)??'SUCCEEDED'),deadline]);
         if(attempt.rowCount!==1||!(await client.query('select clock_timestamp()<$1::timestamptz as timely',[deadline])).rows[0].timely)
           throw new RuntimeProblem('HOLD_EXPIRED');
         state.phase='PROCESSING';

@@ -1,3 +1,4 @@
+import {JourneyCalendar, dateBounds, dateAttributes, validReturnDate, type CalendarDesign} from '@lumin/flow-ui/src/journey-calendar';
 import { formatMoney } from '@lumin/contracts';
 import { journeyVisible, type JourneyContract } from '@lumin/workflow';
 import type { BookingOption, BookingState } from '@lumin/runtime-client';
@@ -54,6 +55,15 @@ export function configurationFields(contract: JourneyContract, answers: Configur
   return fields;
 }
 
+export function updatedConfiguration(state:BookingState, answers:Configuration, id:string, value:Configuration[string]) {
+  const next = {...answers,[id]:value};
+  if (id==='date' && next.return_date && !validReturnDate(state,value,next.return_date)) delete next.return_date;
+  const visible = configurationFields(state.website.contract,next);
+  for (const key of Object.keys(next))
+    if (!visible.some(f=>f.id===key) || next[key]==='') delete next[key];
+  return next;
+}
+
 export function initialConfiguration(state: BookingState) {
   const result: Configuration = {...state.answers};
   for (const s of configurationFields(state.website.contract, result)) {
@@ -74,7 +84,8 @@ export function customerFields(state: BookingState): Field[] {
   return fields;
 }
 
-export function BookingFields({state, fields, values, update, issue}: {
+export function BookingFields({state, fields, values, update, issue, calendar='native'}: {
+  calendar?:CalendarDesign;
   state: BookingState; fields: Field[]; values: Configuration;
   update: (key: string, value: Configuration[string]) => void; issue?: Issue;
 }) {
@@ -83,6 +94,8 @@ export function BookingFields({state, fields, values, update, issue}: {
     if (f.kind === 'note') return <p key={f.id}>{f.label}</p>;
     const value = values[f.id];
     const invalid = issue?.field === f.id;
+    const bounds = f.inputType==='date'
+      ? dateBounds(state,f.kind==='return_date',values.date) : null;
     const hint = f.kind==='mobile_address' && contract.serviceArea
       ? 'Include the street and service area, separated by a comma. Service area · '+contract.serviceArea
       : f.id==='driver_age' ? 'Minimum age · '+f.min
@@ -110,12 +123,14 @@ export function BookingFields({state, fields, values, update, issue}: {
             <option value="">Choose an option</option>
             {f.choices.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}
           </select> :
-          <input {...control} value={String(value ?? '')} min={f.min ?? undefined} max={f.max ?? undefined}
+          <input {...control} value={String(value ?? '')} {...(bounds?dateAttributes(bounds):{min:f.min??undefined,max:f.max??undefined})}
             maxLength={f.inputType==='address' ? 400 : undefined} autoComplete="off"
             type={f.inputType === 'address' ? 'text' : f.inputType === 'phone' ? 'tel' : f.inputType}
             onChange={e=>update(f.id, f.inputType==='number' && Number.isFinite(e.target.valueAsNumber)
               ? e.target.valueAsNumber : e.target.value)}/>}
       </label>}
+      {bounds && calendar!=='native' && <JourneyCalendar design={calendar} bounds={bounds}
+        label={f.label} value={String(value ?? '')} choose={iso=>update(f.id,iso)}/>}
       {hint && <small id={hintId}>{hint}</small>}
     </div>;
   })}</>;

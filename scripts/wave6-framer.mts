@@ -13,7 +13,7 @@ export async function bundleFramer(testBooking=false){
       'import {createRoot} from "react-dom/client";',
       'import JourneyPreview from "./examples/website-adaptation/JourneyPreview.tsx";',
       'const host=document.querySelector("#component");',
-      'createRoot(host).render(<JourneyPreview siteId={host.dataset.siteId}'+(testBooking?' testBooking={true}':'')+'/>);',
+      'createRoot(host).render(<JourneyPreview siteId={host.dataset.siteId} calendar="strip" '+(testBooking?' testBooking={true}':'')+'/>);',
     ].join('\n')},
     bundle:true,format:'esm',platform:'browser',write:false,minify:true,
     define:{'process.env.NODE_ENV':'"production"'},
@@ -62,6 +62,7 @@ export async function exerciseFramer(actions,site,state){
   assert.equal(modules.length,count+1);
   assert.equal(sessions.length,requests+1);
   assert.equal(await tab.locator('lumin-journey-preview').getAttribute('site-id'),siteId);
+  await shell.getByRole('button',{name:'Next week'}).first().waitFor();
   const guests=shell.getByLabel('Guest count',{exact:true});
   const host=shell.getByLabel(site.question,{exact:true});
   await guests.fill('6');

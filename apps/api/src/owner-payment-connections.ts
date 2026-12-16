@@ -1,10 +1,9 @@
 import {z} from 'zod';
 import type {Pool, PoolClient} from 'pg';
 import {
-  PaymentConnectionHealth,
+  OwnerPaymentConnections,
   PaymentConnectionReason,
   PaymentConnectionStatus,
-  ProviderAccountId,
   derivePaymentConnectionHealth,
 } from '@lumin/contracts';
 import {Uuid} from './contracts';
@@ -50,37 +49,7 @@ import {FlowError} from './repository';
  * token or password field, and a test asserts that of every field name.
  */
 
-export const OwnerPaymentConnectionItem = z.object({
-  provider: z.string().min(1).max(60),
-  status: PaymentConnectionStatus,
-  /**
-   * The operational verdict, derived from the stored facts by the ONE authority
-   * in @lumin/contracts. Four values, not a boolean: `degraded` is the state
-   * where money still moves and will strand, which a boolean would erase.
-   */
-  health: PaymentConnectionHealth,
-  /**
-   * The connected account reference, or null when nothing is bound yet. An
-   * identifier, not a credential.
-   */
-  accountId: ProviderAccountId.nullable(),
-  chargesEnabled: z.boolean(),
-  payoutsEnabled: z.boolean(),
-  onboardingComplete: z.boolean(),
-  /** Closed vocabulary. Provider prose never reaches this field. */
-  blockedReason: PaymentConnectionReason.nullable(),
-  /** When the provider was last asked, ISO-8601, or null if never. */
-  lastObservedAt: z.string().nullable(),
-}).strict();
-export type OwnerPaymentConnectionItem = z.infer<typeof OwnerPaymentConnectionItem>;
-
-export const OwnerPaymentConnections = z.object({
-  schemaVersion: z.literal(1),
-  tenantId: Uuid,
-  /** One row per provider; 0006 holds unique (tenant_id, provider). */
-  connections: z.array(OwnerPaymentConnectionItem).max(50),
-}).strict();
-export type OwnerPaymentConnections = z.infer<typeof OwnerPaymentConnections>;
+export {OwnerPaymentConnectionItem, OwnerPaymentConnections} from '@lumin/contracts';
 
 export type OwnerPaymentConnectionsReader = (
   actor: string,
