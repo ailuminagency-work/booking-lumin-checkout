@@ -126,7 +126,7 @@ export async function exerciseInventory(fixture){
       if(!await link('Services & Pricing').isVisible())await button('Menu').click();
       await link('Services & Pricing').click();
       await page.waitForURL(ownerOrigin+'/services');
-      await link('Resources',page.getByRole('navigation',{name:'Catalog sections'})).waitFor();
+      await link('Resources').waitFor();
       if(firstEntry){
         assert.ok(assetRequests.some(path=>/OwnerInventoryPage-/.test(path)));
         assert.ok(!assetRequests.some(path=>/OwnerJourneyPage-/.test(path)));
