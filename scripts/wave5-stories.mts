@@ -178,6 +178,28 @@ export async function detailingJourney(actions){
   await label(await ui.selectStep(question)).fill(mobile);
   await field('Required',await ui.selectStep(question)).check();
   await field('Show when',await ui.selectStep(question)).selectOption('mobile');
+  // Narrow conditional branches at 150% used to wrap a single long question
+  // across more than three screens, hiding the icon and adjacent controls.
+  const fullQuestion='Where should we meet you? '.repeat(8).slice(0,200).trimEnd().padEnd(200,'?');
+  await label(await ui.selectStep(question)).fill(fullQuestion);
+  await page.setViewportSize({width:320,height:850});
+  await button('Canvas').click();
+  await button('Zoom in',canvas).click();
+  await button('Zoom in',canvas).click();
+  await canvas.getByText('150%',{exact:true}).waitFor();
+  await revealed();
+  const currentNode=page.locator('.jc-node[aria-current=true]');
+  assert.equal(await currentNode.locator('strong').textContent(),fullQuestion);
+  assert.equal(await canvas.getByRole('button',{name:fullQuestion}).count(),1);
+  assert.ok(await currentNode.evaluate(node=>node.scrollWidth<=node.clientWidth+1&&
+    document.documentElement.scrollWidth<=window.innerWidth+1));
+  await button('Reset zoom',canvas).click();
+  await currentNode.click();
+  assert.equal(await label(inspector).inputValue(),fullQuestion);
+  await label(inspector).fill(mobile);
+  await page.setViewportSize({width:1280,height:950});
+  assert.equal(writes.length,0);
+  check('A · Maximum-length conditional question fits the 320px map at 150% zoom with its full accessible name and editable inspector text');
   await label(await ui.add('note')).fill('Bring your keys');
   await button('Move up',await ui.selectStep(custom.last())).click();
   assert.equal(await label(await ui.selectStep(custom.first())).inputValue(),'Bring your keys');

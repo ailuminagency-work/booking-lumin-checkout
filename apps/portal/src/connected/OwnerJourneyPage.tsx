@@ -364,6 +364,9 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       <p>{service.name} · Revision {decision==='publish'?snapshot.revision:historical?.revision}</p>
       <p>{snapshot.timezone}{pickup?' · Pickup at '+pickup.name:''}</p>
       <p>New staging sessions will preview this version. The form cannot take bookings or payments. Existing sessions and bookings stay unchanged.</p>
+      {active&&import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true'&&
+        <p><strong>Check your website installation.</strong> Switching versions can stop an existing website form from loading.
+          After confirming, open Website &amp; installation and follow any update instructions.</p>}
       {decision==='rollback'&&<p>Your current draft will be preserved.</p>}
       {decision==='publish'&&validation&&<section className="jc-publication-review">
         <h3 id="jc-reviewed-steps">Validated steps</h3>

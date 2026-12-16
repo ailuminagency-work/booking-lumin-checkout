@@ -131,3 +131,20 @@
 .owner-journey .jc-rule-details ul { margin:0; padding-inline-start:18px; }
 .owner-journey .jc-inspector-body > details { min-width:0; overflow-wrap:anywhere; }
 .owner-journey :is(.jc-step,.jc-node,.jc-inspector-step) > :not(.jc-icon) { min-width:0; overflow-wrap:anywhere; }
+
+/* The map and step list are compact navigation. The inspector retains the
+   entire label, and clamping leaves the accessible button name intact. */
+.owner-journey :is(.jc-step,.jc-node) strong {
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:4;
+  overflow:hidden;
+  overflow-wrap:anywhere;
+}
+.owner-journey .jc-node { container:journey-node / inline-size; }
+@container journey-node (max-width: 150px) {
+  .owner-journey .jc-node > span:nth-child(2) { display:contents; }
+  .owner-journey .jc-node strong { grid-column:1/-1; grid-row:2; }
+  .owner-journey .jc-node small { grid-row:1; grid-column:2; margin-top:0; overflow-wrap:anywhere; }
+  .owner-journey .jc-node .jc-icon { width:23px; height:24px; }
+}

@@ -24,6 +24,7 @@ export async function exerciseWebsites(fixture){
     }
     if(reserve===1)calls++;
   };
+  const journeyWrites=[];
   const contexts=[],trace=[],errors=[],writes=[],sessions=[],modules=[];
   const pageCalls=new WeakMap();
   const faults={drop:false,block:false,read:false,wrongScope:false,customer:false,module:false,validation:false,
@@ -62,6 +63,8 @@ export async function exerciseWebsites(fixture){
       const api=url.origin===apiOrigin,checkout=url.origin===checkoutOrigin;
       const login=auth&&path==='/auth/v1/token',key=owner&&path==='/_portal/session';
       const website=api&&path===ownerEndpoint&&identity;
+      const journey=api&&identity===auto&&(path==='/api/owner-journey'||path==='/api/owner-journey/validate');
+      if(journey&&method==='POST'&&path==='/api/owner-journey')journeyWrites.push(request.postDataJSON().action);
       const analyze=api&&path.startsWith(ownerEndpoint+'/')&&identity;
       const site=syntheticSites.indexOf(url.origin);
       const customer=api&&path===sessionEndpoint;
@@ -71,7 +74,7 @@ export async function exerciseWebsites(fixture){
         if(api)pageCalls.get(tab)?.push(path);
       }
       const local=api?apiLocal:checkout?checkoutLocal:auth?identity.identityLocal:owner?ownerOrigin:site!==-1?websiteLocal+'/'+site:null;
-      if(!local||(!['GET','OPTIONS'].includes(method)&&!(method==='POST'&&(website||analyze||customer||key||login)))||
+      if(!local||(!['GET','OPTIONS'].includes(method)&&!(method==='POST'&&(website||analyze||customer||key||login||journey)))||
         (customer&&request.headers().authorization)||(!identity&&api&&!customer)){
         errors.push('Unexpected destination, credential or mutation');return route.abort();
       }
@@ -194,6 +197,7 @@ export async function exerciseWebsites(fixture){
       button,link,field,keys,inspect,ownerPage,guestPage,signIn,signOutIn,faults,trace,writes,sessions,modules,check,pace,
       pageCalls,revoke:fixture.revoke};
     await exerciseProfiles(actions);
+    assert.deepEqual(journeyWrites,['save','publish']);
     assert.deepEqual(errors,[]);
     assert.equal(trace.filter(event=>event[2]===429).length,0);
     check('Only authorized loopback requests, bounded writes, no rate limits or uncaught browser exceptions');

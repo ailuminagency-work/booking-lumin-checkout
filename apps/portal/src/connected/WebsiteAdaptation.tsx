@@ -193,6 +193,11 @@ export function WebsiteAdaptation({client,journey,version,close,reload}:Props){
     {current&&<>
       <div className="journey-summary">
         <strong>Preview health · {drift?'UPDATE_REQUIRED':locked?'UNKNOWN':current.health}</strong>
+        {!locked&&current.health==='UPDATE_REQUIRED'&&canInstall&&<p role="status">
+          This website needs a new installation. Choose <strong>Install preview</strong>, then replace the old code or Framer site ID.
+          Open the website and choose <strong>Refresh status</strong> here to verify the new preview.
+          Test bookings require authorization for the new site ID.
+        </p>}
         {dirty&&<p>Health applies to the saved style. Changes below are unsaved.</p>}
         <p>Revision {current.revision} · Health reflects a verified server request in the 15 minutes before the last check.
           Open the site to check its appearance. The preview itself does not book or collect payment.</p>
