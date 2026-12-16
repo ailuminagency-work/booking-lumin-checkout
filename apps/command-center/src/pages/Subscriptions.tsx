@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Chart } from "../components/Chart";
-import { DataViewNote, Unavailable } from "../components/PageKit";
+import { DataTable, DataViewNote, SampleOnlyNote, Unavailable, focusFirstControl } from "../components/PageKit";
 import {
   latestMonth,
   months,
@@ -15,17 +15,17 @@ import {
 import { formatCount, usd } from "../lib/format";
 
 /**
- * COMMAND 07 — Subscriptions & plans.
+ * COMMAND 07 — Subscriptions & plans (demo only).
  *
- * The dataset records a plan assignment per business and the resulting
- * subscription revenue per month. It has no billing provider connection, no
- * renewal dates, and no entitlement definitions — those gaps are stated, not
- * faked. Plan changes are a billing action with no authorized workflow here,
- * so no change-plan controls are rendered.
+ * The sample dataset assigns a plan to each fictitious business and derives
+ * subscription revenue per month from those same plans. It has no billing
+ * provider connection, no renewal dates, and no entitlement definitions —
+ * those gaps are stated, not faked. Plan changes are a billing action with no
+ * authorized workflow here, so no change-plan controls are rendered.
  *
  * Scope: `?business=<id>` scopes the directory and the plan detail panel to
- * one recorded business, so the deep link from the directory and the business
- * record carries the exact record id — never a hardcoded sample.
+ * one sample business, so the deep link from the directory and the business
+ * record carries the exact id — never a hardcoded one.
  */
 
 type StateFilter = "all" | "active" | "inactive";
@@ -70,13 +70,18 @@ export default function Subscriptions() {
   const filtersActive =
     search !== "" || stateFilter !== "all" || planFilter !== "all" || Boolean(businessParam);
 
+  const toolbar = useRef<HTMLDivElement>(null);
+
   function clearScope() {
+    // "Show all businesses" and "Clear filters" remove themselves; keep focus in the filter bar.
+    focusFirstControl(toolbar.current);
     const next = new URLSearchParams(params);
     next.delete("business");
     setParams(next, { replace: true });
   }
 
   function clearFilters() {
+    focusFirstControl(toolbar.current);
     setSearch("");
     setStateFilter("all");
     setPlanFilter("all");
@@ -97,9 +102,9 @@ export default function Subscriptions() {
     }));
   }, [directory, plans]);
 
-  // Reconciliation against recorded revenue: the plan assignments of the
-  // businesses that recorded activity in the latest month must equal the
-  // recorded subscription revenue for that month.
+  // Sample-data consistency check, not a provider reconciliation: the sample
+  // generator derives subscription revenue from these same plan assignments,
+  // so the two figures agree by construction.
   const latest = latestMonth();
   const livePlansMinorUnits = tenantDirectory()
     .filter((r) => r.bookings30d > 0)
@@ -112,7 +117,7 @@ export default function Subscriptions() {
       <header className="page-header">
         <h1 id="subscriptions-heading">Subscriptions &amp; plans</h1>
         <p className="page-subtitle">
-          Recorded plan assignments and platform subscription revenue — billing is not connected.
+          Sample plan assignments and subscription revenue — billing is not connected.
         </p>
         <p className="page-actions">
           <a className="btn btn-ghost" href="#plan-details">
@@ -138,12 +143,16 @@ export default function Subscriptions() {
         </div>
       ) : (
         <DataViewNote>
-          Plan assignments are recorded per business. Renewal dates, payment state and provider
-          evidence are not recorded, so they are shown as unavailable and never inferred.
+          In this sample, each business has a plan assignment. Renewal dates, payment state and
+          provider evidence are not part of the sample, so they are shown as not available and never
+          inferred.
         </DataViewNote>
       )}
+      <SampleOnlyNote>
+        Plan assignments for named businesses exist only in the demo&rsquo;s sample dataset.
+      </SampleOnlyNote>
 
-      <div className="toolbar" role="search" aria-label="Filter subscriptions">
+      <div className="toolbar" role="search" aria-label="Filter subscriptions" ref={toolbar}>
         <label className="toolbar-field">
           <span>Search businesses</span>
           <input
@@ -189,8 +198,7 @@ export default function Subscriptions() {
         <span className="toolbar-note">{rows.length} shown</span>
       </div>
 
-      <div className="table-wrap">
-        <table className="data-table">
+      <DataTable label="Sample subscription directory">
           <thead>
             <tr>
               <th>Business</th>
@@ -215,7 +223,7 @@ export default function Subscriptions() {
                   </span>
                 </td>
                 <td>
-                  <Unavailable reason="Renewal dates are not recorded in this dataset." />
+                  <Unavailable compact reason="Renewal dates are not recorded in this dataset." />
                 </td>
                 <td>
                   <Link
@@ -247,14 +255,17 @@ export default function Subscriptions() {
               </tr>
             ) : null}
           </tbody>
-        </table>
-      </div>
+      </DataTable>
+      <p className="panel-note">
+        Renewal: not available for any business — the sample holds no renewal dates and no billing
+        provider is connected.
+      </p>
 
       <div className="panel-grid">
         <article className="panel">
           <h2 className="panel-title">Subscription revenue by month</h2>
           <p className="panel-note">
-            Recorded platform income from plan assignments — {formatCount(directory.length)}{" "}
+            Sample platform income from plan assignments — {formatCount(directory.length)}{" "}
             businesses, trailing 12 months.
           </p>
           <Chart
@@ -269,7 +280,7 @@ export default function Subscriptions() {
                 color: "#5b3df5",
               },
             ]}
-            ariaLabel={`Bar chart of monthly platform subscription revenue for the last 12 months, totaling ${usd(totalSubscriptionRevenue)}`}
+            ariaLabel={`Bar chart of monthly sample subscription revenue for the last 12 months, totaling ${usd(totalSubscriptionRevenue)}`}
           />
         </article>
 
@@ -291,7 +302,7 @@ export default function Subscriptions() {
                   </dd>
                 </div>
                 <div className="kv-row">
-                  <dt>Recorded plan</dt>
+                  <dt>Sample plan</dt>
                   <dd>{usd(scopedRow.planMinorUnits)} / month</dd>
                 </div>
                 <div className="kv-row">
@@ -344,19 +355,18 @@ export default function Subscriptions() {
                 </div>
               </dl>
               <p className="panel-note">
-                Subscription state shown here is the recorded assignment. Payment status, provider
+                Subscription state shown here is the sample assignment. Payment status, provider
                 evidence, and expiry cannot be verified from this dataset and are never inferred.
               </p>
             </>
           ) : (
             <>
-              <div className="table-wrap">
-                <table className="data-table">
+              <DataTable label="Sample plan tiers" compact>
                   <thead>
                     <tr>
                       <th className="num">Plan</th>
                       <th className="num">Businesses assigned</th>
-                      <th className="num">Recorded monthly value</th>
+                      <th className="num">Monthly value (sample)</th>
                       <th>Detail</th>
                     </tr>
                   </thead>
@@ -379,8 +389,7 @@ export default function Subscriptions() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
-              </div>
+              </DataTable>
               <dl className="kv-list">
                 <div className="kv-row">
                   <dt>Entitlements</dt>
@@ -408,13 +417,16 @@ export default function Subscriptions() {
                 </div>
               </dl>
               <p className="panel-note">
-                Recorded reconciliation for {shortMonthLabel(latest)} {latest.slice(0, 4)}: plan
-                assignments of businesses that recorded activity total{" "}
-                <strong>{usd(livePlansMinorUnits)}</strong>; recorded subscription revenue for that
-                month is <strong>{usd(recordedSubscriptionRevenue)}</strong>.{" "}
+                Sample-data consistency check for {shortMonthLabel(latest)} {latest.slice(0, 4)} (not
+                a provider reconciliation): plan assignments of businesses that recorded activity
+                total <strong>{usd(livePlansMinorUnits)}</strong>; the sample subscription revenue for
+                that month is <strong>{usd(recordedSubscriptionRevenue)}</strong>.{" "}
                 {reconciles
                   ? "These agree, so no provider mismatch is indicated by the recorded data."
-                  : "These do not agree — provider evidence would be required before relying on either figure."}
+                  : "These do not agree, so the sample generator is out of step with its own plan list."}{" "}
+                The sample generator derives subscription revenue from these same plan assignments,
+                so this check cannot detect a billing problem, and no billing provider is connected
+                to confirm either figure.
               </p>
             </>
           )}

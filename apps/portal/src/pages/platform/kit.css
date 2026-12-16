@@ -163,6 +163,16 @@
 }
 .kit-hero-link button:hover { background: rgb(255 255 255/24%); transform: scale(1.05) }
 .kit-hero-link button:active { transform: scale(.94) }
+/* The theme's violet focus ring disappears on this navy and violet banner; a white ring stays visible on all of it. */
+.booking-studio .kit-hero :is(a, button):focus-visible { outline-color: #fff }
+/* A narrow banner runs its text under the top-right glow, so the glow softens and the secondary text lightens there.
+   The banner is measured, not the viewport: it is narrow beside the sidebar as well as on a phone. */
+.kit-hero { container-type: inline-size }
+@container (max-width: 760px) {
+  .kit-hero .kit-hero-glow { opacity: .35 }
+  .kit-hero .kit-hero-sub { color: #e6e2ff }
+  .kit-hero .dash-hero-date { color: #cdc3ff }
+}
 
 /* ---------- Cards ---------- */
 .kit-card {
@@ -267,13 +277,14 @@
   transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
 }
 .kit-field :is(input[type="text"], select, textarea):hover { border-color: #cfc9f2; background: #fff }
+/* The focus indicator is an outline, not a shadow, so it is still drawn in forced-colors mode. */
 .kit-field :is(input[type="text"], select, textarea):focus {
-  outline: none;
+  outline: 3px solid #6040e9;
+  outline-offset: 2px;
   background: #fff;
-  border-color: #8b73ff;
-  box-shadow: 0 0 0 4px rgb(139 115 255/16%);
+  border-color: #6040e9;
 }
-.kit-hint { margin: 0; font-size: 12px; line-height: 1.5; color: #8a8db0 }
+.kit-hint { margin: 0; font-size: 12px; line-height: 1.5; color: #5f6389 }
 .kit-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px }
 .kit-name-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap }
 .kit-name-row .kit-field { flex: 1 1 260px }
@@ -292,12 +303,12 @@
 }
 .kit-brand-strip > div { flex: 1; min-width: 0 }
 .kit-brand-strip strong { display: block; font-size: 13.5px; font-weight: 700; color: #1b1747; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.kit-brand-strip small { display: block; margin-top: 2px; font-size: 12px; color: #8a8db0 }
+.kit-brand-strip small { display: block; margin-top: 2px; font-size: 12px; color: #5f6389 }
 
 /* ---------- Read-only facts ---------- */
 .kit-facts { margin: 0; display: grid; gap: 10px }
 .kit-facts > div { display: flex; align-items: center; justify-content: space-between; gap: 12px }
-.kit-facts dt { font-size: 12.5px; color: #8a8db0; font-weight: 550 }
+.kit-facts dt { font-size: 12.5px; color: #5f6389; font-weight: 550 }
 .kit-facts dd { margin: 0; font-size: 13px; font-weight: 650; color: #1b1747; text-align: right }
 .kit-affix {
   display: flex;
@@ -311,7 +322,7 @@
   color: #4a4d78;
   overflow: hidden;
 }
-.kit-affix em { font-style: normal; color: #9a9dbd; flex: none }
+.kit-affix em { font-style: normal; color: #5f6389; flex: none }
 .kit-affix output { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #1b1747 }
 .kit-readonly {
   display: flex;
@@ -325,7 +336,7 @@
   background: #f8f8fd;
 }
 .kit-readonly code { font-size: 12.5px; color: #4a4d78; overflow: hidden; text-overflow: ellipsis }
-.kit-readonly span { font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: #9a9dbd; flex: none }
+.kit-readonly span { font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: #5f6389; flex: none }
 
 /* ---------- Preview strip ---------- */
 .kit-preview {
@@ -344,7 +355,7 @@
   font-weight: 700;
   letter-spacing: .09em;
   text-transform: uppercase;
-  color: #8a8db0;
+  color: #5f6389;
 }
 .kit-preview strong {
   display: block;
@@ -381,7 +392,7 @@
 .kit-switch-row[data-checked="true"] .kit-switch-icon { color: #5b3df5; background: #f0ecff }
 .kit-switch-main { flex: 1; min-width: 0 }
 .kit-switch-main strong { display: block; font-size: 13.3px; font-weight: 650; color: #1b1747 }
-.kit-switch-main small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: #8a8db0 }
+.kit-switch-main small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: #5f6389 }
 .kit-switch {
   position: relative;
   width: 46px;
@@ -429,7 +440,7 @@
 .kit-member:hover { background: #faf9ff; border-color: #eeecfb; transform: translateX(2px) }
 .kit-member-main { flex: 1; min-width: 0; overflow: hidden }
 .kit-member-main strong { display: block; font-size: 13.4px; font-weight: 650; color: #1b1747 }
-.kit-member-main small { display: block; font-size: 12px; color: #8a8db0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.kit-member-main small { display: block; font-size: 12px; color: #5f6389; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .kit-avatar {
   display: inline-grid;
   place-items: center;
@@ -484,7 +495,7 @@
   font-weight: 750;
   letter-spacing: .15em;
   text-transform: uppercase;
-  color: #7d76b8;
+  color: #6c64af;
 }
 .kit-page-head h1 {
   margin: 0;
@@ -493,7 +504,7 @@
   letter-spacing: -.035em;
   color: #15113a;
 }
-.kit-page-sub { margin: 6px 0 0; font-size: 14px; color: #6a6e93; max-width: 64ch }
+.kit-page-sub { margin: 6px 0 0; font-size: 14px; color: #5f6389; max-width: 64ch }
 .kit-page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
 
 .settings-layout {
@@ -526,7 +537,7 @@
   font-weight: 700;
   letter-spacing: .1em;
   text-transform: uppercase;
-  color: #8a8db0;
+  color: #5f6389;
 }
 .settings-nav a {
   display: flex;
@@ -570,17 +581,7 @@
   100% { transform: translate3d(-4%, -6%, 0) scale(1) }
 }
 .settings-nav { animation: kit-rise .5s cubic-bezier(.2,.7,.3,1) both }
-
-@media (prefers-reduced-motion: reduce) {
-  .kit-hero,
-  .kit-card,
-  .settings-nav { animation: none }
-  .kit-hero-glow { animation: none }
-  .kit-btn,
-  .kit-card,
-  .kit-member,
-  .settings-nav a { transition: none }
-}
+/* Reduced motion is handled once, at the end of this file. */
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1280px) {
@@ -656,7 +657,7 @@
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
-.kit-stat-hint { margin-top: 3px; font-size: 12px; line-height: 1.45; color: #8a8db0 }
+.kit-stat-hint { margin-top: 3px; font-size: 12px; line-height: 1.45; color: #5f6389 }
 
 /* ---------- Dashboard lists ---------- */
 .dash-hero-date {
@@ -673,6 +674,8 @@
   gap: 16px;
   align-items: start;
 }
+/* The grid gap already separates the two cards; the stacked-card margin would push the second one down. */
+.dash-columns > .kit-card + .kit-card { margin-top: 0 }
 .dash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px }
 .dash-row {
   display: flex;
@@ -687,7 +690,7 @@
 .dash-row:hover { background: #faf9ff; border-color: #eeecfb; transform: translateX(2px) }
 .dash-row-main { flex: 1; min-width: 0; overflow: hidden }
 .dash-row-main strong { display: block; font-size: 13.4px; font-weight: 650; color: #1b1747 }
-.dash-row-main small { display: block; font-size: 12px; color: #8a8db0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.dash-row-main small { display: block; font-size: 12px; color: #5f6389; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .dash-row-right { display: flex; align-items: center; gap: 10px; flex: none }
 .dash-amount { font-size: 13px; font-weight: 700; color: #1b1747; font-variant-numeric: tabular-nums }
 .dash-timeline { list-style: none; margin: 0; padding: 0; display: grid }
@@ -718,7 +721,7 @@
 }
 .dash-timeline-main { flex: 1; min-width: 0 }
 .dash-timeline-main strong { display: block; font-size: 13px; font-weight: 650; color: #1b1747 }
-.dash-timeline-main small { display: block; margin-top: 1px; font-size: 11.5px; color: #8a8db0 }
+.dash-timeline-main small { display: block; margin-top: 1px; font-size: 11.5px; color: #5f6389 }
 
 @media (max-width: 1100px) {
   .kit-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) }
@@ -763,7 +766,9 @@
   font-weight: 600;
   color: #6a6e93;
 }
-.bk-tabs .tab:hover { background: #f6f5ff; color: #3b2ea8; transform: none }
+.bk-tabs .tab:hover { transform: none }
+/* The selected tab keeps its colours under the pointer, so its white count never sits on the light hover fill. */
+.bk-tabs .tab:not(.tab-active):hover { background: #f6f5ff; color: #3b2ea8 }
 .bk-tabs .tab-active {
   background: linear-gradient(135deg, #6f52ff, #5b3df5);
   color: #fff;
@@ -777,7 +782,7 @@
   background: #eef0fb;
   color: #5b5f86;
 }
-.bk-tabs .tab-active .bk-count { background: rgb(255 255 255/24%); color: #fff }
+.bk-tabs .tab-active .bk-count { background: rgb(255 255 255/14%); color: #fff }
 
 .bk-search {
   display: flex;
@@ -788,7 +793,7 @@
   border-radius: 11px;
   border: 1px solid #dfe1f0;
   background: #fff;
-  color: #8a8db0;
+  color: #5f6389;
   box-shadow: 0 1px 2px rgb(27 23 71/5%);
   transition: border-color .18s ease, box-shadow .18s ease;
 }
@@ -816,7 +821,7 @@
 .bk-customer-main small {
   display: block;
   font-size: 11.5px;
-  color: #8a8db0;
+  color: #5f6389;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -844,4 +849,41 @@
   .bk-toolbar { align-items: stretch }
   .bk-search input { width: 100% }
   .bk-search { flex: 1 }
+}
+
+/* ---------- Reduced motion ----------
+   Kept last so it follows every rule above. No entrance or ambient animation, no transition, and no
+   hover or press movement; a state change such as a switch turning on still happens, at once.
+   A rule added above with an animation or a transition needs its selector here too. */
+@media (prefers-reduced-motion: reduce) {
+  .kit-hero,
+  .kit-hero-glow,
+  .kit-card,
+  .kit-stat,
+  .settings-nav { animation: none }
+  .kit-btn,
+  .kit-hero-link button,
+  .kit-card,
+  .kit-card::before,
+  .kit-field :is(input[type="text"], select, textarea),
+  .kit-switch-row,
+  .kit-switch-icon,
+  .kit-switch,
+  .kit-switch span,
+  .kit-member,
+  .settings-nav a,
+  .settings-nav a svg,
+  .kit-stat,
+  .dash-row,
+  .bk-search,
+  .bk-ref { transition: none }
+  .kit-btn:hover,
+  .kit-btn:active,
+  .kit-hero-link button:hover,
+  .kit-hero-link button:active,
+  .kit-card:hover,
+  .kit-member:hover,
+  .settings-nav a:hover,
+  .kit-stat:hover,
+  .dash-row:hover { transform: none }
 }

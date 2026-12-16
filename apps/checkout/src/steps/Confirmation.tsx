@@ -4,9 +4,8 @@ import { branding, getService } from "../config/demoTenant";
 import { showcaseFor } from "../config/serviceShowcase";
 import { useCheckout } from "../state/checkout";
 import { display } from "../lib/i18n";
-import { requirementsForService } from "../lib/resources";
-import { resourcesById } from "../config/resources";
 import { CheckIcon } from "../components/Icons";
+import { PriceLineList } from "../components/PriceLineList";
 
 /** Basic-format UTC stamp for an iCalendar DTSTART/DTEND value. */
 function icsStamp(iso: string): string {
@@ -19,6 +18,53 @@ function icsStamp(iso: string): string {
 /** Escape per RFC 5545 TEXT (commas and semicolons are structural in iCalendar). */
 function icsText(value: string): string {
   return value.replaceAll("\\", "\\\\").replaceAll(",", "\\,").replaceAll(";", "\\;");
+}
+
+/** What the browser did with a clicked download link, as far as a page can know. */
+type DownloadOutcome = "started" | "not-started" | "unconfirmed";
+
+/** The parts of the Navigation API used below; older browsers have none of it. */
+interface DownloadAnnouncer extends EventTarget {
+  /** Null while the browser withholds navigation events (e.g. an opaque origin). */
+  readonly currentEntry: unknown;
+}
+
+/**
+ * Click a download link and report whether the browser accepted the request.
+ *
+ * A blocked download fails silently: `click()` returns normally whether or not
+ * a file is saved. The one signal the platform offers is the Navigation API,
+ * which announces every accepted `<a download>` click with a `navigate` event
+ * carrying `downloadRequest`, synchronously inside `click()`. A request the
+ * browser drops — a sandboxed preview frame without `allow-downloads`, say —
+ * is never announced. Without that API, or where the browser withholds its
+ * events, the page cannot tell either way ("unconfirmed").
+ */
+function clickDownloadLink(link: HTMLAnchorElement): DownloadOutcome {
+  const scope = window as Window & {
+    navigation?: DownloadAnnouncer;
+    NavigateEvent?: { prototype: object };
+  };
+  const announcer = scope.navigation;
+  const announcesDownloads =
+    scope.NavigateEvent != null && "downloadRequest" in scope.NavigateEvent.prototype;
+  if (!announcer || !announcesDownloads || announcer.currentEntry == null) {
+    link.click();
+    return "unconfirmed";
+  }
+  const announced: Event[] = [];
+  const onNavigate = (event: Event) => {
+    if ((event as Event & { downloadRequest?: string | null }).downloadRequest != null) {
+      announced.push(event);
+    }
+  };
+  announcer.addEventListener("navigate", onNavigate);
+  try {
+    link.click();
+  } finally {
+    announcer.removeEventListener("navigate", onNavigate);
+  }
+  return announced.some((event) => !event.defaultPrevented) ? "started" : "not-started";
 }
 
 /**
@@ -158,18 +204,6 @@ export function Confirmation() {
   const service = getService(booking.selection.serviceId);
   const showcase = showcaseFor(booking.selection.serviceId);
   const paid = addMoney(booking.pricing.total, booking.pricing.deposit);
-  const requirements = requirementsForService(booking.selection.serviceId);
-  const resourceText =
-    requirements.length > 0
-      ? requirements
-          .map(
-            (requirement) =>
-              `${requirement.quantityRequired} × ${
-                resourcesById.get(requirement.resourceId)?.name ?? requirement.resourceId
-              }`,
-          )
-          .join(", ")
-      : null;
   const paymentRecorded = booking.paymentId != null;
 
   /**
@@ -191,7 +225,8 @@ export function Confirmation() {
       "PRODID:-//Booking Lumin Checkout//Demo//EN",
       "BEGIN:VEVENT",
       `UID:${icsText(booking.reference)}@booking-lumin-checkout`,
-      `DTSTAMP:${start}`,
+      // When this file was made (RFC 5545), not when the booking starts.
+      `DTSTAMP:${icsStamp(new Date().toISOString())}`,
       `DTSTART:${start}`,
       `DTEND:${end}`,
       `SUMMARY:${title}`,
@@ -208,10 +243,16 @@ export function Confirmation() {
       link.href = url;
       link.download = `booking-${booking.reference}.ics`;
       document.body.appendChild(link);
-      link.click();
+      const outcome = clickDownloadLink(link);
       link.remove();
       URL.revokeObjectURL(url);
-      setCalendarNote("Calendar file downloaded — open it to add this booking to your calendar.");
+      setCalendarNote(
+        outcome === "started"
+          ? "Calendar file downloaded — open it to add this booking to your calendar."
+          : outcome === "not-started"
+            ? "The calendar file download could not be started in this browser — copy the details above instead."
+            : "Calendar file downloaded — open it to add this booking to your calendar. If no file was saved, this browser blocked the download — copy the details above instead.",
+      );
     } catch {
       setCalendarNote("A calendar file can't be downloaded in this browser — copy the details above instead.");
     }
@@ -228,6 +269,10 @@ export function Confirmation() {
       </div>
       <p className="eyebrow">Confirmation</p>
       <h2 id="confirm-heading">Booking confirmed</h2>
+      <p className="honest-note demo-receipt-note">
+        <strong>Demo receipt.</strong> This is the demo checkout: the payment was simulated
+        and no real payment was taken.
+      </p>
       <p className="muted">
         {paymentRecorded ? "Your simulated payment was verified. " : "No payment record is linked to this reservation. "}
         Keep the reference below for the day of your booking.
@@ -264,12 +309,9 @@ export function Confirmation() {
             <dt>Email</dt>
             <dd>{booking.customer.email}</dd>
           </div>
-          {resourceText && (
-            <div className="receipt-row">
-              <dt>Resource</dt>
-              <dd>{resourceText}</dd>
-            </div>
-          )}
+          {/* No resource row: the booking record assigns no bay or other
+              resource (the demo's resource picture is static preview data), so
+              listing one here would read as an allocation that never happened. */}
           {booking.address && (
             <div className="receipt-row">
               <dt>Address</dt>
@@ -319,19 +361,7 @@ export function Confirmation() {
             </dd>
           </div>
         </dl>
-        {booking.pricing.lines.length > 0 && (
-          <ul className="price-lines">
-            {booking.pricing.lines.map((line, i) => (
-              <li key={`${line.code}-${i}`} className="price-line">
-                <span>
-                  {line.label}
-                  {line.quantity > 1 && <span className="muted"> × {line.quantity}</span>}
-                </span>
-                <span>{display.money(line.amount)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {booking.pricing.lines.length > 0 && <PriceLineList lines={booking.pricing.lines} />}
         <dl className="price-totals">
           <div className="price-total-row">
             <dt>Subtotal</dt>
@@ -348,9 +378,9 @@ export function Confirmation() {
             </div>
           )}
           <div className="price-total-row grand">
-            {/* The confirmed amount is always labelled "Paid"; whether a payment
-                record is linked is stated in the row above, never implied here. */}
-            <dt>{paymentRecorded ? "Paid" : "Total"}</dt>
+            {/* "Paid" (marked as a demo payment) only when a payment record is
+                linked to the booking; otherwise the same amount is the "Total". */}
+            <dt>{paymentRecorded ? <>Paid <span className="demo-payment-tag">(demo — no real payment)</span></> : "Total"}</dt>
             <dd>{display.money(paid)}</dd>
           </div>
         </dl>

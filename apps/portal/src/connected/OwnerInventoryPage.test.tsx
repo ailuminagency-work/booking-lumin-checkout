@@ -4,6 +4,7 @@ import {MemoryRouter} from 'react-router-dom';
 import {type OwnerInventory,type SaveOwnerInventory} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {OwnerInventoryPage} from './OwnerInventoryPage';
+import {within} from '@testing-library/react';
 
 afterEach(cleanup);
 const tenant='41000000-0000-4000-8000-000000000001',id='41000000-0000-4000-8000-000000000002';
@@ -103,6 +104,7 @@ describe('owner inventory controls',()=>{
   });
 });
 
+<<<<<<< HEAD
 const crew:OwnerInventory['resources'][number]={id,name:'Synthetic crew',kind:'crew',mode:'exclusive',capacity:1,turnaroundMinutes:15,
  active:true,maintenance:false,locationId:null,categoryId:null,vehicle:null};
 
@@ -137,4 +139,126 @@ it('supports direct scoped resource route reload and denies staff before a read'
  const denied=start(data,'BUSINESS_STAFF','/services/resources/'+id);
  expect(screen.getByRole('alert')).toHaveTextContent('Only a business owner');
  expect(denied.inventory).not.toHaveBeenCalled();
+=======
+describe('offering readiness checklist',()=>{
+  const bayId='41000000-0000-4000-8000-000000000003';
+  const bay={id:bayId,name:'Bay 1',active:true,maintenance:false,locationId:null,categoryId:null,kind:'bay' as const,
+    mode:'exclusive' as const,capacity:1,turnaroundMinutes:0,vehicle:null};
+  // No description: it is optional and must not count against the offering.
+  const wash={id,name:'Wash',description:'',active:true,price:500,taxRateBp:0,durationMinutes:30,
+    mode:'TIME_SLOT_SERVICE' as const,addons:[],questions:[],capacity:1,turnaroundMinutes:0,resourceId:bayId,
+    locationId:null,categoryId:null,detailing:null,rental:null};
+  const detailing:OwnerInventory={...empty,businessType:'AUTO_DETAILING'};
+  const checklist=()=>within(screen.getByRole('complementary',{name:'Readiness checklist'}));
+  const row=(label:string)=>checklist().getByText(label).closest('li')!;
+  const open=async(data:OwnerInventory)=>{
+    start(data,'BUSINESS_OWNER','/services/'+id);
+    await screen.findByRole('complementary',{name:'Readiness checklist'});
+  };
+  it.each([['under maintenance',{maintenance:true},'maintenance'],['inactive',{active:false},'inactive']] as const)(
+    'shows no tick for resource mapping or activation while the bound resource is %s',async(_state,change,flag)=>{
+      await open({...detailing,services:[wash],resources:[{...bay,...change}]});
+      // The page's own summary reports the resource as blocked, and the checklist agrees with it.
+      expect(screen.getByText('Active')).toBeVisible();
+      expect(screen.getByText(`Bay 1 (${flag}) · No fixed location`)).toBeVisible();
+      expect(row('Resource mapping')).toHaveAttribute('data-state','attention');
+      expect(row('Resource mapping')).toHaveTextContent('No eligible resource is available for this service.');
+      expect(row('Catalog activation')).toHaveAttribute('data-state','attention');
+      expect(row('Catalog activation')).toHaveTextContent('Active, but the catalog reports a blocker');
+      expect(checklist().queryByText('Bound resource saved')).toBeNull();
+      expect(checklist().queryByText('Active in your catalog')).toBeNull();
+    });
+  it('ticks resource mapping and catalog activation when the catalog reports nothing blocked, without asking for the optional description',async()=>{
+    await open({...detailing,services:[wash],resources:[bay]});
+    expect(screen.getByText('Bay 1 · No fixed location')).toBeVisible();
+    expect(row('Resource mapping')).toHaveAttribute('data-state','ready');
+    expect(row('Resource mapping')).toHaveTextContent('Bay 1 · eligible for this offering');
+    expect(row('Catalog activation')).toHaveAttribute('data-state','ready');
+    expect(row('Catalog activation')).toHaveTextContent('Active in your catalog');
+    expect(row('Pricing')).toHaveAttribute('data-state','ready');
+    expect(row('Required details')).toHaveAttribute('data-state','ready');
+    expect(row('Required details')).toHaveTextContent('Name saved · description is optional');
+    expect(checklist().queryByText(/missing/i)).toBeNull();
+    // The catalog flag is named for what it is. Scheduled availability is not derived here.
+    expect(checklist().queryByText('Availability')).toBeNull();
+    expect(checklist().getAllByRole('listitem').map(item=>item.querySelector('strong')?.textContent)).toEqual(
+      ['Required details','Pricing','Resource mapping','Catalog activation']);
+  });
+  it('reports the catalog rule that blocks activating an offering without its required resource',async()=>{
+    const departure={...wash,name:'Sunset cruise',mode:'SCHEDULED_CAPACITY' as const,active:false,resourceId:null,capacity:8};
+    await open({...empty,businessType:'TOURS_EXPERIENCES',services:[departure]});
+    expect(row('Resource mapping')).toHaveAttribute('data-state','attention');
+    expect(row('Resource mapping')).toHaveTextContent('Choose one pooled resource for scheduled capacity.');
+    expect(row('Catalog activation')).toHaveAttribute('data-state','attention');
+    expect(row('Catalog activation')).toHaveTextContent('Not activated');
+  });
+  it('does not tick a price, a resource or an activation that a package outline can never have',async()=>{
+    const outline={...wash,name:'Island weekend',mode:'RESERVATION_GROUP' as const,active:false,price:0,durationMinutes:0,resourceId:null};
+    await open({...empty,businessType:'TOURS_EXPERIENCES',services:[outline]});
+    expect(screen.getByText('This package outline cannot be activated.')).toBeVisible();
+    expect(checklist().getAllByRole('listitem').map(item=>[item.querySelector('strong')?.textContent,item.getAttribute('data-state')])).toEqual(
+      [['Required details','ready'],['Catalog activation','pending']]);
+    expect(row('Catalog activation')).toHaveTextContent('Package outlines cannot be activated');
+  });
+  it('claims nothing for an offering that has not been saved',async()=>{
+    start({...empty,businessType:'TOURS_EXPERIENCES'});
+    await screen.findByLabelText('Name');
+    expect(checklist().getAllByRole('listitem').map(item=>[item.getAttribute('data-state'),item.querySelector('span')?.textContent])).toEqual(
+      Array(4).fill(['pending','Not saved yet']));
+  });
+});
+
+describe('offering section navigation',()=>{
+  // jsdom has no layout, so it does not implement scrollIntoView.
+  const scroll=vi.fn();
+  const sections=()=>within(screen.getByRole('navigation',{name:'Offering sections'}));
+  const names=()=>sections().getAllByRole('button').map(item=>item.textContent);
+  const jump=(name:string)=>fireEvent.click(sections().getByRole('button',{name}));
+  const landed=(name:string|RegExp)=>{
+    const target=screen.getByRole('group',{name});
+    expect(target).toHaveFocus();
+    expect(scroll.mock.instances.at(-1)).toBe(target);
+  };
+  const prepare=()=>{
+    scroll.mockClear();
+    Object.defineProperty(Element.prototype,'scrollIntoView',{configurable:true,writable:true,value:scroll});
+  };
+  afterEach(()=>{delete (Element.prototype as {scrollIntoView?:unknown}).scrollIntoView;});
+  it('lists only the sections rendered for the booking mode and moves focus to the section it jumps to',async()=>{
+    prepare();
+    start({...empty,businessType:'TOURS_EXPERIENCES'});
+    await screen.findByLabelText('Name');
+    const all=['General','Pricing','Options','Questions','Fulfillment'];
+    expect(names()).toEqual(all);
+    for(const [name,section] of [['Pricing',/^Pricing/],['Options','Optional extras'],['Questions','Customer questions'],
+      ['Fulfillment','Fulfillment'],['General','General']] as const){
+      jump(name);
+      landed(section);
+    }
+    expect(scroll).toHaveBeenCalledTimes(5);
+    // A package outline renders none of those sections, so it offers no jump to them.
+    set('Booking mode','RESERVATION_GROUP');
+    expect(screen.getByText(/Save a package outline only/)).toBeVisible();
+    expect(screen.queryByRole('group',{name:/^Pricing/})).toBeNull();
+    expect(names()).toEqual(['General']);
+    jump('General');
+    landed('General');
+    set('Booking mode','SCHEDULED_CAPACITY');
+    expect(names()).toEqual(all);
+  });
+  it('jumps to package options for a detailing package and to allocation for a resource',async()=>{
+    prepare();
+    start({...empty,businessType:'AUTO_DETAILING'});
+    await screen.findByLabelText('Name');
+    expect(screen.getByLabelText('Booking mode')).toHaveValue('CONFIGURABLE_PACKAGE');
+    jump('Options');
+    landed('Package options');
+    cleanup();
+    start({...empty,businessType:'AUTO_DETAILING'},'BUSINESS_OWNER','/services/resources');
+    fireEvent.click(await screen.findByRole('button',{name:'Add resource'}));
+    expect(names()).toEqual(['Allocation']);
+    jump('Allocation');
+    landed('Allocation');
+  });
+>>>>>>> origin/claude/base44-frontend-connect
 });

@@ -1,5 +1,5 @@
-import {useState} from 'react';
-import {Link} from 'react-router-dom';
+import {useEffect,useRef,useState} from 'react';
+import {Link,useLocation} from 'react-router-dom';
 import {formatMoney,type Money,type OperationBooking,type OwnerOperations} from '@lumin/contracts';
 import type {RuntimeClient} from '@lumin/runtime-client';
 import type {Workspace} from './OwnerOperationsPage';
@@ -36,6 +36,7 @@ export function BookingRows({data,rows}:{data:OwnerOperations;rows:HistoryItem[]
 export function BookingIndex({data}:{data:OwnerOperations}){
   const [query,setQuery]=useState(''),[state,setState]=useState(''),[service,setService]=useState('');
   const [date,setDate]=useState(''),[sort,setSort]=useState('soonest');
+  const searchField=useRef<HTMLInputElement>(null);
   const search=query.trim().toLowerCase();
   const offerings=new Map(data.bookings.map(b=>[b.serviceId,b.serviceName]));
   const rows=data.bookings.filter(b=>(!state||state===b.state)&&(!service||b.serviceId===service)
@@ -46,7 +47,7 @@ export function BookingIndex({data}:{data:OwnerOperations}){
       :(Date.parse(a.start)-Date.parse(b.start))*(sort==='soonest'?1:-1));
   return <div data-testid="operations-list">
     <div className="catalog-tools">
-      <label className="catalog-search">Search bookings<input type="search" value={query} onChange={e=>setQuery(e.target.value)}
+      <label className="catalog-search">Search bookings<input ref={searchField} type="search" value={query} onChange={e=>setQuery(e.target.value)}
         placeholder="Reference, customer or resource"/></label>
       <label className="catalog-filter">Booking state<select value={state} onChange={e=>setState(e.target.value)}>
         <option value="">All states</option>
@@ -62,7 +63,9 @@ export function BookingIndex({data}:{data:OwnerOperations}){
         <option value="latest">Latest first</option>
         <option value="customer">Customer name</option>
       </select></label>
-      {(query||date||state||service)&&<button type="button" onClick={()=>{setQuery('');setState('');setService('');setDate('');}}>Clear filters</button>}
+      {/* The button leaves with the filters it clears, so the keyboard goes to the first filter, not the page body. */}
+      {(query||date||state||service)&&<button type="button" onClick={()=>{setQuery('');setState('');setService('');setDate('');
+        searchField.current?.focus();}}>Clear filters</button>}
     </div>
     <p role="status" className="catalog-result">{rows.length?rows.length+' of '+data.bookings.length+' bookings':
       data.bookings.length?'No bookings match these filters.':'No reservations yet. Check Earlier bookings for previous requests.'}</p>
@@ -72,6 +75,25 @@ export function BookingIndex({data}:{data:OwnerOperations}){
 
 export function BookingRecord(props:Workspace&{booking:OperationBooking;client:RuntimeClient['settings']}){
   const {data,booking:b}=props;
+  const {hash}=useLocation();
+  const payment=useRef<HTMLElement>(null);
+  // A plain read never carries a receipt. A receipt marks the snapshot of a
+  // verified save: this record is then remounted and the page moves focus to
+  // its result notice, which must stay there.
+  const [afterSave]=useState(!!data.receipt);
+  // The record is fetched and rendered after navigation, when the browser has
+  // already given up on the #payment fragment (the Payments "Open related
+  // booking" link). Honor it here once the section exists.
+  useEffect(()=>{
+    if(hash!=='#payment'||afterSave)return;
+    // Wait a frame: the page focuses its heading when the records load, and
+    // that parent effect runs after this one.
+    const frame=requestAnimationFrame(()=>{
+      payment.current?.scrollIntoView({block:'start'});
+      payment.current?.focus({preventScroll:true});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[hash,afterSave]);
   const time=(iso:string)=>instantLabel(iso,data.timezone);
   const lead=data.leads.find(l=>l.bookingId===b.id);
   return <div data-testid="operations-detail">
@@ -118,8 +140,8 @@ export function BookingRecord(props:Workspace&{booking:OperationBooking;client:R
           {b.turnaroundUntil&&<div><dt>Turnaround until</dt><dd>{time(b.turnaroundUntil)}</dd></div>}
         </dl>
       </section>}
-      <section id="payment">
-        <h2>Payment</h2>
+      <section id="payment" ref={payment} tabIndex={-1} aria-labelledby="payment-heading">
+        <h2 id="payment-heading">Payment</h2>
         <p>{label(b.paymentState)} · {b.provider}</p>
         <dl>
           {b.pricing.lines.map((line,i)=>{
