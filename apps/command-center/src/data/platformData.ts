@@ -56,6 +56,9 @@ export interface TenantInfo {
   /** ISO date (day precision) the business joined the platform. */
   joinedAt: string;
   currency: "USD";
+  /** Assigned subscription plan (minor units/month). Generated with the
+   *  tenant and used to derive platform subscription revenue. */
+  planMinorUnits: number;
 }
 
 export interface TenantMonthStat {
@@ -364,13 +367,14 @@ function buildDataset(seed: number): PlatformDataset {
 
   return {
     months: MONTHS,
-    tenants: tenants.map(({ id, name, slug, status, joinedAt, currency }) => ({
+    tenants: tenants.map(({ id, name, slug, status, joinedAt, currency, planMinorUnits }) => ({
       id,
       name,
       slug,
       status,
       joinedAt,
       currency,
+      planMinorUnits,
     })),
     tenantMonthly,
     platformRevenue,

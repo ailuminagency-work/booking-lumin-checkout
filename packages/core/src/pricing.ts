@@ -44,6 +44,19 @@ function assertSafe(n: number): void {
   if (!Number.isSafeInteger(n)) invalid("amount exceeds safe integer range");
 }
 
+/** Round an integer amount at a basis-point rate, resolving exact halves toward positive infinity. */
+function applyBasisPoints(amount: number, rate: number): number {
+  assertSafe(amount);
+  assertSafe(rate);
+  if (rate < 0) invalid("basis-point rate must be nonnegative");
+  const product = BigInt(amount) * BigInt(rate);
+  const remainder = product % 10_000n;
+  const rounded = product / 10_000n + (remainder >= 5000n ? 1n : remainder < -5000n ? -1n : 0n);
+  const result = Number(rounded);
+  assertSafe(result);
+  return result;
+}
+
 function price(service: Service, selection: Selection): PriceBreakdown {
   const currency = service.currency;
   const m = (amount: number): Money => ({ amount, currency });
@@ -194,8 +207,7 @@ function price(service: Service, selection: Selection): PriceBreakdown {
     assertSafe(subtotal);
   }
   for (const mul of multipliers) {
-    const next = Math.round((subtotal * mul.bp) / 10000);
-    assertSafe(next);
+    const next = applyBasisPoints(subtotal, mul.bp);
     const delta = next - subtotal;
     if (delta !== 0) {
       lines.push({
@@ -212,8 +224,7 @@ function price(service: Service, selection: Selection): PriceBreakdown {
   // selection, not a negative charge. Reject rather than silently clamp.
   if (subtotal < 0) invalid("selection subtotal is negative");
 
-  const tax = Math.round((subtotal * service.taxRateBp) / 10000);
-  assertSafe(tax);
+  const tax = applyBasisPoints(subtotal, service.taxRateBp);
   const total = subtotal + tax;
   assertSafe(total);
   if (total < 0) invalid("selection total is negative");

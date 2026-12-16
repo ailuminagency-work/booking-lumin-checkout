@@ -42,7 +42,7 @@ export type WebhookEventFilter = z.infer<typeof WebhookEventFilter>;
 
 /** A tenant's registered outbound endpoint + which events it wants. */
 export const WebhookSubscription = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   tenantId: TenantId,
   /** Destination endpoint (tenant-owned). */
   url: z.string().url(),
@@ -69,14 +69,14 @@ export type WebhookSubscription = z.infer<typeof WebhookSubscription>;
  * subscription.
  */
 export const WebhookEventEnvelope = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   /** Canonical event name (reused from EventContract). */
   name: EventNameSchema,
   tenantId: TenantId,
   /** UTC ISO timestamp of when the domain event occurred. */
   occurredAt: z.string().datetime(),
   /** Redacted, PII-minimized payload — never secrets or raw PII (SI-11). */
-  data: z.record(z.unknown()),
+  data: z.record(z.string(), z.unknown()),
 });
 export type WebhookEventEnvelope = z.infer<typeof WebhookEventEnvelope>;
 
@@ -124,8 +124,8 @@ export type DeliveryAttempt = z.infer<typeof DeliveryAttempt>;
  * and whether it has been moved to the dead-letter state.
  */
 export const DeliveryOutcome = z.object({
-  subscriptionId: z.string().uuid(),
-  envelopeId: z.string().uuid(),
+  subscriptionId: z.string().guid(),
+  envelopeId: z.string().guid(),
   /** Stable idempotency key for this (subscription, envelope). */
   idempotencyKey: z.string(),
   status: DeliveryStatus,

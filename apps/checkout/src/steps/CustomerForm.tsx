@@ -1,6 +1,8 @@
-import type { ChangeEvent } from "react";
+import { useEffect, useRef, type ChangeEvent } from "react";
 import { useCheckout } from "../state/checkout";
 import { validateCustomerDraft, type CustomerDraft } from "../state/validation";
+import { getService } from "../config/demoTenant";
+import { ReservationSummary } from "../components/ReservationSummary";
 
 interface FieldProps {
   id: keyof CustomerDraft & string;
@@ -48,15 +50,34 @@ function Field({ id, label, value, error, onChange, type = "text", autoComplete,
 export function CustomerForm() {
   const { state, dispatch } = useCheckout();
   const draft = state.customerDraft;
+  const service = getService(state.selection?.serviceId);
   const showErrors = state.attempted["customer"] === true;
   const issues = showErrors ? validateCustomerDraft(draft).issues : {};
+  const formRef = useRef<HTMLFormElement>(null);
+  // Every failed Continue records a new `attempted` object (the ATTEMPT action),
+  // even when errors are already showing. Keying on it moves focus to the first
+  // invalid field on EVERY failed attempt, not only the first one, so the field
+  // and its error (aria-describedby) are announced each time.
+  const attempts = state.attempted;
+
+  useEffect(() => {
+    if (attempts["customer"] !== true) return;
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [attempts]);
 
   const patch = (p: Partial<CustomerDraft>) => dispatch({ type: "SET_CUSTOMER_DRAFT", patch: p });
 
   return (
     <section aria-labelledby="customer-heading">
-      <h2 id="customer-heading">Your details</h2>
+      <div className="step-layout">
+        <div>
+      <h2 id="customer-heading">Your information</h2>
+      <p className="step-lead">
+        We ask only for what the business needs to fulfil your booking. Name and email are
+        required; phone is optional.
+      </p>
       <form
+        ref={formRef}
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
@@ -90,6 +111,7 @@ export function CustomerForm() {
           type="tel"
           autoComplete="tel"
         />
+        <p className="muted">Include the country code so the business can reach you.</p>
 
         <div className="form-field checkbox-field">
           <input
@@ -158,6 +180,17 @@ export function CustomerForm() {
           </fieldset>
         )}
       </form>
+      <p className="honest-note">
+        <strong>Booking contact only.</strong> This form does not collect marketing consent,
+        payment details or policy acceptance.
+      </p>
+        </div>
+        <div className="step-aside">
+          {service && state.selection && (
+            <ReservationSummary service={service} selection={state.selection} slot={state.slot} />
+          )}
+        </div>
+      </div>
     </section>
   );
 }

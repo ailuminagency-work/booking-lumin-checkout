@@ -1,62 +1,79 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { AvailabilityPage } from "../pages/Availability";
-import { BookingsPage } from "../pages/Bookings";
-import { CheckoutConfigPage } from "../pages/CheckoutConfig";
-import { CustomersPage } from "../pages/Customers";
-import { DashboardPage } from "../pages/Dashboard";
-import { IntegrationsPage } from "../pages/Integrations";
-import { MediaLibraryPage } from "../pages/MediaLibrary";
-import { ResourcesPage } from "../pages/Resources";
-import { ServiceDetailPage, ServicesPage } from "../pages/Services";
-import { SettingsPage } from "../pages/Settings";
-
-const LEGACY: Readonly<Record<string, string>> = {
-  "/availability": "/calendar/availability",
-  "/resources": "/services/resources",
-  "/checkout": "/embed",
-};
-
-/** Kept outside mode-specific content so login/error paths also honor old links. */
-export function LegacyRedirects() {
-  const location = useLocation();
-  const destination = LEGACY[location.pathname.replace(/\/$/, "")];
-  return destination ? <Navigate replace to={{ pathname: destination, search: location.search, hash: location.hash }} /> : null;
-}
+const AvailabilityPage = lazy(() => import("../pages/Availability").then(module => ({ default: module.AvailabilityPage })));
+const BookingsPage = lazy(() => import("../pages/Bookings").then(module => ({ default: module.BookingsPage })));
+const DemoCalendarPage = lazy(() => import("../pages/platform/DemoCalendar").then(module => ({ default: module.DemoCalendarPage })));
+const CheckoutConfigPage = lazy(() => import("../pages/CheckoutConfig").then(module => ({ default: module.CheckoutConfigPage })));
+const CustomersPage = lazy(() => import("../pages/Customers").then(module => ({ default: module.CustomersPage })));
+const DashboardPage = lazy(() => import("../pages/Dashboard").then(module => ({ default: module.DashboardPage })));
+const IntegrationsPage = lazy(() => import("../pages/Integrations").then(module => ({ default: module.IntegrationsPage })));
+const MediaLibraryPage = lazy(() => import("../pages/MediaLibrary").then(module => ({ default: module.MediaLibraryPage })));
+const ResourcesPage = lazy(() => import("../pages/Resources").then(module => ({ default: module.ResourcesPage })));
+const ServiceDetailPage = lazy(() => import("../pages/Services").then(module => ({ default: module.ServiceDetailPage })));
+const ServicesPage = lazy(() => import("../pages/Services").then(module => ({ default: module.ServicesPage })));
+const TemplatesPage = lazy(() => import("../pages/Services").then(module => ({ default: module.TemplatesPage })));
+const SettingsPage = lazy(() => import("../pages/Settings").then(module => ({ default: module.SettingsPage })));
+const LeadsPage = lazy(() => import("../pages/platform/Leads").then(module => ({ default: module.LeadsPage })));
+const PaymentsPage = lazy(() => import("../pages/platform/Payments").then(module => ({ default: module.PaymentsPage })));
+const DocumentsPage = lazy(() => import("../pages/platform/Documents").then(module => ({ default: module.DocumentsPage })));
+const CommunicationsPage = lazy(() => import("../pages/platform/Communications").then(module => ({ default: module.CommunicationsPage })));
+const PoliciesPage = lazy(() => import("../pages/platform/Policies").then(module => ({ default: module.PoliciesPage })));
+const OperatorPage = lazy(() => import("../pages/platform/Operator").then(module => ({ default: module.OperatorPage })));
+const AnalyticsPage = lazy(() => import("../pages/platform/Analytics").then(module => ({ default: module.AnalyticsPage })));
+const WorkforcePage = lazy(() => import("../pages/platform/Workforce").then(module => ({ default: module.WorkforcePage })));
+const BookingJourneyComposerPage = lazy(() => import("../pages/platform/BookingJourneyComposer").then(module => ({ default: module.BookingJourneyComposerPage })));
 
 export function UnavailablePage({ title, children }: { title: string; children?: ReactNode }) {
   return <section><h1>{title}</h1><p role="status">This section is not available yet.</p><p>No changes can be made here. Existing bookings and settings are unchanged.</p>{children}</section>;
 }
 
-export function PortalRoutes({ mode, bookings, services, embed, workers }: { mode: "demo" | "connected"; bookings?: ReactNode; services?: ReactNode; embed?: ReactNode; workers?: ReactNode }) {
+export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, analytics, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; analytics?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
   const demo = mode === "demo";
+  const location=useLocation();
   const page = (title: string, content: ReactNode) => demo ? content : <UnavailablePage title={title} />;
-  return <Routes>
-    <Route index element={demo ? <DashboardPage /> : <section><h1>Dashboard</h1><p>Use Bookings to review unconfirmed requests or Services to manage the connected simple-service catalog. Dashboard metrics are not available yet.</p><p><Link to="/bookings">View requests</Link> · <Link to="/services">View services</Link></p></section>} />
-    <Route path="bookings" element={demo ? <BookingsPage /> : bookings} />
-    <Route path="bookings/:bookingId" element={<UnavailablePage title="Booking detail" />} />
-    <Route path="calendar" element={<UnavailablePage title="Calendar">{demo && <p><Link to="/calendar/availability">View demo availability settings</Link></p>}</UnavailablePage>} />
-    <Route path="calendar/availability" element={page("Availability settings", <AvailabilityPage />)} />
+  return <Suspense fallback={<p role="status" aria-live="polite">Loading page…</p>}><Routes>
+    <Route index element={demo ? <DashboardPage /> : dashboard ?? <section><h1>Dashboard</h1><p>Use Bookings to review bookings and requests or Services to manage the connected simple-service catalog. Dashboard metrics are not available yet.</p><p><Link to="/bookings">View bookings</Link> · <Link to="/services">View services</Link></p></section>} />
+    <Route path="bookings" element={demo ? <BookingsPage /> : operations ?? bookings} />
+    {operations&&<Route path="bookings/legacy" element={bookings}/>}
+    <Route path="bookings/:bookingId" element={operations ?? (!demo&&bookingDetail?bookingDetail:<UnavailablePage title="Booking detail" />)} />
+    <Route path="calendar" element={calendar??page("Calendar", <DemoCalendarPage />)} />
+    <Route path="calendar/availability" element={calendar??page("Availability settings", <AvailabilityPage />)} />
+    {calendar&&<Route path="settings/availability" element={calendar} />}
     <Route path="calendar/*" element={<UnavailablePage title="Calendar" />} />
+    <Route path="workers" element={workers ?? page("Workforce", <WorkforcePage />)} />
     <Route path="workers/*" element={workers ?? <UnavailablePage title="Workers" />} />
-    <Route path="customers" element={page("Customers", <CustomersPage />)} />
-    <Route path="customers/:customerId" element={<UnavailablePage title="Customer detail" />} />
-    <Route path="services" element={demo ? <><p><Link to="/services/resources">Resources</Link> · <Link to="/services/templates">Templates</Link></p><ServicesPage /></> : services} />
+    <Route path="leads" element={operations ?? page("Leads", <LeadsPage />)} />
+    <Route path="payments" element={payments ?? page("Payments", <PaymentsPage />)} />
+    <Route path="payments/:paymentId" element={payments ?? page("Payment details", <PaymentsPage />)} />
+    <Route path="documents" element={<DocumentsPage connected={!demo} />} />
+    <Route path="communications" element={page("Communications", <CommunicationsPage />)} />
+    <Route path="policies" element={page("Policies & Agreements", <PoliciesPage />)} />
+    <Route path="operator" element={page("Booking Lumin Operator AI", <OperatorPage />)} />
+    <Route path="analytics" element={analytics ?? page("Analytics", <AnalyticsPage />)} />
+    {/* The connected composer answers at /embed; the demo composer's path leads there instead of a dead end. */}
+    <Route path="booking-journey" element={!demo&&journey?<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}}/>:demo?<BookingJourneyComposerPage/>:<UnavailablePage title="Booking Journey"><p>The connected journey editor requires an enabled owner journey service, inventory and calendar. The local example cannot save to this business.</p>{embed&&<Link to="/embed">Open existing booking forms</Link>}</UnavailablePage>} />
+    <Route path="customers" element={operations ?? page("Customers", <CustomersPage />)} />
+    <Route path="customers/:customerId" element={operations ?? <UnavailablePage title="Customer detail" />} />
+    <Route path="leads/:leadId" element={operations ?? <UnavailablePage title="Lead detail" />} />
+    {!demo && inventory ? <Route path="services/*" element={inventory} /> : <>
+    <Route path="services" element={demo ? <ServicesPage /> : services} />
     {/* Static destinations must not be mistaken for a service identifier. */}
     <Route path="services/resources" element={page("Resources", <ResourcesPage />)} />
-    <Route path="services/templates" element={page("Templates", <ServicesPage />)} />
+    <Route path="services/templates" element={page("Templates", <TemplatesPage />)} />
     <Route path="services/new" element={<UnavailablePage title="Create service" />} />
     <Route path="services/:serviceId" element={page("Service detail", <ServiceDetailPage />)} />
+    </>}
     <Route path="pricing/*" element={<UnavailablePage title="Pricing" />} />
     <Route path="invoices/*" element={<UnavailablePage title="Invoices" />} />
-    <Route path="embed" element={demo ? <CheckoutConfigPage /> : embed ?? <UnavailablePage title="Embed Builder" />} />
+    <Route path="embed" element={demo ? <CheckoutConfigPage /> : journey ?? embed ?? <UnavailablePage title="Embed Builder" />} />
+    {journey&&<Route path="embed/legacy" element={embed??<UnavailablePage title="Booking Form" />}/>}
     <Route path="embed/*" element={<UnavailablePage title="Embed Builder" />} />
-    <Route path="media" element={page("Media", <MediaLibraryPage />)} />
-    <Route path="integrations" element={page("Integrations", <IntegrationsPage />)} />
+    <Route path="media" element={demo?<MediaLibraryPage/>:<UnavailablePage title="Media library"><p>Connected file storage, uploads and asset usage are not supported by the current runtime contract.</p></UnavailablePage>} />
+    <Route path="integrations" element={!demo&&connectedIntegrations?<Navigate replace to="/settings/integrations"/>:page("Integrations", <IntegrationsPage />)} />
     <Route path="integrations/*" element={<UnavailablePage title="Integrations" />} />
-    <Route path="settings" element={page("Settings", <SettingsPage />)} />
-    <Route path="settings/business" element={page("Business settings", <SettingsPage />)} />
-    <Route path="settings/*" element={<UnavailablePage title="Settings" />} />
+    <Route path="settings" element={demo?<SettingsPage />:settings??<UnavailablePage title="Settings" />} />
+    <Route path="settings/business" element={demo?<SettingsPage />:settings??<UnavailablePage title="Business settings" />} />
+    <Route path="settings/*" element={!demo&&settings?settings:<UnavailablePage title="Settings" />} />
     <Route path="*" element={<section><h1>Page not found</h1><Link to="/">Return to Dashboard</Link></section>} />
-  </Routes>;
+  </Routes></Suspense>;
 }

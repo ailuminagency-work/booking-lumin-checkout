@@ -1,0 +1,10 @@
+.journey-photos { display:grid; min-width:0; gap:10px; margin:0 0 18px; }
+.journey-photos figure { position:relative; margin:0; border-radius:var(--site-radius,14px); overflow:hidden; }
+.journey-photos figure img { display:block; width:100%; height:clamp(150px,38vw,345px); object-fit:cover; }
+.journey-photos figcaption { position:absolute; background:#142332dd; bottom:12px; right:12px; padding:5px 11px; border-radius:24px; color:white; font:600 13px/1.5 system-ui; }
+.journey-photos .photo-rail { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; }
+.journey-photos .photo-rail button { display:block; padding:2px; min-width:0; border-radius:10px; min-height:44px; cursor:pointer; background:transparent; border:2px solid transparent; }
+.journey-photos .photo-rail button[aria-pressed=true] {border-color:var(--site-primary,#423bb0);}
+.journey-photos .photo-rail button:focus-visible {outline:2px solid var(--site-text,#22345a); outline-offset:2px;}
+.journey-photos .photo-rail img {display:block; width:100%; height:clamp(44px,8vw,72px); border-radius:6px; object-fit:cover; }
+@media(prefers-reduced-motion:no-preference){.journey-photos .photo-rail button{transition:border-color .16s ease;}}

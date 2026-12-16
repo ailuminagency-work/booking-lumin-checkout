@@ -1,0 +1,52 @@
+{
+  "status": "PASS",
+  "scope": "Built Portal, synthetic login with authenticated membership reads, loopback API, test providers and disposable PostgreSQL",
+  "portalSha256": "92065650cb940debdbaf1750b4dc4a1645fe42135b7b7ecb988f13986b543188",
+  "checks": [
+    "A · Invalid phone refused and Cancel restores verified value",
+    "A · Normalized phone reconciles in UI, API, SQL, reload and fresh login",
+    "A · Name, contact, website, normalized locale and explicitly approved timezone persist",
+    "A · Concurrent change wins over stale form and can be reloaded",
+    "A · Request lost before send cannot claim a successful save",
+    "A · Lost reply after commit recovers persisted phone",
+    "A · Read outage stays bounded and retries successfully",
+    "B · Second location persists with an authoritative identity",
+    "B · Edit and activation preserve the location ID",
+    "B · Saved booking defaults and Wave 1 website source survive navigation",
+    "C · Payment cancellation and denial never imply authorization",
+    "C · Keyboard authorization persists verified payment state across reload",
+    "C · Revocation removes active status and reconnect requires fresh verification",
+    "C · Lost provider receipt hides prior connection health until verified read",
+    "D · Calendar timeout is unknown through reload and only recovers after verification",
+    "D · Independent email and SMS state, malformed response cannot claim email verification",
+    "D · SMS disconnect persists independently",
+    "E · Unauthenticated, staff and foreign mutations rejected, PKCE mismatch and callback replay fail closed",
+    "E · Direct integrations alias routes to the verified calendar connection",
+    "E · Staff UI blocks connection edits and staff and foreign settings writes are rejected",
+    "E · Calendar locks timezone, revoked owner session clears data and cannot save",
+    "E · No unexpected destinations, runtime errors or sensitive responses observed"
+  ],
+  "layouts": [
+    "settings",
+    "business",
+    "edit-business",
+    "add-location",
+    "locations",
+    "booking-defaults",
+    "website",
+    "payment-authorization",
+    "payment-connected",
+    "payment-revoked",
+    "calendar-timeout",
+    "notifications",
+    "integrations"
+  ],
+  "postgres": {
+    "version": "18.6",
+    "head": "0163_provider_settings.sql",
+    "migrations": 161
+  },
+  "providerIntegrationPassed": true,
+  "chromium": "160.0.8195.19",
+  "noUnexpectedDomainWrites": true
+}

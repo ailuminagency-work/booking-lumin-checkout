@@ -1,0 +1,214 @@
+/* Connected customer request surface.
+   Presentation only. It reuses the shared checkout Journey shell (deep navy/slate
+   header, white cards, accent primary action with white text) and adds layout for
+   this single-card request form. No pricing, availability, status or branding is
+   introduced here. The demo wizard's own rules (15px text, mint gradient, dark
+   label ink) are scoped to .demo-wizard and do not reach this page. */
+
+.checkout-shell.connected-request {
+  display: block;
+  min-width: 0;
+}
+
+/* Header: eyebrow + page title, with the honest preview pill alongside. */
+.checkout-shell.connected-request .checkout-header {
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.checkout-shell.connected-request .customer-brand-copy {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.checkout-shell.connected-request .customer-brand-copy p {
+  margin: 0 0 4px;
+  color: #e0d8fa;
+  font-size: 0.69rem;
+  font-weight: 650;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+.checkout-shell.connected-request .checkout-header h1 {
+  color: #fff;
+  font-size: clamp(1.12rem, 3.6vw, 1.4rem);
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+.checkout-shell.connected-request .customer-preview-label {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  padding: 5px 9px;
+  border: 1px solid #ffffff4a;
+  border-radius: 999px;
+  color: #f4edff;
+  font-size: 0.69rem;
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* Body: one column of white cards on the Journey's soft page. */
+.checkout-shell.connected-request .request-body {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.checkout-shell.connected-request .request-lead {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.93rem;
+  line-height: 1.55;
+}
+.checkout-shell.connected-request .request-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Honest states: loading, empty catalog and failures stay plain text cards. */
+.checkout-shell.connected-request .request-status,
+.checkout-shell.connected-request .request-empty {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.checkout-shell.connected-request .request-alert {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid #f0d3d0;
+  border-left: 4px solid var(--danger);
+  border-radius: 12px;
+  background: #fdf1f0;
+  color: #8d3a36;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* Form fields keep the current labels and order; only the surfaces change. */
+.checkout-shell.connected-request .request-form { min-width: 0; }
+.checkout-shell.connected-request .request-fields {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.checkout-shell.connected-request .request-fields:disabled { opacity: 0.72; }
+.checkout-shell.connected-request .request-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.checkout-shell.connected-request .request-field-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.checkout-shell.connected-request .request-field input,
+.checkout-shell.connected-request .request-field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 50px;
+  padding: 10px 14px;
+  /* A resting edge of at least 3:1 (4.3:1 on the card, 4.0:1 on the field fill);
+     the hairline --line was 1.3:1, so the fields had no visible boundary. */
+  border: 1px solid #7c7694;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  /* Never under 16px: iOS Safari zooms the page into a smaller focused field. */
+  font-size: max(16px, 1rem);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.checkout-shell.connected-request .request-field select { cursor: pointer; }
+.checkout-shell.connected-request .request-field input:focus,
+.checkout-shell.connected-request .request-field select:focus {
+  background: #fff;
+  border-color: #393063;
+}
+.checkout-shell.connected-request .request-submit {
+  width: 100%;
+  margin-top: 2px;
+}
+
+/* Saved-but-unconfirmed receipt: same words, card treatment. */
+.checkout-shell.connected-request .request-receipt { gap: 10px; }
+.checkout-shell.connected-request .request-receipt h2 {
+  margin: 0;
+  font-size: clamp(1.3rem, 3.4vw, 1.7rem);
+  line-height: 1.2;
+}
+.checkout-shell.connected-request .request-receipt p {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+.checkout-shell.connected-request .request-reference strong {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 1px dashed #cbc0f1;
+  border-radius: 10px;
+  background: #f5f3ff;
+  color: #33265f;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+.checkout-shell.connected-request .request-receipt .request-note {
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+/* Tablet and up: name and email share a row; everything else stays full width. */
+@media (min-width: 640px) {
+  .checkout-shell.connected-request .request-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 18px;
+  }
+  .checkout-shell.connected-request .request-field-wide,
+  .checkout-shell.connected-request .request-submit { grid-column: 1 / -1; }
+  .checkout-shell.connected-request .request-submit { justify-self: stretch; }
+}
+
+/* A single request card does not need the wide desktop wizard shell. */
+@media (min-width: 900px) {
+  .checkout-card.checkout-shell.connected-request {
+    max-width: 720px;
+    margin-inline: auto;
+  }
+}
+
+@media (max-width: 599px) {
+  .checkout-shell.connected-request .request-panel { padding: 16px; }
+  .checkout-shell.connected-request .checkout-header h1 { font-size: 1.2rem; }
+  .checkout-shell.connected-request .customer-preview-label { font-size: 0.66rem; }
+}

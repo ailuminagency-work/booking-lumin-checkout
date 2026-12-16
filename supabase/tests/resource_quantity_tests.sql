@@ -55,5 +55,58 @@ select pg_temp.assert((select quantity=1 from public.resource_reservations where
 select pg_temp.assert((select bool_and(state='draft') from public.bookings),'no confirmation');
 select pg_temp.assert((select count(*)=0 from public.payments),'no payment');
 reset role;
+
+-- Single-vehicle rental intervals share the same half-open resource writer.
+insert into public.resources(id,tenant_id,name,kind,capacity) values
+ ('a2000000-0000-4000-8000-000000000003','a2000000-0000-4000-8000-000000000001','Synthetic rental vehicle','vehicle',1);
+insert into public.bookings(id,tenant_id,reference,slot_start,slot_end,idempotency_key)
+ select ('a2000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,
+        'a2000000-0000-4000-8000-000000000001','RENTAL-INTERVAL-'||n,starts_at::timestamptz,ends_at::timestamptz,'rental-interval-fixture-'||n
+ from (values
+  (20,'2035-01-01T10:00:00Z','2035-01-01T12:00:00Z'),
+  (21,'2035-01-01T10:30:00Z','2035-01-01T11:30:00Z'),
+  (22,'2035-01-01T09:30:00Z','2035-01-01T12:30:00Z'),
+  (23,'2035-01-01T09:00:00Z','2035-01-01T10:30:00Z'),
+  (24,'2035-01-01T11:30:00Z','2035-01-01T13:00:00Z'),
+  (25,'2035-01-01T09:00:00Z','2035-01-01T10:00:00Z'),
+  (26,'2035-01-01T12:00:00Z','2035-01-01T13:00:00Z'),
+  (30,'2035-11-04T01:15:00-07:00','2035-11-04T01:15:00-08:00'),
+  (31,'2035-11-04T01:15:00-08:00','2035-11-04T02:15:00-08:00'),
+  (32,'2035-11-04T08:45:00Z','2035-11-04T09:45:00Z')
+ ) as requests(n,starts_at,ends_at);
+create function pg_temp.reserve_vehicle(n integer) returns text language sql as $$
+ select reservation.result
+ from public.bookings b
+ cross join lateral public.reserve_resource(
+  b.tenant_id,'a2000000-0000-4000-8000-000000000003',b.slot_start,b.slot_end,b.id,interval '5 minutes'
+ ) as reservation
+ where b.id=('a2000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
+   and b.tenant_id='a2000000-0000-4000-8000-000000000001'
+$$;
+set local role service_role;
+select pg_temp.assert(pg_temp.reserve_vehicle(20)='GRANTED','vehicle initial rental');
+select pg_temp.assert(pg_temp.reserve_vehicle(21)='NO_CAPACITY','vehicle candidate contained by initial rental');
+select pg_temp.assert(pg_temp.reserve_vehicle(22)='NO_CAPACITY','vehicle candidate contains initial rental');
+select pg_temp.assert(pg_temp.reserve_vehicle(23)='NO_CAPACITY','vehicle partial overlap before pickup');
+select pg_temp.assert(pg_temp.reserve_vehicle(24)='NO_CAPACITY','vehicle partial overlap after pickup');
+select pg_temp.assert(pg_temp.reserve_vehicle(25)='GRANTED','vehicle touching at pickup');
+select pg_temp.assert(pg_temp.reserve_vehicle(26)='GRANTED','vehicle touching at return');
+select pg_temp.assert(pg_temp.reserve_vehicle(30)='GRANTED','vehicle rental across repeated local wall time');
+select pg_temp.assert(pg_temp.reserve_vehicle(32)='NO_CAPACITY','vehicle overlapping repeated-hour rental');
+select pg_temp.assert(pg_temp.reserve_vehicle(31)='GRANTED','vehicle adjacent at second local wall time');
+select pg_temp.assert((
+ select array_agg(b.reference::text order by b.reference)=array[
+  'RENTAL-INTERVAL-20','RENTAL-INTERVAL-25','RENTAL-INTERVAL-26','RENTAL-INTERVAL-30','RENTAL-INTERVAL-31'
+ ] and bool_and(r.status='held' and r.quantity=1 and r.slot_start=b.slot_start and r.slot_end=b.slot_end)
+ from public.resource_reservations r join public.bookings b on b.id=r.booking_id
+ where r.tenant_id='a2000000-0000-4000-8000-000000000001' and r.resource_id='a2000000-0000-4000-8000-000000000003'
+),'vehicle persisted only predetermined winners with exact intervals and units');
+select pg_temp.assert((
+ select slot_start='2035-11-04T08:15:00Z' and slot_end='2035-11-04T09:15:00Z'
+ from public.resource_reservations where booking_id='a2000000-0000-4000-8000-000000000030'
+),'vehicle repeated wall time persisted as two distinct instants');
+select pg_temp.assert((select bool_and(state='draft') from public.bookings),'vehicle holds did not confirm bookings');
+select pg_temp.assert((select count(*)=0 from public.payments),'vehicle holds did not create payments');
+reset role;
 rollback;
 \echo 'RESOURCE QUANTITY TESTS PASS'

@@ -1,5 +1,5 @@
 import {z} from 'zod';
-const id=z.string().uuid();
+const id=z.string().guid();
 export const RosterVersion=z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 export const RosterExpectedVersion=z.number().int().min(1).max(Number.MAX_SAFE_INTEGER-1);
 const pgText=(s:string)=>!Array.from(s).some(c=>c==='\u0000'||(c.length===1&&c.charCodeAt(0)>=0xd800&&c.charCodeAt(0)<=0xdfff));

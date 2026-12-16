@@ -1,0 +1,131 @@
+/* Customer Journey presentation. Scope to checkout cards that opt in. */
+.checkout-root:has(.checkout-shell) {
+  background: radial-gradient(ellipse at 50% 0, #eae5fb, transparent 58%), #f4f2fa;
+}
+
+.checkout-shell {
+  --ink: #22223b;
+  --ink-soft: #514e66;
+  --line: #e6e1ef;
+  --surface: #f8f7fc;
+  --accent-tint: #f8f7fc;
+  --shadow-md: 0 20px 50px #24194418;
+  min-width: 0;
+  /* break-word, not anywhere: a word is only split when it cannot fit on a line
+     of its own. "anywhere" also shrinks every flex cell below its longest word,
+     so amounts and short labels beside other text split mid-word on phones
+     ("$150.0 / 0", "Whe / n"). */
+  overflow-wrap: break-word;
+}
+
+/* Free-text values (names, emails, addresses, references) can be one long
+   unbroken string. These cells may break anywhere so they shrink inside their
+   row; the labels and amounts beside them keep whole words. */
+.checkout-shell .receipt-row dd,
+.checkout-shell .pay-summary-title,
+.checkout-shell .ticket-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checkout-shell .checkout-header {
+  background: linear-gradient(120deg, #211d40, #393063);
+}
+.checkout-shell .checkout-header h1 { color: #fff; line-height: 1.25; }
+.checkout-shell .logo {
+  background: color-mix(in srgb, var(--accent), white 20%);
+  color: #211d40;
+}
+.customer-brand-copy { flex: 1; min-width: 0; }
+.customer-brand-copy p {
+  margin: 0 0 3px;
+  color: #e0d8fa;
+  font-size: .69rem;
+  font-weight: 650;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+}
+.customer-preview-label {
+  padding: 5px 9px;
+  border: 1px solid #ffffff4a;
+  border-radius: 999px;
+  color: #f4edff;
+  font-size: .69rem;
+  text-align: center;
+}
+.checkout-shell .progress { margin-bottom: 24px; }
+.checkout-shell .progress li { border-color: var(--line); }
+.checkout-shell .progress [aria-current="step"] {
+  background: #eee9ff;
+  border-color: #cbc0f1;
+  color: #422d81;
+  box-shadow: none;
+}
+.checkout-shell h2 {
+  font-size: clamp(1.62rem, 4vw, 2.4rem);
+  line-height: 1.12;
+  margin-top: 0;
+}
+.checkout-shell .step-lead { margin-bottom: 16px; }
+/* The fill of every shell's primary button: the demo wizard's (dark ink from
+   .demo-wizard in styles.css) and the connected request page's (white label). */
+.checkout-shell .btn.primary {
+  background: color-mix(in srgb, var(--accent), #fff 6%);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 29%, transparent);
+}
+.checkout-shell :focus-visible {
+  outline: 3px solid #5d48ab;
+  outline-offset: 3px;
+}
+.checkout-shell .step-layout > * { min-width: 0; }
+.checkout-shell .selection-step + .wizard-controls { position: static; }
+.checkout-shell :is(.calendar-day.selected, .slot-btn.selected) {
+  color: #102d30;
+  background: var(--accent);
+}
+.checkout-shell .calendar-day { border-radius: 10px; }
+.checkout-shell .reserve-summary,
+.checkout-shell .pay-summary { border: 1px solid var(--line); }
+.checkout-shell .pay-summary { margin-top: 0; }
+.checkout-shell .reserve-summary-row { flex-wrap: wrap; }
+.checkout-shell .reserve-summary-row dd { margin-inline-start: auto; }
+.checkout-shell .payment-method[role="group"] {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  background: var(--surface);
+}
+.checkout-shell .payment-method .section-head { margin: 0; }
+.checkout-shell .payment-method .section-head h3 { display: flex; align-items: center; gap: 7px; }
+.checkout-shell .payment-method p { margin: 0; }
+.checkout-shell .pay-summary h3 { margin: 0 0 12px; font-size: 1rem; }
+.checkout-shell .receipt { max-width: 620px; margin-inline: auto; }
+.quote-layout { display: grid; gap: 16px; align-items: start; }
+.quote-layout .price-breakdown { margin: 0; min-width: 0; }
+.quote-step .link-btn { min-height: 44px; }
+
+@media (min-width: 600px) {
+  .checkout-card.checkout-shell { max-width: 740px; }
+}
+@media (min-width: 900px) {
+  .checkout-card.checkout-shell { max-width: 1080px; }
+  .checkout-shell .step-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  }
+  .checkout-shell .step-aside { top: 24px; }
+  .quote-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+}
+@media (max-width: 599px) {
+  .checkout-shell .checkout-header { gap: 9px; }
+  .checkout-shell .progress { gap: 5px; }
+  .checkout-shell .progress li { padding: 4px 8px; }
+}
+
+@media print {
+  .checkout-root:has(.receipt) { display: block; padding: 0; background: white; }
+  .checkout-shell:has(.receipt) { max-width: none; padding: 0; box-shadow: none; border: 0; }
+  .checkout-shell:has(.receipt) :is(.checkout-header, nav, .receipt-actions, .what-next-block, .receipt-check) { display: none; }
+  .checkout-shell .receipt .ticket { break-inside: avoid; box-shadow: none; }
+}

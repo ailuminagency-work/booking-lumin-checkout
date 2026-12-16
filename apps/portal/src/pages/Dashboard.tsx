@@ -1,6 +1,4 @@
-import { Link } from "react-router-dom";
 import { usePortal } from "../components/PortalProvider";
-import { EmptyState, PageHeader, STATE_LABELS, StateBadge } from "../components/ui";
 import { fmtDateTime, fmtMoney, fmtSlot } from "../data/i18n";
 import {
   countUpcomingBookings,
@@ -11,6 +9,7 @@ import {
   getWeekConfirmedRevenue,
   listRecentEvents,
 } from "../data/api";
+import { DashboardView, dashboardGreeting, type DashboardViewModel } from "./DashboardView";
 
 const EVENT_LABELS: Record<string, string> = {
   "booking.created": "Booking created",
@@ -23,104 +22,93 @@ const EVENT_LABELS: Record<string, string> = {
   "tenant.settings_updated": "Settings updated",
 };
 
+const EVENT_ICONS: Record<string, string> = {
+  "booking.created": "calendar",
+  "booking.pending_payment": "wallet",
+  "booking.confirmed": "check",
+  "booking.completed": "check",
+  "booking.cancelled": "lock",
+  "booking.refunded": "wallet",
+  "booking.failed": "zap",
+  "tenant.settings_updated": "sliders",
+};
+
+/** Greeting follows the workspace clock (store.now), not the browser's date. */
+function greeting(at: string, zone: string) {
+  let hour = new Date(at).getUTCHours();
+  try {
+    hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: zone }).format(new Date(at)));
+  } catch {
+    // An unknown IANA zone falls back to the UTC hour.
+  }
+  return dashboardGreeting(hour);
+}
+
+function todayLabel(at: string, zone: string) {
+  try {
+    return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: zone }).format(new Date(at));
+  } catch {
+    return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(at));
+  }
+}
+
+/** Demo container: builds the Dashboard view model from the local demo store. */
 export function DashboardPage() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
   const upcomingCount = countUpcomingBookings(ctx, store);
-  const weekRevenue = getWeekConfirmedRevenue(ctx, store);
+  const weekRevenue = fmtMoney(tenant, getWeekConfirmedRevenue(ctx, store));
   const counts = getBookingStateCounts(ctx, store);
+  const recordedStates = (Object.keys(counts) as Array<keyof typeof counts>).filter(state => counts[state] > 0);
   const upcoming = getUpcomingBookings(ctx, 5, store);
   const events = listRecentEvents(ctx, 8, store);
+  const next = upcoming[0];
 
-  return (
-    <div>
-      <PageHeader title="Dashboard" subtitle={`Overview for ${tenant.name}`} />
+  const model: DashboardViewModel = {
+    subtitle: `Overview for ${tenant.name}`,
+    analyticsHref: "/analytics",
+    bookingsLink: { label: "All bookings", href: "/bookings" },
+    data: {
+      hero: {
+        today: todayLabel(store.now, tenant.timezone),
+        greeting: greeting(store.now, tenant.timezone),
+        nextSevenDays: `${weekRevenue} confirmed in the next 7 days`,
+        nextSlot: next ? fmtSlot(tenant, next.slotStart, next.slotEnd) : undefined,
+        timezone: tenant.timezone.replace(/_/g, " "),
+        currency: tenant.currency,
+      },
+      upcomingCount,
+      upcomingHint: "confirmed or awaiting payment",
+      nextSevenDaysStat: {
+        label: "Confirmed revenue (next 7 days)",
+        value: weekRevenue,
+        hint: "confirmed bookings starting in the next 7 days",
+      },
+      states: { rows: recordedStates.map(state => ({ state, count: counts[state] })) },
+      upcoming: {
+        description: "Confirmed and awaiting-payment bookings, soonest first.",
+        rows: upcoming.map(b => ({
+          id: b.id,
+          customerName: b.customer.name,
+          reference: b.reference,
+          serviceName: getService(ctx, b.selection.serviceId, store)?.name ?? "—",
+          slot: fmtSlot(tenant, b.slotStart, b.slotEnd),
+          state: b.state,
+          total: fmtMoney(tenant, b.pricing.total),
+        })),
+      },
+      activity: {
+        description: "Latest changes in this workspace.",
+        entries: events.map(e => ({
+          id: e.id,
+          icon: EVENT_ICONS[e.name] ?? "zap",
+          label: EVENT_LABELS[e.name] ?? e.name,
+          reference: typeof e.data["reference"] === "string" && e.data["reference"] ? String(e.data["reference"]) : undefined,
+          at: fmtDateTime(tenant, e.at),
+        })),
+      },
+    },
+  };
 
-      <div className="stat-grid">
-        <div className="stat-card">
-          <span className="stat-label">Upcoming bookings</span>
-          <span className="stat-value" data-testid="stat-upcoming">
-            {upcomingCount}
-          </span>
-          <span className="stat-hint">confirmed or awaiting payment</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">Confirmed revenue (7 days)</span>
-          <span className="stat-value" data-testid="stat-week-revenue">
-            {fmtMoney(tenant, weekRevenue)}
-          </span>
-          <span className="stat-hint">from booking totals, minor units</span>
-        </div>
-        <div className="stat-card stat-card-wide">
-          <span className="stat-label">Bookings by state</span>
-          <ul className="state-count-list">
-            {(Object.keys(counts) as Array<keyof typeof counts>)
-              .filter((s) => counts[s] > 0)
-              .map((s) => (
-                <li key={s}>
-                  <StateBadge state={s} />
-                  <span className="state-count" data-testid={`count-${s}`}>
-                    {counts[s]}
-                  </span>
-                </li>
-              ))}
-          </ul>
-        </div>
-      </div>
-
-      <div className="dashboard-columns">
-        <section className="panel" aria-labelledby="dash-upcoming">
-          <div className="panel-header">
-            <h2 id="dash-upcoming">Next 5 upcoming</h2>
-            <Link className="panel-link" to="/bookings">
-              All bookings →
-            </Link>
-          </div>
-          {upcoming.length === 0 ? (
-            <EmptyState title="No upcoming bookings" hint="New checkout bookings will appear here." />
-          ) : (
-            <ul className="upcoming-list">
-              {upcoming.map((b) => (
-                <li key={b.id}>
-                  <div>
-                    <span className="upcoming-ref">{b.reference}</span>
-                    <span className="muted"> · {b.customer.name}</span>
-                    <div className="muted">
-                      {getService(ctx, b.selection.serviceId, store)?.name ?? "—"} · {fmtSlot(tenant, b.slotStart, b.slotEnd)}
-                    </div>
-                  </div>
-                  <div className="upcoming-right">
-                    <StateBadge state={b.state} />
-                    <span className="upcoming-total">{fmtMoney(tenant, b.pricing.total)}</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="panel" aria-labelledby="dash-activity">
-          <div className="panel-header">
-            <h2 id="dash-activity">Recent activity</h2>
-          </div>
-          {events.length === 0 ? (
-            <EmptyState title="No activity yet" />
-          ) : (
-            <ul className="activity-list">
-              {events.map((e) => (
-                <li key={e.id}>
-                  <span className="activity-name">{EVENT_LABELS[e.name] ?? e.name}</span>
-                  {typeof e.data["reference"] === "string" && e.data["reference"] ? (
-                    <span className="activity-ref">{String(e.data["reference"])}</span>
-                  ) : null}
-                  {typeof e.data["state"] === "string" && e.data["state"] in STATE_LABELS ? null : null}
-                  <span className="muted activity-at">{fmtDateTime(tenant, e.at)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-    </div>
-  );
+  return <DashboardView model={model} />;
 }

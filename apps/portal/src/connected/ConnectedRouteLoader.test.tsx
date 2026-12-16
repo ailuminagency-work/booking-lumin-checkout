@@ -1,0 +1,44 @@
+import {afterEach,expect,it,vi} from 'vitest';
+import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {ConnectedRouteLoader,type ConnectedRouteModule} from './ConnectedRouteLoader';
+import type {ComponentType} from 'react';
+type Props={scope:{id:string};edits:Map<string,string>};
+const Page=({scope,edits}:Props)=><p>{scope.id}: {edits.get('draft')}</p>;
+afterEach(cleanup);
+it('loads on render, fails honestly, and only reloads after an explicit action',async()=>{
+ const scope={id:'verified tenant'},edits=new Map([['draft','retained draft']]);
+ const load=vi.fn<ConnectedRouteModule<Props>>().mockRejectedValueOnce(Error('private asset detail'));
+ const reloadPage=vi.fn();
+ render(<ConnectedRouteLoader title="Booking Journey" load={load} pageProps={{scope,edits}} reloadPage={reloadPage}/>);
+ expect(screen.getByRole('status')).toHaveTextContent('Opening Booking Journey');
+ expect(await screen.findByRole('alert')).toHaveTextContent('could not be opened');
+ expect(document.body).not.toHaveTextContent('private asset detail');
+ expect(screen.queryByText(/retained draft/)).toBeNull();
+ expect(screen.getByRole('heading',{name:'Booking Journey'})).toHaveFocus();
+ expect(reloadPage).not.toHaveBeenCalled();
+ const reload=screen.getByRole('button',{name:'Reload portal'});
+ expect(reload).toHaveAccessibleDescription(/Unsaved edits may be lost/);
+ fireEvent.click(reload);
+ expect(reloadPage).toHaveBeenCalledTimes(1);
+ expect(load).toHaveBeenCalledTimes(1);
+});
+it('does not mount a late module after replacement, and passes only the current route props',async()=>{
+ let finish!:(page:ComponentType<Props>)=>void;
+ const old=vi.fn<ConnectedRouteModule<Props>>(()=>new Promise(resolve=>finish=resolve));
+ const next=vi.fn<ConnectedRouteModule<Props>>().mockResolvedValue(Page);
+ const {rerender}=render(<ConnectedRouteLoader key="prior" title="Services" load={old} pageProps={{scope:{id:'prior tenant'},edits:new Map()}}/>);
+ await act(async()=>{});
+ rerender(<ConnectedRouteLoader key="new" title="Services" load={next} pageProps={{scope:{id:'current tenant'},edits:new Map([['draft','current data']])}}/>);
+ expect(await screen.findByText('current tenant: current data')).toBeVisible();
+ await act(async()=>finish(Page));
+ expect(screen.queryByText(/prior tenant/)).toBeNull();
+ expect(screen.getByText('current tenant: current data')).toBeVisible();
+});
+it('keeps the error visible when reload cannot retain a business selection',async()=>{
+ const reloadPage=vi.fn(()=>false);
+ render(<ConnectedRouteLoader title="Booking Journey" load={()=>Promise.reject(Error('missing asset'))} pageProps={{scope:{id:'current tenant'},edits:new Map()}} reloadPage={reloadPage}/>);
+ await screen.findByRole('alert');
+ fireEvent.click(screen.getByRole('button',{name:'Reload portal'}));
+ expect(await screen.findByText(/Reload could not safely retain your selected business/)).toBeVisible();
+ expect(reloadPage).toHaveBeenCalledTimes(1);
+});

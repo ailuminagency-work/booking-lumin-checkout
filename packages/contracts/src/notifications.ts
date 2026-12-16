@@ -178,7 +178,7 @@ export const RenderedNotification = NotificationRequest.extend({
   /** Rendered body. */
   body: z.string().min(1),
   /** The resolved variable map used to render (already display-formatted). */
-  variables: z.record(z.string()),
+  variables: z.record(z.string(), z.string()),
   /** Locale the message was rendered in. */
   locale: z.string().min(2),
 });
