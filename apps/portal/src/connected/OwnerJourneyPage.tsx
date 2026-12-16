@@ -267,10 +267,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
         aria-describedby={publishHint?'jc-publish-hint':undefined} onClick={()=>void perform('review')}>Publish</button>
     </>}</JourneyHeading>
     {!fatal&&<div className="jc-offering jc-panel">
-<<<<<<< HEAD
-=======
       {/* Keep the explicit name: the Wave 5 browser acceptance finds this control by the exact label "Offering". */}
->>>>>>> origin/claude/base44-frontend-connect
       <label>Offering<select aria-label="Offering" value={service.id} disabled={dirty||unavailable} onChange={e=>choose(e.target.value)}>
         {inventory.services.filter(s=>s.mode!=='RESERVATION_GROUP').map(s=>
           <option key={s.id} value={s.id}>{s.name}{s.active?'':' (inactive)'}</option>)}

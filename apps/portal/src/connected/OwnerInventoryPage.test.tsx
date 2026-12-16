@@ -104,7 +104,6 @@ describe('owner inventory controls',()=>{
   });
 });
 
-<<<<<<< HEAD
 const crew:OwnerInventory['resources'][number]={id,name:'Synthetic crew',kind:'crew',mode:'exclusive',capacity:1,turnaroundMinutes:15,
  active:true,maintenance:false,locationId:null,categoryId:null,vehicle:null};
 
@@ -139,7 +138,8 @@ it('supports direct scoped resource route reload and denies staff before a read'
  const denied=start(data,'BUSINESS_STAFF','/services/resources/'+id);
  expect(screen.getByRole('alert')).toHaveTextContent('Only a business owner');
  expect(denied.inventory).not.toHaveBeenCalled();
-=======
+});
+
 describe('offering readiness checklist',()=>{
   const bayId='41000000-0000-4000-8000-000000000003';
   const bay={id:bayId,name:'Bay 1',active:true,maintenance:false,locationId:null,categoryId:null,kind:'bay' as const,
@@ -260,5 +260,4 @@ describe('offering section navigation',()=>{
     jump('Allocation');
     landed('Allocation');
   });
->>>>>>> origin/claude/base44-frontend-connect
 });

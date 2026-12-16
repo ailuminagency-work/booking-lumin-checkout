@@ -164,7 +164,6 @@ it('keeps list and canvas selection aligned while using keyboard tabs and reorde
   expect(defaultJourney(service).steps.some(s=>s.kind==='mobile_address')).toBe(true);
 });
 
-<<<<<<< HEAD
 it('minimap selects the actual step without writing, and reset zoom reflects its real local behavior',async()=>{
  const {writes}=await start();
  await screen.findByRole('tab',{name:'Journey Builder'});
@@ -185,7 +184,7 @@ it('minimap selects the actual step without writing, and reset zoom reflects its
  expect(writes).toHaveLength(0);
  expect(button('Validate journey')).toBeEnabled();
 });
-=======
+
 // Earlier published forms must stay reachable from every state of the page, through exactly one link.
 const earlierForms=()=>screen.getAllByRole('link',{name:'Earlier forms'});
 function renderPage(settings:Partial<RuntimeClient['settings']>,path='/embed?service='+serviceId){
@@ -307,4 +306,3 @@ it('keeps Rollback, Refresh and Website & installation unusable while the draft 
   }finally{vi.unstubAllEnvs();}
 // Two full save-and-publish rounds: leave room for a busy machine.
 },15000);
->>>>>>> origin/claude/base44-frontend-connect
