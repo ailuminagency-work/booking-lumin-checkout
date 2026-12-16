@@ -97,7 +97,7 @@ export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=t
   // workspace (Integrations opens the settings screen); a capability-gated item keeps its own address and the label
   // its gate gives it, as the capability-gated sidebar has always shown it.
   const gatedItems = visibleNavigation(mode, connectedCapabilities, showPayments);
-  const gated = new Set(mode === "connected" ? gatedItems.filter(item => item.demo).map(item => item.to) : []);
+  const gated = new Set(mode === "connected" ? gatedItems.map(item => item.to) : []);
   const items = NAV_ITEMS
     .filter(item => mode === "demo" || !item.demo || (showPayments && item.to === "/payments")
       || connectedDestinations.includes(item.to) || gated.has(item.to))
