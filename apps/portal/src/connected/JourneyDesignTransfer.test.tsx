@@ -116,4 +116,3 @@ it.each([true,false])('reviews, undoes and applies before allowing a clean expor
   expect(screen.getByRole('alert')).toHaveTextContent(/Unable to prepare/);
   expect(download).toBeEnabled();
 });
-
