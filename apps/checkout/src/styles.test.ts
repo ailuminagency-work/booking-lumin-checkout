@@ -23,7 +23,7 @@ import { contrast as hexContrast, parseCss, type CssRule } from "./test-utils/cs
  * not evidence of what renders, so that check resolves the cascade instead (see
  * "what paints the primary button" below).
  */
-const css = readFileSync("src/styles.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = readFileSync("src/styles.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/@import\s+[^;]+;/g, "");
 
 interface Rule {
   selectors: string[];
@@ -475,6 +475,7 @@ describe("styles — what paints the primary button (the cascade of the sheets t
   });
 
   it("paints the demo wizard's button with the shell's mix of the mint accent and the demo's dark ink", () => {
+    vi.stubEnv("VITE_RUNTIME_ENV", "demo");
     vi.stubEnv("VITE_RUNTIME_MODE", "demo");
     render(createElement(App));
     const button = screen.getByRole("button", { name: "Continue" });

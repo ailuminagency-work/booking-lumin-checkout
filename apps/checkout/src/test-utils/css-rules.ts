@@ -45,7 +45,7 @@ function parseDeclarations(body: string): Map<string, string> {
 
 /** Every style rule of a stylesheet, including those inside @media blocks. */
 export function parseCss(source: string, file = ""): CssRule[] {
-  const text = source.replace(/\/\*[\s\S]*?\*\//g, "");
+  const text = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/@import\s+[^;]+;/g, "");
   const rules: CssRule[] = [];
   const walk = (block: string, media: string | null) => {
     let index = 0;

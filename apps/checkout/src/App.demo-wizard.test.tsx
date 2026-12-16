@@ -26,6 +26,7 @@ function holdAvailability() {
 
 beforeEach(() => {
   sessionStorage.clear();
+  vi.stubEnv("VITE_RUNTIME_ENV", "demo");
   vi.stubEnv("VITE_RUNTIME_MODE", "demo");
 });
 
