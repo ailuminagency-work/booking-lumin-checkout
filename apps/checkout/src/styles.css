@@ -641,11 +641,15 @@ a:focus-visible {
 }
 
 /* The arrows stay focusable at the first and last month (aria-disabled), so
-   the dimmed look covers both ways of saying "nothing further". */
+   the dimmed look covers both ways of saying "nothing further". Only the
+   chevron is dimmed: opacity on the button would fade its focus ring too. */
 .calendar-nav:disabled,
 .calendar-nav[aria-disabled="true"] {
-  opacity: 0.35;
   cursor: not-allowed;
+}
+.calendar-nav:disabled svg,
+.calendar-nav[aria-disabled="true"] svg {
+  opacity: 0.35;
 }
 
 .calendar-weekdays {

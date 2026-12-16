@@ -203,7 +203,10 @@ describe("styles.css — demo wizard contrast and focus", () => {
   });
 
   it("dims a month arrow that has nowhere to go without disabling it", () => {
-    expect(declared('.calendar-nav[aria-disabled="true"]').get("opacity")).toBe("0.35");
+    // Only the chevron is dimmed: opacity on the button would fade its focus ring to about 1.8:1.
+    expect(declared('.calendar-nav[aria-disabled="true"] svg').get("opacity")).toBe("0.35");
+    expect(declared('.calendar-nav[aria-disabled="true"]').get("opacity")).toBeUndefined();
+    expect(declared('.calendar-nav[aria-disabled="true"]').get("cursor")).toBe("not-allowed");
   });
 });
 

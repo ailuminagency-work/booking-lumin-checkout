@@ -261,7 +261,11 @@ export function SlotPicker() {
       {activeDate && (
         <div className="calendar-selected" id="slot-times-date">
           <CalendarIcon size={15} />
-          <strong>Times on {display.dayLabel(activeSlots[0]!.start)}</strong>
+          {/* The layout separates the date from the count; read aloud, the full stop makes the pause. */}
+          <strong>
+            Times on {display.dayLabel(activeSlots[0]!.start)}
+            <span className="visually-hidden">.</span>
+          </strong>
           <span className="muted">
             {selectableCount === 0
               ? "No times available on this day"

@@ -173,7 +173,8 @@ describe("SlotPicker — month arrows", () => {
     expect(screen.getByText("2 times available")).toBeVisible();
     expect(timeButtons()).toHaveLength(2);
     expect(screen.getByRole("group", { name: "Choose a start time" })).toHaveAccessibleDescription(
-      /Times on Mon, Feb 4/,
+      // The hidden full stop is a pause when read aloud; jsdom and Chromium both space it out ("Feb 4 . 2").
+      /^Times on Mon, Feb 4 ?\. 2 times available$/,
     );
 
     fireEvent.click(arrow("Previous month"));
