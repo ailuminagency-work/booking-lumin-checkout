@@ -165,7 +165,17 @@ Before it was committed, the whole change set (this branch against `a260b54`) we
 - a timing gap let the previous calendar swallow the request to give focus back after Next or Refresh, which also made one test flaky;
 - the Command Center's new sticky demo banner hid focused controls on phones.
 
-27 are fixed. One is partly fixed: the first Home visit still checks the owner's membership twice, because the shared runtime client checks it itself, and changing that is a package change. One is a follow-up: the demo relabels its totals after a currency change. That already happened at `a260b54`, and the Settings hint now says so. A second review of these fixes, by the same method, was still running when this branch was first pushed. Whatever it confirms is fixed in follow-up commits on this branch, and this section is updated with the result.
+26 are fixed. Two are partly fixed. Home still reads the business name on each visit (two requests), so that a rename made in Settings shows. And a click on Next at normal speed right after typing a date shows the typed date, with focus on Next, but the press itself is lost. One is a follow-up: the demo relabels its totals after a currency change. That already happened at `a260b54`, and the Settings hint now says so. A second review of these fixes, by the same method, confirmed that they hold. It also found six problems the fixes had introduced or exposed, and none in the Command Center:
+
+- one medium: the business name no longer followed a rename made in Settings;
+- five low:
+  - faint focus rings on busy Refresh buttons;
+  - faint focus rings on the Checkout month arrows at either end;
+  - a recoloured focus ring on Payments;
+  - a focus target announced without its context;
+  - a screen-reader description without a pause.
+
+All six are fixed in follow-up commits on this branch.
 
 The list, with each second opinion and status, is the second table in the appendix.
 
@@ -223,14 +233,14 @@ So none of the connected screens in this branch can run on hosted staging yet. I
 
 ## 9. Decisions for the owner
 
-1. **Which of the two parallel pieces of work lands first.** Base44 is changing the same screens in its own draft pull request #362: sidebar, calendar, composer, theme and a new resource detail page. At its head `b082ed4` (22:16 UTC, ten commits) it passes hosted CI, including the browser acceptance job. To get there, it edits five acceptance scripts:
+1. **Which of the two parallel pieces of work lands first.** Base44 is changing the same screens in its own draft pull request #362: sidebar, calendar, composer, theme and a new resource detail page. At its head `ee53ea3` (23:10 UTC on 15 December, twelve commits) it passes hosted CI, including the browser acceptance job. To get there, it edits five acceptance scripts:
    - the calendar's detail panel is now expected as a side panel instead of a dialog;
    - 12-hour times may come from an event's accessible name instead of its visible text;
    - with a resource filter that hides every event, the calendar may say "No recorded events for this period" (the suite used to require "No matching events.").
 
-   Its latest commits also self-host Poppins in Checkout and restore the composer's field names, the same two fixes this branch makes. This branch leaves the suites as they are and fixes the screens instead, and it also carries Home, Analytics and the fixes in section 5. The two branches conflict in the sidebar, calendar, composer and theme files.
+   Its later commits also self-host Poppins in Checkout and restore the composer's field names. They also stop the staff console showing placeholder revenue, format its amounts from minor units, and rework the connected request page. This branch makes the same fixes, so those files conflict as well. This branch leaves the suites as they are and fixes the screens instead, and it also carries Home, Analytics and the fixes in section 5. The two branches conflict in the sidebar, calendar, composer and theme files.
 
-   Recommendation: land this branch first, then have Base44 rebase #362 on it. Keep #362's resource detail page, journey minimap, Poppins files and new checks, and drop the suite edits this branch makes unnecessary. Base44 now works through a pull request, which is right: keep it that way so the acceptance job runs on every change.
+   Recommendation: land this branch first, then have Base44 rebase #362 on it. Keep #362's resource detail page, journey minimap, Poppins files, request-recovery work and new checks, and drop the suite edits this branch makes unnecessary. Base44 now works through a pull request, which is right: keep it that way so the acceptance job runs on every change.
 2. **Base44 tests that lock in defects.** This work did not weaken any existing assertion, so these remain until you decide:
    - `apps/portal/src/pages/platform/Analytics.test.tsx` requires demo Analytics to count failed, pending-payment and refunded bookings as booked value, and to raise an alert and blank the page for a reversed date range. (Connected Analytics counts confirmed and completed bookings only.)
    - `apps/checkout/src/steps/Summary.test.tsx` requires six implementation notes on the customer Review step, such as "no cached quote to refresh".
@@ -459,8 +469,8 @@ Status: FIXED (on this branch), BASE44 (fixed by a later Base44 commit), GONE (c
 | Portal, connected screens | BR-PC-01 | medium | partly | New calendar focus tests race the redraw effect; one failed in a full portal run | FIXED | the flaky focus tests now wait for the first calendar's effects and for focus; the real cause (missed item 1) is fixed in the calendar |
 | Portal, connected screens | BR-PC-02 | low | confirmed | Refresh dashboard re-reads only the snapshot; the Scheduled bookings card keeps stale counts | FIXED | Refresh dashboard re-reads both the snapshot and the scheduled counts |
 | Portal, connected screens | BR-PC-03 | low | confirmed | Workspace 'Refresh' stays on connected Analytics and Home; it never refreshes the snapshot and drops focus to body | FIXED | the workspace Refresh is hidden on connected Home and Analytics, which have their own |
-| Portal, connected screens | BR-PC-04 | low | confirmed | Home's business-name read is two requests per visit; the request-count test cannot see the membership read | PARTLY | the name is read once per business and sign-in, and a started read is no longer thrown away; the first visit still reads memberships twice because the shared runtime client checks them itself (a package change, outside this branch) |
-| Portal, connected screens | BR-PC-05 | low | confirmed | Leaving 'Calendar date' with Tab applies the date and pulls focus back into the date field | FIXED | leaving the date field hands focus to the control it went to; Next, Previous and Today after a typed date work from that date |
+| Portal, connected screens | BR-PC-04 | low | confirmed | Home's business-name read is two requests per visit; the request-count test cannot see the membership read | PARTLY | a started read is no longer thrown away and the tests now count the membership read; the name is still read on each visit to Home (two requests) so that a rename in Settings shows, which the second review required |
+| Portal, connected screens | BR-PC-05 | low | confirmed | Leaving 'Calendar date' with Tab applies the date and pulls focus back into the date field | PARTLY | leaving the date field with Tab hands focus to the next control, and a fast click on Next goes on from the typed date; a click at normal speed shows the typed date with focus on Next, and the Next press itself is lost (known limit) |
 | Portal, connected screens | BR-PC-06 | low | confirmed | Payment detail 'Amount against booking total' can only ever say 'Matches' | FIXED | the detail now shows how the booking total and deposit make up the recorded amount, and says the snapshot only lists payments where they do |
 | Portal, connected screens | BR-PC-07 | low | confirmed | New 'Availability' sidebar item is not current at /settings/availability, the address the calendar's own links use | FIXED | Availability is the current item at /settings/availability as well, in connected mode |
 | Portal, connected screens | BR-PC-M1 | medium | added by the second reviewer | Calendar focus hand-off is consumed by the previous calendar's pending mount effect (the real cause of the flaky redraw tests) | FIXED | redraw hand-offs are numbered and taken only by the calendar they name, so a late effect or Back/Forward cannot consume or replay them; two tests press during the first calendar's commit |
