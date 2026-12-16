@@ -46,7 +46,7 @@ it('requests nothing without a client',()=>{
   expect(shown()).toBe('none');
 });
 
-it('reads once per business and sign-in, and keeps the name on every screen and every return',async()=>{
+it('reads on each visit to the screen that needs it, keeps the name meanwhile and picks up a rename',async()=>{
   const {client,pending}=fixture();
   const update=mount(client,{tenantId:tenant,enabled:true,read:true});
   expect(client.ownerBusinessContext).toHaveBeenCalledTimes(1);
@@ -57,12 +57,16 @@ it('reads once per business and sign-in, and keeps the name on every screen and 
   // Leaving for a screen with its own fixed requests: no further read, and the name stays.
   update({tenantId:tenant,enabled:true,read:false});
   expect(shown()).toBe('Harbor Detailing');
-  // Coming back does not ask again: the name is known for this business and sign-in.
-  update({tenantId:tenant,enabled:true,read:true});
-  update({tenantId:tenant,enabled:true,read:false});
-  update({tenantId:tenant,enabled:true,read:true});
-  expect(shown()).toBe('Harbor Detailing');
   expect(client.ownerBusinessContext).toHaveBeenCalledTimes(1);
+  // Coming back asks again, so a rename made meanwhile is picked up; the earlier name stays until it answers.
+  update({tenantId:tenant,enabled:true,read:true});
+  expect(client.ownerBusinessContext).toHaveBeenCalledTimes(2);
+  expect(shown()).toBe('Harbor Detailing');
+  await settle(()=>pending[1]!.answer({tenantId:tenant.toLowerCase(),name:'Harbor Detailing Co.'}));
+  expect(shown()).toBe('Harbor Detailing Co.');
+  // Staying on the screen asks nothing more.
+  update({tenantId:tenant,enabled:true,read:true});
+  expect(client.ownerBusinessContext).toHaveBeenCalledTimes(2);
 });
 
 it('keeps an answer that arrives after the owner left the screen that asked, and asks once while it is on its way',async()=>{
@@ -75,8 +79,9 @@ it('keeps an answer that arrives after the owner left the screen that asked, and
   expect(client.ownerBusinessContext).toHaveBeenCalledTimes(1);
   await settle(()=>pending[0]!.answer({tenantId:tenant.toLowerCase(),name:'Harbor Detailing'}));
   expect(shown()).toBe('Harbor Detailing');
+  // The next visit, after the answer, reads again.
   update({tenantId:tenant,enabled:true,read:true});
-  expect(client.ownerBusinessContext).toHaveBeenCalledTimes(1);
+  expect(client.ownerBusinessContext).toHaveBeenCalledTimes(2);
 });
 
 it('keeps an answer when the business changed and changed back while it was on its way',async()=>{

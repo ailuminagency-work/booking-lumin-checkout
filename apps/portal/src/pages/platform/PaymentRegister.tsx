@@ -173,12 +173,14 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
           const { totals, unavailable } = recordedTotals(members);
           const active = metric === group;
           return <li className="payments-metric" key={metric.key} data-active={active ? "true" : undefined}>
-            <span className="payments-metric-label" id={`payments-metric-${metric.key}`} tabIndex={-1}>{metric.label}</span>
-            <strong className="payments-metric-value">{members.length}</strong>
+            {/* Takes the focus back when its group link disappears; the count and the hint describe it. */}
+            <span className="payments-metric-label" id={`payments-metric-${metric.key}`} tabIndex={-1}
+              aria-describedby={`payments-metric-${metric.key}-count payments-metric-${metric.key}-hint`}>{metric.label}</span>
+            <strong className="payments-metric-value" id={`payments-metric-${metric.key}-count`}>{members.length}</strong>
             {members.length > 0 && <span className="payments-metric-amount">
               {metric.totals && totals.length ? totals.map(total => formatMoney(total, "en-US", "code")).join(" · ") : "Amounts unavailable"}
             </span>}
-            <span className="payments-metric-hint">
+            <span className="payments-metric-hint" id={`payments-metric-${metric.key}-hint`}>
               {members.length ? metric.definition : `No ${metric.records} in this snapshot.`}{unavailable ? ` ${records(unavailable)} without a recorded amount.` : ""}
             </span>
             {(members.length > 0 || active) && <Link className="payments-metric-link" to={groupTarget(metric.key)} replace aria-current={active ? "true" : undefined}

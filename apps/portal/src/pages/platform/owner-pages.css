@@ -127,10 +127,11 @@
 .owp-analytics .owp-open { white-space: nowrap; }
 @container (max-width: 900px) { .owp-analytics .lx-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 440px) { .owp-analytics .lx-stat-grid { grid-template-columns: minmax(0, 1fr); } }
-/* A control that is busy stays in the tab order, drawn as the theme draws a disabled button. */
+/* A control that is busy stays in the tab order and keeps the focus. It is dimmed by colour, not opacity, which would
+   fade its focus ring below 3:1. */
 .owp-analytics .owp-button[aria-disabled="true"],
-.owp-analytics .owp-button[aria-disabled="true"]:hover { cursor: not-allowed; opacity: .6; transform: none; filter: none;
-  border-color: #e3e5f2; background: #fff; }
+.owp-analytics .owp-button[aria-disabled="true"]:hover { cursor: not-allowed; transform: none; filter: none;
+  border-color: #e3e5f2; background: #f4f4f9; color: #5f6389; }
 
 /* Operator — explicit mode indicator, evidence ledger and manual screens. */
 .owp-subhead { margin: 14px 0 8px; font-size: 0.85rem; color: #4a4d78; }

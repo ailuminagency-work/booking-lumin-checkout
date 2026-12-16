@@ -73,7 +73,9 @@
 .owner-payments .payment-checks > div { display:grid; gap:2px; padding:10px 12px; }
 .owner-payments .payment-checks dt { font-weight:650; color:#4a4d78; }
 .owner-payments .payment-checks dd { margin:0; font-size:.85rem; font-weight:500; }
-.owner-payments :is(a,button,input,select,summary,h2,.payments-metric-label):focus-visible { outline:3px solid #6040e9; outline-offset:2px; }
+.owner-payments :is(a,button,input,select,summary,h2):focus-visible { outline:3px solid #6040e9; outline-offset:2px; }
+/* A group label that takes the focus back gets the theme's ring through its tabindex; it is left out above so the
+   selector keeps its specificity and the other rings on these pages keep their colour. */
 @media (prefers-reduced-motion:reduce) { .payment-observation-detail > summary::before { transition:none; } }
 @container (min-width:561px) { .payment-observation-detail dl { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @container (max-width:850px) { .payments-layout { grid-template-columns:minmax(0,1fr); } .payments-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }

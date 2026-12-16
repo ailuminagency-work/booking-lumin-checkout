@@ -13,13 +13,14 @@ const same=(a:Key,b:Key)=>a.client===b.client&&a.tenantId===b.tenantId&&a.auth==
  *
  * `read` says when the profile may be requested. The caller turns it on only where a screen
  * needs the name (Home), so screens with a fixed set of requests, such as Payments, never gain
- * one. The read costs two requests (ownerBusinessContext checks the owner membership before it
- * reads the profile), so it is made once per business and sign-in: a name that was read is kept
- * for that business and sign-in on every screen, and a return to Home does not read it again.
- * A read that has started also supplies the name when the owner has already left Home; its
- * answer is ignored only when the business or the sign-in changed meanwhile. Until a read
- * answers, and whenever it fails, the result is undefined and the caller keeps its neutral
- * label: a name is never guessed. A failed read is tried again on the next visit to Home.
+ * one. Each visit to Home reads it again, so a rename made in Settings meanwhile is picked up;
+ * the name already read stays on screen until the new answer arrives. The read costs two
+ * requests (ownerBusinessContext checks the owner membership before it reads the profile), so a
+ * read that is already on its way is never started a second time. A read that has started also
+ * supplies the name when the owner has already left Home; its answer is ignored only when the
+ * business or the sign-in changed meanwhile. Until a read answers, and whenever it fails, the
+ * result is the name already read, if any; otherwise undefined, and the caller keeps its neutral
+ * label: a name is never guessed.
  */
 export function useBusinessName(client:BusinessNameClient|null|undefined,tenantId:string,enabled:boolean,read:boolean){
   const [known,setKnown]=useState<Key&{name:string}|null>(null);
@@ -33,8 +34,9 @@ export function useBusinessName(client:BusinessNameClient|null|undefined,tenantI
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const name=known&&key&&same(known,key)?known.name:undefined;
+  // Runs when Home is entered (read turns true) and when the business or the sign-in changes, not on every render.
   useEffect(()=>{
-    if(!client||auth===undefined||!read||name!==undefined)return;
+    if(!client||auth===undefined||!read)return;
     const request={client,tenantId,auth};
     if(asking.current.some(started=>same(started,request)))return;
     asking.current.push(request);
@@ -47,6 +49,6 @@ export function useBusinessName(client:BusinessNameClient|null|undefined,tenantI
     }).catch(()=>{/* The neutral label stays. A failed name read must not disturb the workspace. */}).finally(()=>{
       asking.current=asking.current.filter(started=>started!==request);
     });
-  },[client,tenantId,auth,read,name]);
+  },[client,tenantId,auth,read]);
   return name;
 }

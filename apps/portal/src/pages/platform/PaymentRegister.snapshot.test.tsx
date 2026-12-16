@@ -228,6 +228,8 @@ describe("snapshot and review links", () => {
     expect(screen.queryByRole("link", { name: /failed records/ })).toBeNull();
     expect(document.body).not.toHaveFocus();
     expect(groupLabel("Failed")).toHaveFocus();
+    // The label is announced with its count and why the group is empty, not as a bare word.
+    expect(groupLabel("Failed")).toHaveAccessibleDescription(/^0 No failed .+ in this snapshot\.$/);
     // The label takes focus only from code: like an empty group's missing link, it is not in the tab order.
     expect(groupLabel("Failed")).toHaveAttribute("tabindex", "-1");
   });

@@ -120,6 +120,21 @@ it("does not read a direct payment detail for staff with historical attention ac
   expect(reads).toEqual([]);
 });
 
+// Every request each test in this file sends, checked after it: the fixture rejects unexpected requests inside fetch,
+// but the page swallows that rejection, so a stray request would otherwise go unnoticed. After hooks run in reverse
+// order, so this runs before the file's first afterEach removes the stub.
+afterEach(() => {
+  const stub = globalThis.fetch;
+  if (!vi.isMockFunction(stub)) return;
+  for (const [input, init] of stub.mock.calls as [RequestInfo | URL, RequestInit | undefined][]) {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    expect([config.url, config.bookingApiOrigin]).toContain(url.origin);
+    expect(method).toBe(url.pathname === "/auth/v1/token" ? "POST" : "GET");
+    if (url.origin === config.bookingApiOrigin) expect(url.searchParams.get("tenantId")).toBe(tenant);
+  }
+});
+
 // "Open related booking" ends at /bookings/<id>#payment. The booking is fetched after the navigation,
 // so the page itself has to bring the payment section into view. jsdom has no layout and no scrollIntoView.
 const scroll = vi.fn();

@@ -139,8 +139,10 @@ it("offers every connected screen in the sidebar and greets the business by its 
   ]);
 });
 
-it("keeps the name on other screens and on every return to Home without reading it again", async () => {
-  const { count } = signIn("/");
+it("keeps the name on other screens and reads it again on each return to Home, so a rename reaches Home and the shell", async () => {
+  let reads = 0;
+  const renamed = { ...profile, data: { ...profile.data, profile: { ...profile.data.profile, name: "Harborview Detailing" } } };
+  const { count } = signIn("/", { profileAnswer: () => Response.json(++reads >= 3 ? renamed : profile) });
   await screen.findByText("Overview for Harbor Detailing");
   expect(count("/rest/v1/tenant_members")).toBe(2);
   open("Payments");
@@ -151,12 +153,14 @@ it("keeps the name on other screens and on every return to Home without reading 
   await screen.findByText("Overview for Harbor Detailing");
   open("Analytics");
   await screen.findByRole("button", { name: "Refresh analytics" });
+  // The business was renamed in Settings meanwhile: the third visit to Home shows the new name, in the shell as well.
   open("Home");
-  await screen.findByText("Overview for Harbor Detailing");
+  await screen.findByText("Overview for Harborview Detailing");
   await screen.findByText("Guest 1");
-  // One name read in this sign-in: one profile read and the one membership check it makes.
-  expect(count("/api/profile")).toBe(1);
-  expect(count("/rest/v1/tenant_members")).toBe(2);
+  expect(screen.getByTitle("Harborview Detailing")).toBeVisible();
+  // One name read per visit to Home: each is a profile read plus the membership check it makes.
+  expect(count("/api/profile")).toBe(3);
+  expect(count("/rest/v1/tenant_members")).toBe(4);
 });
 
 it("keeps a name whose answer arrives after the owner has left Home", async () => {
@@ -171,8 +175,9 @@ it("keeps a name whose answer arrives after the owner has left Home", async () =
   expect(await screen.findByTitle("Harbor Detailing")).toBeVisible();
   open("Home");
   expect(await screen.findByText("Overview for Harbor Detailing")).toBeVisible();
-  expect(count("/api/profile")).toBe(1);
-  expect(count("/rest/v1/tenant_members")).toBe(2);
+  // Back on Home, the name is read again, for a rename made meanwhile.
+  await waitFor(() => expect(count("/api/profile")).toBe(2));
+  expect(count("/rest/v1/tenant_members")).toBe(3);
 });
 
 it("reads the snapshot and the scheduled counts again on Refresh dashboard, and nothing else", async () => {
