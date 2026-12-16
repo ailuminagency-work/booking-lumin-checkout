@@ -28,11 +28,19 @@ function useVerifiedRead<T>(enabled:boolean,read:()=>Promise<T>){
   return {...snapshot,refresh:()=>reload(v=>v+1)};
 }
 
+// The three outcomes ReadState shows for a failed read. Only 'retry' renders a Retry button.
+type ReadFailure='denied'|'unsupported'|'retry';
+function failure(error?:SettingsError):ReadFailure|undefined{
+  if(!error)return undefined;
+  if(error.kind==='forbidden'||error.kind==='session')return 'denied';
+  return error.kind==='unsupported'?'unsupported':'retry';
+}
+
 function ReadState({snapshot}:{snapshot:Snapshot<unknown>&{refresh:()=>void}}){
   if(snapshot.busy)return <p role="status">Checking current settings…</p>;
-  if(!snapshot.error)return null;
-  const kind=snapshot.error.kind;
-  if(kind==='forbidden'||kind==='session')return <p role="alert">Owner access could not be verified. Sign in again with the business owner account.</p>;
+  const kind=failure(snapshot.error);
+  if(!kind)return null;
+  if(kind==='denied')return <p role="alert">Owner access could not be verified. Sign in again with the business owner account.</p>;
   if(kind==='unsupported')return <p role="status">This capability is unavailable for this workspace.</p>;
   return <div role="alert">The server could not verify these settings. <button onClick={snapshot.refresh}>Retry</button></div>;
 }
@@ -82,23 +90,26 @@ function OwnerSettings({client,tenantId,role,onIdentityVerified}:Props){
     ()=>client.settings.providers(tenantId));
   let body:ReactNode;
   if(overview){
+    // Both routes keep the section tiles: their exact names (Payments, Calendar, Notifications) and status
+    // text are what owner navigation and the Wave 2 acceptance drive. Provider tiles are hidden when this
+    // workspace cannot read provider settings at all, as on the home route.
+    const tiles=(home?groups:integrations).filter(key=>providers.error?.kind!=='unsupported'||
+      !integrations.some(id=>id===key));
     body=<>
       <ReadState snapshot={profile}/>
       {profile.value&&<p>{profile.value.name} · {profile.value.timezone}</p>}
       <ReadState snapshot={providers}/>
-      {home?<>
-        <nav className="settings-groups" aria-label="Settings sections">
-          {groups.filter(key=>providers.error?.kind!=='unsupported'||
-            !integrations.some(id=>id===key)).map(key=><Link to={'/settings/'+key} key={key} aria-label={sections[key][0]}>
-            <strong>{sections[key][0]}</strong><span>{sections[key][1]}</span>
-            <small>{status(key,profile.value,providers.value)}</small>
-          </Link>)}
-        </nav>
-        <div className="settings-actions">
-          <Link to="/settings/business-type">Business type &amp; template</Link>
-          <Link to="/settings/availability">Service availability</Link>
-        </div>
-      </>:<ConnectedIntegrationsOverview providers={providers.value} busy={providers.busy}
+      {tiles.length>0&&<nav className="settings-groups" aria-label="Settings sections">
+        {tiles.map(key=><Link to={'/settings/'+key} key={key} aria-label={sections[key][0]}>
+          <strong>{sections[key][0]}</strong><span>{sections[key][1]}</span>
+          <small>{status(key,profile.value,providers.value)}</small>
+        </Link>)}
+      </nav>}
+      {home?<div className="settings-actions">
+        <Link to="/settings/business-type">Business type &amp; template</Link>
+        <Link to="/settings/availability">Service availability</Link>
+      </div>:<ConnectedIntegrationsOverview providers={providers.value} busy={providers.busy}
+        unavailable={failure(providers.error)} settingsBusy={profile.busy}
         timezone={profile.value?.timezone} websiteUrl={profile.value?.websiteUrl}/>}
     </>;
   }else if(id==='availability'){

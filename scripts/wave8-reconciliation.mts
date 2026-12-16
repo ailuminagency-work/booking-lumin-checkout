@@ -67,12 +67,12 @@ export async function projections(page,item,state){
   await link(row,item.reference).click();
   await heading(page,item.reference);
   await link(body(page),'View on calendar').click();
-  const event=page.locator('button[data-calendar-event-id]').filter({hasText:state}).filter({hasText:item.site.service.name});
+  const event=page.locator('button.calendar-event').filter({hasText:state}).filter({hasText:item.site.service.name});
   await event.waitFor();
   assert.equal(new URL(page.url()).searchParams.get('date'),localMinute(item.start).slice(0,10));
   await page.reload();
   await event.click();
-  const popup=page.getByRole('complementary',{name:'Selected reservation'});
+  const popup=page.getByRole('dialog');
   await shown(popup,item.id);
   await shown(popup,state);
   await link(popup,'Open booking').click();

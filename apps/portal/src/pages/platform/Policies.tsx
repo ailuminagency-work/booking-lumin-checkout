@@ -42,7 +42,7 @@ const PUBLISH_READINESS = [
   },
   {
     name: "Legal owner review",
-    requirement: "Reviewing the wording is the owner's decision, kept separate from this screen's system validation.",
+    requirement: "Reviewing the wording is the owner's decision. No policy service is connected, so nothing here checks the wording.",
     status: "Not performed",
   },
 ] as const;
@@ -145,7 +145,7 @@ export function PoliciesPage() {
               <LxPill tone="grey">Not offered</LxPill>
             </li>)}
           </ul>
-          <p className="owp-note">Unsupported policy publication is hidden rather than simulated. System validation on this screen is not legal advice.</p>
+          <p className="owp-note">Unsupported policy publication is hidden rather than simulated. System validation on this screen is not legal advice, and none runs: no policy service is connected.</p>
         </section>
       </div>
     </div>

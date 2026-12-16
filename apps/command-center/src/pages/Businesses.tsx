@@ -1,19 +1,22 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Chart } from "../components/Chart";
-import { DataViewNote } from "../components/PageKit";
+import { DataTable, DataViewNote, SampleOnlyNote, focusFirstControl } from "../components/PageKit";
 import { tenantDirectory, type TenantDirectoryRow } from "../data/api";
 import { formatCount, formatDate, usd } from "../lib/format";
 
 /**
- * COMMAND 02 — Business directory.
+ * COMMAND 02 — Business directory (demo only).
  *
- * Search, status and plan filters query the recorded directory only. The
- * directory carries the recorded profile identifier (slug), the recorded
- * plan assignment, status, join date and usage aggregates — nothing else, so
- * no additional profile dimension is invented. Each row opens its exact
- * business record, and the plan/usage cells carry the business id into the
- * scoped subscription and usage views (never a hardcoded sample id).
+ * Search, status and plan filters query the sample directory only. The
+ * directory carries the profile identifier (slug), plan assignment, status,
+ * join date and monthly figures of the fictitious sample businesses — nothing
+ * else, so no additional profile dimension is invented. Each row opens its
+ * exact sample business record, and the plan/usage cells carry the business
+ * id into the scoped subscription and usage views (never a hardcoded id).
+ *
+ * Per-business figures exist only in the sample: platform staff read the four
+ * aggregate views, which carry no business identity (D-010, SI-15).
  */
 
 type SortKey = "name" | "status" | "plan" | "bookings30d" | "gmv30d" | "joined";
@@ -99,7 +102,9 @@ export default function Businesses() {
   const visible = rows.slice(firstIndex, firstIndex + PAGE_SIZE);
 
   const filtersActive = filter !== "all" || planFilter !== "all" || search !== "";
+  const toolbar = useRef<HTMLDivElement>(null);
   function clearFilters() {
+    focusFirstControl(toolbar.current);
     setFilter("all");
     setPlanFilter("all");
     setSearch("");
@@ -110,8 +115,10 @@ export default function Businesses() {
     { key: "name", label: "Business" },
     { key: "status", label: "Status" },
     { key: "plan", label: "Plan", numeric: true },
-    { key: "bookings30d", label: "Bookings (30d)", numeric: true },
-    { key: "gmv30d", label: "GMV (30d)", numeric: true },
+    // The figure is the latest sample month, not a rolling 30 days (same
+    // label as the business record).
+    { key: "bookings30d", label: "Bookings (latest month)", numeric: true },
+    { key: "gmv30d", label: "GMV (latest month)", numeric: true },
     { key: "joined", label: "Joined" },
   ];
 
@@ -120,17 +127,21 @@ export default function Businesses() {
       <header className="page-header">
         <h1 id="businesses-heading">Businesses</h1>
         <p className="page-subtitle">
-          Tenant directory — recorded profile, plan and usage aggregates only
+          Sample tenant directory — profile, plan and monthly figures from the demo dataset
         </p>
       </header>
 
       <DataViewNote>
-        Recorded tenant directory: profile identifier (slug), status, plan assignment, join date
-        and monthly booking/GMV aggregates. Customer records and contact details are not part of
-        this dataset.
+        Sample tenant directory: profile identifier (slug), status, plan assignment, join date and
+        monthly booking/GMV figures for fictitious businesses. Customer records and contact details
+        are not part of this dataset.
       </DataViewNote>
+      <SampleOnlyNote>
+        This directory of named businesses and their monthly bookings and merchant volume exists only
+        in the demo&rsquo;s sample dataset.
+      </SampleOnlyNote>
 
-      <div className="toolbar" role="group" aria-label="Filter businesses">
+      <div className="toolbar" role="group" aria-label="Filter businesses" ref={toolbar}>
         <label className="toolbar-field">
           <span>Search businesses</span>
           <input
@@ -186,8 +197,7 @@ export default function Businesses() {
         </span>
       </div>
 
-      <div className="table-wrap">
-        <table className="data-table">
+      <DataTable label="Sample business directory">
           <thead>
             <tr>
               {headers.map((h) => (
@@ -204,7 +214,6 @@ export default function Businesses() {
                   </button>
                 </th>
               ))}
-              <th>Profile</th>
               <th>12-month trend</th>
               <th>Record</th>
             </tr>
@@ -213,7 +222,8 @@ export default function Businesses() {
             {visible.map((r) => (
               <tr key={r.tenant.id}>
                 <td>
-                  <span className="tenant-name">{r.tenant.name}</span>
+                  <span className="tenant-name" id={`business-name-${r.tenant.id}`}>{r.tenant.name}</span>
+                  <code className="tenant-slug">{r.tenant.slug}</code>
                 </td>
                 <td>
                   <span className={`pill pill-${r.tenant.status === "active" ? "ok" : "muted"}`}>
@@ -234,17 +244,15 @@ export default function Businesses() {
                 <td className="num">{usd(r.gmv30dMinorUnits)}</td>
                 <td>{formatDate(r.tenant.joinedAt)}</td>
                 <td>
-                  <code className="code-chip">{r.tenant.slug}</code>
-                </td>
-                <td>
                   <Chart
                     variant="sparkline"
                     series={[{ name: "Bookings", values: r.bookingsSeries, color: "#5b3df5" }]}
                     ariaLabel={`Sparkline of monthly bookings for ${r.tenant.name} over 12 months, latest ${r.bookings30d}`}
                   />
                 </td>
-                <td>
-                  <Link className="link" to={`/businesses/${r.tenant.id}`}>
+                <td className="row-actions">
+                  {/* Named "Open" like the other row actions; the business name is its description. */}
+                  <Link className="link" to={`/businesses/${r.tenant.id}`} aria-describedby={`business-name-${r.tenant.id}`}>
                     Open
                   </Link>{" "}
                   <Link
@@ -259,14 +267,13 @@ export default function Businesses() {
             ))}
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={9}>
+                <td colSpan={8}>
                   <p className="empty-state">No businesses match the current filters.</p>
                 </td>
               </tr>
             ) : null}
           </tbody>
-        </table>
-      </div>
+      </DataTable>
 
       {rows.length > PAGE_SIZE ? (
         <nav className="pagination" aria-label="Business directory pages">

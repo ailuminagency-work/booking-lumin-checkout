@@ -1,5 +1,6 @@
+import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { formatMoney, type Money } from "@lumin/contracts";
+import { addMoney, formatMoney, type Money, type PriceBreakdown } from "@lumin/contracts";
 import { PortalIcon } from "../../components/icons";
 import type { PaymentRow } from "./PaymentRegister";
 import { describePayment, paymentProviderLabel } from "./PaymentRegister";
@@ -7,7 +8,50 @@ import { LxHeader, LxPill } from "./shared";
 import "./records.css";
 import "./payments.css";
 
-export type PaymentDetailRow = PaymentRow & { bookingHref?: string; bookingTotal?: Money; deposit?: Money };
+export type PaymentDetailRow = PaymentRow & {
+  bookingHref?: string;
+  /**
+   * The booking's total and deposit in their own currencies, where the screen's source passes them separately.
+   * The recorded amount is then compared against them; a match is not evidence of settlement or refund.
+   */
+  bookingTotal?: Money;
+  deposit?: Money;
+  /**
+   * The booking's price from the same snapshot as the payment, where the screen's source passes it. The owner
+   * operations snapshot lists a payment only when its recorded amount is this total plus deposit, in the total's
+   * currency (apps/api/src/owner-operations.ts), whatever the payment's state.
+   */
+  pricing?: Pick<PriceBreakdown, "total" | "deposit">;
+};
+
+const BY_CONSTRUCTION = "This snapshot only lists a payment whose recorded amount is its booking's total plus deposit, "
+  + "whatever the payment's state, so this is a breakdown of that amount, not a separate check.";
+
+/**
+ * How the recorded payment amount is made up from the booking's price in the same snapshot. The snapshot guarantees
+ * that the two agree, so this is shown as a breakdown, never as a comparison that could pass or fail; it also says
+ * nothing about whether money was collected. Amounts are only added within one currency.
+ */
+function againstBookingTotal({ amount, pricing }: PaymentDetailRow) {
+  if (!pricing) return "Unavailable; the booking total is not part of this record.";
+  if (!amount) return "Unavailable; no amount is recorded for this payment.";
+  const { total, deposit } = pricing;
+  const totalOther = total.currency !== amount.currency, depositOther = deposit.currency !== amount.currency;
+  if (totalOther || depositOther) {
+    const parts = !depositOther ? `the booking total is recorded in ${total.currency}`
+      : !totalOther ? `the deposit is recorded in ${deposit.currency}`
+      : total.currency === deposit.currency ? `the booking total and deposit are recorded in ${total.currency}`
+      : `the booking total is recorded in ${total.currency}, the deposit in ${deposit.currency}`;
+    return `Unavailable; ${parts} and the payment in ${amount.currency}.`;
+  }
+  // Not reachable from the snapshot, which only lists amounts that add up. A breakdown that does not add up is not shown.
+  if (addMoney(total, deposit).amount !== amount.amount) {
+    return "Unavailable; the booking total and deposit in this record do not make up the recorded amount.";
+  }
+  return deposit.amount
+    ? `The booking total of ${formatMoney(total, "en-US", "code")} plus the deposit of ${formatMoney(deposit, "en-US", "code")}. ${BY_CONSTRUCTION}`
+    : `The booking total, with no deposit. ${BY_CONSTRUCTION}`;
+}
 
 // Only the recorded booking-linked state is available, so each state explains
 // the one supported next step instead of implying provider recovery actions.
@@ -29,6 +73,15 @@ function amountComparison(row: PaymentDetailRow) {
   const expected = bookingTotal.amount + deposit.amount;
   if (!Number.isSafeInteger(expected)) return "Unavailable; the recorded sum exceeds the supported range.";
   return (amount.amount === expected ? "Matches recorded booking total plus deposit." : "Recorded amount differs from booking total plus deposit. Review with the provider.") + " This does not establish settlement or refund status.";
+}
+
+/** The summary says what activating it does next; the marker beside it (payments.css) shows the same state. */
+function ObservationDetail({ children }: { children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  return <details className="payment-observation-detail" onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>{expanded ? "Hide observation detail" : "Show observation detail"}</summary>
+    {children}
+  </details>;
 }
 
 export function PaymentDetail({ paymentId, row, loading, status, refresh, scope }: {
@@ -70,8 +123,7 @@ export function PaymentDetail({ paymentId, row, loading, status, refresh, scope 
                 <div className="payment-observation-body">
                   <strong>Recorded state: {label}</strong>
                   <small>Source: {scope}</small>
-                  <details className="payment-observation-detail">
-                    <summary>Show observation detail</summary>
+                  <ObservationDetail>
                     <dl>
                       <div><dt>Payment reference</dt><dd><code>{paymentId}</code></dd></div>
                       <div><dt>Reservation</dt><dd>{row.bookingReference}</dd></div>
@@ -80,7 +132,7 @@ export function PaymentDetail({ paymentId, row, loading, status, refresh, scope 
                       <div><dt>Provider event timestamps</dt><dd>Not included in this record</dd></div>
                       <div><dt>Card or provider secret data</dt><dd>Never shown on this screen</dd></div>
                     </dl>
-                  </details>
+                  </ObservationDetail>
                 </div>
               </li>
             </ol>
@@ -99,7 +151,9 @@ export function PaymentDetail({ paymentId, row, loading, status, refresh, scope 
               <div><dt>External refund observation</dt><dd>{refunded ? "Recorded provider state only; amount and receipt are not included." : "None included in this record."}</dd></div>
               {row.bookingTotal && <div><dt>Booking total</dt><dd>{formatMoney(row.bookingTotal, "en-US", "code")}</dd></div>}
               {row.deposit && <div><dt>Deposit</dt><dd>{formatMoney(row.deposit, "en-US", "code")}</dd></div>}
-              <div><dt>Amount against booking total</dt><dd>{amountComparison(row)}</dd></div>
+              {/* Separate booking totals are compared against the recorded amount; without them the same
+                  snapshot's pricing is broken down instead, never presented as a check that could pass. */}
+              <div><dt>Amount against booking total</dt><dd>{row.bookingTotal !== undefined || row.deposit !== undefined ? amountComparison(row) : againstBookingTotal(row)}</dd></div>
               <div><dt>Duplicate receipt check</dt><dd>Unavailable; receipt identifiers are not part of this record.</dd></div>
               <div><dt>Provider timeout</dt><dd>Unavailable; no provider event timeline is part of this record.</dd></div>
               <div><dt>Source</dt><dd>{scope}</dd></div>

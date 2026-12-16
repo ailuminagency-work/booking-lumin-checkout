@@ -98,12 +98,12 @@ export async function profileCalendar({page,owner,catalog,tenant,pool,api,field,
     await page.goto(owner.ownerOrigin+'/calendar?view=week&date='+catalog.monday);
     await select('Resource filter',b);
     await page.reload();
-    const maintenance=page.locator('button[data-calendar-event-id]').filter({hasText:'Dock workshop'});
+    const maintenance=page.locator('.calendar-event').filter({hasText:'Dock workshop'});
     await maintenance.first().waitFor();
     assert.equal(await maintenance.count(),3);
     await keys(maintenance.first());
-    await page.getByRole('complementary',{name:'Selected reservation'}).waitFor();
-    assert.match(await page.getByRole('complementary',{name:'Selected reservation'}).innerText(),/B2/);
+    await page.getByRole('dialog').waitFor();
+    assert.match(await page.getByRole('dialog').innerText(),/B2/);
     await page.keyboard.press('Escape');
     check('Rental browser returns only C for six days spanning A held and B maintenance. At 10:30 A is blocked, at 11:30 it returns. Maintenance reload and keyboard detail verified.');
   }else{
@@ -111,8 +111,8 @@ export async function profileCalendar({page,owner,catalog,tenant,pool,api,field,
     assert.equal((await probe(local(0),1,true))[0].remaining,1);
     await inspect('tour-capacity');
     await page.goto(owner.ownerOrigin+'/calendar?date='+catalog.monday);
-    await page.locator('button[data-calendar-event-id]').filter({hasText:'Cruiser'}).click();
-    await page.getByRole('complementary',{name:'Selected reservation'}).getByText('19',{exact:true}).waitFor();
+    await page.locator('.calendar-event').filter({hasText:'Cruiser'}).click();
+    await page.getByRole('dialog').getByText('19',{exact:true}).waitFor();
     check('Tour browser shows 19 of 20 held on the vessel. Two more guests rejected and one seat proved, with fresh calendar quantity.');
   }
   assert.equal((await pool.query('select count(*)::int n from public.resource_reservations where tenant_id=$1',[tenant])).rows[0].n,1);

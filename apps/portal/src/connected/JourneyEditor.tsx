@@ -129,7 +129,7 @@ export function JourneyEditor({service,document,change,validate,contract,setting
                 {group&&<option value="guests">Group size</option>}
               </select></label>
               {c&&<p><strong>Rule:</strong> {conditionLabel(c)}</p>}
-              {c?.field==='guests'&&<label>More than<input type="number" min={1} max={service.capacity-1} step={1}
+              {c?.field==='guests'&&<label>More than<input type="number" aria-label="More than" min={1} max={service.capacity-1} step={1}
                 value={c.value||''} aria-invalid={outdated||c.value<1||!Number.isInteger(c.value)}
                 onChange={e=>update({condition:{...c,value:Number(e.target.value)}})}/></label>}
               {outdated&&<p className="jc-field-issue">This rule no longer matches the offering. Choose a supported rule or Always.</p>}

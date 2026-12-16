@@ -3,6 +3,11 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import type { OperationBooking, OwnerOperations } from "@lumin/contracts";
 import { ConnectedPortal } from "./ConnectedPortal";
+import { waitFor } from "@testing-library/react";
+import { Route, Routes } from "react-router-dom";
+import type { SaveOwnerOperation } from "@lumin/contracts";
+import type { RuntimeClient } from "@lumin/runtime-client";
+import { OwnerOperationsPage } from "./OwnerOperationsPage";
 
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const tenant = id(1), user = id(2), start = "2026-12-11T01:00:00.000Z", end = "2026-12-11T02:00:00.000Z";
@@ -87,7 +92,8 @@ it("refreshes through a GET, withholds stale rows on failure, and clears records
   fail(503); fireEvent.click(screen.getByRole("button", { name: "Refresh records" }));
   expect(await screen.findByText(/Payment records could not be verified/)).toBeVisible();
   expect(screen.queryByRole("table")).toBeNull();
-  expect(screen.getByText(/Unknown provider outcomes cannot be assessed/)).toBeVisible();
+  // Nothing is claimed about a snapshot that was not read: no false absence either.
+  expect(screen.queryByText("Unknown provider outcome")).toBeNull();
   expect(screen.queryByText(/No unknown provider outcome is recorded/)).toBeNull();
   fail(200); fireEvent.click(screen.getByRole("button", { name: "Refresh records" }));
   await screen.findByText("6 of 6 payment records");
@@ -116,4 +122,86 @@ it("does not read a direct payment detail for staff with historical attention ac
   expect(await screen.findByText(/Booking-linked payment records are unavailable/)).toBeVisible();
   expect(screen.queryByRole("button", { name: "Refresh status" })).toBeNull();
   expect(reads).toEqual([]);
+});
+
+// Every request each test in this file sends, checked after it: the fixture rejects unexpected requests inside fetch,
+// but the page swallows that rejection, so a stray request would otherwise go unnoticed. After hooks run in reverse
+// order, so this runs before the file's first afterEach removes the stub.
+afterEach(() => {
+  const stub = globalThis.fetch;
+  if (!vi.isMockFunction(stub)) return;
+  for (const [input, init] of stub.mock.calls as [RequestInfo | URL, RequestInit | undefined][]) {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    expect([config.url, config.bookingApiOrigin]).toContain(url.origin);
+    expect(method).toBe(url.pathname === "/auth/v1/token" ? "POST" : "GET");
+    if (url.origin === config.bookingApiOrigin) expect(url.searchParams.get("tenantId")).toBe(tenant);
+  }
+});
+
+// "Open related booking" ends at /bookings/<id>#payment. The booking is fetched after the navigation,
+// so the page itself has to bring the payment section into view. jsdom has no layout and no scrollIntoView.
+const scroll = vi.fn();
+function watchScroll() {
+  scroll.mockClear();
+  Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, writable: true, value: scroll });
+}
+afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView; });
+const frames = () => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+
+it("opens the related booking at its payment section once the booking has loaded", async () => {
+  watchScroll();
+  const { reads } = signIn("BUSINESS_OWNER", true, false, `/payments/${id(25)}`);
+  const open = await screen.findByRole("link", { name: "Open related booking" });
+  expect(open).toHaveAttribute("href", `/bookings/${id(15)}#payment`);
+  fireEvent.click(open);
+  const payment = await screen.findByRole("region", { name: "Payment" });
+  await waitFor(() => expect(payment).toHaveFocus());
+  expect(payment).toHaveAttribute("id", "payment");
+  expect(payment).toHaveAttribute("tabindex", "-1");
+  expect(scroll).toHaveBeenCalledTimes(1);
+  expect(scroll.mock.instances[0]).toBe(payment);
+  expect(screen.getByRole("heading", { level: 1, name: "Fixture 5" })).toBeVisible();
+  expect(within(payment).getByText("Unknown · mock")).toBeVisible();
+  // One read for the payment record and one for the booking. Opening it sends nothing else to the operations API.
+  expect(reads.filter(path => path === "/api/owner-operations")).toHaveLength(2);
+  // The fixture rejects any other request, but the page would swallow that rejection, so check the calls themselves.
+  const apiCalls = vi.mocked(fetch).mock.calls
+    .map(([input, init]) => ({ path: new URL(String(input)).pathname, method: init?.method ?? "GET" }))
+    .filter(call => call.path.startsWith("/api/"));
+  expect(apiCalls).toEqual(Array(2).fill({ path: "/api/owner-operations", method: "GET" }));
+});
+
+it("leaves a booking opened without the payment fragment at its heading", async () => {
+  watchScroll();
+  signIn("BUSINESS_OWNER", true, false, `/bookings/${id(15)}`);
+  await screen.findByRole("region", { name: "Payment" });
+  await frames();
+  expect(screen.getByRole("heading", { level: 1, name: "Fixture 5" })).toHaveFocus();
+  expect(scroll).not.toHaveBeenCalled();
+});
+
+it("keeps focus on the result of a verified save instead of returning to the payment section", async () => {
+  watchScroll();
+  const record: OperationBooking = { ...booking(7, "succeeded", "USD"), state: "confirmed", phase: "UPCOMING", actions: ["note"] };
+  const data: OwnerOperations = { ...snapshot, bookings: [record] };
+  const saveOwnerOperation = vi.fn(async (_tenant: string, request: SaveOwnerOperation): Promise<OwnerOperations> => ({
+    ...data, bookings: [{ ...record, revision: 1, history: [{ action: "note", at: end, note: "Checked" }] }],
+    receipt: { idempotencyKey: request.idempotencyKey, objectId: record.id, revision: 1, action: request.action, digest: "1".repeat(64) },
+  }));
+  const client = { readOwnerOperations: vi.fn().mockResolvedValue(data), saveOwnerOperation } as unknown as RuntimeClient["settings"];
+  render(<MemoryRouter initialEntries={[`/bookings/${record.id}#payment`]}><Routes>
+    <Route path="bookings/:bookingId" element={<OwnerOperationsPage client={client} tenantId={tenant} legacy={null} />} />
+  </Routes></MemoryRouter>);
+  await waitFor(() => expect(screen.getByRole("region", { name: "Payment" })).toHaveFocus());
+  expect(scroll).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+  fireEvent.change(screen.getByLabelText("Internal note"), { target: { value: "Checked" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  const saved = await screen.findByText("Saved and verified.");
+  await frames();
+  expect(saveOwnerOperation).toHaveBeenCalledTimes(1);
+  expect(saved.parentElement).toHaveFocus();
+  expect(screen.getByRole("region", { name: "Payment" })).not.toHaveFocus();
+  expect(scroll).toHaveBeenCalledTimes(1);
 });

@@ -26,7 +26,7 @@ export function catalog(actions){
     assert.deepEqual(item,{...body[body.action],id:item.id});
   };
   const visit=async name=>{
-    await link(name,page.getByRole('navigation',{name:'Catalog sections'})).click();
+    await link(name).click();
     const ready={Resources:'Add resource',Categories:'Add category',Offerings:createName};
     await button(ready[name]).waitFor();
   };
