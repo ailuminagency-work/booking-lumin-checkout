@@ -57,7 +57,7 @@ export async function detailingStory(actions){
   assert.equal(await field('Question 3').count(),0);
   await fill('Price','-1');
   const before=writes.length;
-  await button('Save service').click();
+  await button('Review service').click();
   assert.ok(await field('Price').evaluate(el=>!el.validity.valid&&el===document.activeElement));
   assert.equal(writes.length,before);
   await fill('Price',pack.price);
@@ -272,7 +272,7 @@ export async function rentalStory(actions){
     assert.equal(unit.maintenance,maintenance);
     assert.deepEqual(await sql('select active from public.resources where tenant_id=$1 and id=$2',updated.id),[{active:!maintenance}]);
     await visit('Offerings');
-    await button('Create service').click();
+    await button('Add service').click();
     const picker=page.getByRole('combobox',{name:'Required resource'});
     await picker.waitFor();
     assert.equal(await picker.locator('option[value="'+updated.id+'"]').count(),maintenance?0:1);
@@ -283,7 +283,13 @@ export async function rentalStory(actions){
   await visit('Offerings');
   const config={name:'Luxury SUV rental',mode:'DATE_RANGE_RESOURCE',categoryId:category.id,price:'119.50',turnaround:90};
   await begin(config);
+  await button('Back').click();
+  await actions.wizardStep('Service setup');
+  assert.equal(await page.getByRole('combobox',{name:'Required resource'}).inputValue(),category.id);
   assert.equal(await page.getByRole('combobox',{name:'Required resource'}).locator('option[value="'+updated.id+'"]').count(),0);
+  await button('Continue to details').click();
+  await actions.wizardStep('Fill in details');
+  assert.equal(await field('Price').inputValue(),config.price);
   await inspect('rental-offering');
   const {item}=await save(config);
   await page.reload();

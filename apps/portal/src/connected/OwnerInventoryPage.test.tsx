@@ -21,8 +21,11 @@ function start(data=empty,role='BUSINESS_OWNER',path='/services/new'){
 }
 const button=(name:string)=>screen.getByRole('button',{name});
 const set=(name:string,value:string)=>fireEvent.change(screen.getByLabelText(name),{target:{value}});
-async function fill(price:string){
-  await screen.findByLabelText('Name');
+async function fill(price:string,questions=false){
+  await screen.findByRole('heading',{name:'Service setup'});
+  if(questions)fireEvent.click(screen.getByRole('checkbox',{name:'Customer questions'}));
+  fireEvent.click(button('Continue to details'));
+  expect(screen.getByRole('heading',{name:'Fill in details'})).toBeVisible();
   set('Name','  Office clean  ');
   set('Description','Grüße 🌿');
   set('Price',price);
@@ -32,7 +35,7 @@ describe('owner inventory controls',()=>{
   it.each([['HOUSEKEEPING','JPY','800',800],['JUNK_REMOVAL','KWD','3.507',3507]] as const)(
     'uses the operating profile and currency scale for %s',async(businessType,currency,price,amount)=>{
       const {saveInventory}=start({...empty,businessType,currency});
-      await fill(price);
+      await fill(price,true);
       expect(screen.queryByLabelText('Vehicle type 1')).toBeNull();
       expect(screen.queryByLabelText('Guest limit')).toBeNull();
       expect(screen.queryByLabelText('Pricing period')).toBeNull();
@@ -44,6 +47,8 @@ describe('owner inventory controls',()=>{
       fireEvent.click(button('Add choice 1'));
       set('Choice 1.3','Second');
       fireEvent.click(button('Remove choice 1.2'));
+      fireEvent.click(button('Review service'));
+      expect(saveInventory).not.toHaveBeenCalled();
       fireEvent.click(button('Save service'));
       expect(saveInventory).toHaveBeenCalledOnce();
       const input:SaveOwnerInventory=saveInventory.mock.calls[0]![1];
@@ -57,7 +62,7 @@ describe('owner inventory controls',()=>{
   it.each(['3.001','-1','1e2','0x05','3,50','9999999999999'])('does not send unsupported USD price %s',async price=>{
     const {saveInventory}=start();
     await fill(price);
-    fireEvent.click(button('Save service'));
+    fireEvent.click(button('Review service'));
     expect(await screen.findByRole('alert')).toBeVisible();
     expect(saveInventory).not.toHaveBeenCalled();
   });
@@ -67,11 +72,15 @@ describe('owner inventory controls',()=>{
     await fill('123.45');
     let finish!:(state:OwnerInventory)=>void;
     saveInventory.mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+    fireEvent.click(button('Review service'));
     const submit=button('Save service');
     fireEvent.click(submit);fireEvent.click(submit);
     expect(saveInventory).toHaveBeenCalledOnce();
     expect(submit).toBeDisabled();
-    finish({...data,lastObjectId:id});
+    const request=saveInventory.mock.calls[0]![1];
+    if(request.action!=='service')throw Error('Expected a service request');
+    finish({...data,revision:1,lastMutationId:request.idempotencyKey,lastObjectId:id,
+      services:[{...request.service,id}]});
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be verified');
     expect(screen.queryByText('Saved and verified.')).toBeNull();
   });
@@ -202,13 +211,25 @@ describe('offering readiness checklist',()=>{
   });
   it('claims nothing for an offering that has not been saved',async()=>{
     start({...empty,businessType:'TOURS_EXPERIENCES'});
-    await screen.findByLabelText('Name');
+    await screen.findByRole('heading',{name:'Service setup'});
     expect(checklist().getAllByRole('listitem').map(item=>[item.getAttribute('data-state'),item.querySelector('span')?.textContent])).toEqual(
       Array(4).fill(['pending','Not saved yet']));
   });
 });
 
 describe('offering section navigation',()=>{
+  // Existing offerings keep the full section editor after the creation wizard.
+  const openEditor=async(detailing:boolean)=>{
+    const service:OwnerInventory['services'][number]={
+      id,name:'Example offering',description:'',active:false,price:2500,taxRateBp:0,durationMinutes:30,
+      mode:detailing?'CONFIGURABLE_PACKAGE':'SCHEDULED_CAPACITY',addons:[],questions:[],capacity:1,turnaroundMinutes:0,
+      resourceId:null,locationId:null,categoryId:null,rental:null,
+      detailing:detailing?{serviceMode:'Shop',serviceArea:'',mobileSurcharge:0,
+        vehicles:[{id:'compact',label:'Compact',multiplierBp:10000}]}:null,
+    };
+    start({...empty,businessType:detailing?'AUTO_DETAILING':'TOURS_EXPERIENCES',services:[service]},'BUSINESS_OWNER','/services/'+id);
+    fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
+  };
   // jsdom has no layout, so it does not implement scrollIntoView.
   const scroll=vi.fn();
   const sections=()=>within(screen.getByRole('navigation',{name:'Offering sections'}));
@@ -226,8 +247,7 @@ describe('offering section navigation',()=>{
   afterEach(()=>{delete (Element.prototype as {scrollIntoView?:unknown}).scrollIntoView;});
   it('lists only the sections rendered for the booking mode and moves focus to the section it jumps to',async()=>{
     prepare();
-    start({...empty,businessType:'TOURS_EXPERIENCES'});
-    await screen.findByLabelText('Name');
+    await openEditor(false);
     const all=['General','Pricing','Options','Questions','Fulfillment'];
     expect(names()).toEqual(all);
     for(const [name,section] of [['Pricing',/^Pricing/],['Options','Optional extras'],['Questions','Customer questions'],
@@ -248,8 +268,7 @@ describe('offering section navigation',()=>{
   });
   it('jumps to package options for a detailing package and to allocation for a resource',async()=>{
     prepare();
-    start({...empty,businessType:'AUTO_DETAILING'});
-    await screen.findByLabelText('Name');
+    await openEditor(true);
     expect(screen.getByLabelText('Booking mode')).toHaveValue('CONFIGURABLE_PACKAGE');
     jump('Options');
     landed('Package options');
@@ -259,5 +278,68 @@ describe('offering section navigation',()=>{
     expect(names()).toEqual(['Allocation']);
     jump('Allocation');
     landed('Allocation');
+  });
+});
+
+describe('service setup by operating profile',()=>{
+  it('hides ineligible rental units and carries the exact ATV and pickup site into review',async()=>{
+    const site='41000000-0000-4000-8000-000000000011',away='41000000-0000-4000-8000-000000000012';
+    const unit={...crew,kind:'atv' as const,name:'ATV 1',locationId:site};
+    const {saveInventory}=start({...empty,businessType:'VEHICLE_RENTAL',
+      locations:[{id:site,name:'Harbor',active:true},{id:away,name:'Hills',active:true}],
+      resources:[unit,{...unit,id:'41000000-0000-4000-8000-000000000013',name:'ATV 2',locationId:away},
+        {...unit,id:'41000000-0000-4000-8000-000000000014',name:'ATV 3',maintenance:true}]});
+    expect(await screen.findByRole('heading',{name:'Service setup'})).toHaveFocus();
+    const mode=screen.queryByLabelText('Booking mode');
+    if(mode)set('Booking mode','DATE_RANGE_RESOURCE');
+    fireEvent.click(button('Continue to details'));
+    expect(screen.getByLabelText('Location')).toHaveFocus();
+    set('Location',site);
+    const units=within(screen.getByLabelText('Required resource'));
+    expect(units.getByRole('option',{name:'ATV 1'})).toBeVisible();
+    expect(units.queryByRole('option',{name:'ATV 2'})).toBeNull();
+    expect(units.queryByRole('option',{name:'ATV 3'})).toBeNull();
+    expect(screen.queryByText(/staff|technician|crew/i)).toBeNull();
+    set('Required resource',id);fireEvent.click(button('Continue to details'));
+    expect(screen.getByRole('heading',{name:'Fill in details'})).toHaveFocus();
+    expect(screen.queryByRole('combobox',{name:'Required resource'})).toBeNull();
+    expect(screen.queryByRole('spinbutton',{name:'Guest limit'})).toBeNull();
+    set('Name','Island ride');set('Price','125');set('Maximum periods','4');
+    fireEvent.click(button('Review service'));
+    const review=screen.getByRole('region',{name:'Review details'});
+    expect(review).toHaveTextContent('ATV 1');
+    expect(review).toHaveTextContent('Harbor');
+    expect(saveInventory).not.toHaveBeenCalled();
+    fireEvent.click(button('Save service'));
+    await screen.findByRole('alert');
+    expect(saveInventory.mock.calls[0]?.[1]).toMatchObject({action:'service',service:{
+      mode:'DATE_RANGE_RESOURCE',name:'Island ride',resourceId:id,locationId:site,price:12500,
+      rental:{periodMinutes:1440,minPeriods:1,maxPeriods:4},capacity:1,detailing:null,
+    }});
+  });
+  it('excludes disabled sections, unresolved questions and their stale prices from preview and the save body',async()=>{
+    const {saveInventory}=start();
+    await screen.findByRole('heading',{name:'Service setup'});
+    const toggle=(name:string)=>fireEvent.click(screen.getByRole('checkbox',{name}));
+    toggle('Add-ons');toggle('Customer questions');
+    fireEvent.click(button('Continue to details'));
+    set('Name','Office');set('Price','40');set('Duration (minutes)','60');
+    set('Description','Omit this description');
+    fireEvent.click(button('Add add-on'));set('Add-on name 1','Windows');set('Add-on price 1','19');
+    fireEvent.click(button('Add question'));set('Question 1','Unfinished question');
+    const preview=screen.getByRole('complementary',{name:'Live preview'});
+    expect(preview).toHaveTextContent('Windows');
+    expect(preview).toHaveTextContent('Unfinished question');
+    fireEvent.click(button('Back'));
+    toggle('Add-ons');toggle('Customer questions');toggle('Service description');
+    fireEvent.click(button('Continue to details'));
+    fireEvent.click(button('Review service'));
+    const summary=screen.getByRole('complementary',{name:'Service summary'});
+    expect(summary).not.toHaveTextContent(/Omit this description|Windows|Unfinished question/);
+    fireEvent.click(button('Save service'));
+    await screen.findByRole('alert');
+    expect(saveInventory.mock.calls[0]?.[1]).toMatchObject({action:'service',service:{
+      name:'Office',description:'',price:4000,questions:[],addons:[],
+    }});
   });
 });

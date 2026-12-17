@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 
 export function catalog(actions){
-  const {pool,tenant,owner,page,api,button,link,fill,field,card,select,inspect,text,keys,writes}=actions;
+  const {pool,tenant,owner,page,api,button,link,fill,field,card,select,inspect,text,keys,wizardStep,writes}=actions;
   const locationId=owner.locationId;
-  const createName=owner.businessType==='AUTO_DETAILING'?'Create package':'Create service';
+  const createName='Add service';
+  let writesAtSetup=0;
   const sql=async(statement,...params)=>(await pool.query(statement,[tenant,...params])).rows;
   const byId=(table,id)=>sql('select * from public.'+table+' where tenant_id=$1 and id=$2',id);
   const one=(items,name)=>{
@@ -77,10 +78,23 @@ export function catalog(actions){
     return item;
   };
   const begin=async({name,mode,price,duration,resourceId,categoryId,capacity=1,turnaround=0,keyboard=false}:any)=>{
+    writesAtSetup=writes.length;
     if(keyboard)await keys(button(createName));else await button(createName).click();
-    await field('Name').waitFor();
+    await wizardStep('Service setup');
+    assert.equal(new URL(page.url()).pathname,'/services/new');
     const modeField=page.getByRole('combobox',{name:'Booking mode'});
     if(await modeField.isVisible())await modeField.selectOption(mode);
+    if(mode!=='RESERVATION_GROUP'){
+      await select('Location',locationId);
+      await select('Required resource',resourceId??categoryId);
+    }
+    if(mode==='CONFIGURABLE_PACKAGE'){
+      await field('Add-ons').check();
+      await field('Customer questions').check();
+      await inspect('detail-setup');
+    }
+    if(keyboard)await keys(button('Continue to details'));else await button('Continue to details').click();
+    await wizardStep('Fill in details');
     await fill('Name',name);
     await fill('Description',name+' for island guests');
     if(mode==='RESERVATION_GROUP')return;
@@ -93,8 +107,6 @@ export function catalog(actions){
     }else await fill('Duration (minutes)',duration);
     if(turnaround)await fill('Turnaround (minutes)',turnaround);
     if(['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'].includes(mode))await fill('Guest limit',capacity);
-    await select('Location',locationId);
-    await select('Required resource',resourceId??categoryId);
   };
   const detail=async name=>{
     await page.getByRole('heading',{level:1,name,exact:true}).waitFor();
@@ -108,6 +120,13 @@ export function catalog(actions){
     await detail(name);
   };
   const save=async({name,mode,price,duration,resourceId=null,categoryId=null,capacity=1,turnaround=0}:any,keyboard=false)=>{
+    if(new URL(page.url()).pathname==='/services/new'){
+      if(keyboard)await keys(button('Review service'));else await button('Review service').click();
+      await wizardStep('Review service');
+      await page.getByRole('region',{name:'Review details'}).getByText(name,{exact:true}).waitFor();
+      assert.equal(writes.length,writesAtSetup,'Setup, details and review must not save');
+      if(mode==='CONFIGURABLE_PACKAGE')await inspect('detail-review');
+    }
     if(keyboard)await keys(button('Save service'));else await button('Save service').click();
     await detail(name);
     const state=await read(),item=one(state.services,name);

@@ -29,9 +29,9 @@ const click=(name:string)=>fireEvent.click(button(name));
 const fill=(value:string)=>fireEvent.change(label(),{target:{value}});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
-async function start(role='BUSINESS_OWNER'){
+async function start(role='BUSINESS_OWNER',notes=false,initial:JourneyDocument|null=null){
   let snapshot:OwnerJourney={tenantId:tenant,serviceId,timezone:'UTC',inventoryRevision:4,calendarRevision:7,revision:0,
-    checkoutOrigin:origin,lastMutationId:null,draft:null,versions:[],activeVersionId:null,installationId:null,issues:[],publishedIssues:[]};
+    checkoutOrigin:origin,lastMutationId:null,draft:initial,versions:[],activeVersionId:null,installationId:null,issues:[],publishedIssues:[]};
   const trace:string[]=[],writes:SaveJourney[]=[];
   let fault:409|401|undefined;
   const ok=(data:unknown)=>Response.json({ok:true,data});
@@ -74,7 +74,7 @@ async function start(role='BUSINESS_OWNER'){
       close:{configurable:true,value:function(this:HTMLDialogElement){this.removeAttribute('open');}},
     });
   }
-  render(<MemoryRouter initialEntries={['/embed?service='+serviceId]}>
+  render(<MemoryRouter initialEntries={['/embed?service='+serviceId+(notes?'&notes=1':'')]}>
     <OwnerJourneyPage client={client.settings} tenantId={tenant} role={role} edits={new Map()}/>
   </MemoryRouter>);
   return {trace,writes,read:()=>snapshot,fail:(status:typeof fault)=>{fault=status;}};
@@ -379,4 +379,32 @@ it('rejects malformed, foreign and server-invalid journey files and imports a va
   expect(trace.filter(v=>v==='POST /api/owner-journey/validate')).toHaveLength(2);
   click('Save draft');await screen.findByText('Draft saved and verified.');
   expect(read().draft).toEqual(changed);expect(writes).toHaveLength(1);
+});
+
+it('offers a single optional notes question before review and saves only on request',async()=>{
+  const {writes,read}=await start('BUSINESS_OWNER',true);
+  await screen.findByText(/Customer notes added to this draft/);
+  expect(writes).toHaveLength(0);
+  expect(read().draft).toBeNull();
+  click('Save draft');
+  await screen.findByText('Draft saved and verified.');
+  const steps=read().draft!.steps;
+  const index=steps.findIndex(step=>step.kind==='review');
+  expect(steps.filter(step=>step.kind==='question')).toHaveLength(1);
+  expect(steps[index-1]).toMatchObject({kind:'question',required:false,label:'Anything else we should know?'});
+  expect(writes).toHaveLength(1);
+});
+it('keeps an existing journey intact when a notes link is reopened',async()=>{
+  const initial=defaultJourney(service);
+  const {writes,read}=await start('BUSINESS_OWNER',true,initial);
+  await screen.findByText(/Your existing journey was kept/);
+  expect(read().draft).toEqual(initial);
+  expect(button('Save draft')).toBeDisabled();
+  expect(writes).toHaveLength(0);
+});
+it('does not ask for a journey when inventory belongs to a different account',async()=>{
+  const journey=vi.fn();
+  renderPage({inventory:async()=>({...inventory,tenantId:id(84)}),journey});
+  expect(await screen.findByRole('alert')).toHaveTextContent('Only the business owner');
+  expect(journey).not.toHaveBeenCalled();
 });

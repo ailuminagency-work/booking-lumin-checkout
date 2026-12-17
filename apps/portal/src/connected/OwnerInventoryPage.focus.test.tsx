@@ -14,7 +14,7 @@ import {OwnerInventoryPage} from './OwnerInventoryPage';
 // covered controls before and after are in the change's report.
 beforeAll(()=>{
   const style=document.createElement('style');
-  style.textContent=readFileSync(join(import.meta.dirname,'inventory.css'),'utf8');
+  style.textContent=['inventory.css','service-wizard.css'].map(file=>readFileSync(join(import.meta.dirname,file),'utf8')).join('\n');
   document.head.appendChild(style);
 });
 afterEach(cleanup);
@@ -26,23 +26,33 @@ const catalog:OwnerInventory={tenantId:tenant,businessType:'AUTO_DETAILING',revi
 const clearOfTheBar='calc(var(--inventory-bar-height) + 10px)';
 
 describe('offering editor and its sticky save bar',()=>{
-  it('keeps every focusable control of the editor clear of the bar when it is scrolled into view',async()=>{
-    const inventory=vi.fn().mockResolvedValue(catalog);
-    render(<MemoryRouter initialEntries={['/services/new']}>
+  it.each(['create','edit'])('keeps every focusable control clear of the sticky bar on %s',async flow=>{
+    const id='41000000-0000-4000-8000-000000000002';
+    const service:OwnerInventory['services'][number]={id,name:'Focus test',description:'',active:true,price:800,
+      taxRateBp:0,durationMinutes:30,mode:'CONFIGURABLE_PACKAGE',addons:[],questions:[],capacity:1,turnaroundMinutes:0,
+      resourceId:bay,locationId:null,categoryId:null,detailing:{serviceMode:'Shop',serviceArea:'',mobileSurcharge:0,
+        vehicles:[{id:'car',label:'Car',multiplierBp:10000}]},rental:null};
+    const inventory=vi.fn().mockResolvedValue(flow==='create'?catalog:{...catalog,services:[service]});
+    render(<MemoryRouter initialEntries={[flow==='create'?'/services/new':'/services/'+id]}>
       <OwnerInventoryPage client={{inventory} as unknown as RuntimeClient['settings']} role="BUSINESS_OWNER" tenantId={tenant} legacy={()=>null}/>
     </MemoryRouter>);
-    await screen.findByLabelText('Name');
+    if(flow==='create'){
+      await screen.findByRole('heading',{name:'Service setup'});
+      for(const name of ['Add-ons','Customer questions'])fireEvent.click(screen.getByRole('checkbox',{name}));
+      fireEvent.click(screen.getByRole('button',{name:'Continue to details'}));
+    }else fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
+    expect(screen.getByLabelText('Name')).toBeVisible();
     // The longest editor: mobile service area and surcharge, a second vehicle type, an add-on and a question.
     fireEvent.change(screen.getByLabelText('Service mode'),{target:{value:'Both'}});
     for(const name of ['Add vehicle type','Add add-on','Add question'])fireEvent.click(screen.getByRole('button',{name}));
-    const form=screen.getByRole('button',{name:'Save service'}).closest('form')!;
+    const form=screen.getByRole('button',{name:flow==='create'?'Review service':'Save service'}).closest('form')!;
     const bar=form.querySelector<HTMLElement>('.inventory-actions')!;
     expect(getComputedStyle(bar).position).toBe('sticky');
     expect(getComputedStyle(form).getPropertyValue('--inventory-bar-height')).not.toBe('');
     const controls=[...form.querySelectorAll<HTMLElement>('a,button,input:not([type=hidden]),select,textarea,[tabindex]')];
     const inBar=controls.filter(control=>bar.contains(control));
     const editor=controls.filter(control=>!bar.contains(control));
-    expect(inBar.map(control=>control.textContent)).toEqual(['Save service','Cancel']);
+    expect(inBar.map(control=>control.textContent)).toEqual(flow==='create'?['Back','Review service','Cancel']:['Save service','Cancel']);
     expect(editor.length).toBeGreaterThan(30);
     for(const control of editor){
       expect([control.getAttribute('aria-label')??control.textContent,getComputedStyle(control).scrollMarginBottom])

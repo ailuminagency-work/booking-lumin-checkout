@@ -1,7 +1,10 @@
-import {useState,type FormEvent,type ReactNode} from 'react';
-import {inventoryModes,inventoryResourceKinds,inventoryScopeError,minorUnitFactor,SaveOwnerInventory,type OwnerInventory,
+import {useId,useLayoutEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
+import {formatMoney,inventoryModes,inventoryResourceKinds,inventoryScopeError,minorUnitFactor,SaveOwnerInventory,type OwnerInventory,
   type InventoryResource,type InventoryCategory,type InventoryQuestion,type InventoryService,type InventoryServiceMode,
   type InventoryResourceKind} from '@lumin/contracts';
+
+import {preparePhoto} from './JourneyAppearanceEditor';
+import './service-wizard.css';
 
 export type EditTarget={action:'service';item?:InventoryService}|{action:'resource';item?:InventoryResource}|{action:'category';item?:InventoryCategory};
 type Data=OwnerInventory;
@@ -32,15 +35,15 @@ function Picker({name,title,value,children,change,required=false}:{name:string;t
   return <label>{title}<select name={name} aria-label={title} defaultValue={value??''} required={required}
     onChange={e=>change?.(e.target.value)}>{children}</select></label>;
 }
-function Location({data,value,required=false}:{data:Data;value?:string|null;required?:boolean}){
-  return <Picker name="location" title="Location" value={value} required={required}>
+function Location({data,value,required=false,change}:{data:Data;value?:string|null;required?:boolean;change?:(v:string)=>void}){
+  return <Picker name="location" title="Location" value={value} required={required} change={change}>
     <option value="">{required?'Choose a location':'No fixed location'}</option>
     {data.locations.filter(l=>l.active||value===l.id).map(l=><option key={l.id} value={l.id}>{l.name}{l.active?'':' (inactive)'}</option>)}
   </Picker>;
 }
 // A section with an id is a jump target of the section navigation, which moves focus to it.
-function Section({title,children,id}:{title:string;children:ReactNode;id?:string}){
-  return <fieldset className="inventory-fields" id={id} tabIndex={id?-1:undefined}><legend>{title}</legend>{children}</fieldset>;
+function Section({title,children,id,enabled=true}:{title:string;children:ReactNode;id?:string;enabled?:boolean}){
+  return <fieldset className="inventory-fields" id={id} hidden={!enabled} disabled={!enabled} tabIndex={id?-1:undefined}><legend>{title}</legend>{children}</fieldset>;
 }
 type ReadinessRow={label:string;state:'ready'|'attention'|'pending';note:string};
 // What the catalog itself answers for this saved offering when it is, or would
@@ -144,23 +147,53 @@ function readResource(f:FormData){
     vehicle:f.has('make')?{make:str('make'),model:str('model'),year:int('year'),plate:str('fleet'),odometer:int('km'),maintenanceNote:str('maintenanceNote')}:null};
 }
 
-// The form owns the booking mode so its section navigation can follow it.
-function ServiceInputs({data,item,mode,setMode}:{data:Data;item?:InventoryService;mode:InventoryServiceMode;
-  setMode:(mode:InventoryServiceMode)=>void}){
+type ModeProps={data:Data;mode:InventoryServiceMode;setMode:(mode:InventoryServiceMode)=>void};
+function BookingMode({data,mode,setMode}:ModeProps){
   const modes=inventoryModes(data.businessType);
+  return modes.length>1?<Picker title="Booking mode" name="mode" value={mode} change={v=>setMode(v as InventoryServiceMode)}>
+    {modes.map(m=><option key={m} value={m}>{modeNames[m]}</option>)}
+  </Picker>:<><input type="hidden" name="mode" value={mode}/><p>{modeNames[mode]}</p></>;
+}
+
+function Fulfillment({data,item,mode}:{data:Data;item?:InventoryService;mode:InventoryServiceMode}){
+  const rental=mode==='DATE_RANGE_RESOURCE', shared=mode==='SCHEDULED_CAPACITY', privateSlot=mode==='EXCLUSIVE_RESOURCE_SLOT';
+  const required=(rental||shared||privateSlot)&&(item?.active??true);
+  const [location,setLocation]=useState(item?.locationId??'');
+  const eligible=data.resources.filter(r=>r.active&&!r.maintenance&&
+    (!r.locationId||data.locations.some(l=>l.id===r.locationId&&l.active))&&
+    (!location||location===r.locationId)&&(shared?r.mode==='pooled':(!rental&&!privateSlot||r.mode==='exclusive')));
+  const categories=data.categories.filter(c=>(c.active&&eligible.some(r=>r.categoryId===c.id))||item?.categoryId===c.id);
+  const resources=data.resources.filter(r=>r.id===item?.resourceId||eligible.includes(r));
+  const hasOptions=resources.length>0||(!shared&&categories.length>0);
+  if(!item&&!required&&!hasOptions&&!data.locations.some(l=>l.active))return null;
+  return <Section id="inv-fulfillment" title="Fulfillment">
+    <Location data={data} required={rental&&required} value={item?.locationId} change={setLocation}/>
+    {(required||hasOptions||item)&&<Picker key={item?.id??location} name="binding" title="Required resource"
+      value={item?.resourceId??item?.categoryId} required={required}>
+      <option value="">{required?'Choose a resource':'No resource required'}</option>
+      {!!resources.length&&<optgroup label="Resources">{resources.map(r=><option key={r.id} value={r.id}>
+        {r.name}{r.active&&!r.maintenance?'':' (disabled)'}{shared?' · '+r.capacity+' places':''}
+      </option>)}</optgroup>}
+      {!shared&&!!categories.length&&<optgroup label="Categories">{categories.map(c=><option key={c.id} value={c.id}>
+        {c.name}{c.active?'':' (inactive)'}
+      </option>)}</optgroup>}
+    </Picker>}
+    {required&&<p className="inventory-span">{!hasOptions?'No eligible resource here. Check your location and available resources.':
+      shared?'Choose shared capacity with enough places.':'Choose an exclusive unit or a category with eligible units.'}</p>}
+  </Section>;
+}
+
+function ServiceInputs({data,item,mode,setMode,sections}:ModeProps&{item?:InventoryService;sections?:{addons:boolean;questions:boolean}}){
   const [serviceMode,setServiceMode]=useState<string>(item?.detailing?.serviceMode??'');
   const [vehicles,setVehicles]=useState(()=>item?.detailing?.vehicles??[{id:key(),label:'',multiplierBp:10000}]);
   const [addons,setAddons]=useState(item?.addons??[]);
   const [questions,setQuestions]=useState(item?.questions??[]);
   const factor=minorUnitFactor(data.currency);
   const rental=mode==='DATE_RANGE_RESOURCE', shared=mode==='SCHEDULED_CAPACITY', privateSlot=mode==='EXCLUSIVE_RESOURCE_SLOT';
-  const required=(rental||shared||privateSlot)&&(item?.active??true);
   const update=(q:InventoryQuestion)=>setQuestions(questions.map(x=>x.id===q.id?q:x));
   return <>
-    {modes.length>1?<Picker title="Booking mode" name="mode" value={mode} change={v=>setMode(v as InventoryServiceMode)}>
-      {modes.map(m=><option key={m} value={m}>{modeNames[m]}</option>)}
-    </Picker>:<><input type="hidden" name="mode" value={mode}/><p>{modeNames[mode]}</p></>}
-    {mode==='RESERVATION_GROUP'?<p>Save a package outline only. It stays inactive and has no price or resource allocation.</p>:<>
+    {!sections&&<BookingMode data={data} mode={mode} setMode={setMode}/>}
+    {mode==='RESERVATION_GROUP'?(sections?null:<p>Save a package outline only. It stays inactive and has no price or resource allocation.</p>):<>
       <Section id="inv-pricing" title={'Pricing · '+data.currency+(shared?' per guest':rental?' per period':privateSlot?' per private reservation':' per service')}>
         <Decimal key={mode} name="price" title="Price" value={item?.mode===mode?item.price:undefined} factor={factor}/>
         <Decimal name="tax" title="Tax rate (%)" value={item?.taxRateBp??0} factor={100}/>
@@ -175,18 +208,7 @@ function ServiceInputs({data,item,mode,setMode}:{data:Data;item?:InventoryServic
         {(rental||privateSlot)&&<Count name="turnaround" title="Turnaround (minutes)" value={item?.turnaroundMinutes??0}/>}
         {(shared||privateSlot)&&<Count name="guests" title="Guest limit" value={item?.capacity} min={1} max={100000}/>}
       </Section>
-      <Section id="inv-fulfillment" title="Fulfillment">
-        <Location data={data} required={rental&&required} value={item?.locationId}/>
-        <Picker name="binding" title="Required resource" value={item?.resourceId??item?.categoryId} required={required}>
-          <option value="">{required?'Choose a resource':'No resource required'}</option>
-          <optgroup label="Resources">{data.resources.filter(r=>item?.resourceId===r.id||
-            (r.active&&!r.maintenance&&(shared?r.mode==='pooled':(!rental&&!privateSlot||r.mode==='exclusive'))))
-            .map(r=><option key={r.id} value={r.id}>{r.name}{r.active&&!r.maintenance?'':' (disabled)'}</option>)}</optgroup>
-          {!shared&&<optgroup label="Categories">{data.categories.filter(c=>c.active||item?.categoryId===c.id)
-            .map(c=><option key={c.id} value={c.id}>{c.name}{c.active?'':' (inactive)'}</option>)}</optgroup>}
-        </Picker>
-        {required&&<p className="inventory-span">{shared?'Choose shared capacity with enough places.':'Choose an exclusive unit or a category with eligible units.'} Add resources first if needed.</p>}
-      </Section>
+      {!sections&&<Fulfillment data={data} item={item} mode={mode}/>}
       {mode==='CONFIGURABLE_PACKAGE'&&<Section id="inv-options" title="Package options">
         <Picker name="serviceMode" title="Service mode" value={serviceMode} required change={setServiceMode}>
           <option value="">Choose a service mode</option>{['Mobile','Shop','Both'].map(v=><option key={v}>{v}</option>)}
@@ -203,7 +225,7 @@ function ServiceInputs({data,item,mode,setMode}:{data:Data;item?:InventoryServic
         </div>)}
         {vehicles.length<5&&<button type="button" onClick={()=>setVehicles([...vehicles,{id:key(),label:'',multiplierBp:10000}])}>Add vehicle type</button>}
       </Section>}
-      <Section id="inv-options-fallback" title="Optional extras">
+      <Section id="inv-options-fallback" title="Optional extras" enabled={sections?.addons}>
         {addons.map((a,i)=><div key={a.id} className="inventory-line">
           <input type="hidden" name="addon" value={a.id}/>
           <Field name={a.id+'-name'} title={'Add-on name '+(i+1)} value={a.name}/>
@@ -212,7 +234,7 @@ function ServiceInputs({data,item,mode,setMode}:{data:Data;item?:InventoryServic
         </div>)}
         {addons.length<(mode==='CONFIGURABLE_PACKAGE'?5:20)&&<button type="button" onClick={()=>setAddons([...addons,{id:key(),name:'',price:0}])}>Add add-on</button>}
       </Section>
-      <Section id="inv-questions" title="Customer questions">
+      <Section id="inv-questions" title="Customer questions" enabled={sections?.questions}>
         {questions.map((q,i)=><div key={q.id} className="inventory-line">
           <input type="hidden" name="question" value={q.id}/>
           <Field name={q.id+'-prompt'} title={'Question '+(i+1)} value={q.prompt} max={200}/>
@@ -276,7 +298,16 @@ function serviceSections(mode:InventoryServiceMode):readonly (readonly [string,s
     ['inv-questions','Questions'],['inv-fulfillment','Fulfillment']];
 }
 
-export function InventoryForm({data,target,busy,save,cancel}:{data:Data;target:EditTarget;busy:boolean;save:(value:unknown)=>void;cancel:()=>void}){
+type Cover={src:string;alt:string};
+type FormProps={data:Data;target:EditTarget;busy:boolean;journeyEnabled?:boolean;
+  save:(value:unknown,cover?:Cover,notes?:boolean)=>void;cancel:()=>void};
+
+export function InventoryForm(props:FormProps){
+  if(props.target.action==='service'&&!props.target.item)return <ServiceWizard {...props}/>;
+  return <RecordEditor {...props}/>;
+}
+
+function RecordEditor({data,target,busy,save,cancel}:FormProps){
   const [invalid,setInvalid]=useState(false);
   const [mode,setMode]=useState<InventoryServiceMode>(()=>{
     const modes=inventoryModes(data.businessType);
@@ -320,5 +351,245 @@ export function InventoryForm({data,target,busy,save,cancel}:{data:Data;target:E
       </fieldset>
     </form>
     {target.action==='service'&&<ServiceReadiness data={data} item={target.item}/>}
+  </div>;
+}
+
+const steps=['Service setup','Fill in details','Review service'] as const;
+type Step=0|1|2;
+type Draft=ReturnType<typeof readDraft>;
+function readDraft(form:HTMLFormElement,data:Data){
+  const values=new FormData(form);
+  const {str}=inputs(values);
+  return {id:null,name:str('name'),description:str('description'),...readService(values,data,true)};
+}
+
+function ServiceCard({data,draft,cover,notes,mode,review,previewId,returnToForm}:{
+  data:Data;draft:Draft;cover?:Cover;notes:boolean;mode:InventoryServiceMode;review:boolean;
+  previewId:string;returnToForm:()=>void;
+}){
+  const price=(amount:number)=>Number.isSafeInteger(amount)&&amount>=0&&amount<=1_000_000_000?
+    formatMoney({amount,currency:data.currency}):'—';
+  const outline=mode==='RESERVATION_GROUP',rental=draft.rental,detail=draft.detailing;
+  const unit=mode==='SCHEDULED_CAPACITY'?'per guest':mode==='EXCLUSIVE_RESOURCE_SLOT'?'per reservation':
+    rental?(rental.periodMinutes===60?'per hour':'per day'):'';
+  return <aside className="service-card" id={previewId} tabIndex={-1} aria-label={review?'Service summary':'Live preview'}>
+    <div className="service-card-status">{review?'Ready for review':'Live preview'}</div>
+    {cover&&<img src={cover.src} alt={cover.alt||draft.name}/>}
+    <div className="service-card-body">
+      <p>{modeNames[mode]}</p>
+      <h3>{draft.name||'Your service name'}</h3>
+      {draft.description&&<p>{draft.description}</p>}
+      {!outline&&<>
+        <div className="service-card-price"><strong>{price(draft.price)}</strong> {data.currency} {unit}</div>
+        {!rental&&Number.isFinite(draft.durationMinutes)&&<p>{draft.durationMinutes} min</p>}
+        {rental&&Number.isFinite(rental.maxPeriods)&&<p>{rental.minPeriods}–{rental.maxPeriods} {rental.periodMinutes===60?'hours':'days'} · Deposit {price(rental.depositAmount)}</p>}
+        {detail&&<><p>{detail.serviceMode}{detail.serviceMode!=='Shop'&&detail.serviceArea?' · '+detail.serviceArea:''}</p>
+          {detail.mobileSurcharge>0&&<p>Mobile surcharge {price(detail.mobileSurcharge)}</p>}
+          {detail.vehicles.some(v=>v.label)&&<div><h4>Vehicle types</h4>{detail.vehicles.filter(v=>v.label).map(v=>
+            <p key={v.id}>{v.label} · {Number.isFinite(v.multiplierBp)?v.multiplierBp/100+'% of base price':'—'}</p>)}</div>}</>}
+        {!!draft.addons?.length&&<div><h4>Add-ons</h4>{draft.addons.map(a=><p className="service-card-line" key={a.id}>
+          <span>{a.name||'Add-on name'}</span><strong>+{price(a.price)}</strong></p>)}</div>}
+        {!!draft.questions?.length&&<div><h4>Customer questions</h4>{draft.questions.map(q=><div key={q.id} className="service-card-question">
+          <strong>{q.prompt||'Question'}{q.required?' *':''}</strong>
+          {q.kind==='quantity'?<p>{Number.isFinite(q.minQty)&&Number.isFinite(q.maxQty)?q.minQty+'–'+q.maxQty+' · ':''}{price(q.unitPrice)} each</p>:
+            <><p>{q.kind==='single_choice'?'Choose one':'Choose multiple'}</p>
+              {q.choices.map(c=><p className="service-card-line" key={c.id}><span>{c.label||'Choice'}</span>
+                {c.priceDelta!==0&&<strong>+{price(c.priceDelta)}</strong>}</p>)}</>}
+        </div>)}</div>}
+        {draft.taxRateBp>0&&<small>Tax rate {draft.taxRateBp/100}%</small>}
+        {notes&&<small>Customer notes pending Journey setup</small>}
+      </>}
+      <button type="button" className="service-preview-jump" onClick={returnToForm}>
+        {review?'Back to review':'Back to details'}
+      </button>
+    </div>
+  </aside>;
+}
+
+function ServiceWizard({data,save,cancel,busy,journeyEnabled=false}:FormProps){
+  const [step,setStep]=useState<Step>(0);
+  const [mode,setMode]=useState<InventoryServiceMode>(()=>{
+    const modes=inventoryModes(data.businessType);
+    return modes.includes('CONFIGURABLE_PACKAGE')?'CONFIGURABLE_PACKAGE':modes[0]!;
+  });
+  const [sections,setSections]=useState({image:true,description:true,addons:false,questions:false,notes:false});
+  const [draft,setDraft]=useState<Draft>();
+  const [cover,setCover]=useState<Cover>();
+  const [loading,setLoading]=useState(false);
+  const [problem,setProblem]=useState('');
+  const [revision,refresh]=useState(0);
+  const form=useRef<HTMLFormElement>(null),heading=useRef<HTMLHeadingElement>(null),photoVersion=useRef(0);
+  const previewId=useId();
+  const jump=(target:HTMLElement|null)=>{
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView?.({block:'start'});
+  };
+  const outline=mode==='RESERVATION_GROUP';
+  const notes=journeyEnabled&&!outline&&sections.notes;
+  const image=sections.image&&!outline?cover:undefined;
+  const resource=data.resources.find(r=>r.id===draft?.resourceId);
+  const category=data.categories.find(c=>c.id===draft?.categoryId);
+  const location=data.locations.find(l=>l.id===draft?.locationId);
+  const changeStep=(next:Step)=>{setProblem('');setStep(next);};
+  useLayoutEffect(()=>{
+    heading.current?.focus({preventScroll:true});
+    heading.current?.scrollIntoView?.({block:'nearest'});
+  },[step]);
+  useLayoutEffect(()=>()=>{photoVersion.current++;},[]);
+  // Read after React commits dynamic row additions, removals and mode changes.
+  // The preview and final request use the same form serializer and currency scale.
+  useLayoutEffect(()=>{
+    if(step===1&&form.current&&!busy)setDraft(readDraft(form.current,data));
+  },[step,revision,data,busy]);
+
+  function resetPhoto(){
+    photoVersion.current++;
+    setLoading(false);
+    setCover(undefined);
+    setProblem('');
+  }
+  async function upload(file:File){
+    const version=++photoVersion.current;
+    setLoading(true);setProblem('');
+    try{
+      const next=await preparePhoto(file);
+      if(photoVersion.current===version)setCover(next);
+    }catch{
+      if(photoVersion.current===version)setProblem('Choose a readable JPG, PNG or WebP image up to 8 MB and 40 megapixels.');
+    }finally{
+      if(photoVersion.current===version)setLoading(false);
+    }
+  }
+  function toggle(name:keyof typeof sections,label:string){
+    return <label className="inventory-box"><input type="checkbox" checked={sections[name]}
+      onChange={e=>setSections({...sections,[name]:e.currentTarget.checked})}/>{label}</label>;
+  }
+  function submit(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(busy||loading)return;
+    if(step===2){
+      if(draft)save({action:'service',service:draft},image,notes);
+      return;
+    }
+    const node=event.currentTarget;
+    const invalid=Array.from(node.querySelectorAll<HTMLInputElement|HTMLSelectElement>('[data-step="'+step+'"] input,[data-step="'+step+'"] select'))
+      .find(el=>el.willValidate&&(!el.validity.valid||el.required&&!el.value.trim()));
+    if(invalid){
+      const title=invalid.getAttribute('aria-label')||'this field';
+      setProblem('Check '+title+'. '+(invalid.validity.patternMismatch?invalid.title:invalid.validationMessage||'Enter a value.'));
+      invalid.focus();
+      return;
+    }
+    if(step===0){changeStep(1);return;}
+    const service=readDraft(node,data);
+    const request=SaveOwnerInventory.safeParse({action:'service',service,revision:data.revision,idempotencyKey:crypto.randomUUID()});
+    if(!request.success){
+      const first=request.error.issues[0];
+      const field=first?.path[1];
+      const input=field==='price'?'price':field==='taxRateBp'?'tax':field==='durationMinutes'?'duration':'';
+      const message=first?.code==='custom'?first.message:input==='tax'?'Enter a tax rate between 0 and 100%.':
+        input==='price'?'Check the price and currency precision.':'Check the highlighted service details, amounts and limits.';
+      setProblem(message);
+      const target=input?node.querySelector<HTMLElement>('[name="'+input+'"]'):null;
+      (target??heading.current)?.focus();
+      return;
+    }
+    const scope=inventoryScopeError(data,request.data);
+    if(scope){
+      setStep(0);setProblem(scope);return;
+    }
+    setDraft(service);changeStep(2);
+  }
+  const refreshCard=()=>{if(step===1)refresh(v=>v+1);};
+  return <div className="inventory-editor-workspace service-wizard">
+    <form ref={form} noValidate className="inventory-editor" onSubmit={submit}
+      onFocus={e=>{
+        const node=e.target;
+        // Moving a pressed control before pointerup can cancel its click.
+        if(node.matches(':active'))return;
+        if(!node.matches('input,select,button')||node.closest('.inventory-actions'))return;
+        const bar=e.currentTarget.querySelector<HTMLElement>('.inventory-actions');
+        if(!bar||getComputedStyle(bar).position!=='sticky')return;
+        // Account for a wrapped action bar and hosts with their own scroll surface.
+        if(node.getBoundingClientRect().bottom>bar.getBoundingClientRect().top-10)
+          (node.closest('label')??node).scrollIntoView?.({block:'center'});
+      }}
+      onChange={()=>{setProblem('');refreshCard();}}
+      onClick={event=>{if((event.target as Element).closest('button[type="button"]'))refreshCard();}}>
+      <fieldset disabled={busy}>
+        <ol className="service-steps" aria-label="Service setup steps">{['Setup','Details','Review'].map((name,i)=>
+          <li key={name} aria-current={step===i?'step':undefined} data-complete={i<step}><span>{i+1}</span>{name}</li>)}</ol>
+        <h2 ref={heading} tabIndex={-1}>{steps[step]}</h2>
+        {step!==0&&draft&&<button type="button" className="service-preview-jump" aria-controls={previewId}
+          onClick={()=>jump(document.getElementById(previewId))}>{step===2?'View service card':'View live preview'}</button>}
+        <div hidden={step!==0} data-step="0">
+          {draft&&inventoryModes(data.businessType).length>1&&<p>Changing booking mode resets the price, resource selection and fields specific to the previous mode.</p>}
+          <BookingMode data={data} mode={mode} setMode={setMode}/>
+          {outline?<p>Save a package outline only. It stays inactive and has no price or resource allocation.</p>:
+            <Fulfillment key={mode} data={data} mode={mode}/>}
+          <fieldset className="service-sections">
+            <legend>What should this service include?</legend>
+            {toggle('description','Service description')}
+            {!outline&&<>
+              {toggle('image','Cover image')}
+              {toggle('addons','Add-ons')}
+              {toggle('questions','Customer questions')}
+              {journeyEnabled&&toggle('notes','Prepare a customer notes question in Booking Journey')}
+            </>}
+          </fieldset>
+          {notes&&<p>After saving the service, review and save the optional question in your Journey draft.</p>}
+        </div>
+        <div hidden={step!==1} data-step="1">
+          <div className="service-cover" hidden={!sections.image||outline}>
+            <label className="service-cover-picker">{image?'Replace image':'Add image'}
+              <input type="file" aria-label="Cover image file" accept="image/jpeg,image/png,image/webp"
+              onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void upload(file);}}/></label>
+            <small>Optional JPG, PNG or WebP up to 8 MB. This photo stays in this browser for this service.</small>
+            {loading&&<p role="status">Preparing image…</p>}
+            {image&&<label>Image description<input maxLength={160} value={image.alt}
+              onChange={e=>setCover({...image,alt:e.currentTarget.value})}/></label>}
+            {(image||loading)&&<button type="button" onClick={resetPhoto}>{image?'Remove image':'Cancel upload'}</button>}
+          </div>
+          <Field name="name" title="Name"/>
+          <fieldset disabled={!sections.description} hidden={!sections.description}>
+            <Field name="description" title="Description" max={2000} optional/>
+          </fieldset>
+          <ServiceInputs data={data} mode={mode} setMode={setMode} sections={sections}/>
+        </div>
+        {step===2&&draft&&<section className="service-review" aria-label="Review details">
+          <p>Check the service card and these details before saving.</p>
+          <dl>
+            <dt>Service</dt><dd>{draft.name}</dd>
+            <dt>Type</dt><dd>{modeNames[mode]}</dd>
+            <dt>Catalog status</dt><dd>{outline?'Inactive outline':'Active on save'}</dd>
+            {!outline&&<>
+              <dt>{draft.rental?'Price per '+(draft.rental.periodMinutes===60?'hour':'day'):
+                mode==='SCHEDULED_CAPACITY'?'Price per guest':mode==='EXCLUSIVE_RESOURCE_SLOT'?'Price per reservation':'Base price'}</dt>
+              <dd>{formatMoney({amount:draft.price,currency:data.currency})} {data.currency}</dd>
+              <dt>Location</dt><dd>{location?.name??'No fixed location'}</dd>
+              <dt>Resource</dt><dd>{resource?.name??category?.name??'None required'}</dd>
+              {(mode==='SCHEDULED_CAPACITY'||mode==='EXCLUSIVE_RESOURCE_SLOT')&&<><dt>Guest limit</dt><dd>{draft.capacity}</dd></>}
+              {draft.turnaroundMinutes>0&&<><dt>Turnaround</dt><dd>{draft.turnaroundMinutes} min</dd></>}
+              <dt>Tax rate</dt><dd>{draft.taxRateBp/100}%</dd>
+              <dt>Add-ons</dt><dd>{draft.addons.length}</dd>
+              <dt>Questions</dt><dd>{draft.questions.length}</dd>
+              {image&&<><dt>Cover image</dt><dd>This browser only</dd></>}
+            </>}
+          </dl>
+          {notes&&<p>Save the optional customer notes question in Booking Journey after the service is registered.</p>}
+          {!outline&&<p>Scheduling and publication are separate from saving your service.</p>}
+        </section>}
+        {problem&&<p role="alert">{problem}</p>}
+        <div className="inventory-actions">
+          {step!==0&&<button type="button" disabled={loading} onClick={()=>changeStep(step===2?1:0)}>Back</button>}
+          <button type="submit" className="inventory-primary" disabled={loading||busy}>
+            {busy?'Saving…':step===0?'Continue to details':step===1?'Review service':notes?'Save and open Booking Journey':'Save service'}
+          </button>
+          <button type="button" onClick={cancel}>Cancel</button>
+        </div>
+      </fieldset>
+    </form>
+    {step===0?<ServiceReadiness data={data}/>:draft&&<ServiceCard data={data} mode={mode} draft={draft} cover={image} notes={notes} review={step===2}
+      previewId={previewId} returnToForm={()=>jump(heading.current)}/>}
   </div>;
 }

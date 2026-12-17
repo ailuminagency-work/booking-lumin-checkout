@@ -65,6 +65,7 @@ export function OwnerJourneyPage(props:Props){
     void (async()=>{
       const inventory=await client.inventory(tenantId);
       if(!active)return;
+      if(inventory.tenantId!==tenantId.toLowerCase())throw new SettingsError('forbidden');
       const supported=inventory.services.filter(s=>s.mode!=='RESERVATION_GROUP');
       const service=selected===null?supported.find(s=>s.active)??supported[0]:supported.find(s=>s.id===selected);
       if(!service){
@@ -73,6 +74,8 @@ export function OwnerJourneyPage(props:Props){
       }
       if(selected===null){select({service:service.id},{replace:true});return;}
       const workspace=await client.journey(tenantId,service.id);
+      if(workspace.tenantId!==inventory.tenantId||workspace.serviceId!==service.id||
+        (workspace.draft&&workspace.draft.serviceId!==service.id))throw new SettingsError('forbidden');
       if(workspace.inventoryRevision!==inventory.revision)throw new SettingsError('stale');
       if(workspace.checkoutOrigin!==configuredStagingCheckoutOrigin)throw new SettingsError('dependency');
       const initial=defaultJourney(service);
@@ -82,14 +85,14 @@ export function OwnerJourneyPage(props:Props){
   },[client,role,tenantId,selected,attempt]);
   if(role!=='BUSINESS_OWNER')return <p role="alert">{messages.forbidden}</p>;
   return <section className="owner-catalog owner-journey">
-    {(error||!result||result==='empty'||result.service.id!==selected)&&<JourneyHeading/>}
+    {(error||!result||result==='empty'||result.service.id!==selected||result.inventory.tenantId!==tenantId.toLowerCase())&&<JourneyHeading/>}
     <div className="jc-workspace">
       {error?<div className="catalog-message"><p role="alert">{error}</p>
         <button onClick={reload}>Retry</button> <Link to="/embed">All offerings</Link></div>:
        result==='empty'?<div className="catalog-message">Add an individual offering to start a journey. Group packages are not supported yet.
          {' '}<Link to="/services">Services &amp; Pricing</Link></div>:
-       !result||result.service.id!==selected?<p className="catalog-message" role="status">Loading your offering and form…</p>:
-       <Composer key={result.service.id} {...props} {...result} reload={reload}
+       !result||result.service.id!==selected||result.inventory.tenantId!==tenantId.toLowerCase()?<p className="catalog-message" role="status">Loading your offering and form…</p>:
+       <Composer key={tenantId+'/'+result.service.id} {...props} {...result} reload={reload}
          website={website} openWebsite={openWebsite} settingsLink={showSettingsLink} choose={service=>select({service})}/>}
     </div>
     {/* Earlier published forms stay reachable from every state: loading, a failed read, no offering,
@@ -160,6 +163,30 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       inventoryRevision:snapshot.inventoryRevision,document});
     clear();setIssues(same(saved,document)?snapshot.issues:[]);setDraft(document);
   }
+  // A freshly created service can request a notes question, but the
+  // owner must still approve and save this separate Journey revision.
+  const [query,setQuery]=useSearchParams();
+  const consumedNotes=useRef(false);
+  useEffect(()=>{
+    if(consumedNotes.current||query.get('notes')!=='1'||query.get('service')!==service.id)return;
+    consumedNotes.current=true;
+    const clean=new URLSearchParams(query);clean.delete('notes');
+    setQuery(clean,{replace:true});
+    if(retained||snapshot.draft||snapshot.versions.length||locked||dirty){
+      announce('Your existing journey was kept. Add a question in the builder if you need customer notes.');
+      return;
+    }
+    const index=draft.steps.findIndex(step=>step.kind==='review');
+    const steps=draft.steps.slice();
+    steps.splice(index,0,{kind:'question',id:'custom_'+crypto.randomUUID().replaceAll('-','').slice(0,12),
+      label:'Anything else we should know?',condition:null,required:false});
+    const next=JourneyDocument.safeParse({...draft,steps});
+    if(index<1||draft.steps[index-1]?.kind!=='phone'||!next.success){
+      announce('Customer notes could not be added. Review the steps before adding a question.');return;
+    }
+    change(next.data);
+    announce('Customer notes added to this draft. Review the question and save the draft to keep it.');
+  },[query,service.id]);
   useEffect(()=>{
     if(!dirty)return;
     function warn(e:BeforeUnloadEvent){e.preventDefault();e.returnValue=true;}

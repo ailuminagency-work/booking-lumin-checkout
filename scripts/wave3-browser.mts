@@ -93,6 +93,13 @@ export async function exerciseInventory(fixture){
       }
       throw Error('Keyboard did not reach requested control');
     };
+    const wizardStep=async name=>{
+      const heading=page.getByRole('heading',{name,level:2,exact:true});
+      await heading.waitFor();
+      assert.equal(await heading.evaluate(el=>el===document.activeElement),true,name+' should receive focus');
+      const current=page.getByRole('list',{name:'Service setup steps'}).locator('[aria-current="step"]');
+      assert.ok((await current.innerText()).endsWith({'Service setup':'Setup','Fill in details':'Details','Review service':'Review'}[name]));
+    };
     const inspect=async id=>{
       const initial=page.viewportSize();
       const state=await page.evaluate(()=>[document.body.innerText,location.href,JSON.stringify(localStorage),JSON.stringify(sessionStorage)]);
@@ -143,7 +150,7 @@ export async function exerciseInventory(fixture){
       await page.goto(ownerOrigin+'/');
       await enter();
       await story({pool,owner,staff,foreign:rental,tenant,page,api,faults,trace,writes,link,button,field,select,fill,
-        text,card,keys,inspect,relogin,check});
+        text,card,keys,wizardStep,inspect,relogin,check});
       const current=await api();
       const receipts=(await pool.query('select revision,mutation_id,object_id from public.inventory_receipts where tenant_id=$1 order by revision',[tenant])).rows;
       assert.equal(receipts.length,current.revision);

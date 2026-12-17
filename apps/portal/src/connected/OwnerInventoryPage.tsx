@@ -1,13 +1,18 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Link,NavLink,useLocation,useNavigate} from 'react-router-dom';
-import {formatMoney,inventoryScopeError,SaveOwnerInventory,type OwnerInventory,type InventoryService,
+import {formatMoney,inventoryMatches,inventoryScopeError,SaveOwnerInventory,type OwnerInventory,type InventoryService,
   type InventoryResource,type InventoryCategory} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {InventoryForm,modeNames,ServiceReadiness,type EditTarget} from './InventoryForms';
 import './service-catalog.css';
 import './inventory.css';
+import {readServiceCovers,saveServiceCover} from './JourneyAppearanceEditor';
+import './catalog-links.css';
 
-type Props={client:RuntimeClient['settings'];tenantId:string;role?:string;legacy:(ids:Set<string>)=>ReactNode};
+type Props={client:RuntimeClient['settings'];tenantId:string;role?:string;journeyEnabled?:boolean;legacy:(ids:Set<string>)=>ReactNode};
+type Cover={src:string;alt:string};
+type PhotoRetry={cover:Cover;notes:boolean};
+const journeyPath=(id:string,notes=false)=>'/embed?service='+encodeURIComponent(id)+(notes?'&notes=1':'');
 type Item=InventoryService|InventoryResource|InventoryCategory;
 type Failure={message:string;reload?:boolean};
 const failed=(e:unknown):Failure=>{
@@ -80,13 +85,16 @@ const targetFor=(item:Item):EditTarget=>'questions' in item?{action:'service',it
 
 export function OwnerInventoryPage(props:Props){
   if(props.role!=='BUSINESS_OWNER')return <section><h1>Services &amp; Pricing</h1><p role="alert">Only a business owner can manage this catalog.</p></section>;
-  return <Catalog {...props}/>;
+  return <Catalog key={props.tenantId} {...props}/>;
 }
-function Catalog({tenantId,client,legacy}:Props){
+function Catalog({tenantId,client,legacy,journeyEnabled=false}:Props){
   const [data,setData]=useState<OwnerInventory>();
   const [failure,setFailure]=useState<Failure>();
   const [edit,setEdit]=useState<EditTarget>();
   const [saved,setSaved]=useState('');
+  const [covers,setCovers]=useState<Map<string,Cover>>(()=>new Map());
+  const [retries,setRetries]=useState<Map<string,PhotoRetry>>(()=>new Map());
+  const [retrying,setRetrying]=useState('');
   const [saving,setSaving]=useState(false);
   const [query,setQuery]=useState(''),[filter,setFilter]=useState('all');
   const [serial,setSerial]=useState(0);
@@ -105,7 +113,11 @@ function Catalog({tenantId,client,legacy}:Props){
   useEffect(()=>{
     let active=true;
     mounted.current=true;
-    void client.inventory(tenantId).then(value=>{if(active)setData(value);},e=>{if(active)setFailure(failed(e));});
+    void client.inventory(tenantId).then(value=>{
+      if(!active)return;
+      if(value.tenantId!==tenantId){setFailure(failed(new SettingsError('forbidden')));return;}
+      setData(value);
+    },e=>{if(active)setFailure(failed(e));});
     return ()=>{active=false;mounted.current=false;};
   },[client,tenantId,serial]);
   useEffect(()=>{
@@ -114,7 +126,18 @@ function Catalog({tenantId,client,legacy}:Props){
     setFailure(previous=>previous?.reload?previous:undefined);
     if(!creating)document.querySelector<HTMLElement>('.owner-inventory h1')?.focus();
   },[path]);
-  useEffect(()=>{if(edit||creating)document.querySelector<HTMLElement>('.owner-inventory input[name=name]')?.focus();},[edit,creating,data]);
+  useEffect(()=>{if(edit)document.querySelector<HTMLElement>('.owner-inventory input[name=name]')?.focus();},[edit,data]);
+  useEffect(()=>{
+    if(!data||failure?.reload||creating||edit||resources||categories||resourcePath)return;
+    const ids=detail?[detail.id]:data.services.map(service=>service.id);
+    if(!ids.length)return;
+    let active=true;
+    // Missing/blocked local storage does not invalidate a server catalog.
+    void readServiceCovers(tenantId,ids).then(result=>{if(active)setCovers(result);},()=>{
+      if(active)setCovers(new Map());
+    });
+    return ()=>{active=false;};
+  },[tenantId,data,detail,creating,edit,resources,categories,resourcePath,failure?.reload,retrying]);
   useEffect(()=>{if(failure||saved)notice.current?.focus();},[failure,saved]);
   function reload(){
     reset();setData(undefined);setSerial(v=>v+1);
@@ -123,7 +146,7 @@ function Catalog({tenantId,client,legacy}:Props){
   function start(target:EditTarget){
     reset();setEdit(target);
   }
-  async function save(change:unknown){
+  async function save(change:unknown,cover?:Cover,notes=false){
     if(!data||busy.current||failure?.reload)return;
     setSaved('');
     const body=SaveOwnerInventory.safeParse({...change as object,revision:data.revision,idempotencyKey:crypto.randomUUID()});
@@ -140,20 +163,57 @@ function Catalog({tenantId,client,legacy}:Props){
       const next=await client.saveInventory(tenantId,request);
       if(!mounted.current)return;
       const prior=request.action==='service'?request.service:request.action==='category'?request.category:request.resource;
-      if(next.currency!==data.currency||next.businessType!==data.businessType||
-          (!prior.id&&[...data.services,...data.resources,...data.categories].some(item=>item.id===next.lastObjectId)))
+      const id=next.lastObjectId;
+      if(!id||next.tenantId!==tenantId||next.currency!==data.currency||next.businessType!==data.businessType||
+          next.revision!==data.revision+1||(request.action==='service'&&!inventoryMatches(next,request))||
+          (!prior.id&&[...data.services,...data.resources,...data.categories].some(item=>item.id===id)))
         throw new SettingsError('unknown');
+      const newService=creating&&request.action==='service'&&!request.service.id;
+      const prepareNotes=!!(newService&&notes&&journeyEnabled&&request.action==='service'&&request.service.mode!=='RESERVATION_GROUP');
+      let photoFailed=false;
+      if(newService&&cover){
+        // The inventory receipt is final. A local design failure is independent
+        // and must never send the owner back through service creation.
+        try{await saveServiceCover(tenantId,id,cover);}
+        catch{photoFailed=true;}
+        if(!mounted.current)return;
+        if(photoFailed)setRetries(previous=>new Map(previous).set(id,{cover,notes:prepareNotes}));
+      }
       setData(next);reset();
       if(currentPath.current===path){
-        const destination=request.action==='service'&&(creating||edit)?'/services/'+next.lastObjectId:path;
+        if(prepareNotes&&!photoFailed){navigate(journeyPath(id,true),{replace:true});return;}
+        const destination=request.action==='service'&&(creating||edit)?'/services/'+id:path;
         setSaved(destination);
         if(destination!==path)navigate(destination,{replace:creating});
       }
     }catch(e){if(mounted.current)setFailure(failed(e));}
     finally{busy.current=false;if(mounted.current)setSaving(false);}
   }
+  async function retryPhoto(id:string,retry:PhotoRetry){
+    if(busy.current||!data?.services.some(service=>service.id===id))return;
+    busy.current=true;setRetrying(id);
+    try{
+      await saveServiceCover(tenantId,id,retry.cover);
+      if(!mounted.current)return;
+      setRetries(previous=>{const next=new Map(previous);next.delete(id);return next;});
+      setCovers(previous=>new Map(previous).set(id,retry.cover));
+      if(retry.notes&&journeyEnabled&&currentPath.current===path)navigate(journeyPath(id,true));
+    }catch{
+      if(mounted.current)notice.current?.focus();
+    }finally{busy.current=false;if(mounted.current)setRetrying('');}
+  }
+  const locked=saving||!!retrying;
+  function journey(service:InventoryService){
+    if(!journeyEnabled||service.mode==='RESERVATION_GROUP')return null;
+    return <Link className="catalog-journey-link" to={journeyPath(service.id,retries.get(service.id)?.notes)}
+      aria-disabled={locked} onClick={e=>{if(locked)e.preventDefault();}}>Booking Journey</Link>;
+  }
+  function thumbnail(service:InventoryService){
+    const cover=covers.get(service.id);
+    return cover?<img className="catalog-cover" src={cover.src} alt={cover.alt||service.name} loading="lazy"/>:null;
+  }
   const action=(item:Item)=>'questions' in item&&item.mode==='RESERVATION_GROUP'?null:
-    <button type="button" disabled={saving} onClick={()=>{const {action}=targetFor(item);void save({action,[action]:{...item,active:!item.active}});}}>
+    <button type="button" disabled={locked} onClick={()=>{const {action}=targetFor(item);void save({action,[action]:{...item,active:!item.active}});}}>
       {item.active?'Deactivate':'Activate'}
     </button>;
   const items:Item[]=!data?[]:resources?data.resources:categories?data.categories:data.services;
@@ -168,21 +228,35 @@ function Catalog({tenantId,client,legacy}:Props){
       {!failure?.reload&&<nav className="catalog-heading" aria-label="Catalog sections">
         {(['Offerings','Resources','Categories'] as const).map(n=><NavLink end={n!=='Resources'} key={n}
           to={n==='Offerings'?'/services':'/services/'+n.toLowerCase()}
-          aria-disabled={saving} onClick={e=>{if(saving)e.preventDefault();else reset();}}>{n}</NavLink>)}
+          aria-disabled={locked} onClick={e=>{if(locked)e.preventDefault();else reset();}}>{n}</NavLink>)}
       </nav>}
       <div tabIndex={-1} ref={notice}>
         {failure?<div className="catalog-message" role="alert"><p>{failure.message}</p>
           {failure.reload&&<button onClick={reload}>{data?'Reload catalog':'Retry'}</button>}</div>:
-          saved===path?<p className="catalog-message" role="status">Saved and verified.</p>:
+          saved===path?<p className="catalog-message" role="status">
+            {detail&&retries.has(detail.id)?'Service saved and verified. Cover still needs attention.':'Saved and verified.'}
+          </p>:
           !data||saving?<p role="status" className="catalog-message">{saving?'Saving and verifying…':'Loading catalog…'}</p>:null}
+        {data&&!failure?.reload&&!editor&&data.services.map(service=>{
+          const retry=retries.get(service.id);
+          if(!retry||!(detail?.id===service.id||path==='/services'))return null;
+          return <div key={service.id} role="alert" className="catalog-message catalog-cover-retry">
+            <p>{service.name} is saved. Its cover could not be saved in this browser.
+              Check browser storage and available photo space, then retry the photo.
+              {retry.notes&&' Open Booking Journey to finish adding customer notes.'}</p>
+            <button type="button" disabled={locked} onClick={()=>void retryPhoto(service.id,retry)}>
+              {retrying===service.id?'Retrying photo…':'Retry photo'}
+            </button>
+          </div>;
+        })}
       </div>
       {data&&!failure?.reload&&(editor?<InventoryForm key={path+editor.action} target={editor} data={data} busy={saving}
-        save={value=>void save(value)} cancel={()=>{reset();if(creating)navigate('/services',{replace:true});}}/>:
+        journeyEnabled={journeyEnabled} save={save} cancel={()=>{reset();if(creating)navigate('/services',{replace:true});}}/>:
         list?<><div className="catalog-heading"><h2>{title}</h2>
-          <button type="button" className="inventory-primary" disabled={saving} onClick={()=>{
+          <button type="button" className="inventory-primary" disabled={locked} onClick={()=>{
             if(resources||categories)start({action:resources?'resource':'category'});
             else{reset();navigate('/services/new');}
-          }}>{resources?'Add resource':categories?'Add category':data.businessType==='AUTO_DETAILING'?'Create package':'Create service'}</button>
+          }}>{resources?'Add resource':categories?'Add category':'Add service'}</button>
         </div>
         <div className="catalog-tools">
           <label className="catalog-search">Search catalog<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
@@ -192,15 +266,17 @@ function Catalog({tenantId,client,legacy}:Props){
         </div>
         {!found.length&&<p role="status" className="catalog-message">{items.length?'Nothing matches these filters.':'No '+title.toLowerCase()+' yet.'}</p>}
         {found.map(item=><article key={item.id} className="inventory-row">
-          <div><State item={item}/><h3>{item.name}</h3><Summary data={data} item={item}/></div>
+          <div className="catalog-item-overview">{'questions' in item&&thumbnail(item)}
+            <div><State item={item}/><h3>{item.name}</h3><Summary data={data} item={item}/></div>
+          </div>
           <div className="inventory-actions">{'questions' in item?
-            <button disabled={saving} onClick={()=>{reset();navigate('/services/'+item.id);}}>Open details</button>:
-            <>{'kind' in item&&<button disabled={saving} onClick={()=>{reset();navigate('/services/resources/'+item.id);}}>Open details</button>}
-              <button disabled={saving} onClick={()=>start(targetFor(item))}>Edit</button></>}{action(item)}</div>
+            <><button disabled={locked} onClick={()=>{reset();navigate('/services/'+item.id);}}>Open details</button>{journey(item)}</>:
+            <>{'kind' in item&&<button disabled={locked} onClick={()=>{reset();navigate('/services/resources/'+item.id);}}>Open details</button>}
+              <button disabled={locked} onClick={()=>start(targetFor(item))}>Edit</button></>}{action(item)}</div>
         </article>)}</>:resourcePath?<div className="inventory-detail-view">
           <Link to="/services/resources" onClick={reset}>Back to resources</Link>
           {resourceDetail?<><div className="catalog-heading"><State item={resourceDetail}/><div className="inventory-actions">
-            <button className="inventory-primary" disabled={saving} onClick={()=>start({action:'resource',item:resourceDetail})}>Edit resource</button>{action(resourceDetail)}</div></div>
+            <button className="inventory-primary" disabled={locked} onClick={()=>start({action:'resource',item:resourceDetail})}>Edit resource</button>{action(resourceDetail)}</div></div>
             <div className="inventory-detail-grid">
               <section className="inventory-detail"><h2>Resource details</h2><Summary data={data} item={resourceDetail}/>
               <p>Turnaround {resourceDetail.turnaroundMinutes} minutes</p>
@@ -216,9 +292,11 @@ function Catalog({tenantId,client,legacy}:Props){
           </div>:<div className="inventory-detail-view">
           <Link to="/services" onClick={reset}>Back to offerings</Link>
           {detail?<><div className="catalog-heading"><State item={detail}/><div className="inventory-actions">
-            <button className="inventory-primary" disabled={saving} onClick={()=>start({action:'service',item:detail})}>Edit</button>{action(detail)}</div></div>
+            <button className="inventory-primary" disabled={locked} onClick={()=>start({action:'service',item:detail})}>Edit</button>{journey(detail)}{action(detail)}</div></div>
             <div className="inventory-detail-grid">
-              <div className="inventory-detail"><Summary data={data} item={detail} detail/></div>
+              <div className="inventory-detail">{thumbnail(detail)}
+                {covers.has(detail.id)&&<p className="catalog-cover-label">Cover saved in this browser</p>}
+                <Summary data={data} item={detail} detail/></div>
               <ServiceReadiness data={data} item={detail}/>
             </div>
             <p className="inventory-boundary">Catalog activation, availability scheduling and the published booking Journey are separate steps. Editing here never rewrites an existing reservation or quote.</p></>:

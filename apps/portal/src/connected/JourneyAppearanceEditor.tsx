@@ -76,28 +76,78 @@ export async function readJourneyDesign(file:File):Promise<JourneyAppearance>{
   }catch{throw Error(invalidDesign);}
 }
 // Never store customer answers, credentials or booking state with public design assets.
-function designStore(key:string,value?:JourneyAppearance){
-  return new Promise<JourneyAppearance>((resolve,reject)=>{
+function designTransaction<T>(write:boolean,run:(store:IDBObjectStore)=>()=>T):Promise<T>{
+  return new Promise<T>((resolve,reject)=>{
     const request=indexedDB.open('lumin-website-design',1);
+    let blocked=false;
     request.onupgradeneeded=()=>request.result.createObjectStore('designs');
     request.onerror=()=>reject(request.error);
-    request.onblocked=()=>reject(new Error('Design storage unavailable.'));
+    request.onblocked=()=>{blocked=true;reject(new Error('Design storage unavailable.'));};
     request.onsuccess=()=>{
       const db=request.result;
+      // A blocked open can succeed later. Never run an abandoned write.
+      if(blocked){db.close();return;}
       try{
-        const tx=db.transaction('designs',value?'readwrite':'readonly');
-        const store=tx.objectStore('designs');
-        if(value)store.put(value,key);
-        const read=store.get(key);
+        const tx=db.transaction('designs',write?'readwrite':'readonly');
         tx.onabort=()=>{db.close();reject(tx.error);};
+        const finish=run(tx.objectStore('designs'));
         tx.oncomplete=()=>{
           db.close();
-          const parsed=JourneyAppearance.safeParse(read.result??basicAppearance);
-          if(!parsed.success)return reject(new Error('Invalid stored design.'));
-          resolve(parsed.data);
+          try{resolve(finish());}catch(error){reject(error);}
         };
       }catch(err){db.close();reject(err);}
     };
+  });
+}
+function designStore(key:string,value?:JourneyAppearance){
+  return designTransaction(!!value,store=>{
+    if(value)store.put(value,key);
+    const read=store.get(key);
+    return ()=>JourneyAppearance.parse(read.result??basicAppearance);
+  });
+}
+
+// This is the same per-business, per-service browser design used by Journey.
+// A catalog read is scoped to the service IDs returned by the current inventory.
+export function readServiceCovers(tenantId:string,ids:string[]):Promise<Map<string,Photo>>{
+  return designTransaction(false,store=>{
+    const covers=new Map<string,Photo>();
+    for(const id of ids){
+      const read=store.get(tenantId+'/'+id);
+      read.onsuccess=()=>{
+        const design=JourneyAppearance.safeParse(read.result);
+        const cover=design.success?design.data.photos[0]:undefined;
+        if(cover)covers.set(id,cover);
+      };
+    }
+    return ()=>covers;
+  });
+}
+
+// Run the merge and its readback in a single transaction. A retry must never
+// duplicate a cover, discard another tab's pictures or reset its calendar.
+export function saveServiceCover(tenantId:string,serviceId:string,cover:Photo):Promise<void>{
+  const key=tenantId+'/'+serviceId;
+  return designTransaction<void>(true,store=>{
+    const before=store.get(key);
+    let verified=false;
+    before.onsuccess=()=>{
+      try{
+        const current=JourneyAppearance.parse(before.result??basicAppearance);
+        const previous=current.photos.find(photo=>photo.src===cover.src);
+        const photos=[previous??cover,...current.photos.filter(photo=>photo.src!==cover.src)];
+        // A full or invalid gallery must never be silently truncated.
+        const merged=JourneyAppearance.parse({...current,photos});
+        store.put(merged,key);
+        const after=store.get(key);
+        after.onsuccess=()=>{
+          const stored=JourneyAppearance.safeParse(after.result);
+          verified=stored.success&&JSON.stringify(stored.data)===JSON.stringify(merged);
+          if(!verified)store.transaction.abort();
+        };
+      }catch{store.transaction.abort();}
+    };
+    return ()=>{if(!verified)throw Error('The cover could not be verified.');};
   });
 }
 
