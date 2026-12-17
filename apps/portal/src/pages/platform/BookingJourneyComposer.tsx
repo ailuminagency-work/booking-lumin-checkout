@@ -20,14 +20,15 @@ const examples:InventoryService[]=[detailing,
   {...detailing,id:'cf7aedc5-898d-4a19-b5cf-aaae171efffd',name:'Example appointment',mode:'TIME_SLOT_SERVICE',detailing:null},
 ];
 
-export function BookingJourneyComposerPage(){
-  const [example,choose]=useState(detailing);
+export function BookingJourneyComposerPage({services,selected}:{services?:InventoryService[];selected?:InventoryService}={}){
+  const offerings=services?.length?services:services?[detailing]:examples;
+  const [example,choose]=useState(selected??offerings[0]??detailing);
   const [drafts,store]=useState<Record<string,JourneyDocument>>({});
-  return <Example key={example.id} example={example} choose={choose} saved={drafts[example.id]}
+  return <Example offerings={offerings} local={!!services?.length} key={example.id} example={example} choose={choose} saved={drafts[example.id]}
     save={draft=>store(previous=>({...previous,[example.id]:draft}))}/>;
 }
 
-function Example({example,choose,saved,save}:{example:InventoryService;choose:(next:InventoryService)=>void;
+function Example({example,choose,saved,save,offerings,local}:{offerings:InventoryService[];local:boolean;example:InventoryService;choose:(next:InventoryService)=>void;
   saved?:JourneyDocument;save:(draft:JourneyDocument)=>void}){
   const design=useJourneyAppearance('demo/booking-journey/'+example.id);
   const [initial]=useState(()=>defaultJourney(example));
@@ -58,12 +59,12 @@ function Example({example,choose,saved,save}:{example:InventoryService;choose:(n
         <button type="button" className="journey-primary" onClick={test}>Test Journey</button></div>
     </header>
     <div className="jc-offering jc-panel">
-      <label>Example offering<select value={example.id} disabled={design.pending} onChange={e=>{
-        const next=examples.find(s=>s.id===e.target.value);
+      <label>{local?"Service draft":"Example offering"}<select value={example.id} disabled={design.pending} onChange={e=>{
+        const next=offerings.find(s=>s.id===e.target.value);
         if(next)choose(next);
-      }}>{examples.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+      }}>{offerings.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
       <div><strong>Transfer your steps</strong>
-        <p id="jc-template-help">{design.pending?'Apply or undo your design edits to switch examples. ':
+        <p id="jc-template-help">{design.pending?'Apply or undo your design edits to switch offerings. ':
           !valid?'Review invalid labels and rules before downloading. ':
           !template?'Edit a label or add a question or note to enable download. ':''}
           Download edits before leaving. Import them into a matching connected offering to validate and save. Reservations and publishing require a connected business.</p></div>
@@ -75,8 +76,8 @@ function Example({example,choose,saved,save}:{example:InventoryService;choose:(n
     <AppearanceEditor model={design} name={example.name} demo/>
     <JourneyEditor service={example} document={draft} change={change} validate={test} canValidate
       validationState={!valid?'Action required':checked?'Local check passed':'Not checked'} publicationState="Unavailable in demo"
-      settings={<section className="jc-panel jc-full-panel"><h2>Journey settings</h2><p>This example has no connected records.</p>
-        <button type="button" onClick={()=>change(initial)}>Reset example</button></section>}
+      settings={<section className="jc-panel jc-full-panel"><h2>Journey settings</h2><p>{local?"This service draft stays in this browser.":"This example has no connected records."}</p>
+        <button type="button" onClick={()=>change(initial)}>{local?"Reset steps":"Reset example"}</button></section>}
       history={<section className="jc-panel jc-full-panel"><h2>Version history</h2><p>Published versions are not available in this demo.</p></section>}/>
   </section>;
 }
