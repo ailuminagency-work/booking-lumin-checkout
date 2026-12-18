@@ -580,6 +580,52 @@ describe("services and pricing builder", () => {
     expect(screen.getByLabelText("Evening wash")).toBeChecked();
   });
 
+  it("keeps preview selections while an option is only temporarily unavailable", () => {
+    renderCatalog();
+    fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Trail ride" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "20" } });
+    fireEvent.change(screen.getByLabelText("Selection for Service options"), { target: { value: "qty" } });
+    fireEvent.click(screen.getByRole("button", { name: "More Trail ride" }));
+    fireEvent.click(screen.getByRole("button", { name: "More Trail ride" }));
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$40.00");
+
+    fireEvent.click(screen.getByText("Additional settings"));
+    fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "paused" } });
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("Unavailable");
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$0.00");
+    fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "active" } });
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$40.00");
+
+    fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "hidden" } });
+    expect(screen.queryByRole("button", { name: "More Trail ride" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "active" } });
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$40.00");
+
+    const day = (screen.getByLabelText("Preview date") as HTMLInputElement).value;
+    fireEvent.change(screen.getByLabelText("Last date"), { target: { value: "2020-01-01" } });
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("Outside available dates");
+    fireEvent.change(screen.getByLabelText("Last date"), { target: { value: day } });
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$40.00");
+
+    fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
+    fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "" } });
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("Unavailable");
+    fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$40.00");
+
+    fireEvent.change(screen.getByLabelText("Selection for Service options"), { target: { value: "many" } });
+    expect(screen.getByLabelText("Trail ride")).toBeChecked();
+    fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "paused" } });
+    expect(screen.getByLabelText("Trail ride")).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "active" } });
+    expect(screen.getByLabelText("Trail ride")).toBeChecked();
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$20.00");
+  });
+
   it("lowers a quantity that no longer fits the shared daily limit", () => {
     renderCatalog();
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));

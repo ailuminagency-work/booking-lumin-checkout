@@ -279,8 +279,9 @@ export function ServiceBuilderPage() {
       const next = { ...current };
       for (const item of base.items) {
         const have = current[item.id] ?? 0;
+        if (have <= 0 || keepsStoredChoice(item)) continue;
         const want = booked[item.id] ?? 0;
-        if (have > 0 && want !== have) {
+        if (want !== have) {
           next[item.id] = want;
           changed = true;
         }
@@ -319,6 +320,16 @@ export function ServiceBuilderPage() {
     if (item.state !== "active") return true;
     if ((item.start && item.start > previewDate) || (item.end && item.end < previewDate)) return true;
     return Boolean(item.cap.trim() && (Number(item.cap) || 0) <= 0);
+  }
+
+  function keepsStoredChoice(item: OptionDraft): boolean {
+    if (blockedWithoutPool(item)) return true;
+    if (!usesSharedPool(item, draft.enabled.price)) return false;
+    if (wholeUnits(draft.staff) == null) return true;
+    if (draft.resource === "staff" && wholeUnits(draft.slots, 1) == null) return true;
+    const override = draft.overrides.find((row) => row.date === previewDate);
+    if (override && wholeUnits(override.staff) == null) return true;
+    return dayCapacity(draft, previewDate) <= 0;
   }
 
   function allocatedBase(chosen: Record<string, number>): Record<string, number> {
