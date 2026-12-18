@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { listTemplates } from "@lumin/templates";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
-import { adoptTemplate, adoptedTemplateService, getService, getTenant, listServices, serviceCustomerSetsPrice, servicePriceFrom, setServiceActive } from "../data/api";
+import { adoptTemplate, adoptedTemplateService, getService, getTenant, listServices, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, servicePriceFrom, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import "./platform/platform.css";
@@ -12,9 +12,13 @@ function priceIsStartingAmount(service: { archetype: string; items: unknown[]; q
   return service.archetype === "cart" || service.archetype === "rental" || service.questions.some((question) => question.choices.length > 0);
 }
 
+function withPeriod(amount: string, period: "week" | "month" | "year" | undefined): string {
+  return period ? `${amount}/${period}` : amount;
+}
+
 function priceLabel(tenant: ReturnType<typeof getTenant>, service: Parameters<typeof servicePriceFrom>[0]): string {
   if (serviceCustomerSetsPrice(service.id)) return "Customer sets price";
-  const amount = fmtMoney(tenant, servicePriceFrom(service));
+  const amount = withPeriod(fmtMoney(tenant, servicePriceFrom(service)), serviceSubscriptionPeriod(service.id));
   return priceIsStartingAmount(service) ? `from ${amount}` : amount;
 }
 
@@ -281,8 +285,11 @@ export function ServiceDetailPage() {
           <dt>Base price</dt>
           <dd>
             {serviceCustomerSetsPrice(service.id)
-              ? `Customer sets price, suggested ${fmtMoney(tenant, { amount: service.basePrice, currency: service.currency })}`
-              : fmtMoney(tenant, { amount: service.basePrice, currency: service.currency })}
+              ? `Customer sets price, suggested ${fmtMoney(tenant, { amount: serviceCustomerSuggestedPrice(service.id) ?? service.basePrice, currency: service.currency })}`
+              : withPeriod(
+                  fmtMoney(tenant, { amount: service.basePrice, currency: service.currency }),
+                  serviceSubscriptionPeriod(service.id),
+                )}
           </dd>
         </div>
         <div>
@@ -317,7 +324,14 @@ export function ServiceDetailPage() {
                 {service.items.map((it) => (
                   <tr key={it.id}>
                     <td>{it.name}</td>
-                    <td className="num">{fmtMoney(tenant, { amount: it.unitPrice, currency: service.currency })}</td>
+                    <td className="num">
+                      {serviceItemCustomerSetsPrice(it.id)
+                        ? `Customer sets price, suggested ${fmtMoney(tenant, { amount: it.unitPrice, currency: service.currency })}`
+                        : withPeriod(
+                            fmtMoney(tenant, { amount: it.unitPrice, currency: service.currency }),
+                            serviceItemSubscriptionPeriod(it.id),
+                          )}
+                    </td>
                     <td className="num">
                       {it.minQty}–{it.maxQty}
                     </td>
@@ -344,12 +358,17 @@ export function ServiceDetailPage() {
         </section>
       ) : null}
 
-      {service.questions.length > 0 ? (
+      {service.questions.length > 0 || serviceWrittenQuestions(service.id).length > 0 ? (
         <section className="panel" aria-label="Questions">
           <div className="panel-header">
             <h2>Questions</h2>
           </div>
           <ul className="plain-list">
+            {serviceWrittenQuestions(service.id).map((prompt) => (
+              <li key={prompt}>
+                <strong>{prompt}</strong> <span className="muted">(written answer)</span>
+              </li>
+            ))}
             {service.questions.map((q) => (
               <li key={q.id}>
                 <strong>{q.prompt}</strong> <span className="muted">({q.kind.replace("_", " ")}{q.required ? ", required" : ""})</span>

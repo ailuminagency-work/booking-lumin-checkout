@@ -136,11 +136,29 @@ export interface NewServiceDraft {
   durationMinutes: number;
   addons: { name: string; price: number }[];
   question?: { prompt: string; answers: { label: string; priceDelta: number }[] };
-  options?: { name: string; description: string; price: number }[];
+  questions?: {
+    prompt: string;
+    kind: "many" | "one" | "text";
+    answers: { label: string; priceDelta: number }[];
+  }[];
+  options?: {
+    name: string;
+    description: string;
+    price: number;
+    customerSetsPrice?: boolean;
+    plan?: "week" | "month" | "year";
+  }[];
   customerSetsPrice?: boolean;
+  customerSuggestedPrice?: number;
+  subscriptionPeriod?: "week" | "month" | "year";
 }
 
 const customerSetPrices = new Map<string, true>();
+const customerSuggestedPrices = new Map<string, number>();
+const customerSetItems = new Set<string>();
+const subscriptionPeriods = new Map<string, "week" | "month" | "year">();
+const itemSubscriptionPeriods = new Map<string, "week" | "month" | "year">();
+const writtenQuestions = new Map<string, string[]>();
 const adoptedTemplates = new WeakMap<PortalStore, Map<string, string>>();
 
 function adoptionKey(tenantId: string, templateKey: string): string {
@@ -157,6 +175,26 @@ function adoptedMap(store: PortalStore): Map<string, string> {
 
 export function serviceCustomerSetsPrice(serviceId: string): boolean {
   return customerSetPrices.has(serviceId);
+}
+
+export function serviceCustomerSuggestedPrice(serviceId: string): number | undefined {
+  return customerSuggestedPrices.get(serviceId);
+}
+
+export function serviceItemCustomerSetsPrice(itemId: string): boolean {
+  return customerSetItems.has(itemId);
+}
+
+export function serviceSubscriptionPeriod(serviceId: string): "week" | "month" | "year" | undefined {
+  return subscriptionPeriods.get(serviceId);
+}
+
+export function serviceItemSubscriptionPeriod(itemId: string): "week" | "month" | "year" | undefined {
+  return itemSubscriptionPeriods.get(itemId);
+}
+
+export function serviceWrittenQuestions(serviceId: string): string[] {
+  return writtenQuestions.get(serviceId) ?? [];
 }
 
 export function adoptedTemplateService(
@@ -192,55 +230,85 @@ export function createService(
       price: Math.max(0, Math.round(addon.price)),
     }))
     .filter((addon) => addon.name.length > 0);
-  const answers = (draft.question?.answers ?? [])
-    .map((answer) => ({
-      id: localId(),
-      label: answer.label.trim(),
-      priceDelta: Math.max(0, Math.round(answer.priceDelta)),
-      priceMultiplierBp: 10000,
-    }))
-    .filter((answer) => answer.label.length > 0);
-  const prompt = draft.question?.prompt.trim() ?? "";
-  const questions =
-    prompt && answers.length > 0
-      ? [
-          {
-            id: localId(),
-            prompt,
-            kind: "multi_choice" as const,
-            required: false,
-            choices: answers,
-          },
-        ]
-      : [];
-  const options = (draft.options ?? [])
-    .map((option) => ({
-      id: localId(),
-      name: option.name.trim(),
-      description: option.description.trim() || undefined,
-      unitPrice: Math.max(0, Math.round(option.price)),
-      minQty: 0,
-      maxQty: 1,
-    }))
-    .filter((option) => option.name.length > 0);
+  const questionDrafts =
+    draft.questions ??
+    (draft.question
+      ? [{ prompt: draft.question.prompt, kind: "many" as const, answers: draft.question.answers }]
+      : []);
+  const written: string[] = [];
+  const questions = questionDrafts.flatMap((question) => {
+    const prompt = question.prompt.trim();
+    if (!prompt) return [];
+    if (question.kind === "text") {
+      written.push(prompt);
+      return [];
+    }
+    const choices = question.answers
+      .map((answer) => ({
+        id: localId(),
+        label: answer.label.trim(),
+        priceDelta: Math.max(0, Math.round(answer.priceDelta)),
+        priceMultiplierBp: 10000,
+      }))
+      .filter((answer) => answer.label.length > 0);
+    if (choices.length === 0) return [];
+    return [
+      {
+        id: localId(),
+        prompt,
+        kind: question.kind === "one" ? ("single_choice" as const) : ("multi_choice" as const),
+        required: false,
+        choices,
+      },
+    ];
+  });
+  const optionDrafts = (draft.options ?? []).filter((option) => option.name.trim().length > 0);
+  const options = optionDrafts.map((option) => ({
+    id: localId(),
+    name: option.name.trim(),
+    description: option.description.trim() || undefined,
+    unitPrice: Math.max(0, Math.round(option.price)),
+    minQty: 0,
+    maxQty: 1,
+    customerSetsPrice: Boolean(option.customerSetsPrice),
+    plan: option.plan,
+  }));
   const severalOptions = options.length > 1;
   const service: Service = {
     id: localId(),
     tenantId: ctx.tenantId,
-    archetype: severalOptions ? "cart" : addons.length > 0 || questions.length > 0 ? "configurable" : "simple",
+    archetype: severalOptions ? "cart" : addons.length > 0 || questions.length > 0 || written.length > 0 ? "configurable" : "simple",
     name,
     description: draft.description.trim(),
     currency: tenant.currency,
     basePrice: severalOptions ? 0 : Math.max(0, Math.round(draft.basePrice)),
     durationMinutes,
-    items: severalOptions ? options : [],
+    items: severalOptions
+      ? options.map(({ customerSetsPrice: _customerSetsPrice, plan: _plan, ...item }) => item)
+      : [],
     addons,
     questions,
     taxRateBp: 0,
     active: true,
   };
   store.services.push(service);
-  if (draft.customerSetsPrice) customerSetPrices.set(service.id, true);
+  const customerOptions = options.filter((option) => option.customerSetsPrice);
+  if (draft.customerSetsPrice || (customerOptions.length > 0 && customerOptions.length === options.length)) {
+    customerSetPrices.set(service.id, true);
+  }
+  const suggested = draft.customerSuggestedPrice ?? customerOptions[0]?.unitPrice;
+  if (suggested != null && (draft.customerSetsPrice || customerOptions.length > 0)) {
+    customerSuggestedPrices.set(service.id, suggested);
+  }
+  for (const option of options) {
+    if (option.customerSetsPrice) customerSetItems.add(option.id);
+    if (option.plan) itemSubscriptionPeriods.set(option.id, option.plan);
+  }
+  const plan = draft.subscriptionPeriod ?? (options.length > 0 && options.every((option) => option.plan) ? options[0]?.plan : undefined);
+  if (plan && !severalOptions) subscriptionPeriods.set(service.id, plan);
+  else if (plan && severalOptions && options.every((option) => option.plan)) subscriptionPeriods.set(service.id, plan);
+  if (!severalOptions && options[0]?.plan) subscriptionPeriods.set(service.id, options[0].plan);
+  if (written.length > 0) writtenQuestions.set(service.id, written);
   store.notify();
   return service;
 }

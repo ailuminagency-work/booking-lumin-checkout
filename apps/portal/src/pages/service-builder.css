@@ -227,7 +227,10 @@
   border-color: var(--sp-accent);
   background: #f7f4ff;
 }
+.sp-pick[data-unavailable="true"] { opacity: 0.62; }
 .sp-pick .sp-grow { flex: 1; display: grid; gap: 2px; }
+.sp-parts { justify-items: start; }
+.sp-parts .sp-cost { text-align: left; }
 .sp-pick small { color: var(--sp-muted); font-weight: 400; }
 .sp-cost { text-align: right; font-weight: 700; }
 .sp-cost del { display: block; color: #73758c; font-weight: 400; font-size: 12px; }

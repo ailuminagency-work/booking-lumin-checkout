@@ -11,6 +11,7 @@ type PricingKind = "paid" | "free" | "ask" | "plan";
 type GroupMode = "one" | "many" | "qty";
 type QuestionKind = "many" | "one" | "text";
 type LayoutKey = "image" | "name" | "price" | "description";
+type PlanPeriod = "week" | "month" | "year";
 
 interface OptionDraft {
   id: string;
@@ -18,6 +19,7 @@ interface OptionDraft {
   description: string;
   pricing: PricingKind;
   price: string;
+  plan: PlanPeriod;
   image: string;
   discount: boolean;
   was: string;
@@ -110,6 +112,7 @@ function blankOption(name = ""): OptionDraft {
     description: "",
     pricing: "paid",
     price: "0",
+    plan: "month",
     image: "",
     discount: false,
     was: "",
@@ -173,6 +176,17 @@ function optionPrice(option: OptionDraft, enabledPrice: boolean, currency: Curre
   return parseAmount(option.price, currency) ?? 0;
 }
 
+function startAt(option: OptionDraft, group: GroupDraft): number {
+  return group.mode === "qty" ? Math.max(1, Number(option.min) || 1) : 1;
+}
+
+function dayCapacity(draft: BuilderDraft, day: string): number {
+  const override = draft.overrides.find((row) => row.date === day);
+  const staff = Number(override?.staff ?? draft.staff) || 0;
+  const slots = Number(draft.slots) || 0;
+  return Math.max(0, staff) * Math.max(0, slots);
+}
+
 export function ServiceBuilderPage() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
@@ -204,11 +218,57 @@ export function ServiceBuilderPage() {
   const base = draft.groups[0]!;
   const extras = draft.groups.slice(1);
   const namedOptions = base.items.filter((item) => item.name.trim());
-  const serviceName = draft.title.trim() || namedOptions[0]?.name.trim() || "";
-  const primary = namedOptions.find((item) => (selected[item.id] ?? 0) > 0) ?? namedOptions[0] ?? base.items[0];
+  const visibleOptions = namedOptions.filter((item) => item.state !== "hidden");
+  const serviceName = draft.title.trim() || visibleOptions[0]?.name.trim() || namedOptions[0]?.name.trim() || "";
   const appointments = (Number(draft.staff) || 0) * (Number(draft.slots) || 0);
 
   const money = (minor: number) => fmtMoney(tenant, { amount: minor, currency: tenant.currency });
+
+  function chargedPrice(option: OptionDraft, baseGroup: boolean): number {
+    const enabled = baseGroup ? draft.enabled.price : true;
+    if (option.pricing === "ask" && enabled) {
+      return parseAmount(ownPrice[option.id] ?? option.price, tenant.currency) ?? 0;
+    }
+    return optionPrice(option, enabled, tenant.currency);
+  }
+
+  function priceText(option: OptionDraft, baseGroup: boolean): string {
+    const enabled = baseGroup ? draft.enabled.price : true;
+    if (option.pricing === "ask" && enabled) return "Your price";
+    const amount = money(chargedPrice(option, baseGroup));
+    return option.pricing === "plan" && enabled ? `${amount}/${option.plan}` : amount;
+  }
+
+  function baseQuantity(item: OptionDraft): number {
+    if (base.mode === "one") {
+      const chosen = base.items.find((option) => (selected[option.id] ?? 0) > 0);
+      if (chosen) return chosen.id === item.id ? 1 : 0;
+      const fallback = base.items.find((option) => option.name.trim() && option.state !== "hidden" && !optionReason(option, base));
+      return fallback?.id === item.id ? 1 : 0;
+    }
+    return selected[item.id] ?? 0;
+  }
+
+  function optionReason(item: OptionDraft, group: GroupDraft): string {
+    if (item.state === "hidden") return "hidden";
+    if (group.id !== "base" && !draft.enabled.extras) return "hidden";
+    if (group.id !== "base" && item.only) {
+      const required = base.items.find((option) => option.id === item.only);
+      if (!required || baseQuantity(required) <= 0) return "hidden";
+    }
+    if (item.state === "paused") return "Unavailable";
+    if ((item.start && item.start > previewDate) || (item.end && item.end < previewDate)) return "Outside available dates";
+    if (item.state === "sold") return "Sold out";
+    if (item.cap.trim() && (Number(item.cap) || 0) <= 0) return "Sold out";
+    if (group.id === "base" && item.needsStaff && dayCapacity(draft, previewDate) <= 0) return "Unavailable";
+    return "";
+  }
+
+  const primary =
+    base.items.find((item) => item.name.trim() && baseQuantity(item) > 0) ??
+    visibleOptions.find((item) => !optionReason(item, base)) ??
+    visibleOptions[0] ??
+    base.items[0];
 
   function patch(next: Partial<BuilderDraft> | ((current: BuilderDraft) => BuilderDraft)) {
     setDraft((current) => (typeof next === "function" ? next(current) : { ...current, ...next }));
@@ -227,10 +287,24 @@ export function ServiceBuilderPage() {
 
   function priceIssue(): string {
     for (const group of draft.groups) {
+      if (group.id !== "base" && !draft.enabled.extras) continue;
+      const priceOn = group.id === "base" ? draft.enabled.price : true;
       for (const item of group.items) {
-        if (!item.name.trim()) continue;
-        if (item.pricing !== "free" && draft.enabled.price && parseAmount(item.price, tenant.currency) == null) {
+        if (!item.name.trim() || item.state === "hidden") continue;
+        if (item.pricing !== "free" && priceOn && parseAmount(item.price, tenant.currency) == null) {
           return `Enter a valid price for ${item.name}.`;
+        }
+      }
+    }
+    if (draft.enabled.questions) {
+      for (const question of draft.questions) {
+        if (!question.name.trim() || question.kind === "text") continue;
+        const answers = question.answers.filter((answer) => answer.name.trim());
+        if (answers.length === 0) return `Add an answer for ${question.name}.`;
+        for (const answer of answers) {
+          if (answer.price.trim() && parseAmount(answer.price, tenant.currency) == null) {
+            return `Enter a valid extra for ${answer.name}.`;
+          }
         }
       }
     }
@@ -244,6 +318,11 @@ export function ServiceBuilderPage() {
       return;
     }
     if (next > 2) {
+      if (visibleOptions.length === 0) {
+        setError("Add a visible service option before continuing.");
+        setStep(2);
+        return;
+      }
       const issue = priceIssue();
       if (issue) {
         setError(issue);
@@ -267,12 +346,20 @@ export function ServiceBuilderPage() {
       setStep(2);
       return;
     }
-    const options = namedOptions.map((item) => ({
+    const options = visibleOptions.map((item) => ({
       name: item.name,
       description: draft.enabled.description ? item.description : "",
       price: optionPrice(item, draft.enabled.price, tenant.currency),
+      customerSetsPrice: item.pricing === "ask" && draft.enabled.price,
+      plan: item.pricing === "plan" && draft.enabled.price ? item.plan : undefined,
     }));
-    const first = namedOptions[0]!;
+    if (options.length === 0) {
+      setError("Add a visible service option before saving.");
+      setStep(2);
+      return;
+    }
+    const first = visibleOptions[0]!;
+    const customerOptions = options.filter((option) => option.customerSetsPrice);
     setSaving(true);
     try {
     createService(
@@ -283,25 +370,29 @@ export function ServiceBuilderPage() {
         basePrice: options[0]?.price ?? 0,
         durationMinutes: savedDuration(first.durationMinutes),
         options,
-        customerSetsPrice: first.pricing === "ask" && draft.enabled.price,
+        customerSetsPrice: customerOptions.length > 0 && customerOptions.length === options.length,
+        customerSuggestedPrice: customerOptions[0]?.price,
+        subscriptionPeriod: options.length > 0 && options.every((option) => option.plan) ? options[0]?.plan : undefined,
         addons: (draft.enabled.extras ? extras.flatMap((group) => group.items) : [])
-          .filter((item) => item.name.trim())
+          .filter((item) => item.name.trim() && item.state !== "hidden")
           .map((item) => ({
             name: item.name,
             price: optionPrice(item, true, tenant.currency),
           })),
-        question:
-          draft.enabled.questions && draft.questions[0]?.name.trim()
-            ? {
-                prompt: draft.questions[0].name,
-                answers: draft.questions[0].answers
+        questions: draft.enabled.questions
+          ? draft.questions
+              .filter((question) => question.name.trim())
+              .map((question) => ({
+                prompt: question.name,
+                kind: question.kind,
+                answers: question.answers
                   .filter((answer) => answer.name.trim())
                   .map((answer) => ({
                     label: answer.name,
-                    priceDelta: parseAmount(answer.price, tenant.currency) ?? 0,
+                    priceDelta: answer.price.trim() ? parseAmount(answer.price, tenant.currency) ?? 0 : 0,
                   })),
-              }
-            : undefined,
+              }))
+          : [],
       },
       store,
     );
@@ -312,45 +403,68 @@ export function ServiceBuilderPage() {
     }
   }
 
-  const selectedBase = primary
-    ? primary.pricing === "ask" && draft.enabled.price
-      ? parseAmount(ownPrice[primary.id] ?? primary.price, tenant.currency) ?? 0
-      : optionPrice(primary, draft.enabled.price, tenant.currency) * Math.max(1, selected[primary.id] ?? 1)
-    : 0;
-  const extraSelected = extras
-    .flatMap((group) => group.items)
-    .filter((item) => item.name.trim() && ((selected[item.id] ?? 0) > 0 || addonOn[item.id]));
+  const selectedBase = base.items.reduce((sum, item) => {
+    if (!item.name.trim() || optionReason(item, base)) return sum;
+    const qty = baseQuantity(item);
+    return qty > 0 ? sum + chargedPrice(item, true) * qty : sum;
+  }, 0);
+  const extraSelected = extras.flatMap((group) =>
+    group.items.filter((item) => item.name.trim() && !optionReason(item, group) && quantityOf(item, group) > 0),
+  );
   const addonTotal = extraSelected.reduce((sum, item) => {
-    const qty = Math.max(1, selected[item.id] ?? 1);
-    return sum + optionPrice(item, true, tenant.currency) * qty;
+    const group = extras.find((row) => row.items.some((option) => option.id === item.id))!;
+    return sum + chargedPrice(item, false) * quantityOf(item, group);
   }, 0);
   const answerTotal = draft.questions
     .flatMap((question) => question.answers)
     .filter((answer) => answersOn[answer.id])
     .reduce((sum, answer) => sum + (parseAmount(answer.price, tenant.currency) ?? 0), 0);
   const subtotal = selectedBase + addonTotal + answerTotal;
+  const selectedPlan = base.items.find((item) => baseQuantity(item) > 0 && item.pricing === "plan" && draft.enabled.price)?.plan;
 
   function quantityOf(item: OptionDraft, group: GroupDraft): number {
-    if (group.id === "base" && group.mode === "one") return item.id === primary?.id ? 1 : 0;
+    if (optionReason(item, group)) return 0;
+    if (group.id === "base") return baseQuantity(item);
     if (group.mode === "qty") return selected[item.id] ?? 0;
-    return group.id === "base" ? selected[item.id] ?? 0 : addonOn[item.id] ? 1 : 0;
+    return addonOn[item.id] ? 1 : 0;
   }
 
   function setQuantity(item: OptionDraft, group: GroupDraft, next: number) {
-    const min = Math.max(1, Number(item.min) || 1);
+    if (optionReason(item, group)) return;
+    const min = startAt(item, group);
     const max = item.max.trim() ? Math.max(min, Number(item.max) || min) : 99;
-    const qty = next <= 0 ? 0 : Math.min(max, Math.max(next === 1 && group.mode === "qty" ? min : next, min));
-    if (group.id === "base" && group.mode === "one") {
-      setSelected({ [item.id]: 1 });
+    if (group.mode === "qty") {
+      const current = selected[item.id] ?? 0;
+      const qty = next > current ? Math.min(max, Math.max(next, min)) : current <= min ? 0 : Math.max(min, next);
+      setSelected((chosen) => ({ ...chosen, [item.id]: qty }));
       return;
     }
-    if (group.id !== "base" && group.mode !== "qty") {
+    if (group.id === "base" && group.mode === "one") {
+      setSelected((chosen) => {
+        const kept = { ...chosen };
+        for (const option of base.items) delete kept[option.id];
+        kept[item.id] = 1;
+        return kept;
+      });
+      return;
+    }
+    if (group.id !== "base" && group.mode === "one") {
+      setAddonOn((current) => {
+        const kept = { ...current };
+        for (const option of group.items) kept[option.id] = false;
+        kept[item.id] = next > 0 && !current[item.id];
+        return kept;
+      });
+      return;
+    }
+    if (group.id !== "base") {
       setAddonOn((current) => ({ ...current, [item.id]: next > 0 }));
       return;
     }
-    setSelected((current) => ({ ...current, [item.id]: qty }));
+    setSelected((chosen) => ({ ...chosen, [item.id]: next > 0 ? 1 : 0 }));
   }
 
+  const customLayout = draft.layout.join(",") !== "image,name,price,description";
   const previewCard = (
     <div className={phone ? "sp-preview-card sp-phone" : "sp-preview-card"}>
       {draft.enabled.image && draft.layout[0] === "image" ? (
@@ -364,47 +478,74 @@ export function ServiceBuilderPage() {
           <div key={group.id}>
             <div className="sp-grouphead">
               <strong>{group.name || "Unnamed group"}</strong>
-              <small>{MODES[group.mode]}</small>
+              <small>{group.mode === "one" && group.id !== "base" ? "Choose up to one" : MODES[group.mode]}</small>
             </div>
-            {group.items.filter((item) => item.name.trim() && item.state !== "hidden").filter((item) => {
-              if (group.id === "base" || !item.only) return true;
-              return (selected[item.only] ?? (item.only === primary?.id ? 1 : 0)) > 0;
+            {group.items.filter((item) => {
+              if (!item.name.trim()) return false;
+              const reason = optionReason(item, group);
+              return reason !== "hidden" && !(reason && item.hide);
             }).map((item) => {
               const qty = quantityOf(item, group);
               const on = qty > 0;
+              const reason = optionReason(item, group);
               const remaining = item.cap.trim() ? `${Math.max(0, Number(item.cap) - qty)} remaining` : "";
-              const unit = optionPrice(item, group.id === "base" ? draft.enabled.price : true, tenant.currency);
+              const unit = chargedPrice(item, group.id === "base");
+              const priceNode = (
+                <span className="sp-cost">
+                  {item.discount && item.was ? <del>{item.was}</del> : null}
+                  {item.pricing === "ask" && (group.id === "base" ? draft.enabled.price : true)
+                    ? "Your price"
+                    : `${group.id !== "base" && unit > 0 ? "+" : ""}${priceText(item, group.id === "base")}`}
+                </span>
+              );
+              const imageNode =
+                draft.enabled.image && draft.layout[0] !== "image" && (group.id !== "base" ? item.image : item.id === primary?.id) ? (
+                  <span className="sp-pic" key="image">
+                    {item.image ? <img alt="" src={item.image} /> : group.id === "base" ? "Service photo" : null}
+                  </span>
+                ) : group.id !== "base" && item.image && draft.enabled.image && !customLayout ? (
+                  <span className="sp-pic"><img alt="" src={item.image} /></span>
+                ) : null;
+              const nameNode = <strong key="name">{item.name}</strong>;
+              const descriptionNode =
+                draft.enabled.description && item.description ? <small key="description">{item.description}</small> : null;
+              const availabilityNode = reason ? <small key="reason">{reason}</small> : item.remaining && remaining ? <small key="remaining">{remaining}</small> : null;
               return (
                 <div key={item.id}>
-                  <label className="sp-pick" data-selected={on ? "true" : "false"}>
+                  <label className="sp-pick" data-selected={on ? "true" : "false"} data-unavailable={reason ? "true" : "false"}>
                     {group.mode === "qty" ? null : (
                       <input
-                        type={group.mode === "one" && group.id === "base" ? "radio" : "checkbox"}
+                        type={group.mode === "one" ? "radio" : "checkbox"}
                         name={`choice-${group.id}`}
                         checked={on}
+                        disabled={Boolean(reason)}
                         aria-label={item.name}
                         onChange={() => setQuantity(item, group, on ? 0 : 1)}
                       />
                     )}
-                    {group.id !== "base" && item.image && draft.enabled.image ? (
-                      <span className="sp-pic"><img alt="" src={item.image} /></span>
-                    ) : null}
-                    <span className="sp-grow">
-                      <strong>{item.name}</strong>
-                      {draft.enabled.description && item.description ? <small>{item.description}</small> : null}
-                      {item.remaining && remaining ? <small>{remaining}</small> : null}
-                    </span>
-                    <span className="sp-cost">
-                      {item.discount && item.was ? <del>{item.was}</del> : null}
-                      {item.pricing === "ask"
-                        ? "Your price"
-                        : `${group.id !== "base" && unit > 0 ? "+" : ""}${money(unit)}`}
-                    </span>
+                    {customLayout ? (
+                      <span className="sp-grow sp-parts">
+                        {draft.layout.map((key) =>
+                          key === "image" ? imageNode : key === "name" ? nameNode : key === "description" ? descriptionNode : priceNode,
+                        )}
+                        {availabilityNode}
+                      </span>
+                    ) : (
+                      <>
+                        {imageNode}
+                        <span className="sp-grow">
+                          {nameNode}
+                          {descriptionNode}
+                          {availabilityNode}
+                        </span>
+                        {priceNode}
+                      </>
+                    )}
                     {group.mode === "qty" ? (
                       <span className="sp-qty">
-                        <button type="button" aria-label={`Fewer ${item.name}`} onClick={() => setQuantity(item, group, qty - 1)}>−</button>
+                        <button type="button" aria-label={`Fewer ${item.name}`} disabled={Boolean(reason) || qty <= 0} onClick={() => setQuantity(item, group, qty - 1)}>−</button>
                         <span>{qty}</span>
-                        <button type="button" aria-label={`More ${item.name}`} onClick={() => setQuantity(item, group, qty + 1)}>+</button>
+                        <button type="button" aria-label={`More ${item.name}`} disabled={Boolean(reason)} onClick={() => setQuantity(item, group, qty + 1)}>+</button>
                       </span>
                     ) : null}
                   </label>
@@ -477,9 +618,9 @@ export function ServiceBuilderPage() {
             + Add promo code
           </button>
         )}
-        <div className="sp-subtotal"><span>Subtotal</span><span>{money(subtotal)}</span></div>
+        <div className="sp-subtotal"><span>Subtotal</span><span>{selectedPlan && addonTotal === 0 && answerTotal === 0 ? `${money(subtotal)}/${selectedPlan}` : money(subtotal)}</span></div>
         <div className="sp-subtotal"><span>Tax</span><span>No tax</span></div>
-        <div className="sp-total"><span>Total</span><span>{money(subtotal)}</span></div>
+        <div className="sp-total"><span>Total</span><span>{selectedPlan && addonTotal === 0 && answerTotal === 0 ? `${money(subtotal)}/${selectedPlan}` : money(subtotal)}</span></div>
         {step < 3 ? (
           <button type="button" className="sp-primary" onClick={() => go(3)}>
             Review selection →
@@ -772,6 +913,16 @@ export function ServiceBuilderPage() {
                                   />
                                 </label>
                               )}
+                              {item.pricing === "plan" ? (
+                                <label className="sp-field">
+                                  Repeat every
+                                  <select value={item.plan} onChange={(event) => updateOption(item.id, { plan: event.target.value as PlanPeriod })}>
+                                    <option value="week">Week</option>
+                                    <option value="month">Month</option>
+                                    <option value="year">Year</option>
+                                  </select>
+                                </label>
+                              ) : null}
                             </div>
                           ) : null}
                           {draft.enabled.description ? (
@@ -927,7 +1078,7 @@ export function ServiceBuilderPage() {
                         <button type="button" className="sp-compact" key={item.id} onClick={() => setOpenId(item.id)}>
                           {draft.enabled.image && item.image ? <span className="sp-pic"><img alt="" src={item.image} /></span> : null}
                           <span className="sp-grow">{item.name.trim() || "Untitled option"}{item.state !== "active" ? ` · ${item.state}` : ""}</span>
-                          <span>{item.pricing === "ask" ? "Your price" : money(optionPrice(item, group.id === "base" ? draft.enabled.price : true, tenant.currency))}</span>
+                          <span>{priceText(item, group.id === "base")}</span>
                         </button>
                       ),
                     )}
@@ -1138,19 +1289,21 @@ export function ServiceBuilderPage() {
                   <div>
                     <dt>Price</dt>
                     <dd>
-                      {namedOptions[0]?.pricing === "ask" && draft.enabled.price
-                        ? `Customer sets price, suggested ${money(optionPrice(namedOptions[0], true, tenant.currency))}`
-                        : money(selectedBase)}
+                      {primary?.pricing === "ask" && draft.enabled.price && addonTotal === 0 && answerTotal === 0
+                        ? `Customer sets price, suggested ${money(chargedPrice(primary, true))}`
+                        : selectedPlan && addonTotal === 0 && answerTotal === 0
+                          ? `${money(subtotal)}/${selectedPlan}`
+                          : money(subtotal)}
                     </dd>
                   </div>
-                  <div><dt>Duration</dt><dd>{savedDuration(namedOptions[0]?.durationMinutes ?? "60")} minutes</dd></div>
+                  <div><dt>Duration</dt><dd>{savedDuration(primary?.durationMinutes ?? "60")} minutes</dd></div>
                   <div>
                     <dt>Description</dt>
-                    <dd>{draft.enabled.description ? namedOptions[0]?.description.trim() || "No description." : "No description."}</dd>
+                    <dd>{draft.enabled.description ? primary?.description.trim() || "No description." : "No description."}</dd>
                   </div>
                   <div>
                     <dt>Options</dt>
-                    <dd>{namedOptions.map((item) => item.name).join(", ") || "None"}</dd>
+                    <dd>{visibleOptions.map((item) => item.name).join(", ") || "None"}</dd>
                   </div>
                   <div><dt>Saved where</dt><dd>This workspace only. Not saved to a server.</dd></div>
                 </dl>
