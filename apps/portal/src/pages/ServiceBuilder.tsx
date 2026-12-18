@@ -180,6 +180,15 @@ function startAt(option: OptionDraft, group: GroupDraft): number {
   return group.mode === "qty" ? Math.max(1, Number(option.min) || 1) : 1;
 }
 
+function localDay(timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 function dayCapacity(draft: BuilderDraft, day: string): number {
   const override = draft.overrides.find((row) => row.date === day);
   const staff = Number(override?.staff ?? draft.staff) || 0;
@@ -200,7 +209,7 @@ export function ServiceBuilderPage() {
   const [photoOpen, setPhotoOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [phone, setPhone] = useState(false);
-  const [previewDate, setPreviewDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [previewDate, setPreviewDate] = useState(() => localDay(tenant.timezone));
   const [selected, setSelected] = useState<Record<string, number>>({});
   const [addonOn, setAddonOn] = useState<Record<string, boolean>>({});
   const [answersOn, setAnswersOn] = useState<Record<string, boolean>>({});
@@ -208,7 +217,7 @@ export function ServiceBuilderPage() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploadFor, setUploadFor] = useState<string | null>(null);
-  const [overrideDate, setOverrideDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [overrideDate, setOverrideDate] = useState(() => localDay(tenant.timezone));
   const [overrideStaff, setOverrideStaff] = useState("");
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
@@ -241,11 +250,12 @@ export function ServiceBuilderPage() {
 
   function baseQuantity(item: OptionDraft): number {
     if (base.mode === "one") {
-      const chosen = base.items.find((option) => (selected[option.id] ?? 0) > 0);
+      const chosen = base.items.find((option) => (selected[option.id] ?? 0) > 0 && !optionReason(option, base));
       if (chosen) return chosen.id === item.id ? 1 : 0;
       const fallback = base.items.find((option) => option.name.trim() && option.state !== "hidden" && !optionReason(option, base));
       return fallback?.id === item.id ? 1 : 0;
     }
+    if (optionReason(item, base)) return 0;
     return selected[item.id] ?? 0;
   }
 
@@ -372,7 +382,10 @@ export function ServiceBuilderPage() {
         options,
         customerSetsPrice: customerOptions.length > 0 && customerOptions.length === options.length,
         customerSuggestedPrice: customerOptions[0]?.price,
-        subscriptionPeriod: options.length > 0 && options.every((option) => option.plan) ? options[0]?.plan : undefined,
+        subscriptionPeriod:
+          options.length > 0 && options.every((option) => option.plan && option.plan === options[0]?.plan)
+            ? options[0]?.plan
+            : undefined,
         addons: (draft.enabled.extras ? extras.flatMap((group) => group.items) : [])
           .filter((item) => item.name.trim() && item.state !== "hidden")
           .map((item) => ({
@@ -420,7 +433,19 @@ export function ServiceBuilderPage() {
     .filter((answer) => answersOn[answer.id])
     .reduce((sum, answer) => sum + (parseAmount(answer.price, tenant.currency) ?? 0), 0);
   const subtotal = selectedBase + addonTotal + answerTotal;
-  const selectedPlan = base.items.find((item) => baseQuantity(item) > 0 && item.pricing === "plan" && draft.enabled.price)?.plan;
+  const selectedBaseOptions = base.items.filter((item) => item.name.trim() && quantityOf(item, base) > 0);
+  const recurringPlan =
+    selectedBaseOptions.length > 0 &&
+    selectedBaseOptions.every((item) => item.pricing === "plan" && draft.enabled.price && item.plan === selectedBaseOptions[0]?.plan)
+      ? selectedBaseOptions[0]?.plan
+      : undefined;
+  const customerPricedSelection =
+    draft.enabled.price &&
+    selectedBaseOptions.length > 0 &&
+    selectedBaseOptions.every((item) => item.pricing === "ask") &&
+    addonTotal === 0 &&
+    answerTotal === 0;
+  const totalLabel = recurringPlan && addonTotal === 0 && answerTotal === 0 ? `${money(subtotal)}/${recurringPlan}` : money(subtotal);
 
   function quantityOf(item: OptionDraft, group: GroupDraft): number {
     if (optionReason(item, group)) return 0;
@@ -515,7 +540,7 @@ export function ServiceBuilderPage() {
                   <label className="sp-pick" data-selected={on ? "true" : "false"} data-unavailable={reason ? "true" : "false"}>
                     {group.mode === "qty" ? null : (
                       <input
-                        type={group.mode === "one" ? "radio" : "checkbox"}
+                        type={group.mode === "one" && group.id === "base" ? "radio" : "checkbox"}
                         name={`choice-${group.id}`}
                         checked={on}
                         disabled={Boolean(reason)}
@@ -618,9 +643,9 @@ export function ServiceBuilderPage() {
             + Add promo code
           </button>
         )}
-        <div className="sp-subtotal"><span>Subtotal</span><span>{selectedPlan && addonTotal === 0 && answerTotal === 0 ? `${money(subtotal)}/${selectedPlan}` : money(subtotal)}</span></div>
+        <div className="sp-subtotal"><span>Subtotal</span><span>{totalLabel}</span></div>
         <div className="sp-subtotal"><span>Tax</span><span>No tax</span></div>
-        <div className="sp-total"><span>Total</span><span>{selectedPlan && addonTotal === 0 && answerTotal === 0 ? `${money(subtotal)}/${selectedPlan}` : money(subtotal)}</span></div>
+        <div className="sp-total"><span>Total</span><span>{totalLabel}</span></div>
         {step < 3 ? (
           <button type="button" className="sp-primary" onClick={() => go(3)}>
             Review selection →
@@ -815,13 +840,29 @@ export function ServiceBuilderPage() {
                           className="sp-mode"
                           aria-label={`Selection for ${group.name}`}
                           value={group.mode}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            const mode = event.target.value as GroupMode;
                             patch({
-                              groups: draft.groups.map((row) =>
-                                row.id === group.id ? { ...row, mode: event.target.value as GroupMode } : row,
-                              ),
-                            })
-                          }
+                              groups: draft.groups.map((row) => (row.id === group.id ? { ...row, mode } : row)),
+                            });
+                            if (mode !== "one") return;
+                            if (group.id === "base") {
+                              const keep = group.items.find((item) => (selected[item.id] ?? 0) > 0)?.id;
+                              setSelected((current) => {
+                                const next = { ...current };
+                                for (const item of group.items) delete next[item.id];
+                                if (keep) next[keep] = 1;
+                                return next;
+                              });
+                              return;
+                            }
+                            const keep = group.items.find((item) => addonOn[item.id] || (selected[item.id] ?? 0) > 0)?.id;
+                            setAddonOn((current) => {
+                              const next = { ...current };
+                              for (const item of group.items) next[item.id] = item.id === keep;
+                              return next;
+                            });
+                          }}
                         >
                           <option value="one">Choose one</option>
                           <option value="many">Choose multiple</option>
@@ -1289,11 +1330,9 @@ export function ServiceBuilderPage() {
                   <div>
                     <dt>Price</dt>
                     <dd>
-                      {primary?.pricing === "ask" && draft.enabled.price && addonTotal === 0 && answerTotal === 0
-                        ? `Customer sets price, suggested ${money(chargedPrice(primary, true))}`
-                        : selectedPlan && addonTotal === 0 && answerTotal === 0
-                          ? `${money(subtotal)}/${selectedPlan}`
-                          : money(subtotal)}
+                      {customerPricedSelection
+                        ? `Customer sets price, suggested ${money(subtotal)}`
+                        : totalLabel}
                     </dd>
                   </div>
                   <div><dt>Duration</dt><dd>{savedDuration(primary?.durationMinutes ?? "60")} minutes</dd></div>

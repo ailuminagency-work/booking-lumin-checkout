@@ -3,8 +3,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { ServiceBuilderPage } from "../pages/ServiceBuilder";
-import { ServicesPage } from "../pages/Services";
-import { createService, getService, listServices, serviceWrittenQuestions } from "../data/api";
+import { ServiceDetailPage, ServicesPage } from "../pages/Services";
+import { createService, getService, listServices, serviceQuestionOrder, serviceWrittenQuestions } from "../data/api";
 import { createStore, demoContext } from "../data/mockTenant";
 
 afterEach(cleanup);
@@ -16,6 +16,7 @@ function renderCatalog(store = createStore()) {
         <Routes>
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/services/new" element={<ServiceBuilderPage />} />
+          <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
         </Routes>
       </MemoryRouter>
     </PortalProvider>,
@@ -258,6 +259,164 @@ describe("services and pricing builder", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
     const review = screen.getByRole("heading", { name: "Review selection" }).closest("section");
     expect(review).toHaveTextContent("$125.00");
+  });
+
+  it("clears a choose-one add-on and keeps one add-on after a mode switch", () => {
+    renderCatalog();
+    openDetails();
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Interior Detail" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add add-on" }));
+    fireEvent.change(screen.getByLabelText("Add-on name"), { target: { value: "Pet hair" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add add-on" }));
+    fireEvent.change(screen.getByLabelText("Add-on name"), { target: { value: "Ozone" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "15" } });
+    fireEvent.click(screen.getByLabelText("Pet hair"));
+    fireEvent.click(screen.getByLabelText("Ozone"));
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$145.00");
+    fireEvent.change(screen.getByLabelText("Selection for Add-ons"), { target: { value: "one" } });
+    expect(screen.getByLabelText("Pet hair")).toBeChecked();
+    expect(screen.getByLabelText("Ozone")).not.toBeChecked();
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$130.00");
+    fireEvent.click(screen.getByLabelText("Pet hair"));
+    expect(screen.getByLabelText("Pet hair")).not.toBeChecked();
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$100.00");
+  });
+
+  it("keeps review and preview totals on the selected options", () => {
+    renderCatalog();
+    openDetails();
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Open price" } });
+    fireEvent.change(screen.getByLabelText("Pricing"), { target: { value: "ask" } });
+    fireEvent.change(screen.getByLabelText("Suggested (USD)"), { target: { value: "40" } });
+    fireEvent.change(screen.getByLabelText("Selection for Service options"), { target: { value: "many" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    const emptyReview = screen.getByRole("heading", { name: "Review selection" }).closest("section");
+    expect(emptyReview).toHaveTextContent("$0.00");
+    expect(emptyReview).not.toHaveTextContent("Customer sets price");
+    fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add service option" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Express Detail" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "95" } });
+    fireEvent.click(screen.getByLabelText("Open price"));
+    fireEvent.click(screen.getByLabelText("Express Detail"));
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$135.00");
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    const mixedReview = screen.getByRole("heading", { name: "Review selection" }).closest("section");
+    expect(mixedReview).toHaveTextContent("$135.00");
+    expect(mixedReview).not.toHaveTextContent("Customer sets price");
+  });
+
+  it("drops a plan suffix and gated add-on when the chosen option becomes unavailable", () => {
+    renderCatalog();
+    openDetails();
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Club wash" } });
+    fireEvent.change(screen.getByLabelText("Pricing"), { target: { value: "plan" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "95" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add service option" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Interior Detail" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "40" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add add-on" }));
+    fireEvent.change(screen.getByLabelText("Add-on name"), { target: { value: "Wax" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "10" } });
+    fireEvent.click(screen.getByText("Additional settings"));
+    fireEvent.change(screen.getByLabelText("Offer with"), { target: { value: screen.getByRole("option", { name: "Club wash" }).getAttribute("value") ?? "" } });
+    fireEvent.click(screen.getByLabelText("Club wash"));
+    fireEvent.click(screen.getByLabelText("Wax"));
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("Total$105.00");
+    fireEvent.click(screen.getByRole("button", { name: /Club wash/ }));
+    if (!screen.queryByLabelText("Availability")) fireEvent.click(screen.getByText("Additional settings"));
+    fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "paused" } });
+    expect(screen.queryByLabelText("Wax")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("Total$40.00");
+    expect(screen.getByLabelText("Live preview")).not.toHaveTextContent("Total$40.00/month");
+  });
+
+  it("labels mixed prices from the fixed or cheapest plan amount", () => {
+    const store = createStore();
+    renderCatalog(store);
+    openDetails();
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Open price" } });
+    fireEvent.change(screen.getByLabelText("Pricing"), { target: { value: "ask" } });
+    fireEvent.change(screen.getByLabelText("Suggested (USD)"), { target: { value: "10" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add service option" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Fixed wash" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "95" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(within(screen.getByRole("row", { name: /Open price/ })).getByText("from $95.00")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Year wash" } });
+    fireEvent.change(screen.getByLabelText("Pricing"), { target: { value: "plan" } });
+    fireEvent.change(screen.getByLabelText("Repeat every"), { target: { value: "year" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "50" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add service option" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Month wash" } });
+    fireEvent.change(screen.getByLabelText("Pricing"), { target: { value: "plan" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "95" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(within(screen.getByRole("row", { name: /Year wash/ })).getByText("from $50.00/year")).toBeInTheDocument();
+  });
+
+  it("keeps written questions in the order they were saved", () => {
+    const store = createStore();
+    renderCatalog(store);
+    openDetails();
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Club wash" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "95" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit (0)" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add question" }));
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "Anything else?" } });
+    fireEvent.change(screen.getByLabelText("Answer type"), { target: { value: "text" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add question" }));
+    fireEvent.change(screen.getAllByLabelText("Question")[1]!, { target: { value: "Which finish?" } });
+    fireEvent.change(screen.getAllByLabelText("Answer type")[1]!, { target: { value: "one" } });
+    fireEvent.change(screen.getByLabelText("Answer 1"), { target: { value: "Matte" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const saved = listServices(demoContext, store).find((service) => service.name === "Club wash");
+    expect(serviceQuestionOrder(saved!.id).map((entry) => (entry.kind === "written" ? entry.prompt : saved!.questions.find((question) => question.id === entry.id)?.prompt))).toEqual([
+      "Anything else?",
+      "Which finish?",
+    ]);
+    fireEvent.click(screen.getByRole("link", { name: "Club wash" }));
+    const prompts = within(screen.getByRole("region", { name: "Questions" })).getAllByRole("listitem").map((item) => item.textContent ?? "");
+    expect(prompts[0]).toContain("Anything else?");
+    expect(prompts[1]).toContain("Which finish?");
+  });
+
+  it("opens the preview on the tenant calendar day and leaves mixed selections unlabelled as recurring", () => {
+    renderCatalog();
+    openDetails();
+    const tenantDay = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Chicago",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    expect(screen.getByLabelText("Preview date")).toHaveValue(tenantDay);
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Club wash" } });
+    fireEvent.change(screen.getByLabelText("Pricing"), { target: { value: "plan" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "95" } });
+    fireEvent.change(screen.getByLabelText("Selection for Service options"), { target: { value: "many" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add service option" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Interior Detail" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "40" } });
+    fireEvent.click(screen.getByLabelText("Club wash"));
+    fireEvent.click(screen.getByLabelText("Interior Detail"));
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("Total$135.00");
+    expect(screen.getByLabelText("Live preview")).not.toHaveTextContent("Total$135.00/month");
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    const review = screen.getByRole("heading", { name: "Review selection" }).closest("section");
+    expect(review).toHaveTextContent("$135.00");
+    expect(review).not.toHaveTextContent("/month");
   });
 
   it("keeps a created service on this tenant only", () => {

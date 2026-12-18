@@ -159,6 +159,7 @@ const customerSetItems = new Set<string>();
 const subscriptionPeriods = new Map<string, "week" | "month" | "year">();
 const itemSubscriptionPeriods = new Map<string, "week" | "month" | "year">();
 const writtenQuestions = new Map<string, string[]>();
+const questionOrder = new Map<string, ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[]>();
 const adoptedTemplates = new WeakMap<PortalStore, Map<string, string>>();
 
 function adoptionKey(tenantId: string, templateKey: string): string {
@@ -195,6 +196,10 @@ export function serviceItemSubscriptionPeriod(itemId: string): "week" | "month" 
 
 export function serviceWrittenQuestions(serviceId: string): string[] {
   return writtenQuestions.get(serviceId) ?? [];
+}
+
+export function serviceQuestionOrder(serviceId: string): ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] {
+  return questionOrder.get(serviceId) ?? [];
 }
 
 export function adoptedTemplateService(
@@ -236,11 +241,13 @@ export function createService(
       ? [{ prompt: draft.question.prompt, kind: "many" as const, answers: draft.question.answers }]
       : []);
   const written: string[] = [];
+  const order: ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] = [];
   const questions = questionDrafts.flatMap((question) => {
     const prompt = question.prompt.trim();
     if (!prompt) return [];
     if (question.kind === "text") {
       written.push(prompt);
+      order.push({ kind: "written", prompt });
       return [];
     }
     const choices = question.answers
@@ -252,15 +259,15 @@ export function createService(
       }))
       .filter((answer) => answer.label.length > 0);
     if (choices.length === 0) return [];
-    return [
-      {
-        id: localId(),
-        prompt,
-        kind: question.kind === "one" ? ("single_choice" as const) : ("multi_choice" as const),
-        required: false,
-        choices,
-      },
-    ];
+    const saved = {
+      id: localId(),
+      prompt,
+      kind: question.kind === "one" ? ("single_choice" as const) : ("multi_choice" as const),
+      required: false,
+      choices,
+    };
+    order.push({ kind: "choice", id: saved.id });
+    return [saved];
   });
   const optionDrafts = (draft.options ?? []).filter((option) => option.name.trim().length > 0);
   const options = optionDrafts.map((option) => ({
@@ -304,11 +311,12 @@ export function createService(
     if (option.customerSetsPrice) customerSetItems.add(option.id);
     if (option.plan) itemSubscriptionPeriods.set(option.id, option.plan);
   }
-  const plan = draft.subscriptionPeriod ?? (options.length > 0 && options.every((option) => option.plan) ? options[0]?.plan : undefined);
-  if (plan && !severalOptions) subscriptionPeriods.set(service.id, plan);
-  else if (plan && severalOptions && options.every((option) => option.plan)) subscriptionPeriods.set(service.id, plan);
-  if (!severalOptions && options[0]?.plan) subscriptionPeriods.set(service.id, options[0].plan);
+  const sharedPlan =
+    options.length > 0 && options.every((option) => option.plan && option.plan === options[0]?.plan) ? options[0]?.plan : undefined;
+  const plan = draft.subscriptionPeriod && (!options.length || sharedPlan === draft.subscriptionPeriod) ? draft.subscriptionPeriod : sharedPlan;
+  if (plan) subscriptionPeriods.set(service.id, plan);
   if (written.length > 0) writtenQuestions.set(service.id, written);
+  if (order.length > 0) questionOrder.set(service.id, order);
   store.notify();
   return service;
 }

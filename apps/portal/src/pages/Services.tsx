@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { listTemplates } from "@lumin/templates";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
-import { adoptTemplate, adoptedTemplateService, getService, getTenant, listServices, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, servicePriceFrom, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive } from "../data/api";
+import { adoptTemplate, adoptedTemplateService, getService, getTenant, listServices, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import "./platform/platform.css";
@@ -18,8 +18,24 @@ function withPeriod(amount: string, period: "week" | "month" | "year" | undefine
 
 function priceLabel(tenant: ReturnType<typeof getTenant>, service: Parameters<typeof servicePriceFrom>[0]): string {
   if (serviceCustomerSetsPrice(service.id)) return "Customer sets price";
-  const amount = withPeriod(fmtMoney(tenant, servicePriceFrom(service)), serviceSubscriptionPeriod(service.id));
-  return priceIsStartingAmount(service) ? `from ${amount}` : amount;
+  const fixedItems = service.items.filter((item) => !serviceItemCustomerSetsPrice(item.id));
+  const mixedCustomerPrice = service.items.length > 0 && fixedItems.length > 0 && fixedItems.length < service.items.length;
+  const cheapestFixed = mixedCustomerPrice
+    ? fixedItems.reduce((best, item) => (item.unitPrice < best.unitPrice ? item : best))
+    : null;
+  const from = cheapestFixed
+    ? { amount: cheapestFixed.unitPrice, currency: service.currency }
+    : servicePriceFrom(service);
+  const pricedItem = cheapestFixed
+    ?? (service.archetype === "cart"
+      ? service.items.reduce<(typeof service.items)[number] | null>(
+          (best, item) => (!best || item.unitPrice < best.unitPrice ? item : best),
+          null,
+        )
+      : null);
+  const period = pricedItem ? serviceItemSubscriptionPeriod(pricedItem.id) : serviceSubscriptionPeriod(service.id);
+  const amount = withPeriod(fmtMoney(tenant, from), period);
+  return priceIsStartingAmount(service) || mixedCustomerPrice ? `from ${amount}` : amount;
 }
 
 const ARCHETYPE_LABELS = {
@@ -364,35 +380,47 @@ export function ServiceDetailPage() {
             <h2>Questions</h2>
           </div>
           <ul className="plain-list">
-            {serviceWrittenQuestions(service.id).map((prompt) => (
-              <li key={prompt}>
-                <strong>{prompt}</strong> <span className="muted">(written answer)</span>
-              </li>
-            ))}
-            {service.questions.map((q) => (
-              <li key={q.id}>
-                <strong>{q.prompt}</strong> <span className="muted">({q.kind.replace("_", " ")}{q.required ? ", required" : ""})</span>
-                {q.choices.length > 0 ? (
-                  <ul className="plain-list nested">
-                    {q.choices.map((c) => (
-                      <li key={c.id}>
-                        {c.label}
-                        {c.priceDelta !== 0
-                          ? ` · +${fmtMoney(tenant, { amount: c.priceDelta, currency: service.currency })}`
-                          : ""}
-                        {c.priceMultiplierBp !== 10000 ? ` · ×${c.priceMultiplierBp} bp` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {q.kind === "quantity" && q.unitPrice !== undefined ? (
-                  <span className="muted">
-                    {" "}
-                    {fmtMoney(tenant, { amount: q.unitPrice, currency: service.currency })} per unit
-                  </span>
-                ) : null}
-              </li>
-            ))}
+            {(serviceQuestionOrder(service.id).length > 0
+              ? serviceQuestionOrder(service.id)
+              : [
+                  ...serviceWrittenQuestions(service.id).map((prompt) => ({ kind: "written" as const, prompt })),
+                  ...service.questions.map((question) => ({ kind: "choice" as const, id: question.id })),
+                ]
+            ).map((entry) => {
+              if (entry.kind === "written") {
+                return (
+                  <li key={`written-${entry.prompt}`}>
+                    <strong>{entry.prompt}</strong> <span className="muted">(written answer)</span>
+                  </li>
+                );
+              }
+              const q = service.questions.find((question) => question.id === entry.id);
+              if (!q) return null;
+              return (
+                <li key={q.id}>
+                  <strong>{q.prompt}</strong> <span className="muted">({q.kind.replace("_", " ")}{q.required ? ", required" : ""})</span>
+                  {q.choices.length > 0 ? (
+                    <ul className="plain-list nested">
+                      {q.choices.map((c) => (
+                        <li key={c.id}>
+                          {c.label}
+                          {c.priceDelta !== 0
+                            ? ` · +${fmtMoney(tenant, { amount: c.priceDelta, currency: service.currency })}`
+                            : ""}
+                          {c.priceMultiplierBp !== 10000 ? ` · ×${c.priceMultiplierBp} bp` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {q.kind === "quantity" && q.unitPrice !== undefined ? (
+                    <span className="muted">
+                      {" "}
+                      {fmtMoney(tenant, { amount: q.unitPrice, currency: service.currency })} per unit
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         </section>
       ) : null}
