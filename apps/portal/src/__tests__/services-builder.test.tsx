@@ -541,6 +541,66 @@ describe("services and pricing builder", () => {
     expect(screen.getByRole("button", { name: "More Trail ride" })).toBeDisabled();
   });
 
+  it("keeps setup validation on the preview review action", () => {
+    renderCatalog();
+    fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Interior Detail" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "40" } });
+    fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
+    fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "two" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review selection →" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a whole number from 0 to 999,999.");
+    expect(screen.getByRole("heading", { name: "Setup" })).toBeInTheDocument();
+    fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "2" } });
+    fireEvent.click(screen.getByText("Change for a date"));
+    const day = (screen.getByLabelText("Preview date") as HTMLInputElement).value;
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: day } });
+    fireEvent.change(screen.getAllByLabelText("Staff available")[1]!, { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review selection →" }));
+    expect(screen.getByRole("heading", { name: "Review selection" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("Unavailable");
+  });
+
+  it("frees shared capacity when a selected service is outside its dates", () => {
+    renderCatalog();
+    openDetails();
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Morning wash" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "40" } });
+    fireEvent.change(screen.getByLabelText("Selection for Service options"), { target: { value: "many" } });
+    fireEvent.click(screen.getByLabelText("Morning wash"));
+    fireEvent.click(screen.getByText("Additional settings"));
+    fireEvent.change(screen.getByLabelText("Last date"), { target: { value: "2020-01-01" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add service option" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Evening wash" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "55" } });
+    fireEvent.click(screen.getByLabelText("Evening wash"));
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("Outside available dates");
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$55.00");
+    expect(screen.getByLabelText("Evening wash")).toBeChecked();
+  });
+
+  it("lowers a quantity that no longer fits the shared daily limit", () => {
+    renderCatalog();
+    fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Trail ride" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "20" } });
+    fireEvent.change(screen.getByLabelText("Selection for Service options"), { target: { value: "qty" } });
+    fireEvent.click(screen.getByRole("button", { name: "More Trail ride" }));
+    fireEvent.click(screen.getByRole("button", { name: "More Trail ride" }));
+    fireEvent.click(screen.getByRole("button", { name: "More Trail ride" }));
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$60.00");
+    fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
+    fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$20.00");
+    expect(screen.getByLabelText("Live preview")).not.toHaveTextContent("$60.00");
+    fireEvent.click(screen.getByRole("button", { name: "Fewer Trail ride" }));
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("$0.00");
+  });
+
   it("keeps a created service on this tenant only", () => {
     const store = createStore();
     const created = createService(

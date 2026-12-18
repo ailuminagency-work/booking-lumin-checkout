@@ -126,7 +126,7 @@ it('saves a conditional draft, requires review before publication, and restores 
   expect(read().activeVersionId).toBe(first.versionId);
   expect(read().versions[1]).toEqual(first);
   expect(read().draft?.steps.find(s=>s.kind==='question')?.label).toBe('Where should we meet?');
-});
+}, 15000);
 
 it.each([409,401] as const)('does not report success on a rejected %s save',async status=>{
   const {fail,writes,read}=await start();

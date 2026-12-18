@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { minorUnitFactor, type CurrencyCode } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
@@ -271,6 +271,24 @@ export function ServiceBuilderPage() {
 
   const money = (minor: number) => fmtMoney(tenant, { amount: minor, currency: tenant.currency });
 
+  useEffect(() => {
+    if (base.mode === "one") return;
+    setSelected((current) => {
+      const booked = allocatedBase(current);
+      let changed = false;
+      const next = { ...current };
+      for (const item of base.items) {
+        const have = current[item.id] ?? 0;
+        const want = booked[item.id] ?? 0;
+        if (have > 0 && want !== have) {
+          next[item.id] = want;
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [base.items, base.mode, draft, previewDate, selected]);
+
   function chargedPrice(option: OptionDraft, baseGroup: boolean): number {
     const enabled = baseGroup ? draft.enabled.price : true;
     if (option.pricing === "ask" && enabled) {
@@ -294,7 +312,35 @@ export function ServiceBuilderPage() {
       return fallback?.id === item.id ? 1 : 0;
     }
     if (optionReason(item, base)) return 0;
-    return selected[item.id] ?? 0;
+    return allocatedBase(selected)[item.id] ?? 0;
+  }
+
+  function blockedWithoutPool(item: OptionDraft): boolean {
+    if (item.state !== "active") return true;
+    if ((item.start && item.start > previewDate) || (item.end && item.end < previewDate)) return true;
+    return Boolean(item.cap.trim() && (Number(item.cap) || 0) <= 0);
+  }
+
+  function allocatedBase(chosen: Record<string, number>): Record<string, number> {
+    const booked: Record<string, number> = {};
+    if (base.mode === "one") return booked;
+    let left = dayCapacity(draft, previewDate);
+    for (const item of base.items) {
+      const stored = chosen[item.id] ?? 0;
+      if (stored <= 0 || blockedWithoutPool(item)) {
+        booked[item.id] = 0;
+        continue;
+      }
+      const units = poolUnits(item, draft);
+      const capMax = item.cap.trim() ? Math.max(0, Number(item.cap) || 0) : Number.POSITIVE_INFINITY;
+      const poolMax = units > 0 ? Math.floor(Math.max(0, left) / units) : Number.POSITIVE_INFINITY;
+      const room = Math.min(poolMax, capMax);
+      const want = base.mode === "qty" ? stored : 1;
+      const qty = room < startAt(item, base) ? 0 : Math.min(want, room);
+      booked[item.id] = qty;
+      left -= qty * units;
+    }
+    return booked;
   }
 
   function optionReason(item: OptionDraft, group: GroupDraft): string {
@@ -317,13 +363,12 @@ export function ServiceBuilderPage() {
   }
 
   function rawBaseQty(item: OptionDraft): number {
-    if (item.state !== "active") return 0;
     if (base.mode === "one") {
-      const chosen = base.items.find((option) => (selected[option.id] ?? 0) > 0);
+      const chosen = base.items.find((option) => (selected[option.id] ?? 0) > 0 && !blockedWithoutPool(option));
       if (chosen) return chosen.id === item.id ? 1 : 0;
       return 0;
     }
-    return selected[item.id] ?? 0;
+    return allocatedBase(selected)[item.id] ?? 0;
   }
 
   function poolRoom(item: OptionDraft): number {
@@ -404,31 +449,40 @@ export function ServiceBuilderPage() {
     return true;
   }
 
-  function continueFromSetup() {
+  function commitSetup(): boolean {
     if (setupOptions.length > 0 && linkedSetup) {
       if (wholeUnits(draft.staff) == null) {
         setError("Enter a whole number from 0 to 999,999.");
-        return;
+        return false;
       }
       if (draft.resource === "staff" && wholeUnits(draft.slots, 1) == null) {
         setError("Enter at least one appointment per person.");
-        return;
+        return false;
       }
       if (draft.resource === "atv") {
         const invalid = setupOptions.find((item) => item.needsStaff && wholeUnits(item.unitsUsed, 1) == null);
         if (invalid) {
           setError("Enter a whole number of ATVs per package, at least 1.");
-          return;
+          return false;
         }
       }
-      if (overrideStaff.trim() !== "" && !addOverride()) return;
+      if (overrideStaff.trim() !== "" && !addOverride()) return false;
     }
     setError("");
+    return true;
+  }
+
+  function continueFromSetup() {
+    if (!commitSetup()) return;
     setOpenId(base.items[0]?.id ?? null);
     setStep(2);
   }
 
   function go(next: Step) {
+    if (next > 1 && !commitSetup()) {
+      setStep(1);
+      return;
+    }
     if (next > 1 && !serviceName) {
       setError("Add a service name before continuing.");
       setStep(2);
@@ -452,6 +506,10 @@ export function ServiceBuilderPage() {
 
   function save() {
     if (saving) return;
+    if (!commitSetup()) {
+      setStep(1);
+      return;
+    }
     if (!serviceName) {
       setError("Add a service name before saving.");
       setStep(2);
@@ -567,7 +625,7 @@ export function ServiceBuilderPage() {
     const poolMax = group.id === "base" ? poolRoom(item) : 99;
     const max = Math.min(item.max.trim() ? Math.max(min, Number(item.max) || min) : 99, Number.isFinite(poolMax) ? Math.max(min, poolMax) : 99);
     if (group.mode === "qty") {
-      const current = selected[item.id] ?? 0;
+      const current = group.id === "base" ? baseQuantity(item) : selected[item.id] ?? 0;
       const qty = next > current ? Math.min(max, Math.max(next, min)) : current <= min ? 0 : Math.max(min, next);
       setSelected((chosen) => ({ ...chosen, [item.id]: qty }));
       return;
