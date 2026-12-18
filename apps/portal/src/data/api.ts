@@ -17,6 +17,7 @@ import {
   TenancyError,
   money,
 } from "@lumin/contracts";
+import { listTemplates } from "@lumin/templates";
 import type {
   AuditEvent,
   AvailabilityOverride,
@@ -98,14 +99,256 @@ export function setServiceActive(
   store.notify();
 }
 
+/**
+ * Adopt a ready-made template as a real service for this tenant. Adopting the
+ * same template twice re-activates the service it already created.
+ */
+export function adoptTemplate(
+  ctx: TenantContext,
+  templateKey: string,
+  store: PortalStore = appStore,
+): Service | null {
+  const template = listTemplates().find((t) => t.key === templateKey);
+  if (!template) return null;
+  const existing = adoptedTemplateService(ctx, templateKey, store);
+  if (existing) {
+    existing.active = true;
+    store.notify();
+    return existing;
+  }
+  const tenant = getTenant(ctx, store);
+  const service = template.build({
+    tenantId: ctx.tenantId,
+    currency: tenant.currency,
+    timezone: tenant.timezone,
+  });
+  store.services.push(service);
+  adoptedMap(store).set(adoptionKey(ctx.tenantId, templateKey), service.id);
+  store.notify();
+  return service;
+}
+
+export interface NewServiceDraft {
+  name: string;
+  description: string;
+  /** Price in integer minor units. */
+  basePrice: number;
+  durationMinutes: number;
+  addons: { name: string; price: number }[];
+  question?: { prompt: string; answers: { label: string; priceDelta: number }[] };
+  questions?: {
+    prompt: string;
+    kind: "many" | "one" | "text";
+    answers: { label: string; priceDelta: number }[];
+  }[];
+  options?: {
+    name: string;
+    description: string;
+    price: number;
+    customerSetsPrice?: boolean;
+    plan?: "week" | "month" | "year";
+  }[];
+  customerSetsPrice?: boolean;
+  customerSuggestedPrice?: number;
+  subscriptionPeriod?: "week" | "month" | "year";
+}
+
+const customerSetPrices = new Map<string, true>();
+const customerSuggestedPrices = new Map<string, number>();
+const customerSetItems = new Set<string>();
+const subscriptionPeriods = new Map<string, "week" | "month" | "year">();
+const itemSubscriptionPeriods = new Map<string, "week" | "month" | "year">();
+const writtenQuestions = new Map<string, string[]>();
+const questionOrder = new Map<string, ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[]>();
+const adoptedTemplates = new WeakMap<PortalStore, Map<string, string>>();
+
+function adoptionKey(tenantId: string, templateKey: string): string {
+  return `${tenantId}:${templateKey}`;
+}
+
+function adoptedMap(store: PortalStore): Map<string, string> {
+  const existing = adoptedTemplates.get(store);
+  if (existing) return existing;
+  const created = new Map<string, string>();
+  adoptedTemplates.set(store, created);
+  return created;
+}
+
+export function serviceCustomerSetsPrice(serviceId: string): boolean {
+  return customerSetPrices.has(serviceId);
+}
+
+export function serviceCustomerSuggestedPrice(serviceId: string): number | undefined {
+  return customerSuggestedPrices.get(serviceId);
+}
+
+export function serviceItemCustomerSetsPrice(itemId: string): boolean {
+  return customerSetItems.has(itemId);
+}
+
+export function serviceSubscriptionPeriod(serviceId: string): "week" | "month" | "year" | undefined {
+  return subscriptionPeriods.get(serviceId);
+}
+
+export function serviceItemSubscriptionPeriod(itemId: string): "week" | "month" | "year" | undefined {
+  return itemSubscriptionPeriods.get(itemId);
+}
+
+export function serviceWrittenQuestions(serviceId: string): string[] {
+  return writtenQuestions.get(serviceId) ?? [];
+}
+
+export function serviceQuestionOrder(serviceId: string): ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] {
+  return questionOrder.get(serviceId) ?? [];
+}
+
+export function adoptedTemplateService(
+  ctx: TenantContext,
+  templateKey: string,
+  store: PortalStore = appStore,
+): Service | null {
+  const id = adoptedMap(store).get(adoptionKey(ctx.tenantId, templateKey));
+  return id ? getService(ctx, id, store) : null;
+}
+
+function localId(): string {
+  return crypto.randomUUID();
+}
+
+/**
+ * Save a service in the in-memory portal store. This never calls a server.
+ * The saved row is visible in this workspace until the page is reloaded.
+ */
+export function createService(
+  ctx: TenantContext,
+  draft: NewServiceDraft,
+  store: PortalStore = appStore,
+): Service {
+  const tenant = getTenant(ctx, store);
+  const name = draft.name.trim();
+  if (!name) throw new Error("A service needs a name");
+  const durationMinutes = Math.max(5, Math.round(draft.durationMinutes));
+  const addons = draft.addons
+    .map((addon) => ({
+      id: localId(),
+      name: addon.name.trim(),
+      price: Math.max(0, Math.round(addon.price)),
+    }))
+    .filter((addon) => addon.name.length > 0);
+  const questionDrafts =
+    draft.questions ??
+    (draft.question
+      ? [{ prompt: draft.question.prompt, kind: "many" as const, answers: draft.question.answers }]
+      : []);
+  const written: string[] = [];
+  const order: ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] = [];
+  const questions = questionDrafts.flatMap((question) => {
+    const prompt = question.prompt.trim();
+    if (!prompt) return [];
+    if (question.kind === "text") {
+      written.push(prompt);
+      order.push({ kind: "written", prompt });
+      return [];
+    }
+    const choices = question.answers
+      .map((answer) => ({
+        id: localId(),
+        label: answer.label.trim(),
+        priceDelta: Math.max(0, Math.round(answer.priceDelta)),
+        priceMultiplierBp: 10000,
+      }))
+      .filter((answer) => answer.label.length > 0);
+    if (choices.length === 0) return [];
+    const saved = {
+      id: localId(),
+      prompt,
+      kind: question.kind === "one" ? ("single_choice" as const) : ("multi_choice" as const),
+      required: false,
+      choices,
+    };
+    order.push({ kind: "choice", id: saved.id });
+    return [saved];
+  });
+  const optionDrafts = (draft.options ?? []).filter((option) => option.name.trim().length > 0);
+  const options = optionDrafts.map((option) => ({
+    id: localId(),
+    name: option.name.trim(),
+    description: option.description.trim() || undefined,
+    unitPrice: Math.max(0, Math.round(option.price)),
+    minQty: 0,
+    maxQty: 1,
+    customerSetsPrice: Boolean(option.customerSetsPrice),
+    plan: option.plan,
+  }));
+  const severalOptions = options.length > 1;
+  const service: Service = {
+    id: localId(),
+    tenantId: ctx.tenantId,
+    archetype: severalOptions ? "cart" : addons.length > 0 || questions.length > 0 || written.length > 0 ? "configurable" : "simple",
+    name,
+    description: draft.description.trim(),
+    currency: tenant.currency,
+    basePrice: severalOptions ? 0 : Math.max(0, Math.round(draft.basePrice)),
+    durationMinutes,
+    items: severalOptions
+      ? options.map(({ customerSetsPrice: _customerSetsPrice, plan: _plan, ...item }) => item)
+      : [],
+    addons,
+    questions,
+    taxRateBp: 0,
+    active: true,
+  };
+  store.services.push(service);
+  const customerOptions = options.filter((option) => option.customerSetsPrice);
+  if (draft.customerSetsPrice || (customerOptions.length > 0 && customerOptions.length === options.length)) {
+    customerSetPrices.set(service.id, true);
+  }
+  const suggested = draft.customerSuggestedPrice ?? customerOptions[0]?.unitPrice;
+  if (suggested != null && (draft.customerSetsPrice || customerOptions.length > 0)) {
+    customerSuggestedPrices.set(service.id, suggested);
+  }
+  for (const option of options) {
+    if (option.customerSetsPrice) customerSetItems.add(option.id);
+    if (option.plan) itemSubscriptionPeriods.set(option.id, option.plan);
+  }
+  const sharedPlan =
+    options.length > 0 && options.every((option) => option.plan && option.plan === options[0]?.plan) ? options[0]?.plan : undefined;
+  const plan = draft.subscriptionPeriod && (!options.length || sharedPlan === draft.subscriptionPeriod) ? draft.subscriptionPeriod : sharedPlan;
+  if (plan) subscriptionPeriods.set(service.id, plan);
+  if (written.length > 0) writtenQuestions.set(service.id, written);
+  if (order.length > 0) questionOrder.set(service.id, order);
+  store.notify();
+  return service;
+}
+
 /** Lowest meaningful "from" price for a service card. Integer minor units. */
 export function servicePriceFrom(service: Service): Money {
   if (service.archetype === "rental" && service.rental) {
     return money(service.rental.pricePerPeriod * service.rental.minPeriods, service.currency);
   }
   if (service.archetype === "cart" && service.items.length > 0) {
+    // The cheapest order a customer can actually place: every item at its
+    // minimum quantity. With no minimums, show the cheapest single item.
+    const minimumOrder = service.items.reduce(
+      (sum, it) => sum + it.minQty * it.unitPrice,
+      service.basePrice,
+    );
+    if (minimumOrder > 0) return money(minimumOrder, service.currency);
     const min = service.items.reduce((m, it) => Math.min(m, it.unitPrice), Number.MAX_SAFE_INTEGER);
     return money(min, service.currency);
+  }
+  // Configurable services can be priced entirely by their required choices.
+  if (service.basePrice === 0) {
+    const required = service.questions.filter(
+      (q) => q.required && (q.kind === "single_choice" || q.kind === "multi_choice") && q.choices.length > 0,
+    );
+    if (required.length > 0) {
+      const amount = required.reduce(
+        (sum, q) => sum + Math.min(...q.choices.map((c) => c.priceDelta)),
+        0,
+      );
+      return money(amount, service.currency);
+    }
   }
   return money(service.basePrice, service.currency);
 }

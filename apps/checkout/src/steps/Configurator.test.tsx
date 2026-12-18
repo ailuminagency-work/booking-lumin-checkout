@@ -45,7 +45,7 @@ describe("Configurator", () => {
     fireEvent.click(screen.getByLabelText(/Medium/));
     expect(screen.queryByText("Please choose an option.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(screen.getByTestId("current-step")).toHaveTextContent("summary");
+    expect(screen.getByTestId("current-step")).toHaveTextContent("slot");
   });
 
   it("quantity stepper respects its max and min bounds", () => {

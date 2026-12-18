@@ -1,0 +1,22 @@
+{
+  "platform": "framer",
+  "headingFont": "Cal Sans",
+  "bodyFont": "Inter",
+  "primary": "#033d4a",
+  "secondary": "#012830",
+  "surface": "#faf8f0",
+  "text": "#191919",
+  "radius": 24,
+  "spacing": 12,
+  "button": "pill",
+  "input": "outlined",
+  "card": "flat",
+  "motion": "subtle",
+  "mobile": 390,
+  "tablet": 810,
+  "desktop": 1200,
+  "componentRefs": [
+    "Primary Travel button:jFeUJgOyD",
+    "Tour Package Card:HZgGFYLHJ"
+  ]
+}

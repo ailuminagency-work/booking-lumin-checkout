@@ -1,0 +1,53 @@
+.booking-studio .operating-settings {min-width:0;overflow-wrap:anywhere}
+.operating-settings h1 {margin-block:16px 22px}
+.operating-settings h2 {margin:0;font-size:1.2rem}
+.operating-settings .settings-subtitle {margin:0 0 6px;color:var(--ops-soft-ink);line-height:1.5;max-width:62ch}
+.operating-settings :is(p,dd) {line-height:1.5}
+.operating-settings .settings-groups,.settings-fields,.settings-facts {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin-block:18px
+}
+.booking-studio .operating-settings nav.settings-groups > a {
+  display:grid;grid-template-rows:auto 1fr auto;justify-items:start;gap:8px;
+  color:var(--ops-ink);background:white;border:1px solid var(--ops-paper-line);border-radius:var(--ops-radius);
+  padding:clamp(14px,2vw,24px);text-decoration:none
+}
+.settings-groups a:hover strong {text-decoration:underline}
+.settings-groups strong {display:block;font-size:1.125rem;letter-spacing:-.02em}
+.settings-groups span,.settings-facts dt {font-size:.875rem;color:var(--ops-soft-ink)}
+.settings-facts dd {font-weight:600;margin:4px 0 0}
+.settings-groups small,.operating-settings [data-status] {
+  display:inline-block;margin-top:6px;padding:6px 12px;line-height:1.4;font-size:.8125rem;font-weight:600;
+  border-radius:var(--ops-pill);background:var(--ops-panel);color:var(--ops-text)
+}
+.operating-settings [data-status=CONNECTED] {color:var(--ops-on-accent);background:var(--ops-accent)}
+.operating-settings :is([data-status=DEGRADED],[data-status=ACTION_REQUIRED],[data-status=UNKNOWN],[data-status=EXPIRED]) {background:#fce6bc;color:#623500}
+.operating-settings fieldset {min-width:0;padding:0;border:0;margin:18px 0}
+.operating-settings legend {font-weight:600;font-size:1.15rem}
+.operating-settings .settings-record {
+  background:white;border:1px solid var(--ops-paper-line);border-radius:var(--ops-radius);
+  margin-block:16px;padding:clamp(14px,2vw,24px)
+}
+.operating-settings .settings-heading,.settings-actions {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.operating-settings .settings-heading {justify-content:space-between}
+.settings-actions {margin-top:18px}
+.operating-settings .settings-actions a {padding-block:10px;margin-right:10px}
+.operating-settings .settings-fields label {display:block;font-size:14px;font-weight:600}
+.booking-studio .operating-settings .settings-fields :is(input,select) {
+  display:block;width:100%;min-width:0;min-height:46px;max-width:100%;padding:10px 12px;
+  border:1px solid #989da3;border-radius:12px;background:white;color:var(--ops-ink);font:inherit;font-size:16px;font-weight:400;margin-top:6px
+}
+.operating-settings .settings-check {display:flex;gap:10px;align-items:center}
+.operating-settings .settings-check input {width:20px;min-width:20px;height:20px}
+.booking-studio .operating-settings :is(button,summary) {min-height:44px;max-width:100%;white-space:normal;cursor:pointer}
+.booking-studio .operating-settings button:disabled {cursor:wait}
+.booking-studio .operating-settings .btn-secondary {border:1px solid #b0b5b8;background:white;color:var(--ops-ink)}
+.booking-studio .operating-settings .btn-secondary:hover {background:#f3f4f1}
+.operating-settings [role=alert] {margin:14px 0;padding:14px;border-radius:12px;background:#fce3de;color:#792915}
+.operating-settings div[role=status]:not(:empty) {margin:12px 0;font-weight:600}
+.operating-settings :focus-visible {outline:3px solid #426627;outline-offset:3px}
+.settings-authorization {
+  color:var(--ops-ink);background:var(--ops-paper);border:0;border-radius:var(--ops-radius);
+  width:min(440px,calc(100% - 32px));max-height:calc(100dvh - 48px);box-sizing:border-box;
+  padding:clamp(18px,3vw,32px);overflow:auto;overflow-wrap:anywhere
+}
+.settings-authorization::backdrop {background:rgb(15 21 32 / .65)}

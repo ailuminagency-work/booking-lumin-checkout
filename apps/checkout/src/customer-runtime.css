@@ -1,0 +1,175 @@
+/* Customer Journey runtime presentation (the booking widget on the business website).
+   Every colour comes from the owner's saved website theme, which AdaptedShell sets on
+   .adapted-journey: --site-surface, --site-text, --site-primary and --site-ink, plus the
+   shared --site-line and --site-secondary (shadow only). The owner's previews draw with the
+   same sources, so guests see the colours the owner reviewed. The SiteProfile contract
+   guarantees text on the surface at 4.5:1 or more and the primary on the surface at 3:1 or
+   more, and --site-ink is chosen for 4.5:1 or more on the primary. To keep those guarantees
+   for any saved theme, light or dark:
+   - text sits on the surface (as --site-text), on the primary (as --site-ink) or on a
+     --site-text fill (as --site-surface); no tint, gradient or opacity sits under or on text;
+   - every focusable element sits on the surface, so the shared --site-text focus ring keeps
+     4.5:1 or more, and secondary controls carry a --site-text border.
+   --site-primary, --site-radius and the shell's data-button / data-input / data-card /
+   data-motion settings are only read here, never redefined, and every rule is scoped to
+   .customer-runtime inside this installation's shadow root. */
+.customer-runtime {
+  --booking-gap:max(12px,var(--site-pad));
+  --booking-chip:min(12px,var(--site-control-radius));
+}
+.adapted-journey .customer-runtime {gap:var(--booking-gap)}
+
+/* Phase header: page title, service identity and the compact progress track, framed like
+   the preview's examples (a --site-line frame with the accent on the leading edge). */
+.adapted-journey .customer-runtime header {
+  display:grid; gap:4px; padding:var(--site-pad); border-radius:var(--site-radius);
+  background:var(--site-surface); color:var(--site-text);
+  border:1px solid var(--site-line); border-inline-start:5px solid var(--site-primary);
+}
+.adapted-journey .customer-runtime header small {
+  font-size:.72em; font-weight:650; letter-spacing:.09em; text-transform:uppercase;
+}
+.adapted-journey .customer-runtime header strong {font-weight:600}
+
+/* Progress track. The current step is a --site-text fill with surface text, a heavier frame
+   and bold type; done steps show a check mark (and "completed" for assistive technology);
+   later steps keep their number. Shape and weight, not colour alone, tell them apart. */
+.adapted-journey .customer-runtime .phase-track {
+  display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 0; padding:0; list-style:none;
+}
+.adapted-journey .customer-runtime .phase-track li {
+  display:flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px;
+  border:1px solid var(--site-line); background:var(--site-surface); color:var(--site-text);
+  font-size:.75em; font-weight:600; line-height:1.6;
+}
+.adapted-journey .customer-runtime .phase-track .phase-index {font-variant-numeric:tabular-nums}
+.adapted-journey .customer-runtime .phase-track .phase-check {width:1em; height:1em; flex:none}
+.adapted-journey .customer-runtime .phase-track li.done {border-color:var(--site-text)}
+.adapted-journey .customer-runtime .phase-track li[aria-current=step] {
+  padding:2px 9px; border:2px solid var(--site-text);
+  background:var(--site-text); color:var(--site-surface); font-weight:700;
+}
+.adapted-journey[data-layout=compact] .customer-runtime .phase-track li,
+.adapted-journey[data-layout=mobile] .customer-runtime .phase-track li {
+  font-size:.7em; padding:2px 8px;
+}
+.adapted-journey[data-layout=compact] .customer-runtime .phase-track li[aria-current=step],
+.adapted-journey[data-layout=mobile] .customer-runtime .phase-track li[aria-current=step] {padding:1px 7px}
+.customer-runtime .visually-hidden {
+  position:absolute; width:1px; height:1px; margin:-1px; padding:0; border:0;
+  overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap;
+}
+
+/* Cards: quote summary, available times and the test payment, drawn like the preview's
+   cards on the site surface. */
+.adapted-journey .customer-runtime section:is(.booking-summary,.booking-options,.booking-payment) {
+  background:var(--site-surface); color:var(--site-text);
+  border:1px solid var(--site-line); border-radius:var(--site-radius);
+  padding:var(--site-pad);
+}
+.adapted-journey[data-card=raised] .customer-runtime
+  section:is(.booking-summary,.booking-options,.booking-payment) {
+  box-shadow:0 4px 12px color-mix(in srgb,var(--site-secondary) 12%,transparent);
+}
+
+/* Status surfaces keep the preview's example form; alerts take a --site-text frame. */
+.adapted-journey .customer-runtime .site-example {
+  padding:var(--site-pad); border-radius:var(--site-radius);
+  border:1px solid var(--site-line); border-inline-start:5px solid var(--site-primary);
+  background:var(--site-surface); color:var(--site-text);
+}
+.adapted-journey .customer-runtime .booking-notice {
+  margin:0; padding:12px 14px; border-radius:var(--booking-chip);
+  border:1px solid var(--site-line); border-inline-start:5px solid var(--site-primary);
+  background:var(--site-surface); color:var(--site-text);
+}
+.adapted-journey .customer-runtime [role=alert] {
+  border-color:var(--site-text); border-inline-start-color:var(--site-primary);
+}
+.adapted-journey .customer-runtime .booking-busy {
+  margin:0; padding:10px 12px; border-radius:var(--booking-chip);
+  border:1px solid var(--site-line); background:var(--site-surface); color:var(--site-text); font-weight:600;
+}
+
+/* Reservation summary: selection and price read as separate groups. */
+.adapted-journey .customer-runtime .booking-summary > strong {font-size:1.05em}
+.adapted-journey .customer-runtime .booking-summary .summary-group {
+  margin:6px 0 0; font-size:.74em; font-weight:700; letter-spacing:.1em; text-transform:uppercase;
+}
+.adapted-journey .customer-runtime .booking-details {border-top:1px solid var(--site-line); padding-top:10px}
+.adapted-journey .customer-runtime .booking-prices {
+  border-top:1px solid var(--site-line); padding-top:10px; font-variant-numeric:tabular-nums;
+}
+.adapted-journey .customer-runtime .booking-prices div:last-child {
+  margin-top:6px; padding:8px 10px; border-radius:var(--booking-chip);
+  border:1px solid var(--site-line); border-inline-start:4px solid var(--site-primary);
+  font-size:1.05em; font-weight:700;
+}
+.adapted-journey .customer-runtime .booking-prices div:last-child dd {font-weight:700}
+
+/* Buttons. The primary action keeps the business accent and its appearance; secondary
+   actions are framed in --site-text on the surface, as in the preview. */
+.adapted-journey .customer-runtime button:not(.primary) {
+  background:var(--site-surface); color:var(--site-text); font-weight:600;
+  border:1px solid var(--site-text); border-radius:var(--site-control-radius);
+}
+.adapted-journey .customer-runtime button:not(.primary):enabled:hover {
+  box-shadow:inset 0 0 0 1px var(--site-text);
+}
+.adapted-journey[data-button=rounded] .customer-runtime button:not(.primary) {border-radius:var(--site-control-radius)}
+.adapted-journey[data-button=pill] .customer-runtime button:not(.primary) {border-radius:999px}
+.adapted-journey .customer-runtime button.primary {
+  background:var(--site-primary); color:var(--site-ink); font-weight:650;
+  min-height:48px; border:0; border-radius:0;
+}
+.adapted-journey[data-button=rounded] .customer-runtime button.primary {border-radius:var(--site-control-radius)}
+.adapted-journey[data-button=pill] .customer-runtime button.primary {border-radius:999px}
+.adapted-journey .customer-runtime button {cursor:pointer}
+.adapted-journey .customer-runtime button:disabled {opacity:.7; cursor:wait}
+
+/* Available times read as selectable cards (after the button rules, so a pill button
+   setting does not round multi-line cards); the accent marks hover. */
+.adapted-journey .customer-runtime .booking-times {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));
+}
+.adapted-journey .customer-runtime .booking-times button[data-testid=booking-option] {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:2px; text-align:start;
+  min-height:64px; padding:12px 14px; border-radius:var(--site-control-radius);
+  border:1px solid var(--site-text); background:var(--site-surface); color:var(--site-text);
+}
+.adapted-journey .customer-runtime .booking-times button[data-testid=booking-option] strong {font-weight:700}
+.adapted-journey .customer-runtime .booking-times button[data-testid=booking-option] span {font-size:.92em}
+.adapted-journey .customer-runtime .booking-times button[data-testid=booking-option]:enabled:hover {
+  box-shadow:inset 0 0 0 2px var(--site-primary);
+}
+
+/* Form layout stays on the business surface and keeps business input styling. */
+.customer-runtime .booking-body,.customer-runtime .booking-field,.customer-runtime .booking-times,
+.customer-runtime .booking-field fieldset {
+  border:0; padding:0; margin:0; width:100%; min-width:0; display:grid;
+  grid-template-columns:minmax(0,1fr); gap:var(--booking-gap);
+}
+.customer-runtime .booking-field {gap:4px}
+.customer-runtime .booking-field fieldset {gap:0}
+.customer-runtime .booking-field legend {padding:0; font-weight:600}
+.adapted-journey .customer-runtime .booking-control {
+  flex-direction:column; align-items:stretch; min-width:0; gap:6px;
+}
+.customer-runtime .booking-control span {font-weight:600}
+.customer-runtime .booking-control small {font-weight:400}
+.customer-runtime .booking-field [aria-invalid=true] {outline:2px solid var(--site-text); outline-offset:1px}
+/* Chromium gives a date field's calendar button its own Tab stop, with a user-agent ring
+   that is dark on dark surfaces. Ring the whole field in the theme colour while it holds focus. */
+.adapted-journey .customer-runtime input[type=date]:focus-within {outline:3px solid var(--site-text); outline-offset:3px}
+
+/* Key/value rows. */
+.customer-runtime dl,.customer-runtime dd {margin:0}
+.customer-runtime dl {display:grid; grid-template-columns:minmax(0,1fr); gap:6px}
+.customer-runtime dl div {display:flex; flex-wrap:wrap; gap:4px 12px; justify-content:space-between}
+.customer-runtime dt,.customer-runtime dd {min-width:0}
+.customer-runtime dd {font-weight:600}
+
+@media (prefers-reduced-motion:no-preference) {
+  .adapted-journey[data-motion=subtle] .customer-runtime button {transition:transform .16s ease}
+  .adapted-journey[data-motion=subtle] .customer-runtime button:enabled:hover {transform:translateY(-2px)}
+}

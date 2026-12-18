@@ -1,0 +1,24 @@
+.booking-studio.editor-preview { display:block; min-height:100dvh; }
+.editor-preview .editor-preview-bar {
+  background:var(--lumin-navy); color:white; padding:12px clamp(16px,3vw,44px);
+  display:flex; align-items:center; gap:12px clamp(12px,3vw,40px); flex-wrap:wrap;
+}
+.editor-preview-bar strong { font-size:1.15rem; letter-spacing:-.03em }
+.editor-preview-bar span { margin-left:auto; color:#e2ddff; font-size:.86rem }
+.editor-preview-bar nav { display:flex; flex-wrap:wrap; gap:4px; }
+.editor-preview-bar a {
+  display:inline-flex; align-items:center; padding:0 14px; min-height:44px;
+  color:#ece9ff; font-size:.93rem; font-weight:600; text-decoration:none; border-radius:10px;
+}
+.editor-preview-bar a:hover { background:#38296e }
+.editor-preview-bar a[aria-current] { background:white; color:var(--lumin-navy) }
+.editor-preview-bar a:focus-visible { outline:3px solid #b7afff; outline-offset:2px }
+.editor-preview .content {
+  box-sizing:border-box; width:100%; max-width:1440px; min-width:0; margin:0 auto;
+  padding:clamp(12px,3vw,40px); height:auto; overflow:visible;
+}
+.editor-preview .editor-preview-info { color:var(--ops-soft-ink); font-size:.88rem; margin:0 0 1.5rem; line-height:1.55 }
+@media(max-width:680px) {
+  .editor-preview-bar nav { order:1; width:100% }
+  .editor-preview-bar a { justify-content:center; padding:0 8px; flex:1 0 auto; font-size:.86rem }
+}

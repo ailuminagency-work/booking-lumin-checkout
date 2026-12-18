@@ -1,0 +1,25 @@
+/* Keep test cards legible on the business's own light or dark surface. */
+.adapted-journey .customer-runtime .sandbox-cards {
+  min-width:0; padding:0; margin:4px 0; border:0;
+}
+.adapted-journey .customer-runtime .sandbox-cards legend {
+  padding:0; font-weight:600; margin-bottom:8px;
+}
+.adapted-journey .customer-runtime .sandbox-options {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:10px;
+}
+.adapted-journey .customer-runtime .sandbox-options label {
+  padding:10px 12px; gap:12px; min-width:0; min-height:52px; cursor:pointer;
+  border-radius:var(--site-control-radius); border:1px solid var(--site-text);
+}
+.adapted-journey .customer-runtime .sandbox-options label[data-selected=true] {
+  border-color:var(--site-primary); box-shadow:inset 0 0 0 1px var(--site-primary);
+}
+.adapted-journey .customer-runtime .sandbox-options label input[type=radio] {
+  flex:none; min-height:20px; width:20px; height:20px; padding:0; margin:0;
+  border:0; box-shadow:none; accent-color:var(--site-primary); cursor:inherit;
+}
+.adapted-journey .customer-runtime .sandbox-options label span {
+  display:grid; min-width:0; gap:2px;
+}
+.adapted-journey .customer-runtime .sandbox-options label:has(input:disabled) {cursor:wait}

@@ -1,0 +1,41 @@
+.owner-inventory .catalog-item-overview {
+  display:flex;
+  min-width:0;
+  align-items:center;
+  gap:clamp(.75rem,2vw,1.15rem);
+}
+.owner-inventory .catalog-item-overview>div {min-width:0}
+.owner-inventory .catalog-cover {
+  display:block;
+  object-fit:cover;
+  width:100%;
+  max-height:17rem;
+  aspect-ratio:16/9;
+  border-radius:.8rem;
+}
+.owner-inventory .inventory-row .catalog-cover {
+  width:clamp(4.5rem,9vw,7rem);
+  max-width:32%;
+  flex:none;
+  aspect-ratio:5/4;
+}
+.owner-inventory .inventory-detail .catalog-cover-label {
+  font-size:.78rem;
+  margin:.5rem 0 1rem;
+}
+.owner-inventory .catalog-body .catalog-journey-link {
+  padding:.5rem .85rem;
+  font-size:.875rem;
+  text-decoration:none;
+  justify-content:center;
+  border-radius:var(--ops-pill);
+  background:#f0edff;
+  color:#482d9a;
+}
+.owner-inventory .catalog-journey-link:hover {text-decoration:underline}
+.owner-inventory .catalog-journey-link[aria-disabled=true] {opacity:.65;cursor:wait}
+.owner-inventory .catalog-cover-retry {background:#fff4ed}
+@media(max-width:560px){
+  .owner-inventory .catalog-item-overview {align-items:flex-start}
+  .owner-inventory .catalog-journey-link {flex:1 1 auto}
+}

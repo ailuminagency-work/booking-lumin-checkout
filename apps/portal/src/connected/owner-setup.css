@@ -1,0 +1,57 @@
+.booking-studio.portal-entry .content:has(.owner-setup) {grid-template-columns:minmax(0,1fr)}
+.booking-studio .owner-setup {display:grid;grid-template-columns:minmax(200px,.8fr) minmax(0,2fr);width:min(100%,1020px);border:1px solid var(--ops-line);border-radius:24px;overflow:hidden;background:var(--ops-panel);color:var(--ops-text);overflow-wrap:anywhere}
+.owner-setup :is(.setup-context,.setup-main){min-width:0;padding:clamp(20px,3vw,42px)}
+.owner-setup .setup-context {display:flex;flex-direction:column;align-items:flex-start;gap:20px}
+.setup-context p {color:var(--ops-muted);margin:0}
+.setup-context ol,.setup-chips {list-style:none;margin:0;padding:0}
+.setup-context ol {display:grid;gap:16px;margin-bottom:auto}
+.setup-context li {display:flex;gap:10px;align-items:center;font-weight:550;color:var(--ops-muted)}
+.setup-context li span {display:grid;place-items:center;border-radius:50%;background:var(--ops-panel-raised);min-width:30px;height:30px}
+.setup-context li[aria-current] {color:var(--ops-text)}
+.setup-context li[aria-current] span {background:var(--ops-accent);color:var(--ops-on-accent)}
+.booking-studio .setup-main {background:var(--ops-paper);color:var(--ops-ink)}
+.booking-studio .setup-main h1 {font-size:clamp(27px,3vw,40px);line-height:1.08;letter-spacing:-.045em;margin:8px 0 16px;color:inherit}
+.booking-studio .setup-main h2 {color:inherit;margin:24px 0 12px}
+.setup-main p {color:var(--ops-soft-ink);line-height:1.5;margin:12px 0}
+.setup-main .setup-progress {margin:0;font-size:13px;font-weight:650}
+.setup-main [role=status]:not(:empty) {margin:12px 0;font-weight:600}
+.setup-main [role=alert] {padding:8px 16px;border-radius:12px;background:#fce3de;color:#792915}
+.setup-main [role=alert] p {color:inherit;margin:4px 0}
+.booking-studio .owner-setup fieldset {padding:0;margin:0;border:0;min-width:0}
+.setup-grid,.setup-summary {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 16px;align-items:end;margin-block:24px}
+.setup-grid>* {min-width:0}
+.booking-studio .setup-main label {display:block;font-size:14px;font-weight:600;color:inherit}
+.booking-studio .setup-main :is(input,select) {display:block;width:100%;max-width:100%;min-width:0;min-height:46px;margin:6px 0 0;padding:10px 12px;border:1px solid #989da3;border-radius:12px;background:white;color:var(--ops-ink);font:inherit;font-size:16px;font-weight:400}
+.setup-label,.setup-proposal,.setup-chips,.setup-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.setup-label small {font-size:12px;color:var(--ops-soft-ink)}
+.setup-actions {margin-top:24px;border-top:1px solid var(--ops-paper-line);padding-top:20px}
+.setup-actions button:last-child {margin-left:auto}
+.booking-studio .owner-setup button {min-height:44px;border-radius:var(--ops-pill);padding:10px 18px;font-weight:600;white-space:normal}
+.booking-studio .setup-main button:not(.btn-primary) {color:var(--ops-ink);background:white;border:1px solid #babec2}
+.booking-studio .setup-main button:not(.btn-primary):hover {background:#eceeea}
+.booking-studio .setup-main button.btn-primary {color:var(--ops-on-accent);background:var(--ops-accent)}
+.booking-studio .owner-setup :focus-visible {outline:3px solid #2871cc;outline-offset:2px}
+.setup-proposal {padding:12px;background:#e7ede1;border-radius:12px;margin:8px 0}
+.setup-proposal span {flex-basis:100%;min-width:0}
+.booking-studio .setup-main .setup-reject {margin-top:6px}
+.setup-chips li {display:block;border:1px solid var(--ops-paper-line);padding:6px 12px;border-radius:var(--ops-pill);font-size:13px;background:white}
+.setup-chips li::first-letter {text-transform:uppercase}
+.owner-setup .setup-summary {grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);align-items:start;gap:0 12px}
+.setup-summary div {display:contents}
+.setup-summary dt,.setup-summary dd {margin:0;padding:10px 0;border-bottom:1px solid var(--ops-paper-line)}
+.setup-summary dt {color:var(--ops-soft-ink)}
+.setup-summary dd {font-weight:600}
+@media(max-width:800px){
+ .booking-studio .owner-setup {grid-template-columns:minmax(0,1fr)}
+ .owner-setup .setup-context {flex-direction:row;align-items:center;justify-content:space-between;padding:14px 18px;gap:8px}
+ .setup-context p,.setup-context ol {display:none}
+ .owner-setup .setup-context button {flex-shrink:0}
+}
+@media(max-width:570px){
+ .setup-grid,.owner-setup .setup-summary {grid-template-columns:minmax(0,1fr)}
+ .setup-summary dt {border:0;padding-bottom:0}
+ .setup-summary dd {padding-top:4px}
+ .setup-actions button {width:100%}
+ .booking-studio .owner-setup .setup-main {padding:18px}
+ .owner-setup .portal-signin-brand {font-size:16px}
+}

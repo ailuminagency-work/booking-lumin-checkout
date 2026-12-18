@@ -27,7 +27,21 @@ export type PaymentState =
   | "refunded"
   | "partially_refunded";
 
+/**
+ * A provider can deliver a delayed payment_failed/canceled event after a
+ * succeeded or refund event. Those events must not regress an already
+ * terminal payment state (or reopen a booking for a second decision).
+ *
+ * "processing" is also the durable park state introduced by migration 0090;
+ * treating it as protected keeps an unresolved captured payment in the human
+ * review queue instead of allowing a delayed failure to erase that evidence.
+ */
+export function shouldIgnoreStalePaymentFailure(state: string): boolean {
+  return state === "processing" || state === "succeeded" || state === "refunded" || state === "partially_refunded";
+}
+
 export type PaymentIntentRef = {
+  source?: StripeDirectChargeSource;
   intentId: string;
   clientToken: string;
   state: PaymentState;
@@ -70,6 +84,7 @@ function mapIntentStatus(status: string): PaymentState {
 }
 
 interface StripeIntent {
+  livemode?: unknown;
   id: string;
   status: string;
   amount: number;
@@ -77,8 +92,9 @@ interface StripeIntent {
   client_secret: string | null;
 }
 
-function toRef(i: StripeIntent): PaymentIntentRef {
+function toRef(i: StripeIntent, source?: StripeDirectChargeSource): PaymentIntentRef {
   return {
+    ...(source ? {source} : {}),
     intentId: i.id,
     clientToken: i.client_secret ?? "",
     state: mapIntentStatus(i.status),
@@ -106,7 +122,20 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+/** Dormant opt-in; trusted server connection authority, never customer metadata. */
+export type StripeDirectChargeSource = Readonly<{accountId: string; livemode: boolean}>;
+
+function pinDirectChargeSource(value: StripeDirectChargeSource | undefined): StripeDirectChargeSource | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value.accountId !== "string" || !/^acct_[A-Za-z0-9]{8,64}$/.test(value.accountId) || typeof value.livemode !== "boolean") {
+    throw new PaymentError("INVALID_REQUEST", "invalid direct-charge source");
+  }
+  return Object.freeze({accountId: value.accountId, livemode: value.livemode});
+}
+
 export interface StripeClientOptions {
+  /** Omitted preserves legacy behavior. No runtime route opts in in this change. */
+  directChargeSource?: StripeDirectChargeSource;
   secretKey: string;
   webhookSecret: string;
   apiBase?: string;
@@ -116,15 +145,31 @@ export interface StripeClientOptions {
 
 export function createStripeClient(opts: StripeClientOptions) {
   const apiBase = (opts.apiBase ?? "https://api.stripe.com").replace(/\/$/, "");
+  const source = pinDirectChargeSource(opts.directChargeSource);
   const doFetch = opts.fetchImpl ?? fetch;
   const now = opts.now ?? (() => Date.now());
 
   function authHeaders(extra?: Record<string, string>): Record<string, string> {
+    // `extra` is spread FIRST and the credential headers pinned LAST, so a
+    // caller-supplied header map can never override the bearer token or the
+    // content type. It used to be the other way round: `...extra` last meant
+    // any call site that ever passed a caller-derived map could silently
+    // replace Authorization. No current call site does -- the only key passed
+    // is a literal "Idempotency-Key" -- so this closes the class rather than a
+    // live hole, in the one function every Stripe request goes through.
     return {
+      ...extra,
       Authorization: `Bearer ${opts.secretKey}`,
       "Content-Type": "application/x-www-form-urlencoded",
-      ...extra,
+      ...(source ? {"Stripe-Account": source.accountId} : {}),
     };
+  }
+
+  function scopedRef(intent: StripeIntent): PaymentIntentRef {
+    if (source && intent?.livemode !== source.livemode) {
+      throw new PaymentError("PROVIDER_UNAVAILABLE", "payment mode does not match source");
+    }
+    return toRef(intent, source);
   }
 
   async function readJson(res: Response): Promise<any> {
@@ -168,7 +213,7 @@ export function createStripeClient(opts: StripeClientOptions) {
         body: body.toString(),
       });
       if (!res.ok) throw new PaymentError("PROVIDER_UNAVAILABLE", "stripe createIntent failed");
-      return toRef((await readJson(res)) as StripeIntent);
+      return scopedRef((await readJson(res)) as StripeIntent);
     },
 
     async getIntent(intentId: string): Promise<PaymentIntentRef | null> {
@@ -178,31 +223,13 @@ export function createStripeClient(opts: StripeClientOptions) {
       });
       if (res.status === 404) return null;
       if (!res.ok) throw new PaymentError("PROVIDER_UNAVAILABLE", "stripe getIntent failed");
-      return toRef((await readJson(res)) as StripeIntent);
+      return scopedRef((await readJson(res)) as StripeIntent);
     },
 
-    /**
-     * Issue a refund against a PaymentIntent (F1 compensation / F4). Passing an
-     * explicit `amount` (minor units) makes a partial refund when it is less
-     * than the captured total and a full refund when it equals it; Stripe
-     * rejects an amount above the captured total (over-refund).
-     */
-    async refund(intentId: string, amount: Money): Promise<{ refundId: string }> {
-      if (!Number.isSafeInteger(amount.amount) || amount.amount <= 0) {
-        throw new PaymentError("INVALID_REQUEST", "refund amount must be a positive integer (minor units)");
-      }
-      const body = new URLSearchParams();
-      body.set("payment_intent", intentId);
-      body.set("amount", String(amount.amount));
-      const res = await doFetch(`${apiBase}/v1/refunds`, {
-        method: "POST",
-        headers: authHeaders(),
-        body: body.toString(),
-      });
-      if (!res.ok) throw new PaymentError("PROVIDER_UNAVAILABLE", "stripe refund failed");
-      const refund = (await readJson(res)) as { id: string };
-      return { refundId: refund.id };
-    },
+    // No refund operation. This function runs with the tenant connection and is
+    // the one place that could move money back; it deliberately cannot. 0090
+    // replaced the former compensation path with park-for-human-review, and
+    // inbound charge.refunded is still reconciled below.
 
     /**
      * Verify + normalize a Stripe webhook. Throws PaymentError("WEBHOOK_UNVERIFIED")
@@ -236,11 +263,14 @@ export function createStripeClient(opts: StripeClientOptions) {
         throw new PaymentError("WEBHOOK_UNVERIFIED", "signature mismatch");
       }
 
-      let event: { type?: unknown; data?: { object?: unknown } };
+      let event: { type?: unknown; account?: unknown; livemode?: unknown; data?: { object?: unknown } };
       try {
         event = JSON.parse(payload);
       } catch {
         return { kind: "unrecognized", intentId: null, raw: payload };
+      }
+      if (source && (event?.account !== source.accountId || event?.livemode !== source.livemode)) {
+        throw new PaymentError("WEBHOOK_UNVERIFIED", "webhook source mismatch");
       }
       const type = typeof event.type === "string" ? event.type : "";
       const object = (event.data?.object ?? {}) as { id?: unknown; payment_intent?: unknown; amount?: unknown };
@@ -281,9 +311,12 @@ function intOrNull(v: unknown): number | null {
  * refund.created / refund.updated) against the SERVER-authoritative payment
  * amount. Mirror of packages/adapters/src/stripePayment.ts#interpretRefundEvent.
  *
- *  - `refundedTotal` — cumulative amount refunded so far, in minor units:
- *    a Charge object carries `amount_refunded`; a bare Refund object carries
- *    only its own `amount` (best-effort cumulative).
+ *  - `refundedTotal` — the event's refund amount, in minor units. A Charge
+ *    object carries the cumulative `amount_refunded`; a bare Refund object
+ *    carries only its own individual `amount`.
+ *  - `isCumulative` — whether `refundedTotal` is a provider cumulative total
+ *    (Charge) or an individual refund amount (bare Refund). The webhook RPC
+ *    uses this bit to avoid under-counting a sequence of bare Refund events.
  *  - `isFullyRefunded` — true ONLY when refundedTotal ≥ the server amount. A
  *    partial refund is NOT full, so the booking must NOT be driven to refunded.
  *  - `refundId` — the Stripe refund id (re_…) used as the DEDUPE key. A charge
@@ -294,13 +327,15 @@ export interface RefundOutcome {
   refundId: string | null;
   refundedTotal: number | null;
   isFullyRefunded: boolean;
+  isCumulative: boolean;
 }
 
 export function interpretRefundEvent(raw: unknown, serverAmount: number): RefundOutcome {
   const ev = raw as { data?: { object?: Record<string, unknown> } };
   const obj = (ev?.data?.object ?? {}) as Record<string, unknown>;
 
-  let refundedTotal = intOrNull(obj.amount_refunded);
+  let refundedTotal: number | null = null;
+  let isCumulative = false;
   let refundId: string | null = null;
 
   const refunds = (obj.refunds as { data?: unknown } | undefined)?.data;
@@ -310,9 +345,14 @@ export function interpretRefundEvent(raw: unknown, serverAmount: number): Refund
   }
   if (obj.object === "refund") {
     if (typeof obj.id === "string") refundId = obj.id;
-    if (refundedTotal === null) refundedTotal = intOrNull(obj.amount);
+    // Stripe Refund objects report this refund's amount, not a running total.
+    refundedTotal = intOrNull(obj.amount);
+  } else {
+    // Charge objects report the cumulative amount_refunded value.
+    refundedTotal = intOrNull(obj.amount_refunded);
+    isCumulative = refundedTotal !== null;
   }
 
   const isFullyRefunded = refundedTotal !== null && refundedTotal >= serverAmount;
-  return { refundId, refundedTotal, isFullyRefunded };
+  return { refundId, refundedTotal, isFullyRefunded, isCumulative };
 }

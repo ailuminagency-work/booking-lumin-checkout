@@ -7,17 +7,17 @@ import { workflowView } from "../lib/workflow";
 export const STEP_LABELS: Record<Step, string> = {
   service: "Service",
   configure: "Options",
-  summary: "Summary",
-  slot: "Time",
+  summary: "Review",
+  slot: "Date & time",
   customer: "Details",
   payment: "Payment",
-  confirmation: "Done",
+  confirmation: "Confirmation",
 };
 
 /** The wizard skips "configure" for services with nothing to configure. */
 export function visibleStepsFor(service: Service | null): Step[] {
   const configure: Step[] = service && !hasConfiguration(service) ? [] : ["configure"];
-  return ["service", ...configure, "summary", "slot", "customer", "payment", "confirmation"];
+  return ["service", ...configure, "slot", "summary", "customer", "payment", "confirmation"];
 }
 
 /**
@@ -41,6 +41,7 @@ export function WizardControls() {
       case "configure":
       case "summary": {
         if (service == null || state.selection == null) return false;
+        if (state.step === "summary" && (!state.slot || state.slotAvailabilityPending)) return false;
         // A workflow-driven service hides some questions and can disqualify;
         // hidden questions are not required, a disqualification blocks Continue.
         const view = workflowView(service, state.selection);
