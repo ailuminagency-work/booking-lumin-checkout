@@ -181,6 +181,17 @@
   margin-bottom: 16px;
 }
 
+.sp-resource-row {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.sp-resource-row .sp-check { flex: 1; }
+.sp-resource-row .sp-field { width: 150px; margin: 0; }
+.sp-setup-error { color: #9f1946; font-weight: 650; }
+
 .sp-layoutrow,
 .sp-check {
   display: flex;

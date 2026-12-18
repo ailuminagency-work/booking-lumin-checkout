@@ -31,6 +31,7 @@ interface OptionDraft {
   hide: boolean;
   durationMinutes: string;
   needsStaff: boolean;
+  unitsUsed: string;
   min: string;
   max: string;
   only: string;
@@ -62,6 +63,7 @@ interface BuilderDraft {
   photoPrompt: string;
   photoRequired: boolean;
   notesLabel: string;
+  resource: "staff" | "atv";
   staff: string;
   slots: string;
   overrides: DateOverride[];
@@ -124,6 +126,7 @@ function blankOption(name = ""): OptionDraft {
     hide: false,
     durationMinutes: "60",
     needsStaff: true,
+    unitsUsed: "1",
     min: "1",
     max: "",
     only: "",
@@ -141,6 +144,7 @@ function emptyDraft(): BuilderDraft {
     photoPrompt: "Upload a photo",
     photoRequired: false,
     notesLabel: "Notes",
+    resource: "staff",
     staff: "1",
     slots: "1",
     overrides: [],
@@ -189,11 +193,34 @@ function localDay(timeZone: string): string {
   }).format(new Date());
 }
 
+function wholeUnits(value: string, min = 0): number | null {
+  if (!/^\d{1,6}$/.test(value.trim())) return null;
+  const amount = Number(value);
+  return amount >= min ? amount : null;
+}
+
+function calendarDate(day: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith("0000")) return false;
+  const parsed = new Date(`${day}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
+}
+
 function dayCapacity(draft: BuilderDraft, day: string): number {
   const override = draft.overrides.find((row) => row.date === day);
-  const staff = Number(override?.staff ?? draft.staff) || 0;
-  const slots = Number(draft.slots) || 0;
-  return Math.max(0, staff) * Math.max(0, slots);
+  const count = wholeUnits(override?.staff ?? draft.staff) ?? 0;
+  if (draft.resource === "atv") return count;
+  const slots = wholeUnits(draft.slots, 1) ?? 0;
+  return count * slots;
+}
+
+function usesSharedPool(item: OptionDraft, priceEnabled: boolean): boolean {
+  return item.needsStaff && !(priceEnabled && item.pricing === "plan");
+}
+
+function poolUnits(item: OptionDraft, draft: BuilderDraft): number {
+  if (!usesSharedPool(item, draft.enabled.price)) return 0;
+  if (draft.resource !== "atv") return 1;
+  return Math.max(1, wholeUnits(item.unitsUsed, 1) ?? 1);
 }
 
 export function ServiceBuilderPage() {
@@ -229,7 +256,18 @@ export function ServiceBuilderPage() {
   const namedOptions = base.items.filter((item) => item.name.trim());
   const visibleOptions = namedOptions.filter((item) => item.state !== "hidden");
   const serviceName = draft.title.trim() || visibleOptions[0]?.name.trim() || namedOptions[0]?.name.trim() || "";
-  const appointments = (Number(draft.staff) || 0) * (Number(draft.slots) || 0);
+  const resourceLabel = draft.resource === "atv" ? "ATVs available" : "Staff available";
+  const setupOptions = base.items.filter((item) => !(draft.enabled.price && item.pricing === "plan"));
+  const linkedSetup = setupOptions.some((item) => item.needsStaff);
+  const staffCount = wholeUnits(draft.staff);
+  const slotCount = wholeUnits(draft.slots, 1);
+  const appointments = draft.resource === "atv" ? (staffCount ?? 0) : (staffCount ?? 0) * (slotCount ?? 0);
+  const resourceSummary =
+    staffCount == null || (draft.resource === "staff" && slotCount == null)
+      ? "Use whole numbers for daily availability."
+      : draft.resource === "atv"
+        ? `The checked packages share ${appointments} ATV${appointments === 1 ? "" : "s"} per day.`
+        : `${appointments} appointment${appointments === 1 ? "" : "s"} per day across the checked services.`;
 
   const money = (minor: number) => fmtMoney(tenant, { amount: minor, currency: tenant.currency });
 
@@ -270,8 +308,34 @@ export function ServiceBuilderPage() {
     if ((item.start && item.start > previewDate) || (item.end && item.end < previewDate)) return "Outside available dates";
     if (item.state === "sold") return "Sold out";
     if (item.cap.trim() && (Number(item.cap) || 0) <= 0) return "Sold out";
-    if (group.id === "base" && item.needsStaff && dayCapacity(draft, previewDate) <= 0) return "Unavailable";
+    if (group.id === "base" && usesSharedPool(item, draft.enabled.price) && dayCapacity(draft, previewDate) <= 0) return "Unavailable";
+    if (group.id === "base" && poolUnits(item, draft) > dayCapacity(draft, previewDate) && usesSharedPool(item, draft.enabled.price)) {
+      return "Limit reached";
+    }
+    if (group.id === "base" && poolRoom(item) < startAt(item, group)) return "Limit reached";
     return "";
+  }
+
+  function rawBaseQty(item: OptionDraft): number {
+    if (item.state !== "active") return 0;
+    if (base.mode === "one") {
+      const chosen = base.items.find((option) => (selected[option.id] ?? 0) > 0);
+      if (chosen) return chosen.id === item.id ? 1 : 0;
+      return 0;
+    }
+    return selected[item.id] ?? 0;
+  }
+
+  function poolRoom(item: OptionDraft): number {
+    const units = poolUnits(item, draft);
+    const capacity = dayCapacity(draft, previewDate);
+    const used =
+      base.mode === "one"
+        ? 0
+        : base.items.reduce((sum, option) => (option.id === item.id ? sum : sum + rawBaseQty(option) * poolUnits(option, draft)), 0);
+    const poolMax = units > 0 ? Math.floor(Math.max(0, capacity - used) / units) : Number.POSITIVE_INFINITY;
+    const capMax = item.cap.trim() ? Math.max(0, Number(item.cap) || 0) : Number.POSITIVE_INFINITY;
+    return Math.min(poolMax, capMax);
   }
 
   const primary =
@@ -319,6 +383,49 @@ export function ServiceBuilderPage() {
       }
     }
     return "";
+  }
+
+  function addOverride(): boolean {
+    if (!calendarDate(overrideDate)) {
+      setError("Choose a valid date.");
+      return false;
+    }
+    if (wholeUnits(overrideStaff) == null) {
+      setError("Enter a whole number from 0 to 999,999. Use 0 to close this date.");
+      return false;
+    }
+    patch({
+      overrides: [
+        ...draft.overrides.filter((row) => row.date !== overrideDate),
+        { date: overrideDate, staff: String(wholeUnits(overrideStaff)) },
+      ],
+    });
+    setOverrideStaff("");
+    return true;
+  }
+
+  function continueFromSetup() {
+    if (setupOptions.length > 0 && linkedSetup) {
+      if (wholeUnits(draft.staff) == null) {
+        setError("Enter a whole number from 0 to 999,999.");
+        return;
+      }
+      if (draft.resource === "staff" && wholeUnits(draft.slots, 1) == null) {
+        setError("Enter at least one appointment per person.");
+        return;
+      }
+      if (draft.resource === "atv") {
+        const invalid = setupOptions.find((item) => item.needsStaff && wholeUnits(item.unitsUsed, 1) == null);
+        if (invalid) {
+          setError("Enter a whole number of ATVs per package, at least 1.");
+          return;
+        }
+      }
+      if (overrideStaff.trim() !== "" && !addOverride()) return;
+    }
+    setError("");
+    setOpenId(base.items[0]?.id ?? null);
+    setStep(2);
   }
 
   function go(next: Step) {
@@ -457,7 +564,8 @@ export function ServiceBuilderPage() {
   function setQuantity(item: OptionDraft, group: GroupDraft, next: number) {
     if (optionReason(item, group)) return;
     const min = startAt(item, group);
-    const max = item.max.trim() ? Math.max(min, Number(item.max) || min) : 99;
+    const poolMax = group.id === "base" ? poolRoom(item) : 99;
+    const max = Math.min(item.max.trim() ? Math.max(min, Number(item.max) || min) : 99, Number.isFinite(poolMax) ? Math.max(min, poolMax) : 99);
     if (group.mode === "qty") {
       const current = selected[item.id] ?? 0;
       const qty = next > current ? Math.min(max, Math.max(next, min)) : current <= min ? 0 : Math.max(min, next);
@@ -513,7 +621,8 @@ export function ServiceBuilderPage() {
               const qty = quantityOf(item, group);
               const on = qty > 0;
               const reason = optionReason(item, group);
-              const remaining = item.cap.trim() ? `${Math.max(0, Number(item.cap) - qty)} remaining` : "";
+              const room = group.id === "base" ? poolRoom(item) : item.cap.trim() ? Math.max(0, Number(item.cap) || 0) : Number.POSITIVE_INFINITY;
+              const remaining = Number.isFinite(room) ? `${Math.max(0, room - qty)} remaining` : "";
               const unit = chargedPrice(item, group.id === "base");
               const priceNode = (
                 <span className="sp-cost">
@@ -570,7 +679,7 @@ export function ServiceBuilderPage() {
                       <span className="sp-qty">
                         <button type="button" aria-label={`Fewer ${item.name}`} disabled={Boolean(reason) || qty <= 0} onClick={() => setQuantity(item, group, qty - 1)}>−</button>
                         <span>{qty}</span>
-                        <button type="button" aria-label={`More ${item.name}`} disabled={Boolean(reason)} onClick={() => setQuantity(item, group, qty + 1)}>+</button>
+                        <button type="button" aria-label={`More ${item.name}`} disabled={Boolean(reason) || (Number.isFinite(room) && qty >= room)} onClick={() => setQuantity(item, group, qty + 1)}>+</button>
                       </span>
                     ) : null}
                   </label>
@@ -683,79 +792,113 @@ export function ServiceBuilderPage() {
         <section className="sp-setup" aria-labelledby="setup-heading">
           <h2 id="setup-heading">1 · Service setup</h2>
           <div className="sp-setupblock">
-            <h3>Which services need staff?</h3>
-            {base.items.map((item) => (
-              <label className="sp-check" key={item.id}>
-                <input
-                  type="checkbox"
-                  checked={item.needsStaff}
-                  onChange={(event) => updateOption(item.id, { needsStaff: event.target.checked })}
-                />
-                {item.name.trim() || "Untitled option"}
-              </label>
-            ))}
-            <div className="sp-inputgrid">
-              <label className="sp-field">
-                Staff available
-                <input inputMode="numeric" value={draft.staff} onChange={(event) => patch({ staff: event.target.value })} />
-              </label>
-              <label className="sp-field">
-                Daily slots per person
-                <input inputMode="numeric" value={draft.slots} onChange={(event) => patch({ slots: event.target.value })} />
-              </label>
-            </div>
-            <p className="sp-tip">
-              {appointments} appointment{appointments === 1 ? "" : "s"} per day across the checked services.
-            </p>
-            <details>
-              <summary>Change for a date{draft.overrides.length ? ` (${draft.overrides.length})` : ""}</summary>
-              <div className="sp-inputgrid">
-                <label className="sp-field">
-                  Date
-                  <input type="date" value={overrideDate} onChange={(event) => setOverrideDate(event.target.value)} />
-                </label>
-                <label className="sp-field">
-                  Staff available
-                  <input
-                    inputMode="numeric"
-                    placeholder="Use 0 to close"
-                    value={overrideStaff}
-                    onChange={(event) => setOverrideStaff(event.target.value)}
-                  />
-                </label>
-              </div>
-              <div className="sp-actions">
-                <span className="sp-tip">Default · {draft.staff || "0"}</span>
-                <button
-                  type="button"
-                  className="sp-secondary"
-                  onClick={() => {
-                    if (!overrideDate || overrideStaff.trim() === "") return;
-                    patch({
-                      overrides: [
-                        ...draft.overrides.filter((row) => row.date !== overrideDate),
-                        { date: overrideDate, staff: overrideStaff.trim() },
-                      ],
-                    });
-                    setOverrideStaff("");
-                  }}
-                >
-                  Set date
-                </button>
-              </div>
-              {draft.overrides.map((row) => (
-                <div className="sp-actions" key={row.date}>
-                  <span>{row.date} · {row.staff} available</span>
-                  <button
-                    type="button"
-                    className="sp-textbtn"
-                    onClick={() => patch({ overrides: draft.overrides.filter((item) => item.date !== row.date) })}
-                  >
-                    Use default
-                  </button>
-                </div>
-              ))}
-            </details>
+            <label className="sp-field">
+              Shared daily resource
+              <select
+                value={draft.resource}
+                onChange={(event) => patch({ resource: event.target.value as BuilderDraft["resource"] })}
+              >
+                <option value="staff">Staff</option>
+                <option value="atv">ATVs</option>
+              </select>
+            </label>
+            {setupOptions.length > 0 ? (
+              <>
+                <h3>{draft.resource === "atv" ? "Which packages use ATVs?" : "Which services need staff?"}</h3>
+                {setupOptions.map((item) => (
+                  <div className="sp-resource-row" key={item.id}>
+                    <label className="sp-check">
+                      <input
+                        type="checkbox"
+                        checked={item.needsStaff}
+                        onChange={(event) => updateOption(item.id, { needsStaff: event.target.checked })}
+                      />
+                      {item.name.trim() || "Untitled option"}
+                    </label>
+                    {draft.resource === "atv" && item.needsStaff ? (
+                      <label className="sp-field">
+                        ATVs per package
+                        <input
+                          inputMode="numeric"
+                          aria-label={`ATVs per package for ${item.name.trim() || "Untitled option"}`}
+                          value={item.unitsUsed}
+                          onChange={(event) => updateOption(item.id, { unitsUsed: event.target.value })}
+                        />
+                      </label>
+                    ) : null}
+                  </div>
+                ))}
+                {linkedSetup ? (
+                  <>
+                    <div className="sp-inputgrid">
+                      <label className="sp-field">
+                        {resourceLabel}
+                        <input inputMode="numeric" value={draft.staff} onChange={(event) => patch({ staff: event.target.value })} />
+                      </label>
+                      {draft.resource === "staff" ? (
+                        <label className="sp-field">
+                          Daily slots per person
+                          <input inputMode="numeric" value={draft.slots} onChange={(event) => patch({ slots: event.target.value })} />
+                        </label>
+                      ) : null}
+                    </div>
+                    <p className="sp-tip">{resourceSummary}</p>
+                    <details>
+                      <summary>Change for a date{draft.overrides.length ? ` (${draft.overrides.length})` : ""}</summary>
+                      <div className="sp-inputgrid">
+                        <label className="sp-field">
+                          Date
+                          <input
+                            type="date"
+                            min="0001-01-01"
+                            max="9999-12-31"
+                            value={overrideDate}
+                            onChange={(event) => setOverrideDate(event.target.value)}
+                          />
+                        </label>
+                        <label className="sp-field">
+                          {resourceLabel}
+                          <input
+                            inputMode="numeric"
+                            placeholder="Use 0 to close"
+                            value={overrideStaff}
+                            onChange={(event) => setOverrideStaff(event.target.value)}
+                          />
+                        </label>
+                      </div>
+                      <div className="sp-actions">
+                        <span className="sp-tip">
+                          {!calendarDate(overrideDate)
+                            ? ""
+                            : draft.overrides.some((row) => row.date === overrideDate)
+                              ? `Set to ${draft.overrides.find((row) => row.date === overrideDate)?.staff} for this date`
+                              : `Default · ${draft.staff || "0"}`}
+                        </span>
+                        <button type="button" className="sp-secondary" onClick={() => addOverride()}>
+                          Set date
+                        </button>
+                      </div>
+                      {[...draft.overrides].sort((left, right) => left.date.localeCompare(right.date)).map((row) => (
+                        <div className="sp-actions" key={row.date}>
+                          <span>{row.date} · {row.staff} available</span>
+                          <button
+                            type="button"
+                            className="sp-textbtn"
+                            aria-label={`Use default for ${row.date}`}
+                            onClick={() => {
+                              patch({ overrides: draft.overrides.filter((item) => item.date !== row.date) });
+                              if (overrideDate === row.date) setOverrideStaff("");
+                            }}
+                          >
+                            Use default
+                          </button>
+                        </div>
+                      ))}
+                    </details>
+                  </>
+                ) : null}
+              </>
+            ) : null}
           </div>
 
           <h3>Card layout</h3>
@@ -812,16 +955,13 @@ export function ServiceBuilderPage() {
               {LAYOUT_LABELS[key]}
             </label>
           ))}
-          <p className="sp-tip">Turning off Price makes the base service free. Availability stays in this workspace and is not saved to a server.</p>
+          <p className="sp-tip">Turning off Price makes the base service free. Add-ons, priced answers and fees keep their prices. Availability stays in this workspace and is not saved to a server.</p>
           <div className="sp-actions">
             <Link className="sp-secondary" to="/services">Back to services</Link>
             <button
               type="button"
               className="sp-primary"
-              onClick={() => {
-                setOpenId(base.items[0]?.id ?? null);
-                setStep(2);
-              }}
+              onClick={() => continueFromSetup()}
             >
               Save & continue
             </button>
@@ -1140,6 +1280,11 @@ export function ServiceBuilderPage() {
                       className="sp-textbtn"
                       onClick={() => {
                         const item = blankOption();
+                        if (group.id === "base") {
+                          const eligible = base.items.filter((option) => !(draft.enabled.price && option.pricing === "plan"));
+                          item.needsStaff =
+                            draft.resource === "atv" || (eligible.length > 0 && eligible.every((option) => option.needsStaff));
+                        }
                         patch({
                           groups: draft.groups.map((row) =>
                             row.id === group.id ? { ...row, items: [...row.items, item] } : row,
@@ -1355,6 +1500,14 @@ export function ServiceBuilderPage() {
                   <div>
                     <dt>Options</dt>
                     <dd>{visibleOptions.map((item) => item.name).join(", ") || "None"}</dd>
+                  </div>
+                  <div>
+                    <dt>Daily availability</dt>
+                    <dd>
+                      {setupOptions.length === 0 || !linkedSetup
+                        ? "No shared daily limit."
+                        : `${resourceSummary} Preview date ${previewDate} has ${dayCapacity(draft, previewDate)} ${draft.resource === "atv" ? "ATV" : "appointment"}${dayCapacity(draft, previewDate) === 1 ? "" : "s"}.`}
+                    </dd>
                   </div>
                   <div><dt>Saved where</dt><dd>This workspace only. Not saved to a server.</dd></div>
                 </dl>
