@@ -3,10 +3,20 @@ import { Link, useParams } from "react-router-dom";
 import { listTemplates } from "@lumin/templates";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
-import { adoptTemplate, getService, getTenant, listServices, servicePriceFrom, setServiceActive } from "../data/api";
+import { adoptTemplate, adoptedTemplateService, getService, getTenant, listServices, serviceCustomerSetsPrice, servicePriceFrom, setServiceActive } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import "./platform/platform.css";
+
+function priceIsStartingAmount(service: { archetype: string; items: unknown[]; questions: { choices: unknown[] }[] }): boolean {
+  return service.archetype === "cart" || service.archetype === "rental" || service.questions.some((question) => question.choices.length > 0);
+}
+
+function priceLabel(tenant: ReturnType<typeof getTenant>, service: Parameters<typeof servicePriceFrom>[0]): string {
+  if (serviceCustomerSetsPrice(service.id)) return "Customer sets price";
+  const amount = fmtMoney(tenant, servicePriceFrom(service));
+  return priceIsStartingAmount(service) ? `from ${amount}` : amount;
+}
 
 const ARCHETYPE_LABELS = {
   simple: "Simple",
@@ -124,7 +134,7 @@ export function ServicesPage() {
                       </span>
                     </span>
                   </td>
-                  <td className="num">{fmtMoney(tenant, servicePriceFrom(s))}</td>
+                  <td className="num">{priceLabel(tenant, s)}</td>
                   <td className="num">{s.durationMinutes} min</td>
                   <td>{ARCHETYPE_LABELS[s.archetype]}</td>
                   <td>
@@ -183,7 +193,7 @@ export function TemplateCatalog() {
             currency: tenant.currency,
             timezone: tenant.timezone,
           });
-          const adopted = services.find((s) => s.name === preview.name);
+          const adopted = adoptedTemplateService(ctx, t.key, store);
           return (
             <article key={t.key} className="service-card" data-testid={`template-${t.key}`}>
               <div className="service-card-top">
@@ -269,7 +279,11 @@ export function ServiceDetailPage() {
         </div>
         <div>
           <dt>Base price</dt>
-          <dd>{fmtMoney(tenant, { amount: service.basePrice, currency: service.currency })}</dd>
+          <dd>
+            {serviceCustomerSetsPrice(service.id)
+              ? `Customer sets price, suggested ${fmtMoney(tenant, { amount: service.basePrice, currency: service.currency })}`
+              : fmtMoney(tenant, { amount: service.basePrice, currency: service.currency })}
+          </dd>
         </div>
         <div>
           <dt>Duration</dt>

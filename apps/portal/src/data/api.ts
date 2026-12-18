@@ -110,7 +110,7 @@ export function adoptTemplate(
 ): Service | null {
   const template = listTemplates().find((t) => t.key === templateKey);
   if (!template) return null;
-  const existing = scoped(ctx, store.services).find((s) => s.name === template.title);
+  const existing = adoptedTemplateService(ctx, templateKey, store);
   if (existing) {
     existing.active = true;
     store.notify();
@@ -123,6 +123,7 @@ export function adoptTemplate(
     timezone: tenant.timezone,
   });
   store.services.push(service);
+  adoptedMap(store).set(adoptionKey(ctx.tenantId, templateKey), service.id);
   store.notify();
   return service;
 }
@@ -135,6 +136,36 @@ export interface NewServiceDraft {
   durationMinutes: number;
   addons: { name: string; price: number }[];
   question?: { prompt: string; answers: { label: string; priceDelta: number }[] };
+  options?: { name: string; description: string; price: number }[];
+  customerSetsPrice?: boolean;
+}
+
+const customerSetPrices = new Map<string, true>();
+const adoptedTemplates = new WeakMap<PortalStore, Map<string, string>>();
+
+function adoptionKey(tenantId: string, templateKey: string): string {
+  return `${tenantId}:${templateKey}`;
+}
+
+function adoptedMap(store: PortalStore): Map<string, string> {
+  const existing = adoptedTemplates.get(store);
+  if (existing) return existing;
+  const created = new Map<string, string>();
+  adoptedTemplates.set(store, created);
+  return created;
+}
+
+export function serviceCustomerSetsPrice(serviceId: string): boolean {
+  return customerSetPrices.has(serviceId);
+}
+
+export function adoptedTemplateService(
+  ctx: TenantContext,
+  templateKey: string,
+  store: PortalStore = appStore,
+): Service | null {
+  const id = adoptedMap(store).get(adoptionKey(ctx.tenantId, templateKey));
+  return id ? getService(ctx, id, store) : null;
 }
 
 function localId(): string {
@@ -182,22 +213,34 @@ export function createService(
           },
         ]
       : [];
+  const options = (draft.options ?? [])
+    .map((option) => ({
+      id: localId(),
+      name: option.name.trim(),
+      description: option.description.trim() || undefined,
+      unitPrice: Math.max(0, Math.round(option.price)),
+      minQty: 0,
+      maxQty: 1,
+    }))
+    .filter((option) => option.name.length > 0);
+  const severalOptions = options.length > 1;
   const service: Service = {
     id: localId(),
     tenantId: ctx.tenantId,
-    archetype: addons.length > 0 || questions.length > 0 ? "configurable" : "simple",
+    archetype: severalOptions ? "cart" : addons.length > 0 || questions.length > 0 ? "configurable" : "simple",
     name,
     description: draft.description.trim(),
     currency: tenant.currency,
-    basePrice: Math.max(0, Math.round(draft.basePrice)),
+    basePrice: severalOptions ? 0 : Math.max(0, Math.round(draft.basePrice)),
     durationMinutes,
-    items: [],
+    items: severalOptions ? options : [],
     addons,
     questions,
     taxRateBp: 0,
     active: true,
   };
   store.services.push(service);
+  if (draft.customerSetsPrice) customerSetPrices.set(service.id, true);
   store.notify();
   return service;
 }

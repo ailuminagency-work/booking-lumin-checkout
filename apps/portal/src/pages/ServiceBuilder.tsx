@@ -1,163 +1,493 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { minorUnitFactor, type CurrencyCode } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
 import { createService, getTenant } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import "./service-builder.css";
 
 type Step = 1 | 2 | 3;
-type PricingKind = "paid" | "free" | "ask";
+type PricingKind = "paid" | "free" | "ask" | "plan";
+type GroupMode = "one" | "many" | "qty";
+type QuestionKind = "many" | "one" | "text";
+type LayoutKey = "image" | "name" | "price" | "description";
 
-interface AddonDraft {
+interface OptionDraft {
   id: string;
   name: string;
+  description: string;
+  pricing: PricingKind;
   price: string;
+  image: string;
+  discount: boolean;
+  was: string;
+  cap: string;
+  state: "active" | "paused" | "sold" | "hidden";
+  start: string;
+  end: string;
+  remaining: boolean;
+  hide: boolean;
+  durationMinutes: string;
+  needsStaff: boolean;
+  min: string;
+  max: string;
+  only: string;
 }
 
-interface AnswerDraft {
+interface GroupDraft {
   id: string;
   name: string;
-  price: string;
+  mode: GroupMode;
+  items: OptionDraft[];
+}
+
+interface QuestionDraft {
+  id: string;
+  name: string;
+  kind: QuestionKind;
+  answers: { id: string; name: string; price: string }[];
+}
+
+interface DateOverride {
+  date: string;
+  staff: string;
 }
 
 interface BuilderDraft {
   title: string;
-  optionName: string;
-  description: string;
-  pricing: PricingKind;
-  price: string;
-  durationMinutes: string;
+  groups: GroupDraft[];
+  questions: QuestionDraft[];
+  photoPrompt: string;
+  photoRequired: boolean;
+  notesLabel: string;
   staff: string;
   slots: string;
-  addons: AddonDraft[];
-  question: string;
-  answers: AnswerDraft[];
-  photoUpload: boolean;
-  notes: boolean;
+  overrides: DateOverride[];
+  layout: LayoutKey[];
   enabled: {
     image: boolean;
-    title: boolean;
     price: boolean;
     description: boolean;
-    addons: boolean;
+    extras: boolean;
     questions: boolean;
-    photo: boolean;
+    request: boolean;
     notes: boolean;
   };
 }
 
-const STEPS: { id: Step; label: string }[] = [
-  { id: 1, label: "Setup" },
-  { id: 2, label: "Fill in details" },
-  { id: 3, label: "Review" },
-];
+const MODES: Record<GroupMode, string> = {
+  one: "Choose one",
+  many: "Choose multiple",
+  qty: "Choose quantity",
+};
+
+const KINDS: Record<PricingKind, string> = {
+  paid: "Fixed price",
+  free: "Free",
+  ask: "Customer sets price",
+  plan: "Subscription",
+};
+
+const LAYOUT_LABELS: Record<LayoutKey | "extras" | "questions" | "request" | "notes", string> = {
+  image: "Image",
+  name: "Title",
+  price: "Price",
+  description: "Description",
+  extras: "Add-ons",
+  questions: "Questions",
+  request: "Photo upload",
+  notes: "Notes",
+};
+
+function newId(): string {
+  return crypto.randomUUID();
+}
+
+function blankOption(name = ""): OptionDraft {
+  return {
+    id: newId(),
+    name,
+    description: "",
+    pricing: "paid",
+    price: "0",
+    image: "",
+    discount: false,
+    was: "",
+    cap: "",
+    state: "active",
+    start: "",
+    end: "",
+    remaining: true,
+    hide: false,
+    durationMinutes: "60",
+    needsStaff: true,
+    min: "1",
+    max: "",
+    only: "",
+  };
+}
 
 function emptyDraft(): BuilderDraft {
   return {
     title: "",
-    optionName: "",
-    description: "",
-    pricing: "paid",
-    price: "0",
-    durationMinutes: "60",
+    groups: [
+      { id: "base", name: "Service options", mode: "one", items: [blankOption()] },
+      { id: "extra", name: "Add-ons", mode: "many", items: [] },
+    ],
+    questions: [],
+    photoPrompt: "Upload a photo",
+    photoRequired: false,
+    notesLabel: "Notes",
     staff: "1",
     slots: "1",
-    addons: [],
-    question: "",
-    answers: [
-      { id: "a1", name: "", price: "0" },
-      { id: "a2", name: "", price: "0" },
-    ],
-    photoUpload: false,
-    notes: false,
+    overrides: [],
+    layout: ["image", "name", "price", "description"],
     enabled: {
       image: true,
-      title: true,
       price: true,
       description: true,
-      addons: true,
+      extras: true,
       questions: true,
-      photo: true,
+      request: true,
       notes: false,
     },
   };
 }
 
-function dollarsToMinor(value: string): number {
-  const amount = Number(value);
-  if (!Number.isFinite(amount) || amount < 0) return 0;
-  return Math.round(amount * 100);
+function parseAmount(value: string, currency: CurrencyCode): number | null {
+  const text = value.trim();
+  if (!/^\d+(\.\d+)?$/.test(text)) return null;
+  const amount = Number(text);
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  return Math.round(amount * minorUnitFactor(currency));
 }
 
-function serviceName(draft: BuilderDraft): string {
-  return draft.optionName.trim() || draft.title.trim();
+function savedDuration(value: string): number {
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes) || minutes <= 0) return 60;
+  return Math.max(5, Math.round(minutes));
+}
+
+function optionPrice(option: OptionDraft, enabledPrice: boolean, currency: CurrencyCode): number {
+  if (!enabledPrice || option.pricing === "free") return 0;
+  return parseAmount(option.price, currency) ?? 0;
 }
 
 export function ServiceBuilderPage() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
   const navigate = useNavigate();
+  const fileRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<Step>(1);
   const [draft, setDraft] = useState<BuilderDraft>(emptyDraft);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [advanced, setAdvanced] = useState(false);
+  const [questionsOpen, setQuestionsOpen] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [phone, setPhone] = useState(false);
+  const [previewDate, setPreviewDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selected, setSelected] = useState<Record<string, number>>({});
+  const [addonOn, setAddonOn] = useState<Record<string, boolean>>({});
+  const [answersOn, setAnswersOn] = useState<Record<string, boolean>>({});
+  const [promo, setPromo] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [uploadFor, setUploadFor] = useState<string | null>(null);
+  const [overrideDate, setOverrideDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [overrideStaff, setOverrideStaff] = useState("");
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
+  const [moreFor, setMoreFor] = useState<string | null>(null);
+  const [promoOpen, setPromoOpen] = useState(false);
+  const [ownPrice, setOwnPrice] = useState<Record<string, string>>({});
 
-  const priceMinor = draft.pricing === "free" || !draft.enabled.price ? 0 : dollarsToMinor(draft.price);
-  const previewName = serviceName(draft) || "Untitled service";
-  const previewPrice = fmtMoney(tenant, { amount: priceMinor, currency: tenant.currency });
-  const selectedAddons = draft.enabled.addons
-    ? draft.addons.filter((addon) => addon.name.trim())
-    : [];
-  const questionAnswers = draft.enabled.questions
-    ? draft.answers.filter((answer) => answer.name.trim())
-    : [];
+  const base = draft.groups[0]!;
+  const extras = draft.groups.slice(1);
+  const namedOptions = base.items.filter((item) => item.name.trim());
+  const serviceName = draft.title.trim() || namedOptions[0]?.name.trim() || "";
+  const primary = namedOptions.find((item) => (selected[item.id] ?? 0) > 0) ?? namedOptions[0] ?? base.items[0];
+  const appointments = (Number(draft.staff) || 0) * (Number(draft.slots) || 0);
 
-  const canContinue = useMemo(() => serviceName(draft).length > 0, [draft]);
+  const money = (minor: number) => fmtMoney(tenant, { amount: minor, currency: tenant.currency });
 
-  function patch(next: Partial<BuilderDraft>) {
-    setDraft((current) => ({ ...current, ...next }));
+  function patch(next: Partial<BuilderDraft> | ((current: BuilderDraft) => BuilderDraft)) {
+    setDraft((current) => (typeof next === "function" ? next(current) : { ...current, ...next }));
     setError("");
   }
 
+  function updateOption(id: string, next: Partial<OptionDraft>) {
+    patch((current) => ({
+      ...current,
+      groups: current.groups.map((group) => ({
+        ...group,
+        items: group.items.map((item) => (item.id === id ? { ...item, ...next } : item)),
+      })),
+    }));
+  }
+
+  function priceIssue(): string {
+    for (const group of draft.groups) {
+      for (const item of group.items) {
+        if (!item.name.trim()) continue;
+        if (item.pricing !== "free" && draft.enabled.price && parseAmount(item.price, tenant.currency) == null) {
+          return `Enter a valid price for ${item.name}.`;
+        }
+      }
+    }
+    return "";
+  }
+
   function go(next: Step) {
-    if (next > 1 && !canContinue) {
+    if (next > 1 && !serviceName) {
       setError("Add a service name before continuing.");
+      setStep(2);
       return;
+    }
+    if (next > 2) {
+      const issue = priceIssue();
+      if (issue) {
+        setError(issue);
+        setStep(2);
+        return;
+      }
     }
     setStep(next);
   }
 
   function save() {
-    if (!canContinue) {
+    if (saving) return;
+    if (!serviceName) {
       setError("Add a service name before saving.");
       setStep(2);
       return;
     }
+    const issue = priceIssue();
+    if (issue) {
+      setError(issue);
+      setStep(2);
+      return;
+    }
+    const options = namedOptions.map((item) => ({
+      name: item.name,
+      description: draft.enabled.description ? item.description : "",
+      price: optionPrice(item, draft.enabled.price, tenant.currency),
+    }));
+    const first = namedOptions[0]!;
+    setSaving(true);
+    try {
     createService(
       ctx,
       {
-        name: serviceName(draft),
-        description: draft.enabled.description ? draft.description : "",
-        basePrice: priceMinor,
-        durationMinutes: Number(draft.durationMinutes) || 60,
-        addons: selectedAddons.map((addon) => ({
-          name: addon.name,
-          price: dollarsToMinor(addon.price),
-        })),
+        name: serviceName,
+        description: draft.enabled.description ? first.description : "",
+        basePrice: options[0]?.price ?? 0,
+        durationMinutes: savedDuration(first.durationMinutes),
+        options,
+        customerSetsPrice: first.pricing === "ask" && draft.enabled.price,
+        addons: (draft.enabled.extras ? extras.flatMap((group) => group.items) : [])
+          .filter((item) => item.name.trim())
+          .map((item) => ({
+            name: item.name,
+            price: optionPrice(item, true, tenant.currency),
+          })),
         question:
-          draft.enabled.questions && draft.question.trim() && questionAnswers.length > 0
+          draft.enabled.questions && draft.questions[0]?.name.trim()
             ? {
-                prompt: draft.question,
-                answers: questionAnswers.map((answer) => ({
-                  label: answer.name,
-                  priceDelta: dollarsToMinor(answer.price),
-                })),
+                prompt: draft.questions[0].name,
+                answers: draft.questions[0].answers
+                  .filter((answer) => answer.name.trim())
+                  .map((answer) => ({
+                    label: answer.name,
+                    priceDelta: parseAmount(answer.price, tenant.currency) ?? 0,
+                  })),
               }
             : undefined,
       },
       store,
     );
     navigate("/services");
+    } catch (caught) {
+      setSaving(false);
+      setError(caught instanceof Error ? caught.message : "The service could not be saved.");
+    }
   }
+
+  const selectedBase = primary
+    ? primary.pricing === "ask" && draft.enabled.price
+      ? parseAmount(ownPrice[primary.id] ?? primary.price, tenant.currency) ?? 0
+      : optionPrice(primary, draft.enabled.price, tenant.currency) * Math.max(1, selected[primary.id] ?? 1)
+    : 0;
+  const extraSelected = extras
+    .flatMap((group) => group.items)
+    .filter((item) => item.name.trim() && ((selected[item.id] ?? 0) > 0 || addonOn[item.id]));
+  const addonTotal = extraSelected.reduce((sum, item) => {
+    const qty = Math.max(1, selected[item.id] ?? 1);
+    return sum + optionPrice(item, true, tenant.currency) * qty;
+  }, 0);
+  const answerTotal = draft.questions
+    .flatMap((question) => question.answers)
+    .filter((answer) => answersOn[answer.id])
+    .reduce((sum, answer) => sum + (parseAmount(answer.price, tenant.currency) ?? 0), 0);
+  const subtotal = selectedBase + addonTotal + answerTotal;
+
+  function quantityOf(item: OptionDraft, group: GroupDraft): number {
+    if (group.id === "base" && group.mode === "one") return item.id === primary?.id ? 1 : 0;
+    if (group.mode === "qty") return selected[item.id] ?? 0;
+    return group.id === "base" ? selected[item.id] ?? 0 : addonOn[item.id] ? 1 : 0;
+  }
+
+  function setQuantity(item: OptionDraft, group: GroupDraft, next: number) {
+    const min = Math.max(1, Number(item.min) || 1);
+    const max = item.max.trim() ? Math.max(min, Number(item.max) || min) : 99;
+    const qty = next <= 0 ? 0 : Math.min(max, Math.max(next === 1 && group.mode === "qty" ? min : next, min));
+    if (group.id === "base" && group.mode === "one") {
+      setSelected({ [item.id]: 1 });
+      return;
+    }
+    if (group.id !== "base" && group.mode !== "qty") {
+      setAddonOn((current) => ({ ...current, [item.id]: next > 0 }));
+      return;
+    }
+    setSelected((current) => ({ ...current, [item.id]: qty }));
+  }
+
+  const previewCard = (
+    <div className={phone ? "sp-preview-card sp-phone" : "sp-preview-card"}>
+      {draft.enabled.image && draft.layout[0] === "image" ? (
+        <div className="sp-hero" role="img" aria-label={`${primary?.name || "Service"} photo`}>
+          {primary?.image ? <img alt="" src={primary.image} /> : "Service photo"}
+        </div>
+      ) : null}
+      <div className="sp-pad">
+        <h3>{draft.title.trim() || serviceName || "Untitled service"}</h3>
+        {draft.groups.filter((group) => group.id === "base" || draft.enabled.extras).map((group) => (
+          <div key={group.id}>
+            <div className="sp-grouphead">
+              <strong>{group.name || "Unnamed group"}</strong>
+              <small>{MODES[group.mode]}</small>
+            </div>
+            {group.items.filter((item) => item.name.trim() && item.state !== "hidden").filter((item) => {
+              if (group.id === "base" || !item.only) return true;
+              return (selected[item.only] ?? (item.only === primary?.id ? 1 : 0)) > 0;
+            }).map((item) => {
+              const qty = quantityOf(item, group);
+              const on = qty > 0;
+              const remaining = item.cap.trim() ? `${Math.max(0, Number(item.cap) - qty)} remaining` : "";
+              const unit = optionPrice(item, group.id === "base" ? draft.enabled.price : true, tenant.currency);
+              return (
+                <div key={item.id}>
+                  <label className="sp-pick" data-selected={on ? "true" : "false"}>
+                    {group.mode === "qty" ? null : (
+                      <input
+                        type={group.mode === "one" && group.id === "base" ? "radio" : "checkbox"}
+                        name={`choice-${group.id}`}
+                        checked={on}
+                        aria-label={item.name}
+                        onChange={() => setQuantity(item, group, on ? 0 : 1)}
+                      />
+                    )}
+                    {group.id !== "base" && item.image && draft.enabled.image ? (
+                      <span className="sp-pic"><img alt="" src={item.image} /></span>
+                    ) : null}
+                    <span className="sp-grow">
+                      <strong>{item.name}</strong>
+                      {draft.enabled.description && item.description ? <small>{item.description}</small> : null}
+                      {item.remaining && remaining ? <small>{remaining}</small> : null}
+                    </span>
+                    <span className="sp-cost">
+                      {item.discount && item.was ? <del>{item.was}</del> : null}
+                      {item.pricing === "ask"
+                        ? "Your price"
+                        : `${group.id !== "base" && unit > 0 ? "+" : ""}${money(unit)}`}
+                    </span>
+                    {group.mode === "qty" ? (
+                      <span className="sp-qty">
+                        <button type="button" aria-label={`Fewer ${item.name}`} onClick={() => setQuantity(item, group, qty - 1)}>−</button>
+                        <span>{qty}</span>
+                        <button type="button" aria-label={`More ${item.name}`} onClick={() => setQuantity(item, group, qty + 1)}>+</button>
+                      </span>
+                    ) : null}
+                  </label>
+                  {item.pricing === "ask" && on && (group.id === "base" ? draft.enabled.price : true) ? (
+                    <label className="sp-field">
+                      Your price ({tenant.currency})
+                      <input
+                        inputMode="decimal"
+                        value={ownPrice[item.id] ?? item.price}
+                        onChange={(event) => setOwnPrice((current) => ({ ...current, [item.id]: event.target.value }))}
+                      />
+                    </label>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+        {draft.enabled.questions
+          ? draft.questions.filter((question) => question.name.trim()).map((question) => (
+              <div key={question.id}>
+                <strong>{question.name}</strong>
+                <div>
+                  {question.kind === "text" ? (
+                    <textarea rows={2} aria-label={question.name} />
+                  ) : (
+                    question.answers.filter((answer) => answer.name.trim()).map((answer) => (
+                      <label className="sp-check" key={answer.id}>
+                        <input
+                          type={question.kind === "one" ? "radio" : "checkbox"}
+                          name={`answer-${question.id}`}
+                          checked={Boolean(answersOn[answer.id])}
+                          onChange={() =>
+                            setAnswersOn((current) => {
+                              if (question.kind !== "one") return { ...current, [answer.id]: !current[answer.id] };
+                              const next = { ...current };
+                              for (const row of question.answers) next[row.id] = row.id === answer.id;
+                              return next;
+                            })
+                          }
+                        />
+                        {answer.name}
+                        {parseAmount(answer.price, tenant.currency) ? ` +${money(parseAmount(answer.price, tenant.currency) ?? 0)}` : ""}
+                      </label>
+                    ))
+                  )}
+                </div>
+              </div>
+            ))
+          : null}
+        {draft.enabled.request ? (
+          <button type="button" className="sp-upload">
+            {draft.photoPrompt || "Upload a photo"}
+            {draft.photoRequired ? " *" : ""}
+          </button>
+        ) : null}
+        {draft.enabled.notes ? (
+          <label className="sp-field">
+            {draft.notesLabel || "Notes"}
+            <textarea rows={2} />
+          </label>
+        ) : null}
+        {promoOpen ? (
+          <label className="sp-field">
+            Promo code
+            <input value={promo} onChange={(event) => setPromo(event.target.value)} placeholder="Promo code" />
+          </label>
+        ) : (
+          <button type="button" className="sp-textbtn" onClick={() => setPromoOpen(true)}>
+            + Add promo code
+          </button>
+        )}
+        <div className="sp-subtotal"><span>Subtotal</span><span>{money(subtotal)}</span></div>
+        <div className="sp-subtotal"><span>Tax</span><span>No tax</span></div>
+        <div className="sp-total"><span>Total</span><span>{money(subtotal)}</span></div>
+        {step < 3 ? (
+          <button type="button" className="sp-primary" onClick={() => go(3)}>
+            Review selection →
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
 
   return (
     <div className="sp-builder">
@@ -167,362 +497,705 @@ export function ServiceBuilderPage() {
           <div className="sp-heading">
             <span className="sp-stepno" aria-hidden="true">{step}</span>
             <h1>{step === 1 ? "Setup" : step === 2 ? "Fill in details" : "Review"}</h1>
-            {step === 2 ? (
-              <button type="button" className="sp-setuplink" onClick={() => go(1)}>
+            {step !== 1 ? (
+              <button type="button" className="sp-setuplink" onClick={() => setStep(1)}>
                 Step 1 · Setup
               </button>
             ) : null}
           </div>
-        </div>
-        <div className="sp-steps" role="tablist" aria-label="Builder steps">
-          {STEPS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-current={step === item.id ? "step" : undefined}
-              onClick={() => go(item.id)}
-            >
-              {item.id} · {item.label}
-            </button>
-          ))}
         </div>
       </div>
 
       <p className="note-banner" role="note">
         Local preview only. This draft and the saved service stay in this workspace. They are not saved to a server.
       </p>
-
-      {error ? (
-        <p role="alert" className="sp-muted">
-          {error}
-        </p>
-      ) : null}
+      {error ? <p role="alert">{error}</p> : null}
 
       <div className="sp-grid">
         <div>
-          {step === 1 ? (
-            <section className="sp-card" aria-labelledby="setup-heading">
-              <h2 id="setup-heading">1 · Service setup</h2>
-              <label className="sp-field">
-                Card title
+      {step === 1 ? (
+        <section className="sp-setup" aria-labelledby="setup-heading">
+          <h2 id="setup-heading">1 · Service setup</h2>
+          <div className="sp-setupblock">
+            <h3>Which services need staff?</h3>
+            {base.items.map((item) => (
+              <label className="sp-check" key={item.id}>
                 <input
-                  value={draft.title}
-                  onChange={(event) => patch({ title: event.target.value })}
-                  placeholder="Name the service customers will see"
+                  type="checkbox"
+                  checked={item.needsStaff}
+                  onChange={(event) => updateOption(item.id, { needsStaff: event.target.checked })}
                 />
+                {item.name.trim() || "Untitled option"}
+              </label>
+            ))}
+            <div className="sp-inputgrid">
+              <label className="sp-field">
+                Staff available
+                <input inputMode="numeric" value={draft.staff} onChange={(event) => patch({ staff: event.target.value })} />
               </label>
               <label className="sp-field">
-                Option name
-                <input
-                  value={draft.optionName}
-                  onChange={(event) => patch({ optionName: event.target.value })}
-                  placeholder="Name your service"
-                />
+                Daily slots per person
+                <input inputMode="numeric" value={draft.slots} onChange={(event) => patch({ slots: event.target.value })} />
               </label>
-              <div className="sp-row">
+            </div>
+            <p className="sp-tip">
+              {appointments} appointment{appointments === 1 ? "" : "s"} per day across the checked services.
+            </p>
+            <details>
+              <summary>Change for a date{draft.overrides.length ? ` (${draft.overrides.length})` : ""}</summary>
+              <div className="sp-inputgrid">
+                <label className="sp-field">
+                  Date
+                  <input type="date" value={overrideDate} onChange={(event) => setOverrideDate(event.target.value)} />
+                </label>
                 <label className="sp-field">
                   Staff available
                   <input
                     inputMode="numeric"
-                    value={draft.staff}
-                    onChange={(event) => patch({ staff: event.target.value })}
-                  />
-                </label>
-                <label className="sp-field">
-                  Daily slots per person
-                  <input
-                    inputMode="numeric"
-                    value={draft.slots}
-                    onChange={(event) => patch({ slots: event.target.value })}
+                    placeholder="Use 0 to close"
+                    value={overrideStaff}
+                    onChange={(event) => setOverrideStaff(event.target.value)}
                   />
                 </label>
               </div>
-              <p className="sp-muted">
-                {draft.staff || "0"} appointments available from the staff count above. Availability stays in this workspace and is not saved to a server.
-              </p>
-              <h2>Card layout</h2>
-              <p className="sp-muted">Only enabled sections appear in the editor and the live preview.</p>
-              <div className="sp-layout">
-                {(
-                  [
-                    ["image", "Image"],
-                    ["title", "Title"],
-                    ["price", "Price"],
-                    ["description", "Description"],
-                    ["addons", "Add-ons"],
-                    ["questions", "Questions"],
-                    ["photo", "Photo upload"],
-                    ["notes", "Notes"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label key={key}>
-                    <span>{label}</span>
-                    <input
-                      type="checkbox"
-                      checked={draft.enabled[key]}
-                      onChange={(event) =>
-                        patch({ enabled: { ...draft.enabled, [key]: event.target.checked } })
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-              <p className="sp-muted">Turning off Price makes the base service free. Save & continue keeps this draft in the browser until you save.</p>
               <div className="sp-actions">
-                <Link className="sp-secondary" to="/services">
-                  Back to services
-                </Link>
-                <button type="button" className="sp-primary" onClick={() => go(2)}>
-                  Save & continue
+                <span className="sp-tip">Default · {draft.staff || "0"}</span>
+                <button
+                  type="button"
+                  className="sp-secondary"
+                  onClick={() => {
+                    if (!overrideDate || overrideStaff.trim() === "") return;
+                    patch({
+                      overrides: [
+                        ...draft.overrides.filter((row) => row.date !== overrideDate),
+                        { date: overrideDate, staff: overrideStaff.trim() },
+                      ],
+                    });
+                    setOverrideStaff("");
+                  }}
+                >
+                  Set date
                 </button>
               </div>
-            </section>
-          ) : null}
-
-          {step === 2 ? (
-            <>
-              <section className="sp-card" aria-labelledby="details-heading">
-                <h2 id="details-heading">Service options</h2>
-                {draft.enabled.image ? <p className="sp-muted">Image preview is local and is not uploaded to a server.</p> : null}
-                <label className="sp-field">
-                  Option name
-                  <input
-                    value={draft.optionName}
-                    onChange={(event) => patch({ optionName: event.target.value, title: draft.title || event.target.value })}
-                  />
-                </label>
-                {draft.enabled.price ? (
-                  <div className="sp-row">
-                    <label className="sp-field">
-                      Pricing
-                      <select
-                        value={draft.pricing}
-                        onChange={(event) => patch({ pricing: event.target.value as PricingKind })}
-                      >
-                        <option value="paid">Fixed price</option>
-                        <option value="free">Free</option>
-                        <option value="ask">Customer sets price</option>
-                      </select>
-                    </label>
-                    {draft.pricing === "free" ? null : (
-                      <label className="sp-field">
-                        {draft.pricing === "ask" ? "Suggested ($)" : "Price ($)"}
-                        <input
-                          inputMode="decimal"
-                          value={draft.price}
-                          onChange={(event) => patch({ price: event.target.value })}
-                        />
-                      </label>
-                    )}
-                  </div>
-                ) : null}
-                {draft.enabled.description ? (
-                  <label className="sp-field">
-                    Description
-                    <textarea
-                      rows={3}
-                      value={draft.description}
-                      onChange={(event) => patch({ description: event.target.value })}
-                    />
-                  </label>
-                ) : null}
-                <label className="sp-field">
-                  Duration (minutes)
-                  <input
-                    inputMode="numeric"
-                    value={draft.durationMinutes}
-                    onChange={(event) => patch({ durationMinutes: event.target.value })}
-                  />
-                </label>
-              </section>
-
-              {draft.enabled.addons ? (
-                <section className="sp-card" aria-labelledby="addons-heading">
-                  <h2 id="addons-heading">Add-ons</h2>
-                  {draft.addons.map((addon, index) => (
-                    <div className="sp-addon" key={addon.id}>
-                      <label className="sp-field">
-                        Add-on name {index + 1}
-                        <input
-                          value={addon.name}
-                          onChange={(event) =>
-                            patch({
-                              addons: draft.addons.map((row) =>
-                                row.id === addon.id ? { ...row, name: event.target.value } : row,
-                              ),
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="sp-field">
-                        Add-on price {index + 1}
-                        <input
-                          inputMode="decimal"
-                          value={addon.price}
-                          onChange={(event) =>
-                            patch({
-                              addons: draft.addons.map((row) =>
-                                row.id === addon.id ? { ...row, price: event.target.value } : row,
-                              ),
-                            })
-                          }
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        className="sp-secondary"
-                        onClick={() => patch({ addons: draft.addons.filter((row) => row.id !== addon.id) })}
-                      >
-                        Remove add-on {index + 1}
-                      </button>
-                    </div>
-                  ))}
+              {draft.overrides.map((row) => (
+                <div className="sp-actions" key={row.date}>
+                  <span>{row.date} · {row.staff} available</span>
                   <button
                     type="button"
-                    className="sp-secondary"
+                    className="sp-textbtn"
+                    onClick={() => patch({ overrides: draft.overrides.filter((item) => item.date !== row.date) })}
+                  >
+                    Use default
+                  </button>
+                </div>
+              ))}
+            </details>
+          </div>
+
+          <h3>Card layout</h3>
+          <p className="sp-tip">Set the order of the service details. Only enabled sections appear in the editor.</p>
+          {draft.layout.map((key, index) => (
+            <div className="sp-layoutrow" key={key}>
+              <label className="sp-check">
+                <input
+                  type="checkbox"
+                  checked={key === "name" ? true : draft.enabled[key]}
+                  disabled={key === "name"}
+                  onChange={(event) => {
+                    if (key === "name") return;
+                    patch({ enabled: { ...draft.enabled, [key]: event.target.checked } });
+                  }}
+                />
+                {LAYOUT_LABELS[key]}
+              </label>
+              <span>
+                <button
+                  type="button"
+                  aria-label={`Move ${LAYOUT_LABELS[key]} up`}
+                  disabled={index === 0}
+                  onClick={() => {
+                    const layout = [...draft.layout];
+                    [layout[index - 1], layout[index]] = [layout[index]!, layout[index - 1]!];
+                    patch({ layout });
+                  }}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${LAYOUT_LABELS[key]} down`}
+                  disabled={index === draft.layout.length - 1}
+                  onClick={() => {
+                    const layout = [...draft.layout];
+                    [layout[index + 1], layout[index]] = [layout[index]!, layout[index + 1]!];
+                    patch({ layout });
+                  }}
+                >
+                  ↓
+                </button>
+              </span>
+            </div>
+          ))}
+          {(["extras", "questions", "request", "notes"] as const).map((key) => (
+            <label className="sp-check" key={key}>
+              <input
+                type="checkbox"
+                checked={draft.enabled[key]}
+                onChange={(event) => patch({ enabled: { ...draft.enabled, [key]: event.target.checked } })}
+              />
+              {LAYOUT_LABELS[key]}
+            </label>
+          ))}
+          <p className="sp-tip">Turning off Price makes the base service free. Availability stays in this workspace and is not saved to a server.</p>
+          <div className="sp-actions">
+            <Link className="sp-secondary" to="/services">Back to services</Link>
+            <button
+              type="button"
+              className="sp-primary"
+              onClick={() => {
+                setOpenId(base.items[0]?.id ?? null);
+                setStep(2);
+              }}
+            >
+              Save & continue
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+            {step === 2 ? (
+              <>
+                {draft.groups.filter((group) => group.id === "base" || draft.enabled.extras).map((group) => (
+                  <section className="sp-card" key={group.id} aria-label={group.name}>
+                    <div className="sp-cardhead">
+                      <h2>{group.name}</h2>
+                      <div className="sp-row">
+                        <select
+                          className="sp-mode"
+                          aria-label={`Selection for ${group.name}`}
+                          value={group.mode}
+                          onChange={(event) =>
+                            patch({
+                              groups: draft.groups.map((row) =>
+                                row.id === group.id ? { ...row, mode: event.target.value as GroupMode } : row,
+                              ),
+                            })
+                          }
+                        >
+                          <option value="one">Choose one</option>
+                          <option value="many">Choose multiple</option>
+                          <option value="qty">Choose quantity</option>
+                        </select>
+                        <button
+                          type="button"
+                          className="sp-secondary"
+                          aria-label={`Settings for ${group.name}`}
+                          onClick={() => setSettingsFor((current) => (current === group.id ? null : group.id))}
+                        >
+                          Settings
+                        </button>
+                      </div>
+                    </div>
+                    {settingsFor === group.id ? (
+                      <div className="sp-settingspanel">
+                        {group.id === "base" ? (
+                          <label className="sp-field">
+                            Card title
+                            <input value={draft.title} onChange={(event) => patch({ title: event.target.value })} placeholder="Optional card title" />
+                          </label>
+                        ) : null}
+                        <label className="sp-field">
+                          Group name
+                          <input
+                            value={group.name}
+                            onChange={(event) =>
+                              patch({
+                                groups: draft.groups.map((row) =>
+                                  row.id === group.id ? { ...row, name: event.target.value } : row,
+                                ),
+                              })
+                            }
+                          />
+                        </label>
+                        <button type="button" className="sp-secondary" onClick={() => setSettingsFor(null)}>Done</button>
+                      </div>
+                    ) : null}
+                    {group.items.map((item) =>
+                      openId === item.id ? (
+                        <div className="sp-editbox" key={item.id}>
+                          {draft.enabled.image ? (
+                            <div className="sp-imgwrap">
+                              <div className="sp-pic">{item.image ? <img alt="" src={item.image} /> : "No image"}</div>
+                              <button
+                                type="button"
+                                className="sp-textbtn"
+                                onClick={() => {
+                                  setUploadFor(item.id);
+                                  fileRef.current?.click();
+                                }}
+                              >
+                                {item.image ? "Replace image" : "Add image"}
+                              </button>
+                              {item.image ? (
+                                <button type="button" className="sp-textbtn" onClick={() => updateOption(item.id, { image: "" })}>
+                                  Remove
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          <label className="sp-field">
+                            {group.id === "base" ? "Option name" : "Add-on name"}
+                            <input value={item.name} onChange={(event) => updateOption(item.id, { name: event.target.value })} />
+                          </label>
+                          {group.id !== "base" || draft.enabled.price ? (
+                            <div className="sp-inputgrid">
+                              <label className="sp-field">
+                                Pricing
+                                <select
+                                  value={item.pricing}
+                                  onChange={(event) => updateOption(item.id, { pricing: event.target.value as PricingKind })}
+                                >
+                                  {Object.entries(group.id === "base" ? KINDS : { paid: KINDS.paid, free: KINDS.free, ask: KINDS.ask }).map(
+                                    ([value, label]) => (
+                                      <option key={value} value={value}>{label}</option>
+                                    ),
+                                  )}
+                                </select>
+                              </label>
+                              {item.pricing === "free" ? null : (
+                                <label className="sp-field">
+                                  {item.pricing === "ask" ? `Suggested (${tenant.currency})` : `Price (${tenant.currency})`}
+                                  <input
+                                    inputMode="decimal"
+                                    value={item.price}
+                                    onChange={(event) => updateOption(item.id, { price: event.target.value })}
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          ) : null}
+                          {draft.enabled.description ? (
+                            <label className="sp-field">
+                              Description
+                              <textarea rows={2} value={item.description} onChange={(event) => updateOption(item.id, { description: event.target.value })} placeholder="What’s included?" />
+                            </label>
+                          ) : null}
+                          <details className="sp-settings" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
+                            <summary>Additional settings</summary>
+                            <details className="sp-fold">
+                              <summary>Discounts & promo codes</summary>
+                              <label className="sp-check">
+                                <input
+                                  type="checkbox"
+                                  checked={item.discount}
+                                  onChange={(event) => updateOption(item.id, { discount: event.target.checked })}
+                                />
+                                Show original price
+                              </label>
+                              {item.discount ? (
+                                <label className="sp-field">
+                                  Original price
+                                  <input value={item.was} onChange={(event) => updateOption(item.id, { was: event.target.value })} />
+                                </label>
+                              ) : null}
+                            </details>
+                            <details className="sp-fold">
+                              <summary>Taxes</summary>
+                              <p className="sp-tip">No tax. Tax settings stay in this workspace and are not saved to a server.</p>
+                            </details>
+                            <details className="sp-fold">
+                              <summary>Booking & service fees</summary>
+                              <p className="sp-tip">None. Fee settings stay in this workspace and are not saved to a server.</p>
+                            </details>
+                            <details className="sp-fold" open>
+                              <summary>Availability & limits</summary>
+                              {group.id === "base" ? (
+                                <label className="sp-field">
+                                  Duration (minutes)
+                                  <input
+                                    inputMode="numeric"
+                                    value={item.durationMinutes}
+                                    onChange={(event) => updateOption(item.id, { durationMinutes: event.target.value })}
+                                  />
+                                </label>
+                              ) : null}
+                              <label className="sp-field">
+                                {group.id === "base" ? "Daily sales limit (optional)" : "Daily add-on limit (optional)"}
+                                <input
+                                  inputMode="numeric"
+                                  placeholder="Unlimited"
+                                  value={item.cap}
+                                  onChange={(event) => updateOption(item.id, { cap: event.target.value })}
+                                />
+                              </label>
+                              {group.mode === "qty" ? (
+                                <div className="sp-inputgrid">
+                                  <label className="sp-field">
+                                    Minimum per booking
+                                    <input inputMode="numeric" value={item.min} onChange={(event) => updateOption(item.id, { min: event.target.value })} />
+                                  </label>
+                                  <label className="sp-field">
+                                    Maximum per booking
+                                    <input inputMode="numeric" value={item.max} onChange={(event) => updateOption(item.id, { max: event.target.value })} />
+                                  </label>
+                                </div>
+                              ) : null}
+                              <label className="sp-field">
+                                Availability
+                                <select value={item.state} onChange={(event) => updateOption(item.id, { state: event.target.value as OptionDraft["state"] })}>
+                                  <option value="active">Available</option>
+                                  <option value="paused">Unavailable</option>
+                                  <option value="sold">Sold out</option>
+                                  <option value="hidden">Hidden</option>
+                                </select>
+                              </label>
+                              <div className="sp-inputgrid">
+                                <label className="sp-field">
+                                  First date
+                                  <input type="date" value={item.start} onChange={(event) => updateOption(item.id, { start: event.target.value })} />
+                                </label>
+                                <label className="sp-field">
+                                  Last date
+                                  <input type="date" value={item.end} onChange={(event) => updateOption(item.id, { end: event.target.value })} />
+                                </label>
+                              </div>
+                              {group.id !== "base" ? (
+                                <label className="sp-field">
+                                  Offer with
+                                  <select value={item.only} onChange={(event) => updateOption(item.id, { only: event.target.value })}>
+                                    <option value="">Any selected service</option>
+                                    {base.items.map((option) => (
+                                      <option key={option.id} value={option.id}>{option.name.trim() || "Untitled option"}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                              ) : null}
+                              <label className="sp-check">
+                                <input type="checkbox" checked={item.remaining} onChange={(event) => updateOption(item.id, { remaining: event.target.checked })} />
+                                Show remaining quantity
+                              </label>
+                              <label className="sp-check">
+                                <input type="checkbox" checked={item.hide} onChange={(event) => updateOption(item.id, { hide: event.target.checked })} />
+                                Hide when unavailable
+                              </label>
+                            </details>
+                          </details>
+                          {moreFor === item.id ? (
+                            <div className="sp-more">
+                              <button
+                                type="button"
+                                className="sp-secondary"
+                                onClick={() => {
+                                  const copy = { ...item, id: newId(), name: item.name ? `${item.name} copy` : "" };
+                                  patch({
+                                    groups: draft.groups.map((row) =>
+                                      row.id === group.id ? { ...row, items: [...row.items, copy] } : row,
+                                    ),
+                                  });
+                                  setOpenId(copy.id);
+                                  setMoreFor(null);
+                                }}
+                              >
+                                Duplicate
+                              </button>
+                              <button
+                                type="button"
+                                className="sp-secondary"
+                                disabled={group.items.length < 2 && group.id === "base"}
+                                onClick={() => {
+                                  patch({
+                                    groups: draft.groups.map((row) =>
+                                      row.id === group.id ? { ...row, items: row.items.filter((entry) => entry.id !== item.id) } : row,
+                                    ),
+                                  });
+                                  setOpenId(null);
+                                  setMoreFor(null);
+                                }}
+                              >
+                                Remove option
+                              </button>
+                            </div>
+                          ) : null}
+                          <div className="sp-editfoot">
+                            <button type="button" className="sp-textbtn" onClick={() => setMoreFor((current) => (current === item.id ? null : item.id))}>
+                              More
+                            </button>
+                            <button type="button" className="sp-done" onClick={() => { setOpenId(null); setMoreFor(null); }}>Done</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button type="button" className="sp-compact" key={item.id} onClick={() => setOpenId(item.id)}>
+                          {draft.enabled.image && item.image ? <span className="sp-pic"><img alt="" src={item.image} /></span> : null}
+                          <span className="sp-grow">{item.name.trim() || "Untitled option"}{item.state !== "active" ? ` · ${item.state}` : ""}</span>
+                          <span>{item.pricing === "ask" ? "Your price" : money(optionPrice(item, group.id === "base" ? draft.enabled.price : true, tenant.currency))}</span>
+                        </button>
+                      ),
+                    )}
+                    <button
+                      type="button"
+                      className="sp-textbtn"
+                      onClick={() => {
+                        const item = blankOption();
+                        patch({
+                          groups: draft.groups.map((row) =>
+                            row.id === group.id ? { ...row, items: [...row.items, item] } : row,
+                          ),
+                        });
+                        setOpenId(item.id);
+                      }}
+                    >
+                      {group.id === "base" ? "+ Add service option" : "+ Add add-on"}
+                    </button>
+                  </section>
+                ))}
+
+                {draft.enabled.questions ? (
+                  <section className="sp-card" aria-label="Questions">
+                    <div className="sp-cardhead">
+                      <h2>Questions</h2>
+                      <button type="button" className="sp-secondary" onClick={() => setQuestionsOpen((value) => !value)}>
+                        {questionsOpen ? "Done" : `Edit (${draft.questions.length})`}
+                      </button>
+                    </div>
+                    {questionsOpen
+                      ? draft.questions.map((question) => (
+                          <div key={question.id}>
+                            <label className="sp-field">
+                              Question
+                              <input
+                                value={question.name}
+                                onChange={(event) =>
+                                  patch({
+                                    questions: draft.questions.map((row) =>
+                                      row.id === question.id ? { ...row, name: event.target.value } : row,
+                                    ),
+                                  })
+                                }
+                              />
+                            </label>
+                            <label className="sp-field">
+                              Answer type
+                              <select
+                                value={question.kind}
+                                onChange={(event) =>
+                                  patch({
+                                    questions: draft.questions.map((row) =>
+                                      row.id === question.id ? { ...row, kind: event.target.value as QuestionKind } : row,
+                                    ),
+                                  })
+                                }
+                              >
+                                <option value="many">Checkboxes</option>
+                                <option value="one">Choose one</option>
+                                <option value="text">Written answer</option>
+                              </select>
+                            </label>
+                            {question.kind === "text"
+                              ? null
+                              : question.answers.map((answer, index) => (
+                                  <div className="sp-inputgrid" key={answer.id}>
+                                    <label className="sp-field">
+                                      Answer {index + 1}
+                                      <input
+                                        value={answer.name}
+                                        onChange={(event) =>
+                                          patch({
+                                            questions: draft.questions.map((row) =>
+                                              row.id === question.id
+                                                ? {
+                                                    ...row,
+                                                    answers: row.answers.map((item) =>
+                                                      item.id === answer.id ? { ...item, name: event.target.value } : item,
+                                                    ),
+                                                  }
+                                                : row,
+                                            ),
+                                          })
+                                        }
+                                      />
+                                    </label>
+                                    <label className="sp-field">
+                                      Extra ({tenant.currency})
+                                      <input
+                                        inputMode="decimal"
+                                        value={answer.price}
+                                        onChange={(event) =>
+                                          patch({
+                                            questions: draft.questions.map((row) =>
+                                              row.id === question.id
+                                                ? {
+                                                    ...row,
+                                                    answers: row.answers.map((item) =>
+                                                      item.id === answer.id ? { ...item, price: event.target.value } : item,
+                                                    ),
+                                                  }
+                                                : row,
+                                            ),
+                                          })
+                                        }
+                                      />
+                                    </label>
+                                  </div>
+                                ))}
+                          </div>
+                        ))
+                      : null}
+                    {questionsOpen ? (
+                      <button
+                        type="button"
+                        className="sp-textbtn"
+                        onClick={() =>
+                          patch({
+                            questions: [
+                              ...draft.questions,
+                              {
+                                id: newId(),
+                                name: "",
+                                kind: "many",
+                                answers: [
+                                  { id: newId(), name: "", price: "0" },
+                                  { id: newId(), name: "", price: "0" },
+                                ],
+                              },
+                            ],
+                          })
+                        }
+                      >
+                        + Add question
+                      </button>
+                    ) : null}
+                  </section>
+                ) : null}
+
+                {draft.enabled.request ? (
+                  <section className="sp-card" aria-label="Customer photo">
+                    <div className="sp-cardhead">
+                      <h2>Customer photo</h2>
+                      <button type="button" className="sp-secondary" onClick={() => setPhotoOpen((value) => !value)}>
+                        {photoOpen ? "Done" : "Edit"}
+                      </button>
+                    </div>
+                    {photoOpen ? (
+                      <>
+                        <label className="sp-field">
+                          Upload prompt
+                          <input value={draft.photoPrompt} onChange={(event) => patch({ photoPrompt: event.target.value })} />
+                        </label>
+                        <label className="sp-check">
+                          <input
+                            type="checkbox"
+                            checked={draft.photoRequired}
+                            onChange={(event) => patch({ photoRequired: event.target.checked })}
+                          />
+                          Required
+                        </label>
+                      </>
+                    ) : null}
+                  </section>
+                ) : null}
+
+                {draft.enabled.notes ? (
+                  <section className="sp-card" aria-label="Notes">
+                    <div className="sp-cardhead">
+                      <h2>Notes</h2>
+                      <button type="button" className="sp-secondary" onClick={() => setNotesOpen((value) => !value)}>
+                        {notesOpen ? "Done" : "Edit"}
+                      </button>
+                    </div>
+                    {notesOpen ? (
+                      <label className="sp-field">
+                        Notes label
+                        <input value={draft.notesLabel} onChange={(event) => patch({ notesLabel: event.target.value })} />
+                      </label>
+                    ) : null}
+                  </section>
+                ) : null}
+
+                <div className="sp-savebar">
+                  <button
+                    type="button"
+                    className="sp-textbtn"
                     onClick={() =>
                       patch({
-                        addons: [...draft.addons, { id: crypto.randomUUID(), name: "", price: "0" }],
+                        groups: [...draft.groups, { id: newId(), name: "New group", mode: "many", items: [] }],
                       })
                     }
                   >
-                    Add add-on
+                    + Add group
                   </button>
-                </section>
-              ) : null}
-
-              {draft.enabled.questions ? (
-                <section className="sp-card" aria-labelledby="questions-heading">
-                  <h2 id="questions-heading">Questions</h2>
-                  <label className="sp-field">
-                    Question
-                    <input
-                      value={draft.question}
-                      onChange={(event) => patch({ question: event.target.value })}
-                    />
-                  </label>
-                  {draft.answers.map((answer, index) => (
-                    <label className="sp-field" key={answer.id}>
-                      Answer {index + 1}
-                      <input
-                        value={answer.name}
-                        onChange={(event) =>
-                          patch({
-                            answers: draft.answers.map((row) =>
-                              row.id === answer.id ? { ...row, name: event.target.value } : row,
-                            ),
-                          })
-                        }
-                      />
-                    </label>
-                  ))}
-                </section>
-              ) : null}
-
-              <div className="sp-actions">
-                <button type="button" className="sp-secondary" onClick={() => go(1)}>
-                  Step 1 · Setup
-                </button>
-                <button type="button" className="sp-primary" onClick={() => go(3)}>
-                  Continue to review
-                </button>
-              </div>
-            </>
-          ) : null}
-
-          {step === 3 ? (
-            <section className="sp-card sp-review" aria-labelledby="review-heading">
-              <h2 id="review-heading">Review service</h2>
-              <dl>
-                <div>
-                  <dt>Service</dt>
-                  <dd>{previewName}</dd>
+                  <span className="sp-muted">Local preview only</span>
+                  <button type="button" className="sp-primary" onClick={() => go(3)}>
+                    Continue to review
+                  </button>
                 </div>
-                <div>
-                  <dt>Price</dt>
-                  <dd>{draft.pricing === "ask" ? `Customer sets price, suggested ${previewPrice}` : previewPrice}</dd>
+              </>
+            ) : step === 3 ? (
+              <section className="sp-card sp-review" aria-labelledby="review-heading">
+                <h2 id="review-heading">Review selection</h2>
+                <p className="sp-tip">Preview for {previewDate} · {serviceName || "Service"}</p>
+                <dl>
+                  <div><dt>Service</dt><dd>{serviceName}</dd></div>
+                  <div>
+                    <dt>Price</dt>
+                    <dd>
+                      {namedOptions[0]?.pricing === "ask" && draft.enabled.price
+                        ? `Customer sets price, suggested ${money(optionPrice(namedOptions[0], true, tenant.currency))}`
+                        : money(selectedBase)}
+                    </dd>
+                  </div>
+                  <div><dt>Duration</dt><dd>{savedDuration(namedOptions[0]?.durationMinutes ?? "60")} minutes</dd></div>
+                  <div>
+                    <dt>Description</dt>
+                    <dd>{draft.enabled.description ? namedOptions[0]?.description.trim() || "No description." : "No description."}</dd>
+                  </div>
+                  <div>
+                    <dt>Options</dt>
+                    <dd>{namedOptions.map((item) => item.name).join(", ") || "None"}</dd>
+                  </div>
+                  <div><dt>Saved where</dt><dd>This workspace only. Not saved to a server.</dd></div>
+                </dl>
+                <p className="sp-tip">Local preview only. No booking, redemption or payment is submitted. The saved service is not saved to a server.</p>
+                <div className="sp-actions">
+                  <button type="button" className="sp-secondary" onClick={() => setStep(2)}>Back to details</button>
+                  <button type="button" className="sp-primary" onClick={save} disabled={saving}>Save</button>
                 </div>
-                <div>
-                  <dt>Duration</dt>
-                  <dd>{draft.durationMinutes || "60"} minutes</dd>
-                </div>
-                <div>
-                  <dt>Description</dt>
-                  <dd>{draft.description.trim() || "No description."}</dd>
-                </div>
-                <div>
-                  <dt>Add-ons</dt>
-                  <dd>{selectedAddons.length ? selectedAddons.map((addon) => addon.name).join(", ") : "None"}</dd>
-                </div>
-                <div>
-                  <dt>Saved where</dt>
-                  <dd>This workspace only. Not saved to a server.</dd>
-                </div>
-              </dl>
-              <div className="sp-actions">
-                <button type="button" className="sp-secondary" onClick={() => go(2)}>
-                  Back to details
-                </button>
-                <button type="button" className="sp-primary" onClick={save}>
-                  Save
-                </button>
-              </div>
-            </section>
-          ) : null}
+              </section>
+            ) : null}
         </div>
 
-        <aside className="sp-preview" aria-label="Live preview">
-          <h2>Live preview</h2>
-          <div className="sp-preview-card">
-            {draft.enabled.title ? <h3>{previewName}</h3> : null}
-            <div className="sp-mode">
-              <strong>Service options</strong>
-              <span>Choose one</span>
-            </div>
-            <div className="sp-option" data-selected="true">
-              <span>
-                <strong>{draft.optionName.trim() || previewName}</strong>
-                {draft.enabled.description && draft.description.trim() ? <small> {draft.description}</small> : null}
-              </span>
-              <span>{draft.pricing === "ask" ? "Your price" : previewPrice}</span>
-            </div>
-            {selectedAddons.length > 0 ? (
-              <div className="sp-mode">
-                <strong>Add-ons</strong>
-                <span>Choose multiple</span>
+          <aside className="sp-preview" aria-label="Live preview">
+            <div className="sp-preview-head">
+              <h2>Live preview</h2>
+              <div className="sp-devices">
+                <button type="button" aria-pressed={!phone} onClick={() => setPhone(false)}>Full-width preview</button>
+                <button type="button" aria-pressed={phone} onClick={() => setPhone(true)}>Mobile preview</button>
               </div>
-            ) : null}
-            {selectedAddons.map((addon) => (
-              <div className="sp-option" key={addon.id}>
-                <span>{addon.name}</span>
-                <span>+{fmtMoney(tenant, { amount: dollarsToMinor(addon.price), currency: tenant.currency })}</span>
-              </div>
-            ))}
-            {draft.enabled.questions && draft.question.trim() ? (
-              <div>
-                <strong>{draft.question}</strong>
-                {questionAnswers.map((answer) => (
-                  <p key={answer.id} className="sp-muted">
-                    {answer.name}
-                  </p>
-                ))}
-              </div>
-            ) : null}
-            {draft.enabled.photo && draft.photoUpload ? <p>Customer photo requested</p> : null}
-            <div className="sp-total">
-              <span>Total</span>
-              <span>{previewPrice}</span>
             </div>
-            {step === 2 ? (
-              <button type="button" className="sp-primary" onClick={() => go(3)}>
-                Review selection
-              </button>
-            ) : null}
-          </div>
-          <p className="sp-muted">Changes update this preview as you type. Nothing here is saved to a server.</p>
-        </aside>
+            <label className="sp-field">
+              Preview date
+              <input type="date" value={previewDate} onChange={(event) => setPreviewDate(event.target.value)} />
+            </label>
+            {previewCard}
+            <p className="sp-muted">Changes update this preview as you type. Nothing here is saved to a server.</p>
+          </aside>
       </div>
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (!file || !uploadFor) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === "string") updateOption(uploadFor, { image: reader.result });
+          };
+          reader.readAsDataURL(file);
+          event.target.value = "";
+        }}
+      />
     </div>
   );
 }
