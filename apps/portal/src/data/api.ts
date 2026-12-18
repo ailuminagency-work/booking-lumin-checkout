@@ -127,6 +127,81 @@ export function adoptTemplate(
   return service;
 }
 
+export interface NewServiceDraft {
+  name: string;
+  description: string;
+  /** Price in integer minor units. */
+  basePrice: number;
+  durationMinutes: number;
+  addons: { name: string; price: number }[];
+  question?: { prompt: string; answers: { label: string; priceDelta: number }[] };
+}
+
+function localId(): string {
+  return crypto.randomUUID();
+}
+
+/**
+ * Save a service in the in-memory portal store. This never calls a server.
+ * The saved row is visible in this workspace until the page is reloaded.
+ */
+export function createService(
+  ctx: TenantContext,
+  draft: NewServiceDraft,
+  store: PortalStore = appStore,
+): Service {
+  const tenant = getTenant(ctx, store);
+  const name = draft.name.trim();
+  if (!name) throw new Error("A service needs a name");
+  const durationMinutes = Math.max(5, Math.round(draft.durationMinutes));
+  const addons = draft.addons
+    .map((addon) => ({
+      id: localId(),
+      name: addon.name.trim(),
+      price: Math.max(0, Math.round(addon.price)),
+    }))
+    .filter((addon) => addon.name.length > 0);
+  const answers = (draft.question?.answers ?? [])
+    .map((answer) => ({
+      id: localId(),
+      label: answer.label.trim(),
+      priceDelta: Math.max(0, Math.round(answer.priceDelta)),
+      priceMultiplierBp: 10000,
+    }))
+    .filter((answer) => answer.label.length > 0);
+  const prompt = draft.question?.prompt.trim() ?? "";
+  const questions =
+    prompt && answers.length > 0
+      ? [
+          {
+            id: localId(),
+            prompt,
+            kind: "multi_choice" as const,
+            required: false,
+            choices: answers,
+          },
+        ]
+      : [];
+  const service: Service = {
+    id: localId(),
+    tenantId: ctx.tenantId,
+    archetype: addons.length > 0 || questions.length > 0 ? "configurable" : "simple",
+    name,
+    description: draft.description.trim(),
+    currency: tenant.currency,
+    basePrice: Math.max(0, Math.round(draft.basePrice)),
+    durationMinutes,
+    items: [],
+    addons,
+    questions,
+    taxRateBp: 0,
+    active: true,
+  };
+  store.services.push(service);
+  store.notify();
+  return service;
+}
+
 /** Lowest meaningful "from" price for a service card. Integer minor units. */
 export function servicePriceFrom(service: Service): Money {
   if (service.archetype === "rental" && service.rental) {

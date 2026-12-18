@@ -36,9 +36,15 @@ export function ServicesPage() {
   return (
     <div>
       <LxHeader
-        title="Services"
-        subtitle="What customers can book. Archetypes are flow presets over one shared service model."
+        title="Services & Pricing"
+        subtitle="Services and prices customers can book. New services stay in this workspace and are not saved to a server."
       >
+        <Link className="btn btn-primary" to="/services/new">
+          Create a service
+        </Link>
+        <Link className="btn btn-secondary" to="/services/new">
+          Pricing
+        </Link>
         <Link className="btn btn-secondary" to="/services/templates">
           Templates
         </Link>
@@ -47,8 +53,12 @@ export function ServicesPage() {
         </Link>
       </LxHeader>
 
+      <p className="note-banner" role="note">
+        Saved services stay in this workspace only. They are not saved to a server.
+      </p>
+
       {services.length === 0 ? (
-        <EmptyState title="No services configured" hint="Service creation ships with the backend." />
+        <EmptyState title="No services configured" hint="Create a service to add it to this list." />
       ) : (
         <>
           <LxToolbar>
@@ -98,7 +108,7 @@ export function ServicesPage() {
           {rows.length === 0 ? (
             <p className="lx-muted">No offering matches these filters.</p>
           ) : (
-            <LxTable columns={["Offering", "Pricing model", "Duration", "Price from", "Status", ""]}>
+            <LxTable columns={["Service", "Price", "Duration", "Pricing model", "Status", ""]}>
               {rows.map((s) => (
                 <tr key={s.id} className={s.active ? "" : "service-inactive"}>
                   <td>
@@ -114,9 +124,9 @@ export function ServicesPage() {
                       </span>
                     </span>
                   </td>
-                  <td>{ARCHETYPE_LABELS[s.archetype]}</td>
-                  <td className="num">{s.durationMinutes} min</td>
                   <td className="num">{fmtMoney(tenant, servicePriceFrom(s))}</td>
+                  <td className="num">{s.durationMinutes} min</td>
+                  <td>{ARCHETYPE_LABELS[s.archetype]}</td>
                   <td>
                     <LxPill tone={s.active ? "green" : "grey"}>{s.active ? "Active" : "Inactive"}</LxPill>
                   </td>
@@ -138,8 +148,8 @@ export function ServicesPage() {
           )}
           <p className="lx-muted">
             Activation controls whether the offering appears for new bookings in this workspace. It
-            does not change an existing reservation or its recorded price. Service creation ships
-            with the backend.
+            does not change an existing reservation or its recorded price. Created services are kept
+            in this workspace only and are not saved to a server.
           </p>
         </>
       )}

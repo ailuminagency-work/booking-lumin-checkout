@@ -1,0 +1,261 @@
+.sp-builder {
+  display: grid;
+  gap: 18px;
+  color: #1b1747;
+  --sp-accent: #5729e9;
+}
+
+.sp-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sp-stepno {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--sp-accent);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 750;
+}
+
+.sp-setuplink {
+  color: var(--sp-accent);
+  font-weight: 700;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+.sp-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.sp-kicker {
+  margin: 0;
+  color: #5b3df5;
+  font-weight: 700;
+  font-size: 0.82rem;
+}
+
+.sp-top h1 {
+  margin: 4px 0 0;
+  font-size: 1.7rem;
+}
+
+.sp-steps {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sp-steps button {
+  border: 1px solid #dcdff0;
+  background: #fff;
+  border-radius: 999px;
+  padding: 6px 12px;
+  color: #5f6389;
+}
+
+.sp-steps button[aria-current="step"] {
+  background: var(--sp-accent);
+  border-color: transparent;
+  color: #fff;
+}
+
+.sp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(280px, 0.95fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.sp-card {
+  background: #fff;
+  border: 1px solid #e3e5f2;
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: 0 1px 2px rgb(27 23 71 / 5%), 0 8px 20px rgb(27 23 71 / 4%);
+}
+
+.sp-card + .sp-card {
+  margin-top: 12px;
+}
+
+.sp-card h2,
+.sp-preview h2 {
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+}
+
+.sp-field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-weight: 650;
+}
+
+.sp-field input,
+.sp-field select,
+.sp-field textarea {
+  font: inherit;
+  font-weight: 500;
+  border: 1px solid #8286a6;
+  border-radius: 10px;
+  padding: 9px 11px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.sp-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.sp-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 8px;
+}
+
+.sp-layout {
+  display: grid;
+  gap: 8px;
+}
+
+.sp-layout label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid #e3e5f2;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.sp-addon {
+  display: grid;
+  grid-template-columns: 1fr 120px auto;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sp-preview {
+  background: linear-gradient(#f7f5ff, #f3f4fb);
+  border: 1px solid #e3e5f2;
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.sp-preview-card {
+  background: #fff;
+  border: 1px solid #e4e0f6;
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.sp-preview-card h3 {
+  margin: 0 0 8px;
+}
+
+.sp-option {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid #e3e5f2;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 8px 0;
+}
+
+.sp-option[data-selected="true"] {
+  border-color: var(--sp-accent);
+  background: #f7f4ff;
+}
+
+.sp-total {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 750;
+  margin-top: 12px;
+  color: var(--sp-accent);
+}
+
+.sp-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.sp-primary {
+  background: var(--sp-accent);
+  color: #fff;
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-weight: 700;
+  width: auto;
+}
+
+.sp-preview .sp-primary {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.sp-mode {
+  display: flex;
+  justify-content: space-between;
+  color: #5f6389;
+  font-size: 0.85rem;
+  margin: 8px 0;
+}
+
+.sp-secondary {
+  background: #fff;
+  color: #1b1747;
+  border: 1px solid #dcdff0;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.sp-muted {
+  color: #5f6389;
+  margin: 0;
+}
+
+.sp-review dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.sp-review dt {
+  color: #5f6389;
+  font-size: 0.85rem;
+}
+
+.sp-review dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+@media (max-width: 900px) {
+  .sp-grid,
+  .sp-row,
+  .sp-addon {
+    grid-template-columns: 1fr;
+  }
+}

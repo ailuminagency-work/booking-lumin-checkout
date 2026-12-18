@@ -121,11 +121,17 @@ describe("Portal navigation migration", () => {
     expect(await screen.findByTestId("template-catalog")).toBeInTheDocument();
     templates.unmount();
     portal("/services/new");
-    expect(screen.getByRole("heading", { name: "Create service" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("not available yet");
+    expect(await screen.findByRole("heading", { name: "Setup" })).toBeInTheDocument();
+    expect(screen.getAllByRole("note").some((note) => note.textContent?.includes("not saved to a server"))).toBe(true);
   });
 
-  it.each(["/pricing", "/invoices", "/calendar/map", "/embed/flows/new"])("does not invent working controls for %s", path => {
+  it("opens the pricing builder from the pricing path", async () => {
+    portal("/pricing");
+    expect(await screen.findByRole("heading", { name: "Setup" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Live preview")).toBeInTheDocument();
+  });
+
+  it.each(["/invoices", "/calendar/map", "/embed/flows/new"])("does not invent working controls for %s", path => {
     portal(path);
     expect(screen.getByRole("status")).toHaveTextContent("not available yet");
     expect(within(screen.getByRole("main")).queryByRole("button")).not.toBeInTheDocument();
