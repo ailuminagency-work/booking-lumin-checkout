@@ -419,6 +419,67 @@ describe("services and pricing builder", () => {
     expect(review).not.toHaveTextContent("/month");
   });
 
+  it("carries the current add-on selection across mode switches", () => {
+    renderCatalog();
+    openDetails();
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Interior Detail" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add add-on" }));
+    fireEvent.change(screen.getByLabelText("Add-on name"), { target: { value: "Wax" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add add-on" }));
+    fireEvent.change(screen.getByLabelText("Add-on name"), { target: { value: "Ozone" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "15" } });
+    fireEvent.click(screen.getByLabelText("Wax"));
+    fireEvent.change(screen.getByLabelText("Selection for Add-ons"), { target: { value: "qty" } });
+    fireEvent.click(screen.getByRole("button", { name: "More Ozone" }));
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("Total$125.00");
+    fireEvent.change(screen.getByLabelText("Selection for Add-ons"), { target: { value: "one" } });
+    expect(screen.getByLabelText("Wax")).toBeChecked();
+    expect(screen.getByLabelText("Ozone")).not.toBeChecked();
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("Total$110.00");
+  });
+
+  it("keeps an available add-on when choose one drops an unavailable selection", () => {
+    renderCatalog();
+    openDetails();
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Interior Detail" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add add-on" }));
+    fireEvent.change(screen.getByLabelText("Add-on name"), { target: { value: "Wax" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add add-on" }));
+    fireEvent.change(screen.getByLabelText("Add-on name"), { target: { value: "Ozone" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "15" } });
+    fireEvent.click(screen.getByLabelText("Wax"));
+    fireEvent.click(screen.getByLabelText("Ozone"));
+    fireEvent.click(screen.getByRole("button", { name: /Wax/ }));
+    fireEvent.click(screen.getByText("Additional settings"));
+    fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "paused" } });
+    fireEvent.change(screen.getByLabelText("Selection for Add-ons"), { target: { value: "one" } });
+    expect(screen.getByLabelText("Ozone")).toBeChecked();
+    expect(screen.getByLabelText("Live preview")).toHaveTextContent("Total$115.00");
+  });
+
+  it("omits a subscription suffix when tied starting prices bill differently", () => {
+    const store = createStore();
+    renderCatalog(store);
+    openDetails();
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Flat wash" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "50" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add service option" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Club wash" } });
+    fireEvent.change(screen.getByLabelText("Pricing"), { target: { value: "plan" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const row = screen.getByRole("row", { name: /Flat wash/ });
+    expect(within(row).getByText("from $50.00")).toBeInTheDocument();
+    expect(within(row).queryByText("from $50.00/month")).not.toBeInTheDocument();
+  });
+
   it("keeps a created service on this tenant only", () => {
     const store = createStore();
     const created = createService(

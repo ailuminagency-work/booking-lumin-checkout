@@ -842,26 +842,38 @@ export function ServiceBuilderPage() {
                           value={group.mode}
                           onChange={(event) => {
                             const mode = event.target.value as GroupMode;
+                            const previous = group.mode;
                             patch({
                               groups: draft.groups.map((row) => (row.id === group.id ? { ...row, mode } : row)),
                             });
-                            if (mode !== "one") return;
-                            if (group.id === "base") {
-                              const keep = group.items.find((item) => (selected[item.id] ?? 0) > 0)?.id;
-                              setSelected((current) => {
-                                const next = { ...current };
-                                for (const item of group.items) delete next[item.id];
-                                if (keep) next[keep] = 1;
-                                return next;
-                              });
-                              return;
-                            }
-                            const keep = group.items.find((item) => addonOn[item.id] || (selected[item.id] ?? 0) > 0)?.id;
-                            setAddonOn((current) => {
+                            const shown = group.items.filter((item) => {
+                              if (optionReason(item, group)) return false;
+                              if (group.id === "base" || previous === "qty") return (selected[item.id] ?? 0) > 0;
+                              return Boolean(addonOn[item.id]);
+                            });
+                            const kept = mode === "one" ? shown.slice(0, 1) : shown;
+                            setSelected((current) => {
                               const next = { ...current };
-                              for (const item of group.items) next[item.id] = item.id === keep;
+                              for (const item of group.items) delete next[item.id];
+                              if (group.id === "base" || mode === "qty") {
+                                for (const item of kept) {
+                                  next[item.id] =
+                                    mode === "qty" && previous === "qty"
+                                      ? (selected[item.id] ?? startAt(item, { ...group, mode }))
+                                      : mode === "qty"
+                                        ? startAt(item, { ...group, mode })
+                                        : 1;
+                                }
+                              }
                               return next;
                             });
+                            if (group.id !== "base") {
+                              setAddonOn((current) => {
+                                const next = { ...current };
+                                for (const item of group.items) next[item.id] = mode !== "qty" && kept.some((row) => row.id === item.id);
+                                return next;
+                              });
+                            }
                           }}
                         >
                           <option value="one">Choose one</option>

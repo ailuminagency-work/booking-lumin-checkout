@@ -16,24 +16,25 @@ function withPeriod(amount: string, period: "week" | "month" | "year" | undefine
   return period ? `${amount}/${period}` : amount;
 }
 
+function sharedStartingPeriod(items: { id: string; unitPrice: number }[], amount: number): "week" | "month" | "year" | undefined {
+  const tied = items.filter((item) => item.unitPrice === amount);
+  if (tied.length === 0) return undefined;
+  const periods = tied.map((item) => serviceItemSubscriptionPeriod(item.id));
+  return periods.every((period) => period === periods[0]) ? periods[0] : undefined;
+}
+
 function priceLabel(tenant: ReturnType<typeof getTenant>, service: Parameters<typeof servicePriceFrom>[0]): string {
   if (serviceCustomerSetsPrice(service.id)) return "Customer sets price";
   const fixedItems = service.items.filter((item) => !serviceItemCustomerSetsPrice(item.id));
   const mixedCustomerPrice = service.items.length > 0 && fixedItems.length > 0 && fixedItems.length < service.items.length;
-  const cheapestFixed = mixedCustomerPrice
-    ? fixedItems.reduce((best, item) => (item.unitPrice < best.unitPrice ? item : best))
-    : null;
-  const from = cheapestFixed
-    ? { amount: cheapestFixed.unitPrice, currency: service.currency }
+  const startingItems = mixedCustomerPrice ? fixedItems : service.items;
+  const from = mixedCustomerPrice
+    ? { amount: Math.min(...fixedItems.map((item) => item.unitPrice)), currency: service.currency }
     : servicePriceFrom(service);
-  const pricedItem = cheapestFixed
-    ?? (service.archetype === "cart"
-      ? service.items.reduce<(typeof service.items)[number] | null>(
-          (best, item) => (!best || item.unitPrice < best.unitPrice ? item : best),
-          null,
-        )
-      : null);
-  const period = pricedItem ? serviceItemSubscriptionPeriod(pricedItem.id) : serviceSubscriptionPeriod(service.id);
+  const period =
+    service.archetype === "cart" && startingItems.length > 0
+      ? sharedStartingPeriod(startingItems, from.amount)
+      : serviceSubscriptionPeriod(service.id);
   const amount = withPeriod(fmtMoney(tenant, from), period);
   return priceIsStartingAmount(service) || mixedCustomerPrice ? `from ${amount}` : amount;
 }
