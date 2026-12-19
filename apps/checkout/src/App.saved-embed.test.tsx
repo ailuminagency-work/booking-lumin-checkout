@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { publishEmbedService, remainingOnDay, type SavedEmbedService } from "../../portal/src/demo-embed/catalog";
+import { publishEmbedService, remainingOnDay, resetDemoEmbedCatalogMemory, type SavedEmbedService } from "../../portal/src/demo-embed/catalog";
 import { clearEmbedCatalogShare } from "../../portal/src/demo-embed/catalogShare";
 import { resetDemoDailyBookingMemory } from "../../portal/src/demo-onboarding/dailyAvailabilityShare";
 
@@ -76,6 +76,7 @@ function sampleService(): SavedEmbedService {
 beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
+  resetDemoEmbedCatalogMemory();
   clearEmbedCatalogShare();
   document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
   resetDemoDailyBookingMemory();

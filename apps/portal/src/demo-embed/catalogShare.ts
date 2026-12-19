@@ -89,12 +89,28 @@ function fitShare(share: EmbedCatalogShare): EmbedCatalogShare | null {
   return null;
 }
 
+let shareRevision = 0;
+let lastPublished = "";
+
+function nextRevision(): number {
+  shareRevision += 1;
+  return shareRevision;
+}
+
 /** Publish the saved catalog so the checkout app can show the same card. */
 export function publishEmbedCatalogShare(share: EmbedCatalogShare): void {
   if (typeof document === "undefined") return;
+  const services = share.services.filter(isSavedService);
+  const fingerprint = JSON.stringify({
+    latestId: share.latestId,
+    services: services.map(({ savedAt: _savedAt, ...row }) => row),
+  });
+  if (fingerprint === lastPublished) return;
+  lastPublished = fingerprint;
   void postEmbedCatalogShare({
     latestId: share.latestId,
-    services: share.services.filter(isSavedService),
+    services,
+    revision: nextRevision(),
   });
   const fitted = fitShare(share);
   if (!fitted) {
@@ -152,7 +168,8 @@ export function clearEmbedCatalogShare(): void {
     clearCookie(`${DEMO_EMBED_CATALOG_CHUNK_PREFIX}${index}`);
   }
   clearCookie(DEMO_EMBED_CATALOG_META_COOKIE);
-  void postEmbedCatalogShare(emptyShare());
+  lastPublished = "";
+  void postEmbedCatalogShare({ ...emptyShare(), revision: nextRevision() });
 }
 
 const SHARE_PATH = "/__demo/embed-catalog";
@@ -164,9 +181,15 @@ function localShareOrigin(): string | null {
   return `${window.location.protocol}//${host}:5174`;
 }
 
-function postEmbedCatalogShare(share: EmbedCatalogShare): Promise<void> {
+function shareFetchAllowed(): boolean {
+  if (typeof fetch !== "function") return false;
+  if (import.meta.env.MODE !== "test") return true;
+  return Boolean((globalThis as { __luminAllowEmbedShareFetch?: boolean }).__luminAllowEmbedShareFetch);
+}
+
+function postEmbedCatalogShare(share: EmbedCatalogShare & { revision?: number }): Promise<void> {
   const origin = localShareOrigin();
-  if (!origin || import.meta.env.MODE === "test" || typeof fetch !== "function") return Promise.resolve();
+  if (!origin || !shareFetchAllowed()) return Promise.resolve();
   return fetch(`${origin}${SHARE_PATH}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -177,12 +200,13 @@ function postEmbedCatalogShare(share: EmbedCatalogShare): Promise<void> {
   );
 }
 
-/** Checkout reads this when a photo makes the cookie share too large. Null means the local share was unreachable. */
+/** Checkout reads this when a photo makes the cookie share too large. Null means the local share was unreachable or not published yet. */
 export async function fetchEmbedCatalogShare(): Promise<EmbedCatalogShare | null> {
   const origin = localShareOrigin();
-  if (!origin || import.meta.env.MODE === "test" || typeof fetch !== "function") return null;
+  if (!origin || !shareFetchAllowed()) return null;
   try {
     const response = await fetch(`${origin}${SHARE_PATH}`);
+    if (response.status === 404) return null;
     if (!response.ok) return null;
     const parsed = (await response.json()) as Partial<EmbedCatalogShare>;
     const services = Array.isArray(parsed.services) ? parsed.services.filter(isSavedService) : [];

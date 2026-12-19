@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createService, listServices, serviceImage, setServiceActive, setServiceImage } from "../data/api";
 import { createStore, demoContext } from "../data/mockTenant";
-import { listSavedEmbedServices, publishEmbedService, syncEmbedCatalogFromStore, type SavedEmbedService } from "../demo-embed/catalog";
+import {
+  latestSavedEmbedService,
+  listSavedEmbedServices,
+  loadSharedEmbedCatalog,
+  publishEmbedService,
+  resetDemoEmbedCatalogMemory,
+  syncEmbedCatalogFromStore,
+  type SavedEmbedService,
+} from "../demo-embed/catalog";
+import { clearEmbedCatalogShare, publishEmbedCatalogShare } from "../demo-embed/catalogShare";
 import { saveDemoPortalServices } from "../demo-onboarding/demoPortalPersist";
 import { applyDemoServiceScope } from "../demo-onboarding/scopeStore";
 
@@ -10,7 +19,11 @@ const PIXEL =
 
 afterEach(() => {
   localStorage.clear();
+  resetDemoEmbedCatalogMemory();
+  clearEmbedCatalogShare();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  delete (globalThis as { __luminAllowEmbedShareFetch?: boolean }).__luminAllowEmbedShareFetch;
 });
 
 function savedCard(id: string): SavedEmbedService {
@@ -138,5 +151,45 @@ describe("embed catalog sync", () => {
       throw new Error("quota");
     });
     expect(() => saveDemoPortalServices(store)).not.toThrow();
+  });
+
+  it("keeps a cookie catalog when the local share file is missing", async () => {
+    const service = savedCard("svc-interior");
+    publishEmbedCatalogShare({ latestId: service.id, services: [service] });
+    localStorage.clear();
+    resetDemoEmbedCatalogMemory();
+    (globalThis as { __luminAllowEmbedShareFetch?: boolean }).__luminAllowEmbedShareFetch = true;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 404 })));
+    await expect(loadSharedEmbedCatalog()).resolves.toBe(true);
+    expect(latestSavedEmbedService()?.draft.title).toBe("Interior Detail");
+    expect(latestSavedEmbedService()?.draft.groups[0]?.items[0]?.image).toBe(PIXEL);
+  });
+
+  it("clears checkout when the owner publishes an empty share", async () => {
+    const service = savedCard("svc-interior");
+    publishEmbedService(service);
+    (globalThis as { __luminAllowEmbedShareFetch?: boolean }).__luminAllowEmbedShareFetch = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ latestId: null, services: [] }), { status: 200 })),
+    );
+    clearEmbedCatalogShare();
+    await expect(loadSharedEmbedCatalog()).resolves.toBe(false);
+    expect(listSavedEmbedServices()).toEqual([]);
+  });
+
+  it("still shows a large saved catalog when checkout storage is full", async () => {
+    const service = savedCard("svc-interior");
+    service.draft.groups[0]!.items[0]!.image = `data:image/jpeg;base64,${"A".repeat(200)}`;
+    (globalThis as { __luminAllowEmbedShareFetch?: boolean }).__luminAllowEmbedShareFetch = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ latestId: service.id, services: [service] }), { status: 200 })),
+    );
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation((key) => {
+      if (String(key).startsWith("lumin.demo.embed-")) throw new Error("quota");
+    });
+    await expect(loadSharedEmbedCatalog()).resolves.toBe(true);
+    expect(latestSavedEmbedService()?.draft.groups[0]?.items[0]?.image).toContain("data:image/jpeg");
   });
 });

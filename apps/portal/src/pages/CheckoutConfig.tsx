@@ -18,10 +18,13 @@ export function CheckoutConfigPage() {
   const { ctx, store } = usePortal();
   const settings = getCheckoutSettings(ctx, store);
   const tenant = getTenant(ctx, store);
-  syncEmbedCatalogFromStore(ctx, store);
+  const [previewTick, setPreviewTick] = useState(0);
+  useEffect(() => {
+    syncEmbedCatalogFromStore(ctx, store);
+    setPreviewTick((tick) => tick + 1);
+  }, [ctx, store]);
   const saved = latestSavedEmbedService();
   const previewDate = localDay(saved?.timezone ?? tenant.timezone);
-  const [, setPreviewTick] = useState(0);
   useEffect(() => {
     const refresh = () => setPreviewTick((tick) => tick + 1);
     const timer = window.setInterval(refresh, 1000);
@@ -31,6 +34,7 @@ export function CheckoutConfigPage() {
       window.removeEventListener("focus", refresh);
     };
   }, []);
+  void previewTick;
   const basePath = import.meta.env.BASE_URL || "/";
   const embedPath =
     typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
