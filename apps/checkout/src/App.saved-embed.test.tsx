@@ -116,7 +116,8 @@ describe("checkout saved service embed", () => {
     publishEmbedService(service);
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Book now" }));
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    expect(screen.queryByLabelText("Date")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^December 21, 2026,/ }));
     fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Alex Rivera" } });
