@@ -30,6 +30,10 @@ type Answers = {
   pickupLocation: string;
   time: string;
   minute: number;
+  pickupTime: string;
+  pickupMinute: number;
+  returnTime: string;
+  returnMinute: number;
   name: string;
   email: string;
   phone: string;
@@ -46,16 +50,31 @@ const empty = (): Answers => ({
   pickupLocation: "",
   time: "",
   minute: 0,
+  pickupTime: "",
+  pickupMinute: 0,
+  returnTime: "",
+  returnMinute: 0,
   name: "",
   email: "",
   phone: "",
 });
 
-function rentalPeriodsFor(service: Service, pickup: string, back: string): number | null {
+function rentalUsesTimes(service: Service): boolean {
+  return !!service.rental && service.rental.periodMinutes % 1440 !== 0;
+}
+
+function rentalPeriodsFor(
+  service: Service,
+  pickup: string,
+  back: string,
+  pickupMinute = 0,
+  returnMinute = 0,
+): number | null {
   const rental = service.rental;
   if (!rental || !pickup || !back) return null;
-  const start = Date.parse(`${pickup}T00:00:00Z`);
-  const end = Date.parse(`${back}T00:00:00Z`);
+  const timed = rentalUsesTimes(service);
+  const start = Date.parse(`${pickup}T00:00:00Z`) + (timed ? pickupMinute * 60_000 : 0);
+  const end = Date.parse(`${back}T00:00:00Z`) + (timed ? returnMinute * 60_000 : 0);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
   const span = end - start;
   if (span % (rental.periodMinutes * 60_000) !== 0) return null;
@@ -103,7 +122,7 @@ export function JourneyWalkthrough({
   const index = found >= 0 ? found : 0;
   const step = steps[index];
   const today = localDay(tenant.timezone);
-  const periods = rentalPeriodsFor(service, answers.date, answers.returnDate) ?? 0;
+  const periods = rentalPeriodsFor(service, answers.date, answers.returnDate, answers.pickupMinute, answers.returnMinute) ?? 0;
   const priced = journeyPrice(service, selectionAnswers(service, answers), answers.addons, answers.items, periods);
   const total = formatMoney(money(priced.total, service.currency));
   const rental = service.archetype === "rental";
@@ -134,12 +153,20 @@ export function JourneyWalkthrough({
     }
     if (current.kind === "pickup_location" && current.required && !answers.pickupLocation.trim()) return "Enter the pickup location.";
     if (current.kind === "pickup_date" && !answers.date) return "Choose a pickup date.";
-    if (current.kind === "return_date" && !rentalPeriodsFor(service, answers.date, answers.returnDate)) {
+    if (current.kind === "pickup_time" && current.required && !answers.pickupTime) return "Choose a pickup time.";
+    if (current.kind === "return_date" && !answers.returnDate) return "Choose a return date.";
+    if (current.kind === "return_date" && !rentalUsesTimes(service) && !rentalPeriodsFor(service, answers.date, answers.returnDate)) {
       return "Choose a return date within this rental's limits.";
     }
-    if ((current.kind === "pickup_time" || current.kind === "return_time") && current.required && !answers.time) return "Choose a time.";
+    if (current.kind === "return_date" && rentalUsesTimes(service) && answers.returnDate < answers.date) {
+      return "Choose a return date on or after the pickup date.";
+    }
+    if (current.kind === "return_time" && current.required && !answers.returnTime) return "Choose a return time.";
+    if (current.kind === "return_time" && !rentalPeriodsFor(service, answers.date, answers.returnDate, answers.pickupMinute, answers.returnMinute)) {
+      return "Choose a return time within this rental's limits.";
+    }
     if (current.kind === "driver" && current.required && !answers.name.trim()) return "Enter the renter name.";
-    if (current.kind === "availability" && rental && !rentalPeriodsFor(service, answers.date, answers.returnDate)) {
+    if (current.kind === "availability" && rental && !rentalPeriodsFor(service, answers.date, answers.returnDate, answers.pickupMinute, answers.returnMinute)) {
       return "Choose a pickup date and a return date.";
     }
     if (current.kind === "availability" && !rental && (!answers.date || !answers.time)) return "Choose a day and a time.";
@@ -162,10 +189,16 @@ export function JourneyWalkthrough({
     }
     setError("");
     if (step.kind === "payment") {
+      const missing = steps.find((row) => row.kind !== "payment" && row.kind !== "confirmation" && canContinue(row));
+      if (missing) {
+        setStepId(missing.id);
+        setError(canContinue(missing));
+        return;
+      }
       const result = createDemoJourneyBooking(ctx, {
         serviceId: service.id,
         day: answers.date,
-        minuteOfDay: rental && !answers.time ? 9 * 60 : answers.minute,
+        minuteOfDay: rental ? (answers.pickupTime ? answers.pickupMinute : 9 * 60) : answers.minute,
         customer: { name: answers.name, email: answers.email, phone: answers.phone },
         addonIds: answers.addons,
         answers: selectionAnswers(service, answers),
@@ -182,13 +215,16 @@ export function JourneyWalkthrough({
         serviceId: service.id,
         serviceName: service.name,
         date: answers.date,
-        time: answers.time || (rental ? `${answers.date} to ${answers.returnDate}` : ""),
+        time: rental
+          ? `${answers.date}${answers.pickupTime ? ` ${answers.pickupTime}` : ""} to ${answers.returnDate}${answers.returnTime ? ` ${answers.returnTime}` : ""}`
+          : answers.time,
         customerName: result.booking.customer.name,
         email: result.booking.customer.email,
         phone: answers.phone,
         totalLabel: total,
         answers: displayAnswers(service, document, answers),
         booking: result.booking,
+        dailyCounted: true,
       };
       rememberJourneyBooking(record);
       setDone(record);
@@ -256,7 +292,11 @@ export function JourneyWalkthrough({
 function selectionAnswers(service: Service, answers: Answers) {
   const next: Record<string, { choiceIds: string[]; quantity?: number }> = {};
   for (const question of service.questions) {
-    if (question.kind === "quantity") next[question.id] = { choiceIds: [], quantity: answers.quantities[question.id] ?? 0 };
+    if (question.kind === "quantity") {
+      const quantity = answers.quantities[question.id];
+      if (quantity === undefined && !question.required) next[question.id] = { choiceIds: [] };
+      else next[question.id] = { choiceIds: [], quantity: quantity ?? 0 };
+    }
     else next[question.id] = { choiceIds: answers.choices[question.id] ?? [] };
   }
   return next;
@@ -270,7 +310,7 @@ function displayAnswers(service: Service, document: JourneyDocument, answers: An
       const question = service.questions.find((row) => row.id === questionId);
       if (!question) continue;
       shown[step.label] = question.kind === "quantity"
-        ? String(answers.quantities[question.id] ?? 0)
+        ? (answers.quantities[question.id] === undefined ? "" : String(answers.quantities[question.id]))
         : (answers.choices[question.id] ?? []).map((id) => question.choices.find((choice) => choice.id === id)?.label ?? id).join(", ");
     }
     if (step.kind === "question") shown[step.label] = answers.text[step.id] ?? "";
@@ -338,7 +378,12 @@ function StepFields({
             min={question.minQty ?? 0}
             max={question.maxQty ?? 99}
             value={answers.quantities[question.id] ?? ""}
-            onChange={(event) => setAnswers({ ...answers, quantities: { ...answers.quantities, [question.id]: Number(event.target.value) } })}
+            onChange={(event) => {
+              const next = { ...answers.quantities };
+              if (event.target.value === "") delete next[question.id];
+              else next[question.id] = Number(event.target.value);
+              setAnswers({ ...answers, quantities: next });
+            }}
           />
         </label>
       );
@@ -396,10 +441,18 @@ function StepFields({
       return <label>Return date<input type="date" min={answers.date || today} value={answers.returnDate} onChange={(event) => setAnswers({ ...answers, returnDate: event.target.value })} /></label>;
     }
     if (step.kind === "pickup_time" || step.kind === "return_time") {
+      const selected = step.kind === "pickup_time" ? answers.pickupTime : answers.returnTime;
       return (
-        <div className="journey-times" role="group" aria-label="Times">
+        <div className="journey-times" role="group" aria-label={step.kind === "pickup_time" ? "Pickup times" : "Return times"}>
           {TIMES.map((time) => (
-            <button key={time.label} type="button" aria-pressed={answers.time === time.label} onClick={() => setAnswers({ ...answers, time: time.label, minute: time.minute })}>
+            <button
+              key={time.label}
+              type="button"
+              aria-pressed={selected === time.label}
+              onClick={() => setAnswers(step.kind === "pickup_time"
+                ? { ...answers, pickupTime: time.label, pickupMinute: time.minute }
+                : { ...answers, returnTime: time.label, returnMinute: time.minute })}
+            >
               {time.label}
             </button>
           ))}
@@ -429,7 +482,7 @@ function StepFields({
                 : "This day still has room."}
           </p>
         )}
-        <div className="journey-times" role="group" aria-label="Times">
+        {!rentalService && <div className="journey-times" role="group" aria-label="Times">
           {TIMES.map((time) => (
             <button
               key={time.label}
@@ -440,7 +493,7 @@ function StepFields({
               {time.label}
             </button>
           ))}
-        </div>
+        </div>}
         <p>{rentalService && service.rental ? `${service.rental.periodMinutes} minutes per period` : `${service.durationMinutes} minutes`}</p>
       </div>
     );

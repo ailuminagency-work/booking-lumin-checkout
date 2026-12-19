@@ -2,10 +2,11 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../../components/PortalProvider";
-import { createDemoJourneyBooking, journeyPrice, setServiceAvailablePerDay, transitionBooking } from "../../data/api";
+import { createDemoJourneyBooking, journeyDayIsFull, journeyPrice, setServiceAvailablePerDay, transitionBooking } from "../../data/api";
+import { readDemoDailyShare } from "../../demo-onboarding/dailyAvailabilityShare";
 import { createStore, demoContext } from "../../data/mockTenant";
 import { rememberDemoDailyBooking, resetDemoDailyBookingMemory } from "../../demo-onboarding/dailyAvailabilityShare";
-import { questionIdForStep, restoreJourneyBookings } from "../../demo-onboarding/demoJourney";
+import { listJourneyBookings, questionIdForStep, rememberJourneyBooking, restoreJourneyBookings } from "../../demo-onboarding/demoJourney";
 import { applyDemoServiceScope } from "../../demo-onboarding/scopeStore";
 import { DemoBookingJourneyPage } from "./DemoBookingJourneyPage";
 
@@ -223,5 +224,181 @@ describe("owner booking journey", () => {
       rentalPeriods: 1,
     }, store);
     expect(created.ok).toBe(true);
+  });
+
+  it("lets an optional quantity stay blank when its minimum is above zero", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "housekeeping");
+    const question = store.services.find((row) => row.name === "Deep Clean Visit")!.questions[0]!;
+    question.required = false;
+    question.minQty = 1;
+    render(
+      <MemoryRouter>
+        <PortalProvider ctx={demoContext} store={store}>
+          <DemoBookingJourneyPage />
+        </PortalProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Follow journey" }));
+    const follow = screen.getByRole("region", { name: "Follow booking journey" });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    expect(within(follow).getByLabelText("Bedrooms")).toHaveValue(null);
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Day"), { target: { value: "2026-12-22" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "9:00 AM" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Full name"), { target: { value: "Alex Rivera" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Email"), { target: { value: "alex.rivera@example.com" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: /^Pay / }));
+    const booking = store.bookings.find((row) => row.customer.email === "alex.rivera@example.com")!;
+    expect(booking.selection.answers["q-bedrooms"]?.quantity).toBeUndefined();
+  });
+
+  it("keeps pickup and return times apart on an hourly rental", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "equipment-rental");
+    store.services.find((row) => row.name === "Floor Sander Rental")!.rental!.periodMinutes = 60;
+    render(
+      <MemoryRouter>
+        <PortalProvider ctx={demoContext} store={store}>
+          <DemoBookingJourneyPage />
+        </PortalProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Follow journey" }));
+    const follow = screen.getByRole("region", { name: "Follow booking journey" });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Pickup location"), { target: { value: "Shop" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Pickup date"), { target: { value: "2026-12-22" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "9:00 AM" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Return date"), { target: { value: "2026-12-22" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "11:00 AM" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Back" }));
+    expect(within(follow).getByRole("button", { name: "11:00 AM" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(follow).getByRole("button", { name: "Back" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Back" }));
+    expect(within(follow).getByRole("button", { name: "9:00 AM" })).toHaveAttribute("aria-pressed", "true");
+    for (let step = 0; step < 12; step += 1) {
+      if (within(follow).queryByRole("button", { name: /^Pay / })) break;
+      if (within(follow).queryByLabelText("Renter name")) {
+        fireEvent.change(within(follow).getByLabelText("Renter name"), { target: { value: "Alex Rivera" } });
+      }
+      if (within(follow).queryByLabelText("Email")) {
+        fireEvent.change(within(follow).getByLabelText("Email"), { target: { value: "alex.rivera@example.com" } });
+      }
+      fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    }
+    fireEvent.click(within(follow).getByRole("button", { name: /^Pay / }));
+    const booking = store.bookings.find((row) => row.customer.email === "alex.rivera@example.com")!;
+    expect(booking.selection.rentalPeriods).toBe(2);
+    expect(booking.slotStart).toBe("2026-12-22T15:00:00.000Z");
+  });
+
+  it("returns to a step that became required before payment", () => {
+    renderJourney();
+    fireEvent.click(screen.getByRole("button", { name: "Follow journey" }));
+    const follow = screen.getByRole("region", { name: "Follow booking journey" });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByLabelText("Compact"));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Day"), { target: { value: "2026-12-22" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "9:00 AM" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Full name"), { target: { value: "Alex Rivera" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Email"), { target: { value: "alex.rivera@example.com" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "Journey steps" })).getByRole("button", { name: /Phone number/ }));
+    fireEvent.click(within(screen.getByRole("region", { name: "Step inspector" })).getByLabelText("Required"));
+    fireEvent.click(within(follow).getByRole("button", { name: /^Pay / }));
+    expect(within(follow).getByRole("alert")).toHaveTextContent("phone");
+    expect(within(follow).getByLabelText("Phone number")).toBeVisible();
+    expect(within(follow).queryByRole("button", { name: /^Pay / })).toBeNull();
+  });
+
+  it("counts an uncounted journey booking beside a checkout booking", () => {
+    const { store } = renderJourney();
+    const serviceId = "5e601001-0000-4000-a000-000000000002";
+    const created = createDemoJourneyBooking(demoContext, {
+      serviceId,
+      day: "2026-12-22",
+      minuteOfDay: 9 * 60,
+      customer: { name: "Alex Rivera", email: "alex.rivera@example.com" },
+      addonIds: [],
+      answers: { "q-size": { choiceIds: ["c-compact"] } },
+    }, store);
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    rememberJourneyBooking({
+      bookingId: created.booking.id,
+      reference: created.booking.reference,
+      serviceId,
+      serviceName: "Premium Detail Package",
+      date: "2026-12-22",
+      time: "9:00 AM",
+      customerName: "Alex Rivera",
+      email: "alex.rivera@example.com",
+      phone: "",
+      totalLabel: "$0.00",
+      answers: {},
+      booking: created.booking,
+    });
+    document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
+    resetDemoDailyBookingMemory();
+    rememberDemoDailyBooking(serviceId, "2026-12-22", "checkout-hold");
+    setServiceAvailablePerDay(demoContext, serviceId, 2, store);
+    expect(journeyDayIsFull(demoContext, serviceId, "2026-12-22", store)).toBe(true);
+    expect(listJourneyBookings()[0]?.dailyCounted).toBeUndefined();
+  });
+
+  it("does not free a checkout booking when an uncounted journey booking is cancelled", () => {
+    const { store } = renderJourney();
+    const serviceId = "5e601001-0000-4000-a000-000000000002";
+    const created = createDemoJourneyBooking(demoContext, {
+      serviceId,
+      day: "2026-12-22",
+      minuteOfDay: 9 * 60,
+      customer: { name: "Alex Rivera", email: "alex.rivera@example.com" },
+      addonIds: [],
+      answers: { "q-size": { choiceIds: ["c-compact"] } },
+    }, store);
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    rememberJourneyBooking({
+      bookingId: created.booking.id,
+      reference: created.booking.reference,
+      serviceId,
+      serviceName: "Premium Detail Package",
+      date: "2026-12-22",
+      time: "9:00 AM",
+      customerName: "Alex Rivera",
+      email: "alex.rivera@example.com",
+      phone: "",
+      totalLabel: "$0.00",
+      answers: {},
+      booking: created.booking,
+    });
+    document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
+    resetDemoDailyBookingMemory();
+    rememberDemoDailyBooking(serviceId, "2026-12-22", "checkout-hold");
+    transitionBooking(demoContext, created.booking.id, "cancelled", "Owner cancelled", store);
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-22`]).toBe(1);
   });
 });

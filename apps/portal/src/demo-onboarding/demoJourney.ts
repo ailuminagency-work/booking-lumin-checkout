@@ -19,6 +19,8 @@ export interface JourneyBookingRecord {
   answers: Record<string, string>;
   booking: BookingRecord;
   history?: BookingStateChange[];
+  /** True when this booking incremented the shared daily cookie. */
+  dailyCounted?: boolean;
 }
 
 const localId = /^[a-z][a-z0-9_-]{0,39}$/;
@@ -239,12 +241,20 @@ export function syncJourneyBooking(booking: BookingRecord, history: BookingState
   }
 }
 
-export function journeyBookingsOnDay(serviceId: string, day: string): number {
+function activeJourneyBookings(serviceId: string, day: string): JourneyBookingRecord[] {
   return listJourneyBookings().filter((row) =>
     row.serviceId === serviceId &&
     row.date === day &&
     (row.booking.state === "pending_payment" || row.booking.state === "confirmed" || row.booking.state === "completed"),
-  ).length;
+  );
+}
+
+export function journeyBookingsOnDay(serviceId: string, day: string): JourneyBookingRecord[] {
+  return activeJourneyBookings(serviceId, day);
+}
+
+export function journeyBookingCountedInShare(bookingId: string): boolean {
+  return listJourneyBookings().some((row) => row.bookingId === bookingId && row.dailyCounted === true);
 }
 
 export function questionIdForStep(service: Service, stepId: string): string | null {

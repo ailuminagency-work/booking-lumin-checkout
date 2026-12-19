@@ -35,7 +35,7 @@ import type {
 import type { CheckoutSettings, CustomerRecord, PortalStore, TenantMember } from "./mockTenant";
 import { DAY_MS, appStore } from "./mockTenant";
 import { publishDemoDailyLimit, readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking } from "../demo-onboarding/dailyAvailabilityShare";
-import { journeyBookingsOnDay, listJourneyBookings, syncJourneyBooking } from "../demo-onboarding/demoJourney";
+import { journeyBookingCountedInShare, journeyBookingsOnDay, syncJourneyBooking } from "../demo-onboarding/demoJourney";
 
 interface TenantScoped {
   tenantId: string;
@@ -245,10 +245,13 @@ export function journeyDayIsFull(
 ): boolean {
   const limit = serviceAvailablePerDay(ctx, serviceId, store);
   if (limit == null) return false;
-  const portal = serviceBookingsOnDay(ctx, serviceId, day, store).length;
+  const journey = journeyBookingsOnDay(serviceId, day);
+  const journeyIds = new Set(journey.map((row) => row.bookingId));
+  const portalOnly = serviceBookingsOnDay(ctx, serviceId, day, store).filter((booking) => !journeyIds.has(booking.id)).length;
   const shared = readDemoDailyShare().booked[`${serviceId}:${day}`] ?? 0;
-  const journeyCounted = journeyBookingsOnDay(serviceId, day);
-  return portal + Math.max(0, shared - journeyCounted) >= limit;
+  const countedInShare = journey.filter((row) => row.dailyCounted).length;
+  const checkoutOnly = Math.max(0, shared - countedInShare);
+  return portalOnly + checkoutOnly + journey.length >= limit;
 }
 
 /** Round an integer amount at a basis-point rate, resolving halves away from zero. */
@@ -886,7 +889,7 @@ export function transitionBooking(
   history.push(change);
   store.history.set(bookingId, history);
   syncJourneyBooking(booking, history);
-  if (to === "cancelled" && listJourneyBookings().some((row) => row.bookingId === booking.id)) {
+  if (to === "cancelled" && journeyBookingCountedInShare(booking.id)) {
     const tenant = getTenant(ctx, store);
     releaseDemoDailyBooking(booking.selection.serviceId, localDay(booking.slotStart, tenant.timezone), booking.id);
   }
