@@ -4,7 +4,8 @@ const FlowPortal = lazy(() => import("./flows/FlowPortal").then(module => ({ def
 const ModeOwnerPortal = lazy(() => import("./flows/ModeOwnerPortal").then(module => ({ default: module.ModeOwnerPortal })));
 const ConnectedPortal = lazy(() => import("./connected/ConnectedPortal").then(module => ({ default: module.ConnectedPortal })));
 import type { ReactNode } from "react";
-import { BrowserRouter } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { CustomerEmbedPage } from "./pages/CustomerEmbed";
 import { LegacyRedirects } from "./components/LegacyRedirects";
 import { DemoPortal } from "./demo-onboarding/DemoPortal";
 import { readPublicRuntimeConfig } from "@lumin/runtime-client";
@@ -68,7 +69,21 @@ export function PortalApplication() {
       publishableKey: runtime.supabasePublishableKey,
       tenantId: runtime.tenantId,
       bookingApiOrigin: runtime.flowApiOrigin,
-    }} staging={runtime.environment === 'staging'} /> : <DemoPortal />}</>;
+    }} staging={runtime.environment === 'staging'} /> : <DemoWorkspace />}</>;
+}
+
+function DemoWorkspace() {
+  const location = useLocation();
+  const path = location.pathname.replace(/\/+$/, "") || "/";
+  if (path === "/book" || path.startsWith("/book/")) {
+    return (
+      <Routes>
+        <Route path="/book" element={<CustomerEmbedPage />} />
+        <Route path="/book/:serviceId" element={<CustomerEmbedPage />} />
+      </Routes>
+    );
+  }
+  return <DemoPortal />;
 }
 
 export function App() {
