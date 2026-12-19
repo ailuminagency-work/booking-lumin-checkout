@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { ServicesPage, TemplatesPage } from "../pages/Services";
@@ -8,10 +8,8 @@ import { createStore, demoContext } from "../data/mockTenant";
 
 afterEach(cleanup);
 
-/** templates wiring: the Services page can preview any @lumin/templates
- *  archetype configured for this tenant. */
 describe("Services template catalog", () => {
-  it("renders template previews for multiple verticals", () => {
+  it("does not show template cards or an adopt action on Services", () => {
     render(
       <PortalProvider ctx={demoContext} store={createStore()}>
         <MemoryRouter>
@@ -19,41 +17,36 @@ describe("Services template catalog", () => {
         </MemoryRouter>
       </PortalProvider>,
     );
-    expect(screen.getByTestId("template-catalog")).toBeInTheDocument();
-    // Two distinct verticals, different archetypes, straight from the registry.
-    expect(screen.getByTestId("template-car-detailing")).toBeInTheDocument();
-    expect(screen.getByTestId("template-tent-event-rental")).toBeInTheDocument();
-    expect(screen.getByText("Car Detailing")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Templates" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Adopt a template" })).toBeNull();
+    expect(screen.queryByTestId("template-catalog")).toBeNull();
+    expect(screen.queryByTestId("template-car-detailing")).toBeNull();
+    expect(screen.queryByTestId("template-tent-event-rental")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Adopt template" })).toBeNull();
   });
 
-  it("adopts a template into this tenant's catalog exactly once", () => {
-    const store = createStore();
+  it("sends the templates route back to services without a catalog", () => {
     render(
-      <PortalProvider ctx={demoContext} store={store}>
-        <MemoryRouter>
-          <TemplatesPage />
+      <PortalProvider ctx={demoContext} store={createStore()}>
+        <MemoryRouter initialEntries={["/services/templates"]}>
+          <Routes>
+            <Route path="/services" element={<ServicesPage />} />
+            <Route path="/services/templates" element={<TemplatesPage />} />
+          </Routes>
         </MemoryRouter>
       </PortalProvider>,
     );
+    expect(screen.getByRole("heading", { name: "Services & Pricing" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Templates" })).toBeNull();
+    expect(screen.queryByTestId("template-catalog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Adopt template" })).toBeNull();
+  });
 
-    const card = screen.getByTestId("template-car-detailing");
-    fireEvent.click(within(card).getByRole("button", { name: "Adopt template" }));
-
-    const adopted = store.services.filter(
-      (s) => s.tenantId === demoContext.tenantId && s.name === "Car Detailing",
-    );
-    expect(adopted).toHaveLength(1);
-    expect(within(card).getByRole("link", { name: /Added/ })).toHaveAttribute(
-      "href",
-      `/services/${adopted[0]!.id}`,
-    );
-
-    // The card no longer offers adoption, and the data layer re-uses the service.
-    expect(within(card).queryByRole("button", { name: "Adopt template" })).toBeNull();
-    adoptTemplate(demoContext, "car-detailing", store);
-    adoptTemplate(demoContext, "car-detailing", store);
+  it("does not adopt a template into the demo catalog", () => {
+    const store = createStore();
+    expect(adoptTemplate(demoContext, "car-detailing", store)).toBeNull();
     expect(
-      store.services.filter((s) => s.tenantId === demoContext.tenantId && s.name === "Car Detailing"),
-    ).toHaveLength(1);
+      store.services.filter((service) => service.tenantId === demoContext.tenantId && service.name === "Car Detailing"),
+    ).toHaveLength(0);
   });
 });

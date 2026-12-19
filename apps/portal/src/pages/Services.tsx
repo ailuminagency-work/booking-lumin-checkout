@@ -1,11 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { listTemplates } from "@lumin/templates";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
-import { adoptTemplate, adoptedTemplateService, getService, getTenant, listServices, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive } from "../data/api";
+import { getService, getTenant, listServices, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive } from "../data/api";
 import { fmtMoney } from "../data/i18n";
-import { readDemoOnboarding } from "../demo-onboarding/choice";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import "./platform/platform.css";
 
@@ -53,7 +51,6 @@ export function ServicesPage() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
   const services = listServices(ctx, store);
-  const hideTemplates = readDemoOnboarding() !== null;
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -78,11 +75,6 @@ export function ServicesPage() {
         <Link className="btn btn-secondary" to="/services/new">
           Pricing
         </Link>
-        {hideTemplates ? null : (
-          <Link className="btn btn-secondary" to="/services/templates">
-            Templates
-          </Link>
-        )}
         <Link className="btn btn-secondary" to="/services/resources">
           Resources
         </Link>
@@ -188,85 +180,12 @@ export function ServicesPage() {
           </p>
         </>
       )}
-
-      {hideTemplates ? null : (
-        <section className="panel" aria-label="Template catalog">
-          <div className="panel-header">
-            <h2>Adopt a template</h2>
-          </div>
-          <TemplateCatalog />
-        </section>
-      )}
     </div>
-  );
-}
-
-/** Template previews shared by the Services page and the standalone Templates page. */
-export function TemplateCatalog() {
-  const { ctx, store } = usePortal();
-  const tenant = getTenant(ctx, store);
-  const services = listServices(ctx, store);
-
-  return (
-    <>
-      <p className="muted">
-        Preview a ready-made setup for another type of business. Every template runs on the same
-        booking engine — the vertical is just data.
-      </p>
-      <div className="card-grid" data-testid="template-catalog">
-        {listTemplates().map((t) => {
-          const preview = t.build({
-            tenantId: ctx.tenantId,
-            currency: tenant.currency,
-            timezone: tenant.timezone,
-          });
-          const adopted = adoptedTemplateService(ctx, t.key, store);
-          return (
-            <article key={t.key} className="service-card" data-testid={`template-${t.key}`}>
-              <div className="service-card-top">
-                <span className={`badge archetype-${t.archetype}`}>
-                  {ARCHETYPE_LABELS[t.archetype]}
-                </span>
-              </div>
-              <h3 className="service-name">{t.title}</h3>
-              <p className="muted service-desc">{preview.description || "No description."}</p>
-              <div className="service-card-bottom">
-                <span className="service-price">
-                  from <strong>{fmtMoney(tenant, servicePriceFrom(preview))}</strong>
-                </span>
-                <span className="muted">{preview.durationMinutes} min</span>
-              </div>
-              <div className="template-actions">
-                {adopted ? (
-                  <Link className="btn btn-secondary" to={`/services/${adopted.id}`}>
-                    Added — view service →
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => adoptTemplate(ctx, t.key, store)}
-                  >
-                    Adopt template
-                  </button>
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </>
   );
 }
 
 export function TemplatesPage() {
-  if (readDemoOnboarding()) return <Navigate to="/services" replace />;
-  return (
-    <div>
-      <PageHeader title="Templates" />
-      <TemplateCatalog />
-    </div>
-  );
+  return <Navigate to="/services" replace />;
 }
 
 export function ServiceDetailPage() {

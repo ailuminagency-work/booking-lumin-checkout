@@ -118,7 +118,9 @@ describe("Portal navigation migration", () => {
     expect(screen.queryByText("Service not found")).not.toBeInTheDocument();
     view.unmount();
     const templates = portal("/services/templates");
-    expect(await screen.findByTestId("template-catalog")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Services & Pricing" })).toBeInTheDocument();
+    expect(screen.queryByTestId("template-catalog")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Adopt a template" })).toBeNull();
     templates.unmount();
     portal("/services/new");
     expect(await screen.findByRole("heading", { name: "Setup" })).toBeInTheDocument();

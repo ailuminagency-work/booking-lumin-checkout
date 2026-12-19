@@ -81,6 +81,20 @@ describe("demo onboarding service choice", () => {
     expect(screen.queryByRole("button", { name: "Adopt template" })).toBeNull();
   });
 
+  it("keeps template cards off Services when the saved onboarding record is missing", () => {
+    render(
+      <PortalProvider ctx={demoContext} store={createStore()}>
+        <MemoryRouter>
+          <ServicesPage />
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    expect(screen.queryByRole("heading", { name: "Adopt a template" })).toBeNull();
+    expect(screen.queryByTestId("template-catalog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Adopt template" })).toBeNull();
+    expect(listTemplates()).toEqual([]);
+  });
+
   it("keeps only customers who still have a booking for the chosen type", () => {
     const store = createStore();
     const seededCustomers = store.customers.filter((customer) => customer.tenantId === DEMO_TENANT_ID).length;

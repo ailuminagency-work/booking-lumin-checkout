@@ -15,11 +15,7 @@ export {
 export { getBusinessTemplateDefaults } from "../../../../packages/templates/src/business-defaults";
 export type { BusinessTemplateDefaults } from "../../../../packages/templates/src/business-defaults";
 
-import { listTemplates as listAllTemplates } from "../../../../packages/templates/src/registry";
-import { readDemoOnboarding } from "./choice";
-
-/** Portal catalog templates. After demo onboarding, none are offered to adopt or change. */
+/** The demo portal does not offer templates to adopt or change. */
 export function listTemplates() {
-  if (readDemoOnboarding()) return [];
-  return listAllTemplates();
+  return [];
 }
