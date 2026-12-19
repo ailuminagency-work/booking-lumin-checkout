@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type { BookingRecord, Slot } from "@lumin/contracts";
 import { simpleService, TENANT_ID } from "../config/demoTenant";
 import * as engines from "../engines";
+import { checkoutDayIsFull, resetCheckoutDayBookingMemory } from "../lib/dailyAvailability";
+import { dateKeyInTz } from "../lib/datetime";
 import { WizardControls } from "../components/WizardControls";
 import { CheckoutProvider, createFreshState, emptySelection, useCheckout } from "../state/checkout";
 import { SlotPicker } from "./SlotPicker";
@@ -11,6 +13,7 @@ import { Confirmation } from "./Confirmation";
 
 const first: Slot = { start: "2030-02-04T16:00:00.000Z", end: "2030-02-04T17:00:00.000Z", remainingCapacity: 1 };
 const second: Slot = { ...first, start: "2030-02-05T16:00:00.000Z", end: "2030-02-05T17:00:00.000Z" };
+const later: Slot = { ...first, start: "2030-02-06T16:00:00.000Z", end: "2030-02-06T17:00:00.000Z" };
 function Probe() {
   const { state } = useCheckout();
   return <output data-testid="checkout-state">{JSON.stringify({ step: state.step, slot: state.slot })}</output>;
@@ -23,7 +26,11 @@ function PaymentOrReceipt() {
   const { state } = useCheckout();
   return state.step === "confirmation" ? <Confirmation /> : <Payment />;
 }
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
+  resetCheckoutDayBookingMemory();
+});
 
 describe("checkout recovery", () => {
   it.each([false, true])("blocks Continue during delayed availability, then honors checked slot validity=%s", async valid => {
@@ -110,6 +117,37 @@ describe("checkout recovery", () => {
       expect(screen.queryByText(pending.reference)).toBeNull();
       expect(screen.getByText(replacement.reference)).toBeVisible();
       expect(await engines.listExistingHolds()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the daily count when a declined click follows a payment the provider already accepted", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2030-02-01T15:00:00Z"));
+      document.cookie = `booking-lumin-demo-daily-availability=${encodeURIComponent(JSON.stringify({
+        limits: { "Standard Consultation": 1 },
+        booked: {},
+      }))}; Path=/`;
+      const state = createFreshState();
+      render(<CheckoutProvider initialState={{ ...state, step: "payment", selection: emptySelection(simpleService.id),
+        slot: later, customer: { name: "Test", email: "test@example.test" } }}><PaymentOrReceipt /></CheckoutProvider>);
+      const decline = await screen.findByRole("button", { name: "Simulate failure" });
+      const pending = engines.bookingEngine.listBookings(TENANT_ID)
+        .find(booking => booking.idempotencyKey === state.idempotencyKey);
+      expect(pending?.state).toBe("pending_payment");
+      const day = dateKeyInTz(later.start, "America/Chicago");
+      expect(checkoutDayIsFull(simpleService, day)).toBe(true);
+      const intentId = engines.bookingEngine.intentIdForBooking(pending!.id);
+      expect(intentId).toBeTruthy();
+      await Promise.resolve(engines.paymentProvider.completePayment(intentId!, "succeeded"));
+      fireEvent.click(decline);
+      expect(await screen.findByRole("heading", { name: "Booking confirmed" })).toBeVisible();
+      expect(engines.bookingEngine.getBooking(pending!.id)?.state).toBe("confirmed");
+      // A later checkout visit reads the cookie after the in-memory engine is gone.
+      vi.spyOn(engines.bookingEngine, "listBookings").mockReturnValue([]);
+      expect(checkoutDayIsFull(simpleService, day)).toBe(true);
     } finally {
       vi.useRealTimers();
     }

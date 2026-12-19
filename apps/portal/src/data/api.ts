@@ -34,6 +34,7 @@ import type {
 } from "@lumin/contracts";
 import type { CheckoutSettings, CustomerRecord, PortalStore, TenantMember } from "./mockTenant";
 import { DAY_MS, appStore } from "./mockTenant";
+import { publishDemoDailyLimit } from "../demo-onboarding/dailyAvailabilityShare";
 
 interface TenantScoped {
   tenantId: string;
@@ -96,6 +97,262 @@ export function setServiceActive(
   const service = getService(ctx, serviceId, store);
   if (!service) return;
   service.active = active;
+  store.notify();
+}
+
+const serviceImages = new WeakMap<PortalStore, Map<string, string>>();
+const serviceDailyAvailability = new WeakMap<PortalStore, Map<string, number>>();
+
+function listingMap<T>(maps: WeakMap<PortalStore, Map<string, T>>, store: PortalStore): Map<string, T> {
+  const existing = maps.get(store);
+  if (existing) return existing;
+  const created = new Map<string, T>();
+  maps.set(store, created);
+  return created;
+}
+
+function listingKey(tenantId: string, serviceId: string): string {
+  return `${tenantId}:${serviceId}`;
+}
+
+export function serviceImage(ctx: TenantContext, serviceId: string, store: PortalStore = appStore): string | null {
+  return listingMap(serviceImages, store).get(listingKey(ctx.tenantId, serviceId)) ?? null;
+}
+
+export function setServiceImage(
+  ctx: TenantContext,
+  serviceId: string,
+  image: string,
+  store: PortalStore = appStore,
+): void {
+  if (!getService(ctx, serviceId, store)) return;
+  const images = listingMap(serviceImages, store);
+  const key = listingKey(ctx.tenantId, serviceId);
+  if (image) images.set(key, image);
+  else images.delete(key);
+  store.notify();
+}
+
+/** Daily booking cap from the pricing builder, or from the services list. Null when none is set. */
+export function serviceAvailablePerDay(
+  ctx: TenantContext,
+  serviceId: string,
+  store: PortalStore = appStore,
+): number | null {
+  return listingMap(serviceDailyAvailability, store).get(listingKey(ctx.tenantId, serviceId)) ?? null;
+}
+
+export function setServiceAvailablePerDay(
+  ctx: TenantContext,
+  serviceId: string,
+  available: number | null,
+  store: PortalStore = appStore,
+): void {
+  const service = getService(ctx, serviceId, store);
+  if (!service) return;
+  const availability = listingMap(serviceDailyAvailability, store);
+  const key = listingKey(ctx.tenantId, serviceId);
+  const cleared = available == null || !Number.isFinite(available) || available < 0;
+  if (cleared) availability.delete(key);
+  else availability.set(key, Math.round(available));
+  // The running demo portal uses appStore. Checkout reads this count from the cookie.
+  if (store === appStore) {
+    const otherLimits: Record<string, number> = {};
+    for (const row of listServices(ctx, store)) {
+      if (row.id === serviceId) continue;
+      const limit = serviceAvailablePerDay(ctx, row.id, store);
+      if (limit != null) otherLimits[row.name] = limit;
+    }
+    publishDemoDailyLimit(service.name, cleared ? null : Math.round(available), otherLimits);
+  }
+  store.notify();
+}
+
+const DAY_BOOKING_STATES = new Set(["pending_payment", "confirmed", "completed"]);
+
+function localDay(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(iso));
+}
+
+function zonedUtc(day: string, timeZone: string, minuteOfDay: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  const wall = Date.UTC(year!, month! - 1, date!, 0, 0, 0) + minuteOfDay * 60_000;
+  const offset = (utc: number) => {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).formatToParts(new Date(utc));
+    const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+    let hour = value("hour");
+    if (hour === 24) hour = 0;
+    const asUtc = Date.UTC(value("year"), value("month") - 1, value("day"), hour, value("minute"), value("second"));
+    return asUtc - utc;
+  };
+  let utc = wall - offset(wall);
+  utc = wall - offset(utc);
+  return new Date(utc).toISOString();
+}
+
+/** Bookings that still use a day's availability for this service. */
+export function serviceBookingsOnDay(
+  ctx: TenantContext,
+  serviceId: string,
+  day: string,
+  store: PortalStore = appStore,
+): BookingRecord[] {
+  const tenant = getTenant(ctx, store);
+  return scoped(ctx, store.bookings).filter(
+    (booking) =>
+      booking.selection.serviceId === serviceId &&
+      DAY_BOOKING_STATES.has(booking.state) &&
+      localDay(booking.slotStart, tenant.timezone) === day,
+  );
+}
+
+export function serviceDayIsFull(
+  ctx: TenantContext,
+  serviceId: string,
+  day: string,
+  store: PortalStore = appStore,
+): boolean {
+  const limit = serviceAvailablePerDay(ctx, serviceId, store);
+  if (limit == null) return false;
+  return serviceBookingsOnDay(ctx, serviceId, day, store).length >= limit;
+}
+
+export type DemoBookingResult = { ok: true; booking: BookingRecord } | { ok: false; message: string };
+
+/**
+ * Record a demo booking in this workspace. A day that has reached the
+ * service's daily availability cannot take another booking.
+ */
+export function createDemoBooking(
+  ctx: TenantContext,
+  serviceId: string,
+  day: string,
+  store: PortalStore = appStore,
+): DemoBookingResult {
+  const service = getService(ctx, serviceId, store);
+  if (!service) return { ok: false, message: "That service is not in this workspace." };
+  if (!service.active) return { ok: false, message: "That service is inactive." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, message: "Choose a booking day." };
+  if (serviceDayIsFull(ctx, serviceId, day, store)) {
+    return { ok: false, message: "This service is fully booked for that day." };
+  }
+  const tenant = getTenant(ctx, store);
+  const slotStart = zonedUtc(day, tenant.timezone, 10 * 60);
+  const slotEnd = new Date(Date.parse(slotStart) + service.durationMinutes * 60_000).toISOString();
+  const amount = serviceListPriceAmount(service);
+  const tax = Math.floor((amount * service.taxRateBp) / 10000);
+  const customer = { name: "Demo Guest", email: "guest@example.test" };
+  if (!store.customers.some((row) => row.tenantId === ctx.tenantId && row.details.email === customer.email)) {
+    store.customers.push({
+      id: crypto.randomUUID(),
+      tenantId: ctx.tenantId,
+      details: customer,
+      createdAt: store.now,
+    });
+  }
+  const booking: BookingRecord = {
+    id: crypto.randomUUID(),
+    tenantId: ctx.tenantId,
+    reference: `DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+    state: "confirmed",
+    selection: { serviceId: service.id, itemQuantities: {}, addonIds: [], answers: {} },
+    pricing: {
+      lines: [{ code: "base", label: service.name, amount: money(amount, service.currency), quantity: 1 }],
+      subtotal: money(amount, service.currency),
+      tax: money(tax, service.currency),
+      deposit: money(0, service.currency),
+      total: money(amount + tax, service.currency),
+    },
+    slotStart,
+    slotEnd,
+    customer,
+    paymentId: null,
+    idempotencyKey: crypto.randomUUID(),
+    createdAt: store.now,
+    updatedAt: store.now,
+  };
+  store.bookings.push(booking);
+  store.history.set(booking.id, [
+    { bookingId: booking.id, from: "draft", to: "pending_payment", at: store.now },
+    { bookingId: booking.id, from: "pending_payment", to: "confirmed", at: store.now },
+  ]);
+  store.notify();
+  return { ok: true, booking };
+}
+
+export function setServiceDuration(
+  ctx: TenantContext,
+  serviceId: string,
+  durationMinutes: number,
+  store: PortalStore = appStore,
+): void {
+  const service = getService(ctx, serviceId, store);
+  if (!service || !Number.isFinite(durationMinutes)) return;
+  service.durationMinutes = Math.max(5, Math.round(durationMinutes));
+  store.notify();
+}
+
+/** Amount the services list shows and lets the owner edit. Integer minor units. */
+export function serviceListPriceAmount(service: Service): number {
+  const fixedItems = service.items.filter((item) => !serviceItemCustomerSetsPrice(item.id));
+  const mixedCustomerPrice = service.items.length > 0 && fixedItems.length > 0 && fixedItems.length < service.items.length;
+  if (mixedCustomerPrice) return Math.min(...fixedItems.map((item) => item.unitPrice));
+  return servicePriceFrom(service).amount;
+}
+
+/** Update every item that currently shares the starting price. */
+function setTiedItemPrices(items: Service["items"], current: number, next: number): void {
+  for (const item of items) {
+    if (item.unitPrice === current) item.unitPrice = next;
+  }
+}
+
+/** Update the amount the services list shows. Customer-set prices stay unchanged. */
+export function setServiceListPrice(
+  ctx: TenantContext,
+  serviceId: string,
+  amount: number,
+  store: PortalStore = appStore,
+): void {
+  const service = getService(ctx, serviceId, store);
+  if (!service || serviceCustomerSetsPrice(serviceId) || !Number.isFinite(amount)) return;
+  const next = Math.max(0, Math.round(amount));
+  if (next === serviceListPriceAmount(service)) return;
+  if (service.archetype === "rental" && service.rental) {
+    const periods = Math.max(1, service.rental.minPeriods);
+    service.rental.pricePerPeriod = Math.max(0, Math.round(next / periods));
+    store.notify();
+    return;
+  }
+  const fixedItems = service.items.filter((item) => !serviceItemCustomerSetsPrice(item.id));
+  const mixedCustomerPrice = service.items.length > 0 && fixedItems.length > 0 && fixedItems.length < service.items.length;
+  if (mixedCustomerPrice) {
+    setTiedItemPrices(fixedItems, Math.min(...fixedItems.map((item) => item.unitPrice)), next);
+  } else if (service.archetype === "cart" && service.items.length > 0) {
+    const itemMinimum = service.items.reduce((sum, item) => sum + item.minQty * item.unitPrice, 0);
+    const minimumOrder = itemMinimum + service.basePrice;
+    if (minimumOrder > 0) {
+      service.basePrice = Math.max(0, next - itemMinimum);
+    } else {
+      setTiedItemPrices(service.items, Math.min(...service.items.map((item) => item.unitPrice)), next);
+    }
+  } else {
+    service.basePrice = next;
+  }
   store.notify();
 }
 

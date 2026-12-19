@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { listTemplates } from "@lumin/templates";
+import { useEffect, useMemo, useState } from "react";
+import { Link, Navigate, useParams } from "react-router-dom";
+import { minorUnitFactor } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
-import { adoptTemplate, adoptedTemplateService, getService, getTenant, listServices, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive } from "../data/api";
+import { createDemoBooking, getService, getTenant, listServices, serviceAvailablePerDay, serviceBookingsOnDay, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceImage, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, serviceListPriceAmount, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive, setServiceAvailablePerDay, setServiceDuration, setServiceImage, setServiceListPrice } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import "./platform/platform.css";
@@ -65,22 +65,13 @@ export function ServicesPage() {
   }, [services, query, status]);
 
   return (
-    <div>
+    <div className="services-pricing">
       <LxHeader
         title="Services & Pricing"
         subtitle="Services and prices customers can book. New services stay in this workspace and are not saved to a server."
       >
         <Link className="btn btn-primary" to="/services/new">
           Create a service
-        </Link>
-        <Link className="btn btn-secondary" to="/services/new">
-          Pricing
-        </Link>
-        <Link className="btn btn-secondary" to="/services/templates">
-          Templates
-        </Link>
-        <Link className="btn btn-secondary" to="/services/resources">
-          Resources
         </Link>
       </LxHeader>
 
@@ -139,24 +130,21 @@ export function ServicesPage() {
           {rows.length === 0 ? (
             <p className="lx-muted">No offering matches these filters.</p>
           ) : (
-            <LxTable columns={["Service", "Price", "Duration", "Pricing model", "Status", ""]}>
+            <LxTable columns={["Service", "Price", "Duration", "Availability", "Pricing model", "Status", ""]}>
               {rows.map((s) => (
                 <tr key={s.id} className={s.active ? "" : "service-inactive"}>
                   <td>
-                    <span className="lx-cell-main">
-                      <span>
-                        <strong>
-                          <Link to={`/services/${s.id}`}>{s.name}</Link>
-                        </strong>
-                        <small>
-                          <span className={`badge archetype-${s.archetype}`}>{ARCHETYPE_LABELS[s.archetype]}</span>
-                          {s.description ? ` ${s.description}` : " No description."}
-                        </small>
-                      </span>
-                    </span>
+                    <ServiceTitle ctx={ctx} store={store} service={s} />
                   </td>
-                  <td className="num">{priceLabel(tenant, s)}</td>
-                  <td className="num">{s.durationMinutes} min</td>
+                  <td className="num">
+                    <ServicePriceField ctx={ctx} store={store} tenant={tenant} service={s} />
+                  </td>
+                  <td className="num">
+                    <ServiceDurationField ctx={ctx} store={store} service={s} />
+                  </td>
+                  <td>
+                    <ServiceAvailabilityField ctx={ctx} store={store} service={s} />
+                  </td>
                   <td>{ARCHETYPE_LABELS[s.archetype]}</td>
                   <td>
                     <LxPill tone={s.active ? "green" : "grey"}>{s.active ? "Active" : "Inactive"}</LxPill>
@@ -184,81 +172,235 @@ export function ServicesPage() {
           </p>
         </>
       )}
-
-      <section className="panel" aria-label="Template catalog">
-        <div className="panel-header">
-          <h2>Adopt a template</h2>
-        </div>
-        <TemplateCatalog />
-      </section>
     </div>
   );
 }
 
-/** Template previews shared by the Services page and the standalone Templates page. */
-export function TemplateCatalog() {
-  const { ctx, store } = usePortal();
-  const tenant = getTenant(ctx, store);
-  const services = listServices(ctx, store);
-
+function ServiceTitle({
+  ctx,
+  store,
+  service,
+}: {
+  ctx: ReturnType<typeof usePortal>["ctx"];
+  store: ReturnType<typeof usePortal>["store"];
+  service: ReturnType<typeof listServices>[number];
+}) {
+  const image = serviceImage(ctx, service.id, store);
   return (
-    <>
-      <p className="muted">
-        Preview a ready-made setup for another type of business. Every template runs on the same
-        booking engine — the vertical is just data.
-      </p>
-      <div className="card-grid" data-testid="template-catalog">
-        {listTemplates().map((t) => {
-          const preview = t.build({
-            tenantId: ctx.tenantId,
-            currency: tenant.currency,
-            timezone: tenant.timezone,
-          });
-          const adopted = adoptedTemplateService(ctx, t.key, store);
-          return (
-            <article key={t.key} className="service-card" data-testid={`template-${t.key}`}>
-              <div className="service-card-top">
-                <span className={`badge archetype-${t.archetype}`}>
-                  {ARCHETYPE_LABELS[t.archetype]}
-                </span>
-              </div>
-              <h3 className="service-name">{t.title}</h3>
-              <p className="muted service-desc">{preview.description || "No description."}</p>
-              <div className="service-card-bottom">
-                <span className="service-price">
-                  from <strong>{fmtMoney(tenant, servicePriceFrom(preview))}</strong>
-                </span>
-                <span className="muted">{preview.durationMinutes} min</span>
-              </div>
-              <div className="template-actions">
-                {adopted ? (
-                  <Link className="btn btn-secondary" to={`/services/${adopted.id}`}>
-                    Added — view service →
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => adoptTemplate(ctx, t.key, store)}
-                  >
-                    Adopt template
-                  </button>
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </>
+    <span className="lx-cell-main">
+      {image ? (
+        <img className="lx-service-thumb" src={image} alt={`${service.name} image`} />
+      ) : (
+        <span className="lx-service-thumb lx-service-thumb-empty" aria-hidden="true">
+          No image
+        </span>
+      )}
+      <span>
+        <strong>
+          <Link to={`/services/${service.id}`}>{service.name}</Link>
+        </strong>
+        <small>
+          <span className={`badge archetype-${service.archetype}`}>{ARCHETYPE_LABELS[service.archetype]}</span>
+          {service.description ? ` ${service.description}` : " No description."}
+        </small>
+        <label className="lx-image-add">
+          {image ? "Replace image" : "Add image"}
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            aria-label={`${service.name} image`}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = () => {
+                if (typeof reader.result === "string") setServiceImage(ctx, service.id, reader.result, store);
+              };
+              reader.readAsDataURL(file);
+            }}
+          />
+        </label>
+      </span>
+    </span>
+  );
+}
+
+function ServicePriceField({
+  ctx,
+  store,
+  tenant,
+  service,
+}: {
+  ctx: ReturnType<typeof usePortal>["ctx"];
+  store: ReturnType<typeof usePortal>["store"];
+  tenant: ReturnType<typeof getTenant>;
+  service: ReturnType<typeof listServices>[number];
+}) {
+  const label = priceLabel(tenant, service);
+  if (serviceCustomerSetsPrice(service.id)) return <>{label}</>;
+  const factor = minorUnitFactor(tenant.currency);
+  const amount = serviceListPriceAmount(service) / factor;
+  const period = label.includes("/") ? label.slice(label.indexOf("/")) : "";
+  return (
+    <label className="lx-inline-field">
+      <span className="visually-hidden">{label}</span>
+      {label.startsWith("from ") ? <span className="lx-inline-prefix">from</span> : null}
+      <input
+        inputMode="decimal"
+        aria-label={`${service.name} price`}
+        defaultValue={String(amount)}
+        key={`${service.id}-${service.basePrice}-${amount}`}
+        onBlur={(event) => {
+          const text = event.target.value.trim();
+          const next = Number(text);
+          if (!text || !Number.isFinite(next) || next < 0) {
+            event.target.value = String(amount);
+            return;
+          }
+          setServiceListPrice(ctx, service.id, Math.round(next * factor), store);
+        }}
+      />
+      {period ? <span className="lx-inline-prefix">{period}</span> : null}
+    </label>
+  );
+}
+
+function ServiceDurationField({
+  ctx,
+  store,
+  service,
+}: {
+  ctx: ReturnType<typeof usePortal>["ctx"];
+  store: ReturnType<typeof usePortal>["store"];
+  service: ReturnType<typeof listServices>[number];
+}) {
+  return (
+    <label className="lx-inline-field">
+      <span className="visually-hidden">{service.name} duration</span>
+      <input
+        inputMode="numeric"
+        aria-label={`${service.name} duration`}
+        defaultValue={String(service.durationMinutes)}
+        key={`${service.id}-${service.durationMinutes}`}
+        onBlur={(event) => {
+          const next = Number(event.target.value);
+          if (!Number.isFinite(next) || next <= 0) {
+            event.target.value = String(service.durationMinutes);
+            return;
+          }
+          setServiceDuration(ctx, service.id, next, store);
+        }}
+      />
+      <span className="lx-inline-prefix">min</span>
+    </label>
+  );
+}
+
+function ServiceAvailabilityField({
+  ctx,
+  store,
+  service,
+}: {
+  ctx: ReturnType<typeof usePortal>["ctx"];
+  store: ReturnType<typeof usePortal>["store"];
+  service: ReturnType<typeof listServices>[number];
+}) {
+  const available = serviceAvailablePerDay(ctx, service.id, store);
+  return (
+    <label className="lx-inline-field">
+      <span className="visually-hidden">{service.name} available per day</span>
+      <input
+        inputMode="numeric"
+        aria-label={`${service.name} available per day`}
+        defaultValue={available == null ? "" : String(available)}
+        placeholder="Per day"
+        key={`${service.id}-${available ?? "unset"}`}
+        onBlur={(event) => {
+          const text = event.target.value.trim();
+          if (!text) {
+            setServiceAvailablePerDay(ctx, service.id, null, store);
+            return;
+          }
+          const next = Number(text);
+          if (!Number.isInteger(next) || next < 0) {
+            event.target.value = available == null ? "" : String(available);
+            return;
+          }
+          setServiceAvailablePerDay(ctx, service.id, next, store);
+        }}
+      />
+      <span className="lx-inline-prefix">per day</span>
+    </label>
   );
 }
 
 export function TemplatesPage() {
+  return <Navigate to="/services" replace />;
+}
+
+function DemoBookingPanel({
+  ctx,
+  store,
+  service,
+}: {
+  ctx: ReturnType<typeof usePortal>["ctx"];
+  store: ReturnType<typeof usePortal>["store"];
+  service: ReturnType<typeof listServices>[number];
+}) {
+  const tenant = getTenant(ctx, store);
+  const [day, setDay] = useState(() => {
+    const next = new Date(Date.parse(store.now) + 86_400_000);
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: tenant.timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(next);
+  });
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    setMessage("");
+  }, [service.id]);
+  const limit = serviceAvailablePerDay(ctx, service.id, store);
+  const booked = day ? serviceBookingsOnDay(ctx, service.id, day, store).length : 0;
+  const full = limit != null && booked >= limit;
   return (
-    <div>
-      <PageHeader title="Templates" />
-      <TemplateCatalog />
-    </div>
+    <section className="panel" aria-label="Demo booking">
+      <div className="panel-header">
+        <h2>Demo booking</h2>
+      </div>
+      <p className="muted">
+        {limit == null
+          ? `${booked} booked on this day. No daily limit is set.`
+          : `${booked} of ${limit} booked on this day.`}
+      </p>
+      <label className="field">
+        <span>Booking day</span>
+        <input
+          type="date"
+          aria-label="Booking day"
+          value={day}
+          onChange={(event) => {
+            setDay(event.target.value);
+            setMessage("");
+          }}
+        />
+      </label>
+      <button
+        type="button"
+        className="btn btn-primary"
+        disabled={!service.active || full || !day}
+        onClick={() => {
+          const result = createDemoBooking(ctx, service.id, day, store);
+          setMessage(result.ok ? `Booked ${result.booking.reference}.` : result.message);
+        }}
+      >
+        Book this day
+      </button>
+      {full ? <p role="alert">This service is fully booked for that day.</p> : null}
+      {message ? <p role="status">{message}</p> : null}
+    </section>
   );
 }
 
@@ -290,6 +432,8 @@ export function ServiceDetailPage() {
       <p className="note-banner" role="note">
         Read-only preview — service editing ships with the backend.
       </p>
+
+      <DemoBookingPanel ctx={ctx} store={store} service={service} />
 
       <dl className="drawer-meta detail-meta">
         <div>
