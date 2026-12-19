@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { confirmEmbedBooking, failEmbedBooking, holdEmbedBooking, publishEmbedService, remainingOnDay, resetDemoEmbedCatalogMemory, type SavedEmbedService } from "../demo-embed/catalog";
-import { ServiceCard } from "../demo-embed/ServiceCard";
+import { BookingEmbedCard } from "../demo-embed/BookingEmbedCard";
 import { resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
 import { clearEmbedCatalogShare } from "../demo-embed/catalogShare";
 import { CheckoutConfigPage } from "../pages/CheckoutConfig";
@@ -104,19 +104,23 @@ describe("customer embed", () => {
   it("shows the saved service card with image, title, price, duration, and availability", () => {
     publishEmbedService(sampleService());
     renderEmbed();
+    expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Interior Detail" })).toBeInTheDocument();
+    expect(screen.getByText("$145")).toBeInTheDocument();
+    expect(screen.getByText("Vacuum, wipe, and glass.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Book now" })).toBeInTheDocument();
+    expect(document.querySelector(".be-hero img")).toHaveAttribute("src", PIXEL);
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("60 minutes");
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("1 remaining");
-    expect(screen.getAllByText("$145.00").length).toBeGreaterThan(0);
-    expect(screen.getByText("Vacuum, wipe, and glass.")).toBeInTheDocument();
-    expect(document.querySelector(".sp-hero img")).toHaveAttribute("src", PIXEL);
   });
 
   it("lets a customer pick a time and complete the booking", () => {
     publishEmbedService(sampleService());
     renderEmbed("/book/svc-interior");
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
-    fireEvent.click(screen.getByRole("button", { name: "Review selection →" }));
     expect(screen.getByRole("heading", { name: "Choose a time" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -131,8 +135,8 @@ describe("customer embed", () => {
   it("blocks another booking after daily availability is used", () => {
     publishEmbedService(sampleService());
     renderEmbed();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
-    fireEvent.click(screen.getByRole("button", { name: "Review selection →" }));
     fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Alex Rivera" } });
@@ -141,12 +145,13 @@ describe("customer embed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pay $145.00" }));
     cleanup();
     renderEmbed();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("0 remaining");
-    expect(screen.getByRole("button", { name: "Review selection →" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-22" } });
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("1 remaining");
-    expect(screen.getByRole("button", { name: "Review selection →" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "9:00 AM" })).toBeEnabled();
   });
 
   it("publishes the builder draft so the embed preview matches the saved service", () => {
@@ -177,11 +182,11 @@ describe("customer embed", () => {
         </MemoryRouter>
       </PortalProvider>,
     );
+    expect(screen.getByTestId("checkout-preview")).toHaveTextContent("Step 1 of 3");
     expect(screen.getByTestId("checkout-preview")).toHaveTextContent("Interior Detail");
-    expect(screen.getByTestId("checkout-preview")).toHaveTextContent("$145.00");
-    expect(screen.getByTestId("checkout-preview")).toHaveTextContent("60 minutes");
+    expect(screen.getByTestId("checkout-preview")).toHaveTextContent("$145");
+    expect(screen.getByTestId("checkout-preview")).toHaveTextContent("Book now");
     expect(screen.getByRole("link", { name: "Open customer embed" })).toHaveAttribute("href", "http://localhost:5173/");
-    expect(screen.getByTestId("checkout-preview")).toHaveTextContent("1 remaining");
   });
 
   it("keeps the list daily availability on the customer embed", () => {
@@ -200,6 +205,8 @@ describe("customer embed", () => {
     cleanup();
     renderEmbed("/book/5e601001-0000-4000-a000-000000000002");
     expect(screen.getByRole("heading", { name: "Premium Detail Package" })).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Compact"));
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("120 minutes");
     expect(screen.getByTestId("embed-availability")).toHaveTextContent("2 available on this date");
   });
@@ -241,9 +248,10 @@ describe("customer embed", () => {
     expect(remainingOnDay(service, "2026-12-21")).toBe(0);
 
     renderEmbed();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("0 remaining");
-    expect(screen.getByRole("button", { name: "Review selection →" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
 
   it("prices a quantity option from the saved minimum and stops at the saved maximum", () => {
@@ -256,19 +264,19 @@ describe("customer embed", () => {
     option.max = "4";
     option.price = "10";
     option.needsStaff = false;
-    render(<ServiceCard service={service} date="2026-12-21" actionLabel="Review selection →" />);
+    render(<BookingEmbedCard service={service} date="2026-12-21" actionLabel="Book now" />);
     fireEvent.click(screen.getByRole("button", { name: "More Interior Detail" }));
     expect(screen.getByText("3")).toBeInTheDocument();
-    expect(screen.getAllByText("$30.00").length).toBeGreaterThan(0);
+    expect(screen.getByText("$30")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "More Interior Detail" }));
     expect(screen.getByText("4")).toBeInTheDocument();
-    expect(screen.getAllByText("$40.00").length).toBeGreaterThan(0);
+    expect(screen.getByText("$40")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "More Interior Detail" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Fewer Interior Detail" }));
     expect(screen.getByText("3")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Fewer Interior Detail" }));
     expect(screen.getByText("0")).toBeInTheDocument();
-    expect(screen.getAllByText("$0.00").length).toBeGreaterThan(0);
+    expect(screen.getByText("$0")).toBeInTheDocument();
   });
 
   it("keeps the plan period on the total only when the saved card would", () => {
@@ -295,14 +303,14 @@ describe("customer embed", () => {
         answers: [{ id: "a-citrus", name: "Citrus", price: "5" }],
       },
     ];
-    render(<ServiceCard service={service} date="2026-12-21" />);
-    expect(screen.getAllByText("$40.00/month").length).toBeGreaterThan(0);
+    render(<BookingEmbedCard service={service} date="2026-12-21" />);
+    expect(screen.getByText("$40/month")).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Wax"));
-    expect(screen.getAllByText("$55.00").length).toBeGreaterThan(0);
-    expect(screen.queryByText("$55.00/month")).toBeNull();
+    expect(screen.getByText("$55")).toBeInTheDocument();
+    expect(screen.queryByText("$55/month")).toBeNull();
     fireEvent.click(screen.getByLabelText("Wax"));
-    fireEvent.click(screen.getByLabelText(/Citrus/));
-    expect(screen.getAllByText("$45.00").length).toBeGreaterThan(0);
-    expect(screen.queryByText("$45.00/month")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Citrus"));
+    expect(screen.getByText("$45")).toBeInTheDocument();
+    expect(screen.queryByText("$45/month")).toBeNull();
   });
 });

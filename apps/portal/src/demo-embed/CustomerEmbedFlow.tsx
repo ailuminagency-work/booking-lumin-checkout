@@ -10,18 +10,17 @@ import {
   remainingOnDay,
   slotTimes,
 } from "./catalog";
-import { ServiceCard, type ServiceCardSelection } from "./ServiceCard";
-import "./customer-embed.css";
+import { BookingEmbedCard, BookingEmbedFrame } from "./BookingEmbedCard";
+import type { ServiceCardSelection } from "./ServiceCard";
+import "./booking-embed.css";
 
 type Step = "service" | "time" | "details" | "payment" | "done";
 
-const STEPS: { id: Step; label: string }[] = [
-  { id: "service", label: "Service" },
-  { id: "time", label: "Date & time" },
-  { id: "details", label: "Details" },
-  { id: "payment", label: "Payment" },
-  { id: "done", label: "Confirmation" },
-];
+function visualStep(step: Step): 1 | 2 | 3 {
+  if (step === "service") return 1;
+  if (step === "time") return 2;
+  return 3;
+}
 
 export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
   const service = getSavedEmbedService(serviceId);
@@ -43,8 +42,8 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
 
   if (!service) {
     return (
-      <main className="embed-page">
-        <section className="embed-empty">
+      <main className="be-page">
+        <section className="be-empty">
           <h1>Booking embed</h1>
           <p>Create a service in Services & Pricing, then open this embed to book it.</p>
         </section>
@@ -133,38 +132,29 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
   }
 
   return (
-    <main className="embed-page">
-      <div className="embed-shell">
-        <header className="embed-brand">
-          <strong>{service.businessName}</strong>
-          <span>Booking embed</span>
-        </header>
-        <ol className="embed-steps" aria-label="Booking steps">
-          {STEPS.map((item) => (
-            <li key={item.id} aria-current={item.id === step ? "step" : undefined}>
-              {item.label}
-            </li>
-          ))}
-        </ol>
-        {error ? <p role="alert">{error}</p> : null}
-
-        {step === "service" ? (
-          <label className="sp-field">
-            Date
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-          </label>
+    <main className="be-page">
+      <BookingEmbedFrame step={visualStep(step)}>
+        {error ? (
+          <p className="be-alert" role="alert">
+            {error}
+          </p>
         ) : null}
+
         <div hidden={step !== "service"}>
-          <ServiceCard service={service} date={date} actionLabel="Review selection →" onAction={review} />
+          <BookingEmbedCard service={service} date={date} actionLabel="Book now" onAction={review} />
         </div>
 
         {step === "time" && selection ? (
-          <section className="embed-panel" aria-labelledby="embed-time-heading">
-            <h1 id="embed-time-heading">Choose a time</h1>
-            <p>
-              {selection.option.name} · {selection.durationMinutes} minutes · {selection.totalLabel}
+          <section className="be-panel" aria-labelledby="embed-time-heading">
+            <h2 id="embed-time-heading">Choose a time</h2>
+            <p data-testid="embed-duration">
+              {selection.option.name} · {selection.durationMinutes} minutes
+              {remaining == null ? "" : ` · ${remaining} remaining`} · {selection.totalLabel}
             </p>
-            <label className="sp-field">
+            {remaining == null ? null : (
+              <p data-testid="embed-availability">{remaining} available on this date</p>
+            )}
+            <label className="be-field">
               Date
               <input
                 type="date"
@@ -178,7 +168,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
             {remaining === 0 ? (
               <p role="status">No times available. Daily availability for this service is used up.</p>
             ) : (
-              <div className="embed-times" role="group" aria-label="Available times">
+              <div className="be-times" role="group" aria-label="Available times">
                 {times.map((slot) => (
                   <button key={slot} type="button" aria-pressed={time === slot} onClick={() => setTime(slot)}>
                     {formatSlot(slot)}
@@ -186,11 +176,11 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
                 ))}
               </div>
             )}
-            <div className="embed-actions">
-              <button type="button" className="sp-secondary" onClick={() => setStep("service")}>
+            <div className="be-actions">
+              <button type="button" className="be-secondary" onClick={() => setStep("service")}>
                 Back
               </button>
-              <button type="button" className="sp-primary" disabled={!time || remaining === 0} onClick={() => setStep("details")}>
+              <button type="button" className="be-primary" disabled={!time || remaining === 0} onClick={() => setStep("details")}>
                 Continue
               </button>
             </div>
@@ -198,28 +188,28 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
         ) : null}
 
         {step === "details" && selection ? (
-          <section className="embed-panel" aria-labelledby="embed-details-heading">
-            <h1 id="embed-details-heading">Your details</h1>
+          <section className="be-panel" aria-labelledby="embed-details-heading">
+            <h2 id="embed-details-heading">Your details</h2>
             <p>
               {date} · {formatSlot(time)} · {selection.totalLabel}
             </p>
-            <label className="sp-field">
+            <label className="be-field">
               Name
               <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
             </label>
-            <label className="sp-field">
+            <label className="be-field">
               Email
               <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
             </label>
-            <label className="sp-field">
+            <label className="be-field">
               Phone
               <input value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" />
             </label>
-            <div className="embed-actions">
-              <button type="button" className="sp-secondary" onClick={() => setStep("time")}>
+            <div className="be-actions">
+              <button type="button" className="be-secondary" onClick={() => setStep("time")}>
                 Back
               </button>
-              <button type="button" className="sp-primary" onClick={startPayment}>
+              <button type="button" className="be-primary" onClick={startPayment}>
                 Continue to payment
               </button>
             </div>
@@ -227,16 +217,16 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
         ) : null}
 
         {step === "payment" && selection ? (
-          <section className="embed-panel" aria-labelledby="embed-payment-heading">
-            <h1 id="embed-payment-heading">Payment</h1>
+          <section className="be-panel" aria-labelledby="embed-payment-heading">
+            <h2 id="embed-payment-heading">Payment</h2>
             <p>
               {date} · {formatSlot(time)} · {selection.totalLabel}
             </p>
             <p>This demo payment is simulated. No card details are collected and no real charge is made.</p>
-            <div className="embed-actions">
+            <div className="be-actions">
               <button
                 type="button"
-                className="sp-secondary"
+                className="be-secondary"
                 onClick={() => {
                   if (reference) failEmbedBooking(reference);
                   setReference("");
@@ -246,10 +236,10 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
               >
                 Back
               </button>
-              <button type="button" className="sp-secondary" onClick={() => settlePayment("failed")}>
+              <button type="button" className="be-secondary" onClick={() => settlePayment("failed")}>
                 Simulate failure
               </button>
-              <button type="button" className="sp-primary" onClick={() => settlePayment("succeeded")}>
+              <button type="button" className="be-primary" onClick={() => settlePayment("succeeded")}>
                 Pay {selection.totalLabel}
               </button>
             </div>
@@ -257,18 +247,18 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
         ) : null}
 
         {step === "done" && selection ? (
-          <section className="embed-panel" aria-labelledby="embed-done-heading">
-            <h1 id="embed-done-heading">Booking confirmed</h1>
+          <section className="be-panel" aria-labelledby="embed-done-heading">
+            <h2 id="embed-done-heading">Booking confirmed</h2>
             <p>
               {selection.option.name} is booked for {name} on {date} at {formatSlot(time)}.
             </p>
             <p>Reference {reference}. This demo booking stays in this browser and is not saved to a server.</p>
-            <button type="button" className="sp-secondary" onClick={() => settlePayment("failed")}>
+            <button type="button" className="be-secondary" onClick={() => settlePayment("failed")}>
               Simulate failure
             </button>
           </section>
         ) : null}
-      </div>
+      </BookingEmbedFrame>
     </main>
   );
 }

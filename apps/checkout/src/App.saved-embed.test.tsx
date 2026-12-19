@@ -102,19 +102,21 @@ describe("checkout saved service embed", () => {
     publishEmbedService(sampleService());
     render(<App />);
     expect(screen.queryByText("Demo checkout")).toBeNull();
+    expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Interior Detail" })).toBeInTheDocument();
+    expect(screen.getByText("$145")).toBeInTheDocument();
+    expect(document.querySelector(".be-hero img")).toHaveAttribute("src", PIXEL);
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("60 minutes");
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("2 remaining");
-    expect(screen.getAllByText("$145.00").length).toBeGreaterThan(0);
-    expect(document.querySelector(".sp-hero img")).toHaveAttribute("src", PIXEL);
   });
 
   it("lets a customer complete a booking, release a failed day, and keep a confirmed day", () => {
     const service = sampleService();
     publishEmbedService(service);
     render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
-    fireEvent.click(screen.getByRole("button", { name: "Review selection →" }));
     fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Alex Rivera" } });
@@ -137,6 +139,7 @@ describe("checkout saved service embed", () => {
     localStorage.removeItem("lumin.demo.embed-latest.v1");
     render(<App />);
     expect(screen.getByRole("heading", { name: "Interior Detail" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
     expect(screen.getByTestId("embed-availability")).toHaveTextContent("2 available on this date");
   });
 });
