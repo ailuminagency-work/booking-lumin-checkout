@@ -34,7 +34,8 @@ import type {
 } from "@lumin/contracts";
 import type { CheckoutSettings, CustomerRecord, PortalStore, TenantMember } from "./mockTenant";
 import { DAY_MS, appStore } from "./mockTenant";
-import { publishDemoDailyLimit } from "../demo-onboarding/dailyAvailabilityShare";
+import { publishDemoDailyLimit, readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking } from "../demo-onboarding/dailyAvailabilityShare";
+import { journeyBookingsOnDay, listJourneyBookings, syncJourneyBooking } from "../demo-onboarding/demoJourney";
 
 interface TenantScoped {
   tenantId: string;
@@ -231,6 +232,32 @@ export function serviceDayIsFull(
   return serviceBookingsOnDay(ctx, serviceId, day, store).length >= limit;
 }
 
+/**
+ * Journey bookings and customer checkout share one daily count.
+ * Checkout writes the host cookie because it cannot read the portal store.
+ * Journey bookings already in that cookie are not counted twice.
+ */
+export function journeyDayIsFull(
+  ctx: TenantContext,
+  serviceId: string,
+  day: string,
+  store: PortalStore = appStore,
+): boolean {
+  const limit = serviceAvailablePerDay(ctx, serviceId, store);
+  if (limit == null) return false;
+  const portal = serviceBookingsOnDay(ctx, serviceId, day, store).length;
+  const shared = readDemoDailyShare().booked[`${serviceId}:${day}`] ?? 0;
+  const journeyCounted = journeyBookingsOnDay(serviceId, day);
+  return portal + Math.max(0, shared - journeyCounted) >= limit;
+}
+
+/** Round an integer amount at a basis-point rate, resolving halves away from zero. */
+export function roundBasisPoints(amount: number, rate: number): number {
+  const product = amount * rate;
+  const remainder = product % 10000;
+  return Math.trunc(product / 10000) + (remainder >= 5000 ? 1 : remainder <= -5000 ? -1 : 0);
+}
+
 export type DemoBookingResult = { ok: true; booking: BookingRecord } | { ok: false; message: string };
 
 /**
@@ -302,19 +329,33 @@ export interface DemoJourneyBookingInput {
   addonIds: string[];
   answers: Record<string, { choiceIds: string[]; quantity?: number }>;
   itemQuantities?: Record<string, number>;
+  rentalPeriods?: number;
 }
 
-export function journeyAmount(
+export interface JourneyPrice {
+  amount: number;
+  tax: number;
+  deposit: number;
+  total: number;
+}
+
+/** Price a journey selection the same way the booking engine does. */
+export function journeyPrice(
   service: Service,
   answers: DemoJourneyBookingInput["answers"],
   addonIds: string[],
   itemQuantities: Record<string, number>,
-): number {
-  let amount = serviceListPriceAmount(service);
+  rentalPeriods = 0,
+): JourneyPrice {
+  let amount = service.basePrice;
   for (const item of service.items) {
     const quantity = itemQuantities[item.id] ?? 0;
     if (quantity > 0) amount += item.unitPrice * quantity;
   }
+  for (const addonId of addonIds) {
+    amount += service.addons.find((addon) => addon.id === addonId)?.price ?? 0;
+  }
+  const multipliers: number[] = [];
   for (const question of service.questions) {
     const answer = answers[question.id];
     if (!answer) continue;
@@ -322,16 +363,30 @@ export function journeyAmount(
       amount += (question.unitPrice ?? 0) * (answer.quantity ?? 0);
       continue;
     }
-    for (const choiceId of answer.choiceIds) {
-      const choice = question.choices.find((row) => row.id === choiceId);
-      if (!choice) continue;
-      amount = Math.floor((amount * choice.priceMultiplierBp) / 10000) + choice.priceDelta;
+    for (const choice of question.choices) {
+      if (!answer.choiceIds.includes(choice.id)) continue;
+      amount += choice.priceDelta;
+      if (choice.priceMultiplierBp !== 10000) multipliers.push(choice.priceMultiplierBp);
     }
   }
-  for (const addonId of addonIds) {
-    amount += service.addons.find((addon) => addon.id === addonId)?.price ?? 0;
+  let deposit = 0;
+  if (service.archetype === "rental" && service.rental && rentalPeriods > 0) {
+    amount += service.rental.pricePerPeriod * rentalPeriods;
+    deposit = service.rental.depositAmount;
   }
-  return amount;
+  for (const bp of multipliers) amount = roundBasisPoints(amount, bp);
+  const tax = roundBasisPoints(amount, service.taxRateBp);
+  return { amount, tax, deposit, total: amount + tax };
+}
+
+export function journeyAmount(
+  service: Service,
+  answers: DemoJourneyBookingInput["answers"],
+  addonIds: string[],
+  itemQuantities: Record<string, number>,
+  rentalPeriods = 0,
+): number {
+  return journeyPrice(service, answers, addonIds, itemQuantities, rentalPeriods).amount;
 }
 
 /** Record a booking the owner completed by following the saved journey. */
@@ -351,14 +406,46 @@ export function createDemoJourneyBooking(
   const email = input.customer.email.trim();
   if (!name) return { ok: false, message: "Enter the customer name." };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, message: "Enter a valid customer email." };
-  if (serviceDayIsFull(ctx, service.id, input.day, store)) {
+  for (const item of service.items) {
+    const quantity = input.itemQuantities?.[item.id] ?? 0;
+    if (!Number.isInteger(quantity) || quantity < item.minQty || quantity > item.maxQty) {
+      return { ok: false, message: `Choose a valid quantity for ${item.name}.` };
+    }
+  }
+  for (const question of service.questions) {
+    if (question.kind !== "quantity") continue;
+    const quantity = input.answers[question.id]?.quantity;
+    if (quantity === undefined) {
+      if (question.required) return { ok: false, message: "Answer this question." };
+      continue;
+    }
+    const min = question.minQty ?? 0;
+    const max = question.maxQty ?? 10000;
+    if (!Number.isInteger(quantity) || quantity < min || quantity > max) {
+      return { ok: false, message: `Enter a quantity from ${min} to ${max}.` };
+    }
+  }
+  if (service.archetype === "rental") {
+    const periods = input.rentalPeriods;
+    const rental = service.rental;
+    if (!rental || !Number.isInteger(periods) || periods! < rental.minPeriods || periods! > rental.maxPeriods) {
+      return { ok: false, message: "Choose a rental length within this service's limits." };
+    }
+  } else if (input.rentalPeriods !== undefined) {
+    return { ok: false, message: "This service is not a rental." };
+  }
+  if (journeyDayIsFull(ctx, service.id, input.day, store)) {
     return { ok: false, message: "This service is fully booked for that day." };
   }
   const tenant = getTenant(ctx, store);
   const slotStart = zonedUtc(input.day, tenant.timezone, input.minuteOfDay);
-  const slotEnd = new Date(Date.parse(slotStart) + service.durationMinutes * 60_000).toISOString();
-  const amount = journeyAmount(service, input.answers, input.addonIds, input.itemQuantities ?? {});
-  const tax = Math.floor((amount * service.taxRateBp) / 10000);
+  const rentalMinutes = service.archetype === "rental" && service.rental && input.rentalPeriods
+    ? service.rental.periodMinutes * input.rentalPeriods
+    : service.durationMinutes;
+  const slotEnd = new Date(Date.parse(slotStart) + rentalMinutes * 60_000).toISOString();
+  const priced = journeyPrice(service, input.answers, input.addonIds, input.itemQuantities ?? {}, input.rentalPeriods ?? 0);
+  const amount = priced.amount;
+  const tax = priced.tax;
   const customer = {
     name,
     email,
@@ -382,12 +469,13 @@ export function createDemoJourneyBooking(
       itemQuantities: input.itemQuantities ?? {},
       addonIds: input.addonIds,
       answers: input.answers,
+      ...(input.rentalPeriods ? { rentalPeriods: input.rentalPeriods } : {}),
     },
     pricing: {
       lines: [{ code: "base", label: service.name, amount: money(amount, service.currency), quantity: 1 }],
       subtotal: money(amount, service.currency),
       tax: money(tax, service.currency),
-      deposit: money(0, service.currency),
+      deposit: money(priced.deposit, service.currency),
       total: money(amount + tax, service.currency),
     },
     slotStart,
@@ -403,6 +491,7 @@ export function createDemoJourneyBooking(
     { bookingId: booking.id, from: "draft", to: "pending_payment", at: store.now },
     { bookingId: booking.id, from: "pending_payment", to: "confirmed", at: store.now },
   ]);
+  rememberDemoDailyBooking(service.id, input.day, booking.id);
   store.notify();
   return { ok: true, booking };
 }
@@ -796,6 +885,11 @@ export function transitionBooking(
   const history = store.history.get(bookingId) ?? [];
   history.push(change);
   store.history.set(bookingId, history);
+  syncJourneyBooking(booking, history);
+  if (to === "cancelled" && listJourneyBookings().some((row) => row.bookingId === booking.id)) {
+    const tenant = getTenant(ctx, store);
+    releaseDemoDailyBooking(booking.selection.serviceId, localDay(booking.slotStart, tenant.timezone), booking.id);
+  }
   store.events.push({
     id: `evt-${store.getVersion()}-${store.events.length}`,
     tenantId: ctx.tenantId,

@@ -38,6 +38,7 @@ export function BookingJourneyComposerPage({services,selected,catalog}:{services
   const chosenExamples=examplesForChosenService();
   const offerings=services?.length?services:services?[chosenExamples[0]??detailing]:chosenExamples;
   const [example,choose]=useState(selected??offerings[0]??detailing);
+  const draftPreview=!!services?.length&&!catalog?.length;
   const [drafts,store]=useState<Record<string,JourneyDocument>>(()=>{
     const saved:Record<string,JourneyDocument>={};
     if(!catalog?.length)return saved;
@@ -52,13 +53,13 @@ export function BookingJourneyComposerPage({services,selected,catalog}:{services
     for(const [id,document] of Object.entries(drafts))marks[id]=JSON.stringify(document);
     return marks;
   });
-  return <Example offerings={offerings} local={!!catalog?.length} catalog={catalog} key={example.id} example={example} choose={choose} saved={drafts[example.id]}
+  return <Example offerings={offerings} local={!!catalog?.length} draftPreview={draftPreview} catalog={catalog} key={example.id} example={example} choose={choose} saved={drafts[example.id]}
     savedMark={savedIds[example.id]}
     save={draft=>store(previous=>({...previous,[example.id]:draft}))}
     markSaved={document=>markSaved(previous=>({...previous,[example.id]:JSON.stringify(document)}))}/>;
 }
 
-function Example({example,choose,saved,save,offerings,local,catalog,savedMark,markSaved}:{offerings:InventoryService[];local:boolean;catalog?:Service[];example:InventoryService;choose:(next:InventoryService)=>void;
+function Example({example,choose,saved,save,offerings,local,draftPreview,catalog,savedMark,markSaved}:{offerings:InventoryService[];local:boolean;draftPreview:boolean;catalog?:Service[];example:InventoryService;choose:(next:InventoryService)=>void;
   saved?:JourneyDocument;savedMark?:string;save:(draft:JourneyDocument)=>void;markSaved:(document:JourneyDocument)=>void}){
   const design=useJourneyAppearance('demo/booking-journey/'+example.id);
   const [initial]=useState(()=>defaultJourney(example));
@@ -99,7 +100,7 @@ function Example({example,choose,saved,save,offerings,local,catalog,savedMark,ma
         <button type="button" className="journey-primary" onClick={test}>Test Journey</button></div>
     </header>
     <div className="jc-offering jc-panel">
-      <label>{local?"Service":"Example offering"}<select value={example.id} disabled={design.pending} onChange={e=>{
+      <label>{local?"Service":draftPreview?"Service draft":"Example offering"}<select value={example.id} disabled={design.pending} onChange={e=>{
         const next=offerings.find(s=>s.id===e.target.value);
         if(next)choose(next);
       }}>{offerings.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
@@ -117,7 +118,7 @@ function Example({example,choose,saved,save,offerings,local,catalog,savedMark,ma
     <AppearanceEditor model={design} name={example.name} demo/>
     <JourneyEditor service={example} document={draft} change={change} validate={test} canValidate
       validationState={!valid?'Action required':checked?'Local check passed':'Not checked'} publicationState={local?(savedMark&&!dirty?'Saved in this browser':'Not saved'):'Unavailable in demo'}
-      settings={<section className="jc-panel jc-full-panel"><h2>Journey settings</h2><p>{local?"This journey stays in this browser.":"This example has no connected records."}</p>
+      settings={<section className="jc-panel jc-full-panel"><h2>Journey settings</h2><p>{local?"This journey stays in this browser.":draftPreview?"This service draft stays in this browser.":"This example has no connected records."}</p>
         <button type="button" onClick={()=>change(initial)}>{local?"Reset steps":"Reset example"}</button></section>}
       history={<section className="jc-panel jc-full-panel"><h2>Version history</h2><p>{local?(savedMark?'The saved journey in this browser is the current version.':'Save the journey to keep a version in this browser.'):'Published versions are not available in this demo.'}</p></section>}/>
     {local&&portalService&&<OwnerWalkthrough service={portalService} document={draft} tick={bookingTick} onBooked={()=>refreshBookings(value=>value+1)}/>}
