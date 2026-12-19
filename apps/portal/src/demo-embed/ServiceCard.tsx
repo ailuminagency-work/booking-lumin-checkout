@@ -176,8 +176,20 @@ export function ServiceCard({
     return total;
   }, [base.items, base.mode, draft.groups, draft.questions, selectedBase, service, state.addonOn, state.addonQty, state.answersOn, state.ownPrice, state.selected]);
 
-  const planPeriod = draft.enabled.price && selectedBase?.pricing === "plan" ? selectedBase.plan : null;
-  const totalLabel = planPeriod ? `${money(service, totals)}/${planPeriod}` : money(service, totals);
+  const selectedBaseItems = base.items.filter((item) => item.name.trim() && (state.selected[item.id] ?? 0) > 0);
+  const chosenBaseOptions = selectedBaseItems.length ? selectedBaseItems : selectedBase ? [selectedBase] : [];
+  const recurringPlan =
+    chosenBaseOptions.length > 0 &&
+    chosenBaseOptions.every((item) => item.pricing === "plan" && draft.enabled.price && item.plan === chosenBaseOptions[0]?.plan)
+      ? chosenBaseOptions[0]?.plan
+      : undefined;
+  const addonCharges = draft.groups.slice(1).some((group) =>
+    group.items.some((item) => state.addonOn[item.id] && chargedPrice(service, item, false, state.ownPrice) * (group.mode === "qty" ? Math.max(startAt(item, group), state.addonQty[item.id] ?? startAt(item, group)) : 1) > 0),
+  );
+  const answerCharges = draft.questions.some((question) =>
+    question.answers.some((answer) => state.answersOn[answer.id] && (parseAmount(answer.price, service.currency) ?? 0) > 0),
+  );
+  const totalLabel = recurringPlan && !addonCharges && !answerCharges ? `${money(service, totals)}/${recurringPlan}` : money(service, totals);
   const missingRequired = draft.enabled.questions
     ? draft.questions.some((question) => question.required && question.name.trim() && !question.answers.some((answer) => state.answersOn[answer.id]))
     : false;
