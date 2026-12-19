@@ -74,18 +74,22 @@ export function optionReason(
 
 export function selectionBlockedOnDate(
   service: SavedEmbedService,
-  option: EmbedOption,
+  optionIds: string[],
   addonIds: string[],
   date: string,
 ): string {
   const base = service.draft.groups[0];
   if (!base) return "Unavailable";
-  const baseReason = optionReason(service, option, base, date, option.id);
-  if (baseReason && baseReason !== "hidden") return baseReason;
+  const selectedBaseId = optionIds[0] ?? null;
+  for (const item of base.items) {
+    if (!optionIds.includes(item.id)) continue;
+    const reason = optionReason(service, item, base, date, item.id);
+    if (reason && reason !== "hidden") return reason;
+  }
   for (const group of service.draft.groups.slice(1)) {
     for (const item of group.items) {
       if (!addonIds.includes(item.id)) continue;
-      const reason = optionReason(service, item, group, date, option.id);
+      const reason = optionReason(service, item, group, date, selectedBaseId);
       if (reason && reason !== "hidden") return reason;
     }
   }
@@ -94,7 +98,14 @@ export function selectionBlockedOnDate(
 
 function initialSelection(draft: EmbedDraft): Record<string, number> {
   const base = draft.groups[0];
-  const first = base?.items.find((item) => item.name.trim() && item.state !== "hidden" && item.state !== "paused" && item.state !== "sold");
+  const first = base?.items.find(
+    (item) =>
+      item.name.trim() &&
+      item.state !== "hidden" &&
+      item.state !== "paused" &&
+      item.state !== "sold" &&
+      !(item.cap.trim() && (Number(item.cap) || 0) <= 0),
+  );
   if (!base || !first || base.mode !== "one") return {};
   return { [first.id]: 1 };
 }
@@ -159,17 +170,18 @@ export function BookingEmbedCard({
     if (reason === "Outside available dates") return true;
     return !(reason && item.hide);
   });
-  const chosenBase = base.items.find((item) => (state.selected[item.id] ?? 0) > 0) ?? null;
+  const chosenBase =
+    visibleBase.find((item) => (state.selected[item.id] ?? 0) > 0) ?? null;
   const selectedBase =
     chosenBase ??
-    (base.mode === "one" ? visibleBase[0] ?? base.items[0] : null);
+    (base.mode === "one" ? visibleBase[0] ?? null : null);
   const durationMinutes = savedDuration(selectedBase?.durationMinutes ?? "60");
   const remaining = remainingOnDay(service, date);
   const serviceName = draft.title.trim() || selectedBase?.name.trim() || "Untitled service";
   const showOptionList = base.mode !== "one" || visibleBase.length > 1;
 
   const totals = useMemo(() => {
-    const selectedBaseItems = base.items.filter((item) => item.name.trim() && (state.selected[item.id] ?? 0) > 0);
+    const selectedBaseItems = visibleBase.filter((item) => (state.selected[item.id] ?? 0) > 0);
     const chosen = selectedBaseItems.length ? selectedBaseItems : selectedBase ? [selectedBase] : [];
     const baseTotal = chosen.reduce((sum, item) => {
       const quantity = base.mode === "qty" ? Math.max(0, state.selected[item.id] ?? 0) : 1;
@@ -195,9 +207,9 @@ export function BookingEmbedCard({
     }
     for (const bp of multipliers) total = Math.round((total * bp) / 10000);
     return total;
-  }, [base.items, base.mode, draft.groups, draft.questions, selectedBase, service, state.addonOn, state.addonQty, state.answersOn, state.ownPrice, state.selected]);
+  }, [base.mode, draft.groups, draft.questions, selectedBase, service, state.addonOn, state.addonQty, state.answersOn, state.ownPrice, state.selected, visibleBase]);
 
-  const selectedBaseItems = base.items.filter((item) => item.name.trim() && (state.selected[item.id] ?? 0) > 0);
+  const selectedBaseItems = visibleBase.filter((item) => (state.selected[item.id] ?? 0) > 0);
   const chosenBaseOptions = selectedBaseItems.length ? selectedBaseItems : selectedBase ? [selectedBase] : [];
   const recurringPlan =
     chosenBaseOptions.length > 0 &&
@@ -532,6 +544,7 @@ export function BookingEmbedCard({
                 notes: state.notes,
                 photoName: state.photoName,
                 addonIds: draft.groups.slice(1).flatMap((group) => group.items.filter((item) => state.addonOn[item.id]).map((item) => item.id)),
+                optionIds: chosenBaseOptions.map((item) => item.id),
               })
           }
         >

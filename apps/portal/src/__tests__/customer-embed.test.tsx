@@ -389,4 +389,37 @@ describe("customer embed", () => {
     expect(screen.queryByText("Outside available dates")).toBeNull();
     expect(screen.getByRole("button", { name: "9:00 AM" })).toBeEnabled();
   });
+
+  it("books the available option when the first choose-one option is sold out and hidden", () => {
+    const service = sampleService();
+    const option = service.draft.groups[0]!.items[0]!;
+    service.draft.groups[0]!.items = [
+      { ...option, id: "opt-sold", name: "Sold detail", cap: "0", hide: true },
+      { ...option, id: "opt-open", name: "Open detail" },
+    ];
+    publishEmbedService(service);
+    renderEmbed();
+    expect(screen.queryByText("Sold detail")).toBeNull();
+    expect(screen.getByRole("button", { name: "Book now" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    expect(screen.getByTestId("embed-duration")).toHaveTextContent("Open detail");
+  });
+
+  it("blocks Schedule when another selected option is outside the chosen date", () => {
+    const service = sampleService();
+    const option = service.draft.groups[0]!.items[0]!;
+    service.draft.groups[0]!.mode = "many";
+    service.draft.groups[0]!.items = [
+      { ...option, id: "opt-open", name: "Open detail" },
+      { ...option, id: "opt-later", name: "Later detail", end: "2026-12-20" },
+    ];
+    publishEmbedService(service);
+    renderEmbed();
+    fireEvent.click(screen.getByLabelText("Open detail"));
+    fireEvent.click(screen.getByLabelText("Later detail"));
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    expect(screen.getByRole("status")).toHaveTextContent("Outside available dates");
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
 });

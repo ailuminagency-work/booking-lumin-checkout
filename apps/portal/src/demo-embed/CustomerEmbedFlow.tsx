@@ -35,7 +35,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
   const [error, setError] = useState("");
 
   const remaining = service ? remainingOnDay(service, date) : null;
-  const dateBlock = service && selection ? selectionBlockedOnDate(service, selection.option, selection.addonIds ?? [], date) : "";
+  const dateBlock = service && selection ? selectionBlockedOnDate(service, selection.optionIds ?? [selection.option.id], selection.addonIds ?? [], date) : "";
   const times = useMemo(() => {
     if (!selection || remaining === 0) return [];
     return slotTimes(selection.durationMinutes);
@@ -84,7 +84,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
       setStep("time");
       return;
     }
-    const blocked = selectionBlockedOnDate(service, selection.option, selection.addonIds ?? [], date);
+    const blocked = selectionBlockedOnDate(service, selection.optionIds ?? [selection.option.id], selection.addonIds ?? [], date);
     if (blocked) {
       setError(blocked);
       setStep("time");
