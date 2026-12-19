@@ -3,10 +3,41 @@ import { Link, useParams } from "react-router-dom";
 import { listTemplates } from "@lumin/templates";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
-import { adoptTemplate, getService, getTenant, listServices, servicePriceFrom, setServiceActive } from "../data/api";
+import { adoptTemplate, adoptedTemplateService, getService, getTenant, listServices, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import "./platform/platform.css";
+
+function priceIsStartingAmount(service: { archetype: string; items: unknown[]; questions: { choices: unknown[] }[] }): boolean {
+  return service.archetype === "cart" || service.archetype === "rental" || service.questions.some((question) => question.choices.length > 0);
+}
+
+function withPeriod(amount: string, period: "week" | "month" | "year" | undefined): string {
+  return period ? `${amount}/${period}` : amount;
+}
+
+function sharedStartingPeriod(items: { id: string; unitPrice: number }[], amount: number): "week" | "month" | "year" | undefined {
+  const tied = items.filter((item) => item.unitPrice === amount);
+  if (tied.length === 0) return undefined;
+  const periods = tied.map((item) => serviceItemSubscriptionPeriod(item.id));
+  return periods.every((period) => period === periods[0]) ? periods[0] : undefined;
+}
+
+function priceLabel(tenant: ReturnType<typeof getTenant>, service: Parameters<typeof servicePriceFrom>[0]): string {
+  if (serviceCustomerSetsPrice(service.id)) return "Customer sets price";
+  const fixedItems = service.items.filter((item) => !serviceItemCustomerSetsPrice(item.id));
+  const mixedCustomerPrice = service.items.length > 0 && fixedItems.length > 0 && fixedItems.length < service.items.length;
+  const startingItems = mixedCustomerPrice ? fixedItems : service.items;
+  const from = mixedCustomerPrice
+    ? { amount: Math.min(...fixedItems.map((item) => item.unitPrice)), currency: service.currency }
+    : servicePriceFrom(service);
+  const period =
+    service.archetype === "cart" && startingItems.length > 0
+      ? sharedStartingPeriod(startingItems, from.amount)
+      : serviceSubscriptionPeriod(service.id);
+  const amount = withPeriod(fmtMoney(tenant, from), period);
+  return priceIsStartingAmount(service) || mixedCustomerPrice ? `from ${amount}` : amount;
+}
 
 const ARCHETYPE_LABELS = {
   simple: "Simple",
@@ -36,9 +67,15 @@ export function ServicesPage() {
   return (
     <div>
       <LxHeader
-        title="Services"
-        subtitle="What customers can book. Archetypes are flow presets over one shared service model."
+        title="Services & Pricing"
+        subtitle="Services and prices customers can book. New services stay in this workspace and are not saved to a server."
       >
+        <Link className="btn btn-primary" to="/services/new">
+          Create a service
+        </Link>
+        <Link className="btn btn-secondary" to="/services/new">
+          Pricing
+        </Link>
         <Link className="btn btn-secondary" to="/services/templates">
           Templates
         </Link>
@@ -47,8 +84,12 @@ export function ServicesPage() {
         </Link>
       </LxHeader>
 
+      <p className="note-banner" role="note">
+        Saved services stay in this workspace only. They are not saved to a server.
+      </p>
+
       {services.length === 0 ? (
-        <EmptyState title="No services configured" hint="Service creation ships with the backend." />
+        <EmptyState title="No services configured" hint="Create a service to add it to this list." />
       ) : (
         <>
           <LxToolbar>
@@ -98,7 +139,7 @@ export function ServicesPage() {
           {rows.length === 0 ? (
             <p className="lx-muted">No offering matches these filters.</p>
           ) : (
-            <LxTable columns={["Offering", "Pricing model", "Duration", "Price from", "Status", ""]}>
+            <LxTable columns={["Service", "Price", "Duration", "Pricing model", "Status", ""]}>
               {rows.map((s) => (
                 <tr key={s.id} className={s.active ? "" : "service-inactive"}>
                   <td>
@@ -114,9 +155,9 @@ export function ServicesPage() {
                       </span>
                     </span>
                   </td>
-                  <td>{ARCHETYPE_LABELS[s.archetype]}</td>
+                  <td className="num">{priceLabel(tenant, s)}</td>
                   <td className="num">{s.durationMinutes} min</td>
-                  <td className="num">{fmtMoney(tenant, servicePriceFrom(s))}</td>
+                  <td>{ARCHETYPE_LABELS[s.archetype]}</td>
                   <td>
                     <LxPill tone={s.active ? "green" : "grey"}>{s.active ? "Active" : "Inactive"}</LxPill>
                   </td>
@@ -138,8 +179,8 @@ export function ServicesPage() {
           )}
           <p className="lx-muted">
             Activation controls whether the offering appears for new bookings in this workspace. It
-            does not change an existing reservation or its recorded price. Service creation ships
-            with the backend.
+            does not change an existing reservation or its recorded price. Created services are kept
+            in this workspace only and are not saved to a server.
           </p>
         </>
       )}
@@ -173,7 +214,7 @@ export function TemplateCatalog() {
             currency: tenant.currency,
             timezone: tenant.timezone,
           });
-          const adopted = services.find((s) => s.name === preview.name);
+          const adopted = adoptedTemplateService(ctx, t.key, store);
           return (
             <article key={t.key} className="service-card" data-testid={`template-${t.key}`}>
               <div className="service-card-top">
@@ -259,7 +300,14 @@ export function ServiceDetailPage() {
         </div>
         <div>
           <dt>Base price</dt>
-          <dd>{fmtMoney(tenant, { amount: service.basePrice, currency: service.currency })}</dd>
+          <dd>
+            {serviceCustomerSetsPrice(service.id)
+              ? `Customer sets price, suggested ${fmtMoney(tenant, { amount: serviceCustomerSuggestedPrice(service.id) ?? service.basePrice, currency: service.currency })}`
+              : withPeriod(
+                  fmtMoney(tenant, { amount: service.basePrice, currency: service.currency }),
+                  serviceSubscriptionPeriod(service.id),
+                )}
+          </dd>
         </div>
         <div>
           <dt>Duration</dt>
@@ -293,7 +341,14 @@ export function ServiceDetailPage() {
                 {service.items.map((it) => (
                   <tr key={it.id}>
                     <td>{it.name}</td>
-                    <td className="num">{fmtMoney(tenant, { amount: it.unitPrice, currency: service.currency })}</td>
+                    <td className="num">
+                      {serviceItemCustomerSetsPrice(it.id)
+                        ? `Customer sets price, suggested ${fmtMoney(tenant, { amount: it.unitPrice, currency: service.currency })}`
+                        : withPeriod(
+                            fmtMoney(tenant, { amount: it.unitPrice, currency: service.currency }),
+                            serviceItemSubscriptionPeriod(it.id),
+                          )}
+                    </td>
                     <td className="num">
                       {it.minQty}–{it.maxQty}
                     </td>
@@ -320,36 +375,53 @@ export function ServiceDetailPage() {
         </section>
       ) : null}
 
-      {service.questions.length > 0 ? (
+      {service.questions.length > 0 || serviceWrittenQuestions(service.id).length > 0 ? (
         <section className="panel" aria-label="Questions">
           <div className="panel-header">
             <h2>Questions</h2>
           </div>
           <ul className="plain-list">
-            {service.questions.map((q) => (
-              <li key={q.id}>
-                <strong>{q.prompt}</strong> <span className="muted">({q.kind.replace("_", " ")}{q.required ? ", required" : ""})</span>
-                {q.choices.length > 0 ? (
-                  <ul className="plain-list nested">
-                    {q.choices.map((c) => (
-                      <li key={c.id}>
-                        {c.label}
-                        {c.priceDelta !== 0
-                          ? ` · +${fmtMoney(tenant, { amount: c.priceDelta, currency: service.currency })}`
-                          : ""}
-                        {c.priceMultiplierBp !== 10000 ? ` · ×${c.priceMultiplierBp} bp` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {q.kind === "quantity" && q.unitPrice !== undefined ? (
-                  <span className="muted">
-                    {" "}
-                    {fmtMoney(tenant, { amount: q.unitPrice, currency: service.currency })} per unit
-                  </span>
-                ) : null}
-              </li>
-            ))}
+            {(serviceQuestionOrder(service.id).length > 0
+              ? serviceQuestionOrder(service.id)
+              : [
+                  ...serviceWrittenQuestions(service.id).map((prompt) => ({ kind: "written" as const, prompt })),
+                  ...service.questions.map((question) => ({ kind: "choice" as const, id: question.id })),
+                ]
+            ).map((entry) => {
+              if (entry.kind === "written") {
+                return (
+                  <li key={`written-${entry.prompt}`}>
+                    <strong>{entry.prompt}</strong> <span className="muted">(written answer)</span>
+                  </li>
+                );
+              }
+              const q = service.questions.find((question) => question.id === entry.id);
+              if (!q) return null;
+              return (
+                <li key={q.id}>
+                  <strong>{q.prompt}</strong> <span className="muted">({q.kind.replace("_", " ")}{q.required ? ", required" : ""})</span>
+                  {q.choices.length > 0 ? (
+                    <ul className="plain-list nested">
+                      {q.choices.map((c) => (
+                        <li key={c.id}>
+                          {c.label}
+                          {c.priceDelta !== 0
+                            ? ` · +${fmtMoney(tenant, { amount: c.priceDelta, currency: service.currency })}`
+                            : ""}
+                          {c.priceMultiplierBp !== 10000 ? ` · ×${c.priceMultiplierBp} bp` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {q.kind === "quantity" && q.unitPrice !== undefined ? (
+                    <span className="muted">
+                      {" "}
+                      {fmtMoney(tenant, { amount: q.unitPrice, currency: service.currency })} per unit
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         </section>
       ) : null}

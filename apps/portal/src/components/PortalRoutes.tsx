@@ -12,6 +12,7 @@ const ResourcesPage = lazy(() => import("../pages/Resources").then(module => ({ 
 const ServiceDetailPage = lazy(() => import("../pages/Services").then(module => ({ default: module.ServiceDetailPage })));
 const ServicesPage = lazy(() => import("../pages/Services").then(module => ({ default: module.ServicesPage })));
 const TemplatesPage = lazy(() => import("../pages/Services").then(module => ({ default: module.TemplatesPage })));
+const ServiceBuilderPage = lazy(() => import("../pages/ServiceBuilder").then(module => ({ default: module.ServiceBuilderPage })));
 const SettingsPage = lazy(() => import("../pages/Settings").then(module => ({ default: module.SettingsPage })));
 const LeadsPage = lazy(() => import("../pages/platform/Leads").then(module => ({ default: module.LeadsPage })));
 const PaymentsPage = lazy(() => import("../pages/platform/Payments").then(module => ({ default: module.PaymentsPage })));
@@ -60,10 +61,10 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     {/* Static destinations must not be mistaken for a service identifier. */}
     <Route path="services/resources" element={page("Resources", <ResourcesPage />)} />
     <Route path="services/templates" element={page("Templates", <TemplatesPage />)} />
-    <Route path="services/new" element={<UnavailablePage title="Create service" />} />
+    <Route path="services/new" element={demo ? <ServiceBuilderPage /> : <UnavailablePage title="Create service" />} />
     <Route path="services/:serviceId" element={page("Service detail", <ServiceDetailPage />)} />
     </>}
-    <Route path="pricing/*" element={<UnavailablePage title="Pricing" />} />
+    <Route path="pricing/*" element={demo ? <Navigate replace to="/services/new" /> : <UnavailablePage title="Pricing" />} />
     <Route path="invoices/*" element={<UnavailablePage title="Invoices" />} />
     <Route path="embed" element={demo ? <CheckoutConfigPage /> : journey ?? embed ?? <UnavailablePage title="Embed Builder" />} />
     {journey&&<Route path="embed/legacy" element={embed??<UnavailablePage title="Booking Form" />}/>}
