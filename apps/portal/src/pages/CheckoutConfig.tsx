@@ -10,7 +10,8 @@ import {
 } from "../data/api";
 import { PREVIEW_QUESTION_ID, PREVIEW_SERVICE_ID, previewFlow } from "../data/workflows";
 import { latestSavedEmbedService, localDay, syncEmbedCatalogFromStore } from "../demo-embed/catalog";
-import { ServiceCard } from "../demo-embed/ServiceCard";
+import { BookingEmbedCard, BookingEmbedFrame } from "../demo-embed/BookingEmbedCard";
+import "../demo-embed/booking-embed.css";
 
 const workflowEngine = createWorkflowEngine();
 
@@ -99,7 +100,11 @@ export function CheckoutConfigPage() {
           </div>
           <div data-testid="checkout-preview">
             {saved ? (
-              <ServiceCard service={saved} date={previewDate} interactive={false} />
+              <div className="be-stage">
+                <BookingEmbedFrame step={1}>
+                  <BookingEmbedCard service={saved} date={previewDate} interactive={false} actionLabel="Book now" />
+                </BookingEmbedFrame>
+              </div>
             ) : (
               <p className="muted">Create a service in Services & Pricing to preview the customer embed.</p>
             )}
@@ -171,7 +176,7 @@ export function CheckoutConfigPage() {
           <iframe
             title="Customer booking embed"
             src={embedPath}
-            style={{ width: "100%", minHeight: 720, border: "1px solid #e3e5f2", borderRadius: 18, background: "#fff" }}
+            style={{ width: "100%", minHeight: 1080, border: "1px solid #e3e5f2", borderRadius: 18, background: "#f4efff" }}
           />
         ) : null}
       </section>
