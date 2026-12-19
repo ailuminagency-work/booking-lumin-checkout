@@ -22,7 +22,7 @@ const PoliciesPage = lazy(() => import("../pages/platform/Policies").then(module
 const OperatorPage = lazy(() => import("../pages/platform/Operator").then(module => ({ default: module.OperatorPage })));
 const AnalyticsPage = lazy(() => import("../pages/platform/Analytics").then(module => ({ default: module.AnalyticsPage })));
 const WorkforcePage = lazy(() => import("../pages/platform/Workforce").then(module => ({ default: module.WorkforcePage })));
-const BookingJourneyComposerPage = lazy(() => import("../pages/platform/BookingJourneyComposer").then(module => ({ default: module.BookingJourneyComposerPage })));
+const DemoBookingJourneyPage = lazy(() => import("../pages/platform/DemoBookingJourneyPage").then(module => ({ default: module.DemoBookingJourneyPage })));
 
 export function UnavailablePage({ title, children }: { title: string; children?: ReactNode }) {
   return <section><h1>{title}</h1><p role="status">This section is not available yet.</p><p>No changes can be made here. Existing bookings and settings are unchanged.</p>{children}</section>;
@@ -52,7 +52,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="operator" element={page("Booking Lumin Operator AI", <OperatorPage />)} />
     <Route path="analytics" element={analytics ?? page("Analytics", <AnalyticsPage />)} />
     {/* The connected composer answers at /embed; the demo composer's path leads there instead of a dead end. */}
-    <Route path="booking-journey" element={!demo&&journey?<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}}/>:demo?<BookingJourneyComposerPage/>:<UnavailablePage title="Booking Journey"><p>The connected journey editor requires an enabled owner journey service, inventory and calendar. The local example cannot save to this business.</p>{embed&&<Link to="/embed">Open existing booking forms</Link>}</UnavailablePage>} />
+    <Route path="booking-journey" element={!demo&&journey?<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}}/>:demo?<DemoBookingJourneyPage/>:<UnavailablePage title="Booking Journey"><p>The connected journey editor requires an enabled owner journey service, inventory and calendar. The local example cannot save to this business.</p>{embed&&<Link to="/embed">Open existing booking forms</Link>}</UnavailablePage>} />
     <Route path="customers" element={operations ?? page("Customers", <CustomersPage />)} />
     <Route path="customers/:customerId" element={operations ?? <UnavailablePage title="Customer detail" />} />
     <Route path="leads/:leadId" element={operations ?? <UnavailablePage title="Lead detail" />} />

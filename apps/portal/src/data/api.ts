@@ -294,6 +294,119 @@ export function createDemoBooking(
   return { ok: true, booking };
 }
 
+export interface DemoJourneyBookingInput {
+  serviceId: string;
+  day: string;
+  minuteOfDay: number;
+  customer: { name: string; email: string; phone?: string };
+  addonIds: string[];
+  answers: Record<string, { choiceIds: string[]; quantity?: number }>;
+  itemQuantities?: Record<string, number>;
+}
+
+export function journeyAmount(
+  service: Service,
+  answers: DemoJourneyBookingInput["answers"],
+  addonIds: string[],
+  itemQuantities: Record<string, number>,
+): number {
+  let amount = serviceListPriceAmount(service);
+  for (const item of service.items) {
+    const quantity = itemQuantities[item.id] ?? 0;
+    if (quantity > 0) amount += item.unitPrice * quantity;
+  }
+  for (const question of service.questions) {
+    const answer = answers[question.id];
+    if (!answer) continue;
+    if (question.kind === "quantity") {
+      amount += (question.unitPrice ?? 0) * (answer.quantity ?? 0);
+      continue;
+    }
+    for (const choiceId of answer.choiceIds) {
+      const choice = question.choices.find((row) => row.id === choiceId);
+      if (!choice) continue;
+      amount = Math.floor((amount * choice.priceMultiplierBp) / 10000) + choice.priceDelta;
+    }
+  }
+  for (const addonId of addonIds) {
+    amount += service.addons.find((addon) => addon.id === addonId)?.price ?? 0;
+  }
+  return amount;
+}
+
+/** Record a booking the owner completed by following the saved journey. */
+export function createDemoJourneyBooking(
+  ctx: TenantContext,
+  input: DemoJourneyBookingInput,
+  store: PortalStore = appStore,
+): DemoBookingResult {
+  const service = getService(ctx, input.serviceId, store);
+  if (!service) return { ok: false, message: "That service is not in this workspace." };
+  if (!service.active) return { ok: false, message: "That service is inactive." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day)) return { ok: false, message: "Choose a booking day." };
+  if (!Number.isInteger(input.minuteOfDay) || input.minuteOfDay < 0 || input.minuteOfDay > 23 * 60 + 59) {
+    return { ok: false, message: "Choose a booking time." };
+  }
+  const name = input.customer.name.trim();
+  const email = input.customer.email.trim();
+  if (!name) return { ok: false, message: "Enter the customer name." };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, message: "Enter a valid customer email." };
+  if (serviceDayIsFull(ctx, service.id, input.day, store)) {
+    return { ok: false, message: "This service is fully booked for that day." };
+  }
+  const tenant = getTenant(ctx, store);
+  const slotStart = zonedUtc(input.day, tenant.timezone, input.minuteOfDay);
+  const slotEnd = new Date(Date.parse(slotStart) + service.durationMinutes * 60_000).toISOString();
+  const amount = journeyAmount(service, input.answers, input.addonIds, input.itemQuantities ?? {});
+  const tax = Math.floor((amount * service.taxRateBp) / 10000);
+  const customer = {
+    name,
+    email,
+    ...(input.customer.phone?.trim() ? { phone: input.customer.phone.trim() } : {}),
+  };
+  if (!store.customers.some((row) => row.tenantId === ctx.tenantId && row.details.email === customer.email)) {
+    store.customers.push({
+      id: crypto.randomUUID(),
+      tenantId: ctx.tenantId,
+      details: customer,
+      createdAt: store.now,
+    });
+  }
+  const booking: BookingRecord = {
+    id: crypto.randomUUID(),
+    tenantId: ctx.tenantId,
+    reference: `LMN-${crypto.randomUUID().replaceAll("-", "").slice(0, 6).toUpperCase()}`,
+    state: "confirmed",
+    selection: {
+      serviceId: service.id,
+      itemQuantities: input.itemQuantities ?? {},
+      addonIds: input.addonIds,
+      answers: input.answers,
+    },
+    pricing: {
+      lines: [{ code: "base", label: service.name, amount: money(amount, service.currency), quantity: 1 }],
+      subtotal: money(amount, service.currency),
+      tax: money(tax, service.currency),
+      deposit: money(0, service.currency),
+      total: money(amount + tax, service.currency),
+    },
+    slotStart,
+    slotEnd,
+    customer,
+    paymentId: null,
+    idempotencyKey: crypto.randomUUID(),
+    createdAt: store.now,
+    updatedAt: store.now,
+  };
+  store.bookings.push(booking);
+  store.history.set(booking.id, [
+    { bookingId: booking.id, from: "draft", to: "pending_payment", at: store.now },
+    { bookingId: booking.id, from: "pending_payment", to: "confirmed", at: store.now },
+  ]);
+  store.notify();
+  return { ok: true, booking };
+}
+
 export function setServiceDuration(
   ctx: TenantContext,
   serviceId: string,
