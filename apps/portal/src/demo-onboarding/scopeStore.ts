@@ -16,6 +16,14 @@ export function applyDemoServiceScope(store: PortalStore, serviceKey: string): v
   store.bookings = store.bookings.filter(
     (booking) => booking.tenantId !== DEMO_TENANT_ID || keepIds.has(booking.selection.serviceId),
   );
+  const remainingEmails = new Set(
+    store.bookings
+      .filter((booking) => booking.tenantId === DEMO_TENANT_ID)
+      .map((booking) => booking.customer.email),
+  );
+  store.customers = store.customers.filter(
+    (customer) => customer.tenantId !== DEMO_TENANT_ID || remainingEmails.has(customer.details.email),
+  );
   store.rules = store.rules.filter(
     (rule) =>
       rule.tenantId !== DEMO_TENANT_ID || rule.serviceId === null || keepIds.has(rule.serviceId),

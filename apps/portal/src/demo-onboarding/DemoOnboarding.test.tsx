@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { ServicesPage } from "../pages/Services";
-import { createStore, demoContext } from "../data/mockTenant";
+import { createStore, demoContext, DEMO_TENANT_ID } from "../data/mockTenant";
 import { DEMO_ONBOARDING_KEY, saveDemoOnboarding } from "./choice";
 import { DemoOnboarding } from "./DemoOnboarding";
 import { applyDemoServiceScope } from "./scopeStore";
@@ -58,5 +58,27 @@ describe("demo onboarding service choice", () => {
     expect(screen.queryByTestId("template-tent-event-rental")).toBeNull();
     expect(screen.queryByTestId("template-housekeeping")).toBeNull();
     expect(listTemplates().map((template) => template.key)).toEqual(["car-detailing"]);
+  });
+
+  it("keeps only customers who still have a booking for the chosen type", () => {
+    const store = createStore();
+    const seededCustomers = store.customers.filter((customer) => customer.tenantId === DEMO_TENANT_ID).length;
+    applyDemoServiceScope(store, "car-detailing");
+    const customers = store.customers.filter((customer) => customer.tenantId === DEMO_TENANT_ID);
+    expect(customers.length).toBeGreaterThan(0);
+    expect(customers.length).toBeLessThan(seededCustomers);
+    for (const customer of customers) {
+      const bookings = store.bookings.filter(
+        (booking) =>
+          booking.tenantId === DEMO_TENANT_ID && booking.customer.email === customer.details.email,
+      );
+      expect(bookings.length).toBeGreaterThan(0);
+      expect(
+        bookings.every((booking) =>
+          store.services.some((service) => service.id === booking.selection.serviceId),
+        ),
+      ).toBe(true);
+    }
+    expect(store.customers.some((customer) => customer.tenantId !== DEMO_TENANT_ID)).toBe(true);
   });
 });
