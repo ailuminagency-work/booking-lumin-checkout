@@ -11,6 +11,7 @@ import {
   slotTimes,
 } from "./catalog";
 import { BookingEmbedCard, BookingEmbedFrame, selectionBlockedOnDate } from "./BookingEmbedCard";
+import { EmbedMonthCalendar, scheduleDayLabel, scheduleDayMark } from "./EmbedMonthCalendar";
 import type { ServiceCardSelection } from "./ServiceCard";
 import "./booking-embed.css";
 
@@ -25,7 +26,9 @@ function visualStep(step: Step): 1 | 2 | 3 {
 export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
   const service = getSavedEmbedService(serviceId);
   const [step, setStep] = useState<Step>("service");
-  const [date, setDate] = useState(() => localDay(service?.timezone ?? "America/Chicago"));
+  const today = localDay(service?.timezone ?? "America/Chicago");
+  const [date, setDate] = useState(today);
+  const [viewMonth, setViewMonth] = useState(() => today.slice(0, 7));
   const [time, setTime] = useState("");
   const [selection, setSelection] = useState<ServiceCardSelection | null>(null);
   const [name, setName] = useState("");
@@ -161,17 +164,21 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
             {remaining == null ? null : (
               <p data-testid="embed-availability">{remaining} available on this date</p>
             )}
-            <label className="be-field">
-              Date
-              <input
-                type="date"
-                value={date}
-                onChange={(event) => {
-                  setDate(event.target.value);
-                  setTime("");
-                }}
-              />
-            </label>
+            <EmbedMonthCalendar
+              month={viewMonth}
+              selected={date}
+              today={today}
+              markFor={(day) =>
+                scheduleDayMark(service, selection.optionIds ?? [selection.option.id], selection.addonIds ?? [], day, today)
+              }
+              onMonth={setViewMonth}
+              onSelect={(day) => {
+                setDate(day);
+                setViewMonth(day.slice(0, 7));
+                setTime("");
+              }}
+            />
+            <p data-testid="embed-selected-date">Times for {scheduleDayLabel(date)}</p>
             {dateBlock ? (
               <p role="status">{dateBlock}</p>
             ) : remaining === 0 ? (

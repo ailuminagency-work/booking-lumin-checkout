@@ -89,6 +89,21 @@ function sampleService(overrides: Partial<SavedEmbedService> = {}): SavedEmbedSe
   };
 }
 
+function scheduleDayButton(date: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  const label = new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year!, (month ?? 1) - 1, day ?? 1)));
+  return screen.getByRole("button", { name: new RegExp(`^${label},`) });
+}
+
+function chooseScheduleDay(date: string) {
+  fireEvent.click(scheduleDayButton(date));
+}
+
 function renderEmbed(path = "/book") {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -112,6 +127,8 @@ describe("customer embed", () => {
     expect(document.querySelector(".be-hero img")).toHaveAttribute("src", PIXEL);
     fireEvent.click(screen.getByRole("button", { name: "Book now" }));
     expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Date")).toBeNull();
+    expect(screen.getByRole("group", { name: "Choose a date" })).toBeInTheDocument();
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("60 minutes");
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("1 remaining");
   });
@@ -120,7 +137,7 @@ describe("customer embed", () => {
     publishEmbedService(sampleService());
     renderEmbed("/book/svc-interior");
     fireEvent.click(screen.getByRole("button", { name: "Book now" }));
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    chooseScheduleDay("2026-12-21");
     expect(screen.getByRole("heading", { name: "Choose a time" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -136,7 +153,7 @@ describe("customer embed", () => {
     publishEmbedService(sampleService());
     renderEmbed();
     fireEvent.click(screen.getByRole("button", { name: "Book now" }));
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    chooseScheduleDay("2026-12-21");
     fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Alex Rivera" } });
@@ -146,10 +163,12 @@ describe("customer embed", () => {
     cleanup();
     renderEmbed();
     fireEvent.click(screen.getByRole("button", { name: "Book now" }));
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    chooseScheduleDay("2026-12-21");
+    expect(scheduleDayButton("2026-12-21")).toHaveAttribute("data-mark", "full");
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("0 remaining");
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-22" } });
+    chooseScheduleDay("2026-12-22");
+    expect(scheduleDayButton("2026-12-22")).toHaveAttribute("data-mark", "open");
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("1 remaining");
     expect(screen.getByRole("button", { name: "9:00 AM" })).toBeEnabled();
   });
@@ -249,7 +268,8 @@ describe("customer embed", () => {
 
     renderEmbed();
     fireEvent.click(screen.getByRole("button", { name: "Book now" }));
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    chooseScheduleDay("2026-12-21");
+    expect(scheduleDayButton("2026-12-21")).toHaveAttribute("data-mark", "full");
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("0 remaining");
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
@@ -382,11 +402,13 @@ describe("customer embed", () => {
     renderEmbed();
     expect(screen.getByRole("button", { name: "Book now" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Book now" }));
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-18" } });
+    chooseScheduleDay("2026-12-18");
+    expect(scheduleDayButton("2026-12-18")).toHaveAttribute("data-mark", "outside");
     expect(screen.getByRole("status")).toHaveTextContent("Outside available dates");
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
-    expect(screen.queryByText("Outside available dates")).toBeNull();
+    chooseScheduleDay("2026-12-21");
+    expect(scheduleDayButton("2026-12-21")).toHaveAttribute("data-mark", "open");
+    expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByRole("button", { name: "9:00 AM" })).toBeEnabled();
   });
 
@@ -418,8 +440,39 @@ describe("customer embed", () => {
     fireEvent.click(screen.getByLabelText("Open detail"));
     fireEvent.click(screen.getByLabelText("Later detail"));
     fireEvent.click(screen.getByRole("button", { name: "Book now" }));
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    chooseScheduleDay("2026-12-21");
+    expect(scheduleDayButton("2026-12-21")).toHaveAttribute("data-mark", "outside");
     expect(screen.getByRole("status")).toHaveTextContent("Outside available dates");
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  it("marks Schedule days as open, full, or outside the saved date window", () => {
+    const service = sampleService();
+    service.draft.groups[0]!.items[0]!.start = "2026-12-20";
+    service.draft.groups[0]!.items[0]!.end = "2026-12-24";
+    publishEmbedService(service);
+    holdEmbedBooking({
+      id: "LMN-FULL",
+      serviceId: service.id,
+      date: "2026-12-22",
+      time: "09:00",
+      durationMinutes: 60,
+      optionName: "Interior Detail",
+      totalLabel: "$145.00",
+      customerName: "Alex Rivera",
+      email: "alex@example.test",
+      state: "confirmed",
+    });
+    renderEmbed();
+    expect(screen.queryByRole("group", { name: "Choose a date" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    expect(screen.queryByLabelText("Date")).toBeNull();
+    expect(scheduleDayButton("2026-12-18")).toHaveAttribute("data-mark", "outside");
+    expect(scheduleDayButton("2026-12-21")).toHaveAttribute("data-mark", "open");
+    expect(scheduleDayButton("2026-12-22")).toHaveAttribute("data-mark", "full");
+    expect(scheduleDayButton("2026-12-25")).toHaveAttribute("data-mark", "outside");
+    expect(screen.getByText("Open")).toBeInTheDocument();
+    expect(screen.getByText("Full")).toBeInTheDocument();
+    expect(screen.getAllByText("Outside available dates").length).toBeGreaterThan(0);
   });
 });

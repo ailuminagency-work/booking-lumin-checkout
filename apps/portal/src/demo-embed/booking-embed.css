@@ -303,6 +303,137 @@
   padding: 10px 12px;
 }
 
+.be-cal {
+  display: grid;
+  gap: 8px;
+}
+
+.be-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.be-cal-title {
+  margin: 0;
+  font-weight: 800;
+  color: #161616;
+}
+
+.be-cal-week,
+.be-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.be-cal-week span,
+.be-cal-pad {
+  text-align: center;
+  color: #6d6d78;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.be-shell .be-cal-nav,
+.be-shell .be-cal-day,
+.booking-studio .be-shell .be-cal-nav,
+.booking-studio .be-shell .be-cal-day {
+  font: inherit;
+  border: 1px solid #ddd6f5;
+  background: #fff;
+  color: #1a1a1a;
+  border-radius: 12px;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.be-shell .be-cal-nav,
+.booking-studio .be-shell .be-cal-nav {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.be-shell .be-cal-nav:disabled,
+.booking-studio .be-shell .be-cal-nav:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.be-shell .be-cal-day,
+.booking-studio .be-shell .be-cal-day {
+  min-height: 36px;
+  padding: 6px 0;
+  font-weight: 700;
+}
+
+.be-shell .be-cal-day[data-mark="open"],
+.booking-studio .be-shell .be-cal-day[data-mark="open"] {
+  background: #f4fff8;
+  border-color: #b7e4c7;
+}
+
+.be-shell .be-cal-day[data-mark="full"],
+.booking-studio .be-shell .be-cal-day[data-mark="full"] {
+  background: #fff4f2;
+  border-color: #f0c2bb;
+  color: #9b1c1c;
+}
+
+.be-shell .be-cal-day[data-mark="outside"],
+.booking-studio .be-shell .be-cal-day[data-mark="outside"] {
+  background: #f7f4ea;
+  border-color: #e2d3a6;
+  color: #7a5b12;
+}
+
+.be-shell .be-cal-day[data-mark="past"],
+.be-shell .be-cal-day[data-mark="unavailable"],
+.booking-studio .be-shell .be-cal-day[data-mark="past"],
+.booking-studio .be-shell .be-cal-day[data-mark="unavailable"] {
+  background: #f3f3f6;
+  border-color: #e4e4ea;
+  color: #8b8b96;
+  cursor: not-allowed;
+}
+
+.be-shell .be-cal-day[aria-pressed="true"],
+.booking-studio .be-shell .be-cal-day[aria-pressed="true"] {
+  border-color: #5b21e6;
+  box-shadow: 0 0 0 2px rgba(91, 33, 230, 0.25);
+  color: #5b21e6;
+}
+
+.be-cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: #5f6380;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.be-cal-legend li::before {
+  content: "";
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-right: 6px;
+  border-radius: 999px;
+  vertical-align: -1px;
+}
+
+.be-cal-legend li[data-mark="open"]::before { background: #2f9e64; }
+.be-cal-legend li[data-mark="full"]::before { background: #c2412d; }
+.be-cal-legend li[data-mark="outside"]::before { background: #b0891d; }
+
 .be-times {
   display: flex;
   flex-wrap: wrap;
