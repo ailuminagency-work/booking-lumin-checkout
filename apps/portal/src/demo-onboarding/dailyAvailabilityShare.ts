@@ -42,6 +42,43 @@ function writeDemoDailyShare(share: DemoDailyShare): void {
   document.cookie = `${DEMO_DAILY_AVAILABILITY_COOKIE}=${encodeURIComponent(JSON.stringify(share))}; Path=/; SameSite=Lax; Max-Age=604800`;
 }
 
+const countedBookingIds = new Set<string>();
+const releasedBookingIds = new Set<string>();
+
+/** Tests clear the in-page booking ids between cases. */
+export function resetDemoDailyBookingMemory(): void {
+  countedBookingIds.clear();
+  releasedBookingIds.clear();
+}
+
+/** Count one demo booking against the shared daily tally. */
+export function rememberDemoDailyBooking(serviceId: string, day: string, bookingId?: string): void {
+  if (typeof document === "undefined") return;
+  if (bookingId) {
+    if (countedBookingIds.has(bookingId)) return;
+    countedBookingIds.add(bookingId);
+  }
+  const share = readDemoDailyShare();
+  const key = `${serviceId}:${day}`;
+  share.booked[key] = (share.booked[key] ?? 0) + 1;
+  writeDemoDailyShare(share);
+}
+
+/**
+ * Release the day only for a booking that actually failed.
+ * A confirmed booking keeps its place even if a later click fails.
+ */
+export function releaseDemoDailyBooking(serviceId: string, day: string, bookingId: string): void {
+  if (typeof document === "undefined") return;
+  if (releasedBookingIds.has(bookingId)) return;
+  releasedBookingIds.add(bookingId);
+  countedBookingIds.delete(bookingId);
+  const share = readDemoDailyShare();
+  const key = `${serviceId}:${day}`;
+  share.booked[key] = Math.max(0, (share.booked[key] ?? 0) - 1);
+  writeDemoDailyShare(share);
+}
+
 /**
  * Publish one service's daily count. Shared checkout aliases are written only
  * when exactly one service of that type has a limit, and another service's own

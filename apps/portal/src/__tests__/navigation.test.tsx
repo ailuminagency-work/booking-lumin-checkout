@@ -141,7 +141,8 @@ describe("Portal navigation migration", () => {
 
   it("does not offer a fake installation snippet in the retained demo builder preview", async () => {
     portal("/embed");
-    expect(await screen.findByText("Installation is not available yet")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Customer embed" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open customer embed" })).toHaveAttribute("href", "http://localhost:5173/");
     expect(screen.queryByRole("button", { name: /Copy snippet/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/cdn.bookinglumin.example/)).not.toBeInTheDocument();
   });
