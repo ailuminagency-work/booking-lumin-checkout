@@ -4,9 +4,9 @@ import { journeyVisible, type JourneyDocument, type JourneyStep } from "@lumin/w
 import {
   createDemoJourneyBooking,
   getTenant,
-  journeyAmount,
+  journeyDayIsFull,
+  journeyPrice,
   serviceAvailablePerDay,
-  serviceDayIsFull,
 } from "../../data/api";
 import type { PortalStore } from "../../data/mockTenant";
 import { localDay } from "../../demo-embed/catalog";
@@ -26,6 +26,8 @@ type Answers = {
   addons: string[];
   items: Record<string, number>;
   date: string;
+  returnDate: string;
+  pickupLocation: string;
   time: string;
   minute: number;
   name: string;
@@ -40,12 +42,36 @@ const empty = (): Answers => ({
   addons: [],
   items: {},
   date: "",
+  returnDate: "",
+  pickupLocation: "",
   time: "",
   minute: 0,
   name: "",
   email: "",
   phone: "",
 });
+
+function rentalPeriodsFor(service: Service, pickup: string, back: string): number | null {
+  const rental = service.rental;
+  if (!rental || !pickup || !back) return null;
+  const start = Date.parse(`${pickup}T00:00:00Z`);
+  const end = Date.parse(`${back}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  const span = end - start;
+  if (span % (rental.periodMinutes * 60_000) !== 0) return null;
+  const periods = span / (rental.periodMinutes * 60_000);
+  if (!Number.isInteger(periods) || periods < rental.minPeriods || periods > rental.maxPeriods) return null;
+  return periods;
+}
+
+function quantityProblem(question: Service["questions"][number], value: number | undefined): string {
+  if (value === undefined) return question.required ? "Answer this question." : "";
+  const min = question.minQty ?? 0;
+  const max = question.maxQty ?? 10000;
+  if (!Number.isInteger(value) || value < min || value > max) return `Enter a quantity from ${min} to ${max}.`;
+  if (question.required && value <= 0 && min <= 0) return "Answer this question.";
+  return "";
+}
 
 function visibleSteps(document: JourneyDocument): JourneyStep[] {
   return document.steps.filter((step) => journeyVisible(step, {}));
@@ -69,19 +95,22 @@ export function JourneyWalkthrough({
   const tenant = getTenant(ctx, store);
   const steps = useMemo(() => visibleSteps(document), [document]);
   const [open, setOpen] = useState(false);
-  const [index, setIndex] = useState(0);
+  const [stepId, setStepId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Answers>(empty);
   const [error, setError] = useState("");
   const [done, setDone] = useState<JourneyBookingRecord | null>(null);
+  const found = steps.findIndex((row) => row.id === stepId);
+  const index = found >= 0 ? found : 0;
   const step = steps[index];
   const today = localDay(tenant.timezone);
-  const amount = journeyAmount(service, selectionAnswers(service, answers), answers.addons, answers.items);
-  const tax = Math.floor((amount * service.taxRateBp) / 10000);
-  const total = formatMoney(money(amount + tax, service.currency));
+  const periods = rentalPeriodsFor(service, answers.date, answers.returnDate) ?? 0;
+  const priced = journeyPrice(service, selectionAnswers(service, answers), answers.addons, answers.items, periods);
+  const total = formatMoney(money(priced.total, service.currency));
+  const rental = service.archetype === "rental";
 
   function start() {
     setOpen(true);
-    setIndex(0);
+    setStepId(steps[0]?.id ?? null);
     setAnswers(empty());
     setError("");
     setDone(null);
@@ -95,17 +124,31 @@ export function JourneyWalkthrough({
     if (current.kind === "catalog") {
       const questionId = questionIdForStep(service, current.id);
       const question = service.questions.find((row) => row.id === questionId);
-      if (question?.required) {
-        if (question.kind === "quantity" && !((answers.quantities[question.id] ?? 0) > 0)) return "Answer this question.";
-        if (question.kind !== "quantity" && !(answers.choices[question.id]?.length)) return "Choose an answer.";
+      if (!question) return "This question is no longer on the service.";
+      if (question.kind === "quantity") {
+        const problem = quantityProblem(question, answers.quantities[question.id]);
+        if (problem) return problem;
+      } else if (question.required && !(answers.choices[question.id]?.length)) {
+        return "Choose an answer.";
       }
     }
-    if (current.kind === "availability" && (!answers.date || !answers.time)) return "Choose a day and a time.";
-    if (current.kind === "availability" && serviceDayIsFull(ctx, service.id, answers.date, store)) {
+    if (current.kind === "pickup_location" && current.required && !answers.pickupLocation.trim()) return "Enter the pickup location.";
+    if (current.kind === "pickup_date" && !answers.date) return "Choose a pickup date.";
+    if (current.kind === "return_date" && !rentalPeriodsFor(service, answers.date, answers.returnDate)) {
+      return "Choose a return date within this rental's limits.";
+    }
+    if ((current.kind === "pickup_time" || current.kind === "return_time") && current.required && !answers.time) return "Choose a time.";
+    if (current.kind === "driver" && current.required && !answers.name.trim()) return "Enter the renter name.";
+    if (current.kind === "availability" && rental && !rentalPeriodsFor(service, answers.date, answers.returnDate)) {
+      return "Choose a pickup date and a return date.";
+    }
+    if (current.kind === "availability" && !rental && (!answers.date || !answers.time)) return "Choose a day and a time.";
+    if (current.kind === "availability" && journeyDayIsFull(ctx, service.id, answers.date, store)) {
       return "This service is fully booked for that day.";
     }
     if (current.kind === "name" && !answers.name.trim()) return "Enter the customer name.";
     if (current.kind === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answers.email.trim())) return "Enter a valid email.";
+    if (current.kind === "phone" && current.required && !answers.phone.trim()) return "Enter a phone number.";
     if (current.kind === "question" && current.required && !answers.text[current.id]?.trim()) return "Answer this question.";
     return "";
   }
@@ -122,11 +165,12 @@ export function JourneyWalkthrough({
       const result = createDemoJourneyBooking(ctx, {
         serviceId: service.id,
         day: answers.date,
-        minuteOfDay: answers.minute,
+        minuteOfDay: rental && !answers.time ? 9 * 60 : answers.minute,
         customer: { name: answers.name, email: answers.email, phone: answers.phone },
         addonIds: answers.addons,
         answers: selectionAnswers(service, answers),
         itemQuantities: answers.items,
+        ...(rental ? { rentalPeriods: periods } : {}),
       }, store);
       if (!result.ok) {
         setError(result.message);
@@ -138,7 +182,7 @@ export function JourneyWalkthrough({
         serviceId: service.id,
         serviceName: service.name,
         date: answers.date,
-        time: answers.time,
+        time: answers.time || (rental ? `${answers.date} to ${answers.returnDate}` : ""),
         customerName: result.booking.customer.name,
         email: result.booking.customer.email,
         phone: answers.phone,
@@ -149,10 +193,11 @@ export function JourneyWalkthrough({
       rememberJourneyBooking(record);
       setDone(record);
       onBooked();
-      setIndex(steps.findIndex((row) => row.kind === "confirmation"));
+      setStepId(steps.find((row) => row.kind === "confirmation")?.id ?? step.id);
       return;
     }
-    setIndex((value) => Math.min(steps.length - 1, value + 1));
+    const nextStep = steps[Math.min(steps.length - 1, index + 1)];
+    if (nextStep) setStepId(nextStep.id);
   }
 
   return (
@@ -190,10 +235,10 @@ export function JourneyWalkthrough({
             Step {index + 1} of {steps.length}
           </p>
           <h3>{step.label}</h3>
-          <StepFields service={service} step={step} answers={answers} setAnswers={setAnswers} today={today} total={total} ctx={ctx} store={store} />
+          <StepFields service={service} step={step} answers={answers} setAnswers={setAnswers} today={today} total={total} deposit={priced.deposit} ctx={ctx} store={store} />
           {error && <p role="alert">{error}</p>}
           <div className="journey-follow-actions">
-            <button type="button" disabled={index === 0} onClick={() => { setError(""); setIndex((value) => value - 1); }}>
+            <button type="button" disabled={index === 0} onClick={() => { setError(""); const previous = steps[index - 1]; if (previous) setStepId(previous.id); }}>
               Back
             </button>
             {step.kind !== "confirmation" && (
@@ -243,6 +288,7 @@ function StepFields({
   setAnswers,
   today,
   total,
+  deposit,
   ctx,
   store,
 }: {
@@ -252,6 +298,7 @@ function StepFields({
   setAnswers: (next: Answers) => void;
   today: string;
   total: string;
+  deposit: number;
   ctx: TenantContext;
   store: PortalStore;
 }) {
@@ -339,17 +386,43 @@ function StepFields({
       </fieldset>
     );
   }
-  if (step.kind === "availability") {
+    if (step.kind === "pickup_location") {
+      return <label>Pickup location<input value={answers.pickupLocation} onChange={(event) => setAnswers({ ...answers, pickupLocation: event.target.value })} /></label>;
+    }
+    if (step.kind === "pickup_date") {
+      return <label>Pickup date<input type="date" min={today} value={answers.date} onChange={(event) => setAnswers({ ...answers, date: event.target.value })} /></label>;
+    }
+    if (step.kind === "return_date") {
+      return <label>Return date<input type="date" min={answers.date || today} value={answers.returnDate} onChange={(event) => setAnswers({ ...answers, returnDate: event.target.value })} /></label>;
+    }
+    if (step.kind === "pickup_time" || step.kind === "return_time") {
+      return (
+        <div className="journey-times" role="group" aria-label="Times">
+          {TIMES.map((time) => (
+            <button key={time.label} type="button" aria-pressed={answers.time === time.label} onClick={() => setAnswers({ ...answers, time: time.label, minute: time.minute })}>
+              {time.label}
+            </button>
+          ))}
+        </div>
+      );
+    }
+    if (step.kind === "resource") return <p>{service.name} is the unit for this rental.</p>;
+    if (step.kind === "driver") {
+      return <label>Renter name<input value={answers.name} onChange={(event) => setAnswers({ ...answers, name: event.target.value })} /></label>;
+    }
+    if (step.kind === "availability") {
     const limit = serviceAvailablePerDay(ctx, service.id, store);
+    const rentalService = service.archetype === "rental";
     return (
       <div>
-        <label>
+        {!rentalService && <label>
           Day
           <input type="date" min={today} value={answers.date} onChange={(event) => setAnswers({ ...answers, date: event.target.value })} />
-        </label>
+        </label>}
+        {rentalService && <p>{answers.date && answers.returnDate ? `${answers.date} to ${answers.returnDate}` : "Choose the pickup and return dates."}</p>}
         {answers.date && (
           <p>
-            {serviceDayIsFull(ctx, service.id, answers.date, store)
+            {journeyDayIsFull(ctx, service.id, answers.date, store)
               ? "This day is fully booked."
               : limit == null
                 ? "No daily limit is set for this service."
@@ -368,7 +441,7 @@ function StepFields({
             </button>
           ))}
         </div>
-        <p>{service.durationMinutes} minutes</p>
+        <p>{rentalService && service.rental ? `${service.rental.periodMinutes} minutes per period` : `${service.durationMinutes} minutes`}</p>
       </div>
     );
   }
@@ -389,9 +462,10 @@ function StepFields({
     return (
       <div>
         <p>{service.name}</p>
-        {answers.date && <p>{answers.date}{answers.time ? ` · ${answers.time}` : ""}</p>}
+        {answers.date && <p>{answers.date}{answers.returnDate ? ` to ${answers.returnDate}` : answers.time ? ` · ${answers.time}` : ""}</p>}
         {answers.name && <p>{answers.name}</p>}
         <p>Total {total}</p>
+        {deposit > 0 && <p>Deposit {formatMoney(money(deposit, service.currency))} is held separately and is not included in the total.</p>}
         {step.kind === "payment" && <p>Demo payment is simulated. No card is charged.</p>}
       </div>
     );

@@ -1,4 +1,4 @@
-import { BookingRecord, InventoryService, type Service } from "@lumin/contracts";
+import { BookingRecord, InventoryService, type BookingStateChange, type Service } from "@lumin/contracts";
 import type { PortalStore } from "../data/mockTenant";
 import { JourneyDocument, defaultJourney } from "@lumin/workflow";
 
@@ -18,6 +18,7 @@ export interface JourneyBookingRecord {
   totalLabel: string;
   answers: Record<string, string>;
   booking: BookingRecord;
+  history?: BookingStateChange[];
 }
 
 const localId = /^[a-z][a-z0-9_-]{0,39}$/;
@@ -103,27 +104,40 @@ export function journeyOffering(service: Service): InventoryService | null {
     name: uniqueLabel(addon.name, addonNames),
     price: Math.max(0, addon.price),
   }));
+  const rental = service.archetype === "rental" ? service.rental : undefined;
   const parsed = InventoryService.safeParse({
     id: service.id,
     name: service.name.trim().slice(0, 100) || "Service",
     description: service.description.slice(0, 2000),
-    mode: "TIME_SLOT_SERVICE",
+    mode: rental ? "DATE_RANGE_RESOURCE" : "TIME_SLOT_SERVICE",
     active: service.active,
-    price: Math.max(0, service.basePrice),
+    price: Math.max(0, rental ? rental.pricePerPeriod : service.basePrice),
     taxRateBp: service.taxRateBp,
-    durationMinutes: Math.min(1440, Math.max(5, service.durationMinutes)),
-    locationId: null,
-    resourceId: null,
+    durationMinutes: rental
+      ? Math.min(525600, Math.max(5, rental.periodMinutes))
+      : Math.min(1440, Math.max(5, service.durationMinutes)),
+    locationId: rental && service.active ? DEMO_RENTAL_LOCATION : null,
+    resourceId: rental && service.active ? DEMO_RENTAL_RESOURCE : null,
     categoryId: null,
     capacity: 1,
     turnaroundMinutes: 0,
     addons,
     questions,
     detailing: null,
-    rental: null,
+    rental: rental
+      ? {
+          periodMinutes: Math.min(525600, Math.max(5, rental.periodMinutes)),
+          minPeriods: rental.minPeriods,
+          maxPeriods: rental.maxPeriods,
+          depositAmount: Math.max(0, rental.depositAmount),
+        }
+      : null,
   });
   return parsed.success ? parsed.data : null;
 }
+
+const DEMO_RENTAL_LOCATION = "5e601001-0000-4000-a000-00000000f001";
+const DEMO_RENTAL_RESOURCE = "5e601001-0000-4000-a000-00000000f002";
 
 export function defaultJourneyFor(service: Service): JourneyDocument | null {
   const offering = journeyOffering(service);
@@ -187,10 +201,16 @@ export function restoreJourneyBookings(store: PortalStore): void {
         createdAt: row.booking.createdAt || store.now,
       });
     }
-    store.history.set(row.booking.id, [
-      { bookingId: row.booking.id, from: "draft", to: "pending_payment", at: row.booking.createdAt },
-      { bookingId: row.booking.id, from: "pending_payment", to: "confirmed", at: row.booking.updatedAt },
-    ]);
+    const history: BookingStateChange[] = row.history?.length
+      ? row.history
+      : [
+          { bookingId: row.booking.id, from: "draft", to: "pending_payment", at: row.booking.createdAt },
+          { bookingId: row.booking.id, from: "pending_payment", to: "confirmed", at: row.booking.createdAt },
+          ...(row.booking.state === "confirmed"
+            ? []
+            : [{ bookingId: row.booking.id, from: "confirmed" as const, to: row.booking.state, at: row.booking.updatedAt }]),
+        ];
+    store.history.set(row.booking.id, history);
     added = true;
   }
   if (added) store.notify();
@@ -206,10 +226,36 @@ export function rememberJourneyBooking(record: JourneyBookingRecord): void {
   }
 }
 
+/** Keep the saved journey booking aligned with a later cancel or completion. */
+export function syncJourneyBooking(booking: BookingRecord, history: BookingStateChange[]): void {
+  const rows = listJourneyBookings();
+  const index = rows.findIndex((row) => row.bookingId === booking.id);
+  if (index < 0) return;
+  rows[index] = { ...rows[index]!, booking, history, reference: booking.reference };
+  try {
+    localStorage.setItem(BOOKING_KEY, JSON.stringify(rows));
+  } catch {
+    // The live booking still reflects the change in this tab.
+  }
+}
+
+export function journeyBookingsOnDay(serviceId: string, day: string): number {
+  return listJourneyBookings().filter((row) =>
+    row.serviceId === serviceId &&
+    row.date === day &&
+    (row.booking.state === "pending_payment" || row.booking.state === "confirmed" || row.booking.state === "completed"),
+  ).length;
+}
+
 export function questionIdForStep(service: Service, stepId: string): string | null {
   if (!stepId.startsWith("catalog_")) return null;
-  const offering = journeyOffering(service);
-  const mapped = offering?.questions.find((question) => `catalog_${question.id}` === stepId);
-  if (!mapped) return null;
-  return service.questions.find((question) => question.prompt.trim() === mapped.prompt)?.id ?? null;
+  const questionIds = new Set<string>();
+  for (const [index, question] of service.questions.slice(0, 20).entries()) {
+    const id = safeId(question.id, `q${index + 1}`, questionIds);
+    const prompt = question.prompt.trim().slice(0, 200);
+    if (!prompt) continue;
+    if (question.kind !== "quantity" && question.choices.length === 0) continue;
+    if (`catalog_${id}` === stepId) return question.id;
+  }
+  return null;
 }
