@@ -11,6 +11,7 @@ import { readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking }
 import { applyDemoServiceScope } from "../demo-onboarding/scopeStore";
 import { readDemoOnboarding } from "../demo-onboarding/choice";
 import { appStore, demoContext } from "../data/mockTenant";
+import { publishEmbedCatalogShare, readEmbedCatalogShare } from "./catalogShare";
 
 export type PricingKind = "paid" | "free" | "ask" | "plan";
 export type GroupMode = "one" | "many" | "qty";
@@ -173,12 +174,52 @@ function readJson<T>(key: string, fallback: T): T {
 }
 
 function writeJson(key: string, value: unknown): void {
-  localStorage.setItem(key, JSON.stringify(value));
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Demo storage can be full. The services page should still render.
+  }
+}
+
+function validSavedServices(rows: unknown): SavedEmbedService[] {
+  return Array.isArray(rows) ? rows.filter((row) => row && typeof row.id === "string" && row.draft) : [];
+}
+
+function readLocalCatalog(): SavedEmbedService[] {
+  return validSavedServices(readJson<SavedEmbedService[]>(CATALOG_KEY, []));
+}
+
+function writeCatalog(rows: SavedEmbedService[]): void {
+  writeJson(CATALOG_KEY, rows);
+  publishEmbedCatalogShare({
+    latestId: localStorage.getItem(LATEST_KEY),
+    services: rows,
+  });
+}
+
+/** Checkout reads the shared cookie when its own local catalog is empty. */
+function adoptSharedCatalogIfLocalEmpty(): void {
+  if (readLocalCatalog().length > 0) return;
+  const shared = readEmbedCatalogShare();
+  if (shared.services.length === 0) return;
+  writeJson(CATALOG_KEY, shared.services);
+  if (shared.latestId) localStorage.setItem(LATEST_KEY, shared.latestId);
 }
 
 export function listSavedEmbedServices(): SavedEmbedService[] {
-  const rows = readJson<SavedEmbedService[]>(CATALOG_KEY, []);
-  return Array.isArray(rows) ? rows.filter((row) => row && typeof row.id === "string" && row.draft) : [];
+  adoptSharedCatalogIfLocalEmpty();
+  return readLocalCatalog();
+}
+
+/** Prefer the catalog the owner published, including after a checkout reload. */
+export function adoptSharedEmbedCatalog(): boolean {
+  const shared = readEmbedCatalogShare();
+  if (shared.services.length > 0) {
+    writeJson(CATALOG_KEY, shared.services);
+    if (shared.latestId) localStorage.setItem(LATEST_KEY, shared.latestId);
+    return true;
+  }
+  return readLocalCatalog().length > 0;
 }
 
 export function getSavedEmbedService(id: string | undefined): SavedEmbedService | null {
@@ -191,8 +232,8 @@ const LATEST_KEY = "lumin.demo.embed-latest.v1";
 export function publishEmbedService(service: SavedEmbedService): void {
   const rows = listSavedEmbedServices().filter((row) => row.id !== service.id);
   rows.push(service);
-  writeJson(CATALOG_KEY, rows);
   localStorage.setItem(LATEST_KEY, service.id);
+  writeCatalog(rows);
 }
 
 export function latestSavedEmbedService(): SavedEmbedService | null {
@@ -332,7 +373,8 @@ export function embedServiceFromPortal(
     const base = draft.groups[0];
     const first = base?.items[0];
     if (first) {
-      first.price = price;
+      const severalOptions = draft.groups[0]!.items.filter((item) => item.name.trim()).length > 1;
+      if (!severalOptions) first.price = price;
       first.durationMinutes = durationMinutes;
       if (image) first.image = image;
     }
@@ -417,7 +459,6 @@ export function syncEmbedCatalogFromStore(ctx: TenantContext, store: PortalStore
   const tenant = getTenant(ctx, store);
   const previous = new Map(listSavedEmbedServices().map((row) => [row.id, row]));
   const next: SavedEmbedService[] = [];
-  const seen = new Set<string>();
   for (const service of listServices(ctx, store)) {
     if (!service.active) continue;
     next.push(
@@ -429,12 +470,12 @@ export function syncEmbedCatalogFromStore(ctx: TenantContext, store: PortalStore
         previous.get(service.id),
       ),
     );
-    seen.add(service.id);
   }
-  for (const row of previous.values()) {
-    if (!seen.has(row.id)) next.push(row);
+  if (!localStorage.getItem(LATEST_KEY) && next[0]) localStorage.setItem(LATEST_KEY, next[0].id);
+  else if (localStorage.getItem(LATEST_KEY) && !next.some((row) => row.id === localStorage.getItem(LATEST_KEY)) && next[0]) {
+    localStorage.setItem(LATEST_KEY, next[0].id);
   }
-  writeJson(CATALOG_KEY, next);
+  writeCatalog(next);
 }
 
 /** If the customer opens the embed before visiting the owner list, seed from the demo catalog. */

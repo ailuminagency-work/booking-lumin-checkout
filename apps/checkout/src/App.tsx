@@ -13,6 +13,8 @@ import { Payment } from "./steps/Payment";
 import { ServicePicker } from "./steps/ServicePicker";
 import { SlotPicker } from "./steps/SlotPicker";
 import { Summary } from "./steps/Summary";
+import { adoptSharedEmbedCatalog } from "../../portal/src/demo-embed/catalog";
+import { CustomerEmbedFlow } from "../../portal/src/demo-embed/CustomerEmbedFlow";
 
 const HostedOwnerJourney = lazy(() => import("./flows/HostedOwnerJourney"));
 const HostedDetailingFlow = lazy(() => import("./flows/HostedDetailingFlow").then(module => ({ default: module.HostedDetailingFlow })));
@@ -176,6 +178,16 @@ export default function App() {
   const explicitDemo = runtime.environment === "demo" && runtime.mode === "demo"
     && import.meta.env.VITE_RUNTIME_ENV === "demo" && import.meta.env.VITE_RUNTIME_MODE === "demo";
   if (!explicitDemo) return <main className="checkout-card" role="alert"><h1>Checkout unavailable</h1><p>Connected booking configuration is missing. Ask the business for its current booking link.</p></main>;
+  // A saved Services & Pricing catalog is shared from the portal. Without it,
+  // the existing demo wizard stays available.
+  if (adoptSharedEmbedCatalog()) {
+    const serviceId = new URLSearchParams(location.search).get("service") ?? undefined;
+    return (
+      <ErrorBoundary>
+        <CustomerEmbedFlow serviceId={serviceId} />
+      </ErrorBoundary>
+    );
+  }
   // White-label: branding flows in via CSS custom properties, so swapping
   // the tenant config restyles the whole checkout.
   const brandStyle = { "--accent": branding.accentColor } as CSSProperties;

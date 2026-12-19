@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { confirmEmbedBooking, failEmbedBooking, holdEmbedBooking, publishEmbedService, remainingOnDay, type SavedEmbedService } from "../demo-embed/catalog";
 import { resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
+import { clearEmbedCatalogShare } from "../demo-embed/catalogShare";
 import { CheckoutConfigPage } from "../pages/CheckoutConfig";
 import { CustomerEmbedPage } from "../pages/CustomerEmbed";
 import { ServiceBuilderPage } from "../pages/ServiceBuilder";
@@ -14,6 +15,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
+  clearEmbedCatalogShare();
   resetDemoDailyBookingMemory();
 });
 
@@ -176,7 +178,7 @@ describe("customer embed", () => {
     expect(screen.getByTestId("checkout-preview")).toHaveTextContent("Interior Detail");
     expect(screen.getByTestId("checkout-preview")).toHaveTextContent("$145.00");
     expect(screen.getByTestId("checkout-preview")).toHaveTextContent("60 minutes");
-    expect(screen.getByRole("link", { name: "Open customer embed" })).toHaveAttribute("href", "/book");
+    expect(screen.getByRole("link", { name: "Open customer embed" })).toHaveAttribute("href", "http://localhost:5173/");
     expect(screen.getByTestId("checkout-preview")).toHaveTextContent("1 remaining");
   });
 
@@ -197,7 +199,7 @@ describe("customer embed", () => {
     renderEmbed("/book/5e601001-0000-4000-a000-000000000002");
     expect(screen.getByRole("heading", { name: "Premium Detail Package" })).toBeInTheDocument();
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("120 minutes");
-    expect(screen.getByTestId("embed-availability")).toHaveTextContent("2 available today");
+    expect(screen.getByTestId("embed-availability")).toHaveTextContent("2 available on this date");
   });
 
   it("releases the day when the booking itself fails, and keeps a confirmed day after a later failed click", () => {

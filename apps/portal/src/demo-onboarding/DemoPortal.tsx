@@ -8,11 +8,19 @@ import { readDemoOnboarding, type DemoOnboardingRecord } from "./choice";
 import { applyDemoServiceScope } from "./scopeStore";
 import { syncEmbedCatalogFromStore } from "../demo-embed/catalog";
 import { demoContext } from "../data/mockTenant";
+import { holdDemoPortalSaves, restoreDemoPortalServices, saveDemoPortalServices, watchDemoPortalServices } from "./demoPortalPersist";
 
 const skipOnboarding = import.meta.env.MODE === "test";
 
 function openScopedPortal(record: DemoOnboardingRecord | null) {
+  if (!skipOnboarding) holdDemoPortalSaves(true);
   if (record) applyDemoServiceScope(appStore, record.serviceKey);
+  if (!skipOnboarding) {
+    restoreDemoPortalServices(appStore);
+    watchDemoPortalServices(appStore);
+    holdDemoPortalSaves(false);
+    saveDemoPortalServices(appStore);
+  }
   syncEmbedCatalogFromStore(demoContext, appStore);
 }
 

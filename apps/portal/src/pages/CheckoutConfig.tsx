@@ -21,7 +21,10 @@ export function CheckoutConfigPage() {
   syncEmbedCatalogFromStore(ctx, store);
   const saved = latestSavedEmbedService();
   const previewDate = localDay(saved?.timezone ?? tenant.timezone);
-  const embedPath = "/book";
+  const embedPath =
+    typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+      ? `${window.location.protocol}//${window.location.hostname}:5173/`
+      : "/book";
 
   // Workflow preview: the conditional question flow a customer would see.
   const previewService = getService(ctx, PREVIEW_SERVICE_ID, store);
