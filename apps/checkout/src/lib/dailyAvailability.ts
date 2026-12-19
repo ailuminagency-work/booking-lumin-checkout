@@ -91,6 +91,13 @@ function engineBookingsOnDay(serviceId: string, day: string): number {
   ).length;
 }
 
+const countedBookingIds = new Set<string>();
+
+/** Tests clear the in-page booking ids between cases. */
+export function resetCheckoutDayBookingMemory(): void {
+  countedBookingIds.clear();
+}
+
 /** Bookings already using this service's day, including a count kept across checkout reloads. */
 export function checkoutBookingsOnDay(service: Service, day: string): number {
   const live = engineBookingsOnDay(service.id, day);
@@ -108,11 +115,33 @@ export function checkoutSlotDayIsFull(service: Service, slotStart: string): bool
   return checkoutDayIsFull(service, dateKeyInTz(slotStart, tenant.timezone));
 }
 
-/** Keep the day's checkout count after the in-memory booking engine reloads. */
-export function rememberCheckoutDayBooking(service: Service, slotStart: string): void {
-  const day = dateKeyInTz(slotStart, tenant.timezone);
+/**
+ * Keep the day's checkout count after the in-memory booking engine reloads.
+ * A replacement booking after reload already occupies the saved place, so it
+ * is tracked without adding a second count.
+ */
+export function rememberCheckoutDayBooking(
+  service: Service,
+  booking: { id: string; slotStart: string },
+  options: { replacement?: boolean } = {},
+): void {
+  if (countedBookingIds.has(booking.id)) return;
+  countedBookingIds.add(booking.id);
+  if (options.replacement) return;
+  const day = dateKeyInTz(booking.slotStart, tenant.timezone);
   const share = readShare();
   const key = bookedKey(service.id, day);
-  share.booked[key] = Math.max(share.booked[key] ?? 0, engineBookingsOnDay(service.id, day));
+  share.booked[key] = (share.booked[key] ?? 0) + 1;
+  writeShare(share);
+}
+
+/** A failed payment no longer holds the day, so the saved count comes back down. */
+export function releaseCheckoutDayBooking(service: Service, booking: { id: string; slotStart: string }): void {
+  if (!countedBookingIds.has(booking.id)) return;
+  countedBookingIds.delete(booking.id);
+  const day = dateKeyInTz(booking.slotStart, tenant.timezone);
+  const share = readShare();
+  const key = bookedKey(service.id, day);
+  share.booked[key] = Math.max(0, (share.booked[key] ?? 0) - 1);
   writeShare(share);
 }

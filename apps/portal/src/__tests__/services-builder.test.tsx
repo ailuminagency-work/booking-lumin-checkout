@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { ServiceBuilderPage } from "../pages/ServiceBuilder";
 import { ServiceDetailPage, ServicesPage } from "../pages/Services";
-import { createService, getService, listServices, serviceBookingsOnDay, serviceQuestionOrder, serviceWrittenQuestions, setServiceAvailablePerDay } from "../data/api";
+import { createService, getBookingHistory, getService, listServices, serviceBookingsOnDay, serviceQuestionOrder, serviceWrittenQuestions, setServiceAvailablePerDay } from "../data/api";
 import { createStore, demoContext } from "../data/mockTenant";
 
 afterEach(cleanup);
@@ -76,6 +76,12 @@ describe("services and pricing builder", () => {
     expect(screen.getByRole("button", { name: "Book this day" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Booking day"), { target: { value: "2026-09-09" } });
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    const booked = serviceBookingsOnDay(demoContext, service.id, day, store).at(-1)!;
+    expect(getBookingHistory(demoContext, booked.id, store).map((change) => change.to)).toEqual([
+      "pending_payment",
+      "confirmed",
+    ]);
     fireEvent.click(screen.getByRole("button", { name: "Book this day" }));
     expect(serviceBookingsOnDay(demoContext, service.id, "2026-09-09", store).length).toBeGreaterThan(0);
   });

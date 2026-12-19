@@ -156,7 +156,15 @@ export function setServiceAvailablePerDay(
   if (cleared) availability.delete(key);
   else availability.set(key, Math.round(available));
   // The running demo portal uses appStore. Checkout reads this count from the cookie.
-  if (store === appStore) publishDemoDailyLimit(service.name, cleared ? null : Math.round(available));
+  if (store === appStore) {
+    const otherLimits: Record<string, number> = {};
+    for (const row of listServices(ctx, store)) {
+      if (row.id === serviceId) continue;
+      const limit = serviceAvailablePerDay(ctx, row.id, store);
+      if (limit != null) otherLimits[row.name] = limit;
+    }
+    publishDemoDailyLimit(service.name, cleared ? null : Math.round(available), otherLimits);
+  }
   store.notify();
 }
 
@@ -278,6 +286,10 @@ export function createDemoBooking(
     updatedAt: store.now,
   };
   store.bookings.push(booking);
+  store.history.set(booking.id, [
+    { bookingId: booking.id, from: "draft", to: "pending_payment", at: store.now },
+    { bookingId: booking.id, from: "pending_payment", to: "confirmed", at: store.now },
+  ]);
   store.notify();
   return { ok: true, booking };
 }

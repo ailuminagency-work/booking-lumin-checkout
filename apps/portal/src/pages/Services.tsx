@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { minorUnitFactor } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
@@ -359,6 +359,9 @@ function DemoBookingPanel({
     }).format(next);
   });
   const [message, setMessage] = useState("");
+  useEffect(() => {
+    setMessage("");
+  }, [service.id]);
   const limit = serviceAvailablePerDay(ctx, service.id, store);
   const booked = day ? serviceBookingsOnDay(ctx, service.id, day, store).length : 0;
   const full = limit != null && booked >= limit;
@@ -374,7 +377,15 @@ function DemoBookingPanel({
       </p>
       <label className="field">
         <span>Booking day</span>
-        <input type="date" aria-label="Booking day" value={day} onChange={(event) => setDay(event.target.value)} />
+        <input
+          type="date"
+          aria-label="Booking day"
+          value={day}
+          onChange={(event) => {
+            setDay(event.target.value);
+            setMessage("");
+          }}
+        />
       </label>
       <button
         type="button"

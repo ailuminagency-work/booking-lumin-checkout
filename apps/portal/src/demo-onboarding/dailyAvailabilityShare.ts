@@ -42,15 +42,46 @@ function writeDemoDailyShare(share: DemoDailyShare): void {
   document.cookie = `${DEMO_DAILY_AVAILABILITY_COOKIE}=${encodeURIComponent(JSON.stringify(share))}; Path=/; SameSite=Lax; Max-Age=604800`;
 }
 
-/** Publish one service's daily count under its name and, when known, its service key. */
-export function publishDemoDailyLimit(serviceName: string, available: number | null): void {
+/**
+ * Publish one service's daily count. Shared checkout aliases are written only
+ * when exactly one service of that type has a limit, and another service's own
+ * name is never overwritten.
+ */
+export function publishDemoDailyLimit(
+  serviceName: string,
+  available: number | null,
+  otherLimits: Record<string, number> = {},
+): void {
   if (typeof document === "undefined") return;
   const share = readDemoDailyShare();
-  const choice = DEMO_SERVICE_CHOICES.find((item) => item.seedNames.includes(serviceName));
-  const keys = new Set([serviceName, ...(choice ? [choice.key, ...choice.seedNames] : [])]);
-  for (const key of keys) {
-    if (available == null) delete share.limits[key];
-    else share.limits[key] = available;
+  const owned = { ...otherLimits };
+  if (available == null) delete owned[serviceName];
+  else owned[serviceName] = available;
+  if (available == null) delete share.limits[serviceName];
+  else share.limits[serviceName] = available;
+
+  for (const choice of DEMO_SERVICE_CHOICES) {
+    if (!choice.seedNames.includes(serviceName) && owned[serviceName] == null && otherLimits[serviceName] == null) {
+      continue;
+    }
+    if (!choice.seedNames.includes(serviceName)) continue;
+    const owners = choice.seedNames.filter((name) => owned[name] != null);
+    for (const key of [choice.key, ...choice.seedNames]) {
+      if (owned[key] == null) delete share.limits[key];
+      else share.limits[key] = owned[key]!;
+    }
+    if (owners.length === 1) {
+      const limit = owned[owners[0]!]!;
+      share.limits[choice.key] = limit;
+      for (const seed of choice.seedNames) {
+        if (owned[seed] == null) share.limits[seed] = limit;
+      }
+    } else {
+      delete share.limits[choice.key];
+    }
   }
+  // A cleared service keeps its own name clear even when another service of the
+  // same type republishes the checkout aliases.
+  if (available == null) delete share.limits[serviceName];
   writeDemoDailyShare(share);
 }

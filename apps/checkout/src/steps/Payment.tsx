@@ -8,7 +8,7 @@ import {
 } from "@lumin/contracts";
 import { getService, TENANT_ID } from "../config/demoTenant";
 import { bookingEngine, confirmBookingAfterPayment, paymentProvider } from "../engines";
-import { checkoutSlotDayIsFull, rememberCheckoutDayBooking } from "../lib/dailyAvailability";
+import { checkoutSlotDayIsFull, releaseCheckoutDayBooking, rememberCheckoutDayBooking } from "../lib/dailyAvailability";
 import { hasConfiguration } from "../state/validation";
 import { useCheckout } from "../state/checkout";
 import { display } from "../lib/i18n";
@@ -72,7 +72,11 @@ export function Payment() {
     intentId: string;
   } | null> => {
     if (!state.selection || !state.slot || !state.customer) return null;
-    if (service && checkoutSlotDayIsFull(service, state.slot.start)) {
+    const resumingOwnBooking =
+      state.booking?.state === "pending_payment" &&
+      state.booking.slotStart === state.slot.start &&
+      state.booking.selection.serviceId === service?.id;
+    if (service && !resumingOwnBooking && checkoutSlotDayIsFull(service, state.slot.start)) {
       dispatch({
         type: "RETURN_TO",
         step: "slot",
@@ -97,10 +101,11 @@ export function Payment() {
     };
     const booking = await bookingEngine.createBooking(request);
     if (service && (booking.state === "pending_payment" || booking.state === "confirmed" || booking.state === "completed")) {
-      rememberCheckoutDayBooking(service, booking.slotStart);
+      rememberCheckoutDayBooking(service, booking, { replacement: resumingOwnBooking });
     }
     dispatch({ type: "BOOKING_CREATED", booking });
     if (booking.state === "failed") {
+      if (service) releaseCheckoutDayBooking(service, booking);
       dispatch({
         type: "PAYMENT_FAILED",
         message: "The payment provider is unavailable right now. Please try again later.",
@@ -117,7 +122,7 @@ export function Payment() {
     }
     dispatch({ type: "SET_INTENT", intentId });
     return { booking, intentId };
-  }, [dispatch, service, state.address, state.customer, state.idempotencyKey, state.selection, state.slot]);
+  }, [dispatch, service, state.address, state.booking, state.customer, state.idempotencyKey, state.selection, state.slot]);
 
   /** A live pending booking with a still-completable engine intent, or a fresh one. */
   const ensureUsable = useCallback(async (): Promise<{
@@ -175,9 +180,11 @@ export function Payment() {
         } catch {
           // Expected: confirmFromPayment throws PAYMENT_FAILED for a failed intent.
         }
+        const failedBooking = bookingEngine.getBooking(usable.booking.id) ?? usable.booking;
+        if (service) releaseCheckoutDayBooking(service, failedBooking);
         dispatch({
           type: "BOOKING_CREATED",
-          booking: bookingEngine.getBooking(usable.booking.id) ?? usable.booking,
+          booking: failedBooking,
         });
         dispatch({
           type: "PAYMENT_FAILED",
