@@ -175,6 +175,13 @@ export function serviceListPriceAmount(service: Service): number {
   return servicePriceFrom(service).amount;
 }
 
+/** Update every item that currently shares the starting price. */
+function setTiedItemPrices(items: Service["items"], current: number, next: number): void {
+  for (const item of items) {
+    if (item.unitPrice === current) item.unitPrice = next;
+  }
+}
+
 /** Update the amount the services list shows. Customer-set prices stay unchanged. */
 export function setServiceListPrice(
   ctx: TenantContext,
@@ -185,18 +192,24 @@ export function setServiceListPrice(
   const service = getService(ctx, serviceId, store);
   if (!service || serviceCustomerSetsPrice(serviceId) || !Number.isFinite(amount)) return;
   const next = Math.max(0, Math.round(amount));
+  if (next === serviceListPriceAmount(service)) return;
+  if (service.archetype === "rental" && service.rental) {
+    const periods = Math.max(1, service.rental.minPeriods);
+    service.rental.pricePerPeriod = Math.max(0, Math.round(next / periods));
+    store.notify();
+    return;
+  }
   const fixedItems = service.items.filter((item) => !serviceItemCustomerSetsPrice(item.id));
   const mixedCustomerPrice = service.items.length > 0 && fixedItems.length > 0 && fixedItems.length < service.items.length;
   if (mixedCustomerPrice) {
-    const cheapest = fixedItems.reduce((best, item) => (item.unitPrice < best.unitPrice ? item : best));
-    cheapest.unitPrice = next;
+    setTiedItemPrices(fixedItems, Math.min(...fixedItems.map((item) => item.unitPrice)), next);
   } else if (service.archetype === "cart" && service.items.length > 0) {
-    const minimumOrder = service.items.reduce((sum, item) => sum + item.minQty * item.unitPrice, service.basePrice);
+    const itemMinimum = service.items.reduce((sum, item) => sum + item.minQty * item.unitPrice, 0);
+    const minimumOrder = itemMinimum + service.basePrice;
     if (minimumOrder > 0) {
-      service.basePrice = next;
+      service.basePrice = Math.max(0, next - itemMinimum);
     } else {
-      const cheapest = service.items.reduce((best, item) => (item.unitPrice < best.unitPrice ? item : best));
-      cheapest.unitPrice = next;
+      setTiedItemPrices(service.items, Math.min(...service.items.map((item) => item.unitPrice)), next);
     }
   } else {
     service.basePrice = next;

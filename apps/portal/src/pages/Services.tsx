@@ -65,7 +65,7 @@ export function ServicesPage() {
   }, [services, query, status]);
 
   return (
-    <div>
+    <div className="services-pricing">
       <LxHeader
         title="Services & Pricing"
         subtitle="Services and prices customers can book. New services stay in this workspace and are not saved to a server."
@@ -258,8 +258,9 @@ function ServicePriceField({
         defaultValue={String(amount)}
         key={`${service.id}-${service.basePrice}-${amount}`}
         onBlur={(event) => {
-          const next = Number(event.target.value);
-          if (!Number.isFinite(next) || next < 0) {
+          const text = event.target.value.trim();
+          const next = Number(text);
+          if (!text || !Number.isFinite(next) || next < 0) {
             event.target.value = String(amount);
             return;
           }

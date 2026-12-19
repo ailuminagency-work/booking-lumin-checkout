@@ -53,6 +53,59 @@ describe("services and pricing builder", () => {
     expect(within(screen.getByRole("row", { name: /Standard Consultation/ })).getByLabelText("Standard Consultation available per day")).toHaveValue("4");
   });
 
+  it("keeps the previous price when the list price is cleared", () => {
+    const store = createStore();
+    renderCatalog(store);
+    const price = screen.getByLabelText("Standard Consultation price");
+    fireEvent.change(price, { target: { value: "" } });
+    fireEvent.blur(price);
+    const saved = listServices(demoContext, store).find((service) => service.name === "Standard Consultation");
+    expect(saved?.basePrice).toBe(9500);
+    expect(screen.getByLabelText("Standard Consultation price")).toHaveValue("95");
+  });
+
+  it("updates a rental rate from the list price", () => {
+    const store = createStore();
+    renderCatalog(store);
+    const price = screen.getByLabelText("Floor Sander Rental price");
+    fireEvent.blur(price);
+    const unchanged = listServices(demoContext, store).find((service) => service.name === "Floor Sander Rental");
+    expect(unchanged?.basePrice).toBe(0);
+    expect(unchanged?.rental?.pricePerPeriod).toBe(6500);
+    fireEvent.change(price, { target: { value: "80" } });
+    fireEvent.blur(price);
+    const saved = listServices(demoContext, store).find((service) => service.name === "Floor Sander Rental");
+    expect(saved?.basePrice).toBe(0);
+    expect(saved?.rental?.pricePerPeriod).toBe(8000);
+    expect(screen.getByLabelText("Floor Sander Rental price")).toHaveValue("80");
+  });
+
+  it("updates every option that shares the starting price", () => {
+    const store = createStore();
+    createService(
+      demoContext,
+      {
+        name: "Tied options",
+        description: "",
+        basePrice: 0,
+        durationMinutes: 30,
+        addons: [],
+        options: [
+          { name: "Morning", description: "", price: 5000 },
+          { name: "Afternoon", description: "", price: 5000 },
+        ],
+      },
+      store,
+    );
+    renderCatalog(store);
+    const price = screen.getByLabelText("Tied options price");
+    fireEvent.change(price, { target: { value: "60" } });
+    fireEvent.blur(price);
+    const saved = listServices(demoContext, store).find((service) => service.name === "Tied options");
+    expect(saved?.items.map((item) => item.unitPrice)).toEqual([6000, 6000]);
+    expect(screen.getByLabelText("Tied options price")).toHaveValue("60");
+  });
+
   it("creates a service through setup, details, and review, then shows it on the list", () => {
     const store = createStore();
     const before = listServices(demoContext, store).length;
