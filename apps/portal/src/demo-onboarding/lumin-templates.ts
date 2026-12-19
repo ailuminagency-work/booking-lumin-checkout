@@ -16,14 +16,10 @@ export { getBusinessTemplateDefaults } from "../../../../packages/templates/src/
 export type { BusinessTemplateDefaults } from "../../../../packages/templates/src/business-defaults";
 
 import { listTemplates as listAllTemplates } from "../../../../packages/templates/src/registry";
-import { demoServiceChoice, readDemoOnboarding } from "./choice";
+import { readDemoOnboarding } from "./choice";
 
-/** Portal catalog templates. After demo onboarding, only the chosen type remains. */
+/** Portal catalog templates. After demo onboarding, none are offered to adopt or change. */
 export function listTemplates() {
-  const templates = listAllTemplates();
-  const record = readDemoOnboarding();
-  if (!record) return templates;
-  const choice = demoServiceChoice(record.serviceKey);
-  if (!choice?.templateKey) return [];
-  return templates.filter((template) => template.key === choice.templateKey);
+  if (readDemoOnboarding()) return [];
+  return listAllTemplates();
 }

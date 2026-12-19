@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { listTemplates } from "@lumin/templates";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
 import { adoptTemplate, adoptedTemplateService, getService, getTenant, listServices, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive } from "../data/api";
 import { fmtMoney } from "../data/i18n";
+import { readDemoOnboarding } from "../demo-onboarding/choice";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import "./platform/platform.css";
 
@@ -52,6 +53,7 @@ export function ServicesPage() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
   const services = listServices(ctx, store);
+  const hideTemplates = readDemoOnboarding() !== null;
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -76,9 +78,11 @@ export function ServicesPage() {
         <Link className="btn btn-secondary" to="/services/new">
           Pricing
         </Link>
-        <Link className="btn btn-secondary" to="/services/templates">
-          Templates
-        </Link>
+        {hideTemplates ? null : (
+          <Link className="btn btn-secondary" to="/services/templates">
+            Templates
+          </Link>
+        )}
         <Link className="btn btn-secondary" to="/services/resources">
           Resources
         </Link>
@@ -185,12 +189,14 @@ export function ServicesPage() {
         </>
       )}
 
-      <section className="panel" aria-label="Template catalog">
-        <div className="panel-header">
-          <h2>Adopt a template</h2>
-        </div>
-        <TemplateCatalog />
-      </section>
+      {hideTemplates ? null : (
+        <section className="panel" aria-label="Template catalog">
+          <div className="panel-header">
+            <h2>Adopt a template</h2>
+          </div>
+          <TemplateCatalog />
+        </section>
+      )}
     </div>
   );
 }
@@ -254,6 +260,7 @@ export function TemplateCatalog() {
 }
 
 export function TemplatesPage() {
+  if (readDemoOnboarding()) return <Navigate to="/services" replace />;
   return (
     <div>
       <PageHeader title="Templates" />

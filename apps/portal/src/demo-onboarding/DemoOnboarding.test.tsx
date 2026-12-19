@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
-import { ServicesPage } from "../pages/Services";
+import { ServicesPage, TemplatesPage } from "../pages/Services";
 import { createStore, demoContext, DEMO_TENANT_ID } from "../data/mockTenant";
 import { DEMO_ONBOARDING_KEY, saveDemoOnboarding } from "./choice";
 import { DemoOnboarding } from "./DemoOnboarding";
@@ -35,7 +35,7 @@ describe("demo onboarding service choice", () => {
     });
   });
 
-  it("shows only the chosen service type in the portal catalog and templates", () => {
+  it("shows only the chosen service type and no templates after onboarding", () => {
     saveDemoOnboarding({
       ownerName: "Alex Owner",
       email: "alex@example.test",
@@ -54,10 +54,31 @@ describe("demo onboarding service choice", () => {
     expect(screen.queryByText("Deep Clean Visit")).toBeNull();
     expect(screen.queryByText("Bulk Item Pickup")).toBeNull();
     expect(screen.queryByText("Floor Sander Rental")).toBeNull();
-    expect(screen.getByTestId("template-car-detailing")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Templates" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Adopt a template" })).toBeNull();
+    expect(screen.queryByTestId("template-catalog")).toBeNull();
+    expect(screen.queryByTestId("template-car-detailing")).toBeNull();
     expect(screen.queryByTestId("template-tent-event-rental")).toBeNull();
     expect(screen.queryByTestId("template-housekeeping")).toBeNull();
-    expect(listTemplates().map((template) => template.key)).toEqual(["car-detailing"]);
+    expect(listTemplates()).toEqual([]);
+  });
+
+  it("sends the templates route back to services after onboarding", () => {
+    saveDemoOnboarding({
+      ownerName: "Alex Owner",
+      email: "alex@example.test",
+      serviceKey: "car-detailing",
+    });
+    render(
+      <PortalProvider ctx={demoContext} store={createStore()}>
+        <MemoryRouter initialEntries={["/services/templates"]}>
+          <TemplatesPage />
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    expect(screen.queryByRole("heading", { name: "Templates" })).toBeNull();
+    expect(screen.queryByTestId("template-catalog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Adopt template" })).toBeNull();
   });
 
   it("keeps only customers who still have a booking for the chosen type", () => {
