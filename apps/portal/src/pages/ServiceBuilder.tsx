@@ -4,6 +4,7 @@ import { minorUnitFactor, type CurrencyCode } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
 import { createService, getTenant, setServiceAvailablePerDay, setServiceImage } from "../data/api";
 import { fmtMoney } from "../data/i18n";
+import { publishEmbedService, type EmbedDraft } from "../demo-embed/catalog";
 import "./service-builder.css";
 
 type Step = 1 | 2 | 3;
@@ -587,6 +588,15 @@ export function ServiceBuilderPage() {
     );
     if (draft.enabled.image && first.image) setServiceImage(ctx, saved.id, first.image, store);
     if (linkedSetup) setServiceAvailablePerDay(ctx, saved.id, appointments, store);
+    publishEmbedService({
+      id: saved.id,
+      savedAt: new Date().toISOString(),
+      businessName: tenant.name,
+      currency: tenant.currency,
+      timezone: tenant.timezone,
+      availablePerDay: linkedSetup ? appointments : null,
+      draft: draft as EmbedDraft,
+    });
     navigate("/services");
     } catch (caught) {
       setSaving(false);
@@ -678,6 +688,7 @@ export function ServiceBuilderPage() {
       ) : null}
       <div className="sp-pad">
         <h3>{draft.title.trim() || serviceName || "Untitled service"}</h3>
+        <p className="sp-muted">{savedDuration(primary?.durationMinutes ?? "60")} minutes</p>
         {draft.groups.filter((group) => group.id === "base" || draft.enabled.extras).map((group) => (
           <div key={group.id}>
             <div className="sp-grouphead">

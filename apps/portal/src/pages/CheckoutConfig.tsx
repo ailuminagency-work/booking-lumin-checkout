@@ -6,12 +6,11 @@ import {
   getCheckoutSettings,
   getService,
   getTenant,
-  listServices,
-  servicePriceFrom,
   updateCheckoutSettings,
 } from "../data/api";
-import { fmtMoney } from "../data/i18n";
 import { PREVIEW_QUESTION_ID, PREVIEW_SERVICE_ID, previewFlow } from "../data/workflows";
+import { latestSavedEmbedService, localDay, syncEmbedCatalogFromStore } from "../demo-embed/catalog";
+import { ServiceCard } from "../demo-embed/ServiceCard";
 
 const workflowEngine = createWorkflowEngine();
 
@@ -19,9 +18,10 @@ export function CheckoutConfigPage() {
   const { ctx, store } = usePortal();
   const settings = getCheckoutSettings(ctx, store);
   const tenant = getTenant(ctx, store);
-  // The preview shows this tenant's own catalog, not a sample booking.
-  const catalog = listServices(ctx, store);
-  const previewCard = catalog.find((s) => s.active) ?? catalog[0] ?? null;
+  syncEmbedCatalogFromStore(ctx, store);
+  const saved = latestSavedEmbedService();
+  const previewDate = localDay(saved?.timezone ?? tenant.timezone);
+  const embedPath = "/book";
 
   // Workflow preview: the conditional question flow a customer would see.
   const previewService = getService(ctx, PREVIEW_SERVICE_ID, store);
@@ -34,7 +34,7 @@ export function CheckoutConfigPage() {
     <div>
       <PageHeader
         title="Embed Builder"
-        subtitle="Demo branding and question preview. Full flow editing and publishing are not available yet."
+        subtitle="Preview the customer embed for the service on Services & Pricing, including daily availability. Demo bookings stay in this browser."
       />
 
       <div className="checkout-config-grid">
@@ -79,37 +79,12 @@ export function CheckoutConfigPage() {
           <div className="panel-header">
             <h2>Live preview</h2>
           </div>
-          <div
-            className="checkout-preview"
-            style={{ ["--preview-accent" as string]: settings.accentColor }}
-            data-testid="checkout-preview"
-          >
-            <div className="preview-header">
-              <span className="preview-logo">{settings.logoText || "•"}</span>
-              <span className="preview-name">{settings.businessName || "Your business"}</span>
-            </div>
-            <div className="preview-body">
-              {previewCard ? (
-                <>
-                  <div className="preview-line">
-                    <span>{previewCard.name}</span>
-                    <span>{fmtMoney(tenant, servicePriceFrom(previewCard))}</span>
-                  </div>
-                  <div className="preview-line preview-muted">
-                    <span>
-                      {previewCard.durationMinutes} min · {tenant.timezone}
-                    </span>
-                  </div>
-                </>
-              ) : (
-                <div className="preview-line preview-muted">
-                  <span>Add a service to preview pricing.</span>
-                </div>
-              )}
-              <button type="button" className="preview-cta" disabled>
-                Book &amp; pay
-              </button>
-            </div>
+          <div data-testid="checkout-preview">
+            {saved ? (
+              <ServiceCard service={saved} date={previewDate} interactive={false} />
+            ) : (
+              <p className="muted">Create a service in Services & Pricing to preview the customer embed.</p>
+            )}
           </div>
         </section>
       </div>
@@ -169,8 +144,18 @@ export function CheckoutConfigPage() {
       </section>
 
       <section className="panel" aria-label="Installation status">
-        <h2>Installation is not available yet</h2>
-        <p>This demo does not publish a flow or generate a working embed. Your live website is unchanged.</p>
+        <h2>Customer embed</h2>
+        <p>Open the customer embed to book the saved service. This demo stays in the browser and does not change a live website.</p>
+        <p>
+          <a href={embedPath}>Open customer embed</a>
+        </p>
+        {saved ? (
+          <iframe
+            title="Customer booking embed"
+            src={embedPath}
+            style={{ width: "100%", minHeight: 720, border: "1px solid #e3e5f2", borderRadius: 18, background: "#fff" }}
+          />
+        ) : null}
       </section>
     </div>
   );

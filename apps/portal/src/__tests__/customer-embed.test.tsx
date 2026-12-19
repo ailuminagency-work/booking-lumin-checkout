@@ -1,0 +1,244 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, describe, expect, it } from "vitest";
+import { PortalProvider } from "../components/PortalProvider";
+import { confirmEmbedBooking, failEmbedBooking, holdEmbedBooking, publishEmbedService, remainingOnDay, type SavedEmbedService } from "../demo-embed/catalog";
+import { resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
+import { CheckoutConfigPage } from "../pages/CheckoutConfig";
+import { CustomerEmbedPage } from "../pages/CustomerEmbed";
+import { ServiceBuilderPage } from "../pages/ServiceBuilder";
+import { ServicesPage } from "../pages/Services";
+import { createStore, demoContext } from "../data/mockTenant";
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
+  resetDemoDailyBookingMemory();
+});
+
+const PIXEL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+function sampleService(overrides: Partial<SavedEmbedService> = {}): SavedEmbedService {
+  return {
+    id: "svc-interior",
+    savedAt: "2026-12-18T12:00:00.000Z",
+    businessName: "Demo Services Co",
+    currency: "USD",
+    timezone: "America/Chicago",
+    draft: {
+      title: "Interior Detail",
+      groups: [
+        {
+          id: "base",
+          name: "Service options",
+          mode: "one",
+          items: [
+            {
+              id: "opt-interior",
+              name: "Interior Detail",
+              description: "Vacuum, wipe, and glass.",
+              pricing: "paid",
+              price: "145",
+              plan: "month",
+              image: PIXEL,
+              discount: false,
+              was: "",
+              cap: "",
+              state: "active",
+              start: "",
+              end: "",
+              remaining: true,
+              hide: false,
+              durationMinutes: "60",
+              needsStaff: true,
+              unitsUsed: "1",
+              min: "1",
+              max: "",
+              only: "",
+            },
+          ],
+        },
+        { id: "extra", name: "Add-ons", mode: "many", items: [] },
+      ],
+      questions: [],
+      photoPrompt: "Upload a photo",
+      photoRequired: false,
+      notesLabel: "Notes",
+      resource: "staff",
+      staff: "1",
+      slots: "1",
+      overrides: [],
+      layout: ["image", "name", "price", "description"],
+      enabled: {
+        image: true,
+        price: true,
+        description: true,
+        extras: true,
+        questions: true,
+        request: false,
+        notes: false,
+      },
+    },
+    ...overrides,
+  };
+}
+
+function renderEmbed(path = "/book") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/book" element={<CustomerEmbedPage />} />
+        <Route path="/book/:serviceId" element={<CustomerEmbedPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe("customer embed", () => {
+  it("shows the saved service card with image, title, price, duration, and availability", () => {
+    publishEmbedService(sampleService());
+    renderEmbed();
+    expect(screen.getByRole("heading", { name: "Interior Detail" })).toBeInTheDocument();
+    expect(screen.getByTestId("embed-duration")).toHaveTextContent("60 minutes");
+    expect(screen.getByTestId("embed-duration")).toHaveTextContent("1 remaining");
+    expect(screen.getAllByText("$145.00").length).toBeGreaterThan(0);
+    expect(screen.getByText("Vacuum, wipe, and glass.")).toBeInTheDocument();
+    expect(document.querySelector(".sp-hero img")).toHaveAttribute("src", PIXEL);
+  });
+
+  it("lets a customer pick a time and complete the booking", () => {
+    publishEmbedService(sampleService());
+    renderEmbed("/book/svc-interior");
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review selection →" }));
+    expect(screen.getByRole("heading", { name: "Choose a time" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Alex Rivera" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "alex@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pay $145.00" }));
+    expect(screen.getByRole("heading", { name: "Booking confirmed" })).toBeInTheDocument();
+    expect(screen.getByText(/Alex Rivera/)).toBeInTheDocument();
+  });
+
+  it("blocks another booking after daily availability is used", () => {
+    publishEmbedService(sampleService());
+    renderEmbed();
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review selection →" }));
+    fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Alex Rivera" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "alex@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pay $145.00" }));
+    cleanup();
+    renderEmbed();
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    expect(screen.getByTestId("embed-duration")).toHaveTextContent("0 remaining");
+    expect(screen.getByRole("button", { name: "Review selection →" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-22" } });
+    expect(screen.getByTestId("embed-duration")).toHaveTextContent("1 remaining");
+    expect(screen.getByRole("button", { name: "Review selection →" })).toBeEnabled();
+  });
+
+  it("publishes the builder draft so the embed preview matches the saved service", () => {
+    const store = createStore();
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <MemoryRouter initialEntries={["/services"]}>
+          <Routes>
+            <Route path="/services" element={<ServicesPage />} />
+            <Route path="/services/new" element={<ServiceBuilderPage />} />
+            <Route path="/embed" element={<CheckoutConfigPage />} />
+          </Routes>
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Interior Detail" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "145" } });
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Vacuum, wipe, and glass." } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    cleanup();
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <MemoryRouter>
+          <CheckoutConfigPage />
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    expect(screen.getByTestId("checkout-preview")).toHaveTextContent("Interior Detail");
+    expect(screen.getByTestId("checkout-preview")).toHaveTextContent("$145.00");
+    expect(screen.getByTestId("checkout-preview")).toHaveTextContent("60 minutes");
+    expect(screen.getByRole("link", { name: "Open customer embed" })).toHaveAttribute("href", "/book");
+    expect(screen.getByTestId("checkout-preview")).toHaveTextContent("1 remaining");
+  });
+
+  it("keeps the list daily availability on the customer embed", () => {
+    const store = createStore();
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <MemoryRouter initialEntries={["/services"]}>
+          <Routes>
+            <Route path="/services" element={<ServicesPage />} />
+          </Routes>
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    fireEvent.change(screen.getByLabelText("Premium Detail Package available per day"), { target: { value: "2" } });
+    fireEvent.blur(screen.getByLabelText("Premium Detail Package available per day"));
+    cleanup();
+    renderEmbed("/book/5e601001-0000-4000-a000-000000000002");
+    expect(screen.getByRole("heading", { name: "Premium Detail Package" })).toBeInTheDocument();
+    expect(screen.getByTestId("embed-duration")).toHaveTextContent("120 minutes");
+    expect(screen.getByTestId("embed-availability")).toHaveTextContent("2 available today");
+  });
+
+  it("releases the day when the booking itself fails, and keeps a confirmed day after a later failed click", () => {
+    const service = sampleService();
+    publishEmbedService(service);
+    holdEmbedBooking({
+      id: "LMN-HOLD",
+      serviceId: service.id,
+      date: "2026-12-21",
+      time: "09:00",
+      durationMinutes: 60,
+      optionName: "Interior Detail",
+      totalLabel: "$145.00",
+      customerName: "Alex Rivera",
+      email: "alex@example.test",
+      state: "pending_payment",
+    });
+    expect(remainingOnDay(service, "2026-12-21")).toBe(0);
+    failEmbedBooking("LMN-HOLD");
+    expect(remainingOnDay(service, "2026-12-21")).toBe(1);
+
+    holdEmbedBooking({
+      id: "LMN-PAID",
+      serviceId: service.id,
+      date: "2026-12-21",
+      time: "10:00",
+      durationMinutes: 60,
+      optionName: "Interior Detail",
+      totalLabel: "$145.00",
+      customerName: "Alex Rivera",
+      email: "alex@example.test",
+      state: "pending_payment",
+    });
+    confirmEmbedBooking("LMN-PAID");
+    expect(remainingOnDay(service, "2026-12-21")).toBe(0);
+    failEmbedBooking("LMN-PAID");
+    expect(remainingOnDay(service, "2026-12-21")).toBe(0);
+
+    renderEmbed();
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    expect(screen.getByTestId("embed-duration")).toHaveTextContent("0 remaining");
+    expect(screen.getByRole("button", { name: "Review selection →" })).toBeDisabled();
+  });
+});

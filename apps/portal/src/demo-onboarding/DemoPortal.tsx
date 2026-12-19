@@ -6,11 +6,14 @@ import { appStore } from "../data/mockTenant";
 import { DemoOnboarding } from "./DemoOnboarding";
 import { readDemoOnboarding, type DemoOnboardingRecord } from "./choice";
 import { applyDemoServiceScope } from "./scopeStore";
+import { syncEmbedCatalogFromStore } from "../demo-embed/catalog";
+import { demoContext } from "../data/mockTenant";
 
 const skipOnboarding = import.meta.env.MODE === "test";
 
 function openScopedPortal(record: DemoOnboardingRecord | null) {
   if (record) applyDemoServiceScope(appStore, record.serviceKey);
+  syncEmbedCatalogFromStore(demoContext, appStore);
 }
 
 export function DemoPortal() {
