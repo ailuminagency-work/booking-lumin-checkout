@@ -35,6 +35,7 @@ export interface ServiceCardSelection {
   notes: string;
   photoName: string;
   addonIds?: string[];
+  optionIds?: string[];
 }
 
 function money(service: SavedEmbedService, minor: number): string {
