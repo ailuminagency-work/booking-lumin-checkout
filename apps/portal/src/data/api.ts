@@ -99,6 +99,111 @@ export function setServiceActive(
   store.notify();
 }
 
+const serviceImages = new WeakMap<PortalStore, Map<string, string>>();
+const serviceDailyAvailability = new WeakMap<PortalStore, Map<string, number>>();
+
+function listingMap<T>(maps: WeakMap<PortalStore, Map<string, T>>, store: PortalStore): Map<string, T> {
+  const existing = maps.get(store);
+  if (existing) return existing;
+  const created = new Map<string, T>();
+  maps.set(store, created);
+  return created;
+}
+
+function listingKey(tenantId: string, serviceId: string): string {
+  return `${tenantId}:${serviceId}`;
+}
+
+export function serviceImage(ctx: TenantContext, serviceId: string, store: PortalStore = appStore): string | null {
+  return listingMap(serviceImages, store).get(listingKey(ctx.tenantId, serviceId)) ?? null;
+}
+
+export function setServiceImage(
+  ctx: TenantContext,
+  serviceId: string,
+  image: string,
+  store: PortalStore = appStore,
+): void {
+  if (!getService(ctx, serviceId, store)) return;
+  const images = listingMap(serviceImages, store);
+  const key = listingKey(ctx.tenantId, serviceId);
+  if (image) images.set(key, image);
+  else images.delete(key);
+  store.notify();
+}
+
+/** Daily booking cap from the pricing builder, or from the services list. Null when none is set. */
+export function serviceAvailablePerDay(
+  ctx: TenantContext,
+  serviceId: string,
+  store: PortalStore = appStore,
+): number | null {
+  return listingMap(serviceDailyAvailability, store).get(listingKey(ctx.tenantId, serviceId)) ?? null;
+}
+
+export function setServiceAvailablePerDay(
+  ctx: TenantContext,
+  serviceId: string,
+  available: number | null,
+  store: PortalStore = appStore,
+): void {
+  if (!getService(ctx, serviceId, store)) return;
+  const availability = listingMap(serviceDailyAvailability, store);
+  const key = listingKey(ctx.tenantId, serviceId);
+  if (available == null || !Number.isFinite(available) || available < 0) availability.delete(key);
+  else availability.set(key, Math.round(available));
+  store.notify();
+}
+
+export function setServiceDuration(
+  ctx: TenantContext,
+  serviceId: string,
+  durationMinutes: number,
+  store: PortalStore = appStore,
+): void {
+  const service = getService(ctx, serviceId, store);
+  if (!service || !Number.isFinite(durationMinutes)) return;
+  service.durationMinutes = Math.max(5, Math.round(durationMinutes));
+  store.notify();
+}
+
+/** Amount the services list shows and lets the owner edit. Integer minor units. */
+export function serviceListPriceAmount(service: Service): number {
+  const fixedItems = service.items.filter((item) => !serviceItemCustomerSetsPrice(item.id));
+  const mixedCustomerPrice = service.items.length > 0 && fixedItems.length > 0 && fixedItems.length < service.items.length;
+  if (mixedCustomerPrice) return Math.min(...fixedItems.map((item) => item.unitPrice));
+  return servicePriceFrom(service).amount;
+}
+
+/** Update the amount the services list shows. Customer-set prices stay unchanged. */
+export function setServiceListPrice(
+  ctx: TenantContext,
+  serviceId: string,
+  amount: number,
+  store: PortalStore = appStore,
+): void {
+  const service = getService(ctx, serviceId, store);
+  if (!service || serviceCustomerSetsPrice(serviceId) || !Number.isFinite(amount)) return;
+  const next = Math.max(0, Math.round(amount));
+  const fixedItems = service.items.filter((item) => !serviceItemCustomerSetsPrice(item.id));
+  const mixedCustomerPrice = service.items.length > 0 && fixedItems.length > 0 && fixedItems.length < service.items.length;
+  if (mixedCustomerPrice) {
+    const cheapest = fixedItems.reduce((best, item) => (item.unitPrice < best.unitPrice ? item : best));
+    cheapest.unitPrice = next;
+  } else if (service.archetype === "cart" && service.items.length > 0) {
+    const minimumOrder = service.items.reduce((sum, item) => sum + item.minQty * item.unitPrice, service.basePrice);
+    if (minimumOrder > 0) {
+      service.basePrice = next;
+    } else {
+      const cheapest = service.items.reduce((best, item) => (item.unitPrice < best.unitPrice ? item : best));
+      cheapest.unitPrice = next;
+    }
+  } else {
+    service.basePrice = next;
+  }
+  store.notify();
+}
+
 /**
  * Adopt a ready-made template as a real service for this tenant. Adopting the
  * same template twice re-activates the service it already created.

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { minorUnitFactor, type CurrencyCode } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
-import { createService, getTenant } from "../data/api";
+import { createService, getTenant, setServiceAvailablePerDay, setServiceImage } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import "./service-builder.css";
 
@@ -548,7 +548,7 @@ export function ServiceBuilderPage() {
     const customerOptions = options.filter((option) => option.customerSetsPrice);
     setSaving(true);
     try {
-    createService(
+    const saved = createService(
       ctx,
       {
         name: serviceName,
@@ -585,6 +585,8 @@ export function ServiceBuilderPage() {
       },
       store,
     );
+    if (draft.enabled.image && first.image) setServiceImage(ctx, saved.id, first.image, store);
+    if (linkedSetup) setServiceAvailablePerDay(ctx, saved.id, appointments, store);
     navigate("/services");
     } catch (caught) {
       setSaving(false);

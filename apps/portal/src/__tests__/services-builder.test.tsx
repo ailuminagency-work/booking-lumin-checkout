@@ -29,8 +29,28 @@ describe("services and pricing builder", () => {
     expect(screen.getByRole("heading", { name: "Services & Pricing" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Service" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Price" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Duration" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Availability" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Status" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Standard Consultation" })).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("not saved to a server");
+  });
+
+  it("lets the owner adjust price, duration, and daily availability from the list", () => {
+    const store = createStore();
+    renderCatalog(store);
+    const row = screen.getByRole("row", { name: /Standard Consultation/ });
+    expect(within(row).getByText("No image")).toBeInTheDocument();
+    fireEvent.change(within(row).getByLabelText("Standard Consultation price"), { target: { value: "120" } });
+    fireEvent.blur(within(row).getByLabelText("Standard Consultation price"));
+    fireEvent.change(within(row).getByLabelText("Standard Consultation duration"), { target: { value: "75" } });
+    fireEvent.blur(within(row).getByLabelText("Standard Consultation duration"));
+    fireEvent.change(within(row).getByLabelText("Standard Consultation available per day"), { target: { value: "4" } });
+    fireEvent.blur(within(row).getByLabelText("Standard Consultation available per day"));
+    const saved = listServices(demoContext, store).find((service) => service.name === "Standard Consultation");
+    expect(saved?.basePrice).toBe(12000);
+    expect(saved?.durationMinutes).toBe(75);
+    expect(within(screen.getByRole("row", { name: /Standard Consultation/ })).getByLabelText("Standard Consultation available per day")).toHaveValue("4");
   });
 
   it("creates a service through setup, details, and review, then shows it on the list", () => {
@@ -81,7 +101,8 @@ describe("services and pricing builder", () => {
 
     expect(screen.getByRole("heading", { name: "Services & Pricing" })).toBeInTheDocument();
     const row = screen.getByRole("row", { name: /Interior Detail/ });
-    expect(within(row).getByText("from $95.00")).toBeInTheDocument();
+    expect(within(row).getByLabelText("Interior Detail price")).toHaveValue("95");
+    expect(within(row).getByLabelText("Interior Detail available per day")).toHaveValue("6");
     expect(listServices(demoContext, store)).toHaveLength(before + 1);
   });
 
@@ -231,7 +252,8 @@ describe("services and pricing builder", () => {
     expect(review).toHaveTextContent("$95.00/month");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const row = screen.getByRole("row", { name: /Club wash/ });
-    expect(within(row).getByText("from $95.00/month")).toBeInTheDocument();
+    expect(within(row).getByLabelText("Club wash price")).toHaveValue("95");
+    expect(within(row).getByText("/month")).toBeInTheDocument();
     const saved = listServices(demoContext, store).find((service) => service.name === "Club wash");
     expect(saved?.basePrice).toBe(9500);
     expect(saved?.questions.map((question) => question.kind)).toEqual(["single_choice"]);
@@ -355,7 +377,7 @@ describe("services and pricing builder", () => {
     fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "95" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(within(screen.getByRole("row", { name: /Open price/ })).getByText("from $95.00")).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /Open price/ })).getByLabelText("Open price price")).toHaveValue("95");
 
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
     fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
@@ -369,7 +391,8 @@ describe("services and pricing builder", () => {
     fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "95" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(within(screen.getByRole("row", { name: /Year wash/ })).getByText("from $50.00/year")).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /Year wash/ })).getByLabelText("Year wash price")).toHaveValue("50");
+    expect(within(screen.getByRole("row", { name: /Year wash/ })).getByText("/year")).toBeInTheDocument();
   });
 
   it("keeps written questions in the order they were saved", () => {
@@ -483,8 +506,8 @@ describe("services and pricing builder", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const row = screen.getByRole("row", { name: /Flat wash/ });
-    expect(within(row).getByText("from $50.00")).toBeInTheDocument();
-    expect(within(row).queryByText("from $50.00/month")).not.toBeInTheDocument();
+    expect(within(row).getByLabelText("Flat wash price")).toHaveValue("50");
+    expect(within(row).queryByText("/month")).not.toBeInTheDocument();
   });
 
   it("validates Step 1 availability and hides daily counts when nothing is linked", () => {

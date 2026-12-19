@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
+import { minorUnitFactor } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
-import { getService, getTenant, listServices, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive } from "../data/api";
+import { getService, getTenant, listServices, serviceAvailablePerDay, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceImage, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, serviceListPriceAmount, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive, setServiceAvailablePerDay, setServiceDuration, setServiceImage, setServiceListPrice } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import "./platform/platform.css";
@@ -135,24 +136,21 @@ export function ServicesPage() {
           {rows.length === 0 ? (
             <p className="lx-muted">No offering matches these filters.</p>
           ) : (
-            <LxTable columns={["Service", "Price", "Duration", "Pricing model", "Status", ""]}>
+            <LxTable columns={["Service", "Price", "Duration", "Availability", "Pricing model", "Status", ""]}>
               {rows.map((s) => (
                 <tr key={s.id} className={s.active ? "" : "service-inactive"}>
                   <td>
-                    <span className="lx-cell-main">
-                      <span>
-                        <strong>
-                          <Link to={`/services/${s.id}`}>{s.name}</Link>
-                        </strong>
-                        <small>
-                          <span className={`badge archetype-${s.archetype}`}>{ARCHETYPE_LABELS[s.archetype]}</span>
-                          {s.description ? ` ${s.description}` : " No description."}
-                        </small>
-                      </span>
-                    </span>
+                    <ServiceTitle ctx={ctx} store={store} service={s} />
                   </td>
-                  <td className="num">{priceLabel(tenant, s)}</td>
-                  <td className="num">{s.durationMinutes} min</td>
+                  <td className="num">
+                    <ServicePriceField ctx={ctx} store={store} tenant={tenant} service={s} />
+                  </td>
+                  <td className="num">
+                    <ServiceDurationField ctx={ctx} store={store} service={s} />
+                  </td>
+                  <td>
+                    <ServiceAvailabilityField ctx={ctx} store={store} service={s} />
+                  </td>
                   <td>{ARCHETYPE_LABELS[s.archetype]}</td>
                   <td>
                     <LxPill tone={s.active ? "green" : "grey"}>{s.active ? "Active" : "Inactive"}</LxPill>
@@ -181,6 +179,164 @@ export function ServicesPage() {
         </>
       )}
     </div>
+  );
+}
+
+function ServiceTitle({
+  ctx,
+  store,
+  service,
+}: {
+  ctx: ReturnType<typeof usePortal>["ctx"];
+  store: ReturnType<typeof usePortal>["store"];
+  service: ReturnType<typeof listServices>[number];
+}) {
+  const image = serviceImage(ctx, service.id, store);
+  return (
+    <span className="lx-cell-main">
+      {image ? (
+        <img className="lx-service-thumb" src={image} alt={`${service.name} image`} />
+      ) : (
+        <span className="lx-service-thumb lx-service-thumb-empty" aria-hidden="true">
+          No image
+        </span>
+      )}
+      <span>
+        <strong>
+          <Link to={`/services/${service.id}`}>{service.name}</Link>
+        </strong>
+        <small>
+          <span className={`badge archetype-${service.archetype}`}>{ARCHETYPE_LABELS[service.archetype]}</span>
+          {service.description ? ` ${service.description}` : " No description."}
+        </small>
+        <label className="lx-image-add">
+          {image ? "Replace image" : "Add image"}
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            aria-label={`${service.name} image`}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = () => {
+                if (typeof reader.result === "string") setServiceImage(ctx, service.id, reader.result, store);
+              };
+              reader.readAsDataURL(file);
+            }}
+          />
+        </label>
+      </span>
+    </span>
+  );
+}
+
+function ServicePriceField({
+  ctx,
+  store,
+  tenant,
+  service,
+}: {
+  ctx: ReturnType<typeof usePortal>["ctx"];
+  store: ReturnType<typeof usePortal>["store"];
+  tenant: ReturnType<typeof getTenant>;
+  service: ReturnType<typeof listServices>[number];
+}) {
+  const label = priceLabel(tenant, service);
+  if (serviceCustomerSetsPrice(service.id)) return <>{label}</>;
+  const factor = minorUnitFactor(tenant.currency);
+  const amount = serviceListPriceAmount(service) / factor;
+  const period = label.includes("/") ? label.slice(label.indexOf("/")) : "";
+  return (
+    <label className="lx-inline-field">
+      <span className="visually-hidden">{label}</span>
+      {label.startsWith("from ") ? <span className="lx-inline-prefix">from</span> : null}
+      <input
+        inputMode="decimal"
+        aria-label={`${service.name} price`}
+        defaultValue={String(amount)}
+        key={`${service.id}-${service.basePrice}-${amount}`}
+        onBlur={(event) => {
+          const next = Number(event.target.value);
+          if (!Number.isFinite(next) || next < 0) {
+            event.target.value = String(amount);
+            return;
+          }
+          setServiceListPrice(ctx, service.id, Math.round(next * factor), store);
+        }}
+      />
+      {period ? <span className="lx-inline-prefix">{period}</span> : null}
+    </label>
+  );
+}
+
+function ServiceDurationField({
+  ctx,
+  store,
+  service,
+}: {
+  ctx: ReturnType<typeof usePortal>["ctx"];
+  store: ReturnType<typeof usePortal>["store"];
+  service: ReturnType<typeof listServices>[number];
+}) {
+  return (
+    <label className="lx-inline-field">
+      <span className="visually-hidden">{service.name} duration</span>
+      <input
+        inputMode="numeric"
+        aria-label={`${service.name} duration`}
+        defaultValue={String(service.durationMinutes)}
+        key={`${service.id}-${service.durationMinutes}`}
+        onBlur={(event) => {
+          const next = Number(event.target.value);
+          if (!Number.isFinite(next) || next <= 0) {
+            event.target.value = String(service.durationMinutes);
+            return;
+          }
+          setServiceDuration(ctx, service.id, next, store);
+        }}
+      />
+      <span className="lx-inline-prefix">min</span>
+    </label>
+  );
+}
+
+function ServiceAvailabilityField({
+  ctx,
+  store,
+  service,
+}: {
+  ctx: ReturnType<typeof usePortal>["ctx"];
+  store: ReturnType<typeof usePortal>["store"];
+  service: ReturnType<typeof listServices>[number];
+}) {
+  const available = serviceAvailablePerDay(ctx, service.id, store);
+  return (
+    <label className="lx-inline-field">
+      <span className="visually-hidden">{service.name} available per day</span>
+      <input
+        inputMode="numeric"
+        aria-label={`${service.name} available per day`}
+        defaultValue={available == null ? "" : String(available)}
+        placeholder="Per day"
+        key={`${service.id}-${available ?? "unset"}`}
+        onBlur={(event) => {
+          const text = event.target.value.trim();
+          if (!text) {
+            setServiceAvailablePerDay(ctx, service.id, null, store);
+            return;
+          }
+          const next = Number(text);
+          if (!Number.isInteger(next) || next < 0) {
+            event.target.value = available == null ? "" : String(available);
+            return;
+          }
+          setServiceAvailablePerDay(ctx, service.id, next, store);
+        }}
+      />
+      <span className="lx-inline-prefix">per day</span>
+    </label>
   );
 }
 
