@@ -313,4 +313,80 @@ describe("customer embed", () => {
     expect(screen.getByText("$45")).toBeInTheDocument();
     expect(screen.queryByText("$45/month")).toBeNull();
   });
+
+  it("lets a customer enter a custom price for the service and a selected add-on", () => {
+    const service = sampleService();
+    const option = service.draft.groups[0]!.items[0]!;
+    option.pricing = "ask";
+    option.price = "145";
+    service.draft.groups[1]!.items = [
+      {
+        ...option,
+        id: "addon-custom",
+        name: "Custom wax",
+        pricing: "ask",
+        price: "20",
+        needsStaff: false,
+      },
+    ];
+    render(<BookingEmbedCard service={service} date="2026-12-21" actionLabel="Book now" />);
+    fireEvent.change(screen.getByLabelText("Your price for Interior Detail"), { target: { value: "160" } });
+    expect(screen.getByText("$160")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Custom wax"));
+    fireEvent.change(screen.getByLabelText("Your price for Custom wax"), { target: { value: "25" } });
+    expect(screen.getByText("$185")).toBeInTheDocument();
+  });
+
+  it("lets a quantity add-on move between the saved minimum and maximum", () => {
+    const service = sampleService();
+    const option = service.draft.groups[0]!.items[0]!;
+    service.draft.groups[1]!.mode = "qty";
+    service.draft.groups[1]!.items = [
+      {
+        ...option,
+        id: "addon-mats",
+        name: "Mats",
+        pricing: "paid",
+        price: "10",
+        min: "2",
+        max: "3",
+        needsStaff: false,
+      },
+    ];
+    render(<BookingEmbedCard service={service} date="2026-12-21" />);
+    fireEvent.click(screen.getByRole("button", { name: "More Mats" }));
+    expect(screen.getByText("$165")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More Mats" }));
+    expect(screen.getByText("$175")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More Mats" })).toBeDisabled();
+  });
+
+  it("hides a paused option the owner chose to hide when it is unavailable", () => {
+    const service = sampleService();
+    const option = service.draft.groups[0]!.items[0]!;
+    service.draft.groups[0]!.items = [
+      { ...option, id: "opt-paused", name: "Paused detail", state: "paused", hide: true },
+      { ...option, id: "opt-open", name: "Open detail" },
+      { ...option, id: "opt-plus", name: "Plus detail" },
+    ];
+    render(<BookingEmbedCard service={service} date="2026-12-21" actionLabel="Book now" />);
+    expect(screen.queryByLabelText("Paused detail")).toBeNull();
+    expect(screen.getByLabelText("Open detail")).toBeInTheDocument();
+    expect(screen.getByLabelText("Plus detail")).toBeInTheDocument();
+  });
+
+  it("lets a customer book a service that opens after today, and blocks a date outside that window", () => {
+    const service = sampleService();
+    service.draft.groups[0]!.items[0]!.start = "2026-12-21";
+    publishEmbedService(service);
+    renderEmbed();
+    expect(screen.getByRole("button", { name: "Book now" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-18" } });
+    expect(screen.getByRole("status")).toHaveTextContent("Outside available dates");
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
+    expect(screen.queryByText("Outside available dates")).toBeNull();
+    expect(screen.getByRole("button", { name: "9:00 AM" })).toBeEnabled();
+  });
 });

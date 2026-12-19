@@ -10,7 +10,7 @@ import {
   remainingOnDay,
   slotTimes,
 } from "./catalog";
-import { BookingEmbedCard, BookingEmbedFrame } from "./BookingEmbedCard";
+import { BookingEmbedCard, BookingEmbedFrame, selectionBlockedOnDate } from "./BookingEmbedCard";
 import type { ServiceCardSelection } from "./ServiceCard";
 import "./booking-embed.css";
 
@@ -35,6 +35,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
   const [error, setError] = useState("");
 
   const remaining = service ? remainingOnDay(service, date) : null;
+  const dateBlock = service && selection ? selectionBlockedOnDate(service, selection.option, selection.addonIds ?? [], date) : "";
   const times = useMemo(() => {
     if (!selection || remaining === 0) return [];
     return slotTimes(selection.durationMinutes);
@@ -80,6 +81,12 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
     }
     if (remainingOnDay(service, date) === 0) {
       setError("That day is fully booked.");
+      setStep("time");
+      return;
+    }
+    const blocked = selectionBlockedOnDate(service, selection.option, selection.addonIds ?? [], date);
+    if (blocked) {
+      setError(blocked);
       setStep("time");
       return;
     }
@@ -165,7 +172,9 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
                 }}
               />
             </label>
-            {remaining === 0 ? (
+            {dateBlock ? (
+              <p role="status">{dateBlock}</p>
+            ) : remaining === 0 ? (
               <p role="status">No times available. Daily availability for this service is used up.</p>
             ) : (
               <div className="be-times" role="group" aria-label="Available times">
@@ -180,7 +189,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
               <button type="button" className="be-secondary" onClick={() => setStep("service")}>
                 Back
               </button>
-              <button type="button" className="be-primary" disabled={!time || remaining === 0} onClick={() => setStep("details")}>
+              <button type="button" className="be-primary" disabled={!time || remaining === 0 || Boolean(dateBlock)} onClick={() => setStep("details")}>
                 Continue
               </button>
             </div>

@@ -54,7 +54,7 @@ function quantityCap(item: EmbedOption, group: EmbedGroup, room: number): number
   return Math.min(savedMax, Number.isFinite(room) ? Math.max(min, room) : 99);
 }
 
-function optionReason(
+export function optionReason(
   service: SavedEmbedService,
   item: EmbedOption,
   group: EmbedGroup,
@@ -72,9 +72,29 @@ function optionReason(
   return "";
 }
 
+export function selectionBlockedOnDate(
+  service: SavedEmbedService,
+  option: EmbedOption,
+  addonIds: string[],
+  date: string,
+): string {
+  const base = service.draft.groups[0];
+  if (!base) return "Unavailable";
+  const baseReason = optionReason(service, option, base, date, option.id);
+  if (baseReason && baseReason !== "hidden") return baseReason;
+  for (const group of service.draft.groups.slice(1)) {
+    for (const item of group.items) {
+      if (!addonIds.includes(item.id)) continue;
+      const reason = optionReason(service, item, group, date, option.id);
+      if (reason && reason !== "hidden") return reason;
+    }
+  }
+  return "";
+}
+
 function initialSelection(draft: EmbedDraft): Record<string, number> {
   const base = draft.groups[0];
-  const first = base?.items.find((item) => item.name.trim() && item.state !== "hidden");
+  const first = base?.items.find((item) => item.name.trim() && item.state !== "hidden" && item.state !== "paused" && item.state !== "sold");
   if (!base || !first || base.mode !== "one") return {};
   return { [first.id]: 1 };
 }
@@ -133,7 +153,12 @@ export function BookingEmbedCard({
     photoName: "",
   }));
 
-  const visibleBase = base.items.filter((item) => item.name.trim() && item.state !== "hidden");
+  const visibleBase = base.items.filter((item) => {
+    if (!item.name.trim() || item.state === "hidden") return false;
+    const reason = optionReason(service, item, base, date, null);
+    if (reason === "Outside available dates") return true;
+    return !(reason && item.hide);
+  });
   const chosenBase = base.items.find((item) => (state.selected[item.id] ?? 0) > 0) ?? null;
   const selectedBase =
     chosenBase ??
@@ -194,7 +219,7 @@ export function BookingEmbedCard({
   const selectedReason = selectedBase ? optionReason(service, selectedBase, base, date, selectedBase.id) : "Unavailable";
   const bookDisabled =
     !selectedBase ||
-    Boolean(selectedReason && selectedReason !== "hidden") ||
+    Boolean(selectedReason && selectedReason !== "hidden" && selectedReason !== "Outside available dates") ||
     missingRequired ||
     (draft.enabled.request && draft.photoRequired && !state.photoName);
 
@@ -259,6 +284,7 @@ export function BookingEmbedCard({
           .filter((item) => {
             if (!item.name.trim()) return false;
             const reason = optionReason(service, item, group, date, selectedBase?.id ?? null);
+            if (reason === "Outside available dates") return true;
             return reason !== "hidden" && !(reason && item.hide);
           })
           .map((item) => ({ group, item })),
@@ -285,34 +311,51 @@ export function BookingEmbedCard({
             const qty = quantityOf(item, base);
             const on = qty > 0;
             const reason = optionReason(service, item, base, date, selectedBase?.id ?? null);
+            const blocked = Boolean(reason && reason !== "Outside available dates");
             return (
-              <div key={item.id} className="be-row">
-                {base.mode === "qty" ? null : (
-                  <input
-                    type={base.mode === "one" ? "radio" : "checkbox"}
-                    name="booking-base-choice"
-                    checked={on}
-                    disabled={!interactive || Boolean(reason)}
-                    aria-label={item.name}
-                    onChange={() => choose(item, base, on ? 0 : 1)}
-                  />
-                )}
-                <span className="be-grow">{item.name}</span>
-                {base.mode === "qty" ? (
-                  <span className="be-qty">
-                    <button type="button" aria-label={`Fewer ${item.name}`} disabled={!interactive || Boolean(reason) || qty <= 0} onClick={() => choose(item, base, qty - 1)}>
-                      −
-                    </button>
-                    <span>{qty}</span>
-                    <button
-                      type="button"
-                      aria-label={`More ${item.name}`}
-                      disabled={!interactive || Boolean(reason) || qty >= quantityCap(item, base, roomFor(item, base))}
-                      onClick={() => choose(item, base, qty + 1)}
-                    >
-                      +
-                    </button>
-                  </span>
+              <div key={item.id}>
+                <div className="be-row">
+                  {base.mode === "qty" ? null : (
+                    <input
+                      type={base.mode === "one" ? "radio" : "checkbox"}
+                      name="booking-base-choice"
+                      checked={on}
+                      disabled={!interactive || blocked}
+                      aria-label={item.name}
+                      onChange={() => choose(item, base, on ? 0 : 1)}
+                    />
+                  )}
+                  <span className="be-grow">{item.name}</span>
+                  {base.mode === "qty" ? (
+                    <span className="be-qty">
+                      <button type="button" aria-label={`Fewer ${item.name}`} disabled={!interactive || blocked || qty <= 0} onClick={() => choose(item, base, qty - 1)}>
+                        −
+                      </button>
+                      <span>{qty}</span>
+                      <button
+                        type="button"
+                        aria-label={`More ${item.name}`}
+                        disabled={!interactive || blocked || qty >= quantityCap(item, base, roomFor(item, base))}
+                        onClick={() => choose(item, base, qty + 1)}
+                      >
+                        +
+                      </button>
+                    </span>
+                  ) : null}
+                </div>
+                {item.pricing === "ask" && on && draft.enabled.price ? (
+                  <label className="be-field">
+                    Your price ({service.currency})
+                    <input
+                      inputMode="decimal"
+                      aria-label={`Your price for ${item.name}`}
+                      value={state.ownPrice[item.id] ?? item.price}
+                      disabled={!interactive}
+                      onChange={(event) =>
+                        setState((current) => ({ ...current, ownPrice: { ...current.ownPrice, [item.id]: event.target.value } }))
+                      }
+                    />
+                  </label>
                 ) : null}
               </div>
             );
@@ -324,21 +367,59 @@ export function BookingEmbedCard({
         <div className="be-section">
           <h3>{draft.groups[1]?.name || "Add-ons"}</h3>
           {extras.map(({ group, item }) => {
-            const on = Boolean(state.addonOn[item.id]);
+            const qty = quantityOf(item, group);
+            const on = qty > 0;
             const reason = optionReason(service, item, group, date, selectedBase?.id ?? null);
+            const blocked = Boolean(reason && reason !== "Outside available dates");
             const unit = chargedPrice(service, item, false, state.ownPrice);
             return (
-              <label key={item.id} className="be-row">
-                <input
-                  type="checkbox"
-                  checked={on}
-                  disabled={!interactive || Boolean(reason)}
-                  aria-label={item.name}
-                  onChange={() => choose(item, group, on ? 0 : 1)}
-                />
-                <span className="be-grow">{item.name}</span>
-                {unit > 0 ? <span className="be-addon-price">+{widgetMoney(service, unit)}</span> : null}
-              </label>
+              <div key={item.id}>
+                <div className="be-row">
+                  {group.mode === "qty" ? null : (
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      disabled={!interactive || blocked}
+                      aria-label={item.name}
+                      onChange={() => choose(item, group, on ? 0 : 1)}
+                    />
+                  )}
+                  <span className="be-grow">{item.name}</span>
+                  {group.mode === "qty" ? (
+                    <span className="be-qty">
+                      <button type="button" aria-label={`Fewer ${item.name}`} disabled={!interactive || blocked || qty <= 0} onClick={() => choose(item, group, qty - 1)}>
+                        −
+                      </button>
+                      <span>{qty}</span>
+                      <button
+                        type="button"
+                        aria-label={`More ${item.name}`}
+                        disabled={!interactive || blocked || qty >= quantityCap(item, group, roomFor(item, group))}
+                        onClick={() => choose(item, group, qty + 1)}
+                      >
+                        +
+                      </button>
+                    </span>
+                  ) : unit > 0 ? (
+                    <span className="be-addon-price">+{widgetMoney(service, unit)}</span>
+                  ) : null}
+                  {group.mode === "qty" && unit > 0 ? <span className="be-addon-price">+{widgetMoney(service, unit)}</span> : null}
+                </div>
+                {item.pricing === "ask" && on ? (
+                  <label className="be-field">
+                    Your price ({service.currency})
+                    <input
+                      inputMode="decimal"
+                      aria-label={`Your price for ${item.name}`}
+                      value={state.ownPrice[item.id] ?? item.price}
+                      disabled={!interactive}
+                      onChange={(event) =>
+                        setState((current) => ({ ...current, ownPrice: { ...current.ownPrice, [item.id]: event.target.value } }))
+                      }
+                    />
+                  </label>
+                ) : null}
+              </div>
             );
           })}
         </div>
@@ -420,11 +501,12 @@ export function BookingEmbedCard({
         </label>
       ) : null}
 
-      {selectedBase?.pricing === "ask" && draft.enabled.price ? (
+      {!showOptionList && selectedBase?.pricing === "ask" && draft.enabled.price ? (
         <label className="be-field be-section">
           Your price ({service.currency})
           <input
             inputMode="decimal"
+            aria-label={`Your price for ${selectedBase.name}`}
             value={state.ownPrice[selectedBase.id] ?? selectedBase.price}
             disabled={!interactive}
             onChange={(event) =>
@@ -446,10 +528,11 @@ export function BookingEmbedCard({
               option: selectedBase,
               durationMinutes,
               totalMinor: totals,
-              totalLabel,
-              notes: state.notes,
-              photoName: state.photoName,
-            })
+                totalLabel,
+                notes: state.notes,
+                photoName: state.photoName,
+                addonIds: draft.groups.slice(1).flatMap((group) => group.items.filter((item) => state.addonOn[item.id]).map((item) => item.id)),
+              })
           }
         >
           {actionLabel}
