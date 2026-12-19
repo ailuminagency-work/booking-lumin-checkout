@@ -178,6 +178,22 @@ describe("embed catalog sync", () => {
     expect(listSavedEmbedServices()).toEqual([]);
   });
 
+  it("keeps the newer in-memory card when an older catalog is still stored", async () => {
+    const previous = savedCard("svc-previous");
+    previous.draft.title = "Previous Detail";
+    publishEmbedService(previous);
+    const next = savedCard("svc-interior");
+    next.draft.groups[0]!.items[0]!.image = `data:image/jpeg;base64,${"B".repeat(200)}`;
+    const write = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+      if (String(key) === "lumin.demo.embed-catalog.v1") throw new Error("quota");
+      write.call(this, key, value);
+    });
+    publishEmbedService(next);
+    expect(latestSavedEmbedService()?.id).toBe("svc-interior");
+    expect(latestSavedEmbedService()?.draft.groups[0]?.items[0]?.image).toContain("data:image/jpeg");
+  });
+
   it("still shows a large saved catalog when checkout storage is full", async () => {
     const service = savedCard("svc-interior");
     service.draft.groups[0]!.items[0]!.image = `data:image/jpeg;base64,${"A".repeat(200)}`;

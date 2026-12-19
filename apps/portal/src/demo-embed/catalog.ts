@@ -214,6 +214,7 @@ function writeLatestId(id: string | null): void {
 }
 
 function readLocalCatalog(): SavedEmbedService[] {
+  if (memoryCatalogOnly && memoryCatalog) return memoryCatalog;
   try {
     const raw = localStorage.getItem(CATALOG_KEY);
     if (raw) {
@@ -224,7 +225,6 @@ function readLocalCatalog(): SavedEmbedService[] {
   } catch {
     if (memoryCatalog) return memoryCatalog;
   }
-  if (memoryCatalogOnly && memoryCatalog) return memoryCatalog;
   memoryCatalog = [];
   memoryCatalogOnly = false;
   return memoryCatalog;

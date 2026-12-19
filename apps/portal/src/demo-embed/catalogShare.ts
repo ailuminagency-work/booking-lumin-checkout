@@ -89,12 +89,12 @@ function fitShare(share: EmbedCatalogShare): EmbedCatalogShare | null {
   return null;
 }
 
-let shareRevision = 0;
+let lastRevision = 0;
 let lastPublished = "";
 
 function nextRevision(): number {
-  shareRevision += 1;
-  return shareRevision;
+  lastRevision = Math.max(Date.now(), lastRevision + 1);
+  return lastRevision;
 }
 
 /** Publish the saved catalog so the checkout app can show the same card. */
