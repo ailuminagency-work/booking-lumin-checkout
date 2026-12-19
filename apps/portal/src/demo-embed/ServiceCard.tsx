@@ -18,6 +18,7 @@ import "../pages/service-builder.css";
 interface CardState {
   selected: Record<string, number>;
   addonOn: Record<string, boolean>;
+  addonQty: Record<string, number>;
   answersOn: Record<string, boolean>;
   ownPrice: Record<string, string>;
   promoOpen: boolean;
@@ -122,6 +123,7 @@ export function ServiceCard({
   const [state, setState] = useState<CardState>(() => ({
     selected: initialSelection(draft),
     addonOn: {},
+    addonQty: {},
     answersOn: {},
     ownPrice: {},
     promoOpen: false,
@@ -142,24 +144,41 @@ export function ServiceCard({
   const totals = useMemo(() => {
     const selectedBaseItems = base.items.filter((item) => item.name.trim() && (state.selected[item.id] ?? 0) > 0);
     const chosenBase = selectedBaseItems.length ? selectedBaseItems : selectedBase ? [selectedBase] : [];
-    const baseTotal = chosenBase.reduce((sum, item) => sum + chargedPrice(service, item, true, state.ownPrice), 0);
-    const extras = draft.groups.slice(1).flatMap((group) => group.items.filter((item) => state.addonOn[item.id]));
-    const addonTotal = extras.reduce((sum, item) => sum + chargedPrice(service, item, false, state.ownPrice), 0);
-    const answerTotal = draft.questions
-      .flatMap((question) => question.answers)
-      .filter((answer) => state.answersOn[answer.id])
-      .reduce((sum, answer) => sum + (parseAmount(answer.price, service.currency) ?? 0), 0);
-    return baseTotal + addonTotal + answerTotal;
-  }, [base.items, draft.groups, draft.questions, selectedBase, service, state.addonOn, state.answersOn, state.ownPrice, state.selected]);
+    const baseTotal = chosenBase.reduce((sum, item) => {
+      const quantity = base.mode === "qty" ? Math.max(0, state.selected[item.id] ?? 0) : 1;
+      return sum + chargedPrice(service, item, true, state.ownPrice) * quantity;
+    }, 0);
+    const extras = draft.groups.slice(1).flatMap((group) =>
+      group.items
+        .filter((item) => state.addonOn[item.id])
+        .map((item) => ({ item, quantity: group.mode === "qty" ? Math.max(1, state.addonQty[item.id] ?? startAt(item, group)) : 1 })),
+    );
+    const addonTotal = extras.reduce((sum, row) => sum + chargedPrice(service, row.item, false, state.ownPrice) * row.quantity, 0);
+    let total = baseTotal + addonTotal;
+    const multipliers: number[] = [];
+    for (const question of draft.questions) {
+      for (const answer of question.answers) {
+        if (!state.answersOn[answer.id]) continue;
+        total += parseAmount(answer.price, service.currency) ?? 0;
+        if (answer.priceMultiplierBp && answer.priceMultiplierBp !== 10000) multipliers.push(answer.priceMultiplierBp);
+      }
+    }
+    for (const bp of multipliers) total = Math.round((total * bp) / 10000);
+    return total;
+  }, [base.items, base.mode, draft.groups, draft.questions, selectedBase, service, state.addonOn, state.addonQty, state.answersOn, state.ownPrice, state.selected]);
 
-  const totalLabel = money(service, totals);
+  const planPeriod = draft.enabled.price && selectedBase?.pricing === "plan" ? selectedBase.plan : null;
+  const totalLabel = planPeriod ? `${money(service, totals)}/${planPeriod}` : money(service, totals);
+  const missingRequired = draft.enabled.questions
+    ? draft.questions.some((question) => question.required && question.name.trim() && !question.answers.some((answer) => state.answersOn[answer.id]))
+    : false;
 
   function quantityOf(item: EmbedOption, group: EmbedGroup): number {
     if (group.id === "base") {
       if (base.mode === "one") return selectedBase?.id === item.id ? 1 : 0;
       return state.selected[item.id] ?? 0;
     }
-    if (group.mode === "qty") return state.addonOn[item.id] ? Math.max(1, startAt(item, group)) : 0;
+    if (group.mode === "qty") return state.addonOn[item.id] ? Math.max(startAt(item, group), state.addonQty[item.id] ?? startAt(item, group)) : 0;
     return state.addonOn[item.id] ? 1 : 0;
   }
 
@@ -179,7 +198,11 @@ export function ServiceCard({
         addonOn[item.id] = next > 0 && !current.addonOn[item.id];
         return { ...current, addonOn };
       }
-      return { ...current, addonOn: { ...current.addonOn, [item.id]: next > 0 } };
+      return {
+        ...current,
+        addonOn: { ...current.addonOn, [item.id]: next > 0 },
+        addonQty: { ...current.addonQty, [item.id]: next },
+      };
     });
   }
 
@@ -419,6 +442,7 @@ export function ServiceCard({
               !selectedBase ||
               remaining === 0 ||
               Boolean(optionReason(service, selectedBase, base, date, selectedBase.id)) ||
+              missingRequired ||
               (draft.enabled.request && draft.photoRequired && !state.photoName)
             }
             onClick={() =>

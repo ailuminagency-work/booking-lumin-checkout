@@ -149,14 +149,14 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
         {error ? <p role="alert">{error}</p> : null}
 
         {step === "service" ? (
-          <>
-            <label className="sp-field">
-              Date
-              <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-            </label>
-            <ServiceCard service={service} date={date} actionLabel="Review selection →" onAction={review} />
-          </>
+          <label className="sp-field">
+            Date
+            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+          </label>
         ) : null}
+        <div hidden={step !== "service"}>
+          <ServiceCard service={service} date={date} actionLabel="Review selection →" onAction={review} />
+        </div>
 
         {step === "time" && selection ? (
           <section className="embed-panel" aria-labelledby="embed-time-heading">
