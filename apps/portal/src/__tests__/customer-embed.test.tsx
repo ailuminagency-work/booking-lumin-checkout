@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
-import { confirmEmbedBooking, failEmbedBooking, holdEmbedBooking, publishEmbedService, remainingOnDay, type SavedEmbedService } from "../demo-embed/catalog";
+import { confirmEmbedBooking, failEmbedBooking, holdEmbedBooking, publishEmbedService, remainingOnDay, resetDemoEmbedCatalogMemory, type SavedEmbedService } from "../demo-embed/catalog";
+import { ServiceCard } from "../demo-embed/ServiceCard";
 import { resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
 import { clearEmbedCatalogShare } from "../demo-embed/catalogShare";
 import { CheckoutConfigPage } from "../pages/CheckoutConfig";
@@ -14,6 +15,7 @@ import { createStore, demoContext } from "../data/mockTenant";
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  resetDemoEmbedCatalogMemory();
   document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
   clearEmbedCatalogShare();
   resetDemoDailyBookingMemory();
@@ -242,5 +244,30 @@ describe("customer embed", () => {
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-21" } });
     expect(screen.getByTestId("embed-duration")).toHaveTextContent("0 remaining");
     expect(screen.getByRole("button", { name: "Review selection →" })).toBeDisabled();
+  });
+
+  it("prices a quantity option from the saved minimum and stops at the saved maximum", () => {
+    const service = sampleService();
+    const option = service.draft.groups[0]!.items[0]!;
+    service.availablePerDay = null;
+    service.draft.staff = "8";
+    service.draft.groups[0]!.mode = "qty";
+    option.min = "3";
+    option.max = "4";
+    option.price = "10";
+    option.needsStaff = false;
+    render(<ServiceCard service={service} date="2026-12-21" actionLabel="Review selection →" />);
+    fireEvent.click(screen.getByRole("button", { name: "More Interior Detail" }));
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.getAllByText("$30.00").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "More Interior Detail" }));
+    expect(screen.getByText("4")).toBeInTheDocument();
+    expect(screen.getAllByText("$40.00").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "More Interior Detail" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Fewer Interior Detail" }));
+    expect(screen.getByText("3")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Fewer Interior Detail" }));
+    expect(screen.getByText("0")).toBeInTheDocument();
+    expect(screen.getAllByText("$0.00").length).toBeGreaterThan(0);
   });
 });

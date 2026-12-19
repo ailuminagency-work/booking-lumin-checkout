@@ -108,6 +108,12 @@ export interface EmbedBooking {
 const CATALOG_KEY = "lumin.demo.embed-catalog.v1";
 const BOOKINGS_KEY = "lumin.demo.embed-bookings.v1";
 const DRAFTS_KEY = "lumin.demo.embed-drafts.v1";
+const LATEST_KEY = "lumin.demo.embed-latest.v1";
+
+let memoryCatalog: SavedEmbedService[] | null = null;
+let memoryCatalogOnly = false;
+let memoryLatestId: string | null = null;
+let memoryLatestOnly = false;
 
 const MODES: Record<GroupMode, string> = {
   one: "Choose one",
@@ -187,14 +193,66 @@ function validSavedServices(rows: unknown): SavedEmbedService[] {
   return Array.isArray(rows) ? rows.filter((row) => row && typeof row.id === "string" && row.draft) : [];
 }
 
+function readLatestId(): string | null {
+  if (memoryLatestOnly) return memoryLatestId;
+  try {
+    return localStorage.getItem(LATEST_KEY);
+  } catch {
+    return memoryLatestId;
+  }
+}
+
+function writeLatestId(id: string | null): void {
+  memoryLatestId = id;
+  memoryLatestOnly = false;
+  try {
+    if (id) localStorage.setItem(LATEST_KEY, id);
+    else localStorage.removeItem(LATEST_KEY);
+  } catch {
+    memoryLatestOnly = true;
+  }
+}
+
 function readLocalCatalog(): SavedEmbedService[] {
-  return validSavedServices(readJson<SavedEmbedService[]>(CATALOG_KEY, []));
+  try {
+    const raw = localStorage.getItem(CATALOG_KEY);
+    if (raw) {
+      memoryCatalog = validSavedServices(JSON.parse(raw));
+      memoryCatalogOnly = false;
+      return memoryCatalog;
+    }
+  } catch {
+    if (memoryCatalog) return memoryCatalog;
+  }
+  if (memoryCatalogOnly && memoryCatalog) return memoryCatalog;
+  memoryCatalog = [];
+  memoryCatalogOnly = false;
+  return memoryCatalog;
+}
+
+/** Drop the in-memory catalog after tests clear browser storage. */
+export function resetDemoEmbedCatalogMemory(): void {
+  memoryCatalog = null;
+  memoryCatalogOnly = false;
+  memoryLatestId = null;
+  memoryLatestOnly = false;
+}
+
+function writeLocalCatalog(rows: SavedEmbedService[]): void {
+  memoryCatalog = rows;
+  memoryCatalogOnly = false;
+  try {
+    localStorage.setItem(CATALOG_KEY, JSON.stringify(rows));
+  } catch {
+    // A photo can exceed the demo quota. Checkout still renders this in-memory catalog.
+    memoryCatalogOnly = true;
+  }
 }
 
 function writeCatalog(rows: SavedEmbedService[]): void {
-  writeJson(CATALOG_KEY, rows);
+  writeLocalCatalog(rows);
   publishEmbedCatalogShare({
-    latestId: localStorage.getItem(LATEST_KEY),
+    latestId: readLatestId(),
     services: rows,
   });
 }
@@ -204,8 +262,8 @@ function adoptSharedCatalogIfLocalEmpty(): void {
   if (readLocalCatalog().length > 0) return;
   const shared = readEmbedCatalogShare();
   if (shared.services.length === 0) return;
-  writeJson(CATALOG_KEY, shared.services);
-  if (shared.latestId) localStorage.setItem(LATEST_KEY, shared.latestId);
+  writeLocalCatalog(shared.services);
+  if (shared.latestId) writeLatestId(shared.latestId);
 }
 
 export function listSavedEmbedServices(): SavedEmbedService[] {
@@ -217,38 +275,29 @@ export function listSavedEmbedServices(): SavedEmbedService[] {
 export function adoptSharedEmbedCatalog(): boolean {
   const shared = readEmbedCatalogShare();
   if (shared.services.length > 0) {
-    writeJson(CATALOG_KEY, shared.services);
-    if (shared.latestId) localStorage.setItem(LATEST_KEY, shared.latestId);
+    writeLocalCatalog(shared.services);
+    if (shared.latestId) writeLatestId(shared.latestId);
     return true;
   }
   return readLocalCatalog().length > 0;
 }
 
 /**
- * Checkout asks the local demo share first. An empty share means the owner
- * cleared the catalog, so a previously adopted card must not stay bookable.
+ * Checkout asks the local demo share first. A published empty share means the
+ * owner cleared the catalog. A missing share is not a clear, so the host cookie
+ * can still carry a saved card.
  */
 export async function loadSharedEmbedCatalog(): Promise<boolean> {
   const remote = await fetchEmbedCatalogShare();
   if (remote) {
     if (remote.services.length === 0) {
-      writeJson(CATALOG_KEY, []);
-      try {
-        localStorage.removeItem(LATEST_KEY);
-      } catch {
-        // Demo storage can be unavailable.
-      }
+      writeLocalCatalog([]);
+      writeLatestId(null);
       return false;
     }
-    writeJson(CATALOG_KEY, remote.services);
-    if (remote.latestId) {
-      try {
-        localStorage.setItem(LATEST_KEY, remote.latestId);
-      } catch {
-        // Demo storage can be full. The in-memory card still renders from this read.
-      }
-    }
-    return true;
+    writeLocalCatalog(remote.services);
+    if (remote.latestId) writeLatestId(remote.latestId);
+    return readLocalCatalog().length > 0;
   }
   return adoptSharedEmbedCatalog();
 }
@@ -258,18 +307,16 @@ export function getSavedEmbedService(id: string | undefined): SavedEmbedService 
   return listSavedEmbedServices().find((row) => row.id === id) ?? null;
 }
 
-const LATEST_KEY = "lumin.demo.embed-latest.v1";
-
 export function publishEmbedService(service: SavedEmbedService): void {
   const rows = listSavedEmbedServices().filter((row) => row.id !== service.id);
   rows.push(service);
-  localStorage.setItem(LATEST_KEY, service.id);
+  writeLatestId(service.id);
   writeCatalog(rows);
 }
 
 export function latestSavedEmbedService(): SavedEmbedService | null {
   const rows = listSavedEmbedServices();
-  const latestId = localStorage.getItem(LATEST_KEY);
+  const latestId = readLatestId();
   const marked = latestId ? rows.find((row) => row.id === latestId) : null;
   if (marked) return marked;
   return rows.length ? rows[0]! : null;
@@ -515,9 +562,10 @@ export function syncEmbedCatalogFromStore(ctx: TenantContext, store: PortalStore
     if (service.active) next.push(saved);
   }
   writeDraftArchive(drafts);
-  if (!localStorage.getItem(LATEST_KEY) && next[0]) localStorage.setItem(LATEST_KEY, next[0].id);
-  else if (localStorage.getItem(LATEST_KEY) && !next.some((row) => row.id === localStorage.getItem(LATEST_KEY)) && next[0]) {
-    localStorage.setItem(LATEST_KEY, next[0].id);
+  const latestId = readLatestId();
+  if (!latestId && next[0]) writeLatestId(next[0].id);
+  else if (latestId && !next.some((row) => row.id === latestId) && next[0]) {
+    writeLatestId(next[0].id);
   }
   writeCatalog(next);
 }

@@ -69,6 +69,12 @@ function startAt(option: EmbedOption, group: EmbedGroup): number {
   return group.mode === "qty" ? Math.max(1, Number(option.min) || 1) : 1;
 }
 
+function quantityCap(item: EmbedOption, group: EmbedGroup, room: number): number {
+  const min = startAt(item, group);
+  const savedMax = item.max.trim() ? Math.max(min, Number(item.max) || min) : 99;
+  return Math.min(savedMax, Number.isFinite(room) ? Math.max(min, room) : 99);
+}
+
 function usesSharedPool(item: EmbedOption, priceEnabled: boolean): boolean {
   return item.needsStaff && !(priceEnabled && item.pricing === "plan");
 }
@@ -151,7 +157,10 @@ export function ServiceCard({
     const extras = draft.groups.slice(1).flatMap((group) =>
       group.items
         .filter((item) => state.addonOn[item.id])
-        .map((item) => ({ item, quantity: group.mode === "qty" ? Math.max(1, state.addonQty[item.id] ?? startAt(item, group)) : 1 })),
+        .map((item) => ({
+          item,
+          quantity: group.mode === "qty" ? Math.max(startAt(item, group), state.addonQty[item.id] ?? startAt(item, group)) : 1,
+        })),
     );
     const addonTotal = extras.reduce((sum, row) => sum + chargedPrice(service, row.item, false, state.ownPrice) * row.quantity, 0);
     let total = baseTotal + addonTotal;
@@ -182,8 +191,30 @@ export function ServiceCard({
     return state.addonOn[item.id] ? 1 : 0;
   }
 
+  function roomFor(item: EmbedOption, group: EmbedGroup): number {
+    if (group.id === "base" && remaining != null) return remaining;
+    if (item.cap.trim()) return Math.max(0, Number(item.cap) || 0);
+    return Number.POSITIVE_INFINITY;
+  }
+
   function choose(item: EmbedOption, group: EmbedGroup, next: number) {
     if (!interactive) return;
+    if (group.mode === "qty") {
+      const min = startAt(item, group);
+      const current = quantityOf(item, group);
+      const max = quantityCap(item, group, roomFor(item, group));
+      const qty = next > current ? Math.min(max, Math.max(next, min)) : current <= min ? 0 : Math.max(min, next);
+      if (group.id === "base") {
+        setState((stateNow) => ({ ...stateNow, selected: { ...stateNow.selected, [item.id]: qty } }));
+        return;
+      }
+      setState((stateNow) => ({
+        ...stateNow,
+        addonOn: { ...stateNow.addonOn, [item.id]: qty > 0 },
+        addonQty: { ...stateNow.addonQty, [item.id]: qty },
+      }));
+      return;
+    }
     if (group.id === "base") {
       setState((current) => {
         if (base.mode === "one") return { ...current, selected: { [item.id]: 1 } };
@@ -315,7 +346,7 @@ export function ServiceCard({
                             <button
                               type="button"
                               aria-label={`More ${item.name}`}
-                              disabled={!interactive || Boolean(reason) || (Number.isFinite(room) && qty >= room)}
+                              disabled={!interactive || Boolean(reason) || qty >= quantityCap(item, group, room)}
                               onClick={() => choose(item, group, qty + 1)}
                             >
                               +
