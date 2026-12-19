@@ -8,6 +8,7 @@ import {
 } from "@lumin/contracts";
 import { getService, TENANT_ID } from "../config/demoTenant";
 import { bookingEngine, confirmBookingAfterPayment, paymentProvider } from "../engines";
+import { checkoutSlotDayIsFull, rememberCheckoutDayBooking } from "../lib/dailyAvailability";
 import { hasConfiguration } from "../state/validation";
 import { useCheckout } from "../state/checkout";
 import { display } from "../lib/i18n";
@@ -71,6 +72,15 @@ export function Payment() {
     intentId: string;
   } | null> => {
     if (!state.selection || !state.slot || !state.customer) return null;
+    if (service && checkoutSlotDayIsFull(service, state.slot.start)) {
+      dispatch({
+        type: "RETURN_TO",
+        step: "slot",
+        message: "This service is fully booked for that day.",
+        clearSlot: true,
+      });
+      return null;
+    }
     // Charge the EFFECTIVE selection (base + workflow pricing effects) so the
     // amount booked matches the amount shown in Summary. Same object for a
     // service with no flow — the engine remains the pricing authority.
@@ -86,6 +96,9 @@ export function Payment() {
       ...(state.address ? { address: state.address } : {}),
     };
     const booking = await bookingEngine.createBooking(request);
+    if (service && (booking.state === "pending_payment" || booking.state === "confirmed" || booking.state === "completed")) {
+      rememberCheckoutDayBooking(service, booking.slotStart);
+    }
     dispatch({ type: "BOOKING_CREATED", booking });
     if (booking.state === "failed") {
       dispatch({

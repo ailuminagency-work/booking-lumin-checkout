@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Slot } from "@lumin/contracts";
 import { getService, locale, policy, tenant } from "../config/demoTenant";
 import { availabilityEngine, listExistingHolds } from "../engines";
+import { checkoutDayIsFull } from "../lib/dailyAvailability";
 import { dateKeyInTz } from "../lib/datetime";
 import { display } from "../lib/i18n";
 import { isResourceBacked, resourceStatusForSlot } from "../lib/resources";
@@ -88,7 +89,8 @@ export function SlotPicker() {
     if (state.slot) {
       const selected = slots.find(slot => slot.start === state.slot?.start && slot.end === state.slot?.end);
       const resourceAvailable = !resourceBacked || resourceStatusForSlot(service.id, state.slot, nowIso).satisfiable;
-      if (!selected || !resourceAvailable) dispatch({ type: "CLEAR_SLOT" });
+      const dayFull = checkoutDayIsFull(service, dateKeyInTz(state.slot.start, tenant.timezone));
+      if (!selected || !resourceAvailable || dayFull) dispatch({ type: "CLEAR_SLOT" });
     }
     dispatch({ type: "SLOT_AVAILABILITY_PENDING", pending: false });
   }, [slots, state.slot, service, resourceBacked, nowIso, dispatch]);
@@ -175,9 +177,10 @@ export function SlotPicker() {
       ? resourceStatusForSlot(service.id, { start: slot.start, end: slot.end }, nowIso)
       : null,
   );
-  const selectableCount = slotStatuses.filter(
-    (status) => status == null || status.satisfiable,
-  ).length;
+  const dayFull = Boolean(service && activeDate && checkoutDayIsFull(service, activeDate));
+  const selectableCount = dayFull
+    ? 0
+    : slotStatuses.filter((status) => status == null || status.satisfiable).length;
 
   return (
     <SlotStep
@@ -258,6 +261,8 @@ export function SlotPicker() {
         </div>
       </div>
 
+      {dayFull ? <p role="alert">This service is fully booked for that day.</p> : null}
+
       {activeDate && (
         <div className="calendar-selected" id="slot-times-date">
           <CalendarIcon size={15} />
@@ -283,7 +288,7 @@ export function SlotPicker() {
         {activeSlots.map((slot, index) => {
           const chosen = state.slot?.start === slot.start;
           const rstat = slotStatuses[index] ?? null;
-          const blocked = rstat != null && !rstat.satisfiable;
+          const blocked = dayFull || (rstat != null && !rstat.satisfiable);
           return (
             <button
               key={slot.start}

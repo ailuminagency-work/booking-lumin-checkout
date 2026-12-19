@@ -73,12 +73,6 @@ export function ServicesPage() {
         <Link className="btn btn-primary" to="/services/new">
           Create a service
         </Link>
-        <Link className="btn btn-secondary" to="/services/new">
-          Pricing
-        </Link>
-        <Link className="btn btn-secondary" to="/services/resources">
-          Resources
-        </Link>
       </LxHeader>
 
       <p className="note-banner" role="note">

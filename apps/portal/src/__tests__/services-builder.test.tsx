@@ -186,9 +186,12 @@ describe("services and pricing builder", () => {
     expect(listServices(demoContext, store)).toHaveLength(before + 1);
   });
 
-  it("opens the same builder from the pricing button", () => {
+  it("keeps Create a service and drops the Pricing and Resources header buttons", () => {
     renderCatalog();
-    fireEvent.click(screen.getByRole("link", { name: "Pricing" }));
+    expect(screen.getByRole("link", { name: "Create a service" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Pricing" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Resources" })).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
     expect(screen.getByRole("heading", { name: "Setup" })).toBeInTheDocument();
     expect(screen.getByLabelText("Live preview")).toBeInTheDocument();
   });

@@ -34,6 +34,7 @@ import type {
 } from "@lumin/contracts";
 import type { CheckoutSettings, CustomerRecord, PortalStore, TenantMember } from "./mockTenant";
 import { DAY_MS, appStore } from "./mockTenant";
+import { publishDemoDailyLimit } from "../demo-onboarding/dailyAvailabilityShare";
 
 interface TenantScoped {
   tenantId: string;
@@ -147,11 +148,15 @@ export function setServiceAvailablePerDay(
   available: number | null,
   store: PortalStore = appStore,
 ): void {
-  if (!getService(ctx, serviceId, store)) return;
+  const service = getService(ctx, serviceId, store);
+  if (!service) return;
   const availability = listingMap(serviceDailyAvailability, store);
   const key = listingKey(ctx.tenantId, serviceId);
-  if (available == null || !Number.isFinite(available) || available < 0) availability.delete(key);
+  const cleared = available == null || !Number.isFinite(available) || available < 0;
+  if (cleared) availability.delete(key);
   else availability.set(key, Math.round(available));
+  // The running demo portal uses appStore. Checkout reads this count from the cookie.
+  if (store === appStore) publishDemoDailyLimit(service.name, cleared ? null : Math.round(available));
   store.notify();
 }
 
