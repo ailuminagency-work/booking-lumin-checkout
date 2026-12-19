@@ -130,10 +130,10 @@ export function ServiceCard({
     photoName: "",
   }));
 
+  const chosenBase = base.items.find((item) => (state.selected[item.id] ?? 0) > 0) ?? null;
   const selectedBase =
-    base.items.find((item) => (state.selected[item.id] ?? 0) > 0) ??
-    base.items.find((item) => item.name.trim() && item.state !== "hidden") ??
-    base.items[0];
+    chosenBase ??
+    (base.mode === "one" ? base.items.find((item) => item.name.trim() && item.state !== "hidden") ?? base.items[0] : null);
   const durationMinutes = savedDuration(selectedBase?.durationMinutes ?? "60");
   const remaining = remainingOnDay(service, date);
   const customLayout = draft.layout.join(",") !== "image,name,price,description";
@@ -198,7 +198,7 @@ export function ServiceCard({
         </p>
         {remaining == null ? null : (
           <p className="sp-muted" data-testid="embed-availability">
-            {remaining} available today
+            {remaining} available on this date
           </p>
         )}
         {draft.groups
@@ -415,7 +415,12 @@ export function ServiceCard({
           <button
             type="button"
             className="sp-primary"
-            disabled={!selectedBase || remaining === 0 || (draft.enabled.request && draft.photoRequired && !state.photoName)}
+            disabled={
+              !selectedBase ||
+              remaining === 0 ||
+              Boolean(optionReason(service, selectedBase, base, date, selectedBase.id)) ||
+              (draft.enabled.request && draft.photoRequired && !state.photoName)
+            }
             onClick={() =>
               selectedBase &&
               onAction?.({
