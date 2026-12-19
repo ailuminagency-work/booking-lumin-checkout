@@ -13,7 +13,7 @@ import { Payment } from "./steps/Payment";
 import { ServicePicker } from "./steps/ServicePicker";
 import { SlotPicker } from "./steps/SlotPicker";
 import { Summary } from "./steps/Summary";
-import { adoptSharedEmbedCatalog } from "../../portal/src/demo-embed/catalog";
+import { adoptSharedEmbedCatalog, loadSharedEmbedCatalog } from "../../portal/src/demo-embed/catalog";
 import { CustomerEmbedFlow } from "../../portal/src/demo-embed/CustomerEmbedFlow";
 
 const HostedOwnerJourney = lazy(() => import("./flows/HostedOwnerJourney"));
@@ -180,7 +180,35 @@ export default function App() {
   if (!explicitDemo) return <main className="checkout-card" role="alert"><h1>Checkout unavailable</h1><p>Connected booking configuration is missing. Ask the business for its current booking link.</p></main>;
   // A saved Services & Pricing catalog is shared from the portal. Without it,
   // the existing demo wizard stays available.
-  if (adoptSharedEmbedCatalog()) {
+  return <DemoCheckoutEntry />;
+}
+
+function DemoCheckoutEntry() {
+  const remoteShare = import.meta.env.MODE !== "test";
+  const [ready, setReady] = useState(!remoteShare);
+  const [saved, setSaved] = useState(() => (remoteShare ? false : adoptSharedEmbedCatalog()));
+
+  useEffect(() => {
+    if (!remoteShare) return;
+    let cancelled = false;
+    void loadSharedEmbedCatalog().then((hasCatalog) => {
+      if (cancelled) return;
+      setSaved(hasCatalog);
+      setReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [remoteShare]);
+
+  if (!ready) {
+    return (
+      <main className="checkout-card">
+        <p>Loading booking…</p>
+      </main>
+    );
+  }
+  if (saved) {
     const serviceId = new URLSearchParams(location.search).get("service") ?? undefined;
     return (
       <ErrorBoundary>

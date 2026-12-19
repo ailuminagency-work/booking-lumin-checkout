@@ -11,7 +11,7 @@ import { readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking }
 import { applyDemoServiceScope } from "../demo-onboarding/scopeStore";
 import { readDemoOnboarding } from "../demo-onboarding/choice";
 import { appStore, demoContext } from "../data/mockTenant";
-import { publishEmbedCatalogShare, readEmbedCatalogShare } from "./catalogShare";
+import { fetchEmbedCatalogShare, publishEmbedCatalogShare, readEmbedCatalogShare } from "./catalogShare";
 
 export type PricingKind = "paid" | "free" | "ask" | "plan";
 export type GroupMode = "one" | "many" | "qty";
@@ -54,7 +54,8 @@ export interface EmbedQuestion {
   id: string;
   name: string;
   kind: QuestionKind;
-  answers: { id: string; name: string; price: string }[];
+  required?: boolean;
+  answers: { id: string; name: string; price: string; priceMultiplierBp?: number }[];
 }
 
 export interface EmbedDraft {
@@ -106,6 +107,7 @@ export interface EmbedBooking {
 
 const CATALOG_KEY = "lumin.demo.embed-catalog.v1";
 const BOOKINGS_KEY = "lumin.demo.embed-bookings.v1";
+const DRAFTS_KEY = "lumin.demo.embed-drafts.v1";
 
 const MODES: Record<GroupMode, string> = {
   one: "Choose one",
@@ -220,6 +222,35 @@ export function adoptSharedEmbedCatalog(): boolean {
     return true;
   }
   return readLocalCatalog().length > 0;
+}
+
+/**
+ * Checkout asks the local demo share first. An empty share means the owner
+ * cleared the catalog, so a previously adopted card must not stay bookable.
+ */
+export async function loadSharedEmbedCatalog(): Promise<boolean> {
+  const remote = await fetchEmbedCatalogShare();
+  if (remote) {
+    if (remote.services.length === 0) {
+      writeJson(CATALOG_KEY, []);
+      try {
+        localStorage.removeItem(LATEST_KEY);
+      } catch {
+        // Demo storage can be unavailable.
+      }
+      return false;
+    }
+    writeJson(CATALOG_KEY, remote.services);
+    if (remote.latestId) {
+      try {
+        localStorage.setItem(LATEST_KEY, remote.latestId);
+      } catch {
+        // Demo storage can be full. The in-memory card still renders from this read.
+      }
+    }
+    return true;
+  }
+  return adoptSharedEmbedCatalog();
 }
 
 export function getSavedEmbedService(id: string | undefined): SavedEmbedService | null {
@@ -412,10 +443,12 @@ export function embedServiceFromPortal(
     id: question.id,
     name: question.prompt,
     kind: question.kind === "single_choice" ? ("one" as const) : ("many" as const),
+    required: question.required,
     answers: question.choices.map((choice) => ({
       id: choice.id,
       name: choice.label,
       price: choice.priceDelta ? majorAmount(choice.priceDelta, tenant.currency) : "",
+      priceMultiplierBp: choice.priceMultiplierBp,
     })),
   }));
 
@@ -454,23 +487,34 @@ export function embedServiceFromPortal(
   };
 }
 
+function readDraftArchive(): Map<string, SavedEmbedService> {
+  const rows = validSavedServices(readJson<SavedEmbedService[]>(DRAFTS_KEY, []));
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+function writeDraftArchive(rows: SavedEmbedService[]): void {
+  writeJson(DRAFTS_KEY, rows);
+}
+
 /** Copy the live Services & Pricing list into the customer embed catalog. */
 export function syncEmbedCatalogFromStore(ctx: TenantContext, store: PortalStore): void {
   const tenant = getTenant(ctx, store);
-  const previous = new Map(listSavedEmbedServices().map((row) => [row.id, row]));
+  const previous = readDraftArchive();
+  for (const row of listSavedEmbedServices()) previous.set(row.id, row);
   const next: SavedEmbedService[] = [];
+  const drafts: SavedEmbedService[] = [];
   for (const service of listServices(ctx, store)) {
-    if (!service.active) continue;
-    next.push(
-      embedServiceFromPortal(
-        service,
-        tenant,
-        serviceImage(ctx, service.id, store),
-        serviceAvailablePerDay(ctx, service.id, store),
-        previous.get(service.id),
-      ),
+    const saved = embedServiceFromPortal(
+      service,
+      tenant,
+      serviceImage(ctx, service.id, store),
+      serviceAvailablePerDay(ctx, service.id, store),
+      previous.get(service.id),
     );
+    drafts.push(saved);
+    if (service.active) next.push(saved);
   }
+  writeDraftArchive(drafts);
   if (!localStorage.getItem(LATEST_KEY) && next[0]) localStorage.setItem(LATEST_KEY, next[0].id);
   else if (localStorage.getItem(LATEST_KEY) && !next.some((row) => row.id === localStorage.getItem(LATEST_KEY)) && next[0]) {
     localStorage.setItem(LATEST_KEY, next[0].id);

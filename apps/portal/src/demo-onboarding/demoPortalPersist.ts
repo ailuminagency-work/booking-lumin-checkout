@@ -52,7 +52,11 @@ export function saveDemoPortalServices(store: PortalStore): void {
     const limit = serviceAvailablePerDay(demoContext, service.id, store);
     if (limit != null) availability[service.id] = limit;
   }
-  localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ services, images, availability } satisfies DemoPortalSnapshot));
+  try {
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ services, images, availability } satisfies DemoPortalSnapshot));
+  } catch {
+    // A large image can fill demo storage. The owner page should keep working.
+  }
 }
 
 /** Put a just-created demo service back after a full reload. */

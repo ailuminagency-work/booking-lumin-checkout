@@ -92,14 +92,25 @@ function fitShare(share: EmbedCatalogShare): EmbedCatalogShare | null {
 /** Publish the saved catalog so the checkout app can show the same card. */
 export function publishEmbedCatalogShare(share: EmbedCatalogShare): void {
   if (typeof document === "undefined") return;
+  void postEmbedCatalogShare({
+    latestId: share.latestId,
+    services: share.services.filter(isSavedService),
+  });
   const fitted = fitShare(share);
   if (!fitted) {
-    clearEmbedCatalogShare();
+    // A photo can make the cookie too large. The local demo share still carries the card.
+    for (let index = 0; index < MAX_CHUNKS; index += 1) {
+      clearCookie(`${DEMO_EMBED_CATALOG_CHUNK_PREFIX}${index}`);
+    }
+    clearCookie(DEMO_EMBED_CATALOG_META_COOKIE);
     return;
   }
   const encoded = encodeShare(fitted);
   if (!encoded) {
-    clearEmbedCatalogShare();
+    for (let index = 0; index < MAX_CHUNKS; index += 1) {
+      clearCookie(`${DEMO_EMBED_CATALOG_CHUNK_PREFIX}${index}`);
+    }
+    clearCookie(DEMO_EMBED_CATALOG_META_COOKIE);
     return;
   }
   const chunks: string[] = [];
@@ -141,4 +152,45 @@ export function clearEmbedCatalogShare(): void {
     clearCookie(`${DEMO_EMBED_CATALOG_CHUNK_PREFIX}${index}`);
   }
   clearCookie(DEMO_EMBED_CATALOG_META_COOKIE);
+  void postEmbedCatalogShare(emptyShare());
+}
+
+const SHARE_PATH = "/__demo/embed-catalog";
+
+function localShareOrigin(): string | null {
+  if (typeof window === "undefined") return null;
+  const host = window.location.hostname;
+  if (host !== "localhost" && host !== "127.0.0.1") return null;
+  return `${window.location.protocol}//${host}:5174`;
+}
+
+function postEmbedCatalogShare(share: EmbedCatalogShare): Promise<void> {
+  const origin = localShareOrigin();
+  if (!origin || import.meta.env.MODE === "test" || typeof fetch !== "function") return Promise.resolve();
+  return fetch(`${origin}${SHARE_PATH}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(share),
+  }).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
+/** Checkout reads this when a photo makes the cookie share too large. Null means the local share was unreachable. */
+export async function fetchEmbedCatalogShare(): Promise<EmbedCatalogShare | null> {
+  const origin = localShareOrigin();
+  if (!origin || import.meta.env.MODE === "test" || typeof fetch !== "function") return null;
+  try {
+    const response = await fetch(`${origin}${SHARE_PATH}`);
+    if (!response.ok) return null;
+    const parsed = (await response.json()) as Partial<EmbedCatalogShare>;
+    const services = Array.isArray(parsed.services) ? parsed.services.filter(isSavedService) : [];
+    return {
+      latestId: typeof parsed.latestId === "string" ? parsed.latestId : null,
+      services,
+    };
+  } catch {
+    return null;
+  }
 }
