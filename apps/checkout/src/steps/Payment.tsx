@@ -172,6 +172,14 @@ export function Payment() {
         intent = await Promise.resolve(paymentProvider.completePayment(intent.intentId, outcome));
       }
 
+      if (intent.state === "succeeded") {
+        // A later declined click must not undo a payment the provider already
+        // accepted. Confirmation still verifies the intent with the engine.
+        const confirmed = await confirmBookingAfterPayment(intent.intentId);
+        dispatch({ type: "PAYMENT_SUCCEEDED", booking: confirmed });
+        return;
+      }
+
       if (outcome === "failed" || intent.state === "failed") {
         // Verify-and-fail: this drives the engine booking to terminal `failed`,
         // so the next attempt supersedes it under the same key. NEVER confirm.
@@ -180,11 +188,19 @@ export function Payment() {
         } catch {
           // Expected: confirmFromPayment throws PAYMENT_FAILED for a failed intent.
         }
-        const failedBooking = bookingEngine.getBooking(usable.booking.id) ?? usable.booking;
-        if (service) releaseCheckoutDayBooking(service, failedBooking);
+        const settledBooking = bookingEngine.getBooking(usable.booking.id) ?? usable.booking;
+        if (settledBooking.state === "confirmed" || settledBooking.state === "completed") {
+          dispatch({ type: "PAYMENT_SUCCEEDED", booking: settledBooking });
+          return;
+        }
+        // Release the day only when the booking actually failed. A pending
+        // booking still holds the place, so another checkout must stay blocked.
+        if (service && settledBooking.state === "failed") {
+          releaseCheckoutDayBooking(service, settledBooking);
+        }
         dispatch({
           type: "BOOKING_CREATED",
-          booking: failedBooking,
+          booking: settledBooking,
         });
         dispatch({
           type: "PAYMENT_FAILED",
