@@ -155,6 +155,128 @@ export function setServiceAvailablePerDay(
   store.notify();
 }
 
+const DAY_BOOKING_STATES = new Set(["pending_payment", "confirmed", "completed"]);
+
+function localDay(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(iso));
+}
+
+function zonedUtc(day: string, timeZone: string, minuteOfDay: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  const wall = Date.UTC(year!, month! - 1, date!, 0, 0, 0) + minuteOfDay * 60_000;
+  const offset = (utc: number) => {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).formatToParts(new Date(utc));
+    const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+    let hour = value("hour");
+    if (hour === 24) hour = 0;
+    const asUtc = Date.UTC(value("year"), value("month") - 1, value("day"), hour, value("minute"), value("second"));
+    return asUtc - utc;
+  };
+  let utc = wall - offset(wall);
+  utc = wall - offset(utc);
+  return new Date(utc).toISOString();
+}
+
+/** Bookings that still use a day's availability for this service. */
+export function serviceBookingsOnDay(
+  ctx: TenantContext,
+  serviceId: string,
+  day: string,
+  store: PortalStore = appStore,
+): BookingRecord[] {
+  const tenant = getTenant(ctx, store);
+  return scoped(ctx, store.bookings).filter(
+    (booking) =>
+      booking.selection.serviceId === serviceId &&
+      DAY_BOOKING_STATES.has(booking.state) &&
+      localDay(booking.slotStart, tenant.timezone) === day,
+  );
+}
+
+export function serviceDayIsFull(
+  ctx: TenantContext,
+  serviceId: string,
+  day: string,
+  store: PortalStore = appStore,
+): boolean {
+  const limit = serviceAvailablePerDay(ctx, serviceId, store);
+  if (limit == null) return false;
+  return serviceBookingsOnDay(ctx, serviceId, day, store).length >= limit;
+}
+
+export type DemoBookingResult = { ok: true; booking: BookingRecord } | { ok: false; message: string };
+
+/**
+ * Record a demo booking in this workspace. A day that has reached the
+ * service's daily availability cannot take another booking.
+ */
+export function createDemoBooking(
+  ctx: TenantContext,
+  serviceId: string,
+  day: string,
+  store: PortalStore = appStore,
+): DemoBookingResult {
+  const service = getService(ctx, serviceId, store);
+  if (!service) return { ok: false, message: "That service is not in this workspace." };
+  if (!service.active) return { ok: false, message: "That service is inactive." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, message: "Choose a booking day." };
+  if (serviceDayIsFull(ctx, serviceId, day, store)) {
+    return { ok: false, message: "This service is fully booked for that day." };
+  }
+  const tenant = getTenant(ctx, store);
+  const slotStart = zonedUtc(day, tenant.timezone, 10 * 60);
+  const slotEnd = new Date(Date.parse(slotStart) + service.durationMinutes * 60_000).toISOString();
+  const amount = serviceListPriceAmount(service);
+  const tax = Math.floor((amount * service.taxRateBp) / 10000);
+  const customer = { name: "Demo Guest", email: "guest@example.test" };
+  if (!store.customers.some((row) => row.tenantId === ctx.tenantId && row.details.email === customer.email)) {
+    store.customers.push({
+      id: crypto.randomUUID(),
+      tenantId: ctx.tenantId,
+      details: customer,
+      createdAt: store.now,
+    });
+  }
+  const booking: BookingRecord = {
+    id: crypto.randomUUID(),
+    tenantId: ctx.tenantId,
+    reference: `DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+    state: "confirmed",
+    selection: { serviceId: service.id, itemQuantities: {}, addonIds: [], answers: {} },
+    pricing: {
+      lines: [{ code: "base", label: service.name, amount: money(amount, service.currency), quantity: 1 }],
+      subtotal: money(amount, service.currency),
+      tax: money(tax, service.currency),
+      deposit: money(0, service.currency),
+      total: money(amount + tax, service.currency),
+    },
+    slotStart,
+    slotEnd,
+    customer,
+    paymentId: null,
+    idempotencyKey: crypto.randomUUID(),
+    createdAt: store.now,
+    updatedAt: store.now,
+  };
+  store.bookings.push(booking);
+  store.notify();
+  return { ok: true, booking };
+}
+
 export function setServiceDuration(
   ctx: TenantContext,
   serviceId: string,

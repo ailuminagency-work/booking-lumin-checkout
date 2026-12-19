@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { ServiceBuilderPage } from "../pages/ServiceBuilder";
 import { ServiceDetailPage, ServicesPage } from "../pages/Services";
-import { createService, getService, listServices, serviceQuestionOrder, serviceWrittenQuestions } from "../data/api";
+import { createService, getService, listServices, serviceBookingsOnDay, serviceQuestionOrder, serviceWrittenQuestions, setServiceAvailablePerDay } from "../data/api";
 import { createStore, demoContext } from "../data/mockTenant";
 
 afterEach(cleanup);
@@ -51,6 +51,33 @@ describe("services and pricing builder", () => {
     expect(saved?.basePrice).toBe(12000);
     expect(saved?.durationMinutes).toBe(75);
     expect(within(screen.getByRole("row", { name: /Standard Consultation/ })).getByLabelText("Standard Consultation available per day")).toHaveValue("4");
+  });
+
+  it("blocks another booking once the daily availability is reached", () => {
+    const store = createStore();
+    const service = listServices(demoContext, store).find((row) => row.name === "Standard Consultation")!;
+    const day = "2026-09-08";
+    const alreadyBooked = serviceBookingsOnDay(demoContext, service.id, day, store).length;
+    setServiceAvailablePerDay(demoContext, service.id, alreadyBooked + 1, store);
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <MemoryRouter initialEntries={[`/services/${service.id}`]}>
+          <Routes>
+            <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    fireEvent.change(screen.getByLabelText("Booking day"), { target: { value: day } });
+    fireEvent.click(screen.getByRole("button", { name: "Book this day" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Booked");
+    expect(serviceBookingsOnDay(demoContext, service.id, day, store)).toHaveLength(alreadyBooked + 1);
+    expect(screen.getByRole("alert")).toHaveTextContent("fully booked for that day");
+    expect(screen.getByRole("button", { name: "Book this day" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Booking day"), { target: { value: "2026-09-09" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Book this day" }));
+    expect(serviceBookingsOnDay(demoContext, service.id, "2026-09-09", store).length).toBeGreaterThan(0);
   });
 
   it("keeps the previous price when the list price is cleared", () => {

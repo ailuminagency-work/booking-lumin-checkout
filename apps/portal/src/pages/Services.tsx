@@ -3,7 +3,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { minorUnitFactor } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
-import { getService, getTenant, listServices, serviceAvailablePerDay, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceImage, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, serviceListPriceAmount, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive, setServiceAvailablePerDay, setServiceDuration, setServiceImage, setServiceListPrice } from "../data/api";
+import { createDemoBooking, getService, getTenant, listServices, serviceAvailablePerDay, serviceBookingsOnDay, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceImage, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, serviceListPriceAmount, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive, setServiceAvailablePerDay, setServiceDuration, setServiceImage, setServiceListPrice } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import "./platform/platform.css";
@@ -345,6 +345,60 @@ export function TemplatesPage() {
   return <Navigate to="/services" replace />;
 }
 
+function DemoBookingPanel({
+  ctx,
+  store,
+  service,
+}: {
+  ctx: ReturnType<typeof usePortal>["ctx"];
+  store: ReturnType<typeof usePortal>["store"];
+  service: ReturnType<typeof listServices>[number];
+}) {
+  const tenant = getTenant(ctx, store);
+  const [day, setDay] = useState(() => {
+    const next = new Date(Date.parse(store.now) + 86_400_000);
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: tenant.timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(next);
+  });
+  const [message, setMessage] = useState("");
+  const limit = serviceAvailablePerDay(ctx, service.id, store);
+  const booked = day ? serviceBookingsOnDay(ctx, service.id, day, store).length : 0;
+  const full = limit != null && booked >= limit;
+  return (
+    <section className="panel" aria-label="Demo booking">
+      <div className="panel-header">
+        <h2>Demo booking</h2>
+      </div>
+      <p className="muted">
+        {limit == null
+          ? `${booked} booked on this day. No daily limit is set.`
+          : `${booked} of ${limit} booked on this day.`}
+      </p>
+      <label className="field">
+        <span>Booking day</span>
+        <input type="date" aria-label="Booking day" value={day} onChange={(event) => setDay(event.target.value)} />
+      </label>
+      <button
+        type="button"
+        className="btn btn-primary"
+        disabled={!service.active || full || !day}
+        onClick={() => {
+          const result = createDemoBooking(ctx, service.id, day, store);
+          setMessage(result.ok ? `Booked ${result.booking.reference}.` : result.message);
+        }}
+      >
+        Book this day
+      </button>
+      {full ? <p role="alert">This service is fully booked for that day.</p> : null}
+      {message ? <p role="status">{message}</p> : null}
+    </section>
+  );
+}
+
 export function ServiceDetailPage() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
@@ -373,6 +427,8 @@ export function ServiceDetailPage() {
       <p className="note-banner" role="note">
         Read-only preview — service editing ships with the backend.
       </p>
+
+      <DemoBookingPanel ctx={ctx} store={store} service={service} />
 
       <dl className="drawer-meta detail-meta">
         <div>
