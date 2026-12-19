@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { confirmEmbedBooking, failEmbedBooking, holdEmbedBooking, publishEmbedService, remainingOnDay, resetDemoEmbedCatalogMemory, type SavedEmbedService } from "../demo-embed/catalog";
 import { BookingEmbedCard } from "../demo-embed/BookingEmbedCard";
@@ -396,20 +396,26 @@ describe("customer embed", () => {
   });
 
   it("lets a customer book a service that opens after today, and blocks a date outside that window", () => {
-    const service = sampleService();
-    service.draft.groups[0]!.items[0]!.start = "2026-12-21";
-    publishEmbedService(service);
-    renderEmbed();
-    expect(screen.getByRole("button", { name: "Book now" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
-    chooseScheduleDay("2026-12-18");
-    expect(scheduleDayButton("2026-12-18")).toHaveAttribute("data-mark", "outside");
-    expect(screen.getByRole("status")).toHaveTextContent("Outside available dates");
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
-    chooseScheduleDay("2026-12-21");
-    expect(scheduleDayButton("2026-12-21")).toHaveAttribute("data-mark", "open");
-    expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.getByRole("button", { name: "9:00 AM" })).toBeEnabled();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-18T18:00:00.000Z"));
+    try {
+      const service = sampleService();
+      service.draft.groups[0]!.items[0]!.start = "2026-12-21";
+      publishEmbedService(service);
+      renderEmbed();
+      expect(screen.getByRole("button", { name: "Book now" })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+      chooseScheduleDay("2026-12-18");
+      expect(scheduleDayButton("2026-12-18")).toHaveAttribute("data-mark", "outside");
+      expect(screen.getByRole("status")).toHaveTextContent("Outside available dates");
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+      chooseScheduleDay("2026-12-21");
+      expect(scheduleDayButton("2026-12-21")).toHaveAttribute("data-mark", "open");
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.getByRole("button", { name: "9:00 AM" })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("books the available option when the first choose-one option is sold out and hidden", () => {
@@ -447,32 +453,38 @@ describe("customer embed", () => {
   });
 
   it("marks Schedule days as open, full, or outside the saved date window", () => {
-    const service = sampleService();
-    service.draft.groups[0]!.items[0]!.start = "2026-12-20";
-    service.draft.groups[0]!.items[0]!.end = "2026-12-24";
-    publishEmbedService(service);
-    holdEmbedBooking({
-      id: "LMN-FULL",
-      serviceId: service.id,
-      date: "2026-12-22",
-      time: "09:00",
-      durationMinutes: 60,
-      optionName: "Interior Detail",
-      totalLabel: "$145.00",
-      customerName: "Alex Rivera",
-      email: "alex@example.test",
-      state: "confirmed",
-    });
-    renderEmbed();
-    expect(screen.queryByRole("group", { name: "Choose a date" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
-    expect(screen.queryByLabelText("Date")).toBeNull();
-    expect(scheduleDayButton("2026-12-18")).toHaveAttribute("data-mark", "outside");
-    expect(scheduleDayButton("2026-12-21")).toHaveAttribute("data-mark", "open");
-    expect(scheduleDayButton("2026-12-22")).toHaveAttribute("data-mark", "full");
-    expect(scheduleDayButton("2026-12-25")).toHaveAttribute("data-mark", "outside");
-    expect(screen.getByText("Open")).toBeInTheDocument();
-    expect(screen.getByText("Full")).toBeInTheDocument();
-    expect(screen.getAllByText("Outside available dates").length).toBeGreaterThan(0);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-18T18:00:00.000Z"));
+    try {
+      const service = sampleService();
+      service.draft.groups[0]!.items[0]!.start = "2026-12-20";
+      service.draft.groups[0]!.items[0]!.end = "2026-12-24";
+      publishEmbedService(service);
+      holdEmbedBooking({
+        id: "LMN-FULL",
+        serviceId: service.id,
+        date: "2026-12-22",
+        time: "09:00",
+        durationMinutes: 60,
+        optionName: "Interior Detail",
+        totalLabel: "$145.00",
+        customerName: "Alex Rivera",
+        email: "alex@example.test",
+        state: "confirmed",
+      });
+      renderEmbed();
+      expect(screen.queryByRole("group", { name: "Choose a date" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+      expect(screen.queryByLabelText("Date")).toBeNull();
+      expect(scheduleDayButton("2026-12-18")).toHaveAttribute("data-mark", "outside");
+      expect(scheduleDayButton("2026-12-21")).toHaveAttribute("data-mark", "open");
+      expect(scheduleDayButton("2026-12-22")).toHaveAttribute("data-mark", "full");
+      expect(scheduleDayButton("2026-12-25")).toHaveAttribute("data-mark", "outside");
+      expect(screen.getByText("Open")).toBeInTheDocument();
+      expect(screen.getByText("Full")).toBeInTheDocument();
+      expect(screen.getAllByText("Outside available dates").length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

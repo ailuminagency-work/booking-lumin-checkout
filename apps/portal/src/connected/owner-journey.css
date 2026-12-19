@@ -4,6 +4,13 @@
 .owner-journey .jc-header h1 { font-size:clamp(1.6rem,3vw,2rem); margin:0 0 4px; }
 .owner-journey .jc-header p:last-child,.owner-journey .jc-offering p,.owner-journey .jc-panel-head p { margin:0; color:var(--jc-quiet); }
 .owner-journey .jc-header-actions { gap:8px; }
+.owner-journey .journey-follow { margin-top:16px; }
+.owner-journey .journey-follow-body { display:grid; gap:10px; padding:14px 16px 16px; }
+.owner-journey .journey-follow-progress { margin:0; color:var(--jc-quiet); font-size:13px; }
+.owner-journey .journey-follow-actions, .owner-journey .journey-times { display:flex; flex-wrap:wrap; gap:8px; }
+.owner-journey .journey-booked { margin:0; padding:12px 16px 0 32px; }
+.owner-journey .journey-follow label, .owner-journey .journey-follow fieldset { display:grid; gap:6px; }
+.owner-journey .journey-times button[aria-pressed=true] { background:var(--jc-selected); border-color:#9a82f5; }
 .owner-journey .jc-status { display:inline-flex; align-items:center; gap:6px; border-radius:30px; padding:6px 10px; font-size:12px; font-weight:700; background:var(--jc-selected); color:#4c32b5; }
 .owner-journey .jc-status::before { content:''; width:6px; height:6px; border-radius:50%; background:currentColor; }
 .owner-journey .jc-status[data-tone=saved] { background:#e8f7ed; color:#187a43; }
