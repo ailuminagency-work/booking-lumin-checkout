@@ -270,4 +270,39 @@ describe("customer embed", () => {
     expect(screen.getByText("0")).toBeInTheDocument();
     expect(screen.getAllByText("$0.00").length).toBeGreaterThan(0);
   });
+
+  it("keeps the plan period on the total only when the saved card would", () => {
+    const service = sampleService();
+    const option = service.draft.groups[0]!.items[0]!;
+    option.pricing = "plan";
+    option.plan = "month";
+    option.price = "40";
+    service.draft.groups[1]!.items = [
+      {
+        ...option,
+        id: "addon-wax",
+        name: "Wax",
+        pricing: "paid",
+        price: "15",
+        needsStaff: false,
+      },
+    ];
+    service.draft.questions = [
+      {
+        id: "q-scent",
+        name: "Scent",
+        kind: "many",
+        answers: [{ id: "a-citrus", name: "Citrus", price: "5" }],
+      },
+    ];
+    render(<ServiceCard service={service} date="2026-12-21" />);
+    expect(screen.getAllByText("$40.00/month").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByLabelText("Wax"));
+    expect(screen.getAllByText("$55.00").length).toBeGreaterThan(0);
+    expect(screen.queryByText("$55.00/month")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Wax"));
+    fireEvent.click(screen.getByLabelText(/Citrus/));
+    expect(screen.getAllByText("$45.00").length).toBeGreaterThan(0);
+    expect(screen.queryByText("$45.00/month")).toBeNull();
+  });
 });
