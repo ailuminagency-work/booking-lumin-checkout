@@ -143,7 +143,12 @@ describe('Services to Booking Journey',()=>{
   it('hands notes to the new service in an unsaved Journey after a lost acknowledgement reconciles exactly once',async()=>{
     const {trace,writes}=await start('lost response');
     toggle(notes);details();review();click('Save and open Booking Journey');
+    const saveDraft=await screen.findByRole('button',{name:'Save draft'});
+    saveDraft.focus();
+    expect(saveDraft).toHaveFocus();
     expect(await screen.findByText(/Customer notes added to this draft/)).toBeVisible();
+    expect(saveDraft).toHaveFocus();
+    expect(screen.getByRole('heading',{name:'Deep clean'})).not.toHaveFocus();
     const steps=await screen.findByRole('region',{name:'Journey steps'});
     expect(steps).toHaveTextContent('Anything else we should know?');
     expect(screen.getByRole('button',{name:'Save draft'})).toBeEnabled();

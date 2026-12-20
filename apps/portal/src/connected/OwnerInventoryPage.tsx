@@ -143,7 +143,10 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
     setSaved(previous=>previous===path?previous:'');
     setFailure(previous=>previous?.reload?previous:undefined);
     if(!creating)document.querySelector<HTMLElement>('.owner-inventory h1')?.focus();
-  },[path,location.search]);
+  },[path]);
+  useEffect(()=>{
+    if(previewTab||journeyTab)setEdit(undefined);
+  },[previewTab,journeyTab]);
   useEffect(()=>{if(edit)document.querySelector<HTMLElement>('.owner-inventory input[name=name]')?.focus();},[edit,data]);
   useEffect(()=>{
     if(!editingService||!detail||edit)return;
