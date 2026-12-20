@@ -8,12 +8,16 @@ import './service-catalog.css';
 import './inventory.css';
 import {readServiceCovers,saveServiceCover} from './JourneyAppearanceEditor';
 import {ConnectedServiceScheduling} from './ConnectedServiceScheduling';
+import {OwnerJourneyPage,type PendingJourney} from './OwnerJourneyPage';
 import './catalog-links.css';
 
-type CatalogProps={client:Pick<RuntimeClient['settings'],'inventory'|'saveInventory'> & Partial<Pick<RuntimeClient['settings'],'calendar'|'saveCalendar'>>;tenantId:string;journeyEnabled?:boolean;calendarEnabled?:boolean;legacy:(ids:Set<string>)=>ReactNode};
+type JourneyClient=Pick<RuntimeClient['settings'],'inventory'|'journey'|'saveJourney'|'validateJourney'>;
+type CatalogProps={client:Pick<RuntimeClient['settings'],'inventory'|'saveInventory'> & Partial<Pick<RuntimeClient['settings'],'calendar'|'saveCalendar'|'journey'|'saveJourney'|'validateJourney'>>;tenantId:string;journeyEnabled?:boolean;calendarEnabled?:boolean;journeyEdits?:Map<string,PendingJourney>;legacy:(ids:Set<string>)=>ReactNode};
 type Cover={src:string;alt:string};
 type PhotoRetry={cover:Cover;notes:boolean};
-const journeyPath=(id:string,notes=false)=>'/booking-journey?service='+encodeURIComponent(id)+(notes?'&notes=1':'');
+const journeyPath=(id:string,notes=false)=>'/services/'+encodeURIComponent(id)+'?tab=journey'+(notes?'&notes=1&service='+encodeURIComponent(id):'');
+const journeyClient=(client:CatalogProps['client']):client is CatalogProps['client']&JourneyClient=>
+  typeof client.journey==='function'&&typeof client.saveJourney==='function'&&typeof client.validateJourney==='function';
 type Item=InventoryService|InventoryResource|InventoryCategory;
 type Failure={message:string;reload?:boolean};
 const failed=(e:unknown,localDraft=false):Failure=>{
@@ -94,7 +98,7 @@ export function BrowserDraftCatalog({client,tenantId,onBusy}:Pick<CatalogProps,'
   return <Catalog tenantId={tenantId} client={client} legacy={()=>null} localDraft onBusy={onBusy}/>;
 }
 
-function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=false,localDraft=false,onBusy}:CatalogProps & {localDraft?:boolean;onBusy?:(busy:boolean)=>void}){
+function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=false,journeyEdits,localDraft=false,onBusy,role}:CatalogProps & {localDraft?:boolean;onBusy?:(busy:boolean)=>void;role?:string}){
   const [data,setData]=useState<OwnerInventory>();
   const [failure,setFailure]=useState<Failure>();
   const [edit,setEdit]=useState<EditTarget>();
@@ -117,6 +121,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
   const detailId=editingService?path.slice('/services/'.length,-'/edit'.length):path.startsWith('/services/')&&path!=='/services/new'&&!path.startsWith('/services/resources')&&path!=='/services/categories'?path.slice('/services/'.length):'';
   const detail=data?.services.find(s=>s.id===detailId);
   const journeyTab=!!detail&&params.get('tab')==='journey';
+  const journeyHref=(id:string,notes=false)=>localDraft?'/booking-journey?service='+encodeURIComponent(id)+(notes?'&notes=1':''):journeyPath(id,notes);
   const [quickAccessId,setQuickAccessId]=useState('');
   const resourcePath=path.startsWith('/services/resources/');
   const resourceDetail=data?.resources.find(r=>path==='/services/resources/'+r.id);
@@ -313,7 +318,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
             <Link to={'/services/'+item.id+'/edit'}>Details</Link>
             <Link to={'/services/'+item.id+'/edit'}>Pricing & options</Link>
             {item.mode!=='RESERVATION_GROUP'?<Link to={'/services/'+item.id+'?section=scheduling'}>Scheduling</Link>:null}
-            {(localDraft||journeyEnabled)&&item.mode!=='RESERVATION_GROUP'?<Link to={journeyPath(item.id)}>Booking Journey</Link>:null}
+            {(localDraft||journeyEnabled)&&item.mode!=='RESERVATION_GROUP'?<Link to={journeyHref(item.id)}>Booking Journey</Link>:null}
             <Link to={'/services/'+item.id+'?preview=1'}>Preview</Link>
           </nav>:null}
         </article>)}</>:resourcePath?<div className="inventory-detail-view">
@@ -336,12 +341,15 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
           <Link to="/services" onClick={reset}>Back to offerings</Link>
           {detail?<><nav className="catalog-heading" aria-label="Selected service">
             <Link to={'/services/'+detail.id} aria-current={!journeyTab?'page':undefined}>Setup</Link>
-            {(localDraft||journeyEnabled)&&detail.mode!=='RESERVATION_GROUP'?<Link to={journeyPath(detail.id)} aria-current={journeyTab?'page':undefined}>Booking Journey</Link>:null}
+            {(localDraft||journeyEnabled)&&detail.mode!=='RESERVATION_GROUP'?<Link to={journeyHref(detail.id)} aria-current={journeyTab?'page':undefined}>Booking Journey</Link>:null}
             <Link to={'/services/'+detail.id+'?preview=1'}>Preview</Link>
           </nav>
-          {params.get('preview')==='1'?<p className="catalog-message" role="note">Read-only preview. This does not create a booking, hold a time, or take a payment.</p>:null}
-          {journeyTab&&(localDraft||journeyEnabled)?<p className="catalog-message"><Link to={journeyPath(detail.id)}>Open Booking Journey for {detail.name}</Link></p>:null}
-          <div className="catalog-heading"><State item={detail}/><div className="inventory-actions">
+          {params.get('preview')==='1'&&!journeyTab?<p className="catalog-message" role="note">Read-only preview. This does not create a booking, hold a time, or take a payment.</p>:null}
+          {journeyTab&&localDraft?<p className="catalog-message"><Link to={'/booking-journey?service='+encodeURIComponent(detail.id)}>Open Booking Journey for {detail.name}</Link></p>:null}
+          {journeyTab&&!localDraft&&journeyEnabled&&detail.mode!=='RESERVATION_GROUP'&&journeyClient(client)?
+            <OwnerJourneyPage client={client as RuntimeClient['settings']} tenantId={tenantId} role={role} edits={journeyEdits??new Map()} serviceId={detail.id}/>:
+          journeyTab&&!localDraft&&journeyEnabled?<p className="catalog-message"><Link to={'/booking-journey?service='+encodeURIComponent(detail.id)}>Open Booking Journey for {detail.name}</Link></p>:
+          <><div className="catalog-heading"><State item={detail}/><div className="inventory-actions">
             <button className="inventory-primary" disabled={locked} onClick={()=>start({action:'service',item:detail})}>Edit</button>{localDraft?journey(detail):null}{action(detail)}</div></div>
             <div className="inventory-detail-grid">
               <div className="inventory-detail">{thumbnail(detail)}
@@ -359,7 +367,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
                 <><p>Business hours stay on Calendar. Service hours, exceptions, and capacity stay on Availability.</p>
                 <p><Link to="/calendar/availability">Open Availability</Link> · <Link to="/calendar">Open Calendar</Link></p></>}
             </section>
-            <p className="inventory-boundary">Catalog activation, availability scheduling and the published booking Journey are separate steps. Editing here never rewrites an existing reservation or quote.</p></>:
+            <p className="inventory-boundary">Catalog activation, availability scheduling and the published booking Journey are separate steps. Editing here never rewrites an existing reservation or quote.</p></>}</>:
             <p role="alert">This offering was not found in your business.</p>}
         </div>)}
     </section>

@@ -113,13 +113,14 @@ describe('Services to Booking Journey',()=>{
     expect(writes[0]).toMatchObject({revision:3,service:{id:null,name:'Deep clean',price:12345,
       addons:[{name:'Windows',price:950}],questions:[{kind:'quantity',prompt:'How many rooms?',
         unitPrice:225,maxQty:8,required:false,choices:[]}]}});
-    expect(screen.getByRole('link',{name:'Booking Journey'})).toHaveAttribute('href','/booking-journey?service='+createdId);
+    expect(screen.getByRole('link',{name:'Booking Journey'})).toHaveAttribute('href','/services/'+createdId+'?tab=journey');
     fireEvent.click(screen.getByRole('link',{name:'Back to offerings'}));
     const row=within((await heading('Deep clean')).closest('article')!);
     expect(row.getByText(/123\.45/)).toBeVisible();
     expect(screen.getAllByRole('article')).toHaveLength(2);
     fireEvent.click(row.getByRole('link',{name:'Booking Journey'}));
     const steps=await screen.findByRole('region',{name:'Journey steps'});
+    expect(screen.getByRole('link',{name:'Booking Journey'})).toHaveAttribute('aria-current','page');
     expect(screen.getByLabelText('Offering')).toHaveValue(createdId);
     expect(steps).toHaveTextContent('Deep clean');
     expect(steps).toHaveTextContent('How many rooms?');
