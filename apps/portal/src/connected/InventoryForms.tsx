@@ -541,7 +541,7 @@ function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormP
               {toggle('image','Cover image')}
               {toggle('addons','Add-ons')}
               {toggle('questions','Customer questions')}
-              {journeyEnabled&&toggle('notes','Prepare a customer notes question in Booking Journey')}
+              {journeyEnabled&&!editing&&toggle('notes','Prepare a customer notes question in Booking Journey')}
             </>}
           </fieldset>
           {notes&&<p>After saving the service, review and save the optional question in your Journey draft.</p>}

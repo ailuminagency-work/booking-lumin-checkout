@@ -148,6 +148,7 @@ function Blocks({data,disabled,save,onEdit,cancel,editing,serviceId}:Props&{canc
   const [target,setTarget]=useState(serviceId??'business');
   const [error,setError]=useState('');
   const scope=scopeOf(data,serviceId??target);
+  const blocks=serviceId?data.blocks.filter(block=>block.scope==='service'&&block.targetId===serviceId):data.blocks;
   function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     const values=new FormData(e.currentTarget);
@@ -180,8 +181,8 @@ function Blocks({data,disabled,save,onEdit,cancel,editing,serviceId}:Props&{canc
         </div>
       </fieldset>
     </form>
-    {!data.blocks.length&&<p className="catalog-message">No scheduled blocks.</p>}
-    {data.blocks.map(b=><article key={b.id} className="catalog-heading">
+    {!blocks.length&&<p className="catalog-message">No scheduled blocks.</p>}
+    {blocks.map(b=><article key={b.id} className="catalog-heading">
       <div><h3>{b.label}</h3><p>{targetName(data,b.targetId)} · {b.kind}</p>
         <p>{instantLabel(b.start,data.timezone)} – {instantLabel(b.end,data.timezone)}</p></div>
       <button disabled={disabled||editing} onClick={()=>save({...receipt(data),action:'remove',blockId:b.id})}>Remove block</button>

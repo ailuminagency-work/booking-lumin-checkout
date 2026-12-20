@@ -42,6 +42,39 @@ describe('connected selected-service scheduling',()=>{
     expect(save).toHaveBeenCalledOnce();
     expect(save.mock.calls[0]?.[1]).toMatchObject({action:'schedule',schedule:{scope:'service',targetId:serviceId}});
   });
+  it('lists and removes only this service’s blocks',async()=>{
+    const other=id(6),businessBlock=id(7),serviceBlock=id(8);
+    const blocked=OwnerCalendar.parse({...calendar,blocks:[
+      {id:businessBlock,scope:'business',targetId:null,kind:'closure',start:'2030-06-20T16:00:00Z',end:'2030-06-20T18:00:00Z',label:'Business closure'},
+      {id:serviceBlock,scope:'service',targetId:serviceId,kind:'closure',start:'2030-06-21T16:00:00Z',end:'2030-06-21T18:00:00Z',label:'Office closure'},
+      {id:other,scope:'service',targetId:id(9),kind:'closure',start:'2030-06-22T16:00:00Z',end:'2030-06-22T18:00:00Z',label:'Other closure'},
+    ],inventory:{...inventory,services:[service,{...service,id:id(9),name:'Other clean'}]}});
+    const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue(blocked.inventory);
+    const load=vi.fn<RuntimeClient['settings']['calendar']>().mockResolvedValue(blocked);
+    const save=vi.fn<RuntimeClient['settings']['saveCalendar']>().mockResolvedValue({...blocked,revision:3,lastMutationId:id(5)});
+    render(<MemoryRouter initialEntries={['/services/'+serviceId]}>
+      <OwnerInventoryPage role="BUSINESS_OWNER" tenantId={tenant} legacy={()=>null} calendarEnabled
+        client={{inventory:read,saveInventory:vi.fn(),calendar:load,saveCalendar:save} as unknown as RuntimeClient['settings']}/>
+    </MemoryRouter>);
+    expect(await screen.findByText('Office closure')).toBeVisible();
+    expect(screen.queryByText('Business closure')).toBeNull();
+    expect(screen.queryByText('Other closure')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Remove block'}));
+    expect(save.mock.calls[0]?.[1]).toMatchObject({action:'remove',blockId:serviceBlock});
+  });
+  it('does not offer a schedule editor for a package outline',async()=>{
+    const outline:InventoryService={...service,name:'Island weekend',mode:'RESERVATION_GROUP',active:false,price:0,durationMinutes:0};
+    const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue({...inventory,services:[outline]});
+    const load=vi.fn<RuntimeClient['settings']['calendar']>();
+    render(<MemoryRouter initialEntries={['/services/'+serviceId]}>
+      <OwnerInventoryPage role="BUSINESS_OWNER" tenantId={tenant} legacy={()=>null} calendarEnabled
+        client={{inventory:read,saveInventory:vi.fn(),calendar:load,saveCalendar:vi.fn()} as unknown as RuntimeClient['settings']}/>
+    </MemoryRouter>);
+    const scheduling=await screen.findByRole('region',{name:'Scheduling'});
+    expect(scheduling).toHaveTextContent('A package outline has no schedule');
+    expect(screen.queryByRole('heading',{name:'Hours and limits'})).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
   it('keeps the Availability link until the calendar editor is enabled',async()=>{
     const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue(inventory);
     render(<MemoryRouter initialEntries={['/services/'+serviceId]}>

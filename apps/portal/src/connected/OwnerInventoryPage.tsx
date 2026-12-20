@@ -312,7 +312,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
           {'questions' in item&&quickAccessId===item.id?<nav className="inventory-quick-access" aria-label={item.name+' quick access'}>
             <Link to={'/services/'+item.id+'/edit'}>Details</Link>
             <Link to={'/services/'+item.id+'/edit'}>Pricing & options</Link>
-            <Link to={'/services/'+item.id+'?section=scheduling'}>Scheduling</Link>
+            {item.mode!=='RESERVATION_GROUP'?<Link to={'/services/'+item.id+'?section=scheduling'}>Scheduling</Link>:null}
             {(localDraft||journeyEnabled)&&item.mode!=='RESERVATION_GROUP'?<Link to={journeyPath(item.id)}>Booking Journey</Link>:null}
             <Link to={'/services/'+item.id+'?preview=1'}>Preview</Link>
           </nav>:null}
@@ -353,7 +353,8 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
               <h2>Scheduling</h2>
               {params.get('section')==='scheduling'?<p role="status">Scheduling for this service is shown here.</p>:null}
               <p>{detail.durationMinutes} minutes · capacity {detail.capacity} · turnaround {detail.turnaroundMinutes} minutes.</p>
-              {calendarEnabled&&client.calendar&&client.saveCalendar?
+              {detail.mode==='RESERVATION_GROUP'?<p>A package outline has no schedule. Scheduling applies after the outline is replaced by a bookable service.</p>:
+              calendarEnabled&&client.calendar&&client.saveCalendar?
                 <ConnectedServiceScheduling client={{calendar:client.calendar,saveCalendar:client.saveCalendar}} tenantId={tenantId} serviceId={detail.id}/>:
                 <><p>Business hours stay on Calendar. Service hours, exceptions, and capacity stay on Availability.</p>
                 <p><Link to="/calendar/availability">Open Availability</Link> · <Link to="/calendar">Open Calendar</Link></p></>}

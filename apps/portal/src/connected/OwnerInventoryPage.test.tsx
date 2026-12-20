@@ -275,6 +275,19 @@ describe('offering section navigation',()=>{
   });
 });
 
+it('does not offer the create-only Journey notes handoff while editing',async()=>{
+  const service:OwnerInventory['services'][number]={id,name:'Original offering',description:'',active:true,price:2900,
+    taxRateBp:0,durationMinutes:45,capacity:1,mode:'TIME_SLOT_SERVICE',turnaroundMinutes:0,locationId:null,categoryId:null,
+    resourceId:null,addons:[],questions:[],rental:null,detailing:null};
+  const inventory=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue({...empty,revision:3,lastMutationId:id,lastObjectId:id,services:[service]});
+  render(<MemoryRouter initialEntries={['/services/'+id+'/edit']}>
+    <OwnerInventoryPage client={{inventory,saveInventory:vi.fn()} as unknown as RuntimeClient['settings']}
+      role="BUSINESS_OWNER" tenantId={tenant} journeyEnabled legacy={()=>null}/>
+  </MemoryRouter>);
+  expect(await screen.findByRole('heading',{name:'Setup'})).toBeVisible();
+  expect(screen.queryByRole('checkbox',{name:'Prepare a customer notes question in Booking Journey'})).toBeNull();
+});
+
 it('saves a changed field back to the same inventory id',async()=>{
   const service:OwnerInventory['services'][number]={id,name:'Original offering',description:'Keep me',active:true,price:2900,
     taxRateBp:250,durationMinutes:45,capacity:1,mode:'TIME_SLOT_SERVICE',turnaroundMinutes:0,locationId:null,categoryId:null,
