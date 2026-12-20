@@ -7,9 +7,10 @@ import {InventoryForm,modeNames,ServiceReadiness,type EditTarget} from './Invent
 import './service-catalog.css';
 import './inventory.css';
 import {readServiceCovers,saveServiceCover} from './JourneyAppearanceEditor';
+import {ConnectedServiceScheduling} from './ConnectedServiceScheduling';
 import './catalog-links.css';
 
-type CatalogProps={client:Pick<RuntimeClient['settings'],'inventory'|'saveInventory'>;tenantId:string;journeyEnabled?:boolean;legacy:(ids:Set<string>)=>ReactNode};
+type CatalogProps={client:Pick<RuntimeClient['settings'],'inventory'|'saveInventory'> & Partial<Pick<RuntimeClient['settings'],'calendar'|'saveCalendar'>>;tenantId:string;journeyEnabled?:boolean;calendarEnabled?:boolean;legacy:(ids:Set<string>)=>ReactNode};
 type Cover={src:string;alt:string};
 type PhotoRetry={cover:Cover;notes:boolean};
 const journeyPath=(id:string,notes=false)=>'/booking-journey?service='+encodeURIComponent(id)+(notes?'&notes=1':'');
@@ -93,7 +94,7 @@ export function BrowserDraftCatalog({client,tenantId,onBusy}:Pick<CatalogProps,'
   return <Catalog tenantId={tenantId} client={client} legacy={()=>null} localDraft onBusy={onBusy}/>;
 }
 
-function Catalog({tenantId,client,legacy,journeyEnabled=false,localDraft=false,onBusy}:CatalogProps & {localDraft?:boolean;onBusy?:(busy:boolean)=>void}){
+function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=false,localDraft=false,onBusy}:CatalogProps & {localDraft?:boolean;onBusy?:(busy:boolean)=>void}){
   const [data,setData]=useState<OwnerInventory>();
   const [failure,setFailure]=useState<Failure>();
   const [edit,setEdit]=useState<EditTarget>();
@@ -143,6 +144,10 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,localDraft=false,o
     setEdit({action:'service',item:detail});
   },[editingService,detail,edit]);
   useEffect(()=>{
+    if(params.get('section')!=='scheduling'||!detail)return;
+    document.getElementById('service-scheduling')?.scrollIntoView?.({block:'start'});
+  },[params,detail]);
+  useEffect(()=>{
     if(!data||failure?.reload||creating||edit||resources||categories||resourcePath)return;
     const ids=detail?[detail.id]:data.services.map(service=>service.id);
     if(!ids.length)return;
@@ -184,9 +189,10 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,localDraft=false,o
           (!prior.id&&[...data.services,...data.resources,...data.categories].some(item=>item.id===id)))
         throw new SettingsError('unknown');
       const newService=creating&&request.action==='service'&&!request.service.id;
+      const savedService=request.action==='service'&&!!id;
       const prepareNotes=!!(newService&&notes&&journeyEnabled&&request.action==='service'&&request.service.mode!=='RESERVATION_GROUP');
       let photoFailed=false;
-      if(newService&&cover){
+      if(savedService&&cover){
         // The inventory receipt is final. A local design failure is independent
         // and must never send the owner back through service creation.
         try{await saveServiceCover(tenantId,id,cover);}
@@ -197,7 +203,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,localDraft=false,o
       setData(next);reset();
       if(currentPath.current===path){
         if(prepareNotes&&!photoFailed){navigate(journeyPath(id,true),{replace:true});return;}
-        const destination=request.action==='service'&&(creating||edit)?'/services/'+id:path;
+        const destination=request.action==='service'&&(creating||path.endsWith('/edit')||edit)?'/services/'+id:path;
         setSaved(destination);
         if(destination!==path)navigate(destination,{replace:creating});
       }
@@ -306,7 +312,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,localDraft=false,o
           {'questions' in item&&quickAccessId===item.id?<nav className="inventory-quick-access" aria-label={item.name+' quick access'}>
             <Link to={'/services/'+item.id+'/edit'}>Details</Link>
             <Link to={'/services/'+item.id+'/edit'}>Pricing & options</Link>
-            <Link to={'/calendar/availability'}>Scheduling</Link>
+            <Link to={'/services/'+item.id+'?section=scheduling'}>Scheduling</Link>
             {(localDraft||journeyEnabled)&&item.mode!=='RESERVATION_GROUP'?<Link to={journeyPath(item.id)}>Booking Journey</Link>:null}
             <Link to={'/services/'+item.id+'?preview=1'}>Preview</Link>
           </nav>:null}
@@ -343,11 +349,14 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,localDraft=false,o
                 <Summary data={data} item={detail} detail/></div>
               <ServiceReadiness data={data} item={detail}/>
             </div>
-            <section className="inventory-detail" aria-label="Scheduling">
+            <section className="inventory-detail" id="service-scheduling" aria-label="Scheduling">
               <h2>Scheduling</h2>
+              {params.get('section')==='scheduling'?<p role="status">Scheduling for this service is shown here.</p>:null}
               <p>{detail.durationMinutes} minutes · capacity {detail.capacity} · turnaround {detail.turnaroundMinutes} minutes.</p>
-              <p>Business hours stay on Calendar. Service hours, exceptions, and capacity stay on Availability.</p>
-              <p><Link to="/calendar/availability">Open Availability</Link> · <Link to="/calendar">Open Calendar</Link></p>
+              {calendarEnabled&&client.calendar&&client.saveCalendar?
+                <ConnectedServiceScheduling client={{calendar:client.calendar,saveCalendar:client.saveCalendar}} tenantId={tenantId} serviceId={detail.id}/>:
+                <><p>Business hours stay on Calendar. Service hours, exceptions, and capacity stay on Availability.</p>
+                <p><Link to="/calendar/availability">Open Availability</Link> · <Link to="/calendar">Open Calendar</Link></p></>}
             </section>
             <p className="inventory-boundary">Catalog activation, availability scheduling and the published booking Journey are separate steps. Editing here never rewrites an existing reservation or quote.</p></>:
             <p role="alert">This offering was not found in your business.</p>}

@@ -914,6 +914,34 @@ describe("services and pricing builder", () => {
     expect(serviceAvailablePerDay(demoContext, priced.id, store)).toBe(4);
   });
 
+  it("saves a new daily limit when an edited service had none", () => {
+    const store = createStore();
+    const service = createService(demoContext, {
+      name: "Open consult",
+      description: "No cap yet",
+      basePrice: 4000,
+      durationMinutes: 30,
+      addons: [],
+    }, store);
+    expect(serviceAvailablePerDay(demoContext, service.id, store)).toBeNull();
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <MemoryRouter initialEntries={[`/services/${service.id}/edit`]}>
+          <Routes>
+            <Route path="/services/:serviceId/edit" element={<ServiceBuilderPage />} />
+            <Route path="/services" element={<ServicesPage />} />
+          </Routes>
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Daily slots per person"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review selection →" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(serviceAvailablePerDay(demoContext, service.id, store)).toBe(6);
+  });
+
   it("shows the cart or rental list price in the read-only preview", () => {
     const store = createStore();
     const cart = listServices(demoContext, store).find((service) => service.name === "Bulk Item Pickup")!;

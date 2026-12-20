@@ -303,7 +303,7 @@ type FormProps={data:Data;target:EditTarget;busy:boolean;journeyEnabled?:boolean
   save:(value:unknown,cover?:Cover,notes?:boolean)=>void;cancel:()=>void};
 
 export function InventoryForm(props:FormProps){
-  if(props.target.action==='service'&&!props.target.item)return <ServiceWizard {...props}/>;
+  if(props.target.action==='service')return <ServiceWizard {...props}/>;
   return <RecordEditor {...props}/>;
 }
 
@@ -354,13 +354,14 @@ function RecordEditor({data,target,busy,save,cancel}:FormProps){
   </div>;
 }
 
-const steps=['Service setup','Fill in details','Review service'] as const;
+const createSteps=['Service setup','Fill in details','Review service'] as const;
+const editSteps=['Setup','Fill in details','Review'] as const;
 type Step=0|1|2;
 type Draft=ReturnType<typeof readDraft>;
-function readDraft(form:HTMLFormElement,data:Data){
+function readDraft(form:HTMLFormElement,data:Data,item?:InventoryService){
   const values=new FormData(form);
   const {str}=inputs(values);
-  return {id:null,name:str('name'),description:str('description'),...readService(values,data,true)};
+  return {id:item?.id??null,name:str('name'),description:str('description'),...readService(values,data,item?.active??true)};
 }
 
 function ServiceCard({data,draft,cover,notes,mode,review,previewId,returnToForm}:{
@@ -406,13 +407,19 @@ function ServiceCard({data,draft,cover,notes,mode,review,previewId,returnToForm}
   </aside>;
 }
 
-function ServiceWizard({data,save,cancel,busy,journeyEnabled=false}:FormProps){
+function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormProps){
+  const item=target.action==='service'?target.item:undefined;
+  const editing=!!item;
+  const steps=editing?editSteps:createSteps;
   const [step,setStep]=useState<Step>(0);
   const [mode,setMode]=useState<InventoryServiceMode>(()=>{
+    if(item)return item.mode;
     const modes=inventoryModes(data.businessType);
     return modes.includes('CONFIGURABLE_PACKAGE')?'CONFIGURABLE_PACKAGE':modes[0]!;
   });
-  const [sections,setSections]=useState({image:true,description:true,addons:false,questions:false,notes:false});
+  const [sections,setSections]=useState({
+    image:!editing,description:!editing||!!item?.description,addons:!editing?false:true,questions:!editing?false:true,notes:false,
+  });
   const [draft,setDraft]=useState<Draft>();
   const [cover,setCover]=useState<Cover>();
   const [loading,setLoading]=useState(false);
@@ -439,7 +446,7 @@ function ServiceWizard({data,save,cancel,busy,journeyEnabled=false}:FormProps){
   // Read after React commits dynamic row additions, removals and mode changes.
   // The preview and final request use the same form serializer and currency scale.
   useLayoutEffect(()=>{
-    if(step===1&&form.current&&!busy)setDraft(readDraft(form.current,data));
+    if(step===1&&form.current&&!busy)setDraft(readDraft(form.current,data,item));
   },[step,revision,data,busy]);
 
   function resetPhoto(){
@@ -481,7 +488,7 @@ function ServiceWizard({data,save,cancel,busy,journeyEnabled=false}:FormProps){
       return;
     }
     if(step===0){changeStep(1);return;}
-    const service=readDraft(node,data);
+    const service=readDraft(node,data,item);
     const request=SaveOwnerInventory.safeParse({action:'service',service,revision:data.revision,idempotencyKey:crypto.randomUUID()});
     if(!request.success){
       const first=request.error.issues[0];
@@ -526,7 +533,7 @@ function ServiceWizard({data,save,cancel,busy,journeyEnabled=false}:FormProps){
           {draft&&inventoryModes(data.businessType).length>1&&<p>Changing booking mode resets the price, resource selection and fields specific to the previous mode.</p>}
           <BookingMode data={data} mode={mode} setMode={setMode}/>
           {outline?<p>Save a package outline only. It stays inactive and has no price or resource allocation.</p>:
-            <Fulfillment key={mode} data={data} mode={mode}/>}
+            <Fulfillment key={mode} data={data} item={item} mode={mode}/>}
           <fieldset className="service-sections">
             <legend>What should this service include?</legend>
             {toggle('description','Service description')}
@@ -550,18 +557,18 @@ function ServiceWizard({data,save,cancel,busy,journeyEnabled=false}:FormProps){
               onChange={e=>setCover({...image,alt:e.currentTarget.value})}/></label>}
             {(image||loading)&&<button type="button" onClick={resetPhoto}>{image?'Remove image':'Cancel upload'}</button>}
           </div>
-          <Field name="name" title="Name"/>
+          <Field name="name" title="Name" value={item?.name}/>
           <fieldset disabled={!sections.description} hidden={!sections.description}>
-            <Field name="description" title="Description" max={2000} optional/>
+            <Field name="description" title="Description" max={2000} optional value={item?.description}/>
           </fieldset>
-          <ServiceInputs data={data} mode={mode} setMode={setMode} sections={sections}/>
+          <ServiceInputs data={data} item={item} mode={mode} setMode={setMode} sections={sections}/>
         </div>
         {step===2&&draft&&<section className="service-review" aria-label="Review details">
           <p>Check the service card and these details before saving.</p>
           <dl>
             <dt>Service</dt><dd>{draft.name}</dd>
             <dt>Type</dt><dd>{modeNames[mode]}</dd>
-            <dt>Catalog status</dt><dd>{outline?'Inactive outline':'Active on save'}</dd>
+            <dt>Catalog status</dt><dd>{outline?'Inactive outline':editing?(item?.active?'Active':'Inactive'):'Active on save'}</dd>
             {!outline&&<>
               <dt>{draft.rental?'Price per '+(draft.rental.periodMinutes===60?'hour':'day'):
                 mode==='SCHEDULED_CAPACITY'?'Price per guest':mode==='EXCLUSIVE_RESOURCE_SLOT'?'Price per reservation':'Base price'}</dt>
@@ -583,7 +590,7 @@ function ServiceWizard({data,save,cancel,busy,journeyEnabled=false}:FormProps){
         <div className="inventory-actions">
           {step!==0&&<button type="button" disabled={loading} onClick={()=>changeStep(step===2?1:0)}>Back</button>}
           <button type="submit" className="inventory-primary" disabled={loading||busy}>
-            {busy?'Saving…':step===0?'Continue to details':step===1?'Review service':notes?'Save and open Booking Journey':'Save service'}
+            {busy?'Saving…':step===0?'Continue to details':step===1?(editing?'Review':'Review service'):notes?'Save and open Booking Journey':'Save service'}
           </button>
           <button type="button" onClick={cancel}>Cancel</button>
         </div>

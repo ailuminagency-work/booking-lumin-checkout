@@ -583,7 +583,7 @@ export function ServiceBuilderPage() {
       : createService(ctx, payload, store);
     if (editing) setServiceImage(ctx, saved.id, draft.enabled.image && first.image ? first.image : "", store);
     else if (draft.enabled.image && first.image) setServiceImage(ctx, saved.id, first.image, store);
-    if (linkedSetup && (!editing || serviceAvailablePerDay(ctx, editing.id, store) != null)) {
+    if (linkedSetup && (!editing || serviceAvailablePerDay(ctx, editing.id, store) != null || staffCount != null)) {
       setServiceAvailablePerDay(ctx, saved.id, appointments, store);
     }
     publishEmbedService({

@@ -93,7 +93,10 @@ describe('owner inventory controls',()=>{
         choices:[{id:child,label,priceDelta}]}))};
     const {saveInventory}=start({...empty,services:[service]},'BUSINESS_OWNER','/services/'+id);
     fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
+    expect(await screen.findByRole('heading',{name:'Setup'})).toBeVisible();
+    fireEvent.click(button('Continue to details'));
     set('Added price 2.1','3.15');
+    fireEvent.click(button('Review'));
     fireEvent.click(button('Save service'));
     await screen.findByRole('alert');
     expect(saveInventory.mock.calls[0]?.[1]).toMatchObject({service:{questions:[
@@ -218,7 +221,7 @@ describe('offering readiness checklist',()=>{
 });
 
 describe('offering section navigation',()=>{
-  // Existing offerings keep the full section editor after the creation wizard.
+  // Existing offerings reopen the three-step builder. Resource edits keep section jumps.
   const openEditor=async(detailing:boolean)=>{
     const service:OwnerInventory['services'][number]={
       id,name:'Example offering',description:'',active:false,price:2500,taxRateBp:0,durationMinutes:30,
@@ -229,6 +232,7 @@ describe('offering section navigation',()=>{
     };
     start({...empty,businessType:detailing?'AUTO_DETAILING':'TOURS_EXPERIENCES',services:[service]},'BUSINESS_OWNER','/services/'+id);
     fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
+    expect(await screen.findByRole('heading',{name:'Setup'})).toBeVisible();
   };
   // jsdom has no layout, so it does not implement scrollIntoView.
   const scroll=vi.fn();
@@ -245,33 +249,23 @@ describe('offering section navigation',()=>{
     Object.defineProperty(Element.prototype,'scrollIntoView',{configurable:true,writable:true,value:scroll});
   };
   afterEach(()=>{delete (Element.prototype as {scrollIntoView?:unknown}).scrollIntoView;});
-  it('lists only the sections rendered for the booking mode and moves focus to the section it jumps to',async()=>{
-    prepare();
+  it('reopens an existing offering in Setup, Fill in details, and Review',async()=>{
     await openEditor(false);
-    const all=['General','Pricing','Options','Questions','Fulfillment'];
-    expect(names()).toEqual(all);
-    for(const [name,section] of [['Pricing',/^Pricing/],['Options','Optional extras'],['Questions','Customer questions'],
-      ['Fulfillment','Fulfillment'],['General','General']] as const){
-      jump(name);
-      landed(section);
-    }
-    expect(scroll).toHaveBeenCalledTimes(5);
-    // A package outline renders none of those sections, so it offers no jump to them.
-    set('Booking mode','RESERVATION_GROUP');
-    expect(screen.getByText(/Save a package outline only/)).toBeVisible();
-    expect(screen.queryByRole('group',{name:/^Pricing/})).toBeNull();
-    expect(names()).toEqual(['General']);
-    jump('General');
-    landed('General');
-    set('Booking mode','SCHEDULED_CAPACITY');
-    expect(names()).toEqual(all);
+    expect(screen.getByLabelText('Booking mode')).toHaveValue('SCHEDULED_CAPACITY');
+    fireEvent.click(button('Continue to details'));
+    expect(screen.getByRole('heading',{name:'Fill in details'})).toBeVisible();
+    expect(screen.getByLabelText('Name')).toHaveValue('Example offering');
+    expect(screen.getByLabelText('Price')).toHaveValue('25.00');
+    fireEvent.click(button('Review'));
+    expect(screen.getByRole('heading',{name:'Review'})).toBeVisible();
+    expect(screen.getByRole('region',{name:'Review details'})).toHaveTextContent('Example offering');
   });
-  it('jumps to package options for a detailing package and to allocation for a resource',async()=>{
+  it('keeps detailing options on the reopened builder and allocation jumps on a resource',async()=>{
     prepare();
     await openEditor(true);
     expect(screen.getByLabelText('Booking mode')).toHaveValue('CONFIGURABLE_PACKAGE');
-    jump('Options');
-    landed('Package options');
+    fireEvent.click(button('Continue to details'));
+    expect(screen.getByLabelText('Vehicle type 1')).toHaveValue('Compact');
     cleanup();
     start({...empty,businessType:'AUTO_DETAILING'},'BUSINESS_OWNER','/services/resources');
     fireEvent.click(await screen.findByRole('button',{name:'Add resource'}));
@@ -279,6 +273,31 @@ describe('offering section navigation',()=>{
     jump('Allocation');
     landed('Allocation');
   });
+});
+
+it('saves a changed field back to the same inventory id',async()=>{
+  const service:OwnerInventory['services'][number]={id,name:'Original offering',description:'Keep me',active:true,price:2900,
+    taxRateBp:250,durationMinutes:45,capacity:1,mode:'TIME_SLOT_SERVICE',turnaroundMinutes:0,locationId:null,categoryId:null,
+    resourceId:null,addons:[],questions:[],rental:null,detailing:null};
+  const {saveInventory}=start({...empty,revision:3,lastMutationId:id,lastObjectId:id,services:[service]},'BUSINESS_OWNER','/services/'+id+'/edit');
+  expect(await screen.findByRole('heading',{name:'Setup'})).toBeVisible();
+  fireEvent.click(button('Continue to details'));
+  expect(screen.getByLabelText('Name')).toHaveValue('Original offering');
+  set('Name','Renamed offering');
+  fireEvent.click(button('Review'));
+  saveInventory.mockImplementation(async(_tenant,request)=>{
+    if(request.action!=='service')throw new Error('Expected a service save');
+    const saved={...service,...request.service,id};
+    return {...empty,revision:4,lastMutationId:request.idempotencyKey,lastObjectId:id,services:[saved]};
+  });
+  fireEvent.click(button('Save service'));
+  expect(await screen.findByText('Saved and verified.')).toBeVisible();
+  expect(screen.getByRole('heading',{level:1,name:'Renamed offering'})).toBeVisible();
+  expect(screen.queryByRole('heading',{name:'Setup'})).toBeNull();
+  expect(screen.getByText('Keep me')).toBeVisible();
+  expect(saveInventory).toHaveBeenCalledOnce();
+  expect(saveInventory.mock.calls[0]?.[1]).toMatchObject({action:'service',service:{id,name:'Renamed offering',description:'Keep me',
+    price:2900,taxRateBp:250,durationMinutes:45,mode:'TIME_SLOT_SERVICE'}});
 });
 
 describe('service setup by operating profile',()=>{
