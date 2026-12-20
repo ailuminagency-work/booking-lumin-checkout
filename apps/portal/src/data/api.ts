@@ -596,17 +596,21 @@ export interface NewServiceDraft {
   /** Price in integer minor units. */
   basePrice: number;
   durationMinutes: number;
-  addons: { name: string; price: number }[];
+  addons: { id?: string; name: string; price: number }[];
   question?: { prompt: string; answers: { label: string; priceDelta: number }[] };
   questions?: {
+    id?: string;
     prompt: string;
     kind: "many" | "one" | "text";
-    answers: { label: string; priceDelta: number }[];
+    answers: { id?: string; label: string; priceDelta: number }[];
   }[];
   options?: {
+    id?: string;
     name: string;
     description: string;
     price: number;
+    minQty?: number;
+    maxQty?: number;
     customerSetsPrice?: boolean;
     plan?: "week" | "month" | "year";
   }[];
@@ -737,8 +741,8 @@ export function createService(
     name: option.name.trim(),
     description: option.description.trim() || undefined,
     unitPrice: Math.max(0, Math.round(option.price)),
-    minQty: 0,
-    maxQty: 1,
+    minQty: Math.max(0, Math.round(option.minQty ?? 0)),
+    maxQty: Math.max(1, Math.round(option.maxQty ?? 1)),
     customerSetsPrice: Boolean(option.customerSetsPrice),
     plan: option.plan,
   }));
@@ -800,6 +804,23 @@ function rememberServiceDraft(
   if (plan) subscriptionPeriods.set(service.id, plan);
 }
 
+function matchPrevious<T extends { id: string }>(
+  previous: T[],
+  id: string | undefined,
+  index: number,
+  used: Set<string>,
+): T | undefined {
+  if (id) {
+    const match = previous.find((row) => row.id === id && !used.has(row.id));
+    if (match) used.add(match.id);
+    return match;
+  }
+  const fallback = previous[index];
+  if (!fallback || used.has(fallback.id)) return undefined;
+  used.add(fallback.id);
+  return fallback;
+}
+
 /**
  * Replace a saved service's catalog fields while keeping the same id, active
  * flag, bookings, and any rental record. This never calls a server.
@@ -818,22 +839,28 @@ export function updateService(
   const previousItems = current.items;
   const previousAddons = current.addons;
   const previousQuestions = current.questions;
+  const usedAddons = new Set<string>();
   const addons = draft.addons
-    .map((addon, index) => ({
-      id: previousAddons[index]?.id ?? localId(),
-      name: addon.name.trim(),
-      price: Math.max(0, Math.round(addon.price)),
-    }))
+    .map((addon, index) => {
+      const previous = matchPrevious(previousAddons, addon.id, index, usedAddons);
+      return {
+        id: previous?.id ?? localId(),
+        name: addon.name.trim(),
+        price: Math.max(0, Math.round(addon.price)),
+      };
+    })
     .filter((addon) => addon.name.length > 0);
-  const questionDrafts =
+  const questionDrafts: NonNullable<NewServiceDraft["questions"]> =
     draft.questions ??
     (draft.question
       ? [{ prompt: draft.question.prompt, kind: "many" as const, answers: draft.question.answers }]
       : []);
   const written: string[] = [];
   const order: ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] = [];
+  const previousChoices = previousQuestions.filter((question) => question.kind !== "quantity");
+  const usedQuestions = new Set<string>();
   let previousChoiceIndex = 0;
-  const questions = questionDrafts.flatMap((question) => {
+  const questions: Service["questions"] = questionDrafts.flatMap((question) => {
     const prompt = question.prompt.trim();
     if (!prompt) return [];
     if (question.kind === "text") {
@@ -841,15 +868,24 @@ export function updateService(
       order.push({ kind: "written", prompt });
       return [];
     }
-    const previous = previousQuestions[previousChoiceIndex];
+    const previous = question.id
+      ? matchPrevious(previousChoices, question.id, previousChoiceIndex, usedQuestions)
+      : previousChoices[previousChoiceIndex];
+    if (!question.id && previous) usedQuestions.add(previous.id);
     previousChoiceIndex += 1;
+    const usedChoices = new Set<string>();
     const choices = question.answers
-      .map((answer, answerIndex) => ({
-        id: previous?.choices[answerIndex]?.id ?? localId(),
-        label: answer.label.trim(),
-        priceDelta: Math.max(0, Math.round(answer.priceDelta)),
-        priceMultiplierBp: previous?.choices[answerIndex]?.priceMultiplierBp ?? 10000,
-      }))
+      .map((answer, answerIndex) => {
+        const prior = "id" in answer && answer.id
+          ? matchPrevious(previous?.choices ?? [], answer.id, answerIndex, usedChoices)
+          : previous?.choices[answerIndex];
+        return {
+          id: prior?.id ?? localId(),
+          label: answer.label.trim(),
+          priceDelta: Math.max(0, Math.round(answer.priceDelta)),
+          priceMultiplierBp: prior?.priceMultiplierBp ?? 10000,
+        };
+      })
       .filter((answer) => answer.label.length > 0);
     if (choices.length === 0) return [];
     const saved = {
@@ -862,17 +898,31 @@ export function updateService(
     order.push({ kind: "choice", id: saved.id });
     return [saved];
   });
+  for (const question of previousQuestions) {
+    if (question.kind !== "quantity") continue;
+    questions.push(question);
+    order.push({ kind: "choice", id: question.id });
+  }
   const optionDrafts = (draft.options ?? []).filter((option) => option.name.trim().length > 0);
-  const options = optionDrafts.map((option, index) => ({
-    id: previousItems[index]?.id ?? localId(),
-    name: option.name.trim(),
-    description: option.description.trim() || undefined,
-    unitPrice: Math.max(0, Math.round(option.price)),
-    minQty: previousItems[index]?.minQty ?? 0,
-    maxQty: previousItems[index]?.maxQty ?? 1,
-    customerSetsPrice: Boolean(option.customerSetsPrice),
-    plan: option.plan,
-  }));
+  const usedItems = new Set<string>();
+  const options = optionDrafts.map((option, index) => {
+    const previous = option.id
+      ? matchPrevious(previousItems, option.id, index, usedItems)
+      : previousItems[index];
+    if (!option.id && previous) usedItems.add(previous.id);
+    const minQty = option.minQty ?? previous?.minQty ?? 0;
+    const maxQty = option.maxQty ?? previous?.maxQty ?? 1;
+    return {
+      id: previous?.id ?? localId(),
+      name: option.name.trim(),
+      description: option.description.trim() || undefined,
+      unitPrice: Math.max(0, Math.round(option.price)),
+      minQty: Math.max(0, Math.round(minQty)),
+      maxQty: Math.max(1, Math.round(maxQty)),
+      customerSetsPrice: Boolean(option.customerSetsPrice),
+      plan: option.plan,
+    };
+  });
   const severalOptions = options.length > 1;
   for (const item of previousItems) {
     customerSetItems.delete(item.id);
@@ -890,7 +940,12 @@ export function updateService(
       : addons.length > 0 || questions.length > 0 || written.length > 0
         ? "configurable"
         : "simple";
-  current.basePrice = severalOptions ? 0 : Math.max(0, Math.round(draft.basePrice));
+  if (current.rental && !severalOptions) {
+    current.basePrice = 0;
+    current.rental = { ...current.rental, pricePerPeriod: Math.max(0, Math.round(draft.basePrice)) };
+  } else {
+    current.basePrice = severalOptions ? 0 : Math.max(0, Math.round(draft.basePrice));
+  }
   current.items = severalOptions
     ? options.map(({ customerSetsPrice: _customerSetsPrice, plan: _plan, ...item }) => item)
     : [];

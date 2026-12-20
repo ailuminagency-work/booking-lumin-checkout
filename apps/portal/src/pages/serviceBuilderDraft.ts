@@ -1,5 +1,6 @@
 import { minorUnitFactor, type CurrencyCode, type Service } from "@lumin/contracts";
 import {
+  serviceAvailablePerDay,
   serviceCustomerSetsPrice,
   serviceImage,
   serviceItemCustomerSetsPrice,
@@ -89,7 +90,7 @@ function questionsFromService(service: Service): EmbedQuestion[] {
         return [{ id: crypto.randomUUID(), name: entry.prompt, kind: "text", answers: [] }];
       }
       const question = service.questions.find((row) => row.id === entry.id);
-      if (!question) return [];
+      if (!question || question.kind === "quantity") return [];
       return [{
         id: question.id,
         name: question.prompt,
@@ -103,7 +104,7 @@ function questionsFromService(service: Service): EmbedQuestion[] {
     });
   }
   return [
-    ...service.questions.map((question) => ({
+    ...service.questions.filter((question) => question.kind !== "quantity").map((question) => ({
       id: question.id,
       name: question.prompt,
       kind: question.kind === "single_choice" ? "one" as const : "many" as const,
@@ -127,13 +128,23 @@ function catalogDraftFromService(ctx: TenantContext, service: Service, store: Po
   draft.enabled.description = Boolean(service.description);
   draft.enabled.extras = service.addons.length > 0;
   draft.enabled.questions = service.questions.length > 0 || serviceWrittenQuestions(service.id).length > 0;
-  draft.enabled.price = !serviceCustomerSetsPrice(service.id);
+  draft.enabled.price = true;
+  const daily = serviceAvailablePerDay(ctx, service.id, store);
+  if (daily != null) {
+    draft.staff = String(daily);
+    draft.slots = "1";
+  }
+  if (service.archetype === "cart" || service.items.some((item) => item.maxQty > 1 || item.minQty > 0)) {
+    draft.groups[0]!.mode = "qty";
+  }
 
   if (service.items.length > 0) {
     draft.groups[0]!.items = service.items.map((item) => {
       const option = blankOption(item.name, moneyText(item.unitPrice, currency), duration);
       option.id = item.id;
       option.description = item.description ?? "";
+      option.min = String(item.minQty);
+      option.max = String(item.maxQty);
       if (serviceItemCustomerSetsPrice(item.id)) option.pricing = "ask";
       const plan = serviceItemSubscriptionPeriod(item.id);
       if (plan) {
@@ -144,7 +155,8 @@ function catalogDraftFromService(ctx: TenantContext, service: Service, store: Po
       return option;
     });
   } else {
-    const option = blankOption(service.name, moneyText(service.basePrice, currency), duration);
+    const amount = service.rental && service.items.length === 0 ? service.rental.pricePerPeriod : service.basePrice;
+    const option = blankOption(service.name, moneyText(amount, currency), duration);
     option.description = service.description;
     option.image = image;
     if (serviceCustomerSetsPrice(service.id)) option.pricing = "ask";
@@ -176,6 +188,8 @@ function overlayOption(prior: EmbedOption | undefined, live: EmbedOption): Embed
     plan: live.plan,
     image: live.image || prior.image,
     durationMinutes: live.durationMinutes,
+    min: live.min,
+    max: live.max,
   };
 }
 
@@ -205,6 +219,9 @@ export function builderDraftFromService(
     ),
   };
   draft.questions = live.questions;
+  draft.staff = live.staff;
+  draft.slots = live.slots;
+  if (live.groups[0]?.mode === "qty") draft.groups[0]!.mode = "qty";
   draft.enabled = {
     ...draft.enabled,
     image: live.enabled.image || draft.enabled.image,

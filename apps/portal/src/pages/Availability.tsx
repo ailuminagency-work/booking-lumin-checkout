@@ -14,8 +14,24 @@ const GRID_SPAN = GRID_END - GRID_START;
 
 export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
   const { ctx, store } = usePortal();
-  const rules = listAvailabilityRules(ctx, store).filter((rule) => !serviceId || !rule.serviceId || rule.serviceId === serviceId);
-  const overrides = listAvailabilityOverrides(ctx, store);
+  const listedRules = listAvailabilityRules(ctx, store);
+  const serviceWeekdays = new Set(
+    listedRules.filter((rule) => serviceId && rule.serviceId === serviceId).map((rule) => rule.weekday),
+  );
+  const rules = listedRules.filter((rule) => {
+    if (!serviceId) return true;
+    if (rule.serviceId === serviceId) return true;
+    return !rule.serviceId && !serviceWeekdays.has(rule.weekday);
+  });
+  const listedOverrides = listAvailabilityOverrides(ctx, store);
+  const serviceDates = new Set(
+    listedOverrides.filter((override) => serviceId && override.serviceId === serviceId).map((override) => override.date),
+  );
+  const overrides = listedOverrides.filter((override) => {
+    if (!serviceId) return true;
+    if (override.serviceId === serviceId) return true;
+    return !override.serviceId && !serviceDates.has(override.date);
+  });
   const policy = getSchedulingPolicy(ctx, store);
 
   return (
@@ -118,6 +134,7 @@ export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
                   <th scope="col">Date</th>
                   <th scope="col">Kind</th>
                   <th scope="col">Window</th>
+                  <th scope="col">Service</th>
                   <th scope="col" className="num">
                     Capacity
                   </th>
@@ -135,6 +152,7 @@ export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
                         ? `${minuteLabel(o.startMinute)}–${minuteLabel(o.endMinute)}`
                         : "—"}
                     </td>
+                    <td data-label="Service">{o.serviceId ? getService(ctx, o.serviceId, store)?.name ?? "This service" : "Business"}</td>
                     <td className="num" data-label="Capacity">{o.capacity ?? "—"}</td>
                   </tr>
                 ))}

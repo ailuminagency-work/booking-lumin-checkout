@@ -88,7 +88,7 @@ export function OwnerJourneyPage(props:Props){
     {(error||!result||result==='empty'||result.service.id!==selected||result.inventory.tenantId!==tenantId.toLowerCase())&&<JourneyHeading/>}
     <div className="jc-workspace">
       {error?<div className="catalog-message"><p role="alert">{error}</p>
-        <button onClick={reload}>Retry</button> <Link to="/embed">All offerings</Link></div>:
+        <button onClick={reload}>Retry</button> <Link to="/services">All offerings</Link></div>:
        result==='empty'?<div className="catalog-message">Add an individual offering to start a journey. Group packages are not supported yet.
          {' '}<Link to="/services">Services</Link></div>:
        !result||result.service.id!==selected||result.inventory.tenantId!==tenantId.toLowerCase()?<p className="catalog-message" role="status">Loading your offering and form…</p>:

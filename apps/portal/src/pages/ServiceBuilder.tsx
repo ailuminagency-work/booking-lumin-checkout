@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { minorUnitFactor, type CurrencyCode } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
-import { createService, getService, getTenant, setServiceAvailablePerDay, setServiceImage, updateService } from "../data/api";
+import { createService, getService, getTenant, serviceAvailablePerDay, setServiceAvailablePerDay, setServiceImage, updateService } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import { publishEmbedService, type EmbedDraft } from "../demo-embed/catalog";
 import { builderDraftFromService, emptyBuilderDraft } from "./serviceBuilderDraft";
@@ -212,6 +212,13 @@ export function ServiceBuilderPage() {
   const section = params.get("section");
   const [step, setStep] = useState<Step>(editing && (section === "details" || section === "pricing") ? 2 : 1);
   const [draft, setDraft] = useState<BuilderDraft>(() => (editing ? (builderDraftFromService(ctx, editing, store) as BuilderDraft) : emptyDraft()));
+  useEffect(() => {
+    const current = serviceId ? getService(ctx, serviceId, store) : null;
+    setDraft(current ? (builderDraftFromService(ctx, current, store) as BuilderDraft) : emptyDraft());
+    setStep(current && (section === "details" || section === "pricing") ? 2 : 1);
+    setError("");
+    setSaving(false);
+  }, [serviceId]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [questionsOpen, setQuestionsOpen] = useState(false);
@@ -235,6 +242,7 @@ export function ServiceBuilderPage() {
   const extras = draft.groups.slice(1);
   const namedOptions = base.items.filter((item) => item.name.trim());
   const visibleOptions = namedOptions.filter((item) => item.state !== "hidden");
+  const savedOptions = namedOptions;
   const serviceName = draft.title.trim() || visibleOptions[0]?.name.trim() || namedOptions[0]?.name.trim() || "";
   const resourceLabel = draft.resource === "atv" ? "ATVs available" : "Staff available";
   const setupOptions = base.items.filter((item) => !(draft.enabled.price && item.pricing === "plan"));
@@ -512,14 +520,20 @@ export function ServiceBuilderPage() {
       setStep(2);
       return;
     }
-    const options = visibleOptions.map((item) => ({
+    const existingItemIds = new Set(editing?.items.map((item) => item.id) ?? []);
+    const catalogOptions = savedOptions.filter((item) => item.state !== "hidden" || existingItemIds.has(item.id)).map((item) => ({
+      id: item.id,
       name: item.name,
       description: draft.enabled.description ? item.description : "",
       price: optionPrice(item, draft.enabled.price, tenant.currency),
+      minQty: base.mode === "qty" ? Math.max(0, Math.round(Number(item.min) || 0)) : undefined,
+      maxQty: base.mode === "qty" ? Math.max(1, Math.round(Number(item.max) || 1)) : undefined,
       customerSetsPrice: item.pricing === "ask" && draft.enabled.price,
       plan: item.pricing === "plan" && draft.enabled.price ? item.plan : undefined,
+      hidden: item.state === "hidden",
     }));
-    if (options.length === 0) {
+    const options = catalogOptions.filter((option) => !option.hidden).map(({ hidden: _hidden, ...option }) => option);
+    if (visibleOptions.length === 0) {
       setError("Add a visible service option before saving.");
       setStep(2);
       return;
@@ -533,7 +547,7 @@ export function ServiceBuilderPage() {
         description: draft.enabled.description ? first.description : "",
         basePrice: options[0]?.price ?? 0,
         durationMinutes: savedDuration(first.durationMinutes),
-        options,
+        options: catalogOptions.map(({ hidden: _hidden, ...option }) => option),
         customerSetsPrice: customerOptions.length > 0 && customerOptions.length === options.length,
         customerSuggestedPrice: customerOptions[0]?.price,
         subscriptionPeriod:
@@ -541,8 +555,9 @@ export function ServiceBuilderPage() {
             ? options[0]?.plan
             : undefined,
         addons: (draft.enabled.extras ? extras.flatMap((group) => group.items) : [])
-          .filter((item) => item.name.trim() && item.state !== "hidden")
+          .filter((item) => item.name.trim() && (item.state !== "hidden" || Boolean(editing?.addons.some((addon) => addon.id === item.id))))
           .map((item) => ({
+            id: item.id,
             name: item.name,
             price: optionPrice(item, true, tenant.currency),
           })),
@@ -550,11 +565,13 @@ export function ServiceBuilderPage() {
           ? draft.questions
               .filter((question) => question.name.trim())
               .map((question) => ({
+                id: question.id,
                 prompt: question.name,
                 kind: question.kind,
                 answers: question.answers
                   .filter((answer) => answer.name.trim())
                   .map((answer) => ({
+                    id: answer.id,
                     label: answer.name,
                     priceDelta: answer.price.trim() ? parseAmount(answer.price, tenant.currency) ?? 0 : 0,
                   })),
@@ -564,8 +581,11 @@ export function ServiceBuilderPage() {
     const saved = editing
       ? updateService(ctx, editing.id, payload, store)
       : createService(ctx, payload, store);
-    if (draft.enabled.image && first.image) setServiceImage(ctx, saved.id, first.image, store);
-    if (linkedSetup) setServiceAvailablePerDay(ctx, saved.id, appointments, store);
+    if (editing) setServiceImage(ctx, saved.id, draft.enabled.image && first.image ? first.image : "", store);
+    else if (draft.enabled.image && first.image) setServiceImage(ctx, saved.id, first.image, store);
+    if (linkedSetup && (!editing || serviceAvailablePerDay(ctx, editing.id, store) != null)) {
+      setServiceAvailablePerDay(ctx, saved.id, appointments, store);
+    }
     publishEmbedService({
       id: saved.id,
       savedAt: new Date().toISOString(),

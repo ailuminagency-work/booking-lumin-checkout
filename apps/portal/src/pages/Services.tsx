@@ -513,7 +513,11 @@ export function ServiceDetailPage() {
             Read-only preview. This does not create a booking, hold a time, or take a payment.
           </p>
           <p>{service.name}</p>
-          <p>{fmtMoney(tenant, { amount: service.basePrice, currency: service.currency })}</p>
+          <p>
+            {serviceCustomerSetsPrice(service.id)
+              ? "Customer sets price"
+              : fmtMoney(tenant, { amount: serviceListPriceAmount(service), currency: service.currency })}
+          </p>
           {serviceImage(ctx, service.id, store) ? (
             <img className="lx-service-thumb" src={serviceImage(ctx, service.id, store)!} alt="" />
           ) : null}
