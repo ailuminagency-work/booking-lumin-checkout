@@ -1392,13 +1392,23 @@ fieldset.form-stack > button:disabled {
     padding-top: 8px;
     text-align: left;
   }
-  .booking-studio .week-day-track { height: 120px; }
+  .booking-studio .week-day-track {
+    height: auto;
+    min-height: 44px;
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    padding: 6px;
+  }
   .booking-studio .window-block {
+    position: static;
+    height: auto !important;
     display: flex;
     flex-wrap: wrap;
     align-content: center;
     gap: 0 8px;
     font-size: 0.78rem;
+    overflow: visible;
   }
   .booking-studio .window-time,
   .booking-studio .window-cap,
