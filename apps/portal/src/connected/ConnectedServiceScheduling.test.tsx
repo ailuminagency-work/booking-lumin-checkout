@@ -75,6 +75,19 @@ describe('connected selected-service scheduling',()=>{
     expect(screen.queryByRole('heading',{name:'Hours and limits'})).toBeNull();
     expect(load).not.toHaveBeenCalled();
   });
+  it('keeps package outline setup when the journey query is present',async()=>{
+    const outline:InventoryService={...service,name:'Island weekend',mode:'RESERVATION_GROUP',active:false,price:0,durationMinutes:0};
+    const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue({...inventory,services:[outline]});
+    render(<MemoryRouter initialEntries={['/services/'+serviceId+'?tab=journey']}>
+      <OwnerInventoryPage role="BUSINESS_OWNER" tenantId={tenant} legacy={()=>null} journeyEnabled
+        client={{inventory:read,saveInventory:vi.fn(),journey:vi.fn(),saveJourney:vi.fn(),validateJourney:vi.fn()} as unknown as RuntimeClient['settings']}/>
+    </MemoryRouter>);
+    expect(await screen.findByRole('region',{name:'Scheduling'})).toHaveTextContent('A package outline has no schedule');
+    expect(screen.getByRole('button',{name:'Edit'})).toBeVisible();
+    expect(screen.queryByRole('link',{name:'Booking Journey'})).toBeNull();
+    expect(screen.queryByRole('link',{name:/Open Booking Journey/})).toBeNull();
+    expect(screen.queryByRole('heading',{name:'Booking Journey Composer'})).toBeNull();
+  });
   it('keeps the Availability link until the calendar editor is enabled',async()=>{
     const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue(inventory);
     render(<MemoryRouter initialEntries={['/services/'+serviceId]}>

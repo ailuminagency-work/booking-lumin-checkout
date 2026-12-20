@@ -120,7 +120,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
   const editingService=path.startsWith('/services/')&&path.endsWith('/edit')&&!path.startsWith('/services/resources');
   const detailId=editingService?path.slice('/services/'.length,-'/edit'.length):path.startsWith('/services/')&&path!=='/services/new'&&!path.startsWith('/services/resources')&&path!=='/services/categories'?path.slice('/services/'.length):'';
   const detail=data?.services.find(s=>s.id===detailId);
-  const journeyTab=!!detail&&params.get('tab')==='journey';
+  const journeyTab=!!detail&&detail.mode!=='RESERVATION_GROUP'&&params.get('tab')==='journey';
   const journeyHref=(id:string,notes=false)=>localDraft?'/booking-journey?service='+encodeURIComponent(id)+(notes?'&notes=1':''):journeyPath(id,notes);
   const [quickAccessId,setQuickAccessId]=useState('');
   const resourcePath=path.startsWith('/services/resources/');
@@ -346,7 +346,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
           </nav>
           {params.get('preview')==='1'&&!journeyTab?<p className="catalog-message" role="note">Read-only preview. This does not create a booking, hold a time, or take a payment.</p>:null}
           {journeyTab&&localDraft?<p className="catalog-message"><Link to={'/booking-journey?service='+encodeURIComponent(detail.id)}>Open Booking Journey for {detail.name}</Link></p>:null}
-          {journeyTab&&!localDraft&&journeyEnabled&&detail.mode!=='RESERVATION_GROUP'&&journeyClient(client)?
+          {journeyTab&&!localDraft&&journeyEnabled&&journeyClient(client)?
             <OwnerJourneyPage client={client as RuntimeClient['settings']} tenantId={tenantId} role={role} edits={journeyEdits??new Map()} serviceId={detail.id}/>:
           journeyTab&&!localDraft&&journeyEnabled?<p className="catalog-message"><Link to={'/booking-journey?service='+encodeURIComponent(detail.id)}>Open Booking Journey for {detail.name}</Link></p>:
           <><div className="catalog-heading"><State item={detail}/><div className="inventory-actions">
