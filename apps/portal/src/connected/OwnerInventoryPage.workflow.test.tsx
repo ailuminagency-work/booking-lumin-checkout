@@ -65,7 +65,8 @@ async function start(fault?:Fault,journeyEnabled=true){
   const common={role:'BUSINESS_OWNER',client:client.settings,tenantId};
   render(<MemoryRouter initialEntries={['/services']}><Routes>
     <Route path="/services/*" element={<OwnerInventoryPage {...common} journeyEnabled={journeyEnabled} legacy={()=>null}/>}/>
-    <Route path="/embed" element={<OwnerJourneyPage {...common} edits={new Map()}/>}/>
+    <Route path="/booking-journey" element={<OwnerJourneyPage {...common} edits={new Map()}/>}/>
+    <Route path="/embed" element={<h1>Booking Form fixture</h1>}/>
   </Routes></MemoryRouter>);
   await heading(original.name);
   click('Add service');
@@ -106,7 +107,7 @@ describe('Services to Booking Journey',()=>{
     expect(writes[0]).toMatchObject({revision:3,service:{id:null,name:'Deep clean',price:12345,
       addons:[{name:'Windows',price:950}],questions:[{kind:'quantity',prompt:'How many rooms?',
         unitPrice:225,maxQty:8,required:false,choices:[]}]}});
-    expect(screen.getByRole('link',{name:'Booking Journey'})).toHaveAttribute('href','/embed?service='+createdId);
+    expect(screen.getByRole('link',{name:'Booking Journey'})).toHaveAttribute('href','/booking-journey?service='+createdId);
     fireEvent.click(screen.getByRole('link',{name:'Back to offerings'}));
     const row=within((await heading('Deep clean')).closest('article')!);
     expect(row.getByText(/123\.45/)).toBeVisible();

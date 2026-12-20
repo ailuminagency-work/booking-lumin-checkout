@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { minorUnitFactor, type CurrencyCode } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
-import { createService, getTenant, setServiceAvailablePerDay, setServiceImage } from "../data/api";
+import { createService, getService, getTenant, setServiceAvailablePerDay, setServiceImage, updateService } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import { publishEmbedService, type EmbedDraft } from "../demo-embed/catalog";
+import { builderDraftFromService, emptyBuilderDraft } from "./serviceBuilderDraft";
 import "./service-builder.css";
 
 type Step = 1 | 2 | 3;
@@ -135,31 +136,7 @@ function blankOption(name = ""): OptionDraft {
 }
 
 function emptyDraft(): BuilderDraft {
-  return {
-    title: "",
-    groups: [
-      { id: "base", name: "Service options", mode: "one", items: [blankOption()] },
-      { id: "extra", name: "Add-ons", mode: "many", items: [] },
-    ],
-    questions: [],
-    photoPrompt: "Upload a photo",
-    photoRequired: false,
-    notesLabel: "Notes",
-    resource: "staff",
-    staff: "1",
-    slots: "1",
-    overrides: [],
-    layout: ["image", "name", "price", "description"],
-    enabled: {
-      image: true,
-      price: true,
-      description: true,
-      extras: true,
-      questions: true,
-      request: true,
-      notes: false,
-    },
-  };
+  return emptyBuilderDraft() as BuilderDraft;
 }
 
 function parseAmount(value: string, currency: CurrencyCode): number | null {
@@ -228,9 +205,13 @@ export function ServiceBuilderPage() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
   const navigate = useNavigate();
+  const { serviceId } = useParams();
+  const [params] = useSearchParams();
+  const editing = serviceId ? getService(ctx, serviceId, store) : null;
   const fileRef = useRef<HTMLInputElement>(null);
-  const [step, setStep] = useState<Step>(1);
-  const [draft, setDraft] = useState<BuilderDraft>(emptyDraft);
+  const section = params.get("section");
+  const [step, setStep] = useState<Step>(editing && (section === "details" || section === "pricing") ? 2 : 1);
+  const [draft, setDraft] = useState<BuilderDraft>(() => (editing ? (builderDraftFromService(ctx, editing, store) as BuilderDraft) : emptyDraft()));
   const [openId, setOpenId] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [questionsOpen, setQuestionsOpen] = useState(false);
@@ -241,7 +222,6 @@ export function ServiceBuilderPage() {
   const [selected, setSelected] = useState<Record<string, number>>({});
   const [addonOn, setAddonOn] = useState<Record<string, boolean>>({});
   const [answersOn, setAnswersOn] = useState<Record<string, boolean>>({});
-  const [promo, setPromo] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploadFor, setUploadFor] = useState<string | null>(null);
@@ -249,7 +229,6 @@ export function ServiceBuilderPage() {
   const [overrideStaff, setOverrideStaff] = useState("");
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
-  const [promoOpen, setPromoOpen] = useState(false);
   const [ownPrice, setOwnPrice] = useState<Record<string, string>>({});
 
   const base = draft.groups[0]!;
@@ -549,9 +528,7 @@ export function ServiceBuilderPage() {
     const customerOptions = options.filter((option) => option.customerSetsPrice);
     setSaving(true);
     try {
-    const saved = createService(
-      ctx,
-      {
+    const payload = {
         name: serviceName,
         description: draft.enabled.description ? first.description : "",
         basePrice: options[0]?.price ?? 0,
@@ -583,9 +560,10 @@ export function ServiceBuilderPage() {
                   })),
               }))
           : [],
-      },
-      store,
-    );
+      };
+    const saved = editing
+      ? updateService(ctx, editing.id, payload, store)
+      : createService(ctx, payload, store);
     if (draft.enabled.image && first.image) setServiceImage(ctx, saved.id, first.image, store);
     if (linkedSetup) setServiceAvailablePerDay(ctx, saved.id, appointments, store);
     publishEmbedService({
@@ -824,18 +802,7 @@ export function ServiceBuilderPage() {
             <textarea rows={2} />
           </label>
         ) : null}
-        {promoOpen ? (
-          <label className="sp-field">
-            Promo code
-            <input value={promo} onChange={(event) => setPromo(event.target.value)} placeholder="Promo code" />
-          </label>
-        ) : (
-          <button type="button" className="sp-textbtn" onClick={() => setPromoOpen(true)}>
-            + Add promo code
-          </button>
-        )}
         <div className="sp-subtotal"><span>Subtotal</span><span>{totalLabel}</span></div>
-        <div className="sp-subtotal"><span>Tax</span><span>No tax</span></div>
         <div className="sp-total"><span>Total</span><span>{totalLabel}</span></div>
         {step < 3 ? (
           <button type="button" className="sp-primary" onClick={() => go(3)}>
@@ -846,11 +813,20 @@ export function ServiceBuilderPage() {
     </div>
   );
 
+  if (serviceId && !editing) {
+    return (
+      <div>
+        <h1>Service not found</h1>
+        <p><Link to="/services">Back to services</Link></p>
+      </div>
+    );
+  }
+
   return (
     <div className="sp-builder">
       <div className="sp-top">
         <div>
-          <p className="sp-kicker">Services & Pricing</p>
+          <p className="sp-kicker">Services</p>
           <div className="sp-heading">
             <span className="sp-stepno" aria-hidden="true">{step}</span>
             <h1>{step === 1 ? "Setup" : step === 2 ? "Fill in details" : "Review"}</h1>
@@ -1208,31 +1184,6 @@ export function ServiceBuilderPage() {
                           ) : null}
                           <details className="sp-settings" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
                             <summary>Additional settings</summary>
-                            <details className="sp-fold">
-                              <summary>Discounts & promo codes</summary>
-                              <label className="sp-check">
-                                <input
-                                  type="checkbox"
-                                  checked={item.discount}
-                                  onChange={(event) => updateOption(item.id, { discount: event.target.checked })}
-                                />
-                                Show original price
-                              </label>
-                              {item.discount ? (
-                                <label className="sp-field">
-                                  Original price
-                                  <input value={item.was} onChange={(event) => updateOption(item.id, { was: event.target.value })} />
-                                </label>
-                              ) : null}
-                            </details>
-                            <details className="sp-fold">
-                              <summary>Taxes</summary>
-                              <p className="sp-tip">No tax. Tax settings stay in this workspace and are not saved to a server.</p>
-                            </details>
-                            <details className="sp-fold">
-                              <summary>Booking & service fees</summary>
-                              <p className="sp-tip">None. Fee settings stay in this workspace and are not saved to a server.</p>
-                            </details>
                             <details className="sp-fold" open>
                               <summary>Availability & limits</summary>
                               {group.id === "base" ? (

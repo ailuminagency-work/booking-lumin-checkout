@@ -761,6 +761,27 @@ export function createService(
     active: true,
   };
   store.services.push(service);
+  rememberServiceDraft(service, draft, options);
+  if (written.length > 0) writtenQuestions.set(service.id, written);
+  if (order.length > 0) questionOrder.set(service.id, order);
+  store.notify();
+  return service;
+}
+
+function rememberServiceDraft(
+  service: Service,
+  draft: NewServiceDraft,
+  options: { id: string; customerSetsPrice: boolean; plan?: "week" | "month" | "year"; unitPrice: number }[],
+): void {
+  customerSetPrices.delete(service.id);
+  customerSuggestedPrices.delete(service.id);
+  subscriptionPeriods.delete(service.id);
+  writtenQuestions.delete(service.id);
+  questionOrder.delete(service.id);
+  for (const item of service.items) {
+    customerSetItems.delete(item.id);
+    itemSubscriptionPeriods.delete(item.id);
+  }
   const customerOptions = options.filter((option) => option.customerSetsPrice);
   if (draft.customerSetsPrice || (customerOptions.length > 0 && customerOptions.length === options.length)) {
     customerSetPrices.set(service.id, true);
@@ -777,10 +798,107 @@ export function createService(
     options.length > 0 && options.every((option) => option.plan && option.plan === options[0]?.plan) ? options[0]?.plan : undefined;
   const plan = draft.subscriptionPeriod && (!options.length || sharedPlan === draft.subscriptionPeriod) ? draft.subscriptionPeriod : sharedPlan;
   if (plan) subscriptionPeriods.set(service.id, plan);
-  if (written.length > 0) writtenQuestions.set(service.id, written);
-  if (order.length > 0) questionOrder.set(service.id, order);
+}
+
+/**
+ * Replace a saved service's catalog fields while keeping the same id, active
+ * flag, bookings, and any rental record. This never calls a server.
+ */
+export function updateService(
+  ctx: TenantContext,
+  serviceId: string,
+  draft: NewServiceDraft,
+  store: PortalStore = appStore,
+): Service {
+  const current = getService(ctx, serviceId, store);
+  if (!current) throw new Error("That service was not found");
+  const name = draft.name.trim();
+  if (!name) throw new Error("A service needs a name");
+  const durationMinutes = Math.max(5, Math.round(draft.durationMinutes));
+  const previousItems = current.items;
+  const previousAddons = current.addons;
+  const previousQuestions = current.questions;
+  const addons = draft.addons
+    .map((addon, index) => ({
+      id: previousAddons[index]?.id ?? localId(),
+      name: addon.name.trim(),
+      price: Math.max(0, Math.round(addon.price)),
+    }))
+    .filter((addon) => addon.name.length > 0);
+  const questionDrafts =
+    draft.questions ??
+    (draft.question
+      ? [{ prompt: draft.question.prompt, kind: "many" as const, answers: draft.question.answers }]
+      : []);
+  const written: string[] = [];
+  const order: ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] = [];
+  let previousChoiceIndex = 0;
+  const questions = questionDrafts.flatMap((question) => {
+    const prompt = question.prompt.trim();
+    if (!prompt) return [];
+    if (question.kind === "text") {
+      written.push(prompt);
+      order.push({ kind: "written", prompt });
+      return [];
+    }
+    const previous = previousQuestions[previousChoiceIndex];
+    previousChoiceIndex += 1;
+    const choices = question.answers
+      .map((answer, answerIndex) => ({
+        id: previous?.choices[answerIndex]?.id ?? localId(),
+        label: answer.label.trim(),
+        priceDelta: Math.max(0, Math.round(answer.priceDelta)),
+        priceMultiplierBp: previous?.choices[answerIndex]?.priceMultiplierBp ?? 10000,
+      }))
+      .filter((answer) => answer.label.length > 0);
+    if (choices.length === 0) return [];
+    const saved = {
+      id: previous?.id ?? localId(),
+      prompt,
+      kind: question.kind === "one" ? ("single_choice" as const) : ("multi_choice" as const),
+      required: previous?.required ?? false,
+      choices,
+    };
+    order.push({ kind: "choice", id: saved.id });
+    return [saved];
+  });
+  const optionDrafts = (draft.options ?? []).filter((option) => option.name.trim().length > 0);
+  const options = optionDrafts.map((option, index) => ({
+    id: previousItems[index]?.id ?? localId(),
+    name: option.name.trim(),
+    description: option.description.trim() || undefined,
+    unitPrice: Math.max(0, Math.round(option.price)),
+    minQty: previousItems[index]?.minQty ?? 0,
+    maxQty: previousItems[index]?.maxQty ?? 1,
+    customerSetsPrice: Boolean(option.customerSetsPrice),
+    plan: option.plan,
+  }));
+  const severalOptions = options.length > 1;
+  for (const item of previousItems) {
+    customerSetItems.delete(item.id);
+    itemSubscriptionPeriods.delete(item.id);
+  }
+  current.name = name;
+  current.description = draft.description.trim();
+  current.durationMinutes = durationMinutes;
+  current.addons = addons;
+  current.questions = questions;
+  current.archetype = current.rental
+    ? current.archetype
+    : severalOptions
+      ? "cart"
+      : addons.length > 0 || questions.length > 0 || written.length > 0
+        ? "configurable"
+        : "simple";
+  current.basePrice = severalOptions ? 0 : Math.max(0, Math.round(draft.basePrice));
+  current.items = severalOptions
+    ? options.map(({ customerSetsPrice: _customerSetsPrice, plan: _plan, ...item }) => item)
+    : [];
+  rememberServiceDraft(current, draft, options);
+  if (written.length > 0) writtenQuestions.set(current.id, written);
+  if (order.length > 0) questionOrder.set(current.id, order);
   store.notify();
-  return service;
+  return current;
 }
 
 /** Lowest meaningful "from" price for a service card. Integer minor units. */

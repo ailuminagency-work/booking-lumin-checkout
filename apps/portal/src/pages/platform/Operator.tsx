@@ -28,7 +28,7 @@ const MANUAL_SCREENS = [
   { to: "/bookings", label: "Bookings", note: "Review requests and progress booking states." },
   { to: "/calendar", label: "Calendar", note: "See scheduled slots and the availability behind them." },
   { to: "/payments", label: "Payments", note: "Review the payment reference attached to a booking." },
-  { to: "/services", label: "Services & Pricing", note: "Review the offerings and prices an action would touch." },
+  { to: "/services", label: "Services", note: "Review the offerings and prices an action would touch." },
 ] as const;
 
 /** Every step of an operator action, and what each one currently needs. */

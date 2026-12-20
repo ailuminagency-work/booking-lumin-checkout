@@ -56,6 +56,12 @@
 .lx-inline-field { display:inline-flex; align-items:center; gap:6px }
 .lx-inline-field input { width:5.5rem; min-height:36px; border:1px solid #e3e5f2; border-radius:9px; padding:4px 8px; background:#fff; color:#1b1747 }
 .lx-inline-prefix { color:#5f6389; font-size:12px; font-weight:600 }
+.lx-row-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.lx-quick-access td { position:sticky; left:0; background:#fff; z-index:1 }
+.lx-quick-access nav, .service-setup-tabs { display:flex; gap:12px; flex-wrap:wrap }
+.lx-quick-access nav { max-width:min(46rem, calc(100vw - 3rem)) }
+.service-setup-tabs { margin:0 0 16px }
+.service-setup-tabs a[aria-current="page"] { font-weight:700 }
 
 .lx-toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px }
 .lx-toolbar input { min-width:min(280px,100%) }

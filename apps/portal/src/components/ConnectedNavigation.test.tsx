@@ -25,7 +25,7 @@ describe("connected sidebar", () => {
     });
     expect(nav.getAllByRole("link").map(link => link.textContent)).toEqual([
       "Home", "Calendar", "Bookings", "Customers", "Leads",
-      "Booking Form", "Services & Pricing", "Availability",
+      "Booking Form", "Services", "Availability",
       "Payments", "Analytics", "Integrations", "Settings",
     ]);
     // Screens with no connected source are not offered.
@@ -36,7 +36,7 @@ describe("connected sidebar", () => {
   it("keeps the five base destinations when nothing more is live", () => {
     const nav = shell("/");
     expect(nav.getAllByRole("link").map(link => link.textContent))
-      .toEqual(["Home", "Bookings", "Booking Form", "Services & Pricing", "Settings"]);
+      .toEqual(["Home", "Bookings", "Booking Form", "Services", "Settings"]);
   });
 
   it("sends Integrations to the connected settings screen and marks only that item current there", () => {

@@ -90,7 +90,7 @@ export function OwnerJourneyPage(props:Props){
       {error?<div className="catalog-message"><p role="alert">{error}</p>
         <button onClick={reload}>Retry</button> <Link to="/embed">All offerings</Link></div>:
        result==='empty'?<div className="catalog-message">Add an individual offering to start a journey. Group packages are not supported yet.
-         {' '}<Link to="/services">Services &amp; Pricing</Link></div>:
+         {' '}<Link to="/services">Services</Link></div>:
        !result||result.service.id!==selected||result.inventory.tenantId!==tenantId.toLowerCase()?<p className="catalog-message" role="status">Loading your offering and form…</p>:
        <Composer key={tenantId+'/'+result.service.id} {...props} {...result} reload={reload}
          website={website} openWebsite={openWebsite} settingsLink={showSettingsLink} choose={service=>select({service})}/>}
@@ -331,7 +331,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       {unit&&<div><dt>Resource</dt><dd>{unit}</dd></div>}
       {pickup&&<div><dt>Pickup</dt><dd>{pickup.name}</dd></div>}
     </dl>
-    <p>Manage authoritative pricing and resources in <Link to="/services">Services &amp; Pricing</Link> and hours in <Link to="/settings/availability">Availability</Link>.</p>
+    <p>Manage authoritative pricing and resources in <Link to="/services">Services</Link> and hours in <Link to="/settings/availability">Availability</Link>.</p>
     <div className="journey-actions"><button type="button" disabled={!dirty} onClick={()=>change(saved)}>Discard changes</button>
       <button type="button" disabled={same(initial,draft)} onClick={()=>change(initial)}>Use profile defaults</button>
       <SettingsLegacyLink shown={settingsLink}/></div>
@@ -384,7 +384,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       {busy||message?<p role="status">{busy||message}</p>:null}
       {error&&<p role="alert">{error}</p>}
       {!fatal&&!!issues.length&&<div role="alert"><strong>Before publishing</strong><ul>{issues.map(v=><li key={v}>{v}</li>)}</ul>
-        <Link to="/services">Services &amp; Pricing</Link> · <Link to="/settings/availability">Availability</Link></div>}
+        <Link to="/services">Services</Link> · <Link to="/settings/availability">Availability</Link></div>}
       {!fatal&&snapshot.publishedIssues.map(v=><p role="alert" key={v}>{v}</p>)}
       {locked&&!fatal&&<><p>Reloading replaces any unsaved changes with the latest saved draft.</p>
         <button type="button" onClick={()=>{edits.delete(key);reload();}}>Reload journey</button></>}

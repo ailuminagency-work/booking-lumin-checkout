@@ -16,6 +16,7 @@ function renderCatalog(store = createStore()) {
         <Routes>
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/services/new" element={<ServiceBuilderPage />} />
+          <Route path="/services/:serviceId/edit" element={<ServiceBuilderPage />} />
           <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
         </Routes>
       </MemoryRouter>
@@ -26,7 +27,7 @@ function renderCatalog(store = createStore()) {
 describe("services and pricing builder", () => {
   it("lists services and prices in columns", () => {
     renderCatalog();
-    expect(screen.getByRole("heading", { name: "Services & Pricing" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Service" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Price" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Duration" })).toBeInTheDocument();
@@ -185,7 +186,7 @@ describe("services and pricing builder", () => {
     expect(screen.getByText("This workspace only. Not saved to a server.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(screen.getByRole("heading", { name: "Services & Pricing" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument();
     const row = screen.getByRole("row", { name: /Interior Detail/ });
     expect(within(row).getByLabelText("Interior Detail price")).toHaveValue("95");
     expect(within(row).getByLabelText("Interior Detail available per day")).toHaveValue("6");
@@ -768,5 +769,29 @@ describe("services and pricing builder", () => {
     );
     expect(created.tenantId).toBe(demoContext.tenantId);
     expect(listServices(demoContext, store).some((service) => service.id === created.id)).toBe(true);
+  });
+
+  it("reopens the same service id in the approved builder and keeps bookings", () => {
+    const store = createStore();
+    renderCatalog(store);
+    fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Cabin clean" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "80" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const created = listServices(demoContext, store).find((service) => service.name === "Cabin clean")!;
+    fireEvent.click(screen.getByRole("link", { name: "Cabin clean" }));
+    expect(screen.getByRole("link", { name: "Setup" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Edit service" }));
+    expect(screen.getByRole("heading", { name: "Setup" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "90" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const saved = listServices(demoContext, store).filter((service) => service.name === "Cabin clean");
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.id).toBe(created.id);
+    expect(saved[0]?.basePrice).toBe(9000);
   });
 });
