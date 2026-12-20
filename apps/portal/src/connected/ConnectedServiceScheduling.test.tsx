@@ -88,6 +88,42 @@ describe('connected selected-service scheduling',()=>{
     expect(screen.queryByRole('link',{name:/Open Booking Journey/})).toBeNull();
     expect(screen.queryByRole('heading',{name:'Booking Journey Composer'})).toBeNull();
   });
+  it('opens a read-only preview that leaves Setup editing and scheduling closed',async()=>{
+    const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue(inventory);
+    const load=vi.fn<RuntimeClient['settings']['calendar']>().mockResolvedValue(calendar);
+    const save=vi.fn<RuntimeClient['settings']['saveCalendar']>();
+    render(<MemoryRouter initialEntries={['/services/'+serviceId+'?preview=1']}>
+      <OwnerInventoryPage role="BUSINESS_OWNER" tenantId={tenant} legacy={()=>null} calendarEnabled journeyEnabled
+        client={{inventory:read,saveInventory:vi.fn(),calendar:load,saveCalendar:save,journey:vi.fn(),saveJourney:vi.fn(),validateJourney:vi.fn()} as unknown as RuntimeClient['settings']}/>
+    </MemoryRouter>);
+    const preview=await screen.findByRole('region',{name:'Read-only preview'});
+    expect(screen.getByRole('heading',{name:'Office clean'})).toBeVisible();
+    expect(preview).toHaveTextContent('Read-only preview. This does not create a booking, hold a time, or take a payment.');
+    expect(preview).toHaveTextContent('$80.00');
+    expect(screen.getByRole('link',{name:'Preview'})).toHaveAttribute('aria-current','page');
+    expect(screen.getByRole('link',{name:'Open Booking Form'})).toHaveAttribute('href','/embed');
+    expect(screen.getByRole('link',{name:'Open Booking Journey'})).toHaveAttribute('href','/services/'+serviceId+'?tab=journey');
+    expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
+    expect(screen.queryByRole('region',{name:'Scheduling'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Save schedule'})).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+  it('keeps a package outline preview without a journey editor',async()=>{
+    const outline:InventoryService={...service,name:'Island weekend',mode:'RESERVATION_GROUP',active:false,price:0,durationMinutes:0};
+    const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue({...inventory,services:[outline]});
+    render(<MemoryRouter initialEntries={['/services/'+serviceId+'?preview=1']}>
+      <OwnerInventoryPage role="BUSINESS_OWNER" tenantId={tenant} legacy={()=>null} journeyEnabled
+        client={{inventory:read,saveInventory:vi.fn(),journey:vi.fn(),saveJourney:vi.fn(),validateJourney:vi.fn()} as unknown as RuntimeClient['settings']}/>
+    </MemoryRouter>);
+    const preview=await screen.findByRole('region',{name:'Read-only preview'});
+    expect(screen.getByRole('heading',{name:'Island weekend'})).toBeVisible();
+    expect(preview).toHaveTextContent('This package outline cannot be activated.');
+    expect(screen.getByRole('link',{name:'Open Booking Form'})).toHaveAttribute('href','/embed');
+    expect(screen.queryByRole('link',{name:'Open Booking Journey'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
+    expect(screen.queryByRole('heading',{name:'Booking Journey Composer'})).toBeNull();
+  });
   it('keeps the Availability link until the calendar editor is enabled',async()=>{
     const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue(inventory);
     render(<MemoryRouter initialEntries={['/services/'+serviceId]}>
