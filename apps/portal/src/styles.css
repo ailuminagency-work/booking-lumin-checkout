@@ -1375,6 +1375,59 @@ fieldset.form-stack > button:disabled {
   .workspace-grid,.dashboard-columns { padding:5px; gap:5px }
   .week-grid { overflow-x:auto }
 }
+@media (max-width:860px) {
+  .booking-studio .week-grid {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+  .booking-studio .week-day {
+    display: grid;
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+    gap: 8px;
+    align-items: stretch;
+  }
+  .booking-studio .week-day-name {
+    margin: 0;
+    padding-top: 8px;
+    text-align: left;
+  }
+  .booking-studio .week-day-track { height: 120px; }
+  .booking-studio .window-block {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 8px;
+    font-size: 0.78rem;
+  }
+  .booking-studio .window-time,
+  .booking-studio .window-cap,
+  .booking-studio .window-svc { display: inline; }
+  .booking-studio .availability-overrides .data-table,
+  .booking-studio .availability-overrides .data-table tbody,
+  .booking-studio .availability-overrides .data-table tr,
+  .booking-studio .availability-overrides .data-table td { display: block; width: 100%; }
+  .booking-studio .availability-overrides .data-table thead { display: none; }
+  .booking-studio .availability-overrides .data-table tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .booking-studio .availability-overrides .data-table td,
+  .booking-studio .availability-overrides .data-table td.num {
+    border: 0;
+    padding: 4px 12px;
+    overflow-wrap: normal;
+    text-align: left !important;
+  }
+  .booking-studio .availability-overrides .data-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 650;
+    margin-bottom: 2px;
+  }
+}
 @media (prefers-reduced-motion:reduce) {
   .booking-studio * { scroll-behavior:auto!important; transition:none!important }
 }

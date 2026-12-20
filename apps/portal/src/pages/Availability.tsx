@@ -111,7 +111,7 @@ export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
         {overrides.length === 0 ? (
           <EmptyState title="No overrides" hint="Closed days and special hours appear here." />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap availability-overrides">
             <table className="data-table">
               <thead>
                 <tr>
@@ -126,16 +126,16 @@ export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
               <tbody>
                 {overrides.map((o) => (
                   <tr key={o.id}>
-                    <td>{o.date}</td>
-                    <td>
+                    <td data-label="Date">{o.date}</td>
+                    <td data-label="Kind">
                       <span className={`badge override-${o.kind}`}>{o.kind === "closed" ? "Closed" : "Special hours"}</span>
                     </td>
-                    <td>
+                    <td data-label="Window">
                       {o.kind === "open" && o.startMinute !== undefined && o.endMinute !== undefined
                         ? `${minuteLabel(o.startMinute)}–${minuteLabel(o.endMinute)}`
                         : "—"}
                     </td>
-                    <td className="num">{o.capacity ?? "—"}</td>
+                    <td className="num" data-label="Capacity">{o.capacity ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

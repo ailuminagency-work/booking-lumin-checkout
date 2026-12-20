@@ -25,6 +25,26 @@ function renderCatalog(store = createStore()) {
 }
 
 describe("services and pricing builder", () => {
+  it("shows the existing schedule controls on the selected service", () => {
+    const store = createStore();
+    const service = listServices(demoContext, store).find((row) => row.name === "Standard Consultation")!;
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <MemoryRouter initialEntries={[`/services/${service.id}`]}>
+          <Routes>
+            <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    const scheduling = screen.getByRole("region", { name: "Scheduling" });
+    expect(within(scheduling).getByText("Lead time")).toBeInTheDocument();
+    expect(within(scheduling).getByRole("heading", { name: "Weekly windows" })).toBeInTheDocument();
+    expect(within(scheduling).getByRole("heading", { name: "Date overrides" })).toBeInTheDocument();
+    expect(scheduling).not.toHaveTextContent("until those editors");
+    expect(screen.getByRole("link", { name: "Open Availability" })).toHaveAttribute("href", "/calendar/availability");
+  });
+
   it("lists services and prices in columns", () => {
     renderCatalog();
     expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument();
