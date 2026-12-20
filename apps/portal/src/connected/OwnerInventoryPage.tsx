@@ -18,6 +18,16 @@ type PhotoRetry={cover:Cover;notes:boolean};
 const journeyPath=(id:string,notes=false)=>'/services/'+encodeURIComponent(id)+'?tab=journey'+(notes?'&notes=1&service='+encodeURIComponent(id):'');
 const journeyClient=(client:CatalogProps['client']):client is CatalogProps['client']&JourneyClient=>
   typeof client.journey==='function'&&typeof client.saveJourney==='function'&&typeof client.validateJourney==='function';
+function searchEntries(search:string){
+  const params=new URLSearchParams(search.startsWith('?')?search.slice(1):search);
+  params.delete('notes');
+  return [...params.entries()].sort((left,right)=>left[0].localeCompare(right[0])||left[1].localeCompare(right[1])).map(pair=>pair.join('=')).join('&');
+}
+function notesQueryOnly(before:string,after:string){
+  const previous=new URLSearchParams(before.startsWith('?')?before.slice(1):before);
+  const next=new URLSearchParams(after.startsWith('?')?after.slice(1):after);
+  return previous.get('notes')==='1'&&!next.has('notes')&&searchEntries(before)===searchEntries(after);
+}
 type Item=InventoryService|InventoryResource|InventoryCategory;
 type Failure={message:string;reload?:boolean};
 const failed=(e:unknown,localDraft=false):Failure=>{
@@ -144,9 +154,13 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
     setFailure(previous=>previous?.reload?previous:undefined);
     if(!creating)document.querySelector<HTMLElement>('.owner-inventory h1')?.focus();
   },[path]);
+  const previousSearch=useRef(location.search);
   useEffect(()=>{
-    if(previewTab||journeyTab)setEdit(undefined);
-  },[previewTab,journeyTab]);
+    const before=previousSearch.current;
+    previousSearch.current=location.search;
+    if(before===location.search||notesQueryOnly(before,location.search))return;
+    setEdit(undefined);
+  },[location.search]);
   useEffect(()=>{if(edit)document.querySelector<HTMLElement>('.owner-inventory input[name=name]')?.focus();},[edit,data]);
   useEffect(()=>{
     if(!editingService||!detail||edit)return;

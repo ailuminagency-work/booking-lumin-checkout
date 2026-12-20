@@ -126,6 +126,42 @@ describe('connected selected-service scheduling',()=>{
     expect(screen.queryByRole('button',{name:'Save service'})).toBeNull();
     expect(screen.queryByRole('heading',{name:'Setup'})).toBeNull();
   });
+  it('closes the service editor when Back restores the scheduling query',async()=>{
+    const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue(inventory);
+    function Back(){const navigate=useNavigate();return <button type="button" onClick={()=>navigate(-1)}>Go back</button>;}
+    render(<MemoryRouter initialEntries={['/services/'+serviceId+'?section=scheduling']}>
+      <Back/>
+      <OwnerInventoryPage role="BUSINESS_OWNER" tenantId={tenant} legacy={()=>null}
+        client={{inventory:read,saveInventory:vi.fn()} as unknown as RuntimeClient['settings']}/>
+    </MemoryRouter>);
+    expect(await screen.findByRole('region',{name:'Scheduling'})).toBeVisible();
+    fireEvent.click(screen.getByRole('link',{name:'Setup'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
+    expect(await screen.findByRole('heading',{name:'Setup'})).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Go back'}));
+    expect(await screen.findByRole('region',{name:'Scheduling'})).toBeVisible();
+    expect(screen.getByText('Scheduling for this service is shown here.')).toBeVisible();
+    expect(screen.queryByRole('button',{name:'Save service'})).toBeNull();
+    expect(screen.queryByRole('heading',{name:'Setup'})).toBeNull();
+  });
+  it('closes the service editor when Back restores a package outline query',async()=>{
+    const outline:InventoryService={...service,name:'Island weekend',mode:'RESERVATION_GROUP',active:false,price:0,durationMinutes:0};
+    const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue({...inventory,services:[outline]});
+    function Back(){const navigate=useNavigate();return <button type="button" onClick={()=>navigate(-1)}>Go back</button>;}
+    render(<MemoryRouter initialEntries={['/services/'+serviceId+'?tab=journey']}>
+      <Back/>
+      <OwnerInventoryPage role="BUSINESS_OWNER" tenantId={tenant} legacy={()=>null} journeyEnabled
+        client={{inventory:read,saveInventory:vi.fn(),journey:vi.fn(),saveJourney:vi.fn(),validateJourney:vi.fn()} as unknown as RuntimeClient['settings']}/>
+    </MemoryRouter>);
+    expect(await screen.findByRole('region',{name:'Scheduling'})).toHaveTextContent('A package outline has no schedule');
+    fireEvent.click(screen.getByRole('link',{name:'Setup'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
+    expect(await screen.findByRole('heading',{name:'Setup'})).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Go back'}));
+    expect(await screen.findByRole('button',{name:'Edit'})).toBeVisible();
+    expect(screen.queryByRole('button',{name:'Save service'})).toBeNull();
+    expect(screen.getByRole('region',{name:'Scheduling'})).toHaveTextContent('A package outline has no schedule');
+  });
   it('keeps a package outline preview without a journey editor',async()=>{
     const outline:InventoryService={...service,name:'Island weekend',mode:'RESERVATION_GROUP',active:false,price:0,durationMinutes:0};
     const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue({...inventory,services:[outline]});
