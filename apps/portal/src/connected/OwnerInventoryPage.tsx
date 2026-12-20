@@ -143,7 +143,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
     setSaved(previous=>previous===path?previous:'');
     setFailure(previous=>previous?.reload?previous:undefined);
     if(!creating)document.querySelector<HTMLElement>('.owner-inventory h1')?.focus();
-  },[path]);
+  },[path,location.search]);
   useEffect(()=>{if(edit)document.querySelector<HTMLElement>('.owner-inventory input[name=name]')?.focus();},[edit,data]);
   useEffect(()=>{
     if(!editingService||!detail||edit)return;
@@ -258,7 +258,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
     </button>;
   const items:Item[]=!data?[]:resources?data.resources:categories?data.categories:data.services;
   const found=items.filter(s=>(filter==='all'||s.active===(filter==='active'))&&s.name.toLowerCase().includes(query.trim().toLowerCase()));
-  const editor:EditTarget|undefined=creating?{action:'service'}:edit;
+  const editor:EditTarget|undefined=creating?{action:'service'}:previewTab||journeyTab?undefined:edit;
   return <section className="owner-catalog owner-inventory">
     <header className="catalog-header"><div><p className="catalog-kicker">{localDraft?"Auto detailing · Browser drafts":"Business catalog"}</p>
       <h1 tabIndex={-1}>{detail?.name??resourceDetail?.name??(creating?'New offering':resourcePath?'Resource detail':resources?'Resources':categories?'Categories':localDraft?'Services & Prices':'Services')}</h1>

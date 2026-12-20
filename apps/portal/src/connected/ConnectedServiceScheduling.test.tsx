@@ -1,6 +1,6 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
-import {MemoryRouter} from 'react-router-dom';
+import {MemoryRouter,useNavigate} from 'react-router-dom';
 import {OwnerCalendar,type InventoryService,type OwnerInventory} from '@lumin/contracts';
 import type {RuntimeClient} from '@lumin/runtime-client';
 import {OwnerInventoryPage} from './OwnerInventoryPage';
@@ -108,6 +108,23 @@ describe('connected selected-service scheduling',()=>{
     expect(screen.queryByRole('button',{name:'Save schedule'})).toBeNull();
     expect(load).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
+  });
+  it('keeps the read-only preview after Setup, Edit, and Back',async()=>{
+    const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue(inventory);
+    function Back(){const navigate=useNavigate();return <button type="button" onClick={()=>navigate(-1)}>Go back</button>;}
+    render(<MemoryRouter initialEntries={['/services/'+serviceId+'?preview=1']}>
+      <Back/>
+      <OwnerInventoryPage role="BUSINESS_OWNER" tenantId={tenant} legacy={()=>null}
+        client={{inventory:read,saveInventory:vi.fn()} as unknown as RuntimeClient['settings']}/>
+    </MemoryRouter>);
+    expect(await screen.findByRole('region',{name:'Read-only preview'})).toBeVisible();
+    fireEvent.click(screen.getByRole('link',{name:'Setup'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
+    expect(await screen.findByRole('heading',{name:'Setup'})).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Go back'}));
+    expect(await screen.findByRole('region',{name:'Read-only preview'})).toBeVisible();
+    expect(screen.queryByRole('button',{name:'Save service'})).toBeNull();
+    expect(screen.queryByRole('heading',{name:'Setup'})).toBeNull();
   });
   it('keeps a package outline preview without a journey editor',async()=>{
     const outline:InventoryService={...service,name:'Island weekend',mode:'RESERVATION_GROUP',active:false,price:0,durationMinutes:0};
