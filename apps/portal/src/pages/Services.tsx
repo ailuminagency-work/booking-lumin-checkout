@@ -8,6 +8,7 @@ import { fmtMoney } from "../data/i18n";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import { syncEmbedCatalogFromStore } from "../demo-embed/catalog";
 import { DemoBookingJourneyPage } from "./platform/DemoBookingJourneyPage";
+import { AvailabilitySchedule } from "./Availability";
 import "./platform/platform.css";
 
 function priceIsStartingAmount(service: { archetype: string; items: unknown[]; questions: { choices: unknown[] }[] }): boolean {
@@ -177,20 +178,20 @@ function ServiceListRows({
   return (
     <>
       <tr className={service.active ? "" : "service-inactive"}>
-        <td>
+        <td data-label="Service">
           <ServiceTitle ctx={ctx} store={store} service={service} />
         </td>
-        <td className="num">
+        <td className="num" data-label="Price">
           <ServicePriceField ctx={ctx} store={store} tenant={tenant} service={service} />
         </td>
-        <td className="num">
+        <td className="num" data-label="Duration">
           <ServiceDurationField ctx={ctx} store={store} service={service} />
         </td>
-        <td>
+        <td data-label="Availability">
           <ServiceAvailabilityField ctx={ctx} store={store} service={service} />
         </td>
-        <td>{ARCHETYPE_LABELS[service.archetype]}</td>
-        <td>
+        <td data-label="Pricing model">{ARCHETYPE_LABELS[service.archetype]}</td>
+        <td data-label="Status">
           <LxPill tone={service.active ? "green" : "grey"}>{service.active ? "Active" : "Inactive"}</LxPill>
         </td>
         <td>
@@ -541,16 +542,15 @@ export function ServiceDetailPage() {
       </section>
       <section className="panel" aria-label="Scheduling" id="service-scheduling">
         <div className="panel-header"><h2>Scheduling</h2></div>
-        <p>
-          Daily availability {serviceAvailablePerDay(ctx, service.id, store) ?? "not set"}.
-          Business hours stay on Calendar. Service hours and exceptions stay on Availability until those editors are composed here.
-        </p>
+        <ServiceAvailabilityField ctx={ctx} store={store} service={service} />
+        <p>Business hours stay on Calendar. Weekly windows and date exceptions below are the same controls as Availability.</p>
+        <AvailabilitySchedule serviceId={service.id} />
         <p>
           <Link to="/calendar/availability">Open Availability</Link>
           {" · "}
           <Link to="/calendar">Open Calendar</Link>
         </p>
-        {section === "scheduling" ? <p role="status">Scheduling for this service uses the existing Availability and Calendar screens.</p> : null}
+        {section === "scheduling" ? <p role="status">Scheduling for this service uses the weekly windows and daily availability shown here.</p> : null}
       </section>
       <section className="panel" aria-label="Additional settings">
         <div className="panel-header"><h2>Additional settings</h2></div>

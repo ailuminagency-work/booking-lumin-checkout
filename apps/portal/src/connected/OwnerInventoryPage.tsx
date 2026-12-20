@@ -343,7 +343,12 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,localDraft=false,o
                 <Summary data={data} item={detail} detail/></div>
               <ServiceReadiness data={data} item={detail}/>
             </div>
-            <p><Link to="/settings/availability">Scheduling</Link> · Business hours stay on Calendar.</p>
+            <section className="inventory-detail" aria-label="Scheduling">
+              <h2>Scheduling</h2>
+              <p>{detail.durationMinutes} minutes · capacity {detail.capacity} · turnaround {detail.turnaroundMinutes} minutes.</p>
+              <p>Business hours stay on Calendar. Service hours, exceptions, and capacity stay on Availability.</p>
+              <p><Link to="/settings/availability">Open Availability</Link> · <Link to="/calendar">Open Calendar</Link></p>
+            </section>
             <p className="inventory-boundary">Catalog activation, availability scheduling and the published booking Journey are separate steps. Editing here never rewrites an existing reservation or quote.</p></>:
             <p role="alert">This offering was not found in your business.</p>}
         </div>)}

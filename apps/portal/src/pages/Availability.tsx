@@ -12,18 +12,20 @@ const GRID_START = 420;
 const GRID_END = 1200;
 const GRID_SPAN = GRID_END - GRID_START;
 
-export function AvailabilityPage() {
+export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
   const { ctx, store } = usePortal();
-  const rules = listAvailabilityRules(ctx, store);
+  const rules = listAvailabilityRules(ctx, store).filter((rule) => !serviceId || !rule.serviceId || rule.serviceId === serviceId);
   const overrides = listAvailabilityOverrides(ctx, store);
   const policy = getSchedulingPolicy(ctx, store);
 
   return (
     <div>
+      {serviceId ? null : (
       <PageHeader
         title="Availability"
         subtitle="Weekly booking windows in the business timezone. When no window matches, no slots are offered."
       />
+      )}
 
       <section className="panel" aria-label="Scheduling policy">
         <div className="panel-header">
@@ -143,4 +145,8 @@ export function AvailabilityPage() {
       </section>
     </div>
   );
+}
+
+export function AvailabilityPage() {
+  return <AvailabilitySchedule />;
 }
