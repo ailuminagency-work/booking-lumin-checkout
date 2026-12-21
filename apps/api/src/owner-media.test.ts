@@ -207,4 +207,119 @@ describe('filesystem media durability', () => {
     await expect(api.write(owner, tenant, {action: 'delete', assetId})).rejects.toMatchObject({code: 'INTERNAL_ERROR'});
     expect((await api.content(owner, tenant, assetId)).contentBase64).toBe(png);
   });
+
+  it('reports a committed filesystem delete even if leftover cleanup fails', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'lumin-owner-media-fs-'));
+    roots.push(root);
+    const storage = createPersistentMediaStorageProvider({root});
+    const failing = {
+      ...storage,
+      async delete(tenantId: string, key: string) {
+        await storage.delete(tenantId, key);
+        throw new Error('cleanup failed');
+      },
+    };
+    const assets: Array<Record<string, unknown>> = [];
+    const query = async (sql: string, params: unknown[] = []) => {
+      if (sql === 'begin' || sql === 'commit' || sql === 'rollback' || sql.startsWith('set local') || sql.includes('pg_advisory_')) return {rows: [], rowCount: 0};
+      if (sql.includes('from public.tenant_members')) return {rows: [{role: 'BUSINESS_OWNER'}], rowCount: 1};
+      if (sql.includes('insert into public.media_assets')) {
+        const now = new Date().toISOString();
+        assets.push({
+          id: params[0], tenant_id: params[1], kind: params[2], storage_key: params[3], mime_type: params[4],
+          bytes: params[5], alt_text: params[6] ?? null, created_at: now, updated_at: now,
+        });
+        return {rows: [], rowCount: 1};
+      }
+      if (sql.includes('order by')) return {rows: assets.filter((asset) => asset.tenant_id === params[0]), rowCount: assets.length};
+      if (sql.startsWith('select') && sql.includes('from public.media_assets')) {
+        const row = assets.find((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
+        return {rows: row ? [row] : [], rowCount: row ? 1 : 0};
+      }
+      if (sql.startsWith('delete from public.media_assets')) {
+        const index = assets.findIndex((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
+        if (index >= 0) assets.splice(index, 1);
+        return {rows: [], rowCount: index >= 0 ? 1 : 0};
+      }
+      return {rows: [], rowCount: 0};
+    };
+    const api = createOwnerMediaApi({connect: async () => ({query, release() {}})} as unknown as Pool, failing);
+    const uploaded = await api.write(owner, tenant, {action: 'upload', mimeType: 'image/png', contentBase64: png});
+    const removed = await api.write(owner, tenant, {action: 'delete', assetId: uploaded.assets[0]!.id});
+    expect(removed.assets).toHaveLength(0);
+  });
+
+  it('does not let a delayed cleanup delete an image written back to the previous key', async () => {
+    const fail = {update: false, commit: false};
+    const {api, storage} = await filesystemApi(fail);
+    const uploaded = await api.write(owner, tenant, {action: 'upload', mimeType: 'image/png', altText: 'Cover', contentBase64: png});
+    const assetId = uploaded.assets[0]!.id;
+    const jpeg = Buffer.from('ffd8ffe000104a464946', 'hex').toString('base64');
+    await api.write(owner, tenant, {action: 'replace', assetId, mimeType: 'image/jpeg', contentBase64: jpeg});
+    await api.write(owner, tenant, {action: 'replace', assetId, mimeType: 'image/png', contentBase64: png});
+    const pngKey = `t/${tenant}/assets/${assetId}/original.png`;
+    expect((await api.content(owner, tenant, assetId)).contentBase64).toBe(png);
+    expect(await storage.get(tenant, pngKey)).toBeTruthy();
+  });
+
+  it('keeps the later image when two filesystem replaces overlap', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'lumin-owner-media-fs-'));
+    roots.push(root);
+    const storage = createPersistentMediaStorageProvider({root});
+    const assets: Array<Record<string, unknown>> = [];
+    const held = new Map<string, Promise<void>>();
+    const releaseLock = new Map<string, () => void>();
+    const query = async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('pg_advisory_lock')) {
+        const key = `${params[0]}:${params[1]}`;
+        while (held.has(key)) await held.get(key);
+        let release = () => {};
+        held.set(key, new Promise<void>((resolve) => { release = resolve; }));
+        releaseLock.set(key, release);
+        return {rows: [], rowCount: 0};
+      }
+      if (sql.includes('pg_advisory_unlock')) {
+        const key = `${params[0]}:${params[1]}`;
+        releaseLock.get(key)?.();
+        held.delete(key);
+        releaseLock.delete(key);
+        return {rows: [], rowCount: 0};
+      }
+      if (sql === 'begin' || sql === 'commit' || sql === 'rollback' || sql.startsWith('set local')) return {rows: [], rowCount: 0};
+      if (sql.includes('from public.tenant_members')) return {rows: [{role: 'BUSINESS_OWNER'}], rowCount: 1};
+      if (sql.includes('insert into public.media_assets')) {
+        const now = new Date().toISOString();
+        assets.push({
+          id: params[0], tenant_id: params[1], kind: params[2], storage_key: params[3], mime_type: params[4],
+          bytes: params[5], alt_text: params[6] ?? null, created_at: now, updated_at: now,
+        });
+        return {rows: [], rowCount: 1};
+      }
+      if (sql.includes('order by')) return {rows: assets.filter((asset) => asset.tenant_id === params[0]), rowCount: assets.length};
+      if (sql.startsWith('select') && sql.includes('from public.media_assets')) {
+        const row = assets.find((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
+        return {rows: row ? [row] : [], rowCount: row ? 1 : 0};
+      }
+      if (sql.startsWith('update public.media_assets')) {
+        const row = assets.find((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
+        if (row) {
+          row.storage_key = params[2];
+          row.mime_type = params[3];
+          row.bytes = params[4];
+        }
+        return {rows: [], rowCount: row ? 1 : 0};
+      }
+      return {rows: [], rowCount: 0};
+    };
+    const api = createOwnerMediaApi({connect: async () => ({query, release() {}})} as unknown as Pool, storage);
+    const uploaded = await api.write(owner, tenant, {action: 'upload', mimeType: 'image/png', contentBase64: png});
+    const assetId = uploaded.assets[0]!.id;
+    const jpeg = Buffer.from('ffd8ffe000104a464946', 'hex').toString('base64');
+    await Promise.all([
+      api.write(owner, tenant, {action: 'replace', assetId, mimeType: 'image/jpeg', contentBase64: jpeg}),
+      api.write(owner, tenant, {action: 'replace', assetId, mimeType: 'image/png', contentBase64: replacement}),
+    ]);
+    const content = await api.content(owner, tenant, assetId);
+    expect([jpeg, replacement]).toContain(content.contentBase64);
+  });
 });
