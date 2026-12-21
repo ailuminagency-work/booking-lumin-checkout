@@ -162,7 +162,7 @@ describe('filesystem media durability', () => {
       }
       if (sql.includes('order by')) return {rows: assets.filter((asset) => asset.tenant_id === params[0]), rowCount: assets.length};
       if (sql.startsWith('select') && sql.includes('from public.media_assets')) {
-        if (fail.liveRead && sql === 'select storage_key from public.media_assets where tenant_id = $1 and id = $2') {
+        if (fail.liveRead && sql.startsWith('select storage_key, mime_type, bytes, updated_at from public.media_assets') && !sql.includes('for update')) {
           throw Object.assign(new Error('live key read failed'), {code: '40001'});
         }
         const row = assets.find((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
@@ -175,6 +175,7 @@ describe('filesystem media durability', () => {
           row.storage_key = params[2];
           row.mime_type = params[3];
           row.bytes = params[4];
+          row.updated_at = new Date().toISOString();
         }
         return {rows: [], rowCount: row ? 1 : 0};
       }
@@ -212,6 +213,20 @@ describe('filesystem media durability', () => {
       .rejects.toMatchObject({code: 'INTERNAL_ERROR'});
     fail.liveRead = false;
     expect((await api.content(owner, tenant, assetId)).contentBase64).toBe(png);
+  });
+
+  it('does not restore old bytes when a replace commit may already have succeeded', async () => {
+    const fail = {update: false, commit: false, liveRead: false};
+    const {api} = await filesystemApi(fail);
+    const uploaded = await api.write(owner, tenant, {action: 'upload', mimeType: 'image/png', contentBase64: png});
+    const assetId = uploaded.assets[0]!.id;
+    fail.commit = true;
+    fail.liveRead = true;
+    await expect(api.write(owner, tenant, {action: 'replace', assetId, mimeType: 'image/png', contentBase64: replacement}))
+      .rejects.toMatchObject({code: 'INTERNAL_ERROR'});
+    fail.commit = false;
+    fail.liveRead = false;
+    expect((await api.content(owner, tenant, assetId)).contentBase64).toBe(replacement);
   });
 
   it('discards a pooled connection when the media lock cannot be released', async () => {
@@ -358,6 +373,7 @@ describe('filesystem media durability', () => {
           row.storage_key = params[2];
           row.mime_type = params[3];
           row.bytes = params[4];
+          row.updated_at = new Date().toISOString();
         }
         return {rows: [], rowCount: row ? 1 : 0};
       }

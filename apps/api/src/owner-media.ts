@@ -160,6 +160,7 @@ export function createPostgresMediaStorage(db: Queryable): MediaStorageProvider 
 
 type MediaWriteHooks = {
   compensate?: () => Promise<void>;
+  confirmCommit?: () => Promise<'committed' | 'rolled_back' | 'unknown'>;
   afterCommit?: () => Promise<void>;
   unlock?: () => Promise<void>;
 };
@@ -173,17 +174,25 @@ async function lockExternalAsset(client: PoolClient, tenantId: string, assetId: 
   await client.query('select pg_advisory_lock(hashtext($1), hashtext($2))', [tenantId, assetId]);
 }
 
-async function liveStorageKey(client: PoolClient, tenantId: string, assetId: string) {
+async function liveAsset(client: PoolClient, tenantId: string, assetId: string) {
   await client.query('begin');
   try {
     await client.query('set local role service_role');
-    const row = (await client.query('select storage_key from public.media_assets where tenant_id = $1 and id = $2', [tenantId, assetId])).rows[0];
+    const row = (await client.query(
+      'select storage_key, mime_type, bytes, updated_at from public.media_assets where tenant_id = $1 and id = $2',
+      [tenantId, assetId],
+    )).rows[0] as {storage_key: string; mime_type: string; bytes: number; updated_at: Date | string} | undefined;
     await client.query('commit');
-    return typeof row?.storage_key === 'string' ? row.storage_key : undefined;
+    return row;
   } catch (error) {
     await client.query('rollback').catch(() => {});
     throw error;
   }
+}
+
+async function liveStorageKey(client: PoolClient, tenantId: string, assetId: string) {
+  const row = await liveAsset(client, tenantId, assetId);
+  return typeof row?.storage_key === 'string' ? row.storage_key : undefined;
 }
 
 export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider): OwnerMediaApi {
@@ -191,20 +200,36 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
     const client = await pool.connect();
     const hooks: MediaWriteHooks = {};
     let committed = false;
+    let commitAttempted = false;
     let broken = false;
+    let result: T | undefined;
     try {
       await client.query('begin');
       await client.query("set local statement_timeout='8s'");
       await client.query('set local role service_role');
       const [owner, tenantId] = await requireOwner(client, actor, tenant);
-      const result = await work(client, owner, tenantId, storage ?? createPostgresMediaStorage(client), hooks);
+      result = await work(client, owner, tenantId, storage ?? createPostgresMediaStorage(client), hooks);
+      commitAttempted = true;
       await client.query('commit');
       committed = true;
       // Metadata is already durable. A leftover object is safer than reporting a committed change as failed.
       if (hooks.afterCommit) await hooks.afterCommit().catch(() => {});
       return result;
     } catch (error) {
-      if (!committed) {
+      if (!committed && commitAttempted && hooks.confirmCommit) {
+        broken = true;
+        const outcome = await hooks.confirmCommit().catch(() => 'unknown' as const);
+        if (outcome === 'committed') {
+          committed = true;
+          if (hooks.afterCommit) await hooks.afterCommit().catch(() => {});
+          return result as T;
+        }
+        if (outcome === 'rolled_back') {
+          await client.query('rollback').catch(() => { broken = true; });
+          if (hooks.compensate) await hooks.compensate().catch(() => {});
+        }
+        // An unknown commit outcome must not restore old bytes over a replacement that may already be committed.
+      } else if (!committed) {
         await client.query('rollback').catch(() => { broken = true; });
         if (hooks.compensate) await hooks.compensate().catch(() => {});
       }
@@ -241,7 +266,14 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
         const id = randomUUID();
         const key = assetStorageKey(tenantId, id, extFor(body.mimeType));
         await store.put(tenantId, key, bytes, {contentType: body.mimeType});
-        if (external) hooks.compensate = () => store.delete(tenantId, key);
+        if (external) {
+          hooks.compensate = () => store.delete(tenantId, key);
+          hooks.confirmCommit = async () => {
+            const live = await liveAsset(client, tenantId, id);
+            if (!live) return 'rolled_back';
+            return live.storage_key === key ? 'committed' : 'unknown';
+          };
+        }
         try {
           await client.query(
             `insert into public.media_assets(id, tenant_id, kind, storage_key, mime_type, bytes, alt_text)
@@ -255,18 +287,26 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
       } else if (body.action === 'replace') {
         const bytes = decodeImage(body.mimeType, body.contentBase64);
         if (external) await lockExternalAsset(client, tenantId, body.assetId, hooks);
-        const current = (await client.query('select storage_key, mime_type from public.media_assets where tenant_id = $1 and id = $2 for update', [tenantId, body.assetId])).rows[0];
+        const current = (await client.query('select storage_key, mime_type, bytes, updated_at from public.media_assets where tenant_id = $1 and id = $2 for update', [tenantId, body.assetId])).rows[0];
         if (!current) throw new FlowError('NOT_AVAILABLE');
         const key = assetStorageKey(tenantId, body.assetId, extFor(body.mimeType));
         const previous = external ? await store.get(tenantId, current.storage_key) : undefined;
         await store.put(tenantId, key, bytes, {contentType: body.mimeType});
         if (external) {
+          hooks.confirmCommit = async () => {
+            const live = await liveAsset(client, tenantId, body.assetId);
+            if (!live) return 'unknown';
+            const sameStamp = new Date(String(live.updated_at)).toISOString() === new Date(String(current.updated_at)).toISOString();
+            if (live.storage_key === key && live.mime_type === body.mimeType && Number(live.bytes) === bytes.byteLength && !sameStamp) return 'committed';
+            if (live.storage_key === current.storage_key && live.mime_type === current.mime_type && Number(live.bytes) === Number(current.bytes) && sameStamp) return 'rolled_back';
+            return 'unknown';
+          };
           hooks.compensate = async () => {
             let live = current.storage_key;
             try {
               live = await liveStorageKey(client, tenantId, body.assetId) ?? current.storage_key;
             } catch {
-              // The asset lock is still held, so a failed read cannot mean another writer replaced this image.
+              // Commit was not attempted, so a failed read cannot mean this replacement was committed.
               live = current.storage_key;
             }
             if (live !== current.storage_key) return;
@@ -291,8 +331,10 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
         if (external) await lockExternalAsset(client, tenantId, body.assetId, hooks);
         const current = (await client.query('select storage_key from public.media_assets where tenant_id = $1 and id = $2 for update', [tenantId, body.assetId])).rows[0];
         if (!current) throw new FlowError('NOT_AVAILABLE');
-        if (external) hooks.afterCommit = () => store.delete(tenantId, current.storage_key);
-        else await store.delete(tenantId, current.storage_key);
+        if (external) {
+          hooks.afterCommit = () => store.delete(tenantId, current.storage_key);
+          hooks.confirmCommit = async () => (await liveAsset(client, tenantId, body.assetId)) ? 'rolled_back' : 'committed';
+        } else await store.delete(tenantId, current.storage_key);
         await client.query('delete from public.media_assets where tenant_id = $1 and id = $2', [tenantId, body.assetId]);
       }
       return listAssets(client, tenantId);
