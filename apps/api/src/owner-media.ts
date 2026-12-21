@@ -174,6 +174,10 @@ async function lockExternalAsset(client: PoolClient, tenantId: string, assetId: 
   await client.query('select pg_advisory_lock(hashtext($1), hashtext($2))', [tenantId, assetId]);
 }
 
+function mediaStamp(value: Date | string) {
+  return (value instanceof Date ? value : new Date(value)).getTime();
+}
+
 async function liveAsset(client: PoolClient, tenantId: string, assetId: string) {
   await client.query('begin');
   try {
@@ -296,9 +300,12 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
           hooks.confirmCommit = async () => {
             const live = await liveAsset(client, tenantId, body.assetId);
             if (!live) return 'unknown';
-            const sameStamp = new Date(String(live.updated_at)).toISOString() === new Date(String(current.updated_at)).toISOString();
-            if (live.storage_key === key && live.mime_type === body.mimeType && Number(live.bytes) === bytes.byteLength && !sameStamp) return 'committed';
-            if (live.storage_key === current.storage_key && live.mime_type === current.mime_type && Number(live.bytes) === Number(current.bytes) && sameStamp) return 'rolled_back';
+            const matchesReplacement = live.storage_key === key && live.mime_type === body.mimeType && Number(live.bytes) === bytes.byteLength;
+            const matchesPrevious = live.storage_key === current.storage_key && live.mime_type === current.mime_type && Number(live.bytes) === Number(current.bytes);
+            const replacementDiffers = key !== current.storage_key || body.mimeType !== current.mime_type || bytes.byteLength !== Number(current.bytes);
+            // A later timestamp is required when type and size did not change. Date text drops milliseconds.
+            if (matchesReplacement && (replacementDiffers || mediaStamp(live.updated_at) > mediaStamp(current.updated_at))) return 'committed';
+            if (matchesPrevious && replacementDiffers) return 'rolled_back';
             return 'unknown';
           };
           hooks.compensate = async () => {
