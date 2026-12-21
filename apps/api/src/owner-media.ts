@@ -166,10 +166,11 @@ type MediaWriteHooks = {
 
 async function lockExternalAsset(client: PoolClient, tenantId: string, assetId: string, hooks: MediaWriteHooks) {
   if (hooks.unlock) return;
-  await client.query('select pg_advisory_lock(hashtext($1), hashtext($2))', [tenantId, assetId]);
+  // Register unlock before the wait. A timed-out lock request can still leave the session holding the lock.
   hooks.unlock = async () => {
     await client.query('select pg_advisory_unlock(hashtext($1), hashtext($2))', [tenantId, assetId]);
   };
+  await client.query('select pg_advisory_lock(hashtext($1), hashtext($2))', [tenantId, assetId]);
 }
 
 async function liveStorageKey(client: PoolClient, tenantId: string, assetId: string) {
@@ -190,6 +191,7 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
     const client = await pool.connect();
     const hooks: MediaWriteHooks = {};
     let committed = false;
+    let broken = false;
     try {
       await client.query('begin');
       await client.query("set local statement_timeout='8s'");
@@ -203,15 +205,16 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
       return result;
     } catch (error) {
       if (!committed) {
-        await client.query('rollback').catch(() => {});
+        await client.query('rollback').catch(() => { broken = true; });
         if (hooks.compensate) await hooks.compensate().catch(() => {});
       }
       if (error instanceof FlowError) throw error;
       const code = (error as {code?: string}).code;
       throw new FlowError(code === '42501' ? 'FORBIDDEN' : code === '23505' ? 'CONFLICT' : 'INTERNAL_ERROR');
     } finally {
-      if (hooks.unlock) await hooks.unlock().catch(() => {});
-      client.release();
+      if (hooks.unlock) await hooks.unlock().catch(() => { broken = true; });
+      // A pooled session keeps a session advisory lock. Discard the connection if unlock did not run.
+      client.release(broken);
     }
   }
 
@@ -259,7 +262,13 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
         await store.put(tenantId, key, bytes, {contentType: body.mimeType});
         if (external) {
           hooks.compensate = async () => {
-            const live = await liveStorageKey(client, tenantId, body.assetId);
+            let live = current.storage_key;
+            try {
+              live = await liveStorageKey(client, tenantId, body.assetId) ?? current.storage_key;
+            } catch {
+              // The asset lock is still held, so a failed read cannot mean another writer replaced this image.
+              live = current.storage_key;
+            }
             if (live !== current.storage_key) return;
             if (previous) await store.put(tenantId, current.storage_key, previous.body, {contentType: previous.contentType});
             if (current.storage_key !== key && live !== key) await store.delete(tenantId, key);

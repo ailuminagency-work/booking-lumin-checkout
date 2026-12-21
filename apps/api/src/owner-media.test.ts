@@ -143,7 +143,7 @@ describe('filesystem media durability', () => {
     await Promise.all(roots.splice(0).map((root) => rm(root, {recursive: true, force: true})));
   });
 
-  async function filesystemApi(fail: {update?: boolean; deleteRow?: boolean; commit?: boolean}) {
+  async function filesystemApi(fail: {update?: boolean; deleteRow?: boolean; commit?: boolean; liveRead?: boolean}) {
     const root = await mkdtemp(join(tmpdir(), 'lumin-owner-media-fs-'));
     roots.push(root);
     const storage = createPersistentMediaStorageProvider({root});
@@ -162,6 +162,9 @@ describe('filesystem media durability', () => {
       }
       if (sql.includes('order by')) return {rows: assets.filter((asset) => asset.tenant_id === params[0]), rowCount: assets.length};
       if (sql.startsWith('select') && sql.includes('from public.media_assets')) {
+        if (fail.liveRead && sql === 'select storage_key from public.media_assets where tenant_id = $1 and id = $2') {
+          throw Object.assign(new Error('live key read failed'), {code: '40001'});
+        }
         const row = assets.find((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
         return {rows: row ? [row] : [], rowCount: row ? 1 : 0};
       }
@@ -196,6 +199,55 @@ describe('filesystem media durability', () => {
     await expect(api.write(owner, tenant, {action: 'replace', assetId, mimeType: 'image/jpeg', contentBase64: Buffer.from('ffd8ffe000104a464946', 'hex').toString('base64')}))
       .rejects.toMatchObject({code: 'INTERNAL_ERROR'});
     expect((await api.content(owner, tenant, assetId)).contentBase64).toBe(png);
+  });
+
+  it('restores the previous image when a failed same-type replace cannot re-read the asset key', async () => {
+    const fail = {update: false, liveRead: false};
+    const {api} = await filesystemApi(fail);
+    const uploaded = await api.write(owner, tenant, {action: 'upload', mimeType: 'image/png', contentBase64: png});
+    const assetId = uploaded.assets[0]!.id;
+    fail.update = true;
+    fail.liveRead = true;
+    await expect(api.write(owner, tenant, {action: 'replace', assetId, mimeType: 'image/png', contentBase64: replacement}))
+      .rejects.toMatchObject({code: 'INTERNAL_ERROR'});
+    fail.liveRead = false;
+    expect((await api.content(owner, tenant, assetId)).contentBase64).toBe(png);
+  });
+
+  it('discards a pooled connection when the media lock cannot be released', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'lumin-owner-media-fs-'));
+    roots.push(root);
+    const storage = createPersistentMediaStorageProvider({root});
+    const released: unknown[] = [];
+    const assets: Array<Record<string, unknown>> = [];
+    const query = async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('pg_advisory_unlock')) throw new Error('unlock failed');
+      if (sql.includes('pg_advisory_lock') || sql === 'begin' || sql === 'commit' || sql === 'rollback' || sql.startsWith('set local')) return {rows: [], rowCount: 0};
+      if (sql.includes('from public.tenant_members')) return {rows: [{role: 'BUSINESS_OWNER'}], rowCount: 1};
+      if (sql.includes('insert into public.media_assets')) {
+        const now = new Date().toISOString();
+        assets.push({
+          id: params[0], tenant_id: params[1], kind: params[2], storage_key: params[3], mime_type: params[4],
+          bytes: params[5], alt_text: params[6] ?? null, created_at: now, updated_at: now,
+        });
+        return {rows: [], rowCount: 1};
+      }
+      if (sql.includes('order by')) return {rows: assets.filter((asset) => asset.tenant_id === params[0]), rowCount: assets.length};
+      if (sql.startsWith('select') && sql.includes('from public.media_assets')) {
+        const row = assets.find((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
+        return {rows: row ? [row] : [], rowCount: row ? 1 : 0};
+      }
+      if (sql.startsWith('delete from public.media_assets')) {
+        const index = assets.findIndex((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
+        if (index >= 0) assets.splice(index, 1);
+        return {rows: [], rowCount: index >= 0 ? 1 : 0};
+      }
+      return {rows: [], rowCount: 0};
+    };
+    const api = createOwnerMediaApi({connect: async () => ({query, release(error?: unknown) { released.push(error); }})} as unknown as Pool, storage);
+    const uploaded = await api.write(owner, tenant, {action: 'upload', mimeType: 'image/png', contentBase64: png});
+    await api.write(owner, tenant, {action: 'delete', assetId: uploaded.assets[0]!.id});
+    expect(released.at(-1)).toBe(true);
   });
 
   it('keeps image bytes when a filesystem delete cannot remove metadata', async () => {
