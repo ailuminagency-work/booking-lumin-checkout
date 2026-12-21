@@ -8,6 +8,7 @@ import {ConnectedAnalytics} from './ConnectedAnalytics';
 import {useBusinessName} from './useBusinessName';
 import {ConnectedBookingList} from './ConnectedBookingList';
 import {OwnerCalendarPage} from './OwnerCalendarPage';
+import {OwnerMediaPage} from './OwnerMediaPage';
 import type {PendingJourney} from './OwnerJourneyPage';
 import {ConnectedRouteLoader} from './ConnectedRouteLoader';
 import {rememberRouteReloadTenant,takeRouteReloadTenant} from './route-reload-hint';
@@ -87,6 +88,7 @@ export function ConnectedPortal({
  const wave1=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_SETUP_STAGING==='true';
  const operatingSettings=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OPERATING_SETTINGS_STAGING==='true';
  const inventoryEnabled=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_INVENTORY_STAGING==='true';
+ const mediaEnabled=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_MEDIA_STAGING==='true';
  const calendarEnabled=inventoryEnabled&&operatingSettings&&import.meta.env.VITE_OWNER_CALENDAR_STAGING==='true';
  const journeyEnabled=calendarEnabled&&import.meta.env.VITE_OWNER_JOURNEY_STAGING==='true';
  const setupRoute=location.pathname.replace(/\/+$/,'')==='/settings/business-type';
@@ -441,7 +443,7 @@ export function ConnectedPortal({
     analytics={operationsEnabled?<ConnectedAnalytics key={tenant+':'+client.authContextRevision()} client={client.settings} tenantId={tenant}/>:undefined}
     operations={operationsEnabled?<OwnerOperationsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname}
       client={client.settings} tenantId={tenant} legacy={bookingDetail}/>:undefined}
-    journey={journeyEnabled?<ConnectedRouteLoader title="Booking Journey" load={loadJourney} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{edits:journeyEdits,client:client.settings,tenantId:tenant,role}}/>:undefined} connectedIntegrations={operatingSettings} calendar={calendarEnabled?<OwnerCalendarPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client.settings} tenantId={tenant} role={role}/>:undefined} dashboard={<>{operationsEnabled?
+    journey={journeyEnabled?<ConnectedRouteLoader title="Booking Journey" load={loadJourney} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{edits:journeyEdits,client:client.settings,tenantId:tenant,role}}/>:undefined} connectedIntegrations={operatingSettings} calendar={calendarEnabled?<OwnerCalendarPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client.settings} tenantId={tenant} role={role}/>:undefined} media={mediaEnabled?<OwnerMediaPage key={tenant+":"+client.authContextRevision()} client={client.settings} tenantId={tenant} role={role}/>:undefined} dashboard={<>{operationsEnabled?
       <ConnectedDashboard key={tenant+':'+client.authContextRevision()} client={client.settings} tenantId={tenant} businessName={businessName}
         periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined} periodCountsStatus={periodCountsStatus}
         refreshPeriodCounts={config.bookingApiOrigin?refreshPeriodCounts:undefined} analyticsHref="/analytics"/>:

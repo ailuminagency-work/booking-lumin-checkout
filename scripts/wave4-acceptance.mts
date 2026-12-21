@@ -56,7 +56,7 @@ await persist();
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
   assert.ok((await readdir('supabase/migrations')).includes('0165_owner_calendar.sql'));
-  assert.ok(['0165_owner_calendar.sql','0166_owner_journey.sql','0167_website_adaptation.sql','0173_owner_operations_attestation.sql'].includes(postgres.head));
+  assert.ok(['0165_owner_calendar.sql','0166_owner_journey.sql','0167_website_adaptation.sql','0176_media_stripe_attestation.sql'].includes(postgres.head));
   await testOwnerCalendar(pool);
   proof.ownerCalendarIntegrationPassed=true;
   await testCalendarAllocation(pool);

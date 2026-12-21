@@ -55,6 +55,8 @@ import {createOwnerSetupApi} from './owner-setup';
 import {createOperatingSettingsApi} from './operating-settings';
 import {createProviderSettingsApi} from './provider-settings';
 import {createOwnerInventoryApi} from './owner-inventory';
+import {createOwnerMediaApi,ownerMediaStorageFromEnv} from './owner-media';
+import {createJourneyStripeHttp,journeyStripeHttpPreflight} from './journey-stripe-http';
 import {createOwnerCalendarApi} from './owner-calendar';
 import {createOwnerOperationsApi} from './owner-operations';
 import {createOwnerJourneyApi} from './owner-journey';
@@ -251,6 +253,10 @@ function main(): void {
       ?{providerSettings:createProviderSettingsApi(pool)}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'
       ?{ownerInventory:createOwnerInventoryApi(pool)}:{}),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_MEDIA==='1'
+      ?{ownerMedia:createOwnerMediaApi(pool,ownerMediaStorageFromEnv(process.env))}:{}),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&journeyStripeHttpPreflight(process.env).configured
+      ?{journeyStripe:createJourneyStripeHttp(pool,process.env)}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&
       process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'?{ownerCalendar:createOwnerCalendarApi(pool)}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&
@@ -352,8 +358,8 @@ function main(): void {
     flowServer.emit("request", req, res);
   });
   // Mirror the flow server's socket hardening on the listening server.
-  server.requestTimeout = 10000;
-  server.headersTimeout = 10000;
+  server.requestTimeout = 20000;
+  server.headersTimeout = 25000;
   server.keepAliveTimeout = 5000;
 
   const startListening = (): void => {

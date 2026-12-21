@@ -46,7 +46,7 @@ const persist=async()=>writeFile(join(report,'result.json'),JSON.stringify(proof
 await persist();
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
-  assert.match(postgres.head,/^0173_/);
+  assert.match(postgres.head,/^0176_/);
   proof.readiness=await createMigrationAttestationReader(pool)();
   assert.equal(proof.readiness.migrationHead+'.sql',postgres.head);
   const sites=await prepareRuntimeFixtures(pool,checkoutOrigin,{customLabels:true});

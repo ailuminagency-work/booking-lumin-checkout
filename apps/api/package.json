@@ -17,6 +17,7 @@
     "@lumin/action-api": "*",
     "@lumin/adapters": "*",
     "@lumin/integrations": "*",
+    "@lumin/media": "*",
     "@lumin/core": "*",
     "@lumin/contracts": "*",
     "@lumin/resources": "*",
