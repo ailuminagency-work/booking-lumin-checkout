@@ -145,7 +145,9 @@ export function createJourneyStripeHttp(pool: Pool, env: Record<string, string |
       if (!quote) throw new FlowError('NOT_AVAILABLE');
       const existing = await readAttempt(pool, parsed.quoteId);
       if (existing?.intent_id) {
-        return {quoteId: parsed.quoteId, intentId: existing.intent_id, state: existing.state, clientToken: null, replayed: true};
+        const resumed = await sandbox.resumeIntent(parsed.quoteId);
+        if (resumed.intentId !== existing.intent_id || resumed.livemode !== false) throw new FlowError('CONFLICT');
+        return {quoteId: parsed.quoteId, intentId: existing.intent_id, state: existing.state, clientToken: resumed.clientToken, replayed: true, livemode: false};
       }
       await withServiceRole(pool, (db) => db.query(
         `insert into public.journey_stripe_attempts
@@ -162,7 +164,11 @@ export function createJourneyStripeHttp(pool: Pool, env: Record<string, string |
           returning intent_id, state`,
         [parsed.quoteId, created.intentId],
       ));
-      if (updated.rowCount !== 1) throw new FlowError('CONFLICT');
+      if (updated.rowCount !== 1) {
+        const stored = await readAttempt(pool, parsed.quoteId);
+        if (stored?.intent_id !== created.intentId) throw new FlowError('CONFLICT');
+        return {quoteId: parsed.quoteId, intentId: created.intentId, clientToken: created.clientToken, state: stored.state, replayed: true, livemode: false};
+      }
       return {quoteId: parsed.quoteId, intentId: created.intentId, clientToken: created.clientToken, state: 'requires_payment', replayed: false, livemode: false};
     },
     verify: verifyOwned,
@@ -201,9 +207,10 @@ export function createJourneyStripeHttp(pool: Pool, env: Record<string, string |
       ))).rows[0];
       if (!attempt) return {accepted: true, matched: false};
       if (event.kind === 'payment_succeeded') {
+        if (attempt.state === 'verified') return {accepted: true, matched: true, state: 'verified', mock: false};
         const observed = await sandbox.verifyIntent(attempt.quote_id);
         if (observed.status !== 'stripe_test_payment_verified' || observed.amount.amount !== Number(attempt.amount)) {
-          await withServiceRole(pool, (db) => db.query(`update public.journey_stripe_attempts set state = 'reconciliation_required', updated_at = clock_timestamp() where quote_id = $1`, [attempt.quote_id]));
+          await withServiceRole(pool, (db) => db.query(`update public.journey_stripe_attempts set state = 'reconciliation_required', updated_at = clock_timestamp() where quote_id = $1 and state <> 'verified'`, [attempt.quote_id]));
           return {accepted: true, matched: true, state: 'reconciliation_required'};
         }
         await withServiceRole(pool, (db) => db.query(`update public.journey_stripe_attempts set state = 'verified', updated_at = clock_timestamp() where quote_id = $1 and state <> 'verified'`, [attempt.quote_id]));

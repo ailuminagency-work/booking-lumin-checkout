@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 
 type Asset={id:string;mimeType:string;bytes:number;altText:string|null};
@@ -19,14 +19,17 @@ export function OwnerMediaPage({client,tenantId,role}:Props){
   const [previews,setPreviews]=useState<Record<string,string>>({});
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const loadSeq=useRef(0);
   async function load(){
+    const seq=++loadSeq.current;
     const library=await client.media(tenantId);
-    setAssets(library.assets);
     const next:Record<string,string>={};
     for(const asset of library.assets){
       const content=await client.mediaContent(tenantId,asset.id);
       next[asset.id]=`data:${content.mimeType};base64,${content.contentBase64}`;
     }
+    if(seq!==loadSeq.current)return;
+    setAssets(library.assets);
     setPreviews(next);
   }
   useEffect(()=>{
@@ -34,11 +37,11 @@ export function OwnerMediaPage({client,tenantId,role}:Props){
     setBusy(true);
     load().catch(e=>{if(!cancelled)setError(messages[e instanceof SettingsError?e.kind:'dependency']);})
       .finally(()=>{if(!cancelled)setBusy(false);});
-    return()=>{cancelled=true;};
+    return()=>{cancelled=true;loadSeq.current+=1;};
   },[client,tenantId]);
   if(role!=='BUSINESS_OWNER')return <p role="alert">{messages.forbidden}</p>;
   async function onFile(file:File|undefined,replaceId?:string){
-    if(!file)return;
+    if(!file||busy)return;
     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>1_500_000){setError(messages.invalid);return;}
     setBusy(true);setError('');
     try{
@@ -46,6 +49,15 @@ export function OwnerMediaPage({client,tenantId,role}:Props){
       await client.saveMedia(tenantId,replaceId
         ?{action:'replace',assetId:replaceId,mimeType:file.type,contentBase64}
         :{action:'upload',mimeType:file.type,altText:file.name.slice(0,200),contentBase64});
+      await load();
+    }catch(e){setError(messages[e instanceof SettingsError?e.kind:'unknown']);}
+    finally{setBusy(false);}
+  }
+  async function onDelete(assetId:string){
+    if(busy)return;
+    setBusy(true);setError('');
+    try{
+      await client.saveMedia(tenantId,{action:'delete',assetId});
       await load();
     }catch(e){setError(messages[e instanceof SettingsError?e.kind:'unknown']);}
     finally{setBusy(false);}
@@ -61,7 +73,7 @@ export function OwnerMediaPage({client,tenantId,role}:Props){
       {previews[asset.id]?<img src={previews[asset.id]} alt={asset.altText??'Uploaded image'} width={160}/>:null}
       <p>{asset.altText??asset.mimeType} · {asset.bytes} bytes</p>
       <label>Replace<input aria-label={`Replace ${asset.altText??asset.id}`} type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={e=>void onFile(e.target.files?.[0],asset.id)}/></label>
-      <button type="button" disabled={busy} onClick={()=>void client.saveMedia(tenantId,{action:'delete',assetId:asset.id}).then(load).catch(e=>setError(messages[e instanceof SettingsError?e.kind:'unknown']))}>Delete</button>
+      <button type="button" disabled={busy} onClick={()=>void onDelete(asset.id)}>Delete</button>
     </li>)}</ul>
   </section>;
 }

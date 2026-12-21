@@ -158,19 +158,31 @@ export function createPostgresMediaStorage(db: Queryable): MediaStorageProvider 
   };
 }
 
+type MediaWriteHooks = {
+  compensate?: () => Promise<void>;
+  afterCommit?: () => Promise<void>;
+};
+
 export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider): OwnerMediaApi {
-  async function withOwner<T>(actor: string, tenant: string, work: (client: PoolClient, owner: string, tenantId: string, store: MediaStorageProvider) => Promise<T>): Promise<T> {
+  async function withOwner<T>(actor: string, tenant: string, work: (client: PoolClient, owner: string, tenantId: string, store: MediaStorageProvider, hooks: MediaWriteHooks) => Promise<T>): Promise<T> {
     const client = await pool.connect();
+    const hooks: MediaWriteHooks = {};
+    let committed = false;
     try {
       await client.query('begin');
       await client.query("set local statement_timeout='8s'");
       await client.query('set local role service_role');
       const [owner, tenantId] = await requireOwner(client, actor, tenant);
-      const result = await work(client, owner, tenantId, storage ?? createPostgresMediaStorage(client));
+      const result = await work(client, owner, tenantId, storage ?? createPostgresMediaStorage(client), hooks);
       await client.query('commit');
+      committed = true;
+      if (hooks.afterCommit) await hooks.afterCommit();
       return result;
     } catch (error) {
-      await client.query('rollback').catch(() => {});
+      if (!committed) {
+        await client.query('rollback').catch(() => {});
+        if (hooks.compensate) await hooks.compensate().catch(() => {});
+      }
       if (error instanceof FlowError) throw error;
       const code = (error as {code?: string}).code;
       throw new FlowError(code === '42501' ? 'FORBIDDEN' : code === '23505' ? 'CONFLICT' : 'INTERNAL_ERROR');
@@ -194,13 +206,15 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
         contentBase64: Buffer.from(stored.body).toString('base64'),
       });
     }),
-    write: (actor, tenant, input) => withOwner(actor, tenant, async (client, _owner, tenantId, store) => {
+    write: (actor, tenant, input) => withOwner(actor, tenant, async (client, _owner, tenantId, store, hooks) => {
       const body = OwnerMediaWrite.parse(input);
+      const external = store.providerName !== 'postgres-media-storage';
       if (body.action === 'upload') {
         const bytes = decodeImage(body.mimeType, body.contentBase64);
         const id = randomUUID();
         const key = assetStorageKey(tenantId, id, extFor(body.mimeType));
         await store.put(tenantId, key, bytes, {contentType: body.mimeType});
+        if (external) hooks.compensate = () => store.delete(tenantId, key);
         try {
           await client.query(
             `insert into public.media_assets(id, tenant_id, kind, storage_key, mime_type, bytes, alt_text)
@@ -213,11 +227,20 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
         }
       } else if (body.action === 'replace') {
         const bytes = decodeImage(body.mimeType, body.contentBase64);
-        const current = (await client.query('select storage_key from public.media_assets where tenant_id = $1 and id = $2 for update', [tenantId, body.assetId])).rows[0];
+        const current = (await client.query('select storage_key, mime_type from public.media_assets where tenant_id = $1 and id = $2 for update', [tenantId, body.assetId])).rows[0];
         if (!current) throw new FlowError('NOT_AVAILABLE');
         const key = assetStorageKey(tenantId, body.assetId, extFor(body.mimeType));
+        const previous = external ? await store.get(tenantId, current.storage_key) : undefined;
         await store.put(tenantId, key, bytes, {contentType: body.mimeType});
-        if (current.storage_key !== key) await store.delete(tenantId, current.storage_key);
+        if (external) {
+          hooks.compensate = async () => {
+            if (previous) await store.put(tenantId, current.storage_key, previous.body, {contentType: previous.contentType});
+            if (current.storage_key !== key) await store.delete(tenantId, key);
+          };
+          if (current.storage_key !== key) hooks.afterCommit = () => store.delete(tenantId, current.storage_key);
+        } else if (current.storage_key !== key) {
+          await store.delete(tenantId, current.storage_key);
+        }
         await client.query(
           `update public.media_assets set storage_key = $3, mime_type = $4, bytes = $5, updated_at = clock_timestamp()
             where tenant_id = $1 and id = $2`,
@@ -226,7 +249,8 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
       } else {
         const current = (await client.query('select storage_key from public.media_assets where tenant_id = $1 and id = $2 for update', [tenantId, body.assetId])).rows[0];
         if (!current) throw new FlowError('NOT_AVAILABLE');
-        await store.delete(tenantId, current.storage_key);
+        if (external) hooks.afterCommit = () => store.delete(tenantId, current.storage_key);
+        else await store.delete(tenantId, current.storage_key);
         await client.query('delete from public.media_assets where tenant_id = $1 and id = $2', [tenantId, body.assetId]);
       }
       return listAssets(client, tenantId);

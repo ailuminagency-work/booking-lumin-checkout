@@ -161,4 +161,61 @@ describe('journey Stripe HTTP', () => {
     expect(query.mock.calls.some(([sql]) => String(sql).includes('confirm_journey_stripe_attempt'))).toBe(true);
     expect(query.mock.calls.some(([sql]) => String(sql).includes('website_test_attempts') || String(sql).includes('staging_mock'))).toBe(false);
   });
+
+  it('returns the client token again when the same intent is replayed', async () => {
+    const attempts: Array<Record<string, unknown>> = [];
+    const query = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('from public.website_booking_sessions') && sql.includes('session_hash')) {
+        return {rows: [{record: quoteRecord(), quote_id: quoteId}]};
+      }
+      if (sql.includes('from public.website_booking_sessions')) {
+        return {rows: [{record: quoteRecord(), booking_id: bookingId, tenant_id: tenantId}]};
+      }
+      if (sql.includes('from public.capacity_holds')) {
+        return {rows: [{id: holdId, status: 'active', expires_at: new Date(Date.now() + 600_000)}]};
+      }
+      if (sql.startsWith('select * from public.journey_stripe_attempts')) return {rows: attempts};
+      if (sql.includes('insert into public.journey_stripe_attempts')) {
+        attempts.push({quote_id: quoteId, intent_id: null, state: 'created', amount: 1300});
+        return {rows: [], rowCount: 1};
+      }
+      if (sql.includes('update public.journey_stripe_attempts')) {
+        attempts[0] = {...attempts[0], intent_id: params?.[1], state: 'requires_payment'};
+        return {rows: [{intent_id: params?.[1], state: 'requires_payment'}], rowCount: 1};
+      }
+      return {rows: [], rowCount: 0};
+    });
+    const fetchImpl = vi.fn(async () => Response.json({
+      object: 'payment_intent', id: intentId, client_secret: clientToken, livemode: false,
+      metadata: {tenantId, bookingId, quoteId, holdId}, status: 'requires_payment_method',
+      amount: 1300, currency: 'usd', amount_received: 0,
+    }));
+    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), fetchImpl as unknown as typeof fetch);
+    await api.createIntent(origin, {siteId, sessionKey, quoteId});
+    const replayed = await api.createIntent(origin, {siteId, sessionKey, quoteId});
+    expect(replayed).toMatchObject({intentId, clientToken, replayed: true, livemode: false});
+  });
+
+  it('does not demote a verified attempt when a succeeded webhook is retried', async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('where intent_id')) {
+        return {rows: [{quote_id: quoteId, intent_id: intentId, amount: 1300, state: 'verified', account_id: accountId}]};
+      }
+      return {rows: [], rowCount: 1};
+    });
+    const fetchImpl = vi.fn(async () => Response.json({
+      object: 'payment_intent', id: intentId, client_secret: clientToken, livemode: false,
+      metadata: {tenantId, bookingId, quoteId, holdId}, status: 'processing',
+      amount: 1300, currency: 'usd', amount_received: 0,
+    }));
+    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), fetchImpl as unknown as typeof fetch);
+    const payload = JSON.stringify({
+      id: 'evt_retry', type: 'payment_intent.succeeded', account: accountId, livemode: false,
+      data: {object: {id: intentId, object: 'payment_intent'}},
+    });
+    const signature = signStripeTestWebhook(payload, webhookSecret, Math.floor(Date.now() / 1000));
+    await expect(api.webhook(payload, signature)).resolves.toMatchObject({accepted: true, matched: true, state: 'verified', mock: false});
+    expect(query.mock.calls.some(([sql]) => String(sql).includes('reconciliation_required'))).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
 });
