@@ -174,8 +174,11 @@ async function lockExternalAsset(client: PoolClient, tenantId: string, assetId: 
   await client.query('select pg_advisory_lock(hashtext($1), hashtext($2))', [tenantId, assetId]);
 }
 
-function mediaStamp(value: Date | string) {
-  return (value instanceof Date ? value : new Date(value)).getTime();
+function mediaStamp(value: unknown) {
+  // Text keeps PostgreSQL microseconds. A Date has already dropped them.
+  if (typeof value === 'string') return value;
+  if (value instanceof Date) return value.toISOString();
+  return String(value ?? '');
 }
 
 async function liveAsset(client: PoolClient, tenantId: string, assetId: string) {
@@ -183,9 +186,9 @@ async function liveAsset(client: PoolClient, tenantId: string, assetId: string) 
   try {
     await client.query('set local role service_role');
     const row = (await client.query(
-      'select storage_key, mime_type, bytes, updated_at from public.media_assets where tenant_id = $1 and id = $2',
+      'select storage_key, mime_type, bytes, updated_at::text as updated_at from public.media_assets where tenant_id = $1 and id = $2',
       [tenantId, assetId],
-    )).rows[0] as {storage_key: string; mime_type: string; bytes: number; updated_at: Date | string} | undefined;
+    )).rows[0] as {storage_key: string; mime_type: string; bytes: number; updated_at: string} | undefined;
     await client.query('commit');
     return row;
   } catch (error) {
@@ -291,7 +294,7 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
       } else if (body.action === 'replace') {
         const bytes = decodeImage(body.mimeType, body.contentBase64);
         if (external) await lockExternalAsset(client, tenantId, body.assetId, hooks);
-        const current = (await client.query('select storage_key, mime_type, bytes, updated_at from public.media_assets where tenant_id = $1 and id = $2 for update', [tenantId, body.assetId])).rows[0];
+        const current = (await client.query('select storage_key, mime_type, bytes, updated_at::text as updated_at from public.media_assets where tenant_id = $1 and id = $2 for update', [tenantId, body.assetId])).rows[0];
         if (!current) throw new FlowError('NOT_AVAILABLE');
         const key = assetStorageKey(tenantId, body.assetId, extFor(body.mimeType));
         const previous = external ? await store.get(tenantId, current.storage_key) : undefined;
@@ -303,9 +306,10 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
             const matchesReplacement = live.storage_key === key && live.mime_type === body.mimeType && Number(live.bytes) === bytes.byteLength;
             const matchesPrevious = live.storage_key === current.storage_key && live.mime_type === current.mime_type && Number(live.bytes) === Number(current.bytes);
             const replacementDiffers = key !== current.storage_key || body.mimeType !== current.mime_type || bytes.byteLength !== Number(current.bytes);
-            // A later timestamp is required when type and size did not change. Date text drops milliseconds.
-            if (matchesReplacement && (replacementDiffers || mediaStamp(live.updated_at) > mediaStamp(current.updated_at))) return 'committed';
-            if (matchesPrevious && replacementDiffers) return 'rolled_back';
+            const stampChanged = mediaStamp(live.updated_at) !== mediaStamp(current.updated_at);
+            // Same type and size leave the row looking unchanged unless updated_at moved.
+            if (matchesReplacement && (replacementDiffers || stampChanged)) return 'committed';
+            if (matchesPrevious && !stampChanged) return 'rolled_back';
             return 'unknown';
           };
           hooks.compensate = async () => {

@@ -144,46 +144,51 @@ describe('filesystem media durability', () => {
     await Promise.all(roots.splice(0).map((root) => rm(root, {recursive: true, force: true})));
   });
 
-  async function filesystemApi(fail: {update?: boolean; deleteRow?: boolean; commit?: boolean; liveRead?: boolean; sameSecondDates?: boolean}) {
+  async function filesystemApi(fail: {update?: boolean; deleteRow?: boolean; commit?: boolean; rollbackCommit?: boolean; liveRead?: boolean; sameSecondDates?: boolean}) {
     const root = await mkdtemp(join(tmpdir(), 'lumin-owner-media-fs-'));
     roots.push(root);
     const storage = createPersistentMediaStorageProvider({root});
     const assets: Array<Record<string, unknown>> = [];
+    let pending: {row: Record<string, unknown>; previous: Record<string, unknown>} | null = null;
     const query = async (sql: string, params: unknown[] = []) => {
-      if (sql === 'commit' && fail.commit) {
+      if (sql === 'commit' && (fail.commit || fail.rollbackCommit)) {
         // Fail only the write commit. Recovery reads commit on the same connection.
+        if (fail.rollbackCommit && pending) Object.assign(pending.row, pending.previous);
+        pending = null;
         fail.commit = false;
+        fail.rollbackCommit = false;
         throw Object.assign(new Error('commit failed'), {code: '40001'});
       }
       if (sql === 'begin' || sql === 'commit' || sql === 'rollback' || sql.startsWith('set local')) return {rows: [], rowCount: 0};
       if (sql.includes('from public.tenant_members')) return {rows: [{role: 'BUSINESS_OWNER'}], rowCount: 1};
       if (sql.includes('insert into public.media_assets')) {
-        const now = fail.sameSecondDates ? '2026-12-20T17:46:01.100Z' : new Date().toISOString();
+        const now = fail.sameSecondDates ? '2026-12-20 17:46:01.100123+00' : new Date().toISOString();
         assets.push({
           id: params[0], tenant_id: params[1], kind: params[2], storage_key: params[3], mime_type: params[4],
           bytes: params[5], alt_text: params[6] ?? null, created_at: now, updated_at: now,
         });
         return {rows: [], rowCount: 1};
       }
-      if (sql.includes('order by')) return {rows: assets.filter((asset) => asset.tenant_id === params[0]), rowCount: assets.length};
+      if (sql.includes('order by')) {
+        const rows = assets.filter((asset) => asset.tenant_id === params[0]).map((asset) => ({...asset}));
+        return {rows, rowCount: rows.length};
+      }
       if (sql.startsWith('select') && sql.includes('from public.media_assets')) {
-        if (fail.liveRead && sql.startsWith('select storage_key, mime_type, bytes, updated_at from public.media_assets') && !sql.includes('for update')) {
+        if (fail.liveRead && sql.startsWith('select storage_key, mime_type, bytes, updated_at::text as updated_at from public.media_assets') && !sql.includes('for update')) {
           throw Object.assign(new Error('live key read failed'), {code: '40001'});
         }
         const row = assets.find((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
-        if (row && fail.sameSecondDates) {
-          return {rows: [{...row, updated_at: new Date(String(row.updated_at))}], rowCount: 1};
-        }
-        return {rows: row ? [row] : [], rowCount: row ? 1 : 0};
+        return {rows: row ? [{...row}] : [], rowCount: row ? 1 : 0};
       }
       if (sql.startsWith('update public.media_assets')) {
         if (fail.update) throw Object.assign(new Error('update failed'), {code: '40001'});
         const row = assets.find((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
         if (row) {
+          pending = {row, previous: {...row}};
           row.storage_key = params[2];
           row.mime_type = params[3];
           row.bytes = params[4];
-          row.updated_at = fail.sameSecondDates ? '2026-12-20T17:46:01.800Z' : new Date().toISOString();
+          row.updated_at = fail.sameSecondDates ? '2026-12-20 17:46:01.800456+00' : new Date().toISOString();
         }
         return {rows: [], rowCount: row ? 1 : 0};
       }
@@ -248,6 +253,17 @@ describe('filesystem media durability', () => {
     const replaced = await api.write(owner, tenant, {action: 'replace', assetId, mimeType: 'image/png', contentBase64: sameSizeReplacement});
     expect(replaced.assets[0]?.bytes).toBe(Buffer.from(sameSizeReplacement, 'base64').length);
     expect((await api.content(owner, tenant, assetId)).contentBase64).toBe(sameSizeReplacement);
+  });
+
+  it('restores the previous image when a same-size replace rolls back', async () => {
+    const fail = {rollbackCommit: false};
+    const {api} = await filesystemApi(fail);
+    const uploaded = await api.write(owner, tenant, {action: 'upload', mimeType: 'image/png', contentBase64: png});
+    const assetId = uploaded.assets[0]!.id;
+    fail.rollbackCommit = true;
+    await expect(api.write(owner, tenant, {action: 'replace', assetId, mimeType: 'image/png', contentBase64: sameSizeReplacement}))
+      .rejects.toMatchObject({code: 'INTERNAL_ERROR'});
+    expect((await api.content(owner, tenant, assetId)).contentBase64).toBe(png);
   });
 
   it('discards a pooled connection when the media lock cannot be released', async () => {
