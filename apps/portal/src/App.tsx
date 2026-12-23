@@ -5,10 +5,8 @@ const ModeOwnerPortal = lazy(() => import("./flows/ModeOwnerPortal").then(module
 const ConnectedPortal = lazy(() => import("./connected/ConnectedPortal").then(module => ({ default: module.ConnectedPortal })));
 import type { ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
-import { Layout } from "./components/Layout";
-import { PortalProvider } from "./components/PortalProvider";
 import { LegacyRedirects } from "./components/LegacyRedirects";
-import { PortalRoutes } from "./components/PortalRoutes";
+import { DemoPortal } from "./demo-onboarding/DemoPortal";
 import { readPublicRuntimeConfig } from "@lumin/runtime-client";
 
 interface ErrorBoundaryState {
@@ -70,7 +68,7 @@ export function PortalApplication() {
       publishableKey: runtime.supabasePublishableKey,
       tenantId: runtime.tenantId,
       bookingApiOrigin: runtime.flowApiOrigin,
-    }} staging={runtime.environment === 'staging'} /> : <PortalProvider><Layout><PortalRoutes mode="demo" /></Layout></PortalProvider>}</>;
+    }} staging={runtime.environment === 'staging'} /> : <DemoPortal />}</>;
 }
 
 export function App() {

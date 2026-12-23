@@ -6,6 +6,7 @@ import {JourneyEditor} from '../../connected/JourneyEditor';
 import {journeyTemplate} from '../../connected/JourneyTemplate';
 import '../../connected/service-catalog.css';
 import '../../connected/owner-journey.css';
+import { demoServiceChoice, readDemoOnboarding } from '../../demo-onboarding/choice';
 
 // Browser-only examples. No runtime client, business session or reservation.
 const detailing:InventoryService={id:'cf7aedc5-898d-4a19-b5cf-aaae171efffa',mode:'CONFIGURABLE_PACKAGE',
@@ -20,8 +21,19 @@ const examples:InventoryService[]=[detailing,
   {...detailing,id:'cf7aedc5-898d-4a19-b5cf-aaae171efffd',name:'Example appointment',mode:'TIME_SLOT_SERVICE',detailing:null},
 ];
 
+function examplesForChosenService():InventoryService[]{
+  const record=readDemoOnboarding();
+  if(!record)return examples;
+  const choice=demoServiceChoice(record.serviceKey);
+  if(choice?.key==='car-detailing')return [detailing];
+  if(choice?.key==='tours-experiences')return examples.filter(item=>item.name.includes('tour'));
+  const appointment=examples.find(item=>item.name==='Example appointment')??detailing;
+  return [{...appointment,name:`Example ${choice?.label??'service'}`,detailing:null}];
+}
+
 export function BookingJourneyComposerPage({services,selected}:{services?:InventoryService[];selected?:InventoryService}={}){
-  const offerings=services?.length?services:services?[detailing]:examples;
+  const chosenExamples=examplesForChosenService();
+  const offerings=services?.length?services:services?[chosenExamples[0]??detailing]:chosenExamples;
   const [example,choose]=useState(selected??offerings[0]??detailing);
   const [drafts,store]=useState<Record<string,JourneyDocument>>({});
   return <Example offerings={offerings} local={!!services?.length} key={example.id} example={example} choose={choose} saved={drafts[example.id]}

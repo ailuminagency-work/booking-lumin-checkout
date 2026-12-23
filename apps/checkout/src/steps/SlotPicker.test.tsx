@@ -102,7 +102,31 @@ const dayButtons = () =>
   within(screen.getByRole("group", { name: "Choose a date" })).getAllByRole("button");
 const arrow = (name: "Next month" | "Previous month") => screen.getByRole("button", { name });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
+});
+
+describe("SlotPicker — daily availability", () => {
+  it("blocks another checkout booking on a day that has reached the portal count", async () => {
+    document.cookie = `booking-lumin-demo-daily-availability=${encodeURIComponent(
+      JSON.stringify({
+        limits: { "car-detailing": 1 },
+        booked: { [`${carDetailingService.id}:2030-02-04`]: 1 },
+      }),
+    )}; Path=/`;
+    renderSlotStep(carDetailingService.id, [ten, eleven, march]);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("This service is fully booked for that day.");
+    expect(screen.getByText("No times available on this day")).toBeVisible();
+    for (const button of timeButtons()) expect(button).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mon, Mar 4" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("1 time available")).toBeVisible();
+  });
+});
 
 describe("SlotPicker — times available count", () => {
   it("counts only the times a customer can select when the resource check blocks one", async () => {

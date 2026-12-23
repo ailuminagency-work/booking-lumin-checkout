@@ -8,6 +8,7 @@ import {
 } from "@lumin/contracts";
 import { getService, TENANT_ID } from "../config/demoTenant";
 import { bookingEngine, confirmBookingAfterPayment, paymentProvider } from "../engines";
+import { checkoutSlotDayIsFull, releaseCheckoutDayBooking, rememberCheckoutDayBooking } from "../lib/dailyAvailability";
 import { hasConfiguration } from "../state/validation";
 import { useCheckout } from "../state/checkout";
 import { display } from "../lib/i18n";
@@ -71,6 +72,19 @@ export function Payment() {
     intentId: string;
   } | null> => {
     if (!state.selection || !state.slot || !state.customer) return null;
+    const resumingOwnBooking =
+      state.booking?.state === "pending_payment" &&
+      state.booking.slotStart === state.slot.start &&
+      state.booking.selection.serviceId === service?.id;
+    if (service && !resumingOwnBooking && checkoutSlotDayIsFull(service, state.slot.start)) {
+      dispatch({
+        type: "RETURN_TO",
+        step: "slot",
+        message: "This service is fully booked for that day.",
+        clearSlot: true,
+      });
+      return null;
+    }
     // Charge the EFFECTIVE selection (base + workflow pricing effects) so the
     // amount booked matches the amount shown in Summary. Same object for a
     // service with no flow — the engine remains the pricing authority.
@@ -86,8 +100,12 @@ export function Payment() {
       ...(state.address ? { address: state.address } : {}),
     };
     const booking = await bookingEngine.createBooking(request);
+    if (service && (booking.state === "pending_payment" || booking.state === "confirmed" || booking.state === "completed")) {
+      rememberCheckoutDayBooking(service, booking, { replacement: resumingOwnBooking });
+    }
     dispatch({ type: "BOOKING_CREATED", booking });
     if (booking.state === "failed") {
+      if (service) releaseCheckoutDayBooking(service, booking);
       dispatch({
         type: "PAYMENT_FAILED",
         message: "The payment provider is unavailable right now. Please try again later.",
@@ -104,7 +122,7 @@ export function Payment() {
     }
     dispatch({ type: "SET_INTENT", intentId });
     return { booking, intentId };
-  }, [dispatch, service, state.address, state.customer, state.idempotencyKey, state.selection, state.slot]);
+  }, [dispatch, service, state.address, state.booking, state.customer, state.idempotencyKey, state.selection, state.slot]);
 
   /** A live pending booking with a still-completable engine intent, or a fresh one. */
   const ensureUsable = useCallback(async (): Promise<{
@@ -154,6 +172,14 @@ export function Payment() {
         intent = await Promise.resolve(paymentProvider.completePayment(intent.intentId, outcome));
       }
 
+      if (intent.state === "succeeded") {
+        // A later declined click must not undo a payment the provider already
+        // accepted. Confirmation still verifies the intent with the engine.
+        const confirmed = await confirmBookingAfterPayment(intent.intentId);
+        dispatch({ type: "PAYMENT_SUCCEEDED", booking: confirmed });
+        return;
+      }
+
       if (outcome === "failed" || intent.state === "failed") {
         // Verify-and-fail: this drives the engine booking to terminal `failed`,
         // so the next attempt supersedes it under the same key. NEVER confirm.
@@ -162,9 +188,19 @@ export function Payment() {
         } catch {
           // Expected: confirmFromPayment throws PAYMENT_FAILED for a failed intent.
         }
+        const settledBooking = bookingEngine.getBooking(usable.booking.id) ?? usable.booking;
+        if (settledBooking.state === "confirmed" || settledBooking.state === "completed") {
+          dispatch({ type: "PAYMENT_SUCCEEDED", booking: settledBooking });
+          return;
+        }
+        // Release the day only when the booking actually failed. A pending
+        // booking still holds the place, so another checkout must stay blocked.
+        if (service && settledBooking.state === "failed") {
+          releaseCheckoutDayBooking(service, settledBooking);
+        }
         dispatch({
           type: "BOOKING_CREATED",
-          booking: bookingEngine.getBooking(usable.booking.id) ?? usable.booking,
+          booking: settledBooking,
         });
         dispatch({
           type: "PAYMENT_FAILED",
