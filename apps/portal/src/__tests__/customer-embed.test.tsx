@@ -20,6 +20,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   localStorage.clear();
   resetDemoEmbedCatalogMemory();
   document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
