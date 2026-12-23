@@ -5,11 +5,18 @@ import { allowedDemoServiceNames } from "./choice";
  * Keep only the demo tenant services that belong to the chosen type.
  * Other tenants stay intact so isolation checks still have their rows.
  */
+const DEMO_SEED_SERVICE_ID = /^5e601001-/;
+
 export function applyDemoServiceScope(store: PortalStore, serviceKey: string): void {
   const allowed = allowedDemoServiceNames(serviceKey);
   const keepIds = new Set(
     store.services
-      .filter((service) => service.tenantId !== DEMO_TENANT_ID || allowed.has(service.name))
+      .filter(
+        (service) =>
+          service.tenantId !== DEMO_TENANT_ID ||
+          allowed.has(service.name) ||
+          !DEMO_SEED_SERVICE_ID.test(service.id),
+      )
       .map((service) => service.id),
   );
   store.services = store.services.filter((service) => keepIds.has(service.id));

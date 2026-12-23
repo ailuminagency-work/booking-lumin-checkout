@@ -6,6 +6,7 @@ import { EmptyState, PageHeader } from "../components/ui";
 import { createDemoBooking, getService, getTenant, listServices, serviceAvailablePerDay, serviceBookingsOnDay, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceImage, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, serviceListPriceAmount, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive, setServiceAvailablePerDay, setServiceDuration, setServiceImage, setServiceListPrice } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
+import { syncEmbedCatalogFromStore } from "../demo-embed/catalog";
 import "./platform/platform.css";
 
 function priceIsStartingAmount(service: { archetype: string; items: unknown[]; questions: { choices: unknown[] }[] }): boolean {
@@ -52,6 +53,7 @@ export function ServicesPage() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
   const services = listServices(ctx, store);
+  syncEmbedCatalogFromStore(ctx, store);
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
