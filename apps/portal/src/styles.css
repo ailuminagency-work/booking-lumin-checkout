@@ -351,6 +351,9 @@ select:focus-visible,
   padding: 0.6rem 0.85rem;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
+  /* .content sets overflow-wrap:anywhere, which splits names and emails once a drawer narrows the table. */
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .data-table thead th {
   background: var(--bg);
