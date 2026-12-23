@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { confirmEmbedBooking, failEmbedBooking, holdEmbedBooking, publishEmbedService, remainingOnDay, resetDemoEmbedCatalogMemory, type SavedEmbedService } from "../demo-embed/catalog";
 import { BookingEmbedCard } from "../demo-embed/BookingEmbedCard";
@@ -12,8 +12,14 @@ import { ServiceBuilderPage } from "../pages/ServiceBuilder";
 import { ServicesPage } from "../pages/Services";
 import { createStore, demoContext } from "../data/mockTenant";
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-18T18:00:00.000Z"));
+});
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   localStorage.clear();
   resetDemoEmbedCatalogMemory();
   document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
