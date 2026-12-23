@@ -74,6 +74,8 @@ function sampleService(): SavedEmbedService {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-18T18:00:00.000Z"));
   sessionStorage.clear();
   localStorage.clear();
   resetDemoEmbedCatalogMemory();
@@ -87,6 +89,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
