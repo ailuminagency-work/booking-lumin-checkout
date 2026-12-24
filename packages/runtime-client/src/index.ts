@@ -1,5 +1,6 @@
 import {createOwnerSetupClient} from './owner-setup';
 import {createSettingsClient} from './settings';
+import {createAssistantClient} from './assistant';
 export {SettingsError} from './settings';
 import {rememberPortal,restorePortal} from './portal-resume';
 export {OwnerSetupError} from './owner-setup';
@@ -2583,6 +2584,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
  return {
   ownerSetup:createOwnerSetupClient(bookingApiOrigin,transport,()=>({token,generation}),invalidateAuthenticatedSession),
   settings:createSettingsClient(bookingApiOrigin,transport,()=>({token,generation}),invalidateAuthenticatedSession),
+  assistant:createAssistantClient(bookingApiOrigin,transport,()=>({token,generation}),invalidateAuthenticatedSession),
   async rememberPortalSession(){
    const at=generation;
    if(!token||!userId||!config.allowMembershipDiscovery)return;
@@ -2722,3 +2724,4 @@ export * from './journey-session';
 export * from './booking-runtime';
 export * from './detailing-fulfillment-customer';
 export {DetailingBookingFormError} from './detailing-booking-form';
+export {AssistantError,createAssistantClient,type AssistantClient,type AssistantErrorKind,type AssistantQuestion,type FollowOptions,type LiveTurn} from './assistant';
