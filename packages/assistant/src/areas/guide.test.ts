@@ -182,3 +182,16 @@ it('is right that a crew can join a category at any time, but not a shared crew 
   expect(GUIDE.crews.text).toContain('the number of jobs of a crew cannot change, and a service cannot change to another crew or to a category');
   expect(GUIDE.crews.text).toContain('add it to the category (propose_new_units), also while there are bookings');
 });
+it('is right that the first services share a crew in a category, and that a second crew joins it while there are bookings',async()=>{
+  const business=new PracticeBusiness('HOUSEKEEPING'),conversation=new PracticeConversation(business,AREAS),clean=(name:string)=>({name,price:'120',duration_minutes:120});
+  expect(GUIDE.crews.text).toContain('The services use a category with this crew in it, so more crews can join later.');
+  await conversation.use('propose_new_services',{services:[clean('Standard clean'),clean('Deep clean')],jobs_at_the_same_time:1});
+  await conversation.approveAll();
+  const {services:[first],resources:[crew]}=business.state.inventory,category_id=first!.categoryId;
+  business.addBooking(first!.id,'2026-12-28T15:00:00.000Z',{resourceId:crew!.id});
+  await conversation.use('propose_new_units',{units:[{name:'Crew 2',type:'crew',category_id}]});
+  await conversation.approveAll();
+  const {services,resources}=business.state.inventory;
+  expect([services.length,resources.length,category_id===null]).toEqual([2,2,false]);
+  expect(new Set([...services,...resources].map(item=>item.categoryId))).toEqual(new Set([category_id]));
+});

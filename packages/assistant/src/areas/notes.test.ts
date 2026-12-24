@@ -29,18 +29,33 @@ describe('reading the notes',()=>{
     await talk.approveAll();
     const {notes:titles}=await read(),gone='d0000000-0000-4000-8000-000000000009';
     expect(titles).toEqual(['One','Two','Three'].map(title=>({id:expect.any(String),title})));
-    expect(await read([titles[1].id,gone])).toEqual({failed:false,notes:[{...titles[1],text:'Two'.repeat(500)}],missing:[gone]});
+    expect(await read([titles[1].id,gone])).toEqual({failed:false,notes:[{...titles[1],text:'Two'.repeat(500)}],shown:1,total:1,missing:[gone]});
+  });
+});
+
+describe('many notes',()=>{
+  it('can still be read when their titles alone are more than one answer holds',async()=>{
+    business.state.notes=Array.from({length:ASSISTANT_LIMITS.notes},(_,n)=>({id:'d0000000-0000-4000-8000-'+String(n).padStart(12,'0'),revision:1,
+      title:('Note '+n+' ').padEnd(ASSISTANT_LIMITS.noteTitle,'x'),body:'Text '.repeat(20),source:'owner',updatedAt:business.now}));
+    const seen:string[]=[];
+    for(let cursor:string|undefined;;){
+      const {notes:page,next,failed,total}=await talk.use('read_notes',cursor?{cursor}:{});
+      expect([failed,total]).toEqual([false,ASSISTANT_LIMITS.notes]);
+      seen.push(...page.map((note:{id:string})=>note.id));
+      if(!(cursor=next))break;
+    }
+    expect(seen).toEqual(business.state.notes.map(note=>note.id));
   });
 });
 
 describe('a note',()=>{
   it('is changed or forgotten only while it still says what the card shows',async()=>{
-    await remember('Parking','Behind the shop.');
+    await remember('Parking','ref: 4711 is behind the shop.');
     await talk.approveAll();
     const [note]=business.state.notes,{id}=note!;
     await remember('Parking','In front of the shop.',id);
     await talk.use('propose_note_removal',{note_id:id});
-    expect([2,3].map(n=>talk.proposal(n).card.steps[0]!.changes)).toEqual([[{field:'Text',before:'Behind the shop.',after:'In front of the shop.'}],
+    expect([2,3].map(n=>talk.proposal(n).card.steps[0]!.changes)).toEqual([[{field:'Text',before:'ref: 4711 is behind the shop.',after:'In front of the shop.'}],
       [{field:'Title',before:'Parking',after:null},{field:'Text',before:'In front of the shop.',after:null}]]);
     for(const n of [1,2])for(const step of talk.proposal(n).steps)expect(await hiddenValues(step,realView(business.port()),talk.kinds)).toEqual([]);
     business.state.notes=[{...note!,body:'Edited by the owner.'}];

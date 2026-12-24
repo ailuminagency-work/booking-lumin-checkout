@@ -2,6 +2,7 @@ import {z} from 'zod';
 import {ASSISTANT_LIMITS,AssistantNote} from '@lumin/contracts';
 import {describeChanges,same} from '../changes';
 import {defineKind,type AreaModule} from '../kinds';
+import {CURSOR,pageOf} from '../results';
 import {CannotPropose,defineTool} from '../types';
 
 const {title,body}=AssistantNote.shape;
@@ -62,13 +63,14 @@ export const notes:AreaModule={
       name:'read_notes',area:'notes',access:'read',available:()=>true,
       description:'Reads what the owner asked you to remember about this business, for example parking or a dress code. '+
         'Without ids it returns all notes, or only the titles if that is a lot. Look here before you say that you do not know something.',
-      input:z.strictObject({ids:z.array(id).min(1).max(10).optional().describe('Notes to read in full, if you only got titles.')}),
+      input:z.strictObject({ids:z.array(id).min(1).max(10).optional().describe('Notes to read in full, if you only got titles.'),cursor:CURSOR}),
       label:()=>'Reading the notes',
       async run(input,{business}){
         const all=await business.notes(),{ids}=input,missing=ids?.filter(wanted=>!all.some(note=>note.id===wanted))??[];
         const whole=!!ids||all.reduce((sum,note)=>sum+note.body.length,0)<=AT_ONCE;
-        return {kind:'result',data:{...(missing.length?{missing}:{}),notes:all.filter(note=>!ids||ids.includes(note.id))
-          .map(({id:noteId,title:name,body:words})=>({id:noteId,title:name,...(whole?{text:words}:{})}))}};
+        const {rows,...counts}=pageOf(all.filter(note=>!ids||ids.includes(note.id)).map(({id:noteId,title:name,body:words})=>({id:noteId,title:name,...(whole?{text:words}:{})})),
+          {cursor:input.cursor,size:ASSISTANT_LIMITS.notes});
+        return {kind:'result',data:{...(missing.length?{missing}:{}),notes:rows,...counts}};
       },
     }),
     defineTool({

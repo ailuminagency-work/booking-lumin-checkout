@@ -396,7 +396,7 @@ describe('looking up the business',()=>{
     business.facts=[{key:'type',value:'TOURS_EXPERIENCES'},{key:'offerings',value:'Sunset tour / Snorkelling'}];
     const place=business.addLocation('Pier','');
     const {atSignUp,...seen}=await talk.use('get_business');
-    expect(seen).toEqual({failed:false,name:'Sunny Side',kind:'tours and experiences',currency:'USD',timeZone:'America/New_York',timeZoneCanStillChange:true,phone:null,email:'hello@sunny.example',
+    expect(seen).toEqual({failed:false,wordsOfOthers:expect.any(String),name:'Sunny Side',kind:'tours and experiences',currency:'USD',timeZone:'America/New_York',timeZoneCanStillChange:true,phone:null,email:'hello@sunny.example',
       website:null,language:null,locations:[{id:place,name:'Pier',address:null,type:'shop',active:true}],
       missing:['a phone number, without which no other detail can be saved','a website address','a language, so messages are in English']});
     expect(atSignUp).toEqual({note:expect.stringMatching(/Only Booking Lumin support/),notes:{Offerings:'Sunset tour / Snorkelling'},

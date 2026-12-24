@@ -68,7 +68,7 @@ You can change them (propose_business_details). In the Portal: "Settings", "Busi
 - Email: this is where replies of customers arrive. Without it you cannot write emails to them.
 - Language ("Locale", for example en-US or es-MX): the language and date format of messages, unless you choose another one.
 - Website: only information. The booking form is connected for each service, see the topic website.
-- Time zone: all opening hours and bookings follow it. It can change only until the first service, unit, opening hours or closure exists.
+- Time zone: all opening hours and bookings follow it. It can change only until the first service, unit, opening hours, closure or test calendar exists.
   After that nobody can change it in the Portal, so let the owner check it before anything else.
 A new name, phone number or email address does not take booking forms offline. New messages use them right away.
 Fixed since the day the business was created: the kind of business, the currency and the answers of the setup, such as
@@ -197,8 +197,8 @@ Then raise the jobs at the same time of each service (propose_hours), see the to
 With a shared crew a booking does not say who does the job. To see that, give every crew a unit of its own in the category.
 Customers then see the names of the crews that are free and choose one.
 While bookings are still to come, the number of jobs of a crew cannot change, and a service cannot change to another crew or to a category.
-A service that uses a crew without a category, for example one from the Portal, has to wait until then before another crew can help.
-Before that only a copy of the service with a new crew of its own is possible.
+If a service uses a crew without a category, for example one from the Portal, another crew can only help once those bookings are over.
+Until then only a copy of the service with a new crew of its own is possible.
 Another crew for a booked job: move the booking before it starts (propose_booking_action). This needs a category.
 A crew that is away for some days: mark it as unavailable (propose_closure). A shared crew is then away as a whole.`,
   },
@@ -258,6 +258,8 @@ Not possible:
   For good make a morning and an afternoon service that use the same units.
 - Hours past midnight. They end at midnight at the latest. Only a business open around the clock can work through the night.
 - Closures that repeat, or public holidays by themselves. Several dates fit into one proposal.
+- New hours from a later date on. Change them on that day.
+- Closing only a rental counter. A closure blocks whole rentals.
 - Hours for a location.`,
   },
   booking_limits:{
@@ -316,7 +318,7 @@ New code is needed after every new or restored version of the form and after a n
 Colours and fonts change without new code.
 Several services can be on the same website. Each has its own code, and each code is used once.
 A website cannot be disconnected. To hide the form, the owner removes the code from the page.
-Equipment rental, event rental and some other businesses can never be booked on a website, see the topic nobody_can_book. ${WAY_OUT}
+Equipment rental, event rental and some other businesses cannot be booked on a website, see the topic nobody_can_book. ${WAY_OUT}
 Today the code shows a preview, and nobody can book with it. Support can allow test bookings with simulated payments for a connection.
 Then "Copy test booking code" appears. After every new connection this has to be allowed again.`,
   },
@@ -616,7 +618,7 @@ You work only when the owner writes. Automatic confirmations and reminders are t
 7. A customer in the middle of a booking holds the time for ten minutes.
 8. Mobile detailing: the address has to end with the service area, see the topic detailing.
 9. A total price of 0 cannot be booked.
-Some businesses can never be booked on a website, because of the answers from the day they were created:
+Some businesses cannot be booked on a website at all, because of the answers from the day they were created:
 - Every rental needs an answer about the minimum driver age. Equipment rental and event rental are never asked for it.
   Vehicle rentals and rentals of a tours business are, but the answer can be missing.
 - Tours need the payment policy full payment.

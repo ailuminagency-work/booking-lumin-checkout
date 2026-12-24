@@ -53,7 +53,8 @@ export const SERVICE_TYPES:Record<InventoryServiceMode,string>={
 export const UNIT_TYPES:Record<InventoryResourceKind,string>={
   vehicle:'Vehicle',atv:'ATV',motorcycle:'Motorcycle',vessel:'Boat',table:'Table',bay:'Bay',crew:'Crew',technician:'Technician',equipment:'Equipment',other:'Other',
 };
-export const WORK:readonly InventoryResourceKind[]=['crew','technician','bay'];
+/** Units that do the work of a service, with the name of the category they are in. */
+export const TEAMS:Partial<Record<InventoryResourceKind,string>>={crew:'Crews',technician:'Technicians',bay:'Bays'};
 const WHERE={Mobile:'at the customer',Shop:'in the shop',Both:'at the customer or in the shop'};
 const status=(active:boolean)=>active?'switched on':'switched off';
 const period=(minutes:number)=>({60:'hour',1440:'day',10080:'week'} as Record<number,string>)[minutes]??durationLabel(minutes);
@@ -91,16 +92,16 @@ function describeService(service:Service,inventory:OwnerInventory):Description{
   ];
 }
 export function bookedAs(unit:Unit):string{
-  const what=WORK.includes(unit.kind)?'job':'place';
+  const what=TEAMS[unit.kind]?'job':'place';
   return {exclusive:'one booking at a time'+(unit.capacity===1?'':' ('+unit.capacity+')'),
     pooled:unit.capacity===1?'one '+what+' at a time':'up to '+unit.capacity+' '+what+'s at the same time'}[unit.mode];
 }
-export const kilometres=(reading:number)=>reading.toLocaleString('en-US')+' km';
 function describeUnit(unit:Unit,inventory:OwnerInventory):Description{
   const car=unit.vehicle;
   return [
     ['Name',unit.name],['Type',UNIT_TYPES[unit.kind]],['Booked as',bookedAs(unit)],
-    ['Make',car&&car.make],['Model',car&&car.model],['Year',car&&String(car.year)],['Plate',car&&car.plate],['Odometer',car&&kilometres(car.odometer)],
+    ['Make',car&&car.make],['Model',car&&car.model],['Year',car&&String(car.year)],['Plate',car&&car.plate],
+    ['Odometer',car&&car.odometer.toLocaleString('en-US')+' km'],
     ['Notes',car?.maintenanceNote||null],
     ['Category',nameIn(inventory.categories,unit.categoryId)],['Location',nameIn(inventory.locations,unit.locationId)],
     ['Time between bookings',unit.turnaroundMinutes?durationLabel(unit.turnaroundMinutes):null],
@@ -140,7 +141,8 @@ const PLAIN:Record<string,string>={
   'Choose one pooled resource for scheduled capacity.':'A shared tour needs one unit that is sold by the seat, for example a boat, and not a category.',
   'Choose an exclusive resource or category before activating.':
     'Nothing is linked that could be booked. It needs a unit that takes one booking at a time, or a category of such units.',
-  'Exclusive resources have capacity one.':'A unit that takes one booking at a time has no number of places. The guest limit belongs to the service.',
+  'Exclusive resources have capacity one.':
+    'A unit that takes one booking at a time has no number of places or jobs. How many guests a private tour takes is set on the service.',
   'Fleet units are exclusive resources.':'A vehicle takes one booking at a time. It cannot be sold by the seat.',
   'Provide the vehicle details.':'A vehicle needs its make, model, year and plate.',
   'Vehicle details are only for fleet units.':'Only vehicles, ATVs and motorcycles have a make, model, year, plate, odometer and notes.',
@@ -185,8 +187,9 @@ export function serviceProblem(inventory:OwnerInventory,service:Service):string|
     const units=unitsOf(inventory,service);
     return (units.length?'Nothing it uses can be booked: '+units.slice(0,5).map(unit=>quoted(unit.name)+' is '+unusable(inventory,unit)).join(', ')+'.'
       :'There is no unit in the category '+quoted(nameIn(inventory.categories,service.categoryId)!)+' yet.')+
-      // Not even a service that is switched off can get units that nobody can book.
-      (service.active?'':' Put that right first, or leave the unit out for now.');
+      // Not even a service that is switched off can get units that nobody can book. Work of a crew cannot do without one.
+      (service.active?'':' Put that right first'+(service.mode==='TIME_SLOT_SERVICE'||service.detailing?'.'
+        :', or leave the unit out for now: then the service stays switched off.'));
   }
   return scope;
 }
@@ -222,6 +225,12 @@ function categoryProblem(inventory:OwnerInventory,category:Category):string|null
   return 'It is still used by '+listed([...inventory.services,...inventory.resources].filter(item=>item.active&&item.categoryId===category.id))+
     '. Switch these off or take them out of the category first.';
 }
+
+/** Whether somebody can choose this without anything to pay. The checkout refuses that. */
+export const costsNothing=(service:Service)=>service.mode!=='RESERVATION_GROUP'&&!service.price&&!service.rental?.depositAmount&&
+  !(service.detailing?.serviceMode==='Mobile'&&service.detailing.mobileSurcharge)&&
+  !service.questions.some(question=>question.required&&(question.kind==='quantity'
+    ?question.minQty*question.unitPrice>0:question.choices.every(choice=>choice.priceDelta>0)));
 
 // ---- Bookings that stand in the way ---------------------------------------------
 
@@ -288,8 +297,11 @@ async function unitBlocked(view:BusinessView,before:InventoryResource,after:Unit
   if(!out.length&&!reserved.length)return null;
   const {timezone}=await view.operations(),name=quoted(before.name);
   if(out.length)return name+' is out with a customer: '+namedBookings(out,timezone)+'. Until it is back, only its name can change.';
-  return name+' is reserved: '+namedBookings(reserved,timezone)+'. As long as that is so, only its name can change. '+(before.capacity!==after.capacity
-    ?'To do more at the same time before that, add another unit and a copy of each service that uses this one.'
+  // A second crew does more. A boat with more seats is still one boat.
+  const more=TEAMS[before.kind]&&before.capacity<after.capacity;
+  return name+' is reserved: '+namedBookings(reserved,timezone)+'. As long as that is so, only its name can change. '+(more
+    ?'To do more at the same time, add another '+UNIT_TYPES[before.kind].toLowerCase()+(before.categoryId?' to its category. That is possible at any time.'
+      :' and a copy of each service that uses this one.')
     :(before.categoryId?'Give these bookings another unit of the same category, or cancel them first.':'Wait until they are over, or cancel them first.')+
       ' If it cannot be used on certain days, close it on those days instead.');
 }
@@ -329,6 +341,8 @@ function catalogKind<T extends Item>(spec:{
   told?(view:BusinessView,before:T,after:Draft<T>):Promise<Json>;
   held?(id:string|null):{serviceId:string|null;resourceId:string|null};
 }):Kind{
+  /** The first service or unit fixes the time zone for good, a category does not. */
+  const fixes=(command:Command<T>)=>command.id===null&&spec.action!=='category';
   const items=(inventory:OwnerInventory)=>inventory[spec.list] as unknown as T[];
   const fields=(command:Command<T>)=>(command.id===null?command.value:command.patch) as Fields;
   function outcome(inventory:OwnerInventory,command:Command<T>):{before:T|null;after:Draft<T>}{
@@ -344,13 +358,13 @@ function catalogKind<T extends Item>(spec:{
     creates:command=>command.id===null,
     writes:command=>command.id===null?[]:[spec.object+':'+command.id],
     touches:command=>['catalog',...spec.touches?.(fields(command))??[]],
-    reads:command=>[...spec.reads(fields(command)),...(command.id!==null&&spec.blocked?['bookings']:[])],
+    reads:command=>[...spec.reads(fields(command)),...(fixes(command)?['business']:command.id!==null&&spec.blocked?['bookings']:[])],
     // Of a change exactly what the card says, so whatever somebody else does in between either shows or does not matter.
     async facts(view,command):Promise<Json>{
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command),uses=after as Links;
       if(before)return {changes:rows(inventory,before,after) as unknown as Json,...(spec.told?{told:await spec.told(view,before,after)}:{})};
       return {location:nameIn(inventory.locations,uses.locationId),unit:nameIn(inventory.resources,uses.resourceId),
-        category:nameIn(inventory.categories,uses.categoryId)};
+        category:nameIn(inventory.categories,uses.categoryId),timezone:fixes(command)&&view.has('settings')?(await view.settings()).timezone:null};
     },
     async show(command,_facts,view){
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command);
@@ -362,8 +376,11 @@ function catalogKind<T extends Item>(spec:{
       if(new Set(labels).size!==labels.length)return name+': '+(problem??'Two questions or answers could not be told apart. Word them differently.');
       return problem?name+': '+problem:before&&spec.blocked?await spec.blocked(view,before,after):null;
     },
-    project:{inventory:(inventory,command,created)=>({...inventory,[spec.list]:command.id===null?[...items(inventory),{...command.value,id:created}]
-      :items(inventory).map(item=>item.id===command.id?merged(item,command.patch as Change<T>):item)})},
+    project:{
+      settings:(settings,command)=>fixes(command)?{...settings,timezoneLocked:true}:settings,
+      inventory:(inventory,command,created)=>({...inventory,[spec.list]:command.id===null?[...items(inventory),{...command.value,id:created}]
+        :items(inventory).map(item=>item.id===command.id?merged(item,command.patch as Change<T>):item)}),
+    },
     ...(spec.held?{contended:command=>spec.held!(command.id)}:{}),
     async apply({port,view,command,key}){
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command);

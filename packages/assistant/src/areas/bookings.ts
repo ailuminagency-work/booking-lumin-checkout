@@ -525,7 +525,7 @@ const proposeEnquiry=defineTool({
   input:z.strictObject({
     name:z.string().min(1).max(200).describe('Name of the person, e.g. Tom Baker.'),
     email:z.string().min(3).max(254).describe('Their email address, e.g. tom@example.com.'),
-    phone:z.string().min(5).max(40).optional().describe('Their phone number with the country code, e.g. +1 305 555 0177.'),
+    phone:z.string().min(5).max(40).optional().describe('Their phone number with the country code, e.g. +1 305 555 0100.'),
     service_id:z.guid().describe('The service they ask about, with its id from get_catalog.'),
     requested_date:CalendarDate.optional().describe('The day they would like, e.g. 2027-01-05.'),
     notes:z.string().max(1000).optional().describe('What they want, in a few words. Only the owner sees it.'),
@@ -535,7 +535,7 @@ const proposeEnquiry=defineTool({
     const email=z.email().safeParse(input.email.trim().toLowerCase()).data,phone=input.phone?textNumber(input.phone):null,name=oneLine(input.name);
     if(!name)return refused('The name is missing.');
     if(!email)return refused('This is not a complete email address. Ask the owner for it.');
-    if(input.phone&&!phone)return refused('The phone number needs its country code, e.g. +1 305 555 0177. Ask the owner, or leave it out.');
+    if(input.phone&&!phone)return refused('The phone number needs its country code, e.g. +1 305 555 0100. Ask the owner, or leave it out.');
     const unknown=[email,...(phone?[phone]:[])].filter(contact=>!typedByOwner(context.ownerText,contact));
     if(unknown.length)return refused('The owner has not typed '+unknown.join(' and ')+' in this conversation. '+
       'For safety only contacts that the owner typed can be recorded, so ask them to write it here.');

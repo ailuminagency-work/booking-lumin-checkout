@@ -7,6 +7,7 @@ import {hiddenValues} from '../testing/cards';
 import {PracticeBusiness} from '../testing/business';
 import {PracticeConversation} from '../testing/conversation';
 import {BUSINESS_TYPES,sampleBusiness} from '../testing/samples';
+import {business as details} from './business';
 import {catalog,localId} from './catalog';
 import {connectWebsite,publishForm,restoreForm,saveForm,styleWebsite} from './forms-core';
 
@@ -16,7 +17,7 @@ const MONDAY='2026-12-28T15:00:00.000Z',TUESDAY='2026-12-29T15:00:00.000Z',NOBOD
 let business:PracticeBusiness,talk:PracticeConversation;
 function start(type:BusinessType,over:ConstructorParameters<typeof PracticeBusiness>[2]={}){
   business=new PracticeBusiness(type,undefined,over);
-  talk=new PracticeConversation(business,[catalog,forms]);
+  talk=new PracticeConversation(business,[catalog,forms,details]);
 }
 beforeEach(()=>start('HOUSEKEEPING'));
 
@@ -34,8 +35,11 @@ async function refused(tool:string,input:object,error:RegExp){
   expect(result.error).not.toMatch(JARGON);
 }
 const card=(n=talk.proposals.length)=>talk.proposal(n).card;
-/** What the owner reads about one thing, line by line. */
-const rows=(step=0,n?:number)=>card(n).steps[step]!.changes.map(({field,before,after})=>field+': '+(before===null?after:before+' -> '+(after??'gone')));
+/** What the owner reads about the things on a card, line by line. */
+const lines=(n?:number)=>card(n).steps.map(({changes})=>changes.map(({field,before,after})=>field+': '+(before===null?after:before+' -> '+(after??'gone'))));
+const names=(n?:number)=>card(n).steps.map(step=>step.target.name);
+/** The same for one of them. Without a name it is the first. */
+const rows=(name?:string)=>lines()[name?names().indexOf(name):0]!;
 const service=(name:string)=>business.state.inventory.services.find(item=>item.name===name)!;
 const unit=(name:string)=>business.state.inventory.resources.find(item=>item.name===name)!;
 /** How many bookings of this service still fit on Monday at ten. */
@@ -43,6 +47,8 @@ async function room(id:string,over:{periods?:number;quantity?:number}={}):Promis
   const {options}=await business.port().calendar!.check({serviceId:id,start:MONDAY,quantity:1,periods:1,resourceId:null,...over});
   return options.reduce((sum,option)=>sum+option.remaining,0);
 }
+/** Lets every service take this many bookings at the same time, as far as it depends on its own rules. */
+const allow=(capacity:number)=>business.state.calendar.schedules.forEach(schedule=>{if(schedule.policy)schedule.policy={...schedule.policy,capacity};});
 const clean={name:'Standard clean',price:'120',duration_minutes:120};
 const daily={mode:'DATE_RANGE_RESOURCE',durationMinutes:1440,rental:{periodMinutes:1440,minPeriods:1,maxPeriods:30,depositAmount:0}} as const;
 const car=(plate:string)=>({make:'Kia',model:'Rio',year:2024,plate,odometer:1000,maintenanceNote:''});
@@ -95,10 +101,10 @@ describe('from nothing to something customers can book',()=>{
       questions:[{text:'How many bedrooms?',kind:'number',min:1,max:8,unit_price:'15'},{text:'Any pets?',kind:'choose_one',required:false,choices:[{label:'Yes',extra_price:'10.50'},{label:'No'}]},
         {text:'What else?',kind:'choose_several',choices:[{label:'Balcony'}]}]},
       ...Array.from({length:9},(_,n)=>({...clean,name:'Size '+(n+1)}))],jobs_at_the_same_time:1});
-    expect(card().steps).toHaveLength(11);
+    expect(names()).toEqual(['Crews','Our team','Standard clean',...Array.from({length:9},(_,n)=>'Size '+(n+1))]);
     expect(card()).toMatchObject({area:'catalog',title:'Add 10 services',risk:'low'});
-    expect(rows(1)).toEqual(['Name: Standard clean','Type: Appointment','Description: Kitchen, bathrooms and floors.','Price: USD 120.00','Tax added on top: 7.25%','Duration: 2 hours',
-      'Uses: Our team','Extra: Inside windows: USD 30.00','Extra: Oven: USD 0.00','Question: How many bedrooms?: a number from 1 to 8, USD 15.00 each, required',
+    expect(rows('Standard clean')).toEqual(['Name: Standard clean','Type: Appointment','Description: Kitchen, bathrooms and floors.','Price: USD 120.00','Tax added on top: 7.25%','Duration: 2 hours',
+      'Uses one of: Crews','Extra: Inside windows: USD 30.00','Extra: Oven: USD 0.00','Question: How many bedrooms?: a number from 1 to 8, USD 15.00 each, required',
       'Question: Any pets?: one answer, optional','Answer: Any pets? › Yes: + USD 10.50','Answer: Any pets? › No: no extra charge',
       'Question: What else?: several answers possible, required','Answer: What else? › Balcony: no extra charge','Status: switched on']);
     await talk.approveAll();
@@ -108,7 +114,7 @@ describe('from nothing to something customers can book',()=>{
     start('HOUSEKEEPING',{currency:'JPY'});
     await refused('propose_new_services',{services:[{...clean,price:'120.50'}],jobs_at_the_same_time:1},/plain amount in JPY such as "4950"/);
     await propose('propose_new_services',{services:[{...clean,price:'12000'}],jobs_at_the_same_time:1});
-    expect(rows(1)).toContain('Price: JPY 12,000');
+    expect(rows('Standard clean')).toContain('Price: JPY 12,000');
     await talk.approveAll();
     expect(service('Standard clean').price).toBe(12000);
   });
@@ -124,6 +130,41 @@ describe('from nothing to something customers can book',()=>{
     await propose('propose_new_units',{units:[{name:'Catamaran'}]});
     expect(card().consequences).toContain(zone);
   });
+  it.each([['propose_new_services',{services:[clean],jobs_at_the_same_time:1}],['propose_new_units',{units:[{name:'Vacuum',type:'equipment'}]}]])(
+    'waits for a time zone that waits, and is outdated when another one counts in the end: %s',async(tool,input)=>{
+      const to=(time_zone:string)=>propose('propose_business_details',{time_zone,ref:'zone'}),fixes=(zone:string)=>expect.arrayContaining([expect.stringContaining('for good: '+zone+'.')]);
+      await to('America/Denver');
+      expect((await propose(tool,input)).decidedAfter).toEqual([1]);
+      expect(card().consequences).toEqual(fixes('America/Denver'));
+      expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
+      // Corrected: the card would name the old one.
+      expect((await to('America/Phoenix')).alsoTakenBack).toEqual([2]);
+      await propose(tool,input);
+      expect(card().consequences).toEqual(fixes('America/Phoenix'));
+      talk.reject(3);
+      expect(await talk.approve(4)).toMatchObject({outcome:'stale'});
+      // Changed in the Portal while the card waits.
+      await propose(tool,input);
+      expect(card().consequences).toEqual(fixes('America/New_York'));
+      business.state.settings.timezone='America/Chicago';
+      expect(await talk.approve(5)).toMatchObject({outcome:'stale'});
+      await to('America/Denver');
+      await propose(tool,input);
+      await talk.approveAll();
+      expect(business.state).toMatchObject({settings:{timezone:'America/Denver'},inventory:{lastObjectId:expect.any(String)}});
+      // Another change of the business is no reason to draft anything again.
+      await propose('propose_business_details',{name:'Another name'});
+      await propose('propose_new_units',{units:[{name:'Mop',type:'equipment'}]});
+      await talk.approveAll();
+      expect(unit('Mop').active).toBe(true);
+    });
+  it('is not the matter of a category, which fixes no time zone',async()=>{
+    await propose('propose_business_details',{time_zone:'America/Denver'});
+    expect((await propose('propose_category',{name:'Tools'})).decidedAfter).toBeUndefined();
+    expect(await talk.approve(2)).toMatchObject({outcome:'applied'});
+    await talk.approveAll();
+    expect(business.state.settings.timezone).toBe('America/Denver');
+  });
   it('stays switched off, and says why, while something it needs is missing',async()=>{
     start('VEHICLE_RENTAL');
     const rental={name:'SUV',price:'80',rental:{period:'per day',maximum:30}};
@@ -133,15 +174,48 @@ describe('from nothing to something customers can book',()=>{
       'Nothing is linked that could be booked. It needs a unit that takes one booking at a time, or a category of such units.');
     await refused('propose_new_services',{services:[{...rental,active:true}]},/"SUV" cannot be switched on yet\. A rental needs the location.*Leave out `active`/);
     // Not even a service that is switched off can use units that nobody can book.
-    const locationId=business.addLocation(),category_id=business.addCategory('SUVs'),way=' Put that right first, or leave the unit out for now\\.';
+    const locationId=business.addLocation(),category_id=business.addCategory('SUVs'),way=' Put that right first, or leave the unit out for now: then the service stays switched off\\.';
     await refused('propose_new_services',{services:[{...rental,category_id,location_id:locationId}]},new RegExp('There is no unit in the category "SUVs" yet\\.'+way));
     business.addUnit({name:'Broken SUV',kind:'vehicle',vehicle:car('B-1'),categoryId:category_id,locationId,maintenance:true});
     await refused('propose_new_services',{services:[{...rental,category_id}]},new RegExp('Nothing it uses can be booked: "Broken SUV" is out of service\\.'+way));
+    // The way out is one: it is added switched off, and gets its category when there is something in it.
+    await propose('propose_new_services',{services:[{...rental,location_id:locationId}],ref:'suv'});
+    expect(rows()).toContain('Status: switched off');
+    await talk.approve(talk.proposals.length);
+    unit('Broken SUV').maintenance=false;
+    await propose('propose_service_changes',{changes:[{service_id:service('SUV').id,category_id,active:true}]});
+    expect(rows()).toEqual(['Uses one of: SUVs','Status: switched off -> switched on']);
+  });
+  const TOUR={name:'Tour',kind:'shared_tour',price:'75',duration_minutes:60},RIDE={name:'Ride',kind:'rental',price:'75',rental:{period:'hour'}};
+  const RENT={name:'Rent',price:'75',rental:{period:'day'}},AGE=/^Rentals can only be booked on a website with an answer about the minimum driver age/;
+  const PROMISES:[type:BusinessType,answers:Record<string,string>,services:{name:string;kind?:string}[],never:RegExp|null,hope:boolean][]=[
+    ['HOUSEKEEPING',{crewCapacity:'1'},[clean],null,true],['VEHICLE_RENTAL',{ageRule:'No'},[RENT],null,true],['VEHICLE_RENTAL',{},[RENT],AGE,false],
+    ['EQUIPMENT_RENTAL',{},[RENT,{...RENT,name:'Another'}],/^Booking Lumin has no website bookings for equipment rental yet/,false],
+    ['EVENT_RENTAL',{},[RENT],/^Booking Lumin has no website bookings for event rental yet/,false],
+    ['TOURS_EXPERIENCES',{paymentPolicy:'Deposit',ageRule:'No'},[TOUR,RIDE],/^Tours can only be booked on a website with full payment/,false],
+    ['TOURS_EXPERIENCES',{paymentPolicy:'Full payment',ageRule:'No'},[TOUR,RIDE],null,true],['TOURS_EXPERIENCES',{paymentPolicy:'Full payment'},[TOUR,RIDE],AGE,true],
+  ];
+  it.each(PROMISES)('promises bookings only where there can ever be any on a website: %s with %j',async(type,answers,services,never,hope)=>{
+    start(type);
+    business.answers=answers;
+    const location_id=business.addLocation(),tours=type==='TOURS_EXPERIENCES',kind=tours?'other':type==='VEHICLE_RENTAL'?'vehicle':'equipment';
+    const boat=tours&&business.addUnit({name:'Catamaran',kind:'vessel',mode:'pooled',capacity:12,locationId:location_id});
+    const single=type!=='HOUSEKEEPING'&&business.addUnit({name:'Red one',kind,locationId:location_id,vehicle:kind==='vehicle'?car('A-1'):null});
+    const {next}=await propose('propose_new_services',{services:services.map(item=>single?{...item,location_id,unit_id:item.kind==='shared_tour'?boat:single}:item)});
+    const usual='Customers cannot book a service before it has opening hours and a published booking form.',told=card().consequences;
+    expect(told.filter(line=>/on a website|website bookings/.test(line))).toEqual(never?[expect.stringMatching(never)]:[]);
+    expect([told.includes(usual),next.includes('then the booking form'),next.includes('propose_hours')]).toEqual([hope,hope,true]);
+    // The same when one is switched on later.
+    await talk.approveAll();
+    const last=business.state.inventory.services.at(-1)!;
+    last.active=false;
+    await propose('propose_service_changes',{changes:[{service_id:last.id,active:true}]});
+    expect(card().consequences).toEqual([never?expect.stringMatching(never):usual]);
   });
   it('can be kept switched off on purpose',async()=>{
     await propose('propose_new_services',{services:[{...clean,active:false}],jobs_at_the_same_time:1});
-    expect(rows(1)).toContain('Status: switched off');
-    expect(card().consequences.join(' ')).not.toMatch(/Customers can book|stays switched off/);
+    expect(rows('Standard clean')).toContain('Status: switched off');
+    expect(card().consequences.join(' ')).not.toMatch(/Customers cannot book|stays switched off/);
   });
   it('asks for everything that is missing at once',async()=>{
     start('TOURS_EXPERIENCES');
@@ -151,77 +225,128 @@ describe('from nothing to something customers can book',()=>{
 });
 
 describe('the work of one crew',()=>{
-  const deep={name:'Deep clean',price:'220',duration_minutes:240};
+  const deep={name:'Deep clean',price:'220',duration_minutes:240},joins='The services use a category with this crew in it, so another crew can join at any time.';
   it('is never sold twice for the same time, whatever the service',async()=>{
     await propose('propose_new_services',{services:[clean,deep],jobs_at_the_same_time:2});
-    expect(rows()).toEqual(['Name: Our team','Type: Crew','Booked as: up to 2 jobs at the same time','Status: switched on']);
-    expect(card().consequences).toEqual(expect.arrayContaining([
-      'All of this is done by one shared crew, "Our team": up to 2 jobs at the same time, whatever the service. Customers see this name next to the times they choose from.',
-      'The number of jobs can only be changed while no booking is waiting. If it may grow soon, say so before you approve.']));
+    expect(names()).toEqual(['Crews','Our team','Standard clean','Deep clean']);
+    expect(rows('Our team')).toEqual(['Name: Our team','Type: Crew','Booked as: up to 2 jobs at the same time','Category: Crews','Status: switched on']);
+    expect(rows('Deep clean')).toContain('Uses one of: Crews');
+    expect(card().consequences).toEqual(expect.arrayContaining([joins,
+      'All of this is done by one shared crew, "Our team": up to 2 jobs at the same time, whatever the service. Customers see this name next to the times they choose from.']));
     await talk.approveAll();
-    const [a,b]=business.state.inventory.services,free=business.addService({name:'Without a crew'});
+    const [a,b]=business.state.inventory.services,free=business.addService({name:'Without a crew'}),resourceId=unit('Our team').id;
     business.openWeekdays(a!.id,b!.id,free);
     // Each service could take three at once by itself.
-    business.state.calendar.schedules.forEach(schedule=>{if(schedule.policy)schedule.policy.capacity=3;});
+    allow(3);
     expect(await room(b!.id)).toBe(2);
-    business.addBooking(a!.id,MONDAY);
+    business.addBooking(a!.id,MONDAY,{resourceId});
     expect(await room(b!.id)).toBe(1);
-    business.addBooking(a!.id,MONDAY);
+    business.addBooking(a!.id,MONDAY,{resourceId});
     expect(await room(b!.id)).toBe(0);
     // This is what happens without a shared crew.
     expect(await room(free)).toBe(3);
   });
+  it('can be shared with a second crew at any time, also while bookings are to come',async()=>{
+    await propose('propose_new_services',{services:[clean,deep],jobs_at_the_same_time:1});
+    await talk.approveAll();
+    const [a,b]=business.state.inventory.services;
+    business.openWeekdays(a!.id,b!.id);
+    business.addBooking(a!.id,MONDAY,{resourceId:unit('Our team').id});
+    expect(await room(b!.id)).toBe(0);
+    // The crew itself cannot change now, and the refusal says what is possible instead.
+    await refused('propose_unit_changes',{changes:[{unit_id:unit('Our team').id,capacity:2}]},
+      /"Our team" is reserved: .* To do more at the same time, add another crew to its category\. That is possible at any time\./);
+    const {next}=await propose('propose_new_units',{units:[{name:'Crew 2'}]});
+    expect(names()).toEqual(['Crew 2']);
+    expect(rows()).toEqual(['Name: Crew 2','Type: Crew','Booked as: one job at a time','Category: Crews','Status: switched on']);
+    expect(card().consequences[0]).toBe('"Standard clean" and "Deep clean" can use it right away.');
+    expect(next).toBe('The smaller limit counts, so raise at_the_same_time with propose_hours as well: "Standard clean" to 2, "Deep clean" to 2.');
+    await talk.approveAll();
+    allow(2);
+    expect([await room(a!.id),await room(b!.id)]).toEqual([1,1]);
+  });
+  it('comes along for the services, so a ref counts it after them',async()=>{
+    const {temporaryIds}=await propose('propose_new_services',{services:[clean,deep],jobs_at_the_same_time:1,ref:'work'});
+    expect(temporaryIds.map(({id,name}:any)=>id+' '+name)).toEqual(['ref:work Standard clean','ref:work.2 Deep clean','ref:work.3 Crews','ref:work.4 Our team']);
+    await propose('propose_service_changes',{changes:[{service_id:'ref:work.2',price:'230'}]});
+    await propose('propose_unit_changes',{changes:[{unit_id:'ref:work.4',capacity:2}]});
+    expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
+    await talk.approveAll();
+    expect(business.state.inventory).toMatchObject({resources:[{capacity:2}],services:[{price:12000},{price:23000}]});
+  });
   it('is asked for if the owner never said how many jobs are possible, and never guessed',async()=>{
     for(const answers of [{},{crewCapacity:''},{crewCapacity:'two'},{crewCapacity:'0'}] as Record<string,string>[]){
       business.answers=answers;
-      await refused('propose_new_services',{services:[clean]},/Ask the owner how many jobs can run at the same time.*jobs_at_the_same_time.*whether more crews may join later/);
+      await refused('propose_new_services',{services:[clean]},/Ask the owner how many jobs can run at the same time.*jobs_at_the_same_time/);
     }
     business.answers={crewCapacity:'3'};
     await propose('propose_new_services',{services:[clean]});
-    expect(rows()).toContain('Booked as: up to 3 jobs at the same time');
+    expect(rows('Our team')).toContain('Booked as: up to 3 jobs at the same time');
     expect(card().consequences.join(' ')).toContain('You gave this number when you signed up.');
     // The owner's words of today count more than the sign-up.
+    business.answers={crewCapacity:'5'};
     await propose('propose_new_services',{services:[deep],jobs_at_the_same_time:3});
-    expect(card().steps).toHaveLength(1);
+    expect(names()).toEqual(['Deep clean']);
+  });
+  it('can have the name the owner wants customers to see',async()=>{
+    await propose('propose_new_services',{services:[clean],jobs_at_the_same_time:1,crew_name:' Rosa and Ana '});
+    expect(names()).toEqual(['Crews','Rosa and Ana','Standard clean']);
+    expect(card().consequences.join(' ')).toContain('one shared crew, "Rosa and Ana": one job at a time');
+    await refused('propose_new_services',{services:[deep],crew_name:'Team 2'},
+      /already done by "Rosa and Ana": one job at a time\. Leave out jobs_at_the_same_time and crew_name\. To do more jobs, add another crew or bay/);
   });
   it('is shared with the services of later proposals, waiting ones included',async()=>{
     await propose('propose_new_services',{services:[clean],jobs_at_the_same_time:1});
     await propose('propose_new_services',{services:[deep]});
-    expect(card().steps.map(step=>step.target.name)).toEqual(['Deep clean']);
-    expect(card().consequences).toContain('Done by "Our team": one job at a time, all services together.');
+    expect(names()).toEqual(['Deep clean']);
+    expect(card().consequences).toContain('All of this is done by "Our team": one job at a time, all services together.');
     expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
     await talk.approveAll();
-    expect(service('Deep clean').resourceId).toBe(unit('Our team').id);
-    await refused('propose_new_services',{services:[{...clean,name:'Windows'}],jobs_at_the_same_time:3},
-      /For "Our team" the number of jobs at the same time already is 1\. Leave out jobs_at_the_same_time, or change that number first/);
-  });
-  it('can be changed before it is approved, by a proposal of its own',async()=>{
-    await propose('propose_new_services',{services:[{...clean,extras:[{name:'Oven',price:'25'}]}],jobs_at_the_same_time:1,ref:'clean'});
-    await propose('propose_service_changes',{changes:[{service_id:'ref:clean.2',price:'130',change_extras:[{name:'Oven',price:'30'}],add_extras:[{name:'Fridge',price:'15'}]}]});
-    expect(rows()).toEqual(['Price: USD 120.00 -> USD 130.00','Extra: Oven: USD 25.00 -> USD 30.00','Extra: Fridge: USD 15.00']);
-    await propose('propose_unit_changes',{changes:[{unit_id:'ref:clean',capacity:2}]});
-    expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
-    await talk.approveAll();
-    expect(business.state.inventory).toMatchObject({resources:[{capacity:2}],services:[{price:13000,addons:[{id:'oven',price:3000},{id:'fridge'}]}]});
+    expect(service('Deep clean').categoryId).toBe(unit('Our team').categoryId);
+    await refused('propose_new_services',{services:[{...clean,name:'Windows'}],jobs_at_the_same_time:3},/already done by "Our team": one job at a time\. Leave out jobs_at_the_same_time.*add another crew/);
   });
   it('is corrected as a whole, with the same names for everything that already uses it',async()=>{
     await propose('propose_new_services',{services:[clean],jobs_at_the_same_time:1,ref:'clean'});
     await propose('propose_new_services',{services:[{...clean,price:'130'},deep],jobs_at_the_same_time:2,ref:'clean'});
     expect(talk.proposals.map(proposal=>proposal.status)).toEqual(['withdrawn','waiting']);
-    expect(talk.proposal(2).creates.slice(0,2)).toEqual(talk.proposal(1).creates);
-    expect(card().steps.map(step=>step.target.name)).toEqual(['Our team','Standard clean','Deep clean']);
+    expect(talk.proposal(2).creates).toEqual(expect.arrayContaining([...talk.proposal(1).creates]));
+    expect(names()).toEqual(['Crews','Our team','Standard clean','Deep clean']);
     expect(card().warnings).toEqual([]);
     await talk.approveAll();
-    expect(business.state.inventory).toMatchObject({resources:[{capacity:2}],services:[{price:13000},{price:22000}]});
+    expect(business.state.inventory).toMatchObject({categories:[{name:'Crews'}],resources:[{capacity:2}],services:[{price:13000},{price:22000}]});
   });
-  it('goes to the crews of one category, so that another one can join them later',async()=>{
-    const categoryId=business.addCategory('Crews');
-    business.addUnit({name:'Crew 1',categoryId});
+  it('gets a category with a name that is free, or the one that is there and still empty',async()=>{
+    business.state.inventory.categories.push({id:business.id(),name:'crews',description:'',active:false});
+    await propose('propose_new_services',{services:[clean],jobs_at_the_same_time:1});
+    expect(names()).toEqual(['Crews 2','Our team','Standard clean']);
+    talk.reject(1);
+    const categoryId=business.addCategory('Crews 2');
+    await propose('propose_new_services',{services:[clean],jobs_at_the_same_time:1});
+    expect(names()).toEqual(['Our team','Standard clean']);
+    await talk.approveAll();
+    expect(service('Standard clean').categoryId).toBe(categoryId);
+  });
+  it('goes to the crews that are there, whether they are in a category or, from the Portal, not',async()=>{
+    const single=business.addUnit({name:'From the Portal'});
     await propose('propose_new_services',{services:[clean]});
-    expect(rows()).toContain('Uses one of: Crews');
-    business.addUnit({name:'Crew 2',categoryId});
+    expect(rows()).toContain('Uses: From the Portal');
+    business.state.inventory.resources=[];
+    await propose('propose_new_units',{units:[{name:'Rosa'},{name:'Ana'}]});
+    expect(names()).toEqual(['Crews','Rosa','Ana']);
     await propose('propose_new_services',{services:[deep]});
-    expect(card().consequences).toContain('Done by "Crew 1" and "Crew 2": up to 2 jobs at the same time, all services together.');
+    expect(rows()).toContain('Uses one of: Crews');
+    expect(card().consequences).toContain('All of this is done by "Rosa" and "Ana": up to 2 jobs at the same time, all services together.');
+    expect(single).not.toBe('');
+  });
+  it('needs a crew for each place where the services are',async()=>{
+    const [a,b]=[business.addLocation('North'),business.addLocation('South')];
+    await refused('propose_new_services',{services:[{...clean,location_id:a},{...deep,location_id:b}],jobs_at_the_same_time:1},/cannot share one crew\. Add a crew for each location with propose_new_units first/);
+    await propose('propose_new_units',{units:[{name:'Team North',location_id:a},{name:'Team South',location_id:b}]});
+    await propose('propose_new_services',{services:[{...clean,location_id:a},{...deep,location_id:b}]});
+    expect([rows('Standard clean'),rows('Deep clean')]).toEqual([expect.arrayContaining(['Uses one of: Crews']),expect.arrayContaining(['Uses one of: Crews 2'])]);
+    expect(card().consequences).toEqual(expect.arrayContaining(['"Standard clean" is done by "Team North": one job at a time, all services together.',
+      '"Deep clean" is done by "Team South": one job at a time, all services together.']));
+    await talk.approveAll();
   });
   it('is not guessed when there are several crews that have nothing to do with each other',async()=>{
     const a=business.addUnit({name:'North'}),b=business.addUnit({name:'South'});
@@ -234,9 +359,20 @@ describe('the work of one crew',()=>{
     await propose('propose_new_services',{services:[deep]});
     expect(rows()).toContain('Uses: South');
   });
+  it('counts only the crews that really work',async()=>{
+    const categoryId=business.addCategory('Crews');
+    for(const [name,over] of [['Crew 1',{}],['Crew 2',{active:false}],['Crew 3',{maintenance:true}]] as const)business.addUnit({name,mode:'pooled',categoryId,...over});
+    await propose('propose_new_services',{services:[clean]});
+    expect(card().consequences).toContain('All of this is done by "Crew 1": one job at a time, all services together.');
+    // The other way round: a new crew helps nobody whose service is switched off.
+    business.addService({name:'Old clean',categoryId,active:false});
+    talk.reject(1);
+    await propose('propose_new_units',{units:[{name:'Crew 4'}]});
+    expect(card().consequences).toContain('It cannot be booked yet. A service that is switched on has to use it first.');
+  });
   it('waits for a crew that is out of service instead of getting a second one',async()=>{
     business.addUnit({name:'Our team',mode:'pooled',capacity:2,maintenance:true});
-    await refused('propose_new_services',{services:[clean],jobs_at_the_same_time:2},/Nothing it uses can be booked: "Our team" is out of service\. Put that right first/);
+    await refused('propose_new_services',{services:[clean],jobs_at_the_same_time:2},/Nothing it uses can be booked: "Our team" is out of service\. Put that right first\.$/);
     Object.assign(unit('Our team'),{maintenance:false,locationId:business.addLocation()});
     business.state.inventory.locations[0]!.active=false;
     await refused('propose_new_services',{services:[clean]},/"Our team" is at a closed location/);
@@ -245,7 +381,7 @@ describe('the work of one crew',()=>{
     business.addService({name:'Old clean'});
     const {next}=await propose('propose_new_services',{services:[clean],jobs_at_the_same_time:1});
     expect(card().warnings).toEqual(['Not yet part of this shared work: "Old clean". It can still be booked on top of everything else.']);
-    expect(next).toContain('Offer to give "Old clean" the same unit with propose_service_changes.');
+    expect(next).toContain('Offer to let "Old clean" use Crews as well (propose_service_changes).');
     business.addService({name:'Older clean'});
     await propose('propose_new_services',{services:[deep]});
     expect(card().warnings).toEqual(['Not yet part of this shared work: "Old clean" and "Older clean". They can still be booked on top of everything else.']);
@@ -258,11 +394,15 @@ describe('car detailing',()=>{
   it('shares the bays in the shop and the people on the road',async()=>{
     const garage=business.addLocation('Garage');
     await propose('propose_new_services',{services:[wash],jobs_at_the_same_time:2});
-    expect(rows()).toEqual(['Name: Our shop','Type: Bay','Booked as: up to 2 jobs at the same time','Location: Garage','Status: switched on']);
+    expect(names()).toEqual(['Bays','Our shop','Wash']);
+    expect(rows('Our shop')).toEqual(['Name: Our shop','Type: Bay','Booked as: up to 2 jobs at the same time','Category: Bays','Location: Garage','Status: switched on']);
     await propose('propose_new_services',{services:[mobile],jobs_at_the_same_time:1});
-    expect(rows()).toEqual(['Name: Our team','Type: Crew','Booked as: one job at a time','Status: switched on']);
+    expect(names()).toEqual(['Crews','Our team','Mobile wash']);
     await propose('propose_new_services',{services:[{...mobile,name:'Mobile wax'},{...wash,name:'Wax'}]});
-    expect([rows(0),rows(1)]).toEqual([expect.arrayContaining(['Uses: Our team']),expect.arrayContaining(['Uses: Our shop'])]);
+    expect([rows('Mobile wax'),rows('Wax')]).toEqual([expect.arrayContaining(['Uses one of: Crews']),expect.arrayContaining(['Uses one of: Bays'])]);
+    // Another bay and another team go where they belong.
+    await propose('propose_new_units',{units:[{name:'Second bay'},{name:'Second team',type:'crew'}]});
+    expect([rows('Second bay'),rows('Second team')]).toEqual([expect.arrayContaining(['Category: Bays','Location: Garage']),expect.arrayContaining(['Category: Crews'])]);
     await talk.approveAll();
     expect(unit('Our shop').locationId).toBe(garage);
   });
@@ -270,24 +410,43 @@ describe('car detailing',()=>{
     business.answers={capacityModel:'Technicians'};
     business.addLocation('Garage');
     await propose('propose_new_services',{services:[wash],jobs_at_the_same_time:2});
-    expect(rows()).toContain('Name: Our team');
+    expect(names()).toContain('Our team');
     await propose('propose_new_services',{services:[mobile]});
-    expect(rows()).toContain('Uses: Our team');
+    expect(rows()).toContain('Uses one of: Crews');
+  });
+  it('gets its first crew on the same card as another service for the bays',async()=>{
+    business.addLocation('Garage');
+    await propose('propose_new_services',{services:[wash],jobs_at_the_same_time:2});
+    const both=[{...wash,name:'Wax'},{...wash,name:'Polish'},mobile];
+    await refused('propose_new_services',{services:both},/Ask the owner how many jobs/);
+    // The number and the name are about the new crew. The bays stay as they are.
+    await propose('propose_new_services',{services:both,jobs_at_the_same_time:1,crew_name:'Van'});
+    expect(names()).toEqual(['Crews','Van','Wax','Polish','Mobile wash']);
+    expect(card().consequences).toEqual(expect.arrayContaining(['"Wax" and "Polish" are done by "Our shop": up to 2 jobs at the same time, all services together.',
+      expect.stringMatching(/^"Mobile wash" is done by one shared crew, "Van": one job at a time, whatever the service\./)]));
+    await talk.approveAll();
+    expect(service('Mobile wash').categoryId).toBe(unit('Van').categoryId);
   });
   it('is one crew when the first services are in the shop and at the customer',async()=>{
     await propose('propose_new_services',{services:[wash,mobile],jobs_at_the_same_time:1});
-    expect(card().steps.map(step=>step.target.name)).toEqual(['Our team','Wash','Mobile wash']);
+    expect(names()).toEqual(['Crews','Our team','Wash','Mobile wash']);
   });
-  it('needs a bay for each shop',async()=>{
-    const [a,b]=[business.addLocation('North'),business.addLocation('South')];
-    await refused('propose_new_services',{services:[{...wash,location_id:a},{...wash,name:'Wax',location_id:b}],jobs_at_the_same_time:1},/different locations, so they cannot share one bay/);
-    await propose('propose_new_services',{services:[{...wash,location_id:a}],jobs_at_the_same_time:1});
-    expect(rows()).toContain('Location: North');
+  it('needs a bay for each shop, and then every service finds the one of its own shop',async()=>{
+    const [a,b]=[business.addLocation('North'),business.addLocation('South')],both=[{...wash,location_id:a},{...wash,name:'Wax',location_id:b}];
+    await refused('propose_new_services',{services:both,jobs_at_the_same_time:1},/different locations, so they cannot share one bay\. Add a bay for each location with propose_new_units first/);
+    await propose('propose_new_units',{units:[{name:'Bay North',location_id:a},{name:'Bay South',location_id:b}]});
+    expect(names()).toEqual(['Bays','Bay North','Bays 2','Bay South']);
+    await propose('propose_new_services',{services:both});
+    expect([rows('Wash'),rows('Wax')]).toEqual([expect.arrayContaining(['Location: North','Uses one of: Bays']),expect.arrayContaining(['Location: South','Uses one of: Bays 2'])]);
+    await refused('propose_new_units',{units:[{name:'Third bay'}]},/Say with category_id where it belongs: "Bays" \(.*\), "Bays 2" \(.*\)\./);
+    await propose('propose_new_units',{units:[{name:'Third bay',location_id:b}]});
+    expect(rows()).toContain('Category: Bays 2');
+    await talk.approveAll();
   });
   it('tells the owner which addresses are accepted',async()=>{
     await refused('propose_new_services',{services:[{...mobile,detailing:{where:'both'}}],jobs_at_the_same_time:1},/"Mobile wash" needs service_area/);
     await propose('propose_new_services',{services:[mobile],jobs_at_the_same_time:1});
-    expect(rows(1)).toEqual(expect.arrayContaining(['Where: at the customer','Service area: Miami, FL','Vehicle type: Any vehicle: 100% of the price']));
+    expect(rows('Mobile wash')).toEqual(expect.arrayContaining(['Where: at the customer','Service area: Miami, FL','Vehicle type: Any vehicle: 100% of the price']));
     expect(card().consequences).toContain('Work at the customer can only be booked when the address ends with "Miami, FL", for example "12 Main Street, Miami, FL".');
   });
   it('changes vehicle types by name, and drops what only mobile work has',async()=>{
@@ -331,7 +490,7 @@ describe('tours',()=>{
   it('take the number of guests from the boat, or less if the owner wants that',async()=>{
     const boat=business.addUnit({name:'Catamaran',kind:'vessel',mode:'pooled',capacity:12}),tour={name:'Sunset tour',kind:'shared_tour',price:'75',duration_minutes:180,unit_id:boat};
     await propose('propose_new_services',{services:[tour,{...tour,name:'Small tour',guest_limit:8}]});
-    expect([rows(0),rows(1)]).toEqual([expect.arrayContaining(['Price: USD 75.00 per guest','Guests at most: 12']),expect.arrayContaining(['Guests at most: 8'])]);
+    expect([rows('Sunset tour'),rows('Small tour')]).toEqual([expect.arrayContaining(['Price: USD 75.00 per guest','Guests at most: 12']),expect.arrayContaining(['Guests at most: 8'])]);
     await refused('propose_new_services',{services:[{...tour,guest_limit:20}]},/"Catamaran" has 12 places, fewer than the guest limit of 20/);
   });
   it('need the right kind of unit',async()=>{
@@ -440,6 +599,15 @@ describe('a new service that the server would refuse',()=>{
     await propose('propose_new_services',{services:[{name:'Free',price:'0',rental:{period:'day'}},{name:'Only a deposit',price:'0',rental:{period:'day',deposit:'50'}}]});
     expect(card().warnings).toEqual(['"Free" costs nothing. A booking with a total of 0 cannot be completed online.']);
   });
+  it.each([[{questions:[{text:'Size?',kind:'choose_one',choices:[{label:'S',extra_price:'90'},{label:'L',extra_price:'150'}]}]},false],[{questions:[{text:'Rooms?',kind:'number',min:1,unit_price:'30'}]},false],
+    [{detailing:{where:'mobile',service_area:'Miami',travel_fee:'25'}},false],[{questions:[{text:'Size?',kind:'choose_one',choices:[{label:'S'},{label:'L',extra_price:'150'}]}]},true],
+    [{questions:[{text:'Rooms?',kind:'number',unit_price:'30'}]},true],[{questions:[{text:'Size?',kind:'choose_one',required:false,choices:[{label:'S',extra_price:'90'}]}]},true],
+    [{detailing:{where:'both',service_area:'Miami',travel_fee:'25'}},true],[{extras:[{name:'Wax',price:'20'}]},true]])(
+    'knows whether everybody pays something although the price is zero: %j',async(over,free)=>{
+      start('AUTO_DETAILING');
+      await propose('propose_new_services',{services:[{...clean,price:'0',...over}],jobs_at_the_same_time:1});
+      expect(card().warnings.length).toBe(free?1:0);
+    });
   it('warns about a name that is there already, switched off or waiting',async()=>{
     business.addService({name:'Standard clean',active:false});
     await propose('propose_new_services',{services:[clean,{...clean,name:'Windows'},{...clean,name:'windows'}],jobs_at_the_same_time:1});
@@ -548,7 +716,7 @@ describe('a change to a service',()=>{
     const other=business.addService({name:'Deep clean'});
     await propose('propose_service_changes',{changes:[{service_id:id,price:'130'},{service_id:other,active:false},{service_id:id,add_extras:[{name:'Windows',price:'30'}]}]});
     expect(card().title).toBe('Change "Standard clean" and 1 more');
-    expect([rows(0),rows(1),rows(2)]).toEqual([['Price: USD 120.00 -> USD 130.00'],['Status: switched on -> switched off'],['Extra: Windows: USD 30.00']]);
+    expect(lines()).toEqual([['Price: USD 120.00 -> USD 130.00'],['Status: switched on -> switched off'],['Extra: Windows: USD 30.00']]);
     expect(card().consequences).toEqual(['This counts for new bookings. Bookings that already exist stay as they were made, with the same price.',
       'Customers can no longer book "Deep clean". Everything about it stays saved, so it can be switched on again.']);
     await talk.approveAll();
@@ -587,12 +755,13 @@ describe('a change to a service',()=>{
   });
   it('can switch it on only when everything it needs is there',async()=>{
     start('VEHICLE_RENTAL');
+    business.answers={ageRule:'No'};
     const service_id=business.addService({name:'SUV',...daily,active:false}),locationId=business.addLocation();
     await refused('propose_service_changes',{changes:[{service_id,active:true}]},/"SUV": A rental needs the location where customers collect it/);
     const unit_id=business.addUnit({name:'Kia',kind:'vehicle',vehicle:car('A-1'),locationId});
     await propose('propose_service_changes',{changes:[{service_id,active:true,unit_id}]});
     expect(rows()).toEqual(['Location: Main shop','Uses: Kia','Status: switched off -> switched on']);
-    expect(card().consequences).toContain('Customers can book "SUV" once it has opening hours and a published booking form.');
+    expect(card().consequences).toContain('Customers cannot book a service before it has opening hours and a published booking form.');
     await talk.approveAll();
     // The server checks an active service as a whole, so even its price is stuck while its only car is away.
     unit('Kia').maintenance=true;
@@ -601,10 +770,13 @@ describe('a change to a service',()=>{
     await refused('propose_service_changes',{changes:[{service_id,price:'90'}]},/"Kia" is switched off/);
     await propose('propose_service_changes',{changes:[{service_id,price:'90',active:false}]});
   });
-  it('says so when it makes a service free, or gives it a name that another one has',async()=>{
-    business.addService({name:'Deep clean'});
-    await propose('propose_service_changes',change({price:'0',name:'deep clean'}));
-    expect(card().warnings).toEqual(['There is already a service called "Deep clean".','"deep clean" costs nothing. A booking with a total of 0 cannot be completed online.']);
+  it('says so when a booking could then cost nothing, or when another service has the name',async()=>{
+    const plain=business.addService({name:'Deep clean'});
+    await propose('propose_service_changes',{changes:[{service_id:plain,price:'0',name:'standard clean'}]});
+    expect(card().warnings).toEqual(['There is already a service called "Standard clean".','"standard clean" costs nothing. A booking with a total of 0 cannot be completed online.']);
+    // Here everybody has to choose an answer that costs something.
+    await propose('propose_service_changes',change({price:'0',change_questions:[{text:'Pets?',change_choices:[{label:'No',extra_price:'5'}]}]}));
+    expect(card().warnings).toEqual([]);
   });
 });
 
@@ -696,12 +868,19 @@ describe('while bookings are still to come',()=>{
     expect(card().title).toBe('Rename "Our team" to "The team"');
     talk.reject(1);
     const reserved='"Our team" is reserved: '+named()+'. As long as that is so, only its name can change. ';
-    for(const [over,way] of [[{capacity:3},'To do more at the same time before that, add another unit and a copy of each service that uses this one.'],
+    for(const [over,way] of [[{capacity:3},'To do more at the same time, add another crew and a copy of each service that uses this one.'],
       [{active:false},'Wait until they are over, or cancel them first. If it cannot be used on certain days, close it on those days instead.']] as const)
       expect((await talk.use('propose_unit_changes',{changes:[{unit_id:crew,...over}]})).error).toBe(reserved+way);
     const categoryId=business.addCategory('Crews'),one=business.addUnit({name:'Crew 1',categoryId});
     business.addBooking(business.addService({name:'Deep clean',categoryId}),MONDAY,{resourceId:one});
     await refused('propose_unit_changes',{changes:[{unit_id:one,maintenance:true}]},/Give these bookings another unit of the same category, or cancel them first/);
+    // More seats do not make a second boat.
+    start('TOURS_EXPERIENCES');
+    const boat=business.addUnit({name:'Catamaran',kind:'vessel',mode:'pooled',capacity:12});
+    business.addBooking(business.addService({name:'Sunset tour',mode:'SCHEDULED_CAPACITY',capacity:12,resourceId:boat}),MONDAY,{resourceId:boat});
+    const {error}=await talk.use('propose_unit_changes',{changes:[{unit_id:boat,capacity:14}]});
+    expect(error).toMatch(/Wait until they are over, or cancel them first/);
+    expect(error).not.toMatch(/add another/);
   });
   it('a unit stays fixed for the time it needs after the last booking',async()=>{
     unit('Our team').turnaroundMinutes=60;
@@ -742,8 +921,8 @@ describe('new units',()=>{
     expect(card().title).toBe('Add "Kia Rio" and 1 more');
     expect(rows()).toEqual(['Name: Kia Rio','Type: Vehicle','Booked as: one booking at a time','Make: Kia','Model: Rio','Year: 2024','Plate: A-1','Odometer: 18,250 km','Notes: Oil in March',
       'Location: Airport','Status: switched on']);
-    expect(card().consequences).toEqual([expect.stringContaining('time zone'),'They cannot be booked yet. A service has to use them first.',
-      'No odometer reading was given for "Kia Picanto", so it starts at 0 km. The next return of the vehicle corrects it.']);
+    expect(card().consequences).toEqual([expect.stringContaining('time zone'),'They cannot be booked yet. A service that is switched on has to use them first.',
+      'No odometer reading was given for "Kia Picanto", so it starts at 0 km.']);
     await talk.approveAll();
     await refused('propose_new_units',{units:[{...kia,name:'Twin',plate:'a-2'}]},/"Twin": "Kia Picanto" already has the plate a-2\./);
     unit('Kia Picanto').active=false;
@@ -754,30 +933,29 @@ describe('new units',()=>{
     const locationId=business.addLocation(),category_id=business.addCategory('Tents');
     ['Tent 1','tent 7','Tent pole 12'].forEach(name=>business.addUnit({name,kind:'equipment',locationId,categoryId:category_id}));
     await propose('propose_new_units',{units:[{name:'Tent',count:2,category_id}]});
-    expect(card().steps.map(step=>step.target.name)).toEqual(['Tent 8','Tent 9']);
+    expect(names()).toEqual(['Tent 8','Tent 9']);
     const {next}=await propose('propose_new_units',{units:[{name:'Chair',count:50}]});
-    expect(card().steps.map(step=>step.target.name)).toEqual(Array.from({length:20},(_,n)=>'Chair '+(n+1)));
+    expect(names()).toEqual(Array.from({length:20},(_,n)=>'Chair '+(n+1)));
     expect(next).toContain('Only the first 20 fit on one card. Call this again for the rest: "Chair" with count 30.');
     await propose('propose_new_units',{units:[{name:'Chair',count:30}]});
-    expect(card().steps[0]!.target.name).toBe('Chair 21');
+    expect(names()[0]).toBe('Chair 21');
     // Several kinds, and one that would lose its number.
     const more=await propose('propose_new_units',{units:[{name:'Table',count:15},{name:'Lamp',count:6},{name:'Bench',count:4}]});
     expect(more.next).toContain('Call this again for the rest: "Lamp 6", "Bench" with count 4.');
   });
   it('that join a category can be used right away, and the owner learns what still holds them back',async()=>{
-    const category_id=business.addCategory('Crews');
-    business.addUnit({name:'Crew 1',categoryId:category_id});
-    const id=business.addService({categoryId:category_id});
+    start('TOURS_EXPERIENCES');
+    const category_id=business.addCategory('Jet skis'),first=business.addUnit({name:'Jet ski 1',kind:'other',categoryId:category_id});
+    const id=business.addService({name:'Jet ski ride',mode:'EXCLUSIVE_RESOURCE_SLOT',capacity:2,categoryId:category_id});
     business.openWeekdays(id);
-    business.addBooking(id,MONDAY,{resourceId:unit('Crew 1').id});
-    // Possible although there are bookings, other than more jobs for a shared crew.
-    const {next}=await propose('propose_new_units',{units:[{name:'Crew 2',category_id}]});
-    expect(card().consequences).toEqual(['"Standard clean" can use it right away.','The booking rules of "Standard clean" still allow fewer bookings at the same time. That limit has to be raised as well.']);
-    expect(next).toContain('Offer to raise at_the_same_time for "Standard clean" with propose_hours as well.');
+    business.addBooking(id,MONDAY,{resourceId:first});
+    const {next}=await propose('propose_new_units',{units:[{name:'Jet ski',count:2,category_id}]});
+    expect(card().consequences).toEqual(['"Jet ski ride" can use them right away.','The booking rules of "Jet ski ride" still allow fewer bookings at the same time. That limit has to be raised as well.']);
+    expect(next).toContain('raise at_the_same_time with propose_hours as well: "Jet ski ride" to 3.');
     await talk.approveAll();
     expect(await room(id)).toBe(0);
-    business.state.calendar.schedules.forEach(schedule=>{if(schedule.policy)schedule.policy.capacity=2;});
-    expect(await room(id)).toBe(1);
+    allow(3);
+    expect(await room(id)).toBe(2);
   });
   it('take the type, the way of booking and the place of the others in their category',async()=>{
     start('TOURS_EXPERIENCES');
@@ -801,19 +979,47 @@ describe('new units',()=>{
     [/Say whether "Boat 1" is sold by the seat \(shared: true\) or booked as a whole/,'TOURS_EXPERIENCES',{name:'Boat 1',capacity:12}],
     [/A rental always takes one whole unit.*Ten equal ones are ten units: use count/,'EVENT_RENTAL',{name:'Tent',capacity:10}],
     [/"Boat 1" needs capacity \(how many places\)/,'TOURS_EXPERIENCES',{name:'Boat 1',shared:true}],
-    [/A unit that takes one booking at a time has no number of places\. The guest limit belongs to the service/,'TOURS_EXPERIENCES',{shared:false,capacity:12}],
+    [/A unit that takes one booking at a time has no number of places or jobs\. How many guests a private tour takes is set on the service/,'TOURS_EXPERIENCES',{shared:false,capacity:12}],
     [/Only vehicles, ATVs and motorcycles have a make.*propose_note/,'TOURS_EXPERIENCES',{plate:'FL-1'}],
     [/Every vehicle needs its own plate, so list them one by one/,'VEHICLE_RENTAL',{count:3}],
     [/A vehicle takes one booking at a time\. It cannot be sold by the seat/,'TOURS_EXPERIENCES',{type:'vehicle',shared:true,capacity:8,make:'Ford',model:'Transit',year:2020,plate:'B-1'}],
     [/The category does not exist or is switched off/,'HOUSEKEEPING',{category_id:NOBODY}],[/The location does not exist or is closed/,'HOUSEKEEPING',{location_id:NOBODY}],
   ];
   it.each(WRONG)('are refused: %s',async(why,type,over)=>{start(type);await refused('propose_new_units',{units:[{name:'New unit',...over}]},why);});
-  it('that are crews without a category would each need services of their own',async()=>{
-    await refused('propose_new_units',{units:[{name:'Crew',count:3},{name:'Vacuum',type:'equipment'}]},
-      /"Crew 1", "Crew 2" and "Crew 3" could not share its jobs\. .*one category first \(propose_category\), or make one unit with shared: true and capacity: 3\. .*propose them one by one/);
-    business.addService({resourceId:business.addUnit({name:'Our team',mode:'pooled',capacity:1})});
-    await propose('propose_new_units',{units:[{name:'Second team',shared:true,capacity:1}]});
-    expect(card().warnings).toEqual(['Your services keep using "Our team" (one job at a time). To do more jobs at the same time, raise that number once no booking is waiting, instead of adding another crew.']);
+  it('that are the first crews get a category along the way, and the services find it',async()=>{
+    const {temporaryIds}=await propose('propose_new_units',{units:[{name:'Crew',count:3},{name:'Vacuum',type:'equipment'},{name:'Big crew',capacity:2}],ref:'crew'});
+    expect(names()).toEqual(['Crews','Crew 1','Crew 2','Crew 3','Vacuum','Big crew']);
+    expect(temporaryIds.map(({id,name}:any)=>id+' '+name)).toEqual(['ref:crew Crew 1','ref:crew.2 Crew 2','ref:crew.3 Crew 3','ref:crew.4 Vacuum','ref:crew.5 Big crew','ref:crew.6 Crews']);
+    expect(rows('Big crew')).toEqual(['Name: Big crew','Type: Crew','Booked as: up to 2 jobs at the same time','Category: Crews','Status: switched on']);
+    await propose('propose_new_services',{services:[clean]});
+    expect(names()).toEqual(['Standard clean']);
+    expect(card().consequences).toContain('All of this is done by "Crew 1", "Crew 2", "Crew 3" and "Big crew": up to 5 jobs at the same time, all services together.');
+    await talk.approveAll();
+    const [only]=business.state.inventory.services;
+    business.openWeekdays(only!.id);
+    allow(9);
+    expect(await room(only!.id)).toBe(5);
+  });
+  it('that are crews are like the ones from the Portal, so that they can share a category later',async()=>{
+    // The Portal makes crews that take one booking at a time, and links services to them directly.
+    const locationId=business.addLocation(),crew=business.addUnit({name:'Team A',locationId}),service_id=business.addService({resourceId:crew});
+    const {next}=await propose('propose_new_units',{units:[{name:'Team B'}],ref:'b'});
+    expect(rows('Team B')).toEqual(['Name: Team B','Type: Crew','Booked as: one booking at a time','Category: Crews','Location: Main shop','Status: switched on']);
+    expect(card().consequences).toContain('It cannot be booked yet. A service that is switched on has to use it first.');
+    expect(next).toMatch(/^The services use "Team A" and not a category, so it cannot take their jobs yet\. .*propose_unit_changes.*propose_service_changes/);
+    await propose('propose_unit_changes',{changes:[{unit_id:crew,category_id:'ref:b.2'}]});
+    await propose('propose_service_changes',{changes:[{service_id,category_id:'ref:b.2'}]});
+    expect(rows()).toEqual(['Uses: Team A -> gone','Uses one of: Crews']);
+    await talk.approveAll();
+    business.openWeekdays(service_id);
+    allow(2);
+    expect(await room(service_id)).toBe(2);
+  });
+  it('that are bays stand in the only shop there is',async()=>{
+    start('AUTO_DETAILING');
+    business.addLocation('Garage');
+    await propose('propose_new_units',{units:[{name:'Bay',count:2}]});
+    expect([rows('Bay 1'),rows('Bay 2')]).toEqual([expect.arrayContaining(['Location: Garage']),expect.arrayContaining(['Location: Garage'])]);
   });
   it('have a warning for a name that is there already',async()=>{
     business.addUnit({name:'Vacuum',kind:'equipment'});
@@ -851,7 +1057,7 @@ describe('a change to a unit',()=>{
     const {next}=await propose('propose_unit_changes',{changes:[{unit_id:crew,capacity:3}]});
     expect(rows()).toEqual(['Booked as: one job at a time -> up to 3 jobs at the same time']);
     expect(card().consequences).toEqual(['"Our team" takes up to 3 jobs at the same time from now on.','The booking rules of "Standard clean" still allow fewer bookings at the same time. That limit has to be raised as well.']);
-    expect(next).toBe('Offer to raise at_the_same_time for "Standard clean" with propose_hours as well.');
+    expect(next).toBe('The smaller limit counts, so raise at_the_same_time with propose_hours as well: "Standard clean" to 3.');
     await talk.approveAll();
     await propose('propose_unit_changes',{changes:[{unit_id:crew,capacity:2}]});
     expect(card().consequences).toEqual(['"Our team" takes up to 2 jobs at the same time from now on.']);
@@ -886,11 +1092,19 @@ describe('a category',()=>{
     await talk.approveAll();
     const category_id=business.state.inventory.categories[0]!.id;
     await propose('propose_category',{category_id,name:'Tents'});
-    expect(card()).toMatchObject({title:'Rename "Party tents" to "Tents"',consequences:['Customers of rentals see the new name.']});
+    expect(card()).toMatchObject({title:'Rename "Party tents" to "Tents"',consequences:['The units in it and their bookings stay as they are.']});
     await propose('propose_category',{category_id,active:false});
     expect(card().title).toBe('Switch off "Tents"');
     await talk.approveAll();
     expect(business.state.inventory.categories).toMatchObject([{name:'Tents',description:'6 x 12 m',active:false}]);
+  });
+  it('is seen by customers who rent from it, so its new name is news for them',async()=>{
+    start('EVENT_RENTAL');
+    const category_id=business.addCategory('Tents'),locationId=business.addLocation();
+    business.addUnit({name:'Tent 1',kind:'equipment',locationId,categoryId:category_id});
+    business.addService({name:'Tent',...daily,locationId,categoryId:category_id});
+    await propose('propose_category',{category_id,name:'Party tents'});
+    expect(card().consequences[0]).toMatch(/^Customers see the new name/);
   });
   it('is refused with the reason',async()=>{
     const category_id=business.addCategory('Crews');
@@ -1047,8 +1261,8 @@ describe('looking things up',()=>{
     inventory.services[0]!.active=false;
     const result=await talk.use('get_catalog');
     expect(result).toEqual({currency:'USD',shown:5,total:5,failed:false,
-      services:[{id:inventory.services[1]!.id,name:'Private charter',type:'Private tour, one group at a time',active:true,price:'600.00',per:'group',duration:'4 hours',unit:'Speedboat Swift',location:'Harbour dock'},
-        {id:inventory.services[0]!.id,name:'Sunset tour',type:'Shared tour, sold by the seat',active:false,price:'75.00',per:'guest',duration:'3 hours',unit:'Aurora',location:'Harbour dock'}],
+      services:[{id:inventory.services[1]!.id,name:'Private charter',type:'Private tour, one group at a time',active:true,price:'600.00',per:'group',duration:'4 hours',unit:'Speedboat Swift',location:'Harbour dock',upcoming_bookings:1},
+        {id:inventory.services[0]!.id,name:'Sunset tour',type:'Shared tour, sold by the seat',active:false,price:'75.00',per:'guest',duration:'3 hours',unit:'Aurora',location:'Harbour dock',upcoming_bookings:3}],
       units:[{id:inventory.resources[0]!.id,name:'Aurora',type:'Boat',active:true,booked:'up to 12 places at the same time',location:'Harbour dock'},
         {id:inventory.resources[1]!.id,name:'Speedboat Swift',type:'Boat',active:true,booked:'one booking at a time',location:'Harbour dock'}],
       categories:[{id:inventory.categories[0]!.id,name:'Kayaks',active:true,units:0}]});
@@ -1056,6 +1270,16 @@ describe('looking things up',()=>{
     expect(await talk.use('get_catalog',{only_active:true,kind:'services'})).toMatchObject({total:1});
     expect(await talk.use('get_catalog',{search:'SUNSET'})).toMatchObject({total:1,services:[{name:'Sunset tour'}]});
     expect(await talk.use('get_catalog',{search:'nothing like it'})).toEqual({currency:'USD',shown:0,total:0,failed:false});
+  });
+  it('counts in the short list what else has a price, so that a rise for everything forgets nothing',async()=>{
+    start('HOUSEKEEPING');
+    const choice=(priceDelta:number)=>({kind:'single_choice' as const,required:true,choices:[{id:'yes',label:'Yes',priceDelta}],unitPrice:0,minQty:0,maxQty:1});
+    business.addService({addons:[{id:'oven',name:'Oven',price:2500},{id:'fridge',name:'Fridge',price:0}],questions:[{id:'pets',prompt:'Pets?',...choice(500)},{id:'keys',prompt:'Keys?',...choice(0)},
+      {id:'rooms',prompt:'Rooms?',kind:'quantity',required:true,choices:[],unitPrice:1500,minQty:1,maxQty:9}]});
+    business.addService({name:'Deep clean'});
+    const {services}=await talk.use('get_catalog');
+    expect(services).toEqual([expect.objectContaining({name:'Standard clean',extras:2,priced_questions:2}),expect.not.objectContaining({extras:expect.anything()})]);
+    expect(Object.keys(services[1])).not.toContain('upcoming_bookings');
   });
   it('finds a car by its plate, and says who has it',async()=>{
     business=await sampleBusiness('VEHICLE_RENTAL');

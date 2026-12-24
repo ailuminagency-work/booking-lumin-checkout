@@ -773,10 +773,10 @@ describe('enquiries',()=>{
     const TOM_B={name:'Tom B.',email:'TOM@guest.example',phone:null},booking=book(service,MONDAY,{customer:TOM_B});
     // What he booked before he asked did not come out of his question.
     book(service,'2026-12-22T10:00',{customer:TOM_B,history:[{at:'2026-12-20T10:00:00.000Z',action:'confirmed',note:null}]});
-    expect(await enquiries()).toEqual({failed:false,status:'open',counts:{new:1,contacted:1,closed:1,linked:1},shown:2,total:2,enquiries:[
+    expect(await enquiries()).toEqual({failed:false,wordsOfOthers:expect.any(String),status:'open',counts:{new:1,contacted:1,closed:1,linked:1},shown:2,total:2,enquiries:[
       {id:ana.id,name:'Ana Diaz',email:'a•••@guest.example',phone:null,service:'Standard clean',status:'contacted',received:'2026-12-24T08:00'},
       {id:tom.id,name:'Tom Baker',email:'t•••@guest.example',phone:'+1•••••••177',service:'Standard clean',wants:'2027-01-05',day:'Tue',
-        notes:'Two dogs. Call 30•••••177',status:'new',received:'2026-12-23T10:00',hasBooked:[booking.reference]}]});
+        notes:'Two dogs. Call •••••••177',status:'new',received:'2026-12-23T10:00',hasBooked:[booking.reference]}]});
     const names=async(input:object,over={})=>(await enquiries(input,over)).enquiries.map((row:{name:string})=>row.name);
     expect(await names({status:'closed'})).toEqual([gone.name]);
     expect((await enquiries({status:'linked'})).enquiries[0]).toMatchObject({id:linked.id,status:'linked to a booking',booking:expect.stringMatching(/^LMN-/)});

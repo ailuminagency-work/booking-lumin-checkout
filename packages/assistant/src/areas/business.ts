@@ -12,6 +12,7 @@ import type {BusinessView} from '../state';
 import {contactsIn,digitsOf} from '../text';
 import {localDate} from '../time';
 import {CannotPropose,defineTool,type Json,type StepDraft,type ToolContext} from '../types';
+import {costsNothing} from './catalog-core';
 import {backOnline,CODE} from './forms-core';
 import {languageOf} from './messages-core';
 
@@ -80,7 +81,7 @@ const saveDetails=defineKind<Details,Json>({
     if(!settings.phone&&!command.phone)
       return 'The business has no phone number yet, and none of its details can be saved without one. Add the number, with its country code, to this change.';
     return command.timezone&&command.timezone!==settings.timezone&&settings.timezoneLocked
-      ?'The time zone stays '+settings.timezone+'. The first service, unit or opening hours fixed it for good.':null;
+      ?'The time zone stays '+settings.timezone+'. What was set up first, such as a service, a unit or opening hours, fixed it for good.':null;
   },
   // Hours, closures and forms that are drafted before the owner approves are already meant in the new time zone.
   project:{
@@ -389,11 +390,6 @@ function neverBooked({type,answers}:Look):string|null{
   const reasons=type&&answers?inventoryModes(type).filter(mode=>mode!=='RESERVATION_GROUP').map(mode=>checkoutRefusal(type,mode,answers)):[null];
   return reasons.every(Boolean)?reasons[0]!:null;
 }
-/** Whether somebody can choose this without anything to pay. The checkout refuses that. */
-const costsNothing=(service:InventoryService)=>!service.price&&!service.rental?.depositAmount&&
-  !(service.detailing?.serviceMode==='Mobile'&&service.detailing.mobileSurcharge)&&
-  !service.questions.some(question=>question.required&&(question.kind==='quantity'
-    ?question.minQty*question.unitPrice>0:question.choices.every(choice=>choice.priceDelta>0)));
 /**
  * The honest answer to "can customers book now?", with the first obstacle
  * first: what can never work, what is unfinished, what only support can do.

@@ -252,6 +252,7 @@ export class PracticeBusiness {
             state.blocks=state.blocks.filter(b=>b.id!==input.blockId);
           }
           state.revision++;state.lastMutationId=input.idempotencyKey;
+          this.state.settings.timezoneLocked=true;
           const saved=this.calendarAt(null,1);
           if(!calendarMatches(saved,input))fail('INTERNAL_ERROR');
           return saved;
