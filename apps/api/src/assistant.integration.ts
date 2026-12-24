@@ -41,9 +41,9 @@ const model:AssistantModel={kind:'simulated',version:'integration',async reply(r
 }};
 const reports:object[]=[];
 const {PGPORT='5432',PGDATABASE,PGPASSWORD='unused'}=process.env;
-/** A login like the one of the API in production: no administrator, only somebody who may act as service_role. */
+/** A login like the one of the API in production: no administrator, only somebody who may act as service_role and has no right of its own. */
 async function login(name:string,allowed:boolean){
-  const {text}=await row("select format('do $$ begin create role %I login password %L in role service_role; exception when duplicate_object then null; end $$',$1::text,$2::text) as text",[name,PGPASSWORD]);
+  const {text}=await row("select format('do $$ begin create role %I login noinherit password %L in role service_role; exception when duplicate_object then null; end $$',$1::text,$2::text) as text",[name,PGPASSWORD]);
   await pool.query(text);
   await pool.query((allowed?'grant lumin_assistant to ':'revoke lumin_assistant from ')+name);
   return 'postgres://'+name+'@127.0.0.1:'+PGPORT+'/'+PGDATABASE;

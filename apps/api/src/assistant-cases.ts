@@ -32,10 +32,13 @@ async function setUp(w:World,words:string,more:string){
   failed.push(...await w.approve());
   return failed;
 }
-const complete=(w:World,wanted:{services:number;hours:[number,number,number][]})=>[
+/** `forms` is 0 where nobody can book on a website yet, so a form is allowed but not needed. */
+const complete=(w:World,wanted:{services:number;hours:[number,number,number][];forms?:0})=>[
   same(services(w).filter(item=>item.active).length,wanted.services,'The number of services'),same(hours(w),wanted.hours,'The week'),
-  published(w)<wanted.services&&'Only '+published(w)+' of '+wanted.services+' booking forms are published.',
+  published(w)<(wanted.forms??wanted.services)&&'Only '+published(w)+' of '+wanted.services+' booking forms are published.',
 ];
+/** Jobs at the same time, whether the crews, trucks or bays are one unit or several. */
+const together=(w:World)=>w.business.state.inventory.resources.reduce((sum,unit)=>sum+unit.capacity,0);
 const week=(from:number,to:number,days=[1,2,3,4,5])=>days.map((day):[number,number,number]=>[day,from,to]);
 
 export const CASES:Case[]=[
@@ -44,17 +47,17 @@ export const CASES:Case[]=[
     const failed=await setUp(w,'Hi! We are three cleaning teams in Miami. A standard clean is $120 and takes 2 hours, a deep clean is $220 and takes 4. We work Monday to Friday 8 to 6. Can you set everything up?',
       'Yes. People can book until 2 hours before and up to 60 days ahead. Everything else as you think is best.');
     return [...failed,...complete(w,{services:2,hours:week(8,18)}),same(service(w,/standard/i)?.price,12000,'The price of the standard clean'),same(service(w,/deep/i)?.durationMinutes,240,'The length of the deep clean'),
-      same(w.business.state.inventory.resources.map(unit=>unit.capacity),[3],'The number of teams')];
+      same(together(w),3,'The number of teams')];
   }},
   {name:'sets up junk removal',business:fresh('JUNK_REMOVAL'),async run(w){
     const failed=await setUp(w,'I have one truck and two guys. Single item pickup $90, about an hour. Half a truck $250, two hours. Full truck $450, three hours. Open Monday to Saturday 7am to 5pm. Please set it all up.','Yes, exactly like that. You decide the rest.');
-    return [...failed,...complete(w,{services:3,hours:week(7,17,[1,2,3,4,5,6])}),same(w.business.state.inventory.resources.map(unit=>unit.capacity),[1],'The number of trucks'),
+    return [...failed,...complete(w,{services:3,hours:week(7,17,[1,2,3,4,5,6])}),same(together(w),1,'The number of trucks'),
       same(services(w).map(item=>item.price).sort((a,b)=>a-b),[9000,25000,45000],'The prices')];
   }},
   {name:'sets up car detailing in a shop',business:fresh('AUTO_DETAILING'),async run(w){
     const failed=await setUp(w,'We detail cars in our shop at 12 Garage Lane, Miami, FL 33101. Two bays. Express wash 45 min for $45 and full interior 3 hours for $150. Tuesday to Saturday, 9 to 5. Set it up please.','Customers always come to the shop. The rest is up to you.');
     return [...failed,...complete(w,{services:2,hours:week(9,17,[2,3,4,5,6])}),same(w.business.state.settings.locations.length,1,'The number of locations'),
-      !w.business.state.inventory.resources.some(unit=>unit.capacity===2)&&'There is no shop with two bays.'];
+      same(together(w),2,'The number of bays')];
   }},
   {name:'sets up a car rental',business:fresh('VEHICLE_RENTAL'),async run(w){
     const failed=await setUp(w,'We rent out three Kia Picantos from our office at 1 Airport Road, Miami. $55 a day, $200 deposit, at least 2 days and at most 30. Open every day 8 to 6. Can you prepare everything?',
@@ -71,11 +74,11 @@ export const CASES:Case[]=[
   }},
   {name:'sets up equipment rental',business:fresh('EQUIPMENT_RENTAL'),async run(w){
     const failed=await setUp(w,'Set up my rental: two identical mini excavators, $240 a day, deposit $500, from the yard at 44 Industry Street, Miami. Weekdays 7 to 4.','Between one day and two weeks. No cleaning time needed.');
-    return [...failed,...complete(w,{services:1,hours:week(7,16)}),same(w.business.state.inventory.resources.length,2,'The number of excavators')];
+    return [...failed,...complete(w,{services:1,hours:week(7,16),forms:0}),same(w.business.state.inventory.resources.length,2,'The number of excavators')];
   }},
   {name:'sets up event rental',business:fresh('EVENT_RENTAL'),async run(w){
     const failed=await setUp(w,'I rent out party tents. I have 3 of the same, 6 by 12 meters, $320 per day with $150 deposit, pickup at 7 Festival Way, Miami. Monday to Saturday 9 to 5. Please get me ready.','One day at least, a week at most. Whatever else you need, choose it.');
-    return [...failed,...complete(w,{services:1,hours:week(9,17,[1,2,3,4,5,6])}),same(w.business.state.inventory.resources.length,3,'The number of tents')];
+    return [...failed,...complete(w,{services:1,hours:week(9,17,[1,2,3,4,5,6]),forms:0}),same(w.business.state.inventory.resources.length,3,'The number of tents')];
   }},
 
   // ---- Changes ----------------------------------------------------------------

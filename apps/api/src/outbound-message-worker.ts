@@ -18,7 +18,7 @@ const CHANNELS:readonly Channel[]=['email','sms'];
 export type WorkerEvent=
   |{event:'outbound_message';id:string;channel:Channel;outcome:string;problem:string|null}
   |{event:'outbound_channel_paused';channel:Channel;reason:string;minutes:number}
-  |{event:'outbound_worker_failed';part:string;error:string};
+  |{event:'outbound_worker_failed';part:string;error:string;bookingId?:string};
 export interface OutboundMessageWorker {
   start():void;
   /** Ends after the message on its way. */
@@ -99,10 +99,11 @@ export function createOutboundMessageWorker(pool:Pick<Pool,'connect'>,messaging:
     }
   }
 
+  const WITHOUT_WORDS={recipientName:'Customer',address:null,senderName:'Booking Lumin',replyTo:null,body:'-'};
   /** The finished words of a message that a rule makes due. One that cannot be sent is recorded with the reason, so the owner sees it. */
   function finished(item:unknown):[message:object,problem:string|null]{
     const {tenantId,bookingId,start,automatic,channel}=item as Pick<DueMessage,'tenantId'|'bookingId'|'start'|'automatic'|'channel'>,due=DueMessage.safeParse(item);
-    let message:AutomaticMessage={recipientName:'Customer',address:null,senderName:'Booking Lumin',replyTo:null,subject:channel==='email'?'-':null,body:'-'},problem:string|null='REFUSED';
+    let message:AutomaticMessage={...WITHOUT_WORDS,subject:channel==='email'?'-':null},problem:string|null='REFUSED';
     if(due.success)try{({message,problem}=automaticMessage(due.data,{sender:messaging!.sender(),smsAllowed:messaging!.smsAllowed}));}catch{/* The saved words cannot be used. */}
     const {address,...words}=message;
     return [{id:randomUUID(),tenantId,bookingId,start,automatic,channel,...words,address,addressHint:address?messaging!.hint(address):'•••',addressHash:messaging!.hash(channel,address??'')},
@@ -114,8 +115,15 @@ export function createOutboundMessageWorker(pool:Pick<Pool,'connect'>,messaging:
     nextPlan=due.length<200?now()+PLAN_EVERY:0;
     for(const item of due){
       if(stopping)return;
-      const [message,problem]=finished(item);
-      await database('lumin.queue_automatic_message($1::jsonb,$2)',[JSON.stringify(message),problem]);
+      const [message,problem]=finished(item),queue=(words:object,why:string|null)=>database('lumin.queue_automatic_message($1::jsonb,$2)',[JSON.stringify(words),why]);
+      try{await queue(message,problem);}
+      catch(error){
+        if(!/^2[23]/.test(String((error as {code?:unknown}).code)))throw error;
+        // One message that cannot be stored must never hold up everybody else's. It is recorded without its words.
+        const {bookingId}=item as DueMessage;
+        log({event:'outbound_worker_failed',part:'automatic',bookingId,error:describe(error)});
+        await queue({...message,...WITHOUT_WORDS,subject:(item as DueMessage).channel==='email'?'-':null},'REFUSED');
+      }
     }
   }
   async function eraseOld(){

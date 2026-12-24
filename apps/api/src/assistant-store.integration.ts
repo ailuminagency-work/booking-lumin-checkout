@@ -7,7 +7,7 @@ import type {OwnerSetupDocument,StartAssistantTurn} from '@lumin/contracts';
 import {completePort,createApprovals,type Messaging} from './assistant-approvals';
 import {
   AssistantRefused,cancelOutbound,deleteConversation,finishTurn,LeaseLost,listConversations,listNotes,listOutbound,listProposals,proposalRows,readProfile,readTranscript,
-  readTurn,readUsage,recordStep,renewLease,requestStop,reserveUsage,RUN_LIMITS,saveNote,saveSettings,scoped,startTurn,stateOf,storeProposal,withdrawProposal,
+  queueOutbound,readTurn,readUsage,recordStep,renewLease,requestStop,reserveUsage,RUN_LIMITS,saveNote,saveSettings,scoped,startTurn,stateOf,storeProposal,withdrawProposal,
   type Scope,type TurnRun,
 } from './assistant-store';
 import {createOperatingSettingsApi} from './operating-settings';
@@ -43,8 +43,8 @@ const begin=(over:Partial<StartAssistantTurn>={},actor=owner,tenant=A.tenant,lim
     ({now:'today',date:'2026-12-24',mode:input.mode,business:{name,kind:null,timezone,currency},assistant:settings})}));
 };
 const USAGE={input:100,output:10,cacheRead:0,cacheWrite:0,units:150},NONE={input:0,output:0,cacheRead:0,cacheWrite:0,units:0};
-const step=(content:unknown[],over={})=>({messages:[{role:'assistant' as const,content:content as never}],usage:USAGE,reserved:0,modelCalls:1,contextTokens:500,reply:'Hello',activities:[],...over});
-const outcome=(over:Partial<TurnOutcome>={}):TurnOutcome=>({status:'completed',problem:null,reply:'Hello',question:false,activities:[],declined:false,sources:[],overflow:false,...over});
+const step=(content:unknown[],over={})=>({messages:[{role:'assistant' as const,content:content as never}],usage:USAGE,reserved:0,modelCalls:1,contextTokens:500,reply:'Hello',activities:[],sources:[],...over});
+const outcome=(over:Partial<TurnOutcome>={}):TurnOutcome=>({status:'completed',problem:null,reply:'Hello',question:false,activities:[],declined:false,overflow:false,...over});
 const finish=(run:TurnRun,over:Partial<TurnOutcome>={},actor=owner,tenant=A.tenant)=>scoped(pool,actor,tenant,scope=>finishTurn(scope,run,outcome(over)));
 
 // A second kind that changes the business through a real owner function, and can fail afterwards.
@@ -96,6 +96,8 @@ await check('a question is stored once, however often it arrives',async()=>{
   await as(scope=>recordStep(scope,first.run!,step([{type:'text',text:'Hello',extra:{b:1,a:2}}])));
   const done=await finish(first.run!);
   assert.deepEqual([done.turn.status,done.turn.reply,done.conversation.state],['completed','Hello','idle']);
+  // A price list out of a spreadsheet has tabs in its first line, which is the title.
+  assert.equal((await begin({input:{kind:'message',text:'Deep clean\t120\nStandard\t80'}}).then(async pasted=>finish(pasted.run!))).conversation.title,'Deep clean 120');
   const second=await begin({conversationId});
   assert.equal(JSON.stringify(second.run!.history[2]!.content),'[{"type":"text","text":"Hello","extra":{"b":1,"a":2}}]');
   assert.equal(second.view.turn.number,2);assert.equal(second.run!.contextTokens>=500,true);
@@ -141,15 +143,16 @@ await check('limits hold when many questions arrive at the same moment',async()=
 await check('the monthly and the daily limit are reserved before anything is spent',async()=>{
   const {run}=await begin({},B.actors[0]!,B.tenant),other=<T>(work:(scope:Scope)=>Promise<T>)=>scoped(pool,B.actors[0]!,B.tenant,work);
   const results=await Promise.all(Array.from({length:10},()=>other(scope=>reserveUsage(scope,300,{month:1000,day:5000000}))));
-  assert.equal(results.filter(Boolean).length,3);
-  run!.period=results.find(Boolean)!;
+  assert.deepEqual(results.map(result=>result.refused).sort(),[...Array(7).fill('USAGE_LIMIT'),null,null,null].sort());
+  run!.period=results.find(result=>result.period)!.period;
   await other(scope=>recordStep(scope,run!,step([{type:'text',text:'x'}],{reserved:900})));
   assert.equal((await other(scope=>readUsage(scope,1000))).used,150);
   const day=Number((await sql('select units from lumin.assistant_platform_usage'))[0].units);
-  assert.equal(await other(scope=>reserveUsage(scope,100,{month:1000000,day:day+99})),null);
+  assert.equal((await other(scope=>reserveUsage(scope,100,{month:1000000,day:day+99}))).refused,'DAILY_LIMIT');
   assert.equal((await other(scope=>readUsage(scope,1000))).used,150);
   await finish(run!,{},B.actors[0]!,B.tenant);
   await assert.rejects(begin({},B.actors[0]!,B.tenant,{month:150,day:5000000}),refused('LIMIT_REACHED'));
+  await assert.rejects(begin({},B.actors[0]!,B.tenant,{month:1000000,day}),refused('LIMIT_REACHED'));
 });
 
 await check('a dead process loses its turn, and the conversation goes on with what it had done',async()=>{
@@ -186,15 +189,22 @@ await check('stop reaches the process that writes, and a declined question is ne
   assert.deepEqual(await as(scope=>renewLease(scope,run!,{reply:'Hal',activities:[]})),{stop:true});
   await as(scope=>recordStep(scope,run!,step([{type:'text',text:'Hal (stopped)'}])));
   assert.equal((await finish(run!,{status:'stopped'})).turn.stopRequested,false);
+  // Somebody's note was read in this answer, and only the next one is declined because of it.
+  const read=(await begin({conversationId})).run!;
+  await as(scope=>recordStep(scope,read,step([{type:'tool_use',id:'c1',name:'x',input:{}}],{sources:['notes of enquiries']})));
+  await as(scope=>recordStep(scope,read,{...step([],{sources:['notes of enquiries']}),messages:[{role:'user',content:[{type:'tool_result',tool_use_id:'c1',content:'OFFENSIVE NOTE'}]},{role:'assistant',content:[{type:'text',text:'ok'}]}]}));
+  await finish(read);
   const bad=(await begin({conversationId,input:{kind:'message',text:'BAD WORDS'}})).run!;
-  const view=await finish(bad,{status:'failed',problem:'DECLINED',declined:true,sources:['names of customers']});
+  assert.deepEqual([JSON.stringify(bad.history).includes('OFFENSIVE NOTE'),bad.sources],[true,['notes of enquiries']]);
+  const view=await finish(bad,{status:'failed',problem:'DECLINED',declined:true});
   assert.deepEqual([view.turn.problem!.code,view.turn.problem!.retryable],['DECLINED',true]);
   const after=(await begin({conversationId,input:{kind:'continue'}})).run!;
-  assert.equal(JSON.stringify(after.history).includes('BAD WORDS'),false);
+  assert.equal(/BAD WORDS|OFFENSIVE NOTE/.test(JSON.stringify(after.history)),false);
+  assert.deepEqual(after.sources,[]);
   assert.equal(after.withholdGuestText,true);
   assert.match(JSON.stringify(after.history.at(-1)),/declined by an automatic safety check/);
   assert.equal(after.ownerText.includes('BAD WORDS'),false);
-  assert.equal((await finish(after,{status:'failed',problem:'DECLINED',declined:true,sources:['x']})).turn.problem!.retryable,false);
+  assert.equal((await finish(after,{status:'failed',problem:'DECLINED',declined:true})).turn.problem!.retryable,false);
 });
 
 await check('old look-ups are left out of long conversations, and contacts when sharing is switched off',async()=>{
@@ -217,14 +227,16 @@ await check('old look-ups are left out of long conversations, and contacts when 
   await assert.rejects(save({name:'Else'},settings.revision),refused('STALE'));
   const shared=randomUUID(),open=(await begin({conversationId:shared})).run!;
   await as(scope=>recordStep(scope,open,step([{type:'tool_use',id:'c1',name:'x',input:{}}])));
-  await as(scope=>recordStep(scope,open,{...step([]),messages:[{role:'user',content:[{type:'tool_result',tool_use_id:'c1',content:'maria@guest.example'}]},{role:'assistant',content:[{type:'text',text:'ok'}]}]}));
+  await as(scope=>recordStep(scope,open,{...step([]),messages:[{role:'user',content:[{type:'tool_result',tool_use_id:'c1',content:'maria@guest.example'}]},{role:'assistant',content:[{type:'text',text:'Her address is maria@guest.example.'},{type:'tool_use',id:'c2',name:'x',input:{to:'+1 305 555 0111'}}]},
+    {role:'user',content:[{type:'tool_result',tool_use_id:'c2',content:'ok'}]},{role:'assistant',content:[{type:'text',text:'ok'}]}]}));
   await finish(open);
   const still=(await begin({conversationId:shared})).run!;
   assert.equal(JSON.stringify(still.history).includes('maria@guest.example'),true);
   await finish(still);
   await save({},on.revision);
   const masked=(await begin({conversationId:shared})).run!;
-  assert.equal(JSON.stringify(masked.history).includes('maria@guest.example'),false);
+  assert.equal(/maria@guest\.example|555 0111/.test(JSON.stringify(masked.history)),false);
+  assert.match(JSON.stringify(masked.history),/Her address is m•••@guest\.example\./);
   await finish(masked);
   await save({enabled:false},on.revision+1);
   await assert.rejects(begin(),refused('DISABLED'));
@@ -245,6 +257,11 @@ await check('an approval changes the business and is recorded, exactly once',asy
   assert.deepEqual((await decide(proposal,'reject')).outcome,'already_decided');
   await assert.rejects(approvals.decide(owner,A.tenant,{decision:'approve',proposalId:(await draft(run!,[note('x1')])).id,digest:'0'.repeat(64)}),refused('STALE'));
   await finish(run!);
+  // Approved while the answer was still being written: the assistant hears about it, and can go on.
+  const next=(await begin({conversationId:run!.conversationId,input:{kind:'continue'}})).run!;
+  assert.match(JSON.stringify(next.history.at(-1)),new RegExp('#'+proposal.number+' was approved and applied'));
+  await finish(next);
+  await assert.rejects(begin({conversationId:run!.conversationId,input:{kind:'continue'}}),refused('NOTHING_TO_CONTINUE'));
 });
 
 await check('an approval that fails leaves nothing behind, and says why',async()=>{
@@ -288,7 +305,8 @@ await check('proposals wait for each other, are replaced, taken back, rejected a
   const better=await draft(run!,[{...place('Pier 2'),id:boat.creates[0]}],'pier',boat.id);
   assert.deepEqual([better.withdrawn,better.creates],[[],boat.creates]);
   assert.equal((await decide(boat)).outcome,'already_decided');
-  assert.equal((await decide(better)).outcome,'applied');
+  const unlocked=await decide(better);
+  assert.deepEqual([unlocked.outcome,unlocked.others.map(item=>[item.number,item.waitingFor])],['applied',[[tour.number,[]]]]);
   assert.equal((await decide(tour)).outcome,'applied');
   // What only came after the old version now comes after the new one. A card that shows the old version goes, with whatever needs it.
   const old=await draft(run!,[place('Pier 7')],'dock'),later=await draft(run!,[note('later')],null,null,{after:[old.id]}),wrong=await draft(run!,[place('Pier 8')],null,null,{needs:old.creates}),
@@ -300,7 +318,10 @@ await check('proposals wait for each other, are replaced, taken back, rejected a
   const [first,second,third]=[await draft(run!,[place('Pier 3')]),await draft(run!,[place('Pier 4')]),await draft(run!,[place('Pier 5')])];
   const needs=async(on:typeof first)=>draft(run!,[note('n'+on.number)],null,null,{needs:on.creates});
   const [a,b,c]=[await needs(first),await needs(second),await needs(third)];
-  assert.match((await decide(first,'reject')).message,/#\d+ needed it/);
+  const rejected=await decide(first,'reject');
+  assert.match(rejected.message,/#\d+ needed it/);
+  // Every other card that waited comes back the way it is now.
+  assert.deepEqual(rejected.others.map(item=>[item.number,item.status]),[second,third,a,b,c].map(item=>[item.number,item===a?'withdrawn':'waiting']));
   assert.deepEqual(await as(scope=>withdrawProposal(scope,run!,second.number)),[second.number,b.number]);
   await sql(`alter table lumin.assistant_proposals disable trigger assistant_proposals_decided_once`);
   await sql(`update lumin.assistant_proposals set expires_at=clock_timestamp()-interval '1 second' where id=$1`,[third.id]);
@@ -324,6 +345,19 @@ await check('deleting a conversation keeps the record of what was approved',asyn
   assert.equal((await decide(open)).outcome,'already_decided');
 });
 
+await check('an old card can still be read after the words and addresses of its message were erased',async()=>{
+  const {run}=await begin(),sent=await draft(run!,[note('Sent')]);
+  await decide(sent);await finish(run!);
+  const message={channel:'email',from:'Sunny Side',replyTo:null,messages:[{name:'Ana',address:'ana@guest.example',subject:'Hi',body:'Hello Ana',detail:'LMN-1'}]};
+  await sql(`do $$ begin set local session_replication_role=replica; update lumin.assistant_proposals set created_at=created_at-interval '91 days',
+    view=jsonb_set(jsonb_set(view,'{message}','${JSON.stringify(message)}'),'{steps,0,kind}','"messages.send"'),steps=jsonb_set(steps,'{0,kind}','"messages.send"') where id='${sent.id}'; end $$`);
+  const read=async()=>[(await as(scope=>listProposals(scope,{waiting:false,cursor:null}))).proposals,(await as(scope=>readTranscript(scope,run!.conversationId,null))).proposals]
+    .map(list=>list.find(item=>item.id===sent.id)!.message);
+  assert.deepEqual(await read(),[message,message]);
+  await sql('select lumin.erase_old_assistant_data(100)');
+  assert.deepEqual(await read(),[null,null]);
+});
+
 await check('lists are read page by page without gaps',async()=>{
   const all=new Set<string>();
   let cursor:string|null=null,pages=0;
@@ -334,8 +368,21 @@ await check('lists are read page by page without gaps',async()=>{
   }while(cursor);
   assert.equal(all.size,Number((await sql('select count(*) as n from lumin.assistant_proposals where actor_id=$1',[owner]))[0].n));
   assert.ok(pages>=1);
-  await assert.rejects(as(scope=>listConversations(scope,'nonsense')),{code:'INVALID_REQUEST'});
+  for(const cursorValue of ['nonsense','2026-13-45T00:00:00.000000Z_'+randomUUID()])await assert.rejects(as(scope=>listConversations(scope,cursorValue)),{code:'INVALID_REQUEST'});
   assert.deepEqual((await as(scope=>listOutbound(scope,{}))).messages,[]);
+  // An approval stores its messages within a moment, and none may be missing where a page ends.
+  const leadId=randomUUID();
+  await sql(`do $$ begin set local session_replication_role=replica;
+    insert into lumin.owner_leads(id,tenant_id,service_id,name,email) values('${leadId}','${A.tenant}','${leadId}','Ana','ana@guest.example'); end $$`);
+  for(let batch=0;batch<4;batch++)await as(scope=>queueOutbound(scope,[...all][0]!,Array.from({length:25},(_,n)=>({channel:'email' as const,name:'Guest '+batch+' '+n,address:'g'+n+'@guest.example',
+    bookingId:null,leadId,booking:null,subject:'Hi',body:'Hello',sendBefore:new Date(Date.now()+3600000).toISOString()})),'Sunny Side',null,messaging));
+  const names:string[]=[];
+  for(let next:string|null=null;;){
+    const page=await as(scope=>listOutbound(scope,{cursor:next}));
+    names.push(...page.messages.map(message=>message.recipient.name!));
+    if(!(next=page.nextCursor))break;
+  }
+  assert.equal(new Set(names).size,100);assert.equal(names.length,100);
   await assert.rejects(as(scope=>cancelOutbound(scope,randomUUID())),refused('NOT_FOUND'));
 });
 

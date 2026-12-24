@@ -5,7 +5,7 @@ import type {
 import type {Kinds,PreparedProposal,ProposalState,TurnOutcome,TurnStep,WritePort} from '@lumin/assistant';
 import {completePort,createApprovals,type ApprovalEvent,type Messaging,type OwnerPort} from './assistant-approvals';
 import {
-  cancelOutbound,changeNote,countWaiting,deleteConversation,failTurn,finishTurn,listConversations,listNotes,listOutbound,listProposals,proposalRows,readProfile,
+  cancelOutbound,changeNote,countWaiting,dayIsFull,deleteConversation,failTurn,finishTurn,listConversations,listNotes,listOutbound,listProposals,proposalRows,readProfile,
   readProposal,readTranscript,readTurn,readUsage,recordStep,renameConversation,renewLease,requestStop,reserveUsage,saveSettings,scoped,startTurn,stateOf,
   storeProposal,withdrawProposal,type Scope,type StartOptions,type TurnRun,type UsageLimits,
 } from './assistant-store';
@@ -28,7 +28,7 @@ export function databaseRecords(options:{
     return {
       port:():WritePort=>completePort(options.owner(pool,actor,tenant),own,messaging),
       summary:(limits:UsageLimits)=>own(async scope=>
-        ({business:scope.business,profile:await readProfile(scope),usage:await readUsage(scope,limits.month),waiting:await countWaiting(scope)})),
+        ({business:scope.business,profile:await readProfile(scope),usage:await readUsage(scope,limits.month),dayIsFull:await dayIsFull(scope,limits.day),waiting:await countWaiting(scope)})),
       saveSettings:(input:SaveAssistantSettings)=>own(scope=>saveSettings(scope,input)),
 
       conversations:(cursor:string|null)=>own(scope=>listConversations(scope,cursor)),

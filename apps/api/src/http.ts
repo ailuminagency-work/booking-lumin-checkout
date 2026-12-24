@@ -105,7 +105,7 @@ import { ConfirmationInput,ConfirmationReceipt,type BookingConfirmation } from '
 import { HoldInput,HoldReceipt,type ReservationWriter } from './reservation';
 import type {CustomerHoldWriter} from './customer-hold';
 import type {CustomerAvailabilityReader} from './customer-availability';
-import {ASSISTANT_RATES,assistantReason,counter,handleAssistantRoute,isAssistantPath} from './assistant-http';
+import {ASSISTANT_RATES,assistantReason,counter,handleAssistantRoute,isAssistantPath,signInLimit} from './assistant-http';
 import type {AssistantService} from './assistant-service';
 import { handleRosterRoute } from "./roster-http";
 import { createServer,type IncomingMessage,type ServerResponse } from "node:http";
@@ -272,14 +272,14 @@ export function createFlowHttpServer(options:FlowHttpOptions){
  const trustProxy=options.trustProxy===true;
  const now=options.now??Date.now;const limits=new Map<string,{start:number;count:number}>();
  const discoveryLimits=new Map<string,{start:number;count:number}>();
- const countAssistant=counter(ASSISTANT_RATES.actor,now),countTurns=counter(ASSISTANT_RATES.turns,now);
+ const countAssistant=counter(ASSISTANT_RATES.actor,now),countTurns=counter(ASSISTANT_RATES.turns,now),signIns=signInLimit(now);
  const server=createServer({maxHeaderSize:16384},async(req,res)=>{
   attachRequestId(req,res);
   try{
    const address=req.socket.remoteAddress??"";if(!trustProxy&&!["127.0.0.1","::1","::ffff:127.0.0.1"].includes(address))throw new FlowError("FORBIDDEN");
-   // A chat asks more often than any other screen. It has its own count, so it can never lock a customer out of checkout.
-   const assistantPath=isAssistantPath((req.url??"").split("?")[0]!),bucket=assistantPath?"assistant|"+address:address;
-   const instant=now();let rate=limits.get(bucket);if(!rate||instant-rate.start>=60000){rate={start:instant,count:0};limits.set(bucket,rate);}if(++rate.count>(assistantPath?ASSISTANT_RATES.address:120))throw new FlowError("RATE_LIMITED");
+   // A chat asks more often than any other screen. It is counted where its owner signs in, so it can never lock a customer out of checkout.
+   const assistantPath=isAssistantPath((req.url??"").split("?")[0]!);
+   const instant=now();if(!assistantPath){let rate=limits.get(address);if(!rate||instant-rate.start>=60000){rate={start:instant,count:0};limits.set(address,rate);}if(++rate.count>120)throw new FlowError("RATE_LIMITED");}
    const url=new URL(req.url??"/","http://127.0.0.1");
    if(serveReleaseMetadata(req,res,url.pathname,releaseMetadata))return;
    if(url.pathname==="/health"&&req.method==="GET"){send(res,200,{ok:true,data:{mode:"LOCAL_HARNESS",providerConnections:false}});return;}
@@ -622,8 +622,10 @@ export function createFlowHttpServer(options:FlowHttpOptions){
      const body=RequestInput.parse(raw);const data=await call("submit_flow_request",[tokenHash(token),origin,body.idempotencyKey,body.answers,body.customer,body.requestedStart]);send(res,200,{ok:true,data});return;
     }throw new FlowError("NOT_AVAILABLE");
    }
+   if(assistantPath)signIns.count(address,req.headers.authorization);
    const actor=await owner();
    if(assistantPath){
+    signIns.accept(req.headers.authorization);
     if(!options.assistant)throw new FlowError('UNSUPPORTED_CONFIG');
     countAssistant(actor);
     await handleAssistantRoute({req,res,url,actor,service:options.assistant,body:()=>jsonBody(req),countTurn:()=>countTurns(actor)});

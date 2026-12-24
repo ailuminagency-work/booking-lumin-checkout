@@ -20,7 +20,8 @@ const HEARTBEAT=10000,LEASE_IN_DOUBT=45000,OTHER_PROCESS=2000;
 /** What an operator may see: ids, codes and counts, never a question, an answer or a customer. */
 export type AssistantReport=ApprovalEvent
   |{event:'assistant_turn_finished';turnId:string;status:string;problem:string|null;modelCalls:number;units:number;milliseconds:number}
-  |{event:'assistant_turn_broken';turnId:string;error:string};
+  |{event:'assistant_turn_broken';turnId:string;error:string}
+  |{event:'assistant_request_failed';route:string;error:string};
 
 /** The live state of a turn that runs in this process, and everybody who watches it. */
 class Feed {
@@ -82,7 +83,7 @@ export function createAssistantService(options:AssistantServiceOptions){
   const hasBusiness=!!(probe.settings||probe.inventory||probe.calendar||probe.operations);
   /** Ends every stream before a restart. The browser connects again, to another process. */
   const leaving=new AbortController();
-  let open=true;
+  let open=true,starting=0;
 
   const capabilities=():AssistantCapability[]=>(Object.keys(AREAS) as AssistantArea[]).map(area=>{
     const own=tools.filter(tool=>tool.area===area),read=own.some(tool=>tool.access==='read'),change=own.some(tool=>tool.access==='propose');
@@ -100,7 +101,8 @@ export function createAssistantService(options:AssistantServiceOptions){
       beating=true;
       own.renew(run,{reply,activities}).then(({stop:pressed})=>{alive=Date.now();if(pressed)stop('stopped');},error=>{
         // Nobody else may take over while this process still writes, so it gives up before the lease runs out.
-        if(error instanceof LeaseLost||Date.now()-alive>LEASE_IN_DOUBT)stop('lease_lost');
+        // And nobody who has lost the business goes on reading.
+        if(error instanceof LeaseLost||(error as {code?:unknown}|null)?.code==='FORBIDDEN'||Date.now()-alive>LEASE_IN_DOUBT)stop('lease_lost');
       }).finally(()=>{beating=false;});
     },HEARTBEAT);
     const showProposals=async()=>feed.proposals((await own.turn(run.turnId)).proposals);
@@ -109,13 +111,13 @@ export function createAssistantService(options:AssistantServiceOptions){
       try{
         outcome=await runTurn({
           model:model!,system:SYSTEM_PROMPT,tools,schemas,kinds,history:run.history,contextTokens:run.contextTokens,port:readOnly(own.port()),
-          mode,label:run.profile.label,ownerText:run.ownerText,shareContactDetails:run.profile.settings.shareContactDetails,withholdGuestText:run.withholdGuestText,
+          mode,label:run.profile.label,ownerText:run.ownerText,shareContactDetails:run.profile.settings.shareContactDetails,withholdGuestText:run.withholdGuestText,sources:run.sources,
           linkOrigins:[...business.sites,...options.platformSites??[]],now,newId:()=>crypto.randomUUID(),deadline:started+TURN_LIMITS.milliseconds,signal,
           host:{
             reserve:async amount=>{
-              const period=await own.reserve(amount,limits);
+              const {period,refused}=await own.reserve(amount,limits);
               if(period)run.period=period;
-              return period!==null;
+              return refused;
             },
             record:async step=>{
               ({reply,activities}=step);units+=step.usage.units;modelCalls+=step.modelCalls;
@@ -161,12 +163,15 @@ export function createAssistantService(options:AssistantServiceOptions){
   }
 
   return {
+    /** A request that failed although nobody did anything wrong. The browser only hears that something went wrong. */
+    failed:(route:string,error:unknown)=>report({event:'assistant_request_failed',route,error:describe(error)}),
     async overview(actor:string,tenant:string):Promise<AssistantOverview>{
-      const {business,profile,usage,waiting}=await records(actor,tenant).summary(limits);
+      const {business,profile,usage,dayIsFull,waiting}=await records(actor,tenant).summary(limits);
       const [status,notice]:[AssistantOverview['status'],string|null]=!profile.settings.enabled?['disabled','Your assistant is switched off. You can switch it on in its settings.']
         :!model?['not_connected','The AI connection is not set up yet.']
         :!hasBusiness?['not_connected','Your assistant is not connected to services, hours and bookings yet.']
         :usage.used>=usage.limit?['limit_reached','The limit for this month has been reached. It starts again on '+instantLabel(usage.resetsAt,'UTC').replace(/, \d+:.*$/,'')+'.']
+        :dayIsFull?['limit_reached','Your assistant is used a lot today. It works again tomorrow.']
         :['ready',model.kind==='simulated'?'Test mode: the answers are written by a script, not by the AI.':null];
       return {
         tenantId:tenant,status,notice,now:now().toISOString(),role:'BUSINESS_OWNER',
@@ -190,16 +195,20 @@ export function createAssistantService(options:AssistantServiceOptions){
     /** Stores the question and answers it in the background. The answer goes on when the browser leaves. */
     async start(actor:string,tenant:string,input:StartAssistantTurn):Promise<AssistantTurnState>{
       if(!model||!hasBusiness)throw new AssistantRefused('NOT_CONNECTED');
-      if(!open||live.size>=RUNNING_HERE)throw new AssistantRefused('BUSINESS_BUSY');
+      // Those that wait for the database count as well, or many at the same moment would all pass.
+      if(!open||live.size+starting>=RUNNING_HERE)throw new AssistantRefused('BUSINESS_BUSY');
       const own=records(actor,tenant),time=now();
-      const {business,view,run}=await own.start(input,{limits,promptVersion,context:({name,timezone,currency,type},settings)=>({
-        now:instantLabel(time,timezone),date:localDate(time,timezone),mode:input.mode,business:{name,timezone,currency,kind:type&&BUSINESS_WORDS[type]},assistant:settings})});
-      if(run){
-        const feed=new Feed(structuredClone(view)),controller=new AbortController(),key=tenant+run.turnId;
-        const finished=drive(own,run,feed,controller,input.mode,business).finally(()=>live.delete(key));
-        live.set(key,{controller,feed,finished});
-      }
-      return {tenantId:tenant,...view};
+      starting++;
+      try{
+        const {business,view,run}=await own.start(input,{limits,promptVersion,context:({name,timezone,currency,type},settings)=>({
+          now:instantLabel(time,timezone),date:localDate(time,timezone),mode:input.mode,business:{name,timezone,currency,kind:type&&BUSINESS_WORDS[type]},assistant:settings})});
+        if(run){
+          const feed=new Feed(structuredClone(view)),controller=new AbortController(),key=tenant+run.turnId;
+          const finished=drive(own,run,feed,controller,input.mode,business).finally(()=>live.delete(key));
+          live.set(key,{controller,feed,finished});
+        }
+        return {tenantId:tenant,...view};
+      }finally{starting--;}
     },
     turn:async(actor:string,tenant:string,turnId:string):Promise<AssistantTurnState>=>({tenantId:tenant,...await records(actor,tenant).turn(turnId)}),
     /** Follows a turn until it ends, wherever it runs. Checks the owner before the first word. */
@@ -223,6 +232,7 @@ export function createAssistantService(options:AssistantServiceOptions){
         await new Promise<void>(resolve=>{const timer=setTimeout(resolve,OTHER_PROCESS);signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
         if(signal.aborted)return;
         const next=await own.turn(turnId);
+        if(next.turn.stopRequested!==last.turn.stopRequested&&next.turn.status==='running'){listener({type:'turn',...next});last=next;continue;}
         if(next.turn.reply!==last.turn.reply)listener(next.turn.reply.startsWith(last.turn.reply)
           ?{type:'text',turnId,delta:next.turn.reply.slice(last.turn.reply.length)}:{type:'reply',turnId,reply:next.turn.reply});
         for(const activity of next.turn.activities)if(!last.turn.activities.some(item=>item.id===activity.id&&item.state===activity.state))listener({type:'activity',turnId,activity});
@@ -240,7 +250,12 @@ export function createAssistantService(options:AssistantServiceOptions){
     proposals:async(actor:string,tenant:string,filter:{waiting:boolean;cursor:string|null}):Promise<AssistantProposals>=>
       ({tenantId:tenant,...await records(actor,tenant).proposals(filter)}),
     proposal:async(actor:string,tenant:string,id:string):Promise<AssistantProposalView>=>({tenantId:tenant,proposal:await records(actor,tenant).proposal(id)}),
-    decide:async(actor:string,tenant:string,input:DecideAssistantProposal):Promise<AssistantDecision>=>({tenantId:tenant,...await records(actor,tenant).decide(input)}),
+    async decide(actor:string,tenant:string,input:DecideAssistantProposal):Promise<AssistantDecision>{
+      const decision=await records(actor,tenant).decide(input);
+      // An answer that is still being written shows its cards. It must not go on saying that this one waits.
+      for(const proposal of [decision.proposal,...decision.others])if(proposal.turnId)live.get(tenant+proposal.turnId)?.feed.proposals([proposal]);
+      return {tenantId:tenant,...decision};
+    },
 
     notes:async(actor:string,tenant:string):Promise<AssistantNotes>=>({tenantId:tenant,notes:await records(actor,tenant).notes()}),
     changeNote:async(actor:string,tenant:string,input:ChangeAssistantNote):Promise<AssistantNotes>=>({tenantId:tenant,notes:await records(actor,tenant).changeNote(input)}),

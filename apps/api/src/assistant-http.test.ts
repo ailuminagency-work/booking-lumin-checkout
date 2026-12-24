@@ -6,9 +6,10 @@ import {sampleBusiness} from '@lumin/assistant/src/testing/samples';
 import {createAssistantClient,type LiveTurn} from '@lumin/runtime-client/src/assistant';
 import {demoBusiness,memoryRecords,type DemoBusiness} from './assistant-demo';
 import {ASSISTANT_RATES} from './assistant-http';
+import type {OwnerRecords} from './assistant-records';
 import {createAssistantService,type AssistantReport,type AssistantService} from './assistant-service';
 import {createFlowHttpServer} from './http';
-import type {FlowRepository} from './repository';
+import {FlowError,type FlowRepository} from './repository';
 
 /** The whole way of an answer: browser client, web server, service, engine, tools and approval. Only the storage is in memory. */
 const T='b0000000-0000-4000-8000-000000000001',OWNER='c0000000-0000-4000-8000-000000000001',ORIGIN='https://portal.example',TOKEN='t'.repeat(20);
@@ -19,9 +20,14 @@ const model:AssistantModel={kind:'simulated',version:'test',reply:(request,liste
 const fetchAs=(token=TOKEN)=>(async(url:string,init:RequestInit)=>fetch(url,{...init,headers:{...init.headers as object,Origin:ORIGIN,Authorization:'Bearer '+token}})) as unknown as typeof fetch;
 const clientFor=(token=TOKEN)=>createAssistantClient(origin,fetchAs(token),()=>({token,generation:1}),()=>undefined,async()=>undefined);
 const ask=(words:string,onChange?:(state:LiveTurn)=>void,over={})=>clientFor().send(T,{mode:'act',input:{kind:'message',text:words},...over},onChange?{onChange}:{});
+const untilStopped:Scripted=(_request,signal)=>new Promise((_resolve,reject)=>{signal.addEventListener('abort',()=>reject(signal.reason),{once:true});});
+const serve=(over:Partial<OwnerRecords>={})=>{
+  const records=memoryRecords(new Map([[T,demo]]),areas,1000000);
+  return createAssistantService({records:(actor,tenant)=>({...records(actor,tenant),...over}),model,messaging:null,areas,kinds:kindsOf(areas),limits:{month:1000000,day:1000000},report:event=>reports.push(event)});
+};
 beforeEach(async()=>{
   demo=demoBusiness(await sampleBusiness('HOUSEKEEPING'));replies=[];reports=[];clock=Date.now();
-  service=createAssistantService({records:memoryRecords(new Map([[T,demo]]),areas,1000000),model,messaging:null,areas,kinds:kindsOf(areas),limits:{month:1000000,day:1000000},report:event=>reports.push(event)});
+  service=serve();
   server=createFlowHttpServer({repository,assistant:service,ownerOrigins:[ORIGIN],customerOrigins:['https://checkout.example'],now:()=>clock,
     authenticateOwner:async token=>token===TOKEN?OWNER:null});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -78,17 +84,50 @@ describe('one question',()=>{
     expect((await clientFor().conversation(T,ids.conversationId)).turns).toHaveLength(1);
   });
   it('stops when the owner says so',async()=>{
-    replies=[(_request,signal)=>new Promise((_resolve,reject)=>{signal.addEventListener('abort',()=>reject(signal.reason),{once:true});})];
+    replies=[untilStopped];
     const client=clientFor(),pending=ask('Write a book',({turn})=>{if(turn.status==='running'&&!turn.stopRequested)void client.stop(T,turn.id);});
     expect((await pending).turn).toMatchObject({status:'stopped',problem:null,stopRequested:false});
   });
   it('survives a restart as an interrupted answer that can be carried on',async()=>{
-    replies=[(_request,signal)=>new Promise((_resolve,reject)=>{signal.addEventListener('abort',()=>reject(signal.reason),{once:true});})];
+    replies=[untilStopped];
     const pending=ask('Hi');
     await vi.waitFor(()=>expect(service.running).toBe(1));
     await service.close();
     expect((await pending).turn).toMatchObject({status:'interrupted',problem:{code:'INTERRUPTED',retryable:true}});
     await expect(ask('Again')).rejects.toMatchObject({kind:'refused',reason:'BUSINESS_BUSY'});
+  });
+  it('shows a decision at once, also while the answer is still being written',async()=>{
+    let release!:()=>void;
+    const gate=new Promise<void>(resolve=>{release=resolve;}),states:string[]=[];
+    replies=[{content:[call('c1','propose_note',{title:'Parking',text:'Behind the shop'}),call('c2','propose_note',{title:'Keys',text:'In the office'})]},async()=>{await gate;return {content:[text('Done.')]};}];
+    const pending=ask('Remember both',({turn,proposals})=>states.push(turn.status+' '+proposals.map(item=>item.number+' '+item.status).join(', ')));
+    await vi.waitFor(()=>expect(states.at(-1)).toBe('running 1 waiting, 2 waiting'));
+    const [first]=(await clientFor().proposals(T,{waiting:true})).proposals.filter(item=>item.number===1),decision=await clientFor().decide(T,first!,'approve');
+    expect([decision.outcome,decision.others.map(item=>[item.number,item.status])]).toEqual(['applied',[[2,'waiting']]]);
+    await vi.waitFor(()=>expect(states.at(-1)).toBe('running 1 applied, 2 waiting'));
+    release();
+    expect((await pending).proposals.map(item=>item.status)).toEqual(['applied','waiting']);
+  });
+  it('ends for an owner who has just lost the business',async()=>{
+    vi.useFakeTimers({toFake:['setInterval','clearInterval']});
+    try{
+      replies=[untilStopped];
+      const lost=serve({renew:async()=>{throw new FlowError('FORBIDDEN');}}),ids={conversationId:crypto.randomUUID(),turnId:crypto.randomUUID()};
+      await lost.start(OWNER,T,{...ids,mode:'act',input:{kind:'message',text:'Hi'}});
+      const events:string[]=[],stream=lost.follow(OWNER,T,ids.turnId,event=>events.push(event.type),new AbortController().signal);
+      await vi.advanceTimersByTimeAsync(10000);
+      await stream;
+      expect([events,lost.running]).toEqual([['turn'],0]);
+    }finally{vi.useRealTimers();}
+  });
+  it('is one of at most twenty at a time, also when they all come at the same moment',async()=>{
+    replies=Array(40).fill(untilStopped);
+    const slow=serve({start:async()=>{throw new FlowError('INTERNAL_ERROR');}}),asked=(target:AssistantService)=>Promise.allSettled(Array.from({length:40},()=>
+      target.start(OWNER,T,{conversationId:crypto.randomUUID(),turnId:crypto.randomUUID(),mode:'act',input:{kind:'message',text:'Hi'}})));
+    const reasons=(await asked(service)).map(result=>result.status==='fulfilled'?'started':result.reason.reason);
+    expect([service.running,reasons.filter(reason=>reason==='started').length,reasons.filter(reason=>reason==='BUSINESS_BUSY').length]).toEqual([20,20,20]);
+    // Those that fail to start give their place back.
+    for(let round=0;round<2;round++)expect((await asked(slow)).filter(result=>result.status==='rejected'&&result.reason.code==='INTERNAL_ERROR')).toHaveLength(20);
   });
   it('fails in a way the owner can understand',async()=>{
     replies=[async()=>{throw new Error('Customer Maria crashed it');}];
@@ -128,6 +167,46 @@ describe('the door',()=>{
     expect((await get('/api/assistant?tenantId='+T)).status).toBe(200);
     for(let n=0;n<ASSISTANT_RATES.turns;n++){replies=[{content:[text('ok')]}];await ask('Hi '+n);}
     await expect(ask('One more')).rejects.toMatchObject({kind:'refused',reason:'TOO_FAST'});
+  });
+  it('writes down what failed although nobody made a mistake, and where, but never what was in it',async()=>{
+    const broken=serve({notes:async()=>[{id:'secret words'} as never]});
+    const bare=createFlowHttpServer({repository,assistant:broken,ownerOrigins:[ORIGIN],customerOrigins:[],authenticateOwner:async()=>OWNER});
+    await new Promise<void>(resolve=>bare.listen(0,'127.0.0.1',resolve));
+    const ask=async(path:string)=>{const response=await fetch('http://127.0.0.1:'+(bare.address() as AddressInfo).port+path+'?tenantId='+T,{headers:{Origin:ORIGIN,Authorization:'Bearer '+TOKEN}});return [response.status,await response.json()];};
+    expect(await ask('/api/assistant/notes')).toEqual([500,{ok:false,code:'INTERNAL_ERROR'}]);
+    expect(reports).toEqual([{event:'assistant_request_failed',route:'/api/assistant/notes',error:'ZodError at notes.0.id, notes.0.revision, notes.0.title'}]);
+    bare.closeAllConnections();bare.close();
+  });
+  it('never lets a stranger lock out an owner who is at work',async()=>{
+    const path='/api/assistant?tenantId='+T,stranger=async()=>(await get(path,{headers:{Authorization:'Bearer '+'x'.repeat(20)}})).status,seen:number[]=[];
+    expect((await get(path)).status).toBe(200);
+    for(let n=0;n<13;n++)seen.push(...await Promise.all(Array.from({length:50},stranger)));
+    // The owner's first request was one of the 600 of this address as well: until it was accepted, nobody knew that sign-in.
+    expect([seen.filter(status=>status===401).length,seen.filter(status=>status===429).length]).toEqual([ASSISTANT_RATES.address-1,650-ASSISTANT_RATES.address+1]);
+    expect((await get(path)).status).toBe(200);
+    // What the browser asks before a request costs nothing and is always answered.
+    expect((await fetch(origin+path,{method:'OPTIONS',headers:{Origin:ORIGIN,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,content-type'}})).status).toBe(204);
+  });
+  it('sends an answer with many long cards to whoever reads it',async()=>{
+    // A finished answer comes in two events right after each other, before the first one can have left.
+    const long='x'.repeat(3*1024*1024),big={follow:async(_owner:string,_tenant:string,_turn:string,listener:(event:unknown)=>void)=>{listener({type:'turn',long});listener({type:'done',long});}} as unknown as AssistantService;
+    const bare=createFlowHttpServer({repository,assistant:big,ownerOrigins:[ORIGIN],customerOrigins:[],authenticateOwner:async()=>OWNER});
+    await new Promise<void>(resolve=>bare.listen(0,'127.0.0.1',resolve));
+    const response=await fetch('http://127.0.0.1:'+(bare.address() as AddressInfo).port+'/api/assistant/turn/events?tenantId='+T+'&turnId='+OWNER,{headers:{Origin:ORIGIN,Authorization:'Bearer '+TOKEN}});
+    expect((await response.text()).length).toBeGreaterThan(2*long.length);
+    bare.closeAllConnections();bare.close();
+  });
+  it('keeps a few live connections open for one owner, and gives the place back',async()=>{
+    replies=[untilStopped];
+    const pending=ask('Hi');
+    await vi.waitFor(()=>expect(service.running).toBe(1));
+    const {turns}=await clientFor().conversation(T,(await clientFor().conversations(T)).conversations[0]!.id),path='/api/assistant/turn/events?tenantId='+T+'&turnId='+turns[0]!.id,leave=new AbortController();
+    const open=await Promise.all(Array.from({length:ASSISTANT_RATES.streams},()=>get(path,{signal:leave.signal})));
+    expect(open.map(response=>response.status).sort()).toEqual([...Array(ASSISTANT_RATES.streams-1).fill(200),429]);
+    leave.abort();
+    await vi.waitFor(async()=>expect((await get(path,{signal:AbortSignal.timeout(300)})).status).toBe(200));
+    await clientFor().stop(T,turns[0]!.id);
+    await pending;
   });
   it('sends live answers in a form that nothing on the way holds back',async()=>{
     replies=[{content:[text('Hello')]}];

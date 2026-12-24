@@ -65,16 +65,20 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
     const client=await pool.connect().catch(()=>null);
     // A database that is away is reported by the health check, and may be back for the next question.
     if(!client)return;
+    const missing='The migrations 0177 to 0179 are missing.',said=(problem:string)=>log({event:'assistant_database_not_ready',problem});
     try{
-      const {rows}=await client.query("select to_regrole('lumin_assistant') is not null and to_regclass('lumin.outbound_messages') is not null as ready");
-      if(rows[0].ready)await client.query('begin').then(()=>client.query('set local role lumin_assistant'));
-      else log({event:'assistant_database_not_ready',problem:'The migrations 0177 to 0179 are missing.'});
+      await client.query('begin');
+      await client.query('set local role lumin_assistant');
+      // Asked in that role, because a login without inherited rights cannot look into the schema itself.
+      const {rows}=await client.query("select to_regclass('lumin.outbound_messages') is not null as ready");
+      if(!rows[0].ready)said(missing);
       await client.query('rollback');
       client.release();
     }catch(error){
       client.release(true);
-      log({event:'assistant_database_not_ready',problem:(error as {code?:unknown}).code==='42501'
-        ?'The login of DATABASE_URL may not use the role lumin_assistant. Grant it: grant lumin_assistant to that login.':describe(error)});
+      const {code}=error as {code?:unknown};
+      // 22023: there is no such role.
+      said(code==='22023'?missing:code==='42501'?'The login of DATABASE_URL may not use the role lumin_assistant. Grant it: grant lumin_assistant to that login.':describe(error));
     }
   }
   return {

@@ -6,7 +6,7 @@ import {createOutboundMessageWorker,type WorkerEvent} from './outbound-message-w
 
 /** The queue is a list here. What the database decides itself is tested in outbound-message-worker.integration.ts. */
 const settings=messagingConfiguration({BOOKING_LUMIN_MESSAGING:'1',BOOKING_LUMIN_MESSAGING_SIMULATED:'1'},{staging:true})!;
-let queue:Record<'email'|'sms',{id:string;attempts:number}[]>,due:unknown[],settled:unknown[][],planned:[object,string|null][],events:WorkerEvent[],open:number,clock:number,fail:(call:string)=>boolean,erased:number;
+let refuses:(message:{body:string})=>boolean,queue:Record<'email'|'sms',{id:string;attempts:number}[]>,due:unknown[],settled:unknown[][],planned:[object,string|null][],events:WorkerEvent[],open:number,clock:number,fail:(call:string)=>boolean,erased:number;
 const pool={connect:async()=>{
   open++;
   return {release:()=>{open--;},query:async(text:string,values:unknown[]=[])=>{
@@ -18,14 +18,18 @@ const pool={connect:async()=>{
     }
     if(text.includes('settle_outbound_message'))settled.push(values.filter((_value,index)=>index!==1));
     if(text.includes('due_automatic_messages'))return result(due.splice(0,200));
-    if(text.includes('queue_automatic_message'))planned.push([JSON.parse(String(values[0])),values[1] as string|null]);
+    if(text.includes('queue_automatic_message')){
+      const message=JSON.parse(String(values[0]));
+      if(refuses(message))throw Object.assign(new Error('Failing row contains (maria@guest.example)'),{code:'23514'});
+      planned.push([message,values[1] as string|null]);
+    }
     if(text.includes('erase_old_assistant_data')){erased++;return result(erased<3?200:0);}
     return result(true);
   }};
 }} as unknown as Pool;
 const answers=(...outcomes:SendOutcome[]):MessageProvider&{sent:string[]}=>{const sent:string[]=[];return {name:'test',sent,async send({id}){expect(open).toBe(0);sent.push(id);return outcomes.shift()??{outcome:'sent',providerMessageId:'p-'+id};}};};
 const worker=(email:MessageProvider|null,sms:MessageProvider|null=null,over={})=>createOutboundMessageWorker(pool,settings,{log:event=>events.push(event),providers:{email,sms},now:()=>clock,rest:async()=>{},...over});
-beforeEach(()=>{queue={email:[],sms:[]};due=[];settled=[];planned=[];events=[];open=0;clock=1000000;fail=()=>false;erased=0;});
+beforeEach(()=>{queue={email:[],sms:[]};due=[];settled=[];planned=[];events=[];open=0;clock=1000000;fail=()=>false;refuses=()=>false;erased=0;});
 
 describe('sending',()=>{
   it('hands every outcome back at once, without a connection while the provider is asked',async()=>{
@@ -102,6 +106,14 @@ describe('what is due by a rule',()=>{
     clock+=60000;
     await run.tick();
     expect(planned).toHaveLength(4);
+  });
+  it('is not held up by one that the database refuses',async()=>{
+    due=[item,{...item,bookingId:'b0000000-0000-4000-8000-000000000003',customer:{...item.customer,name:'Tom'}}];
+    refuses=message=>message.body.includes('Maria');
+    await worker(answers()).tick();
+    expect(planned.map(([message,problem])=>[(message as {bookingId:string}).bookingId.at(-1),(message as {recipientName:string}).recipientName,(message as {body:string}).body.slice(0,9),problem]))
+      .toEqual([['2','Customer','-','REFUSED'],['3','Tom','Hello Tom',null]]);
+    expect(events).toEqual([{event:'outbound_worker_failed',part:'automatic',bookingId:item.bookingId,error:'Error 23514'}]);
   });
   it('erases what is old also when nothing may be sent',async()=>{
     const run=createOutboundMessageWorker(pool,null,{log:event=>events.push(event),now:()=>clock});

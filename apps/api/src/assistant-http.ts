@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {z} from 'zod';
 import {
@@ -12,8 +13,10 @@ import {FlowError} from './repository';
 
 /** Everything under this path has its own limits, so that a chat can never use up what checkout needs. */
 export const isAssistantPath=(path:string)=>path==='/api/assistant'||path.startsWith('/api/assistant/');
-export const ASSISTANT_RATES=Object.freeze({address:600,actor:90,turns:12});
-const KEEP_ALIVE=10000,MAX_BACKLOG=1024*1024;
+export const ASSISTANT_RATES=Object.freeze({address:600,actor:90,turns:12,streams:12});
+const KEEP_ALIVE=10000,STALLED=60000,MAX_BACKLOG=1024*1024;
+/** Live connections that are open now, for each owner. */
+const streams=new Map<string,number>();
 
 const id=Uuid,cursor=z.string().min(1).max(100);
 const QUERY:Record<string,z.ZodType<Record<string,unknown>>>={
@@ -31,24 +34,37 @@ const valid=<T>(schema:{safeParse(value:unknown):{success:true;data:T}|{success:
   return parsed.data;
 };
 
+export interface AssistantRoute {
+  req:IncomingMessage;res:ServerResponse;url:URL;actor:string;service:AssistantService;
+  body():Promise<unknown>;
+  /** Counts one more question of this owner, or refuses. */
+  countTurn():void;
+}
+const isRefusal=(error:unknown)=>error instanceof FlowError&&error.code!=='INTERNAL_ERROR';
+/** Answers a request. What is nobody's mistake gets a line in the log, because the browser only hears that something went wrong. */
+export async function handleAssistantRoute(input:AssistantRoute):Promise<void>{
+  try{await answer(input);}
+  catch(error){
+    if(isRefusal(error))throw error;
+    input.service.failed(input.url.pathname,error);
+    throw new FlowError('INTERNAL_ERROR');
+  }
+}
 /**
  * The routes of the assistant. The caller has checked the origin and the
  * sign-in. The tenant comes from the address, never from the body, and every
  * service call checks again that this person owns that business.
  */
-export async function handleAssistantRoute(input:{
-  req:IncomingMessage;res:ServerResponse;url:URL;actor:string;service:AssistantService;
-  body():Promise<unknown>;
-  /** Counts one more question of this owner, or refuses. */
-  countTurn():void;
-}):Promise<void>{
+async function answer(input:AssistantRoute):Promise<void>{
   const {req,res,url,actor,service}=input,path=url.pathname,params=[...url.searchParams.keys()];
+  // What a reader does not fetch stays in memory. One that takes nothing for a minute is gone.
+  res.setTimeout(STALLED);
   if(new Set(params).size!==params.length)throw new FlowError('INVALID_REQUEST');
   const {tenantId,...query}=Object.fromEntries(url.searchParams) as Record<string,string>,tenant=valid(id,tenantId).toLowerCase();
   // Checked against the contract on the way out as well, so a front end can rely on it.
   const send=(schema:z.ZodType,value:unknown)=>{
     const checked=schema.safeParse(value);
-    if(!checked.success)throw new FlowError('INTERNAL_ERROR');
+    if(!checked.success)throw checked.error;
     const {data}=checked;
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
     res.end(JSON.stringify({ok:true,data}));
@@ -71,7 +87,7 @@ export async function handleAssistantRoute(input:{
       case '/api/assistant/conversations':return send(AssistantConversations,await service.conversations(actor,tenant,q.cursor??null));
       case '/api/assistant/conversation':return send(AssistantTranscript,await service.conversation(actor,tenant,q.conversationId,q.before??null));
       case '/api/assistant/turn':return send(AssistantTurnState,await service.turn(actor,tenant,q.turnId));
-      case '/api/assistant/turn/events':return follow(actor,tenant,q.turnId);
+      case '/api/assistant/turn/events':openStream();return follow(actor,tenant,q.turnId);
       case '/api/assistant/proposals':return send(AssistantProposals,await service.proposals(actor,tenant,{waiting:q.waiting==='1',cursor:q.cursor??null}));
       case '/api/assistant/proposal':return send(AssistantProposalView,await service.proposal(actor,tenant,q.proposalId));
       default:return send(OutboundMessages,await service.messages(actor,tenant,{bookingId:q.bookingId,cursor:q.cursor??null}));
@@ -83,7 +99,7 @@ export async function handleAssistantRoute(input:{
     case '/api/assistant/conversations':return send(AssistantConversationChanged,await service.changeConversation(actor,tenant,await read(ChangeAssistantConversation)));
     case '/api/assistant/turns':{
       const question=await read(StartAssistantTurn);
-      input.countTurn();
+      input.countTurn();openStream();
       const {turn}=await service.start(actor,tenant,question);
       return follow(actor,tenant,turn.id);
     }
@@ -94,26 +110,37 @@ export async function handleAssistantRoute(input:{
     default:throw new FlowError('NOT_AVAILABLE');
   }
 
+  /** Counts one more live connection of this owner until it is closed, or refuses. Asked before a question is stored. */
+  function openStream():void{
+    const open=streams.get(actor)??0;
+    if(open>=ASSISTANT_RATES.streams)throw new AssistantRefused('TOO_FAST');
+    streams.set(actor,open+1);
+    res.once('close',()=>{const left=streams.get(actor)!-1;if(left)streams.set(actor,left);else streams.delete(actor);});
+  }
   /** The answer while it is being written. Closing the connection does not stop it. */
   async function follow(owner:string,business:string,turnId:string):Promise<void>{
     const gone=new AbortController(),leave=()=>gone.abort();
     res.once('close',leave);
-    let alive:ReturnType<typeof setInterval>|undefined;
+    let alive:ReturnType<typeof setInterval>|undefined,first=0;
     const write=(event:AssistantEvent)=>{
       if(gone.signal.aborted)return;
+      // A reader that has stopped reading comes back later, the answer is stored. The first event brings everything so far and the
+      // last one everything again, however large that is.
+      if(event.type!=='done'&&res.writableLength>first+MAX_BACKLOG){leave();res.destroy();return;}
       if(!res.headersSent){
         // Nothing is sent before the first event, so a refusal is still an ordinary answer with a status.
         res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store, no-transform','X-Accel-Buffering':'no','X-Content-Type-Options':'nosniff'});
         alive=setInterval(()=>{res.write(': alive\n\n');},KEEP_ALIVE);
       }
-      res.write('data: '+JSON.stringify(event)+'\n\n');
-      // A reader that has stopped reading comes back later. The answer is stored.
-      if(res.writableLength>MAX_BACKLOG){leave();res.destroy();}
+      const line='data: '+JSON.stringify(event)+'\n\n';
+      first||=line.length;
+      res.write(line);
     };
     try{await service.follow(owner,business,turnId,write,gone.signal);}
     catch(error){
       if(!res.headersSent)throw error;
       // After the first event an error can only end the stream. Without `done` the browser asks again.
+      if(!isRefusal(error))service.failed(path,error);
     }finally{clearInterval(alive);}
     res.end();
   }
@@ -127,6 +154,26 @@ export function counter(limit:number,now:()=>number){
     let entry=seen.get(key);
     if(!entry||instant-entry.start>=60000)seen.set(key,entry={start:instant,count:0});
     if(++entry.count>limit)throw new AssistantRefused('TOO_FAST');
+  };
+}
+/**
+ * Behind the proxy everybody comes from the same address. What has to be limited there is asking the sign-in service about
+ * tokens it has not accepted yet. An owner whose sign-in was accepted in the last hour has a count of their own, so a
+ * stranger can never lock out the owners who are at work.
+ */
+export function signInLimit(now:()=>number){
+  const strangers=counter(ASSISTANT_RATES.address,now),own=counter(ASSISTANT_RATES.actor,now),accepted=new Map<string,number>();
+  const digest=(authorization='')=>createHash('sha256').update(authorization).digest('base64');
+  return {
+    count(address:string,authorization?:string):void{
+      const key=digest(authorization);
+      if((accepted.get(key)??0)>now())own(key);else strangers(address);
+    },
+    accept(authorization?:string):void{
+      const instant=now();
+      if(accepted.size>5000)for(const [old,until] of accepted)if(until<=instant)accepted.delete(old);
+      accepted.set(digest(authorization),instant+3600000);
+    },
   };
 }
 /** The reason goes next to the code, because "try again later" and "start a new conversation" share a status. */

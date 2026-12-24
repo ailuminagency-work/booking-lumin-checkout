@@ -62,7 +62,7 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
 
     return {
       port,
-      summary:async()=>({business:own(),profile:{settings:demo.settings,label:tenant},usage:usage(),waiting:proposalsOf().filter(({row})=>row.status==='waiting'&&!isExpired(row,clock().getTime())).length}),
+      summary:async()=>({business:own(),profile:{settings:demo.settings,label:tenant},usage:usage(),dayIsFull:false,waiting:proposalsOf().filter(({row})=>row.status==='waiting'&&!isExpired(row,clock().getTime())).length}),
       async saveSettings(input){
         if(input.revision!==demo.settings.revision){
           if(assistantSettingsMatch(demo.settings,input))return demo.settings;
@@ -94,8 +94,9 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
         let chat=chats.get(input.conversationId);
         if(chat?.running)throw new AssistantRefused('CONVERSATION_BUSY');
         if(chat?.full)throw new AssistantRefused('CONVERSATION_FULL');
-        const previous=chat?.turns.at(-1),since=previous?.finishedAt??'';
-        const states=chat?rows(chat).map(stateOf):[],decided=chat?rows(chat).filter(row=>row.decided_at&&row.decided_at.toISOString()>since).map(stateOf):[];
+        const previous=chat?.turns.at(-1),all=chat?rows(chat):[],states=all.map(stateOf);
+        // Like the server: a decision during the previous answer counts, what the assistant took back itself does not.
+        const decided=all.filter(row=>row.decided_at&&row.decided_at.toISOString()>(row.status==='withdrawn'?previous?.finishedAt:previous?.startedAt)!).map(stateOf);
         if(words===null&&(!previous||previous.status==='completed'&&!previous.problem&&!decided.length))throw new AssistantRefused('NOTHING_TO_CONTINUE');
         if(!chat){
           const talk=new PracticeConversation(business,areas);
@@ -109,13 +110,13 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
         chat.running=input.turnId;chat.updatedAt=now();
         chat.turns.push({id:input.turnId,conversationId:chat.id,number:chat.turns.length+1,mode:input.mode,status:'running',request:words,reply:'',question:false,activities:[],proposalIds:[],
           problem:null,stopRequested:false,startedAt:now(),finishedAt:null});
-        return {business:own(),view:view(input.turnId),run:{turnId:input.turnId,conversationId:chat.id,lease:'memory',trimmed:false,period:null,contextTokens:0,withholdGuestText:false,
-          history:recall(messages.map((message,sequence)=>({...message,sequence:sequence+1})),{trimmedThrough:0,unreasonedThrough:0}),
+        return {business:own(),view:view(input.turnId),run:{turnId:input.turnId,conversationId:chat.id,lease:'memory',trimmed:false,period:null,contextTokens:0,withholdGuestText:false,sources:[],
+          history:recall(messages.map((message,sequence)=>({...message,sequence:sequence+1})),{trimmedThrough:0,unreasonedThrough:0,share:true}),
           ownerText:chat.talk.ownerText,profile:{settings:demo.settings,label:tenant}}};
       },
       turn:async id=>view(id),
       async requestStop(id){const {turn}=find(id);if(turn.status==='running')turn.stopRequested=true;return view(id);},
-      async reserve(units){if(demo.used+units>month)return null;demo.used+=units;return usage().period+'-01';},
+      async reserve(units){if(demo.used+units>month)return {period:null,refused:'USAGE_LIMIT'};demo.used+=units;return {period:usage().period+'-01',refused:null};},
       async record(run,step){
         const {chat,turn}=find(run.turnId);
         chat.talk.messages.push(...structuredClone(step.messages) as StoredMessage[]);
@@ -155,9 +156,10 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
       async decide({proposalId,decision,digest}){
         const found=proposalsOf().find(({row})=>row.id===proposalId);
         if(!found)throw new AssistantRefused('NOT_FOUND');
-        const {chat,row}=found,done=(outcome:Awaited<ReturnType<OwnerRecords['decide']>>['outcome'],message:string)=>{
+        const {chat,row}=found,waited=new Set(rows(chat).filter(item=>item.status==='waiting').map(item=>item.id)),done=(outcome:Awaited<ReturnType<OwnerRecords['decide']>>['outcome'],message:string)=>{
           const all=rows(chat);
-          return {outcome,message,proposal:proposalOf(all.find(item=>item.id===proposalId)!,all)};
+          return {outcome,message,proposal:proposalOf(all.find(item=>item.id===proposalId)!,all),
+            others:all.filter(item=>item.id!==proposalId&&waited.has(item.id)).map(item=>proposalOf(item,all))};
         };
         if(isExpired(row,clock().getTime()))return done('expired','This proposal was not decided in time. Ask your assistant to prepare it again.');
         if(row.status!=='waiting')return done('already_decided','This was decided before. Nothing was done now.');

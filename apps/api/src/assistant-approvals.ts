@@ -1,8 +1,9 @@
 import type {Pool} from 'pg';
+import {ZodError} from 'zod';
 import {type AssistantConnectionStatus,type AssistantDecision,type AssistantProposalProblem,type DecideAssistantProposal} from '@lumin/contracts';
 import {applyProposal,blockersOf,BusyBusiness,createdObjects,dependentsOf,kindOf,RefusedProposal,StaleProposal,type AppliedProposal,type Kinds,type WritePort} from '@lumin/assistant';
 import {
-  AssistantRefused,DatabaseBusy,digestOf,expireProposals,isTransient,listNotes,listOutbound,lockProposals,proposalRows,queueOutbound,readProposal,
+  AssistantRefused,DatabaseBusy,digestOf,expireProposals,isTransient,listNotes,listOutbound,lockProposals,proposalOf,proposalRows,queueOutbound,readProposal,
   readSnapshot,removeNote,saveNote,scoped,stateOf,suppressedAddresses,withdraw,type AddressTools,type ProposalRow,type Scope,
 } from './assistant-store';
 import {nestedPool} from './nested-transaction';
@@ -59,8 +60,12 @@ function problemOf(error:unknown):AssistantProposalProblem|null{
   return null;
 }
 /** For the operator's log: a code or fixed words, never a message that could quote business data. */
-export const describe=(error:unknown)=>error instanceof FlowError?error.code:error instanceof Error
-  ?[error.name,(error as {code?:unknown}).code,/^[A-Z][A-Z_]+(?: [\w.]+)?$/.test(error.message)?error.message:''].filter(Boolean).join(' '):'unknown';
+export function describe(error:unknown):string{
+  if(error instanceof FlowError)return error.code+(error.cause===undefined?'':' ('+describe(error.cause)+')');
+  // Only where something does not fit, not what is there.
+  if(error instanceof ZodError)return 'ZodError at '+error.issues.slice(0,3).map(issue=>issue.path.join('.')||'the top').join(', ').slice(0,200);
+  return error instanceof Error?[error.name,(error as {code?:unknown}).code,/^[A-Z][A-Z_]+(?: [\w.]+)?$/.test(error.message)?error.message:''].filter(Boolean).join(' '):'unknown';
+}
 const numbers=(rows:readonly {number:number}[])=>rows.map(row=>'#'+row.number).join(', ').replace(/, ([^,]*)$/,' and $1');
 
 export interface ApprovalEvent {event:'assistant_approval_failed';proposalId:string;kinds:string[];error:string}
@@ -95,10 +100,15 @@ export function createApprovals(options:{
     const found=(await client.query('select conversation_id from lumin.assistant_proposals where id=$1',[input.proposalId])).rows[0];
     if(!found)throw new AssistantRefused('NOT_FOUND');
     const conversationId=found.conversation_id as string|null;
-    const done=async(outcome:AssistantDecision['outcome'],message:string)=>({outcome,message,proposal:await readProposal(scope,input.proposalId)});
-    if(!conversationId)return done('already_decided','The conversation of this proposal was deleted.');
+    if(!conversationId)return {outcome:'already_decided',message:'The conversation of this proposal was deleted.',proposal:await readProposal(scope,input.proposalId),others:[]};
+    const waited=new Set((await proposalRows(scope,conversationId)).filter(row=>row.status==='waiting').map(row=>row.id));
     await expireProposals(scope,conversationId);
     const before=await proposalRows(scope,conversationId),target=before.find(row=>row.id===input.proposalId)!;
+    const done=async(outcome:AssistantDecision['outcome'],message:string)=>{
+      const now=await proposalRows(scope,conversationId);
+      return {outcome,message,proposal:proposalOf(now.find(row=>row.id===input.proposalId)!,now),
+        others:now.filter(row=>row.id!==input.proposalId&&waited.has(row.id)).map(row=>proposalOf(row,now))};
+    };
     const dependents=dependentsOf(target.creates,before.filter(row=>row.id!==target.id));
     const row=(await lockProposals(scope,[target.id,...dependents])).find(item=>item.id===target.id)!;
     if(row.status==='expired')return done('expired','This proposal was not decided in time. Ask your assistant to prepare it again.');
@@ -151,8 +161,8 @@ export function createApprovals(options:{
       if(problem instanceof FlowError&&!(problem instanceof DatabaseBusy))throw problem;
       // Nothing was changed, unless the connection broke at the very last moment. The proposal itself tells.
       const proposal=await scoped(pool,actor,tenant,scope=>readProposal(scope,input.proposalId));
-      if(proposal.status!=='waiting')return {outcome:proposal.status==='applied'?'applied':'already_decided',message:'Done.',proposal};
-      if(problem instanceof TryAgain||problem instanceof DatabaseBusy)return {outcome:'busy',message:problem instanceof TryAgain?problem.message:BUSY,proposal};
+      if(proposal.status!=='waiting')return {outcome:proposal.status==='applied'?'applied':'already_decided',message:'Done.',proposal,others:[]};
+      if(problem instanceof TryAgain||problem instanceof DatabaseBusy)return {outcome:'busy',message:problem instanceof TryAgain?problem.message:BUSY,proposal,others:[]};
       throw problem;
     },
   };
