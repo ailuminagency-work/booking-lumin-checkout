@@ -94,7 +94,8 @@ export interface Person {
   /** `LMN-000123 · Standard clean`, for the card. */
   about:string;reference:string|null;values(language:Language):Values;
 }
-const localeFor=(language:Language,settings:OperatingSettings)=>
+/** The business's own form of the language, e.g. es-MX, so that dates and amounts look familiar. */
+export const localeFor=(language:Language,settings:OperatingSettings)=>
   settings.locale.toLowerCase().split('-')[0]===language?settings.locale:language==='en'?'en-US':language;
 const format=(instant:string,zone:string,locale:string,options:Intl.DateTimeFormatOptions)=>
   new Intl.DateTimeFormat(locale,{timeZone:zone,...options}).format(new Date(instant)).replace(/[\u00a0\u202f]/g,' ');
@@ -243,10 +244,30 @@ function fill(template:string,values:Values):string{
 const plainLink=(link:string)=>link.toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//,'').replace(/^www\./,'').replace(/\/$/,'');
 
 /**
- * Turns one text into a finished message per person. Leaves out people who
- * cannot be reached and says so. Refuses contacts that do not belong to the
- * business, because a customer's note could ask the model to pass on a link.
+ * Refuses links, email addresses and phone numbers that do not belong to the
+ * business, because a customer's note could ask the model to pass one on.
+ * Returns those that the owner typed. Placeholders are not part of the check:
+ * they are filled with the recipient's own data, which a message to one person
+ * may contain anyway.
  */
+export async function checkContacts(context:ToolContext,view:BusinessView,words:string,person:Person|null=null):Promise<string[]>{
+  const settings=await view.settings(),{forms}=context.port.snapshot?await view.snapshot():{forms:[]},contacts=contactsIn(words.replace(FILL,' '));
+  const hosts=new Set([settings.websiteUrl,...forms.flatMap(form=>[form.origin,form.site?.origin])].flatMap(address=>address&&hostOf(address)||[]));
+  const ownPhones=[settings.phone,person?.phone??''].map(digitsOf).filter(Boolean);
+  const ownEmails=[settings.email,person?.email??''].filter(Boolean).map(value=>value.toLowerCase());
+  const strange=[...new Set([
+    ...contacts.links.filter(link=>!hosts.has(hostOf(link)??'')),
+    ...contacts.emails.filter(email=>!ownEmails.includes(email.toLowerCase())),
+    ...contacts.phones.filter(phone=>!ownPhones.some(own=>own.endsWith(digitsOf(phone).replace(/^0+/,'')))),
+  ])];
+  const owner=context.ownerText.toLowerCase(),ownerDigits=contactsIn(context.ownerText).phones.map(digitsOf);
+  const refused=strange.filter(item=>!owner.includes(plainLink(item))&&!(ownerDigits.includes(digitsOf(item))&&digitsOf(item)!==''));
+  if(refused.length)throw new CannotPropose('The text contains '+refused.join(', ')+', which is not a contact of this business. '+
+    'Use only the contacts from the business details. If the owner wants this one, they have to type it themselves. If it is not meant as a link, put a space after the full stop.');
+  return strange;
+}
+
+/** Turns one text into a finished message per person. Leaves out people who cannot be reached and says so. */
 export async function composeMessages(context:ToolContext,request:MessageRequest):Promise<ComposedMessage>{
   const {channel}=request,view=request.view??context.planned,settings=await view.settings(),port=context.port.messages;
   const problem=channelProblem(view,settings,channel);
@@ -279,23 +300,8 @@ export async function composeMessages(context:ToolContext,request:MessageRequest
   if(people.length>ASSISTANT_LIMITS.recipientsPerMessage)
     throw new CannotPropose('One proposal reaches at most '+ASSISTANT_LIMITS.recipientsPerMessage+' people, and these are '+people.length+'. Split them.');
 
-  // Whose contacts the words contain. Placeholders are not part of the check: they are filled with the recipient's own data.
-  const words=[subject,text].join('\n').replace(FILL,' '),contacts=contactsIn(words);
-  const {forms}=context.port.snapshot?await view.snapshot():{forms:[]};
-  const hosts=new Set([settings.websiteUrl,...forms.flatMap(form=>[form.origin,form.site?.origin])].flatMap(address=>address&&hostOf(address)||[]));
-  const single=people.length===1?people[0]!.person:null,ownPhones=[settings.phone,single?.phone??''].map(digitsOf).filter(Boolean);
-  const ownEmails=[settings.email,single?.email??''].filter(Boolean).map(value=>value.toLowerCase());
-  const strange=[
-    ...contacts.links.filter(link=>!hosts.has(hostOf(link)??'')),
-    ...contacts.emails.filter(email=>!ownEmails.includes(email.toLowerCase())),
-    ...contacts.phones.filter(phone=>!ownPhones.some(own=>own.endsWith(digitsOf(phone).replace(/^0+/,'')))),
-  ];
-  const owner=context.ownerText.toLowerCase(),ownerDigits=contactsIn(context.ownerText).phones.map(digitsOf);
-  const typed=[...new Set(strange)].filter(item=>owner.includes(plainLink(item))||ownerDigits.includes(digitsOf(item))&&digitsOf(item)!=='');
-  const refused=strange.filter(item=>!typed.includes(item));
-  if(refused.length)throw new CannotPropose('The text contains '+refused.join(', ')+', which is not a contact of this business. '+
-    'Use only the contacts from the business details. If the owner wants this one, they have to type it themselves. If it is not meant as a link, put a space after the full stop.');
-
+  const words=[subject,text].join('\n').replace(FILL,' '),single=people.length===1?people[0]!.person:null;
+  const typed=await checkContacts(context,view,words,single);
   // Words that belong to somebody else.
   const mine=new Set(people.map(({person})=>person.reference)),foreign=operations.bookings.find(booking=>words.includes(booking.reference)&&!mine.has(booking.reference));
   if(foreign)throw new CannotPropose('The text names '+foreign.reference+', which is the booking of somebody else.');

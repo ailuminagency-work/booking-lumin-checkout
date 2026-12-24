@@ -98,8 +98,9 @@ describe('a change to a published offering',()=>{
   it('puts the form and the website back online in the same approval',async()=>{
     const id=await live(),before=await form(id);
     const drafted=await propose([{kind:'inventory.service',command:{id,patch:{price:18000}}}],true);
-    expect(drafted.consequences).toEqual(['Done.','The booking form of "Standard clean" is published again in the same step, with the new details.',
-      'Your website needs new code for "Standard clean". Until you replace it, the form does not load there.']);
+    expect(drafted.consequences).toEqual(['Done.',expect.stringMatching(/"Standard clean" is published again/)]);
+    // The form is gone from the website until the owner acts, so this is no remark among others.
+    expect(drafted.warnings).toEqual([expect.stringMatching(/new code for "Standard clean".*does not load there.*Booking Journey.*Website & installation/)]);
     expect(talk.proposal(2).steps.map(step=>step.kind)).toEqual(['inventory.service','journey.publish','website.install']);
     await talk.approveAll();
     const after=await form(id);
@@ -116,7 +117,9 @@ describe('a change to a published offering',()=>{
     expect(draft!.steps.map(step=>step.label)).toEqual(expect.arrayContaining(['Pets?','What is the service address?']));
   });
   it('leaves a form alone that has unpublished edits, and one that is not affected',async()=>{
-    const id=await live(),other=await (async()=>{const talk2=await live({name:'Deep clean'});return talk2;})();
+    const id=await live(),other=await live({name:'Deep clean'});
+    // Setting hours for the second service has replaced those of the first one.
+    business.openWeekdays(id,other);
     const {draft}=await business.port().journey!.read(id);
     await propose([{kind:'journey.save',command:{serviceId:id,document:{...draft!,steps:draft!.steps.map(step=>step.kind==='question'?{...step,label:'Edited?'}:step)}} as any}]);
     await talk.approveAll();
@@ -124,6 +127,21 @@ describe('a change to a published offering',()=>{
     expect(drafted.warnings).toEqual([expect.stringMatching(/"Standard clean" goes offline.*never published/)]);
     expect(talk.proposals.at(-1)!.steps).toHaveLength(1);
     expect((await form(other)).current).toBe(true);
+  });
+  it('never says that a form goes offline that already is',async()=>{
+    const id=await live(),change=async(price:number)=>propose([{kind:'inventory.service',command:{id,patch:{price}}}],true);
+    const {draft}=await business.port().journey!.read(id),hours=business.state.calendar.schedules;
+    // Without hours it cannot be published again either.
+    business.state.calendar.schedules=[];
+    expect(await form(id)).toMatchObject({current:false});
+    expect((await change(1)).warnings).toBeUndefined();
+    talk.reject(2);
+    business.state.calendar.schedules=hours;
+    expect(await form(id)).toMatchObject({current:true});
+    // Edits that nobody has published yet stand in the way as well. The second price finds the form offline.
+    await propose([{kind:'journey.save',command:{serviceId:id,document:{...draft!,steps:draft!.steps.map(step=>step.kind==='question'?{...step,label:'Edited?'}:step)}} as any}]);
+    expect((await change(2)).warnings).toEqual([expect.stringMatching(/goes offline/)]);
+    expect((await change(3)).warnings).toBeUndefined();
   });
   it('sees a form as offline once a waiting change breaks it, and as online once it is published again',async()=>{
     const id=await live(),kinds=talk.kinds,real=realView(business.port()),patch={id:'d0000000-0000-4000-8000-000000000001',kind:'inventory.service' as const,command:{id,patch:{price:1}}};

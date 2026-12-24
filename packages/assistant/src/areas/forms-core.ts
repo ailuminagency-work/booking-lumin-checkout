@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {BusinessType,InventoryService,OwnerInventory} from '@lumin/contracts';
+import type {BusinessType,InventoryService,OwnerCalendar,OwnerInventory} from '@lumin/contracts';
 import {
   defaultJourney,inspectJourney,inspectJourneyStructure,JourneyDocument,siteContrast,SiteProfile,type JourneyStep,
 } from '@lumin/workflow';
@@ -15,6 +15,12 @@ import type {Json,StepDraft,ToolContext} from '../types';
 const id=z.guid();
 const custom=(step:JourneyStep)=>step.kind==='question'||step.kind==='note';
 const quoted=(name:string)=>'"'+name+'"';
+export const named=(names:readonly string[])=>names.length<2?names.join(''):names.slice(0,-1).join(', ')+' and '+names.at(-1);
+/** The only place with the code for a website. It also carries the photos, which exist nowhere but in the owner's browser. */
+export const CODE='in the Portal: Booking Journey, choose the service, Website & installation';
+/** Every new version makes the code on the website useless, and only the owner can replace it. */
+export const newCode=(names:readonly string[])=>'Your website needs new code for '+named(names)+'. '+(names.length>1?'These forms do':'The form does')+
+  ' not load there until the new code is in place of the old one. Copy it '+CODE+'.';
 
 export const serviceIn=(inventory:OwnerInventory,serviceId:string):InventoryService=>
   inventory.services.find(service=>service.id===serviceId)??(()=>{throw Object.assign(new Error('NOT_AVAILABLE'),{code:'NOT_AVAILABLE'});})();
@@ -91,7 +97,29 @@ export function describeForm(document:JourneyDocument):Description{
       :['Note '+(++counters.note),step.label+(step.condition?' ('+when(step).slice(2)+')':'')] as const),
   ];
 }
-const issuesText=(issues:readonly string[])=>issues.slice(0,6).join(' ');
+
+const HOURS='Set business hours and a service policy with enough overlapping hours for the service and its buffers.';
+/** What the product says about a form that cannot be published, in the owner's words. */
+const REASONS:Record<string,string>={
+  'Activate this offering before publishing.':'The service is switched off.',
+  'Choose an active location in this business.':'The location of the service is switched off.',
+  'Choose an active category in this business.':'The category of the service is switched off.',
+  'Choose a resource that matches this service location, allocation mode and capacity.':
+    'Its vehicle, boat, crew or item does not match the service. Check the location, the number of guests and whether it can be shared.',
+  'No eligible resource is available for this service.':
+    'None of its vehicles, boats, crews or items can be used. They are switched off, in maintenance or at a location that is switched off.',
+  'Choose a guest threshold below the available guest limit.':'A question is only for groups larger than anybody can book.',
+  'Restore the required steps, order and catalog fields for this offering.':'The service has changed since the form was saved, so the form no longer fits it.',
+};
+/** What is missing before a form can be published. The product decides, this only says it more plainly. */
+export function missingFor(calendar:OwnerCalendar,service:InventoryService,document:JourneyDocument):string[]{
+  const issues=inspectJourney(calendar,document),has=(scope:string,targetId:string|null)=>calendar.schedules.some(row=>row.scope===scope&&row.targetId===targetId);
+  const hours=[...(has('business',null)?[]:['The business has no opening hours yet.']),...(has('service',service.id)?[]:['The service has no booking rules yet.'])];
+  // Without a usable unit or place there are no common hours either, but then the hours are not what the owner has to change.
+  if(!hours.length&&!issues.some(issue=>/location|category|resource/.test(issue)))
+    hours.push('The opening hours are too short for the service with its preparation, cleaning and travel time, or its unit is not available then.');
+  return [...new Set(issues.flatMap(issue=>issue===HOURS?hours:REASONS[issue]??issue))];
+}
 
 const SaveForm=z.strictObject({serviceId:id,document:JourneyDocument});
 export const saveForm=defineKind<z.output<typeof SaveForm>,{draft:Json}>({
@@ -108,7 +136,7 @@ export const saveForm=defineKind<z.output<typeof SaveForm>,{draft:Json}>({
     if(!service)return 'This offering does not exist.';
     if(service.mode==='RESERVATION_GROUP')return 'A combined trip is only an outline and has no booking form.';
     const issues=inspectJourneyStructure(calendar,command.document);
-    return issues.length?'The form cannot be saved like this. '+issuesText(issues):null;
+    return issues.length?'The form cannot be saved like this. '+issues.join(' '):null;
   },
   project:{journey:(value,command)=>value.serviceId===command.serviceId?{...value,draft:command.document}:value},
   async apply({port,view,command,key}){
@@ -132,7 +160,7 @@ export const publishForm=defineKind<z.output<typeof PublishForm>,{draft:Json;liv
   async show(command,facts,view){
     const [inventory,form]=[await view.inventory(),await view.journey(command.serviceId)],service=serviceIn(inventory,command.serviceId);
     const live=form.versions.find(version=>version.versionId===facts.live),draft=facts.draft as unknown as JourneyDocument|null;
-    const status=!facts.live?'Not published':form.publishedIssues.length?'Offline since the last change':'Published';
+    const status=!facts.live?'Not published':form.publishedIssues.length?'Has to be published again':'Published';
     return {target:{id:command.serviceId,name:'Booking form of '+quoted(service.name)},changes:[
       {field:'Status',before:status,after:facts.live?'New version published':'Published'},
       ...(command.pickup?[{field:'Pickup location',before:null,after:command.pickup.name}]:[]),
@@ -143,8 +171,8 @@ export const publishForm=defineKind<z.output<typeof PublishForm>,{draft:Json;liv
     const calendar=await view.calendar(),form=await view.journey(command.serviceId),service=calendar.inventory.services.find(item=>item.id===command.serviceId);
     if(!service)return 'This offering does not exist.';
     if(!form.draft)return 'There is no booking form for this offering yet. Propose one first.';
-    const issues=inspectJourney(calendar,form.draft);
-    if(issues.length)return 'The booking form cannot be published yet. '+issuesText(issues);
+    const missing=missingFor(calendar,service,form.draft);
+    if(missing.length)return 'The booking form cannot be published yet. '+missing.join(' ');
     if(!same(command.pickup,pickupOf(calendar.inventory,service)))return 'The pickup location of this rental has changed.';
     const live=form.versions.find(version=>version.versionId===form.activeVersionId);
     return live&&!form.publishedIssues.length&&same(live.document,form.draft)?'This form is already published exactly like this.':null;
@@ -244,17 +272,17 @@ export const styleWebsite=defineKind<StyleWebsite,Json>({
 });
 
 const ConnectWebsite=z.strictObject({serviceId:id});
-export const connectWebsite=defineKind<z.output<typeof ConnectWebsite>,{version:string|null;origin:string|null;site:string|null}>({
+export const connectWebsite=defineKind<z.output<typeof ConnectWebsite>,{version:string|null;origin:string|null;connected:boolean}>({
   kind:'website.install',area:'website',object:'website',command:ConnectWebsite,
   writes:command=>['website:'+command.serviceId],reads:command=>['form:'+command.serviceId,'website:'+command.serviceId],
   async facts(view,command){
     const [form,website]=[await view.form(command.serviceId),await view.website(command.serviceId)];
-    return {version:form?.versionId??null,origin:website.profile?.origin??null,site:website.installation?.siteId??null};
+    return {version:form?.versionId??null,origin:website.profile?.origin??null,connected:website.installation!==null};
   },
   async show(command,facts,view){
     const website=await view.website(command.serviceId),service=serviceIn(await view.inventory(),command.serviceId);
     return {target:{id:command.serviceId,name:'Website of '+quoted(service.name)},changes:[
-      {field:'Connection',before:facts.site?'Older version of the form':null,after:'The published form of '+quoted(service.name)},
+      {field:'Connection',before:facts.connected?'Older version of the form':null,after:'The published form of '+quoted(service.name)},
       ...(website.installation?.origin===facts.origin?[]:[{field:'Website',before:website.installation?.origin??null,after:facts.origin}])]};
   },
   async refusal(view,command){
@@ -270,10 +298,10 @@ export const connectWebsite=defineKind<z.output<typeof ConnectWebsite>,{version:
     const [journey,website]=[await port.journey!.read(command.serviceId),await port.website!.read(command.serviceId)],service=serviceIn(await view.inventory(),command.serviceId);
     const saved=await port.website!.write({action:'install',serviceId:command.serviceId,revision:website.revision,idempotencyKey:key,
       installationId:journey.installationId!,versionId:journey.activeVersionId!}),site=saved.installation!;
-    const enabled=port.website!.originEnabled(site.origin)!==false&&port.website!.siteEnabled(site.siteId)!==false;
+    const enabled=port.website!.originEnabled(site.origin)!==false;
     return {object:{type:'website',id:command.serviceId,name:service.name},
       lines:['Connected '+quoted(service.name)+' to '+site.origin+'.',...(enabled?[]:['Booking Lumin support still has to enable this address before the form can load there.'])],
-      nextStep:{text:'Copy the new code from Booking Form, Website & installation, and put it on '+site.origin+'. Until then the form does not load there.',
+      nextStep:{text:'Copy the new code '+CODE+'. Put it on '+site.origin+'. Until then the form does not load there.',
         open:'website',id:command.serviceId}};
   },
 });
@@ -296,13 +324,15 @@ export async function backOnline(context:ToolContext,changes:readonly StepDraft[
     const form=await context.planned.form(service.id),previous=before.inventory.services.find(item=>item.id===service.id);
     if(!form?.versionId||!previous||bindingOf(before,service.id)===bindingOf(after,service.id))continue;
     const name=quoted(service.name),journey=await context.planned.journey(service.id);
+    // One that is offline already only stays so.
+    const offline=(why:string)=>{if(form.current)result.warnings.push('The booking form of '+name+' goes offline with this change'+why);};
     if(!form.draftIsLive||!journey.draft){
-      result.warnings.push('The booking form of '+name+' goes offline with this change. It also has edits that were never published, so look at them and publish it separately.');
+      offline('. It also has edits that were never published, so look at them and publish it separately.');
       continue;
     }
-    const {document,review}=fittedForm(service,journey.draft,previous),issues=inspectJourney(after,document);
-    if(issues.length){
-      result.warnings.push('The booking form of '+name+' goes offline with this change and cannot be published again yet. '+issuesText(issues));
+    const {document,review}=fittedForm(service,journey.draft,previous),missing=missingFor(after,service,document);
+    if(missing.length){
+      offline(' and cannot be published again yet. '+missing.join(' '));
       continue;
     }
     const steps:StepDraft[]=[
@@ -311,7 +341,7 @@ export async function backOnline(context:ToolContext,changes:readonly StepDraft[
       ...(form.site&&context.port.website?[{kind:'website.install' as const,command:{serviceId:service.id}}]:[]),
     ];
     if(result.steps.length+steps.length>room){
-      result.warnings.push('The booking form of '+name+' goes offline with this change. There is no room for it in this proposal, so publish it separately.');
+      offline('. There is no room for it in this proposal, so publish it separately.');
       continue;
     }
     result.steps.push(...steps);
@@ -319,8 +349,8 @@ export async function backOnline(context:ToolContext,changes:readonly StepDraft[
     if(form.site)websites.push(name);
     if(review.length)result.warnings.push('Check these questions of '+name+', which are now always asked: '+review.join('; ')+'.');
   }
-  if(published.length)result.consequences.push('The booking '+(published.length===1?'form of ':'forms of ')+published.join(', ')+
+  if(published.length)result.consequences.push('The booking '+(published.length===1?'form of ':'forms of ')+named(published)+
     (published.length===1?' is':' are')+' published again in the same step, with the new details.');
-  if(websites.length)result.consequences.push('Your website needs new code for '+websites.join(', ')+'. Until you replace it, the form does not load there.');
+  if(websites.length)result.warnings.unshift(newCode(websites));
   return result;
 }

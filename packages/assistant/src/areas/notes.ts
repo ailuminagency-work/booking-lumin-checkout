@@ -8,6 +8,8 @@ const {title,body}=AssistantNote.shape;
 const id=z.guid();
 const NoteCommand=z.strictObject({id:id.nullable(),title,body});
 type NoteText={title:string;body:string};
+/** Up to this many characters all notes are read at once. A second look-up for a few lines would only cost time. */
+const AT_ONCE=4000;
 const described=(note:NoteText|null)=>note&&([['Title',note.title],['Text',note.body]] as const);
 
 const save=defineKind<z.output<typeof NoteCommand>,NoteText|null>({
@@ -58,16 +60,15 @@ export const notes:AreaModule={
   tools:[
     defineTool({
       name:'read_notes',area:'notes',access:'read',available:()=>true,
-      description:'Reads what the owner asked you to remember about this business, for example parking, dress code or how a price is agreed. '+
-        'Without ids it returns the titles. Look here before you say that you do not know something about the business.',
-      input:z.strictObject({ids:z.array(id).min(1).max(10).optional().describe('Notes to read in full. Leave out to get all titles.')}),
+      description:'Reads what the owner asked you to remember about this business, for example parking or a dress code. '+
+        'Without ids it returns all notes, or only the titles if that is a lot. Look here before you say that you do not know something.',
+      input:z.strictObject({ids:z.array(id).min(1).max(10).optional().describe('Notes to read in full, if you only got titles.')}),
       label:()=>'Reading the notes',
       async run(input,{business}){
-        const all=await business.notes();
-        if(!input.ids)return {kind:'result',data:{notes:all.map(note=>({id:note.id,title:note.title}))}};
-        const found=all.filter(note=>input.ids!.includes(note.id));
-        return {kind:'result',data:{notes:found.map(({id:noteId,title:name,body:words})=>({id:noteId,title:name,text:words})),
-          ...(found.length<input.ids.length?{missing:input.ids.filter(wanted=>!found.some(note=>note.id===wanted))}:{})}};
+        const all=await business.notes(),{ids}=input,missing=ids?.filter(wanted=>!all.some(note=>note.id===wanted))??[];
+        const whole=!!ids||all.reduce((sum,note)=>sum+note.body.length,0)<=AT_ONCE;
+        return {kind:'result',data:{...(missing.length?{missing}:{}),notes:all.filter(note=>!ids||ids.includes(note.id))
+          .map(({id:noteId,title:name,body:words})=>({id:noteId,title:name,...(whole?{text:words}:{})}))}};
       },
     }),
     defineTool({

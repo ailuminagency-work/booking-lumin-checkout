@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import type {AreaModule} from '../kinds';
+import {blockersOf} from '../plan';
 import {defineTool} from '../types';
 
 /** The assistant's own proposals: what became of them, and taking one back. */
@@ -14,10 +15,10 @@ export const general:AreaModule={
       label:()=>'Checking the proposals',
       async run(input,{proposals,waiting}){
         const chosen=input.numbers?proposals.filter(p=>input.numbers!.includes(p.number)):proposals.slice(-30);
-        return {kind:'result',data:{proposals:chosen.map(p=>({
+        return {kind:'result',data:{proposals:chosen.map(p=>({p,first:blockersOf(p,proposals).map(other=>other.number)})).map(({p,first})=>({
           number:p.number,title:p.title,...(p.ref?{ref:p.ref}:{}),
           status:p.status==='waiting'?waiting.some(w=>w.id===p.id)?'waiting for the owner':'waiting for something that no longer exists':p.status,
-          ...(p.problem?{reason:p.problem}:{}),...(p.status==='waiting'&&p.creates.length?{temporaryIds:p.creates}:{}),
+          ...(first.length?{decidedAfter:first}:{}),...(p.problem?{reason:p.problem}:{}),...(p.status==='waiting'&&p.creates.length?{temporaryIds:p.creates}:{}),
           ...(Object.keys(p.objects).length?{createdIds:Object.values(p.objects)}:{}),
         })),...(input.numbers||proposals.length<=30?{}:{earlier:proposals.length-30})}};
       },

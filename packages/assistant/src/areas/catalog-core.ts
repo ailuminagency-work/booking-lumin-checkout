@@ -1,0 +1,417 @@
+import {z} from 'zod';
+import {
+  InventoryAddon,InventoryCategory,InventoryChoice,InventoryDetailing,InventoryQuestion,InventoryRental,InventoryResource,inventoryScopeError,
+  InventoryService,InventoryVehicle,SaveOwnerInventory,
+  type InventoryResourceKind,type InventoryServiceMode,type OperationBooking,type OwnerInventory,
+} from '@lumin/contracts';
+import {describeChanges,same,type Description} from '../changes';
+import {namedBookings,openBookings} from '../impact';
+import {defineKind,type Kind} from '../kinds';
+import {percentLabel,priceLabel} from '../money';
+import type {BusinessView} from '../state';
+import {durationLabel} from '../time';
+import type {Json} from '../types';
+
+/** Services, units (cars, boats, crews, bays, equipment) and categories: how they read, what the server allows, and their commands. */
+
+type Draft<T>=Omit<T,'id'>&{id:string|null};
+export type Service=Draft<InventoryService>;
+export type Unit=Draft<InventoryResource>;
+export type Category=Draft<InventoryCategory>;
+
+export const quoted=(name:string)=>'"'+name+'"';
+/** `"SUV", "Van" and "Truck"`, and only the first ones of many. */
+export function listed(items:readonly {name:string}[],max=6):string{
+  const names=items.slice(0,max).map(item=>quoted(item.name)),last=items.length>max?items.length-max+' more':names.pop()??'';
+  return names.length?names.join(', ')+' and '+last:last;
+}
+export const counted=(count:number,what:string)=>count+' '+what+(count===1?'':'s');
+/** Names are compared the way the product does it. */
+export const fold=(name:string)=>name.normalize('NFKC').toLowerCase().trim();
+/** The name of something that is linked. Two with the same name are numbered, so that a change from one to the other can be seen. */
+export function nameIn(list:readonly {id:string;name:string}[],id:string|null|undefined):string|null{
+  if(!id)return null;
+  const item=list.find(entry=>entry.id===id),twins=list.filter(entry=>entry.name===item?.name);
+  return !item?'Unknown':twins.length>1?item.name+' ('+(twins.indexOf(item)+1)+')':item.name;
+}
+
+/** What a service uses: one unit, or any unit of a category. */
+export const unitsOf=(inventory:OwnerInventory,service:Pick<Service,'resourceId'|'categoryId'>)=>inventory.resources.filter(unit=>
+  service.resourceId?unit.id===service.resourceId:service.categoryId!==null&&unit.categoryId===service.categoryId);
+export const servicesOf=(inventory:OwnerInventory,unit:Pick<Unit,'id'|'categoryId'>)=>inventory.services.filter(service=>
+  service.resourceId?service.resourceId===unit.id:service.categoryId!==null&&service.categoryId===unit.categoryId);
+/** Why a unit cannot be booked at all, or null when it can. */
+export const unusable=(inventory:OwnerInventory,unit:Unit)=>!unit.active?'switched off':unit.maintenance?'out of service'
+  :unit.locationId&&!inventory.locations.some(place=>place.id===unit.locationId&&place.active)?'at a closed location':null;
+
+// ---- In words -----------------------------------------------------------------
+
+export const SERVICE_TYPES:Record<InventoryServiceMode,string>={
+  TIME_SLOT_SERVICE:'Appointment',CONFIGURABLE_PACKAGE:'Detailing package',DATE_RANGE_RESOURCE:'Rental',
+  SCHEDULED_CAPACITY:'Shared tour, sold by the seat',EXCLUSIVE_RESOURCE_SLOT:'Private tour, one group at a time',RESERVATION_GROUP:'Outline of a combined trip',
+};
+export const UNIT_TYPES:Record<InventoryResourceKind,string>={
+  vehicle:'Vehicle',atv:'ATV',motorcycle:'Motorcycle',vessel:'Boat',table:'Table',bay:'Bay',crew:'Crew',technician:'Technician',equipment:'Equipment',other:'Other',
+};
+export const WORK:readonly InventoryResourceKind[]=['crew','technician','bay'];
+const WHERE={Mobile:'at the customer',Shop:'in the shop',Both:'at the customer or in the shop'};
+const status=(active:boolean)=>active?'switched on':'switched off';
+const period=(minutes:number)=>({60:'hour',1440:'day',10080:'week'} as Record<number,string>)[minutes]??durationLabel(minutes);
+/** What the price is for depends on the type of service: a visit, a guest, a whole group, or a day. */
+export const pricePer=(service:Pick<Service,'mode'|'rental'>)=>service.rental?period(service.rental.periodMinutes)
+  :service.mode==='SCHEDULED_CAPACITY'?'guest':service.mode==='EXCLUSIVE_RESOURCE_SLOT'?'group':null;
+export const answerWords=(question:InventoryQuestion,currency:string)=>
+  ({quantity:'a number',multi_choice:'several answers possible',single_choice:'one answer'})[question.kind]+
+  (question.kind==='quantity'||question.unitPrice||question.minQty||question.maxQty!==1
+    ?' from '+question.minQty+' to '+question.maxQty+(question.unitPrice?', '+priceLabel(question.unitPrice,currency)+' each':''):'')+
+  (question.required?', required':', optional');
+
+function describeService(service:Service,inventory:OwnerInventory):Description{
+  const money=(amount:number)=>priceLabel(amount,inventory.currency),{rental,detailing}=service,per=pricePer(service);
+  const outline=service.mode==='RESERVATION_GROUP',guests=service.mode==='SCHEDULED_CAPACITY'||service.mode==='EXCLUSIVE_RESOURCE_SLOT';
+  return [
+    ['Name',service.name],['Type',SERVICE_TYPES[service.mode]],['Description',service.description||null],
+    ['Price',outline&&!service.price?null:money(service.price)+(per?' per '+per:'')],
+    // Customers pay it on top, so "no tax" has to be seen as well.
+    ['Tax added on top',service.taxRateBp?percentLabel(service.taxRateBp):outline?null:'none'],
+    ['Duration',outline&&!service.durationMinutes||rental?.periodMinutes===service.durationMinutes?null:durationLabel(service.durationMinutes)],
+    ['Guests at most',guests||service.capacity!==1?String(service.capacity):null],
+    ['Shortest rental',rental&&durationLabel(rental.minPeriods*rental.periodMinutes)],['Longest rental',rental&&durationLabel(rental.maxPeriods*rental.periodMinutes)],
+    ['Deposit',rental?.depositAmount?money(rental.depositAmount):null],
+    ['Where',detailing&&WHERE[detailing.serviceMode]],['Service area',detailing?.serviceArea||null],
+    ['Travel fee',detailing?.mobileSurcharge?money(detailing.mobileSurcharge):null],
+    ...(detailing?.vehicles??[]).map(type=>['Vehicle type: '+type.label,percentLabel(type.multiplierBp)+' of the price'] as const),
+    ['Location',nameIn(inventory.locations,service.locationId)],
+    ['Uses',nameIn(inventory.resources,service.resourceId)],['Uses one of',nameIn(inventory.categories,service.categoryId)],
+    ['Time between bookings',service.turnaroundMinutes?durationLabel(service.turnaroundMinutes):null],
+    ...service.addons.map(extra=>['Extra: '+extra.name,money(extra.price)] as const),
+    ...service.questions.flatMap(question=>[['Question: '+question.prompt,answerWords(question,inventory.currency)] as const,
+      ...question.choices.map(choice=>['Answer: '+question.prompt+' › '+choice.label,choice.priceDelta?'+ '+money(choice.priceDelta):'no extra charge'] as const)]),
+    ['Status',status(service.active)],
+  ];
+}
+export function bookedAs(unit:Unit):string{
+  const what=WORK.includes(unit.kind)?'job':'place';
+  return {exclusive:'one booking at a time'+(unit.capacity===1?'':' ('+unit.capacity+')'),
+    pooled:unit.capacity===1?'one '+what+' at a time':'up to '+unit.capacity+' '+what+'s at the same time'}[unit.mode];
+}
+export const kilometres=(reading:number)=>reading.toLocaleString('en-US')+' km';
+function describeUnit(unit:Unit,inventory:OwnerInventory):Description{
+  const car=unit.vehicle;
+  return [
+    ['Name',unit.name],['Type',UNIT_TYPES[unit.kind]],['Booked as',bookedAs(unit)],
+    ['Make',car&&car.make],['Model',car&&car.model],['Year',car&&String(car.year)],['Plate',car&&car.plate],['Odometer',car&&kilometres(car.odometer)],
+    ['Notes',car?.maintenanceNote||null],
+    ['Category',nameIn(inventory.categories,unit.categoryId)],['Location',nameIn(inventory.locations,unit.locationId)],
+    ['Time between bookings',unit.turnaroundMinutes?durationLabel(unit.turnaroundMinutes):null],
+    ['Out of service',unit.maintenance?'yes':null],['Status',status(unit.active)],
+  ];
+}
+const describeCategory=(category:Category):Description=>
+  [['Name',category.name],['Description',category.description||null],['Status',status(category.active)]];
+
+// ---- What the server would refuse ----------------------------------------------
+
+/** The contract's messages are written for the fields of the Portal. These say the same to an owner. */
+const PLAIN:Record<string,string>={
+  'Remove invalid characters.':'Line breaks and special characters are not possible in this text.',
+  'Each choice needs a unique label and identifier.':'Two answers to one question are the same.',
+  'Each add-on needs a unique name and identifier.':'Two extras have the same name.',
+  'Each question needs a unique prompt and identifier.':'Two questions are the same.',
+  'Each vehicle type needs a unique label and identifier.':'Two vehicle types have the same name.',
+  'Remove choices and set a valid quantity range.':'A question for a number has no answers to choose from, and its lowest number cannot be above the highest.',
+  'Add at least one choice and remove quantity pricing.':
+    'A question with answers to choose from needs at least one, and has no lowest or highest number and no price per unit.',
+  'Specify the mobile service area for mobile work. Shop-only packages have no travel surcharge or service area.':
+    'Work at the customer needs a service area. Work only in the shop has neither a service area nor a travel fee.',
+  'Minimum rental periods must not exceed the maximum.':'The shortest rental is longer than the longest.',
+  'Choose a specific resource or a category.':'A service uses either one unit or one category, not both.',
+  'Only detailing packages use vehicle and location options.':'Only a detailing package has vehicle types, a service area and a travel fee.',
+  'A detailing package supports up to five add-ons.':'A detailing package can have at most 5 extras.',
+  'Only date-range rentals use rental pricing.':'Only a rental has a rental period and a deposit.',
+  'A reservation group is an inactive outline with no pricing, timing or resource requirements.':
+    'An outline of a combined trip has only a name and a description. It is never switched on.',
+  'Rental duration must match one pricing period.':'The duration of a rental is one period of its price.',
+  'Choose the rental location.':'A rental needs the location where customers collect it.',
+  'Use a duration of 5 to 1,440 minutes.':'The duration has to be between 5 minutes and 24 hours.',
+  'Only experiences with guest counts accept a guest limit.':'Only tours have a guest limit.',
+  'Only rentals and private experiences use turnaround time.':
+    'Only rentals and private tours have a time between bookings of their own. For other services it is set on the unit they use.',
+  'Choose one pooled resource for scheduled capacity.':'A shared tour needs one unit that is sold by the seat, for example a boat, and not a category.',
+  'Choose an exclusive resource or category before activating.':
+    'Nothing is linked that could be booked. It needs a unit that takes one booking at a time, or a category of such units.',
+  'Exclusive resources have capacity one.':'A unit that takes one booking at a time has no number of places. The guest limit belongs to the service.',
+  'Fleet units are exclusive resources.':'A vehicle takes one booking at a time. It cannot be sold by the seat.',
+  'Provide the vehicle details.':'A vehicle needs its make, model, year and plate.',
+  'Vehicle details are only for fleet units.':'Only vehicles, ATVs and motorcycles have a make, model, year, plate, odometer and notes.',
+  'Choose an active location in this business.':'The location does not exist or is closed.',
+  'Choose an active category in this business.':'The category does not exist or is switched off.',
+  'This category name is already in use.':'There is already a category with this name. A category that is switched off keeps its name too.',
+  'This resource type does not apply to the business.':'This business cannot have units of this type.',
+  'This booking model does not apply to the business.':'This business cannot have services of this type.',
+};
+const plainly=(error:z.ZodError)=>[...new Set(error.issues.map(issue=>
+  PLAIN[issue.message]??(issue.path.length>1?issue.path.slice(1).map(String).join('.')+': ':'')+issue.message))].join(' ');
+type Request={service:Service}|{resource:Unit}|{category:Category};
+/** Asks the contract the same two questions as the server: is it valid by itself, and does it fit the rest of the catalog. */
+function objection(inventory:OwnerInventory,action:'service'|'resource'|'category',request:Request):{plain:string|null;scope:string|null}{
+  const parsed=SaveOwnerInventory.safeParse({action,revision:inventory.revision,idempotencyKey:'asked-before-saving',...request});
+  if(!parsed.success)return {plain:plainly(parsed.error),scope:null};
+  const scope=inventoryScopeError(inventory,parsed.data);
+  return {plain:scope&&PLAIN[scope]||null,scope};
+}
+
+/** What exactly does not fit between a service and units it uses. The contract only says that something does not. */
+function misfit(inventory:OwnerInventory,service:Service,units:readonly Unit[]):string|null{
+  for(const unit of units){
+    if(service.locationId&&unit.locationId!==service.locationId)
+      return quoted(unit.name)+' is '+(unit.locationId?'at '+nameIn(inventory.locations,unit.locationId):'at no location')+', and the service is at '+
+        nameIn(inventory.locations,service.locationId)+'. Both have to be at the same one.';
+    if(service.mode==='SCHEDULED_CAPACITY'){
+      if(unit.mode!=='pooled')return quoted(unit.name)+' takes one booking at a time. A shared tour needs a unit that is sold by the seat.';
+      if(unit.capacity<service.capacity)return quoted(unit.name)+' has '+counted(unit.capacity,'place')+', fewer than the guest limit of '+service.capacity+'.';
+    }else if((service.rental||service.mode==='EXCLUSIVE_RESOURCE_SLOT')&&unit.mode!=='exclusive')
+      return quoted(unit.name)+' is shared by several bookings. '+(service.rental?'A rental':'A private tour')+' needs a unit that takes one booking at a time.';
+  }
+  return null;
+}
+/** Why the server would not save this service, in words that say what is missing. */
+export function serviceProblem(inventory:OwnerInventory,service:Service):string|null{
+  const {plain,scope}=objection(inventory,'service',{service});
+  if(plain)return plain;
+  if(scope==='Choose a resource that matches this service location, allocation mode and capacity.')
+    return misfit(inventory,service,unitsOf(inventory,service))??'The unit it should use does not exist.';
+  if(scope==='No eligible resource is available for this service.'){
+    const units=unitsOf(inventory,service);
+    return (units.length?'Nothing it uses can be booked: '+units.slice(0,5).map(unit=>quoted(unit.name)+' is '+unusable(inventory,unit)).join(', ')+'.'
+      :'There is no unit in the category '+quoted(nameIn(inventory.categories,service.categoryId)!)+' yet.')+
+      // Not even a service that is switched off can get units that nobody can book.
+      (service.active?'':' Put that right first, or leave the unit out for now.');
+  }
+  return scope;
+}
+function unitProblem(inventory:OwnerInventory,unit:Unit):string|null{
+  const {plain,scope}=objection(inventory,'resource',{resource:unit}),users=servicesOf(inventory,unit),category=quoted(nameIn(inventory.categories,unit.categoryId)??'');
+  if(plain)return plain;
+  switch(scope){
+    case 'Use a unique fleet identifier.':{
+      const twin=inventory.resources.find(other=>other.id!==unit.id&&other.vehicle&&fold(other.vehicle.plate)===fold(unit.vehicle!.plate))!;
+      return quoted(twin.name)+' already has the plate '+unit.vehicle!.plate+(twin.active?'.':'. It is switched off, but keeps its plate.');
+    }
+    case 'Resources in this category must share a type, allocation mode and location.':
+      return 'Everything in the category '+category+' has to be of the same type, at the same location and booked in the same way.';
+    case 'Remove existing service requirements before changing this resource type, allocation mode or location.':
+      return 'It cannot get another location while it is used by '+listed(users)+
+        '. First switch that off and take the unit out of it, then move the unit, and then put it back.';
+    case 'A linked category must retain at least one matching resource.':{
+      const before=inventory.resources.find(other=>other.id===unit.id)!;
+      return 'It is the last unit in '+quoted(nameIn(inventory.categories,before.categoryId)!)+', which '+listed(servicesOf(inventory,before))+
+        ' needs. It has to stay in this category and at this location.';
+    }
+    case 'This resource change conflicts with a service requirement.':
+      for(const service of users){
+        const problem=misfit(inventory,service,[unit]);
+        if(problem)return 'It does not fit '+quoted(service.name)+'. '+problem;
+      }
+  }
+  return scope;
+}
+function categoryProblem(inventory:OwnerInventory,category:Category):string|null{
+  const {plain,scope}=objection(inventory,'category',{category});
+  if(scope!=='Deactivate or move active services and resources before disabling this category.')return plain??scope;
+  return 'It is still used by '+listed([...inventory.services,...inventory.resources].filter(item=>item.active&&item.categoryId===category.id))+
+    '. Switch these off or take them out of the category first.';
+}
+
+// ---- Bookings that stand in the way ---------------------------------------------
+
+/**
+ * Which lines of a bill become different when a question changes. Null when that
+ * could concern anybody, because an answer that costs nothing is on no bill.
+ */
+function changedLines(old:InventoryQuestion,next:InventoryQuestion|undefined):string[]|null{
+  const code='question:'+old.id,number=(question:InventoryQuestion)=>question.kind==='quantity';
+  if(!next||next.required&&!old.required||number(old)!==number(next)||old.kind==='multi_choice'&&next.kind==='single_choice'||
+    next.minQty>old.minQty||next.maxQty<old.maxQty||!old.unitPrice&&next.unitPrice)return null;
+  const choices=old.choices.map(choice=>({choice,now:next.choices.find(item=>item.id===choice.id)}));
+  if(choices.some(({choice,now})=>!now||!choice.priceDelta&&now.priceDelta))return null;
+  return old.prompt!==next.prompt||old.unitPrice!==next.unitPrice?[code]:choices.filter(({choice,now})=>!same(choice,now)).map(({choice})=>code+':'+choice.id);
+}
+/**
+ * Upcoming bookings that can be moved now and not after this change. The server
+ * moves a booking only if today's catalog gives exactly the bill that was paid,
+ * the names on it included. What nobody has booked does not matter.
+ */
+export async function frozenBookings(view:BusinessView,before:InventoryService,after:Service):Promise<OperationBooking[]>{
+  const terms=after.rental,questions=before.questions.map(question=>changedLines(question,after.questions.find(next=>next.id===question.id)));
+  const all=before.price!==after.price||before.taxRateBp!==after.taxRateBp||before.rental?.depositAmount!==terms?.depositAmount||
+    before.name!==after.name&&before.mode!=='SCHEDULED_CAPACITY'||questions.includes(null)||
+    after.questions.some(question=>question.required&&!before.questions.some(old=>old.id===question.id));
+  const codes=[...questions.flatMap(lines=>lines??[]),
+    ...before.addons.filter(extra=>!same(extra,after.addons.find(next=>next.id===extra.id)??null)).map(extra=>'addon:'+extra.id)];
+  if(!all&&!codes.length&&same(before.rental,terms))return [];
+  return (await openBookings(view,{serviceId:before.id})).filter(booking=>booking.actions.includes('reschedule')&&(all||
+    booking.pricing.lines.some(line=>codes.some(code=>line.code===code||line.code.startsWith(code+':')))||
+    terms!==null&&(booking.periods<terms.minPeriods||booking.periods>terms.maxPeriods)));
+}
+/** What the database keeps as it is while a service has upcoming bookings. */
+const FIXED:readonly (readonly [keyof InventoryService,string])[]=[
+  ['durationMinutes','the duration'],['locationId','the location'],['resourceId','the unit it uses'],['categoryId','the category it uses'],
+  ['capacity','the guest limit'],['turnaroundMinutes','the time between bookings'],['detailing','where the work is done, the travel fee and the vehicle types'],
+  ['active','the status']];
+async function serviceBlocked(view:BusinessView,before:InventoryService,after:Service):Promise<string|null>{
+  const fixed=FIXED.filter(([key])=>!same(before[key],after[key]));
+  const bookings=fixed.length?await openBookings(view,{serviceId:before.id}):[];
+  if(!bookings.length)return null;
+  const has=quoted(before.name)+' has '+counted(bookings.length,'upcoming booking')+': '+namedBookings(bookings,(await view.operations()).timezone)+'. ';
+  return before.active&&!after.active?has+'It can only be switched off when no booking is left. Cancel what is left, or close it for the time after the '+
+      'last booking, so that no new ones come in.'
+    :has+'As long as there is one, this cannot change: '+fixed.map(([,words])=>words).join(', ')+'. Cancel what is left, or add a new service with the new '+
+      'values and switch this one off later.';
+}
+/** Bookings that hold a unit: it is out, or reserved for them. The time to get it ready again counts, as in the database. */
+export async function holdersOf(view:BusinessView,unit:InventoryResource):Promise<{out:OperationBooking[];reserved:OperationBooking[]}>{
+  if(!view.has('operations'))return {out:[],reserved:[]};
+  const {bookings,now}=await view.operations(),{services}=await view.inventory(),schedules=view.has('calendar')?(await view.calendar()).schedules:[];
+  const mine=bookings.filter(booking=>booking.resourceId===unit.id&&booking.state!=='cancelled').sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  const out=mine.filter(booking=>booking.state==='confirmed'&&(booking.phase==='IN_USE'||booking.phase==='CHECKED_IN'&&booking.mode==='DATE_RANGE_RESOURCE'));
+  return {out,reserved:mine.filter(booking=>{
+    const policy=schedules.find(schedule=>schedule.scope==='service'&&schedule.targetId===booking.serviceId)?.policy;
+    const pause=Math.max(unit.turnaroundMinutes,services.find(service=>service.id===booking.serviceId)?.turnaroundMinutes??0);
+    const minutes=pause+(policy?policy.cleanupMinutes+policy.travelMinutes:0),until=booking.turnaroundUntil;
+    return !out.includes(booking)&&(until?Date.parse(until):Date.parse(booking.end)+minutes*60000)>Date.parse(now);
+  })};
+}
+async function unitBlocked(view:BusinessView,before:InventoryResource,after:Unit):Promise<string|null>{
+  if(same({...before,name:''},{...after,name:''}))return null;
+  const {out,reserved}=await holdersOf(view,before);
+  if(!out.length&&!reserved.length)return null;
+  const {timezone}=await view.operations(),name=quoted(before.name);
+  if(out.length)return name+' is out with a customer: '+namedBookings(out,timezone)+'. Until it is back, only its name can change.';
+  return name+' is reserved: '+namedBookings(reserved,timezone)+'. As long as that is so, only its name can change. '+(before.capacity!==after.capacity
+    ?'To do more at the same time before that, add another unit and a copy of each service that uses this one.'
+    :(before.categoryId?'Give these bookings another unit of the same category, or cancel them first.':'Wait until they are over, or cancel them first.')+
+      ' If it cannot be used on certain days, close it on those days instead.');
+}
+
+// ---- The commands -----------------------------------------------------------------
+
+type Item=InventoryService|InventoryResource|InventoryCategory;
+/** What a change holds: fields, fields of nested terms, and entries of a list by their id. Everything else stays as it is at that moment. */
+export type Change<T>=T extends readonly (infer Entry)[]?(Change<Entry>&{id:string;remove?:true})[]:T extends object?{[Key in keyof T]?:Change<T[Key]>}:T;
+type Command<T>={id:null;value:Omit<T,'id'>}|{id:string;patch:Change<Omit<T,'id'>>};
+type Entry={id:string;remove?:true};
+export function merged<T>(old:T,patch:Change<T>):T{
+  if(Array.isArray(patch)){
+    const list=old as Entry[],changes=patch as Entry[];
+    return [...list.flatMap(item=>{
+      const change=changes.find(entry=>entry.id===item.id);
+      return !change?[item]:change.remove?[]:[merged(item,change)];
+    }),...changes.filter(entry=>!entry.remove&&!list.some(item=>item.id===entry.id))] as T;
+  }
+  return old&&patch&&typeof patch==='object'
+    ?{...old,...Object.fromEntries(Object.entries(patch).map(([key,value])=>[key,merged(old[key as keyof T],value)]))}:patch as T;
+}
+
+type Links=Partial<Pick<InventoryService,'locationId'|'resourceId'|'categoryId'>>;
+type Fields=Links&{mode?:string;active?:boolean;capacity?:number};
+/** The three kinds differ in their words and rules. How they are shown, compared, foreseen and saved is the same. */
+function catalogKind<T extends Item>(spec:{
+  action:'service'|'resource'|'category';object:'service'|'unit'|'category';list:'services'|'resources'|'categories';command:z.ZodType;
+  describe(item:Draft<T>,inventory:OwnerInventory):Description;
+  /** What has to be settled before these fields can be set. */
+  reads(fields:Fields):string[];
+  touches?(fields:Fields):string[];
+  problem(inventory:OwnerInventory,item:Draft<T>,before:T|null):string|null;
+  /** Bookings the server protects from this change. */
+  blocked?(view:BusinessView,before:T,after:Draft<T>):Promise<string|null>;
+  /** What the owner is told besides the changed values. */
+  told?(view:BusinessView,before:T,after:Draft<T>):Promise<Json>;
+  held?(id:string|null):{serviceId:string|null;resourceId:string|null};
+}):Kind{
+  const items=(inventory:OwnerInventory)=>inventory[spec.list] as unknown as T[];
+  const fields=(command:Command<T>)=>(command.id===null?command.value:command.patch) as Fields;
+  function outcome(inventory:OwnerInventory,command:Command<T>):{before:T|null;after:Draft<T>}{
+    if(command.id===null)return {before:null,after:{...command.value,id:null}};
+    const before=items(inventory).find(item=>item.id===command.id);
+    if(!before)throw Object.assign(new Error('NOT_AVAILABLE'),{code:'NOT_AVAILABLE'});
+    return {before,after:merged(before,command.patch as Change<T>)};
+  }
+  const rows=(inventory:OwnerInventory,before:Draft<T>|null,after:Draft<T>)=>
+    describeChanges(before&&spec.describe(before,inventory),spec.describe(after,inventory));
+  return defineKind<Command<T>,Json>({
+    kind:`inventory.${spec.action}`,area:'catalog',object:spec.object,command:spec.command as z.ZodType<Command<T>>,
+    creates:command=>command.id===null,
+    writes:command=>command.id===null?[]:[spec.object+':'+command.id],
+    touches:command=>['catalog',...spec.touches?.(fields(command))??[]],
+    reads:command=>[...spec.reads(fields(command)),...(command.id!==null&&spec.blocked?['bookings']:[])],
+    // Of a change exactly what the card says, so whatever somebody else does in between either shows or does not matter.
+    async facts(view,command):Promise<Json>{
+      const inventory=await view.inventory(),{before,after}=outcome(inventory,command),uses=after as Links;
+      if(before)return {changes:rows(inventory,before,after) as unknown as Json,...(spec.told?{told:await spec.told(view,before,after)}:{})};
+      return {location:nameIn(inventory.locations,uses.locationId),unit:nameIn(inventory.resources,uses.resourceId),
+        category:nameIn(inventory.categories,uses.categoryId)};
+    },
+    async show(command,_facts,view){
+      const inventory=await view.inventory(),{before,after}=outcome(inventory,command);
+      return {target:{id:command.id,name:(before??after).name},changes:rows(inventory,before,after)};
+    },
+    async refusal(view,command){
+      const inventory=await view.inventory(),{before,after}=outcome(inventory,command),problem=spec.problem(inventory,after,before);
+      const name=quoted((before??after).name),labels=spec.describe(after,inventory).map(([field])=>field);
+      if(new Set(labels).size!==labels.length)return name+': '+(problem??'Two questions or answers could not be told apart. Word them differently.');
+      return problem?name+': '+problem:before&&spec.blocked?await spec.blocked(view,before,after):null;
+    },
+    project:{inventory:(inventory,command,created)=>({...inventory,[spec.list]:command.id===null?[...items(inventory),{...command.value,id:created}]
+      :items(inventory).map(item=>item.id===command.id?merged(item,command.patch as Change<T>):item)})},
+    ...(spec.held?{contended:command=>spec.held!(command.id)}:{}),
+    async apply({port,view,command,key}){
+      const inventory=await view.inventory(),{before,after}=outcome(inventory,command);
+      const saved=await port.inventory!.write({action:spec.action,revision:inventory.revision,idempotencyKey:key,[spec.action]:after} as unknown as SaveOwnerInventory);
+      const item=items(saved).find(entry=>entry.id===saved.lastObjectId)!;
+      return {object:{type:spec.object,id:item.id,name:item.name},lines:[before
+        ?'Changed '+quoted(item.name)+'. '+rows(saved,before,item as Draft<T>).map(change=>change.field+': '+(change.after??'removed')).join('. ')+'.'
+        :'Added the '+spec.object+' '+quoted(item.name)+'.']};
+    },
+  });
+}
+
+const id=z.guid(),{id:_service,mode:serviceMode,...serviceFields}=InventoryService.shape,{id:_category,...categoryFields}=InventoryCategory.shape;
+const {id:_unit,kind:unitKind,mode:unitMode,vehicle,...unitFields}=InventoryResource.shape;
+const some=(shape:z.ZodRawShape)=>z.strictObject(shape).partial();
+const entries=(shape:z.ZodRawShape&{id:z.ZodType})=>z.array(some({...shape,remove:z.literal(true)}).extend({id:shape.id}));
+/** The type of something is chosen once. The server refuses to change it as soon as hours or bookings depend on it. */
+const commandOf=(whole:z.ZodRawShape,changing:z.ZodRawShape)=>
+  z.union([z.strictObject({id:z.null(),value:z.strictObject(whole)}),z.strictObject({id,patch:some(changing)})]);
+const links=(fields:Links)=>[...(fields.locationId?['location:'+fields.locationId]:[]),...(fields.resourceId?['unit:'+fields.resourceId]:[]),
+  ...(fields.categoryId?['category:'+fields.categoryId]:[])];
+
+export const services=catalogKind<InventoryService>({
+  action:'service',object:'service',list:'services',
+  command:commandOf({mode:serviceMode,...serviceFields},{...serviceFields,rental:some(InventoryRental.shape),addons:entries(InventoryAddon.shape),
+    questions:entries({...InventoryQuestion.shape,choices:entries(InventoryChoice.shape)}),
+    detailing:some({...InventoryDetailing.shape,vehicles:entries(InventoryDetailing.shape.vehicles.element.shape)})}),
+  describe:describeService,blocked:serviceBlocked,held:serviceId=>({serviceId,resourceId:null}),
+  // The server checks an active service as a whole, so even its price is stuck while its only car is out of service.
+  problem(inventory,service,before){
+    const problem=serviceProblem(inventory,service);
+    return problem&&before?.active&&service.active&&serviceProblem(inventory,before)
+      ?problem+' Put that right first, or switch the service off in the same change.':problem;
+  },
+  // Switching on and a new guest limit depend on units that the command does not name.
+  reads:fields=>[...links(fields),...(!fields.mode&&(fields.active||fields.capacity)?['catalog']:[])],
+  told:async(view,before,after)=>({frozen:(await frozenBookings(view,before,after)).length>0}),
+});
+export const units=catalogKind<InventoryResource>({
+  action:'resource',object:'unit',list:'resources',
+  command:commandOf({kind:unitKind,mode:unitMode,vehicle,...unitFields},{...unitFields,vehicle:some(InventoryVehicle.shape)}),
+  describe:describeUnit,problem:unitProblem,blocked:unitBlocked,held:resourceId=>({serviceId:null,resourceId}),
+  // A service that uses a category waits for the units that are added to it.
+  touches:fields=>fields.categoryId?['category:'+fields.categoryId]:[],
+  reads:fields=>[...links(fields),...(!fields.mode&&(fields.locationId!==undefined||fields.categoryId!==undefined||fields.capacity)?['catalog']:[])],
+});
+export const categories=catalogKind<InventoryCategory>({
+  action:'category',object:'category',list:'categories',command:commandOf(categoryFields,categoryFields),
+  describe:describeCategory,problem:categoryProblem,
+  reads:fields=>fields.active===false?['catalog']:[],
+});
