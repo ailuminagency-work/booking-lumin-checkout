@@ -1,0 +1,190 @@
+import {randomUUID} from 'node:crypto';
+import {
+  ASSISTANT_LIMITS,assistantSettingsMatch,type AssistantConversation,type AssistantNote,type AssistantSettings,type AssistantTurn,type OutboundMessage,
+} from '@lumin/contracts';
+import {closing,recall,text,CARRY_ON,type AreaModule,type StoredMessage} from '@lumin/assistant';
+import type {PracticeBusiness} from '@lumin/assistant/src/testing/business';
+import {PracticeConversation} from '@lumin/assistant/src/testing/conversation';
+import type {OwnerRecords} from './assistant-records';
+import {AssistantRefused,digestOf,fromServerContext,isExpired,PROBLEMS,proposalOf,RETRY,stateOf,titleOf,type ProposalRow,type TurnRun,type TurnView} from './assistant-store';
+
+/**
+ * The assistant's records in memory, for the demo: the real service, engine,
+ * tools and cards on made-up businesses, without a database, a key or a
+ * network. Everything is gone when the process ends. Never used by the API.
+ */
+interface Chat {
+  id:string;title:string;createdAt:string;updatedAt:string;talk:PracticeConversation;turns:AssistantTurn[];running:string|null;full:boolean;
+  /** What the practice conversation does not keep about a proposal. */
+  about:Map<string,{turnId:string;decidedAt:string|null;withdrawnDuring:string|null}>;
+}
+const CANCEL_FOR=5000;
+export interface DemoBusiness {business:PracticeBusiness;chats:Map<string,Chat>;settings:AssistantSettings;used:number}
+export const demoBusiness=(business:PracticeBusiness):DemoBusiness=>({business,chats:new Map(),used:0,settings:{
+  enabled:true,name:'Lumin',tone:'friendly',instructions:'',shareContactDetails:false,revision:0,lastMutationId:null,updatedAt:new Date().toISOString()}});
+
+export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:readonly AreaModule[],month:number,clock:()=>Date=()=>new Date()){
+  return (_actor:string,tenant:string):OwnerRecords=>{
+    const now=()=>clock().toISOString();
+    const demo=businesses.get(tenant)??[...businesses.values()][0]!,{business,chats}=demo;
+    business.now=now();
+    const chatOf=(id:string)=>chats.get(id)??(()=>{throw new AssistantRefused('NOT_FOUND');})();
+    const conversationOf=(chat:Chat):AssistantConversation=>({id:chat.id,title:chat.title,state:chat.running?'running':chat.full?'full':'idle',turnCount:chat.turns.length,createdAt:chat.createdAt,updatedAt:chat.updatedAt});
+    const rows=(chat:Chat):ProposalRow[]=>chat.talk.proposals.map(p=>{
+      const about=chat.about.get(p.id)!,decided=p.status!=='waiting'&&p.status!=='expired';
+      if(decided&&!about.decidedAt)Object.assign(about,{decidedAt:now(),withdrawnDuring:p.status==='withdrawn'?chat.running:null});
+      return {id:p.id,conversation_id:chat.id,turn_id:about.turnId,number:p.number,tool_use_id:p.id,ref:p.ref,view:p.card,steps:[...p.steps],creates:[...p.creates],needs:[...p.needs],
+        after:[...p.after],digest:digestOf({id:p.id,view:p.card,steps:p.steps,expiresAt:new Date(p.expiresAt).toISOString()}),status:p.status,created_at:new Date(p.createdAt),
+        expires_at:new Date(p.expiresAt),decided_at:about.decidedAt?new Date(about.decidedAt):null,objects:p.objects,withdrawn_during:about.withdrawnDuring,
+        receipt:p.receipt&&{at:about.decidedAt,...p.receipt},problem:p.problem?{code:p.status==='stale'?'STALE':'NOT_ALLOWED',message:p.problem}:null};
+    });
+    const find=(turnId:string)=>{
+      for(const chat of chats.values()){const turn=chat.turns.find(item=>item.id===turnId);if(turn)return {chat,turn};}
+      throw new AssistantRefused('NOT_FOUND');
+    };
+    const view=(turnId:string):TurnView=>{
+      const {chat,turn}=find(turnId),all=rows(chat);
+      return structuredClone({conversation:conversationOf(chat),turn:{...turn,proposalIds:all.filter(p=>p.turn_id===turnId).map(p=>p.id)},
+        proposals:all.filter(p=>p.turn_id===turnId||p.withdrawn_during===turnId).map(p=>proposalOf(p,all))});
+    };
+    const finish=(run:TurnRun,change:Partial<AssistantTurn>)=>{
+      const {chat,turn}=find(run.turnId);
+      Object.assign(turn,{stopRequested:false,finishedAt:now()},change);
+      chat.running=null;chat.updatedAt=now();
+      return view(run.turnId);
+    };
+    const usage=()=>{const at=clock();return {period:at.toISOString().slice(0,7),used:demo.used,limit:month,resetsAt:new Date(Date.UTC(at.getUTCFullYear(),at.getUTCMonth()+1,1)).toISOString()};};
+    const proposalsOf=()=>[...chats.values()].flatMap(chat=>{const all=rows(chat);return all.map(row=>({chat,row,all}));});
+    const port=()=>business.port();
+    /** Nobody sends anything here. A message counts as sent when it could have been cancelled for a few seconds. */
+    const sent=()=>business.state.sent.map(message=>message.status!=='queued'||clock().getTime()-Date.parse(message.createdAt)<CANCEL_FOR?message:Object.assign(message,{status:'sent',sentAt:now()}));
+    const {settings}=business.state,own=()=>({name:settings.name,timezone:settings.timezone,currency:settings.currency,type:business.type,sites:[settings.websiteUrl].filter(Boolean)});
+
+    return {
+      port,
+      summary:async()=>({business:own(),profile:{settings:demo.settings,label:tenant},usage:usage(),waiting:proposalsOf().filter(({row})=>row.status==='waiting'&&!isExpired(row,clock().getTime())).length}),
+      async saveSettings(input){
+        if(input.revision!==demo.settings.revision){
+          if(assistantSettingsMatch(demo.settings,input))return demo.settings;
+          throw new AssistantRefused('STALE');
+        }
+        const {idempotencyKey,...next}=input;
+        return demo.settings={...next,revision:input.revision+1,lastMutationId:idempotencyKey,updatedAt:now()};
+      },
+      conversations:async()=>({conversations:[...chats.values()].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(conversationOf),nextCursor:null}),
+      async transcript(id,before){
+        const chat=chatOf(id),size=ASSISTANT_LIMITS.turnsPerPage,older=chat.turns.filter(turn=>before===null||turn.number<before),turns=older.slice(-size),all=rows(chat);
+        return {conversation:conversationOf(chat),turns:turns.map(turn=>view(turn.id).turn),hasEarlier:older.length>size,
+          proposals:all.filter(p=>turns.some(turn=>turn.id===p.turn_id)||before===null&&p.status==='waiting').map(p=>proposalOf(p,all))};
+      },
+      async changeConversation(input){
+        const chat=chatOf(input.conversationId);
+        if(input.action==='rename'){chat.title=input.title;return conversationOf(chat);}
+        if(chat.running)throw new AssistantRefused('CONVERSATION_BUSY');
+        chats.delete(chat.id);
+        return null;
+      },
+
+      async start(input,options){
+        const known=[...chats.values()].some(chat=>chat.turns.some(turn=>turn.id===input.turnId));
+        if(known)return {business:own(),view:view(input.turnId),run:null};
+        if(!demo.settings.enabled)throw new AssistantRefused('DISABLED');
+        if(demo.used>=month)throw new AssistantRefused('LIMIT_REACHED');
+        const words=input.input.kind==='message'?input.input.text:null;
+        let chat=chats.get(input.conversationId);
+        if(chat?.running)throw new AssistantRefused('CONVERSATION_BUSY');
+        if(chat?.full)throw new AssistantRefused('CONVERSATION_FULL');
+        const previous=chat?.turns.at(-1),since=previous?.finishedAt??'';
+        const states=chat?rows(chat).map(stateOf):[],decided=chat?rows(chat).filter(row=>row.decided_at&&row.decided_at.toISOString()>since).map(stateOf):[];
+        if(words===null&&(!previous||previous.status==='completed'&&!previous.problem&&!decided.length))throw new AssistantRefused('NOTHING_TO_CONTINUE');
+        if(!chat){
+          const talk=new PracticeConversation(business,areas);
+          talk.newId=randomUUID;
+          chats.set(input.conversationId,chat={id:input.conversationId,title:titleOf(words!),createdAt:now(),updatedAt:now(),talk,turns:[],running:null,full:false,about:new Map()});
+        }
+        const waiting=states.filter(state=>state.status==='waiting'),carryOn=words===null,messages:StoredMessage[]=chat.talk.messages;
+        messages.push({role:'user',content:[text(words??CARRY_ON)]},fromServerContext({...options.context(own(),demo.settings),decided,waiting,carryOn,
+          before:!previous||previous.status==='completed'?null:previous.problem?.code==='DECLINED'?'declined':previous.status as 'stopped'}));
+        chat.talk.ownerText+=(chat.talk.ownerText?'\n':'')+(words??'');
+        chat.running=input.turnId;chat.updatedAt=now();
+        chat.turns.push({id:input.turnId,conversationId:chat.id,number:chat.turns.length+1,mode:input.mode,status:'running',request:words,reply:'',question:false,activities:[],proposalIds:[],
+          problem:null,stopRequested:false,startedAt:now(),finishedAt:null});
+        return {business:own(),view:view(input.turnId),run:{turnId:input.turnId,conversationId:chat.id,lease:'memory',trimmed:false,period:null,contextTokens:0,withholdGuestText:false,
+          history:recall(messages.map((message,sequence)=>({...message,sequence:sequence+1})),{trimmedThrough:0,unreasonedThrough:0}),
+          ownerText:chat.talk.ownerText,profile:{settings:demo.settings,label:tenant}}};
+      },
+      turn:async id=>view(id),
+      async requestStop(id){const {turn}=find(id);if(turn.status==='running')turn.stopRequested=true;return view(id);},
+      async reserve(units){if(demo.used+units>month)return null;demo.used+=units;return usage().period+'-01';},
+      async record(run,step){
+        const {chat,turn}=find(run.turnId);
+        chat.talk.messages.push(...structuredClone(step.messages) as StoredMessage[]);
+        demo.used=Math.max(0,demo.used+step.usage.units-step.reserved);
+        Object.assign(turn,{reply:step.reply,activities:[...step.activities]});
+      },
+      async renew(run,progress){const {turn}=find(run.turnId);Object.assign(turn,{reply:progress.reply,activities:[...progress.activities]});return {stop:turn.stopRequested};},
+      async finish(run,outcome){
+        const {chat}=find(run.turnId);
+        if(outcome.declined)chat.talk.messages.splice(chat.talk.messages.map(message=>message.role).lastIndexOf('user'));
+        chat.full||=outcome.overflow;
+        const code=outcome.overflow?'CONVERSATION_FULL' as const:outcome.problem;
+        return finish(run,{status:outcome.overflow?'failed':outcome.status,reply:outcome.reply,question:outcome.question,activities:[...outcome.activities],
+          problem:code&&{code,message:PROBLEMS[code],retryable:RETRY[code]}});
+      },
+      async fail(run){
+        const {chat,turn}=find(run.turnId);
+        chat.talk.messages.push(...closing(chat.talk.messages,'(The answer ended here because of a technical problem.)'));
+        return finish(run,{status:'failed',problem:{code:'INTERNAL',message:PROBLEMS.INTERNAL,retryable:true},activities:turn.activities.map(item=>({...item,state:item.state==='running'?'failed':item.state}))});
+      },
+
+      states:async run=>rows(chatOf(run.conversationId)).map(stateOf),
+      async propose(run,call,prepared,ref,replaces,outdated){
+        const chat=chatOf(run.conversationId),stored=await chat.talk.host.propose(call,prepared,ref,replaces,outdated);
+        chat.about.set(stored.id,{turnId:run.turnId,decidedAt:null,withdrawnDuring:null});
+        rows(chat);
+        return stored;
+      },
+      async withdraw(run,number){const chat=chatOf(run.conversationId),withdrawn=await chat.talk.host.withdraw(number);rows(chat);return withdrawn;},
+      proposals:async({waiting})=>({nextCursor:null,proposals:proposalsOf().filter(({row})=>!waiting||row.status==='waiting'&&!isExpired(row,clock().getTime()))
+        .sort((a,b)=>b.row.created_at.getTime()-a.row.created_at.getTime()||b.row.number-a.row.number).map(({row,all})=>proposalOf(row,all))}),
+      async proposal(id){
+        const found=proposalsOf().find(({row})=>row.id===id);
+        if(!found)throw new AssistantRefused('NOT_FOUND');
+        return proposalOf(found.row,found.all);
+      },
+      async decide({proposalId,decision,digest}){
+        const found=proposalsOf().find(({row})=>row.id===proposalId);
+        if(!found)throw new AssistantRefused('NOT_FOUND');
+        const {chat,row}=found,done=(outcome:Awaited<ReturnType<OwnerRecords['decide']>>['outcome'],message:string)=>{
+          const all=rows(chat);
+          return {outcome,message,proposal:proposalOf(all.find(item=>item.id===proposalId)!,all)};
+        };
+        if(isExpired(row,clock().getTime()))return done('expired','This proposal was not decided in time. Ask your assistant to prepare it again.');
+        if(row.status!=='waiting')return done('already_decided','This was decided before. Nothing was done now.');
+        if(digest!==row.digest)throw new AssistantRefused('STALE');
+        if(decision==='reject'){chat.talk.reject(row.number);return done('rejected','Rejected.');}
+        const {outcome,message}=await chat.talk.approve(row.number);
+        return done(outcome,outcome==='applied'?chat.talk.proposal(row.number).receipt?.nextStep?.text??'Done.':message);
+      },
+
+      notes:async():Promise<AssistantNote[]>=>port().notes.list(),
+      async changeNote(input){
+        const current=business.state.notes.find(note=>note.id===input.noteId);
+        if((current?.revision??0)!==input.revision)throw new AssistantRefused('STALE');
+        if(input.action==='delete')await port().notes.remove({id:input.noteId,revision:input.revision});
+        else{
+          await port().notes.save({id:input.noteId,revision:input.revision,title:input.title,body:input.body});
+          if(!current)business.state.notes.find(note=>note.id===input.noteId)!.source='owner';
+        }
+        return port().notes.list();
+      },
+      outbound:async({bookingId})=>({nextCursor:null,messages:structuredClone(sent().filter(message=>!bookingId||message.bookingId===bookingId))}),
+      async cancelOutbound(id):Promise<OutboundMessage>{
+        const message=sent().find(item=>item.id===id);
+        if(!message)throw new AssistantRefused('NOT_FOUND');
+        if(message.status==='queued')Object.assign(message,{status:'cancelled',problem:{code:'CANCELLED',message:'You cancelled this message.'}});
+        return structuredClone(message);
+      },
+    };
+  };
+}
