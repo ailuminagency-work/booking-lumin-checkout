@@ -381,8 +381,7 @@ export const leadAction=defineKind<LeadCommand,{name:string|null;state:Operation
     return {...value,leads:value.leads.map(lead=>lead.id===command.leadId
       ?{...lead,state:AFTERWARDS[command.action],bookingId:booking?.id??null,customerId:booking?.customerId??null}:lead)};
   }},
-  // Linking takes the lock of the booking. The other actions have no booking, and the type has no word for that yet.
-  booking:command=>command.action==='convert'?command.bookingId:undefined!,
+  booking:command=>command.action==='convert'?command.bookingId:undefined,
   async apply({port,view,command,key}){
     if(command.action==='create'){
       const {name,email,phone,serviceId,requestedDate,notes}=command;

@@ -15,9 +15,12 @@ export type Weekday=(typeof WEEKDAYS)[number];
 export const toMinute=(time:string)=>Number(time.slice(0,2))*60+Number(time.slice(3,5));
 export const fromMinute=(minute:number)=>String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
 
+/** One for each time zone. Making one takes ten times as long as using it, and a calendar needs thousands of conversions. */
+const clocks=new Map<string,Intl.DateTimeFormat>();
 function wallClock(zone:string){
-  const format=new Intl.DateTimeFormat('en-US',{timeZone:zone,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',
+  const format=clocks.get(zone)??new Intl.DateTimeFormat('en-US',{timeZone:zone,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',
     hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  clocks.set(zone,format);
   return (instant:number)=>{
     const part=Object.fromEntries(format.formatToParts(instant).map(p=>[p.type,p.value]));
     return part.year+'-'+part.month+'-'+part.day+'T'+part.hour+':'+part.minute+':'+part.second;

@@ -21,7 +21,8 @@ describe('reading the notes',()=>{
     await remember('Keys','In the office.');
     expect((await read()).notes).toEqual([]);
     await talk.approveAll();
-    expect((await read()).notes).toEqual([{id:expect.any(String),title:'Parking',text:'Behind the shop.'},{id:expect.any(String),title:'Keys',text:'In the office.'}]);
+    expect((await read()).notes).toEqual([{id:expect.any(String),title:'Parking',text:'Behind the shop.'},
+      {id:expect.any(String),title:'Keys',text:'In the office.'}]);
   });
   it('begins with the titles when there is a lot to read',async()=>{
     for(const title of ['One','Two','Three'])await remember(title,title.repeat(500));
@@ -53,7 +54,8 @@ describe('a note',()=>{
     business.state.notes=Array.from({length:ASSISTANT_LIMITS.notes},(_,n)=>
       ({id:'d0000000-0000-4000-8000-'+String(n).padStart(12,'0'),revision:1,title:'Note '+n,body:'Text',source:'owner',updatedAt:business.now}));
     const {id}=business.state.notes[0]!;
-    for(const [title,text,note_id] of [['One more','Text'],['Note 0','Text',id],['','Text',id],['Lost','Text','d0000000-0000-4000-9000-000000000000']] as [string,string,string?][])
+    const gone='d0000000-0000-4000-9000-000000000000';
+    for(const [title,text,note_id] of [['One more','Text'],['Note 0','Text',id],['','Text',id],['Lost','Text',gone]] as [string,string,string?][])
       expect((await remember(title,text,note_id)).failed,title).toBe(true);
     expect(talk.proposals).toEqual([]);
   });

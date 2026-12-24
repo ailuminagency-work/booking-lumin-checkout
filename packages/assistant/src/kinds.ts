@@ -71,8 +71,8 @@ export interface Kind<C=unknown,F extends Json=Json> {
    * server say "try again in ten minutes" instead of failing the proposal.
    */
   contended?(command:C):{serviceId:string|null;resourceId:string|null};
-  /** The booking to lock first, so an approval and a checkout can never wait for each other. */
-  booking?(command:C):string;
+  /** The booking to lock first, if there is one, so an approval and a checkout can never wait for each other. */
+  booking?(command:C):string|undefined;
 }
 export function defineKind<C,F extends Json>(kind:Kind<C,F>):Kind{return kind as unknown as Kind;}
 

@@ -100,6 +100,9 @@ export async function sampleBusiness(type:BusinessType,now?:string):Promise<Prac
       !business.state.bookings.some(b=>b.resourceId===item.id));
     business.addBooking(service.id,start,{customer:PEOPLE[person]!,resourceId:unit?.id??null,resourceName:unit?.name??null,location:business.state.settings.locations[0]?.name??'18 Palm Avenue',
       end:new Date(Date.parse(start)+(service.rental?service.rental.periodMinutes*periods:service.durationMinutes)*60000).toISOString(),
+      // Booked and paid five days before, or yesterday when it is further away.
+      history:[{at:new Date(Math.min(Date.parse(start)-5*86400000,Date.parse(business.now)-86400000)).toISOString(),action:'confirmed',note:null}],
+      ...(over.phase==='IN_USE'?{pickupAt:start,startOdometer:unit!.vehicle!.odometer}:{}),
       paid:total.amount+(service.rental?.depositAmount??0),periodMinutes:service.rental?.periodMinutes??null,maxPeriods:service.rental?.maxPeriods??1,
       pricing:{lines:[{code:'base',label:service.name,amount:total,quantity:1}],subtotal:total,tax:{...total,amount:0},deposit:{...total,amount:service.rental?.depositAmount??0},total},...over});
   }

@@ -669,6 +669,13 @@ describe('the list of bookings',()=>{
       expect(await list({search}),search).toMatchObject({bookings:[],note:expect.stringMatching(/hidden from you/)});
     }
   });
+  it('finds the right day also where the clock change skips midnight',async()=>{
+    business.state.settings.timezone='America/Havana';
+    const add=(start:string)=>business.addBooking(service,toInstant(start,'America/Havana')!),evening=add('2027-03-13T23:30'),night=add('2027-03-14T01:00');
+    expect(toInstant('2027-03-14T00:00','America/Havana')).toBeNull();
+    expect(refs(await list({from:'2027-03-14',to:'2027-03-14'}))).toEqual([night.reference]);
+    expect(refs(await list({to:'2027-03-13'}))).toEqual([evening.reference]);
+  });
   it('is read on page by page without losing or repeating anybody, and never gets too long',async()=>{
     const long={name:'A very long name '.repeat(20),email:'x@guest.example',phone:null},read=async()=>{
       const pages:string[][]=[];

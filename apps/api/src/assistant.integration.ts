@@ -125,7 +125,9 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   // The message settings keep the time zone as well. A new one must not lock them.
   await change(owner,'propose_automatic_messages',{confirmation_email:'on'});
   for(const zone of ['America/Chicago','America/New_York'])await change(owner,'propose_business_details',{time_zone:zone});
-  assert.equal((await service.setup(owner.actor,owner.tenant)).steps.find(step=>step.key==='messages')!.state,'done');
+  // Nobody can book equipment or an event on a website yet, so nobody would get a confirmation. The checklist says so.
+  const onWebsite=!['EQUIPMENT_RENTAL','EVENT_RENTAL'].includes(type);
+  assert.equal((await service.setup(owner.actor,owner.tenant)).steps.find(step=>step.key==='messages')!.state,onWebsite?'done':'unavailable');
   // Everything from an empty account to a published form, prepared in one answer and approved from top to bottom.
   const {turn,proposals}=await ask(owner,'Set up my business');
   assert.ok(proposals.length>=4,type+': '+turn.reply);
@@ -142,7 +144,7 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   await change(owner,'propose_automatic_messages',{confirmation_email:'on',reminders:[{before:'1 day',email:'on'}]});
 
   // Customers, except where the product itself cannot take a booking on a website.
-  if(['EQUIPMENT_RENTAL','EVENT_RENTAL'].includes(type)){done.push({owner,serviceId,reference:null});console.log('PASS '+type+' set up');continue;}
+  if(!onWebsite){done.push({owner,serviceId,reference:null});console.log('PASS '+type+' set up');continue;}
   const extra=(await row(`select key from public.website_adaptations a,lateral(select s->>'id' as key from public.owner_journeys j,jsonb_array_elements(j.draft->'steps') s
     where j.tenant_id=a.tenant_id and j.service_id=a.service_id and s->>'kind'='question') q where a.tenant_id=$1 and a.service_id=$2 limit 1`,[owner.tenant,serviceId]))?.key as string|undefined;
   const [location,category]=await Promise.all(['locations','inventory_categories'].map(async table=>(await row('select id from public.'+table+' where tenant_id=$1 limit 1',[owner.tenant]))?.id as string|undefined));
