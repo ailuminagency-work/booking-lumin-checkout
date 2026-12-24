@@ -124,6 +124,8 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
           chats.set(input.conversationId,chat={id:input.conversationId,title:titleOf(words!),createdAt:now(),updatedAt:now(),talk,turns:[],running:null,full:false,withhold:false,about:new Map()});
         }
         const waiting=states.filter(state=>state.status==='waiting'),carryOn=words===null,messages:StoredMessage[]=chat.talk.messages;
+        // What customers wrote was refused, so it must not come back from an earlier look-up either.
+        const leftOut=chat.withhold?messages.length:0;
         messages.push({role:'user',content:[text(words??CARRY_ON)]},fromServerContext({...options.context(own(),demo.settings),decided,waiting,carryOn,forgotten:false,notes:demo.business.state.notes.length,
           before:!previous||previous.status==='completed'?null:previous.problem?.code==='DECLINED'?'declined':previous.status as 'stopped'}));
         chat.talk.ownerText+=(chat.talk.ownerText?'\n':'')+(words??'');
@@ -131,7 +133,7 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
         chat.turns.push({id:input.turnId,conversationId:chat.id,number:chat.turns.length+1,mode:input.mode,status:'running',request:words,reply:'',question:false,activities:[],proposalIds:[],
           problem:null,stopRequested:false,startedAt:now(),finishedAt:null});
         return {business:own(),view:view(input.turnId),run:{turnId:input.turnId,conversationId:chat.id,lease:'memory',trimmed:false,contextTokens:0,withholdGuestText:chat.withhold,sources:[],
-          history:recall(messages.map((message,sequence)=>({...message,sequence:sequence+1})),{trimmedThrough:0,unreasonedThrough:0,share:true}),
+          history:recall(messages.map((message,sequence)=>({...message,sequence:sequence+1})),{trimmedThrough:leftOut,unreasonedThrough:leftOut,share:true}),
           ownerText:chat.talk.ownerText,profile:{settings:demo.settings,label:tenant}}};
       },
       turn:async id=>view(id),

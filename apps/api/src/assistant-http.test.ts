@@ -195,6 +195,15 @@ describe('one question',()=>{
     // Those that fail to start give their place back.
     for(let round=0;round<2;round++)expect((await asked(slow)).filter(result=>result.status==='rejected'&&result.reason.code==='INTERNAL_ERROR')).toHaveLength(20);
   });
+  it('leaves out what it looked up earlier once an answer was declined',async()=>{
+    demo.business.state.notes=[{id:crypto.randomUUID(),revision:1,title:'Keys',body:'Under the geranium',source:'owner',updatedAt:new Date().toISOString()}];
+    const requests:string[]=[],keep=(reply:Exclude<Scripted,Error|Function>):Scripted=>async request=>{requests.push(JSON.stringify(request.messages));return reply;};
+    replies=[{content:[call('c1','read_notes')]},keep({content:[text('I found it.')]}),keep({content:[],stop:'declined'}),keep({content:[text('Hello.')]})];
+    const {conversation:{id:conversationId}}=await ask('Where are the keys?');
+    expect((await ask('And then?',undefined,{conversationId})).turn.problem).toMatchObject({code:'DECLINED',retryable:true});
+    await ask('Hello?',undefined,{conversationId});
+    expect(requests.map(messages=>/geranium/.test(messages))).toEqual([true,true,false]);
+  });
   it('has room for so many notes and not for one more',async()=>{
     const note=(n:number)=>({id:'d0000000-0000-4000-8000-'+String(n).padStart(12,'0'),revision:0,title:'Note '+n,body:'Text'});
     demo.business.state.notes=Array.from({length:ASSISTANT_LIMITS.notes},(_,n)=>({...note(n),revision:1,source:'owner',updatedAt:new Date().toISOString()}));

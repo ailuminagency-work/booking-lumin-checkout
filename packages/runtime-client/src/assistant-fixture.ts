@@ -64,11 +64,10 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
   const all=()=>[...chats.flatMap(cardsOf),...decidedOnly],find=<T>(item:T|undefined):T=>item??refuse('NOT_FOUND');
   const chatOf=(id:string)=>find(chats.find(chat=>chat.conversation.id===id)),turnOf=(id:string)=>find(chats.flatMap(chat=>chat.turns).find(turn=>turn.id===id));
   const stateOf=(chat:Chat,turn:AssistantTurn)=>structuredClone({conversation:chat.conversation,turn,proposals:cardsOf(chat).filter(({turnId})=>turnId===turn.id)});
-  /** Newest first. The next page begins at a place in time, like on the server, because the last row may be gone by then. */
-  const page=<T extends {id:string}>(list:T[],query:URLSearchParams,timeOf:(row:T)=>string):[T[],string|null]=>{
-    const [time='',id='']=query.get('cursor')?.split('|')??[],at=list.findIndex(row=>row.id===id);
-    const from=!id?0:at>=0?at+1:list.filter(row=>timeOf(row)>=time).length,rows=list.slice(from,from+PAGE),last=rows.at(-1);
-    return [rows,last&&from+PAGE<list.length?timeOf(last)+'|'+last.id:null];
+  /** Newest first. The next page begins after a place in this order, like on the server, because the last row may be gone by then. */
+  const page=<T>(rows:T[],query:URLSearchParams,placeOf:(row:T)=>string):[T[],string|null]=>{
+    const cursor=query.get('cursor'),left=rows.filter(row=>!cursor||placeOf(row)<cursor).sort((a,b)=>placeOf(a)<placeOf(b)?1:-1),shown=left.slice(0,PAGE);
+    return [shown,left.length>PAGE?placeOf(shown.at(-1)!):null];
   };
 
   /** Plays the recorded events one after the other, like the server. */
@@ -227,7 +226,7 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
       case '/setup':return setup;
       case '/notes':return {tenantId,notes};
       case '/conversations':{
-        const [conversations,nextCursor]=page(chats.map(({conversation})=>conversation).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)),query,row=>row.updatedAt);
+        const [conversations,nextCursor]=page(chats.map(({conversation})=>conversation),query,row=>row.updatedAt+row.id);
         return {tenantId,conversations,nextCursor};
       }
       case '/conversation':{
@@ -238,12 +237,12 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
       case '/turn':{const turn=turnOf(query.get('turnId')!);return {tenantId,...stateOf(chatOf(turn.conversationId),turn)};}
       case '/turn/events':return follow(query.get('turnId')!);
       case '/proposals':{
-        const [proposals,nextCursor]=page((query.has('waiting')?waiting():all()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.number-a.number),query,row=>row.createdAt);
+        const [proposals,nextCursor]=page(query.has('waiting')?waiting():all(),query,row=>row.createdAt+String(row.number).padStart(4,'0')+row.id);
         return {tenantId,proposals,nextCursor};
       }
       case '/proposal':return {tenantId,proposal:find(all().find(({id})=>id===query.get('proposalId')))};
       case '/outbound-messages':{
-        const [messages,nextCursor]=page(data.messages.filter(({bookingId})=>!query.has('bookingId')||bookingId===query.get('bookingId')),query,row=>row.createdAt);
+        const [messages,nextCursor]=page(data.messages.filter(({bookingId})=>!query.has('bookingId')||bookingId===query.get('bookingId')),query,row=>row.createdAt+row.id);
         return {tenantId,messages,nextCursor};
       }
       default:throw new Refused(404,'NOT_FOUND');
