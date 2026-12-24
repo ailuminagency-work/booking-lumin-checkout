@@ -316,6 +316,69 @@ function demoServices(tenantId: string): Service[] {
   ];
 }
 
+/** Signup types that have no other demo seed. Kept off the booking sample above. */
+function demoOnlyVerticalServices(tenantId: string): Service[] {
+  const svc = (partial: Omit<Service, "tenantId" | "currency">): Service => ({
+    ...partial,
+    tenantId,
+    currency: "USD",
+  });
+  return [
+    svc({
+      id: "5e601001-0000-4000-a000-000000000009",
+      archetype: "simple",
+      name: "Vehicle Rental",
+      description: "Daily vehicle rental from the demo catalog.",
+      basePrice: 8900,
+      durationMinutes: 60,
+      items: [],
+      addons: [],
+      questions: [],
+      taxRateBp: 0,
+      active: true,
+    }),
+    svc({
+      id: "5e601001-0000-4000-a000-00000000000a",
+      archetype: "simple",
+      name: "Tent & Event Rental",
+      description: "Tent and event rental from the demo catalog.",
+      basePrice: 15000,
+      durationMinutes: 120,
+      items: [],
+      addons: [],
+      questions: [],
+      taxRateBp: 0,
+      active: true,
+    }),
+    svc({
+      id: "5e601001-0000-4000-a000-00000000000b",
+      archetype: "simple",
+      name: "Pressure Washing",
+      description: "Exterior pressure washing visit.",
+      basePrice: 12000,
+      durationMinutes: 90,
+      items: [],
+      addons: [],
+      questions: [],
+      taxRateBp: 0,
+      active: true,
+    }),
+    svc({
+      id: "5e601001-0000-4000-a000-00000000000c",
+      archetype: "simple",
+      name: "Landscaping",
+      description: "Yard cleanup and landscaping visit.",
+      basePrice: 11000,
+      durationMinutes: 120,
+      items: [],
+      addons: [],
+      questions: [],
+      taxRateBp: 0,
+      active: true,
+    }),
+  ];
+}
+
 const FIRST_NAMES = [
   "Avery", "Jordan", "Riley", "Morgan", "Casey", "Quinn", "Rowan", "Skyler",
   "Harper", "Emerson", "Finley", "Dakota", "Reese", "Sage", "Elliot", "Marlow",
@@ -596,6 +659,8 @@ export function createStore(): PortalStore {
   store.bookings.push(...seeded.bookings);
   for (const [k, v] of seeded.history) store.history.set(k, v);
   store.events.push(...seeded.events);
+  // Added after seed bookings so the existing booking sample stays the same.
+  store.services.push(...demoOnlyVerticalServices(DEMO_TENANT_ID));
 
   store.rules.push(
     { id: uuid(r1), tenantId: DEMO_TENANT_ID, serviceId: null, weekday: 1, startMinute: 540, endMinute: 1020, capacity: 2 },

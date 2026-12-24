@@ -210,16 +210,18 @@ export function ServiceBuilderPage() {
   const editing = serviceId ? getService(ctx, serviceId, store) : null;
   const fileRef = useRef<HTMLInputElement>(null);
   const section = params.get("section");
-  const [step, setStep] = useState<Step>(editing && (section === "details" || section === "pricing") ? 2 : 1);
+  const [step, setStep] = useState<Step>(!editing || section === "details" || section === "pricing" ? 2 : 1);
   const [draft, setDraft] = useState<BuilderDraft>(() => (editing ? (builderDraftFromService(ctx, editing, store) as BuilderDraft) : emptyDraft()));
+  const [openId, setOpenId] = useState<string | null>(() => (editing ? null : draft.groups[0]?.items[0]?.id ?? null));
   useEffect(() => {
     const current = serviceId ? getService(ctx, serviceId, store) : null;
-    setDraft(current ? (builderDraftFromService(ctx, current, store) as BuilderDraft) : emptyDraft());
-    setStep(current && (section === "details" || section === "pricing") ? 2 : 1);
+    const nextDraft = current ? (builderDraftFromService(ctx, current, store) as BuilderDraft) : emptyDraft();
+    setDraft(nextDraft);
+    setOpenId(current ? null : nextDraft.groups[0]?.items[0]?.id ?? null);
+    setStep(!current || section === "details" || section === "pricing" ? 2 : 1);
     setError("");
     setSaving(false);
   }, [serviceId]);
-  const [openId, setOpenId] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [questionsOpen, setQuestionsOpen] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
