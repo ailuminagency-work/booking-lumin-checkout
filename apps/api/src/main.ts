@@ -54,7 +54,6 @@ import {createOwnerSetupApi} from './owner-setup';
 import {createProviderSettingsApi} from './provider-settings';
 import {createOwnerMediaApi,ownerMediaStorageFromEnv} from './owner-media';
 import {createJourneyStripeHttp,journeyStripeHttpPreflight} from './journey-stripe-http';
-import {composeAssistant} from './assistant-composition';
 import {CHECKOUT_ORIGIN,ownerAreas} from './owner-areas';
 import {createRuntimeApi} from './customer-runtime';
 import {createStyleDiscovery} from './website-discovery';
@@ -132,7 +131,7 @@ function port(): number {
   return value;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   // ---- Configuration (fail fast; secrets are read, never logged) ----------
   const databaseUrl = required("DATABASE_URL");
   const projectUrl = required("SUPABASE_URL");
@@ -219,8 +218,10 @@ function main(): void {
   const journeyTestSiteIds=journeyTestBooking?
     (process.env.BOOKING_LUMIN_TEST_BOOKING_SITES??'').split(',').map(id=>id.trim()).filter(Boolean):[];
   const areas=ownerAreas(process.env,pool,{customerOrigins,testBookingSiteIds:journeyTestSiteIds});
-  const assistant=composeAssistant(process.env,{connectionString:databaseUrl,ownerOrigins,customerOrigins,testBookingSiteIds:journeyTestSiteIds,
-    serving:()=>simulatedPaymentGuard.serving(),log:event=>console.log(JSON.stringify(event))});
+  // Loaded only when it is wanted. A server without it is the same as before, also in memory.
+  const assistant=!process.env.BOOKING_LUMIN_ASSISTANT?.trim()&&!process.env.BOOKING_LUMIN_MESSAGING?.trim()?null
+    :(await import('./assistant-composition')).composeAssistant(process.env,{connectionString:databaseUrl,ownerOrigins,customerOrigins,testBookingSiteIds:journeyTestSiteIds,
+      serving:()=>simulatedPaymentGuard.serving(),log:event=>console.log(JSON.stringify(event))});
   const flowServer = createFlowHttpServer({
     repository: createFlowRepository(pool),
     ...(assistant?.service?{assistant:assistant.service}:{}),
@@ -412,10 +413,8 @@ function main(): void {
   process.on("SIGINT", () => stop("SIGINT"));
 }
 
-try {
-  main();
-} catch (error) {
+main().catch((error: unknown) => {
   // Fail fast with a non-secret message.
   console.error(`@lumin/api failed to start: ${error instanceof Error ? error.message : "unknown error"}`);
   process.exit(1);
-}
+});

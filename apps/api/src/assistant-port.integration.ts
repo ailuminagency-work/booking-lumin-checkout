@@ -175,6 +175,8 @@ async function setUp(shape:Shape){
   assert.deepEqual(again,calendar);
   assert.deepEqual([calendar.blocks,calendar.schedules.length],[[],1+services.length+(units.length>1?1:0)]);
 
+  const loaded=async()=>(await scoped(pool,actor,tenant,readSnapshot)).loadedOrigins;
+  assert.deepEqual(await loaded(),[]);
   for(const serviceId of services){
     assert.equal((await port.website!.read(serviceId)).installation,null);
     const {form,site}=await owner.publish(serviceId);
@@ -186,6 +188,8 @@ async function setUp(shape:Shape){
     assert.deepEqual(await portOn(pool,actor,tenant).website!.read(serviceId),{...site,health:'HEALTHY',issues:[],testBookingAvailable:true});
     const {siteEnabled,originEnabled}=port.website!;
     assert.deepEqual([siteEnabled(site.installation!.siteId),siteEnabled(key()),originEnabled(origin)],[true,false,null]);
+    // From now on it is known that support has enabled the address, also after a new version has replaced this one.
+    assert.deepEqual(await loaded(),[origin]);
   }
   assert.equal(await port.notifications!.read(),null);
   const messages=await port.notifications!.save({expectedRevision:0,config:{tenantId:tenant,locale:'en-US',timezone,sender:{},reminders:[],
@@ -199,9 +203,10 @@ type Business=Awaited<ReturnType<typeof setUp>>;
 // ---- Which change takes a published form offline ------------------------------------------------
 
 /** Whether a form still loads, according to the assistant's own rule, the editor and the snapshot. All three have to say the same. */
-async function online({port,actor,tenant,published,type}:Business,serviceId:string,what:string):Promise<boolean>{
+async function online({port,actor,tenant,origin,published,type}:Business,serviceId:string,what:string):Promise<boolean>{
   const predicted=bindingOf(await port.calendar!.read(null,1),serviceId)===published.get(serviceId);
-  const {forms}=await scoped(pool,actor,tenant,readSnapshot),{publishedIssues}=await port.journey!.read(serviceId);
+  const {forms,loadedOrigins}=await scoped(pool,actor,tenant,readSnapshot),{publishedIssues}=await port.journey!.read(serviceId);
+  assert.deepEqual(loadedOrigins,[origin]);
   const decided={editor:!publishedIssues.length,snapshot:forms.find(form=>form.serviceId===serviceId)!.current};
   assert.deepEqual(decided,{editor:predicted,snapshot:predicted},type+': '+what);
   return predicted;

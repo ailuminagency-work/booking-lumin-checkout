@@ -6,7 +6,7 @@ import {defineKind,kindsOf,maskContact,notes,prepareProposal,realView,RefusedPro
 import type {OwnerSetupDocument,StartAssistantTurn} from '@lumin/contracts';
 import {completePort,createApprovals,type Messaging} from './assistant-approvals';
 import {
-  AssistantRefused,cancelOutbound,deleteConversation,finishTurn,LeaseLost,listConversations,listNotes,listOutbound,listProposals,proposalRows,readProfile,readTranscript,
+  AssistantRefused,cancelOutbound,deleteConversation,finishTurn,LeaseLost,listConversations,listNotes,listOutbound,listProposals,messagesLeft,proposalRows,readProfile,readProposal,readTranscript,
   queueOutbound,readTurn,readUsage,recordStep,renewLease,requestStop,reserveUsage,RUN_LIMITS,saveNote,saveSettings,scoped,startTurn,stateOf,storeProposal,withdrawProposal,
   type Scope,type TurnRun,
 } from './assistant-store';
@@ -36,19 +36,19 @@ async function business(name:string,owners=1){
 }
 const A=await business('Sunny Side',2),B=await business('Other Place'),[owner,partner]=A.actors as [string,string];
 const as=<T>(work:(scope:Scope)=>Promise<T>,actor=owner,tenant=A.tenant)=>scoped(pool,actor,tenant,work);
-const LIMITS={month:1000000,day:5000000};
+const LIMITS={month:1000000,day:5000000,question:100};
 const begin=(over:Partial<StartAssistantTurn>={},actor=owner,tenant=A.tenant,limits=LIMITS)=>{
   const input={conversationId:randomUUID(),turnId:randomUUID(),mode:'act' as const,input:{kind:'message' as const,text:'Remember where to park.\nPlease'},...over};
   return scoped(pool,actor,tenant,scope=>startTurn(scope,input,{limits,promptVersion:'v1',context:({name,timezone,currency},settings)=>
     ({now:'today',date:'2026-12-24',mode:input.mode,business:{name,kind:null,timezone,currency},assistant:settings})}));
 };
 const USAGE={input:100,output:10,cacheRead:0,cacheWrite:0,units:150},NONE={input:0,output:0,cacheRead:0,cacheWrite:0,units:0};
-const step=(content:unknown[],over={})=>({messages:[{role:'assistant' as const,content:content as never}],usage:USAGE,reserved:0,modelCalls:1,contextTokens:500,reply:'Hello',activities:[],sources:[],...over});
+const step=(content:unknown[],over={})=>({messages:[{role:'assistant' as const,content:content as never}],usage:USAGE,modelCalls:1,contextTokens:500,reply:'Hello',activities:[],sources:[],...over});
 const outcome=(over:Partial<TurnOutcome>={}):TurnOutcome=>({status:'completed',problem:null,reply:'Hello',question:false,activities:[],declined:false,overflow:false,...over});
 const finish=(run:TurnRun,over:Partial<TurnOutcome>={},actor=owner,tenant=A.tenant)=>scoped(pool,actor,tenant,scope=>finishTurn(scope,run,outcome(over)));
 
 // A second kind that changes the business through a real owner function, and can fail afterwards.
-const Location=z.strictObject({name:z.string(),fail:z.enum(['no','throw','refuse','constraint','slow'])});
+const Location=z.strictObject({name:z.string(),fail:z.enum(['no','throw','refuse','constraint'])});
 const testArea:AreaModule={tools:[],kinds:[defineKind<z.output<typeof Location>,null>({
   kind:'settings.location',area:'business',object:'location',command:Location,creates:()=>true,facts:async()=>null,
   show:command=>({target:{id:null,name:command.name},changes:[{field:'Name',before:null,after:command.name}]}),
@@ -59,11 +59,12 @@ const testArea:AreaModule={tools:[],kinds:[defineKind<z.output<typeof Location>,
     if(command.fail==='refuse')throw new RefusedProposal('Not like this.');
     // A statement of the assistant's own that the database refuses, as a broken rule would.
     if(command.fail==='constraint')await port.notes.save({id:randomUUID(),revision:0,title:'x'.repeat(500),body:'x'});
-    return {object:{type:'location',id:saved.lastLocationId!,name:command.name},lines:['Added '+command.name+'.']};
+    return {object:{type:'location',id:saved.lastLocationId!,name:command.name},lines:['Added '+command.name+'.'],
+      ...command.name==='Pier'?{nextStep:{text:'Put up the sign.',open:'location' as const,id:null}}:{}};
   },
 })]};
 const kinds=kindsOf([notes,testArea]);
-const messaging:Messaging={status:()=>({email:'connected',sms:'connected'}),sender:()=>({email:'a@platform.example',sms:'+15005550006'}),smsAllowed:()=>true,
+const messaging:Messaging={limits:{perAddress:5,perBusiness:120},status:()=>({email:'connected',sms:'connected'}),sender:()=>({email:'a@platform.example',sms:'+15005550006'}),smsAllowed:()=>true,
   hash:(channel,address)=>createHash('sha256').update(channel+address).digest('hex'),hint:maskContact};
 const ownerFunctions=(db:Pool,actor:string,tenant:string)=>{
   const settings=createOperatingSettingsApi(db);
@@ -74,9 +75,9 @@ const approvals=createApprovals({pool,kinds,messaging,owner:ownerFunctions,repor
 async function draft(run:TurnRun,steps:unknown[],ref:string|null=null,replaces:string|null=null,over:Partial<PreparedProposal>={},outdated:string[]=[],actor=owner,tenant=A.tenant){
   const port=completePort(ownerFunctions(pool,actor,tenant),work=>scoped(pool,actor,tenant,work),messaging);
   const known=(await scoped(pool,actor,tenant,scope=>proposalRows(scope,run.conversationId))).map(stateOf);
-  const prepared=await prepareProposal({area:'notes',title:'Test',steps:steps as never,consequences:['Something.'],risk:'low'},
-    {real:realView(port),waiting:waitingOf(known.filter(p=>p.id!==replaces)),kinds,now:new Date(),newId:randomUUID});
-  const stored=await scoped(pool,actor,tenant,scope=>storeProposal(scope,run,'call_'+randomUUID(),{...prepared,...over},ref,replaces,outdated));
+  const waiting=waitingOf(known.filter(p=>p.id!==replaces)),prepared=await prepareProposal({area:'notes',title:'Test',steps:steps as never,consequences:['Something.'],risk:'low'},
+    {real:realView(port),waiting,kinds,now:new Date(),newId:randomUUID});
+  const stored=(await scoped(pool,actor,tenant,scope=>storeProposal(scope,run,'call_'+randomUUID(),{...prepared,...over},ref,replaces,outdated,waiting.map(p=>p.id))))!;
   return {...stored,prepared,...(await scoped(pool,actor,tenant,scope=>proposalRows(scope,run.conversationId))).find(row=>row.id===stored.id)!};
 }
 const note=(title:string,body='text')=>({kind:'notes.save',command:{id:null,title,body}});
@@ -142,17 +143,26 @@ await check('limits hold when many questions arrive at the same moment',async()=
 
 await check('the monthly and the daily limit are reserved before anything is spent',async()=>{
   const {run}=await begin({},B.actors[0]!,B.tenant),other=<T>(work:(scope:Scope)=>Promise<T>)=>scoped(pool,B.actors[0]!,B.tenant,work);
-  const results=await Promise.all(Array.from({length:10},()=>other(scope=>reserveUsage(scope,300,{month:1000,day:5000000}))));
-  assert.deepEqual(results.map(result=>result.refused).sort(),[...Array(7).fill('USAGE_LIMIT'),null,null,null].sort());
-  run!.period=results.find(result=>result.period)!.period;
-  await other(scope=>recordStep(scope,run!,step([{type:'text',text:'x'}],{reserved:900})));
-  assert.equal((await other(scope=>readUsage(scope,1000))).used,150);
-  const day=Number((await sql('select units from lumin.assistant_platform_usage'))[0].units);
-  assert.equal((await other(scope=>reserveUsage(scope,100,{month:1000000,day:day+99}))).refused,'DAILY_LIMIT');
-  assert.equal((await other(scope=>readUsage(scope,1000))).used,150);
-  await finish(run!,{},B.actors[0]!,B.tenant);
-  await assert.rejects(begin({},B.actors[0]!,B.tenant,{month:150,day:5000000}),refused('LIMIT_REACHED'));
-  await assert.rejects(begin({},B.actors[0]!,B.tenant,{month:1000000,day}),refused('LIMIT_REACHED'));
+  const results=await Promise.all(Array.from({length:10},()=>other(scope=>reserveUsage(scope,run!,300,{month:1000,day:5000000,question:100}))));
+  assert.deepEqual(results.sort(),[...Array(7).fill('USAGE_LIMIT'),null,null,null].sort());
+  const used=async()=>[(await other(scope=>readUsage(scope,1000))).used,...(await sql('select units from lumin.assistant_platform_usage order by day')).map(row=>Number(row.units))];
+  const [,before]=await used();
+  await other(scope=>recordStep(scope,run!,step([{type:'text',text:'x'}])));
+  const [own,day]=await used();
+  assert.deepEqual([own,day],[150,before!-750]);
+  assert.equal(await other(scope=>reserveUsage(scope,run!,100,{month:1000000,day:day!+99,question:100})),'DAILY_LIMIT');
+  assert.deepEqual(await used(),[150,day]);
+  // What was booked before midnight is settled on that day. A turn whose process dies gives everything back.
+  assert.equal(await other(scope=>reserveUsage(scope,run!,400,{...LIMITS})),null);
+  await sql(`insert into lumin.assistant_platform_usage(day,units) values((clock_timestamp() at time zone 'UTC')::date-1,400)`);
+  await sql(`update lumin.assistant_turns set reserved_on=reserved_on-1,lease_until=clock_timestamp()-interval '1 second' where id=$1`,[run!.turnId]);
+  const month=(await sql(`select date_trunc('month',(clock_timestamp() at time zone 'UTC')::date-1)=date_trunc('month',(clock_timestamp() at time zone 'UTC')::date) as same`))[0].same;
+  assert.equal((await other(scope=>readTurn(scope,run!.turnId))).turn.status,'interrupted');
+  assert.deepEqual(await used(),[month?150:550,0,day!+400]);
+  await sql(`delete from lumin.assistant_platform_usage where units=0`);
+  // The last units that no question can use are not offered.
+  await assert.rejects(begin({},B.actors[0]!,B.tenant,{month:249,day:5000000,question:100}),refused('LIMIT_REACHED'));
+  await assert.rejects(begin({},B.actors[0]!,B.tenant,{month:1000000,day:day!+499,question:100}),refused('LIMIT_REACHED'));
 });
 
 await check('a dead process loses its turn, and the conversation goes on with what it had done',async()=>{
@@ -161,7 +171,7 @@ await check('a dead process loses its turn, and the conversation goes on with wh
     {activities:[{id:'call_1',label:'Drafting a note',state:'running'}]})));
   const port=completePort(ownerFunctions(pool,owner,A.tenant),work=>as(work),messaging);
   const prepared=await prepareProposal({area:'notes',title:'Remember parking',steps:[note('Parking') as never],consequences:['x'],risk:'low'},{real:realView(port),waiting:[],kinds,now:new Date(),newId:randomUUID});
-  await as(scope=>storeProposal(scope,run!,'call_1',prepared,'parking',null,[]));
+  await as(scope=>storeProposal(scope,run!,'call_1',prepared,'parking',null,[],[]));
   await sql(`update lumin.assistant_turns set lease_until=clock_timestamp()-interval '1 second' where id=$1`,[run!.turnId]);
   const next=await begin({conversationId,input:{kind:'continue'}});
   const [,,said,answers,note2,ask,context]=next.run!.history;
@@ -173,7 +183,7 @@ await check('a dead process loses its turn, and the conversation goes on with wh
   assert.match(String(context!.content[0]!.text),/broke off.*#1 \(ref parking\)/s);
   // The first process wakes up again and may not write any more.
   const late:((scope:Scope)=>Promise<unknown>)[]=[scope=>recordStep(scope,run!,step([])),scope=>renewLease(scope,run!,{reply:'late',activities:[]}),
-    scope=>finishTurn(scope,run!,outcome()),scope=>withdrawProposal(scope,run!,1),scope=>storeProposal(scope,run!,'call_9',prepared,null,null,[])];
+    scope=>finishTurn(scope,run!,outcome()),scope=>withdrawProposal(scope,run!,1),scope=>storeProposal(scope,run!,'call_9',prepared,null,null,[],[]),scope=>reserveUsage(scope,run!,1,LIMITS)];
   for(const write of late)await assert.rejects(as(write),LeaseLost);
   await finish(next.run!);
   const {turns}=await as(scope=>readTranscript(scope,conversationId,null));
@@ -296,6 +306,29 @@ await check('a busy business leaves the proposal waiting, and the second click w
   await finish(run!);
 });
 
+await check('a connection that breaks while saving is answered with what really happened',async()=>{
+  const {run}=await begin(),proposal=await draft(run!,[place('Pier')]),other=await draft(run!,[note('Other')]);
+  // The database has saved everything, and the answer never arrives.
+  let breaks=0;
+  const breaking=createApprovals({pool:{connect:async()=>{
+    const client=await pool.connect();
+    return {release:(broken?:boolean)=>client.release(broken),query:async(...args:Parameters<typeof client.query>)=>{
+      const result=await client.query(...args);
+      if(String(args[0])==='commit'&&breaks-->0)throw Object.assign(new Error('Connection terminated'),{code:'08006'});
+      return result;
+    }};
+  }} as unknown as Pool,kinds,messaging,owner:ownerFunctions});
+  const answer=async(id:string,digest:string,decision:'approve'|'reject')=>{
+    breaks=1;
+    const {outcome,message,proposal:card,others}=await breaking.decide(owner,A.tenant,{decision,proposalId:id,digest});
+    return [outcome,message,card.status,others.map(item=>[item.number,item.status])];
+  };
+  assert.deepEqual(await answer(proposal.id,proposal.digest,'approve'),['applied','Put up the sign.','applied',[[2,'waiting']]]);
+  assert.deepEqual(await answer(other.id,other.digest,'reject'),['rejected','Rejected.','rejected',[[1,'applied']]]);
+  assert.equal((await locations()).filter(name=>name==='Pier').length,1);
+  await finish(run!);
+});
+
 await check('proposals wait for each other, are replaced, taken back, rejected and expire together',async()=>{
   const {run}=await begin(),boat=await draft(run!,[place('Pier 1')],'pier');
   const tour=await draft(run!,[note('Leaves from Pier 1')],null,null,{needs:boat.creates});
@@ -333,6 +366,30 @@ await check('proposals wait for each other, are replaced, taken back, rejected a
   await finish(run!);
 });
 
+await check('rejecting a change takes back what was written on top of it, and nothing else',async()=>{
+  const {run}=await begin();
+  await decide(await draft(run!,[note('Gate')]));
+  const {id}=(await as(listNotes)).find(item=>item.title==='Gate')!,change=(body:string)=>({kind:'notes.save',command:{id,title:'Gate',body}});
+  const first=await draft(run!,[change('code 1')]);
+  await draft(run!,[change('code 2')]);await draft(run!,[note('Elsewhere')]);
+  const {outcome,message,others}=await decide(first,'reject');
+  assert.deepEqual([outcome,message,others.map(item=>[item.number,item.status])],['rejected','Rejected. #3 needed it and was taken back.',[[3,'withdrawn'],[4,'waiting']]]);
+  await finish(run!);
+});
+await check('a card is not stored when what it was written for is approved at the same moment',async()=>{
+  const {run}=await begin(),first=await draft(run!,[place('Quay 1')],'quay'),{prepared}=await draft(run!,[note('about the quay')]);
+  const store=(basis:string[],replaces:string|null)=>as(scope=>storeProposal(scope,run!,'call_'+randomUUID(),prepared,null,replaces,[],basis));
+  // The approval holds the card. The new one waits for it instead of being stored beside it.
+  const isHeld=()=>sql('select status from lumin.assistant_proposals where id=$1 for update nowait',[first.id]).then(([row])=>row.status!=='waiting',error=>{
+    if(error.code==='55P03')return true;throw error;});
+  const [decision,late]=await Promise.all([decide(first),(async()=>{while(!await isHeld())await new Promise(resolve=>setTimeout(resolve,1));return store([first.id],null);})()]);
+  assert.equal(decision.outcome,'applied');
+  assert.deepEqual([late,await store([first.id],null),await store([],first.id)],[null,null,null]);
+  const {proposals}=await as(scope=>readTurn(scope,run!.turnId));
+  assert.deepEqual(proposals.map(item=>[item.number,item.status]),[[1,'applied'],[2,'waiting']]);
+  await finish(run!);
+});
+
 await check('deleting a conversation keeps the record of what was approved',async()=>{
   const {run}=await begin(),kept=await draft(run!,[note('Kept')]),open=await draft(run!,[note('Open')]);
   await decide(kept);
@@ -345,14 +402,28 @@ await check('deleting a conversation keeps the record of what was approved',asyn
   assert.equal((await decide(open)).outcome,'already_decided');
 });
 
+await check('the model forgets old answers one by one, is told so, and the conversation goes on',async()=>{
+  const {run}=await begin(),{conversationId,turnId}=run!,say=(which:TurnRun,words:string)=>as(scope=>recordStep(scope,which,step([{type:'thinking',thinking:'',signature:words},{type:'text',text:words}])));
+  await say(run!,'Old answer');await finish(run!);
+  const second=(await begin({conversationId})).run!;
+  assert.deepEqual(second.history.map(message=>message.role),['user','system','assistant','user','system']);
+  await say(second,'New answer');await finish(second);
+  await sql(`do $$ begin set local session_replication_role=replica; update lumin.assistant_turns set finished_at=finished_at-interval '91 days' where id='${turnId}'; end $$`);
+  await sql('select lumin.erase_old_assistant_data(100)');
+  const third=(await begin({conversationId})).run!,[,,answer,,context]=third.history;
+  assert.deepEqual([third.history.map(message=>message.role),answer!.content],[['user','system','assistant','user','system'],[{type:'text',text:'New answer'}]]);
+  assert.match(String(context!.content[0]!.text),/more than 90 days ago is no longer kept/);
+  await finish(third);
+  assert.deepEqual((await as(scope=>readTranscript(scope,conversationId,null))).turns.length,3);
+});
+
 await check('an old card can still be read after the words and addresses of its message were erased',async()=>{
   const {run}=await begin(),sent=await draft(run!,[note('Sent')]);
   await decide(sent);await finish(run!);
   const message={channel:'email',from:'Sunny Side',replyTo:null,messages:[{name:'Ana',address:'ana@guest.example',subject:'Hi',body:'Hello Ana',detail:'LMN-1'}]};
   await sql(`do $$ begin set local session_replication_role=replica; update lumin.assistant_proposals set created_at=created_at-interval '91 days',
     view=jsonb_set(jsonb_set(view,'{message}','${JSON.stringify(message)}'),'{steps,0,kind}','"messages.send"'),steps=jsonb_set(steps,'{0,kind}','"messages.send"') where id='${sent.id}'; end $$`);
-  const read=async()=>[(await as(scope=>listProposals(scope,{waiting:false,cursor:null}))).proposals,(await as(scope=>readTranscript(scope,run!.conversationId,null))).proposals]
-    .map(list=>list.find(item=>item.id===sent.id)!.message);
+  const read=async()=>[await as(scope=>readProposal(scope,sent.id)),(await as(scope=>readTranscript(scope,run!.conversationId,null))).proposals[0]!].map(card=>card.message);
   assert.deepEqual(await read(),[message,message]);
   await sql('select lumin.erase_old_assistant_data(100)');
   assert.deepEqual(await read(),[null,null]);
@@ -384,6 +455,9 @@ await check('lists are read page by page without gaps',async()=>{
   }
   assert.equal(new Set(names).size,100);assert.equal(names.length,100);
   await assert.rejects(as(scope=>cancelOutbound(scope,randomUUID())),refused('NOT_FOUND'));
+  // All of them still wait and count already, for the business and for each person. Another business has its own count.
+  const left=(scope:Scope)=>messagesLeft(scope,'email',['g3@guest.example','nobody@guest.example'],messaging,messaging.limits);
+  assert.deepEqual([await as(left),await as(left,B.actors[0]!,B.tenant)],[{business:20,people:[1,5]},{business:120,people:[5,5]}]);
 });
 
 console.log('PASS assistant records and approvals: '+passed.length+' checks\n - '+passed.join('\n - '));

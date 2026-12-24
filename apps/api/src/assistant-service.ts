@@ -5,7 +5,7 @@ import type {
   ChangeAssistantNote,DecideAssistantProposal,OutboundMessage,OutboundMessages,SaveAssistantSettings,StartAssistantTurn,
 } from '@lumin/contracts';
 import {
-  BUSINESS_WORDS,instantLabel,localDate,modelTools,realView,runTurn,setupSteps,SYSTEM_PROMPT,TURN_LIMITS,
+  BUSINESS_WORDS,instantLabel,leastUnits,localDate,modelTools,realView,runTurn,setupSteps,SYSTEM_PROMPT,TURN_LIMITS,
   type AreaModule,type AssistantModel,type Kinds,type TurnInterruption,type TurnOutcome,
 } from '@lumin/assistant';
 import {describe,type ApprovalEvent,type Messaging} from './assistant-approvals';
@@ -66,7 +66,7 @@ export interface AssistantServiceOptions {
   records(actor:string,tenant:string):OwnerRecords;
   model:AssistantModel|null;messaging:Pick<Messaging,'status'>|null;
   areas:readonly AreaModule[];kinds:Kinds;
-  limits:UsageLimits;
+  limits:Pick<UsageLimits,'month'|'day'>;
   /** Addresses of Booking Lumin itself that may appear in an answer. */
   platformSites?:readonly string[];
   report?:(event:AssistantReport)=>void;
@@ -75,12 +75,12 @@ export interface AssistantServiceOptions {
 const NOBODY='00000000-0000-4000-8000-000000000000';
 
 export function createAssistantService(options:AssistantServiceOptions){
-  const {records,model,messaging,limits,kinds}=options,now=options.now??(()=>new Date()),report=options.report??(()=>{}),live=new Map<string,Live>();
+  const {records,model,messaging,kinds}=options,now=options.now??(()=>new Date()),report=options.report??(()=>{}),live=new Map<string,Live>();
   // The same for every business of this deployment, so the first part of each request is the same and cached.
   const probe=records(NOBODY,NOBODY).port();
   const tools=options.areas.flatMap(area=>area.tools).filter(tool=>tool.available(probe)),schemas=modelTools(tools);
   const promptVersion=createHash('sha256').update(SYSTEM_PROMPT+JSON.stringify(schemas)+(model?.version??'')).digest('hex').slice(0,16);
-  const hasBusiness=!!(probe.settings||probe.inventory||probe.calendar||probe.operations);
+  const hasBusiness=!!(probe.settings||probe.inventory||probe.calendar||probe.operations),limits:UsageLimits={...options.limits,question:leastUnits(SYSTEM_PROMPT,schemas)};
   /** Ends every stream before a restart. The browser connects again, to another process. */
   const leaving=new AbortController();
   let open=true,starting=0;
@@ -114,19 +114,15 @@ export function createAssistantService(options:AssistantServiceOptions){
           mode,label:run.profile.label,ownerText:run.ownerText,shareContactDetails:run.profile.settings.shareContactDetails,withholdGuestText:run.withholdGuestText,sources:run.sources,
           linkOrigins:[...business.sites,...options.platformSites??[]],now,newId:()=>crypto.randomUUID(),deadline:started+TURN_LIMITS.milliseconds,signal,
           host:{
-            reserve:async amount=>{
-              const {period,refused}=await own.reserve(amount,limits);
-              if(period)run.period=period;
-              return refused;
-            },
+            reserve:amount=>own.reserve(run,amount,limits),
             record:async step=>{
               ({reply,activities}=step);units+=step.usage.units;modelCalls+=step.modelCalls;
               await own.record(run,step);
               alive=Date.now();
             },
             proposals:()=>own.states(run),
-            propose:async(call,prepared,ref,replaces,outdated)=>{
-              const stored=await own.propose(run,call,prepared,ref,replaces,outdated);
+            propose:async(call,prepared,ref,replaces,outdated,basis)=>{
+              const stored=await own.propose(run,call,prepared,ref,replaces,outdated,basis);
               await showProposals();
               return stored;
             },
@@ -170,7 +166,7 @@ export function createAssistantService(options:AssistantServiceOptions){
       const [status,notice]:[AssistantOverview['status'],string|null]=!profile.settings.enabled?['disabled','Your assistant is switched off. You can switch it on in its settings.']
         :!model?['not_connected','The AI connection is not set up yet.']
         :!hasBusiness?['not_connected','Your assistant is not connected to services, hours and bookings yet.']
-        :usage.used>=usage.limit?['limit_reached','The limit for this month has been reached. It starts again on '+instantLabel(usage.resetsAt,'UTC').replace(/, \d+:.*$/,'')+'.']
+        :usage.used+limits.question>usage.limit?['limit_reached','The limit for this month has been reached. It starts again on '+instantLabel(usage.resetsAt,'UTC').replace(/, \d+:.*$/,'')+'.']
         :dayIsFull?['limit_reached','Your assistant is used a lot today. It works again tomorrow.']
         :['ready',model.kind==='simulated'?'Test mode: the answers are written by a script, not by the AI.':null];
       return {
@@ -266,6 +262,8 @@ export function createAssistantService(options:AssistantServiceOptions){
     /** Before a restart: no new questions, and every running answer is stored as interrupted, so the owner can carry on. */
     async close():Promise<void>{
       open=false;
+      // A question that is being stored right now is answered by this process, or by nobody.
+      for(let waited=0;starting&&waited<2000;waited+=20)await new Promise(resolve=>setTimeout(resolve,20));
       const running=[...live.values()];
       running.forEach(({controller})=>{if(!controller.signal.aborted)controller.abort('shutdown' satisfies TurnInterruption);});
       await Promise.race([Promise.allSettled(running.map(({finished})=>finished)),new Promise(resolve=>setTimeout(resolve,7000).unref())]);

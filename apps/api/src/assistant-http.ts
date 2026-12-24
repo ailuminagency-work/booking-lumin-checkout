@@ -6,7 +6,7 @@ import {
   AssistantSettings,AssistantSetup,AssistantTranscript,AssistantTurnState,CancelOutboundMessage,ChangeAssistantConversation,ChangeAssistantNote,
   DecideAssistantProposal,OutboundMessage,OutboundMessages,SaveAssistantSettings,StartAssistantTurn,StopAssistantTurn,
 } from '@lumin/contracts';
-import {AssistantRefused} from './assistant-store';
+import {AssistantRefused} from './assistant-refusal';
 import type {AssistantService} from './assistant-service';
 import {postgresV2Strings,Uuid} from './contracts';
 import {FlowError} from './repository';
@@ -112,6 +112,8 @@ async function answer(input:AssistantRoute):Promise<void>{
 
   /** Counts one more live connection of this owner until it is closed, or refuses. Asked before a question is stored. */
   function openStream():void{
+    // Somebody who left while the sign-in was checked is gone already, and would never give the place back.
+    if(res.destroyed)throw new FlowError('INVALID_REQUEST');
     const open=streams.get(actor)??0;
     if(open>=ASSISTANT_RATES.streams)throw new AssistantRefused('TOO_FAST');
     streams.set(actor,open+1);
@@ -120,6 +122,7 @@ async function answer(input:AssistantRoute):Promise<void>{
   /** The answer while it is being written. Closing the connection does not stop it. */
   async function follow(owner:string,business:string,turnId:string):Promise<void>{
     const gone=new AbortController(),leave=()=>gone.abort();
+    if(res.destroyed)leave();
     res.once('close',leave);
     let alive:ReturnType<typeof setInterval>|undefined,first=0;
     const write=(event:AssistantEvent)=>{

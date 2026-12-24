@@ -108,6 +108,12 @@ describe('one question',()=>{
     release();
     expect((await pending).proposals.map(item=>item.status)).toEqual(['applied','waiting']);
   });
+  it('that arrives while the server is told to stop is stored as interrupted, not left running',async()=>{
+    replies=[untilStopped];
+    const late=serve(),records=memoryRecords(new Map([[T,demo]]),areas,1000000)(OWNER,T),begun=late.start(OWNER,T,{conversationId:crypto.randomUUID(),turnId:crypto.randomUUID(),mode:'act',input:{kind:'message',text:'Hi'}});
+    await late.close();
+    expect((await records.turn((await begun).turn.id)).turn).toMatchObject({status:'interrupted',problem:{code:'INTERRUPTED'}});
+  });
   it('ends for an owner who has just lost the business',async()=>{
     vi.useFakeTimers({toFake:['setInterval','clearInterval']});
     try{
@@ -207,6 +213,23 @@ describe('the door',()=>{
     await vi.waitFor(async()=>expect((await get(path,{signal:AbortSignal.timeout(300)})).status).toBe(200));
     await clientFor().stop(T,turns[0]!.id);
     await pending;
+  });
+  it('keeps no place for somebody who left while the sign-in was checked',async()=>{
+    let arrived=0,checked=0,goOn=()=>{};
+    const everybody=ASSISTANT_RATES.streams+3,wait=new Promise<void>(resolve=>{goOn=resolve;}),leaving=new AbortController();
+    const slow=createFlowHttpServer({repository,assistant:service,ownerOrigins:[ORIGIN],customerOrigins:[],authenticateOwner:async()=>{arrived++;await wait;checked++;return OWNER;}});
+    await new Promise<void>(resolve=>slow.listen(0,'127.0.0.1',resolve));
+    const ask=(signal:AbortSignal)=>fetch('http://127.0.0.1:'+(slow.address() as AddressInfo).port+'/api/assistant/turn/events?tenantId='+T+'&turnId='+OWNER,{signal,headers:{Origin:ORIGIN,Authorization:'Bearer '+TOKEN}});
+    const asked=Promise.allSettled(Array.from({length:everybody},()=>ask(leaving.signal)));
+    await vi.waitFor(()=>expect(arrived).toBe(everybody),5000);
+    leaving.abort();
+    await asked;
+    await vi.waitFor(async()=>expect(await new Promise(resolve=>slow.getConnections((_error,open)=>resolve(open)))).toBe(0),5000);
+    goOn();
+    await vi.waitFor(()=>expect(checked).toBe(everybody),5000);
+    // There is no such answer, but there is a place for it.
+    expect((await ask(AbortSignal.timeout(5000))).status).toBe(404);
+    slow.closeAllConnections();slow.close();
   });
   it('sends live answers in a form that nothing on the way holds back',async()=>{
     replies=[{content:[text('Hello')]}];

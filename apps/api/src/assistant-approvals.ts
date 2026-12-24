@@ -1,10 +1,10 @@
 import type {Pool} from 'pg';
 import {ZodError} from 'zod';
-import {type AssistantConnectionStatus,type AssistantDecision,type AssistantProposalProblem,type DecideAssistantProposal} from '@lumin/contracts';
-import {applyProposal,blockersOf,BusyBusiness,createdObjects,dependentsOf,kindOf,RefusedProposal,StaleProposal,type AppliedProposal,type Kinds,type WritePort} from '@lumin/assistant';
+import {receiptMessage,type AssistantConnectionStatus,type AssistantDecision,type AssistantProposalProblem,type DecideAssistantProposal} from '@lumin/contracts';
+import {applyProposal,blockersOf,BusyBusiness,createdObjects,dependentsOf,kindOf,realView,RefusedProposal,StaleProposal,unfitWithout,type AppliedProposal,type Kinds,type WritePort} from '@lumin/assistant';
 import {
   AssistantRefused,DatabaseBusy,digestOf,expireProposals,isTransient,listNotes,listOutbound,lockProposals,proposalOf,proposalRows,queueOutbound,readProposal,
-  readSnapshot,removeNote,saveNote,scoped,stateOf,suppressedAddresses,withdraw,type AddressTools,type ProposalRow,type Scope,
+  messagesLeft,numbers,readSnapshot,rejectedMessage,removeNote,saveNote,scoped,stateOf,suppressedAddresses,withdraw,type AddressTools,type ProposalRow,type Scope,
 } from './assistant-store';
 import {nestedPool} from './nested-transaction';
 import {FlowError} from './repository';
@@ -20,6 +20,7 @@ export interface Messaging extends AddressTools {
   status():{email:AssistantConnectionStatus;sms:AssistantConnectionStatus};
   sender():{email:string|null;sms:string|null};
   smsAllowed(number:string):boolean;
+  limits:{perAddress:number;perBusiness:number};
 }
 type Run=<T>(work:(scope:Scope)=>Promise<T>)=>Promise<T>;
 /** Everything the assistant can reach for one owner: the owner functions plus its own records. */
@@ -32,6 +33,7 @@ export function completePort(owner:OwnerPort,own:Run,messaging:Messaging|null,pr
     ...(messaging&&owner.operations?{messages:{
       status:()=>messaging.status(),sender:()=>messaging.sender(),smsAllowed:number=>messaging.smsAllowed(number),
       suppressed:(channel,addresses)=>own(scope=>suppressedAddresses(scope,channel,addresses,messaging)),
+      left:(channel,addresses)=>own(scope=>messagesLeft(scope,channel,addresses,messaging,messaging.limits)),
       list:filter=>own(async scope=>(await listOutbound(scope,filter)).messages),
       queue:(messages,from,replyTo)=>own(scope=>queueOutbound(scope,proposalId,messages,from,replyTo,messaging)),
     }}:{}),
@@ -66,8 +68,6 @@ export function describe(error:unknown):string{
   if(error instanceof ZodError)return 'ZodError at '+error.issues.slice(0,3).map(issue=>issue.path.join('.')||'the top').join(', ').slice(0,200);
   return error instanceof Error?[error.name,(error as {code?:unknown}).code,/^[A-Z][A-Z_]+(?: [\w.]+)?$/.test(error.message)?error.message:''].filter(Boolean).join(' '):'unknown';
 }
-const numbers=(rows:readonly {number:number}[])=>rows.map(row=>'#'+row.number).join(', ').replace(/, ([^,]*)$/,' and $1');
-
 export interface ApprovalEvent {event:'assistant_approval_failed';proposalId:string;kinds:string[];error:string}
 
 export function createApprovals(options:{
@@ -95,6 +95,21 @@ export function createApprovals(options:{
     }
   }
 
+  /** What was written on top of a rejected proposal and says something else without it. Whatever stays is checked again when it is approved. */
+  async function withoutIt(scope:Scope,rejected:ProposalRow,before:readonly ProposalRow[]):Promise<Set<string>>{
+    const {client,actor,tenant}=scope,nested=nestedPool(client),states=before.map(stateOf);
+    const own:Run=async work=>{await client.query('set local role lumin_assistant');return work(scope);};
+    await client.query('savepoint look');
+    try{
+      const unfit=await unfitWithout(rejected.id,states,realView(completePort(options.owner(nested,actor,tenant),own,messaging)),kinds);
+      return new Set([...unfit,...dependentsOf(states.filter(item=>unfit.includes(item.id)).flatMap(item=>item.creates),states.filter(item=>item.id!==rejected.id))]);
+    }catch(error){
+      if(!nested.failure&&!(error as {code?:unknown}|null)?.code)throw error;
+      await client.query('rollback to savepoint look');
+      return new Set();
+    }finally{await client.query('set local role lumin_assistant');}
+  }
+
   async function decide(scope:Scope,input:DecideAssistantProposal):Promise<Omit<AssistantDecision,'tenantId'>>{
     const {client,actor}=scope;
     const found=(await client.query('select conversation_id from lumin.assistant_proposals where id=$1',[input.proposalId])).rows[0];
@@ -120,7 +135,9 @@ export function createApprovals(options:{
       await client.query(`update lumin.assistant_proposals set status='rejected',decided_at=clock_timestamp(),decided_by=$2 where id=$1`,[row.id,actor]);
       await withdraw(scope,dependents,'It needs #'+row.number+', which was rejected.');
       await client.query(`select lumin.assistant_audit('rejected',$1)`,[row.id]);
-      return done('rejected',dependents.size?'Rejected. '+numbers(before.filter(item=>dependents.has(item.id)))+' needed it and was taken back.':'Rejected.');
+      const unfit=await withoutIt(scope,row,before);
+      await withdraw(scope,unfit,'It was written for what #'+row.number+' would have changed, which was rejected.');
+      return done('rejected',rejectedMessage(before.filter(item=>dependents.has(item.id)||unfit.has(item.id))));
     }
 
     const all=await proposalRows(scope,conversationId),blockers=blockersOf(row,all);
@@ -151,7 +168,7 @@ export function createApprovals(options:{
       receipt=$4::jsonb||jsonb_build_object('at',to_char(clock_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) where id=$1`,
       [row.id,actor,JSON.stringify(applied.objects),JSON.stringify(applied.receipt)]);
     await client.query(`select lumin.assistant_audit('applied',$1)`,[row.id]);
-    return done('applied',applied.receipt.nextStep?.text??'Done.');
+    return done('applied',receiptMessage(applied.receipt));
   }
 
   return {
@@ -160,10 +177,17 @@ export function createApprovals(options:{
       try{return await scoped(pool,actor,tenant,scope=>decide(scope,input),1);}catch(error){problem=error;}
       if(problem instanceof FlowError&&!(problem instanceof DatabaseBusy))throw problem;
       // Nothing was changed, unless the connection broke at the very last moment. The proposal itself tells.
-      const proposal=await scoped(pool,actor,tenant,scope=>readProposal(scope,input.proposalId));
-      if(proposal.status!=='waiting')return {outcome:proposal.status==='applied'?'applied':'already_decided',message:'Done.',proposal,others:[]};
-      if(problem instanceof TryAgain||problem instanceof DatabaseBusy)return {outcome:'busy',message:problem instanceof TryAgain?problem.message:BUSY,proposal,others:[]};
-      throw problem;
+      const {proposal,others}=await scoped(pool,actor,tenant,async scope=>{
+        const proposal=await readProposal(scope,input.proposalId),all=proposal.conversationId?await proposalRows(scope,proposal.conversationId):[];
+        return {proposal,others:all.filter(row=>row.id!==proposal.id).map(row=>proposalOf(row,all))};
+      }),{status,receipt}=proposal,answer=(outcome:AssistantDecision['outcome'],message:string)=>({outcome,message,proposal,others});
+      if(status==='waiting'){
+        if(problem instanceof TryAgain||problem instanceof DatabaseBusy)return answer('busy',problem instanceof TryAgain?problem.message:BUSY);
+        throw problem;
+      }
+      if(input.decision==='reject'?status==='rejected':receipt||status==='stale'||status==='failed')
+        return answer(status as 'applied'|'rejected'|'stale'|'failed',receipt?receiptMessage(receipt):proposal.problem?.message??rejectedMessage([]));
+      return answer('already_decided','This was decided before. Nothing was done now.');
     },
   };
 }

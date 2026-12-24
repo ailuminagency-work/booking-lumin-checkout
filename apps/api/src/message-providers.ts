@@ -10,8 +10,8 @@ export interface ReadyMessage {id:string;address:string;senderName:string;replyT
 export type SendOutcome=
   /** The provider accepted it. That does not mean that somebody got it. */
   |{outcome:'sent';providerMessageId:string|null}
-  /** Certainly not accepted, or safe to repeat. */
-  |{outcome:'retry';seconds:number}
+  /** Certainly not accepted, or safe to repeat. `lost`: the answer never came, so it may have been accepted all the same. */
+  |{outcome:'retry';seconds:number;lost?:true}
   /** Our own account, sender or quota is the problem, so every other message would fail as well. */
   |{outcome:'account';reason:string}
   |{outcome:'failed';problem:'OPTED_OUT'|'INVALID_ADDRESS'|'NOT_ALLOWED'|'REFUSED'}
@@ -24,7 +24,13 @@ const LONGEST=65536;
 const code=(value:unknown)=>typeof value==='number'||typeof value==='string'&&/^[a-z0-9_]{1,60}$/i.test(value)?String(value):null;
 type Answer={status:number;data:{[key:string]:unknown};wait:number|null};
 
-/** Null when it is certain that nothing left this server, `unknown` when the answer got lost. */
+/** Codes of errors that come up before a connection stands. */
+const NO_CONNECTION=new Set(['ECONNREFUSED','ENOTFOUND','EAI_AGAIN','ENETUNREACH','EHOSTUNREACH','UND_ERR_CONNECT_TIMEOUT','EPROTO','CERT_HAS_EXPIRED',
+  'ERR_TLS_CERT_ALTNAME_INVALID','UNABLE_TO_VERIFY_LEAF_SIGNATURE','UNABLE_TO_GET_ISSUER_CERT_LOCALLY','SELF_SIGNED_CERT_IN_CHAIN','DEPTH_ZERO_SELF_SIGNED_CERT']);
+type Failure={code?:unknown;syscall?:unknown;message?:unknown;errors?:readonly Failure[]};
+const neverConnected=(error:Failure|null|undefined):boolean=>!!error&&(NO_CONNECTION.has(String(error.code))||error.syscall==='connect'||
+  /before secure TLS connection/i.test(String(error.message??''))||!!error.errors?.length&&error.errors.every(neverConnected));
+/** `unreachable` when it is certain that nothing left this server, `unknown` when the answer got lost. */
 async function request(url:string,init:RequestInit,options:{fetch:typeof fetch;timeout:number}):Promise<Answer|'unreachable'|'unknown'>{
   try{
     const response=await options.fetch(url,{...init,redirect:'manual',signal:AbortSignal.timeout(options.timeout)}),reader=response.body?.getReader(),decoder=new TextDecoder();
@@ -37,11 +43,12 @@ async function request(url:string,init:RequestInit,options:{fetch:typeof fetch;t
     void reader?.cancel().catch(()=>undefined);
     let data:unknown;
     try{data=JSON.parse(text);}catch{data=null;}
+    // Something on the way has answered instead of the provider.
+    if(response.ok&&!data)return 'unknown';
     const after=Number(response.headers.get('retry-after')??NaN);
     return {status:response.status,data:data&&typeof data==='object'?data as Answer['data']:{},wait:Number.isFinite(after)&&after>0?Math.ceil(after):null};
   }catch(error){
-    const reason=((error as {cause?:{code?:unknown}}|null)?.cause?.code??(error as {code?:unknown}|null)?.code) as string|undefined;
-    return ['ECONNREFUSED','ENOTFOUND','EAI_AGAIN','UND_ERR_CONNECT_TIMEOUT'].includes(reason??'')?'unreachable':'unknown';
+    return neverConnected((error as {cause?:Failure}|null)?.cause)||neverConnected(error as Failure|null)?'unreachable':'unknown';
   }
 }
 
@@ -56,13 +63,14 @@ function resend({apiKey,from}:{apiKey:string;from:string},options:{fetch:typeof 
       // The same key is accepted only once, so an email whose answer got lost can be repeated.
       headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json','Idempotency-Key':message.id,'User-Agent':'booking-lumin-api'},
       body:JSON.stringify({from:mailbox(message.senderName,from),to:[message.address],subject:message.subject,text:message.body,...(message.replyTo?{reply_to:message.replyTo}:{})})},options);
-    if(typeof answer==='string')return {outcome:'retry',seconds:60};
+    if(typeof answer==='string')return {outcome:'retry',seconds:60,...(answer==='unknown'?{lost:true as const}:{})};
     const {status,data,wait}=answer,name=code(data.name)??'';
-    if(status>=200&&status<300)return {outcome:'sent',providerMessageId:typeof data.id==='string'?data.id.slice(0,200):null};
+    if(status>=200&&status<300)return {outcome:'sent',providerMessageId:typeof data.id==='string'&&data.id.slice(0,200)||null};
     if(name==='concurrent_idempotent_requests')return {outcome:'retry',seconds:10};
     if(name==='invalid_idempotent_request')return {outcome:'unknown'};
     if(ACCOUNT.includes(name)||status===401||status===403||status<400)return {outcome:'account',reason:name||String(status)};
-    if(status===429||status>=500)return {outcome:'retry',seconds:wait??60};
+    // 502 and 504: something in front of the provider got no answer from it.
+    if(status===429||status>=500)return {outcome:'retry',seconds:wait??60,...(status===502||status===504?{lost:true as const}:{})};
     return {outcome:'failed',problem:'REFUSED'};
   }};
 }
@@ -82,7 +90,7 @@ function twilio({accountSid,authToken,from}:{accountSid:string;authToken:string;
     // There is no key against repeating a text.
     if(answer==='unknown'||answer.status>=500)return {outcome:'unknown'};
     const {status,data,wait}=answer,reason=code(data.code)??'';
-    if(status>=200&&status<300)return {outcome:'sent',providerMessageId:typeof data.sid==='string'?data.sid.slice(0,200):null};
+    if(status>=200&&status<300)return {outcome:'sent',providerMessageId:typeof data.sid==='string'&&data.sid.slice(0,200)||null};
     if(PROBLEMS[reason])return {outcome:'failed',problem:PROBLEMS[reason]};
     if(TOO_FAST.includes(reason)||status===429)return {outcome:'retry',seconds:wait??60};
     if(ACCOUNT.includes(reason)||status===401||status===403||status<400)return {outcome:'account',reason:reason||String(status)};
@@ -93,7 +101,8 @@ function twilio({accountSid,authToken,from}:{accountSid:string;authToken:string;
 const simulated:MessageProvider={name:'simulated',send:async message=>({outcome:'sent',providerMessageId:'simulated-'+message.id})};
 
 export function messageProviders({email,sms}:Pick<MessagingConfiguration,'email'|'sms'>,over:{fetch?:typeof fetch;timeout?:number}={}):{email:MessageProvider|null;sms:MessageProvider|null}{
-  const options={fetch:over.fetch??fetch,timeout:over.timeout??6000};
+  // Longer than the ten seconds after which Node gives up a connection. Otherwise nobody could tell that nothing has left.
+  const options={fetch:over.fetch??fetch,timeout:over.timeout??12000};
   return {
     email:!email?null:email.kind==='simulated'?simulated:resend(email,options),
     sms:!sms?null:sms.kind==='simulated'?simulated:twilio(sms,options),

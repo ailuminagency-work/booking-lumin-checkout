@@ -3,8 +3,7 @@ import {z} from 'zod';
 import {maskContact} from '@lumin/assistant';
 import type {AssistantConnectionStatus} from '@lumin/contracts';
 import type {Messaging} from './assistant-approvals';
-import {wholeNumber} from './assistant-configuration';
-import {messagingEnabled} from './capability-flags';
+import {switchedOn,wholeNumber} from './assistant-configuration';
 
 /**
  * How emails and texts leave: through one account of the platform for all
@@ -34,7 +33,7 @@ export function smsAllowed(prefixes:readonly string[],number:string):boolean{
 export const hashAddress=(_channel:'email'|'sms',address:string)=>createHash('sha256').update(address.trim().toLowerCase()).digest('hex');
 
 export function messagingConfiguration(env:Environment,options:{staging:boolean}):MessagingConfiguration|null{
-  if(!messagingEnabled(env))return null;
+  if(!switchedOn(env,'BOOKING_LUMIN_MESSAGING'))return null;
   const value=(name:string)=>env[name]?.trim()||null;
   const needed=(name:string,pattern:RegExp|((text:string)=>boolean))=>{
     const text=value(name);
@@ -46,7 +45,7 @@ export function messagingConfiguration(env:Environment,options:{staging:boolean}
   // A number, a short code, or a name of up to eleven letters and digits.
   const isSender=(text:string)=>/^\+[1-9]\d{6,14}$|^\d{3,8}$|^(?=.*[A-Za-z])[A-Za-z0-9 ]{2,11}$/.test(text);
 
-  const simulated=env.BOOKING_LUMIN_MESSAGING_SIMULATED==='1';
+  const simulated=switchedOn(env,'BOOKING_LUMIN_MESSAGING_SIMULATED');
   if(simulated&&!options.staging)throw new Error('BOOKING_LUMIN_MESSAGING_SIMULATED is for staging only.');
   const wantsEmail=!!(value('RESEND_API_KEY')??value('BOOKING_LUMIN_EMAIL_FROM')),wantsSms=!!(value('TWILIO_ACCOUNT_SID')??value('TWILIO_AUTH_TOKEN')??value('BOOKING_LUMIN_SMS_FROM'));
   if(!simulated&&!wantsEmail&&!wantsSms)throw new Error('BOOKING_LUMIN_MESSAGING needs RESEND_API_KEY or TWILIO_ACCOUNT_SID.');
@@ -60,8 +59,8 @@ export function messagingConfiguration(env:Environment,options:{staging:boolean}
   const status=(channel:{kind:string}|null):AssistantConnectionStatus=>!channel?'not_connected':channel.kind==='simulated'?'simulated':'connected';
   return {
     email,sms,
-    limits:{perAddress:wholeNumber(env,'BOOKING_LUMIN_MESSAGES_PER_ADDRESS_DAY',5,1000),perBusiness:wholeNumber(env,'BOOKING_LUMIN_MESSAGES_PER_BUSINESS_DAY',200,100000),
-      platform:wholeNumber(env,'BOOKING_LUMIN_MESSAGES_PER_DAY',2000,1000000)},
+    limits:{perAddress:wholeNumber(env,'BOOKING_LUMIN_MESSAGES_PER_ADDRESS_DAY',5,1,1000),perBusiness:wholeNumber(env,'BOOKING_LUMIN_MESSAGES_PER_BUSINESS_DAY',200,1,100000),
+      platform:wholeNumber(env,'BOOKING_LUMIN_MESSAGES_PER_DAY',2000,1,1000000)},
     status:()=>({email:status(email),sms:status(sms)}),
     sender:()=>({email:email?.from??null,sms:sms?.from??null}),
     smsAllowed:number=>smsAllowed(countries,number),

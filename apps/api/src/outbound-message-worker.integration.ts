@@ -98,7 +98,7 @@ await check('limits, late messages and stopped businesses are respected at the m
   await sql('update lumin.assistant_profiles set sending_blocked=true where tenant_id=$1',[blocked.tenant]);
   await sql("update public.tenant_members set role='BUSINESS_STAFF' where tenant_id=$1",[left.tenant]);
   await worker(post).tick();
-  assert.deepEqual((await Promise.all(three.map(brief))).sort(),['failed LIMIT_REACHED','sent','sent']);
+  assert.deepEqual((await Promise.all(three.map(brief))).sort(),['queued','sent','sent']);
   assert.deepEqual([await brief(late),await brief(stopped),await brief(former),post.got.length],['expired TOO_LATE','failed NOT_ALLOWED','failed NOT_ALLOWED',2]);
 });
 await check('a refused account keeps the queue',async()=>{

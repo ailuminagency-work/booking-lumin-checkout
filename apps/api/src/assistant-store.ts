@@ -10,7 +10,10 @@ import {
   type Block,type BusinessSnapshot,type OutgoingMessage,type PreparedProposal,type ProposalCard,type ProposalState,type StoredMessage,type StoredStep,
   type Json,type TurnContext,type TurnOutcome,type TurnStep,type UsageRefusal,
 } from '@lumin/assistant';
-import {FlowError,type FlowCode} from './repository';
+import {AssistantRefused} from './assistant-refusal';
+import {FlowError} from './repository';
+
+export {AssistantRefused} from './assistant-refusal';
 
 /**
  * The assistant's own records: settings, notes, conversations, proposals and
@@ -19,14 +22,6 @@ import {FlowError,type FlowCode} from './repository';
  * forgotten filter here returns nothing instead of somebody else's data.
  */
 
-const REFUSED:Record<AssistantRefusal,FlowCode>={
-  NOT_FOUND:'NOT_AVAILABLE',TOO_FAST:'RATE_LIMITED',BUSINESS_BUSY:'RATE_LIMITED',DISABLED:'CONFLICT',NOT_CONNECTED:'CONFLICT',LIMIT_REACHED:'CONFLICT',
-  CONVERSATION_BUSY:'CONFLICT',CONVERSATION_FULL:'CONFLICT',NOTHING_TO_CONTINUE:'CONFLICT',STALE:'CONFLICT',NOTES_FULL:'CONFLICT',
-};
-/** A request that cannot be granted now, with the reason the browser gets. */
-export class AssistantRefused extends FlowError {
-  constructor(readonly reason:AssistantRefusal){super(REFUSED[reason]);}
-}
 /** Another process has taken over or closed this turn. This one must not write to it any more. */
 export class LeaseLost extends Error {
   constructor(){super('LEASE_LOST');}
@@ -49,7 +44,8 @@ const codeOf=(error:unknown)=>(error as {code?:unknown}|null)?.code;
 export async function scoped<T>(pool:Pool,actor:string,tenant:string,work:(scope:Scope)=>Promise<T>,attempts=3):Promise<T>{
   for(let attempt=1;;attempt++){
     let client:PoolClient;
-    try{client=await pool.connect();}catch(error){throw new DatabaseBusy(error);}
+    // All connections are in use, or the database is away for a moment. That is waited for like a lock.
+    try{client=await pool.connect();}catch(error){if(attempt<attempts)continue;throw new DatabaseBusy(error);}
     let broken=false;
     try{
       await client.query('begin isolation level read committed');
@@ -96,6 +92,8 @@ export async function saveSettings({client}:Scope,input:SaveAssistantSettings):P
 export interface UsageLimits {
   /** Units per business and calendar month, and for all businesses together per day. */
   month:number;day:number;
+  /** What one question needs to begin with. With less than that left, asking makes no sense. */
+  question:number;
 }
 export async function readUsage({client}:Scope,limit:number):Promise<AssistantUsage>{
   const row=(await client.query(`select to_char(m.period,'YYYY-MM') as period,coalesce(u.units,0)::text as used,
@@ -105,29 +103,38 @@ export async function readUsage({client}:Scope,limit:number):Promise<AssistantUs
   return {period:row.period,used:Number(row.used),limit,resetsAt:iso(row.resets)};
 }
 /** Whether all businesses together have used up the day. The limit of the operator, so the owner can only wait. */
-export const dayIsFull=async({client}:Scope,limit:number):Promise<boolean>=>
-  (await client.query(`select 1 from lumin.assistant_platform_usage where day=(clock_timestamp() at time zone 'UTC')::date and units>=$1`,[limit])).rowCount===1;
-export type Reservation={period:string;refused:null}|{period:null;refused:UsageRefusal};
-/** Adds the most a request can cost before it is sent. Returns the month it was booked on, or the limit that does not allow it. */
-export async function reserveUsage({client,tenant}:Scope,units:number,limits:UsageLimits):Promise<Reservation>{
-  const {period,day}=(await client.query(`select date_trunc('month',clock_timestamp() at time zone 'UTC')::date::text as period,
-    (clock_timestamp() at time zone 'UTC')::date::text as day`)).rows[0];
-  await client.query('insert into lumin.assistant_usage(tenant_id,period) values($1,$2) on conflict do nothing',[tenant,period]);
+export const dayIsFull=async({client}:Scope,{day,question}:Pick<UsageLimits,'day'|'question'>):Promise<boolean>=>
+  (await client.query(`select 1 from lumin.assistant_platform_usage where day=(clock_timestamp() at time zone 'UTC')::date and units>$1`,[day-question])).rowCount===1;
+/**
+ * Adds the most a request can cost before it is sent, or says which limit does
+ * not allow it. The turn remembers how much is open and on which day it was
+ * booked. So midnight changes nothing, and a turn whose process dies gives it back.
+ */
+export async function reserveUsage({client,tenant}:Scope,run:Pick<TurnRun,'turnId'|'lease'>,units:number,limits:UsageLimits):Promise<UsageRefusal|null>{
+  const row=(await client.query(`select coalesce(reserved_on,(clock_timestamp() at time zone 'UTC')::date)::text as day from lumin.assistant_turns
+    where id=$1 and lease_token=$2 and status='running' for no key update`,[run.turnId,run.lease])).rows[0];
+  if(!row)throw new LeaseLost();
+  const day=row.day as string,month=day.slice(0,8)+'01';
+  await client.query('insert into lumin.assistant_usage(tenant_id,period) values($1,$2) on conflict do nothing',[tenant,month]);
   await client.query('insert into lumin.assistant_platform_usage(day) values($1) on conflict do nothing',[day]);
-  const own=(await client.query('select units from lumin.assistant_usage where period=$1 for update',[period])).rows[0];
-  if(Number(own.units)+units>limits.month)return {period:null,refused:'USAGE_LIMIT'};
+  const own=(await client.query('select units from lumin.assistant_usage where period=$1 for update',[month])).rows[0];
+  if(Number(own.units)+units>limits.month)return 'USAGE_LIMIT';
   // One row for all businesses, so it is locked last and only for a moment.
-  if(!(await client.query('update lumin.assistant_platform_usage set units=units+$2 where day=$1 and units+$2<=$3',[day,units,limits.day])).rowCount)return {period:null,refused:'DAILY_LIMIT'};
-  await client.query('update lumin.assistant_usage set units=units+$2 where period=$1',[period,units]);
-  return {period,refused:null};
+  if(!(await client.query('update lumin.assistant_platform_usage set units=units+$2 where day=$1 and units+$2<=$3',[day,units,limits.day])).rowCount)return 'DAILY_LIMIT';
+  await client.query('update lumin.assistant_usage set units=units+$2 where period=$1',[month,units]);
+  await client.query('update lumin.assistant_turns set reserved=reserved+$2,reserved_on=$3 where id=$1',[run.turnId,units,day]);
+  return null;
 }
-async function settleUsage({client}:Scope,step:Pick<TurnStep,'usage'|'reserved'|'modelCalls'>,period:string|null){
-  if(!period)return;
-  const {usage,reserved,modelCalls}=step,difference=usage.units-reserved;
+/** Puts what it has really cost in the place of what was reserved. */
+async function settleUsage({client}:Scope,turnId:string,{usage,modelCalls}:Pick<TurnStep,'usage'|'modelCalls'>){
+  const open=(await client.query('select reserved,reserved_on::text as day from lumin.assistant_turns where id=$1',[turnId])).rows[0];
+  if(!open.day)return;
+  const difference=usage.units-Number(open.reserved);
+  await client.query('update lumin.assistant_turns set reserved=0,reserved_on=null where id=$1',[turnId]);
   await client.query(`update lumin.assistant_usage set units=greatest(0,units+$2),model_calls=model_calls+$3,input_tokens=input_tokens+$4,
     output_tokens=output_tokens+$5,cache_read_tokens=cache_read_tokens+$6,cache_write_tokens=cache_write_tokens+$7 where period=$1`,
-    [period,difference,modelCalls,usage.input,usage.output,usage.cacheRead,usage.cacheWrite]);
-  if(difference)await client.query(`update lumin.assistant_platform_usage set units=greatest(0,units+$1) where day=(clock_timestamp() at time zone 'UTC')::date`,[difference]);
+    [open.day.slice(0,8)+'01',difference,modelCalls,usage.input,usage.output,usage.cacheRead,usage.cacheWrite]);
+  if(difference)await client.query('update lumin.assistant_platform_usage set units=greatest(0,units+$2) where day=$1',[open.day,difference]);
 }
 
 const noteOf=(row:Record<string,any>)=>AssistantNote.parse({id:row.id,revision:row.revision,title:row.title,body:row.body,source:row.source,updatedAt:iso(row.updated_at)});
@@ -159,7 +166,7 @@ export async function readSnapshot({client}:Scope):Promise<BusinessSnapshot>{
   const value=(await client.query('select lumin.assistant_snapshot() as data')).rows[0].data as BusinessSnapshot;
   return {
     answers:Object.fromEntries(Object.entries(value.answers).map(([key,answer])=>[key,typeof answer==='string'?answer:JSON.stringify(answer)])),facts:value.facts,
-    forms:value.forms.map(form=>({...form,site:form.site&&{...form.site,lastLoadedAt:at(form.site.lastLoadedAt)}})),
+    forms:value.forms.map(form=>({...form,site:form.site&&{...form.site,lastLoadedAt:at(form.site.lastLoadedAt)}})),loadedOrigins:value.loadedOrigins,
   };
 }
 
@@ -272,6 +279,8 @@ async function breakOff(scope:Scope,conversationId:string,turnId:string,code:'IN
   for(const proposal of await proposalRows(scope,conversationId))
     if(calls.some(call=>call.id===proposal.tool_use_id))known.set(proposal.tool_use_id,toolResult(proposal.tool_use_id,clean(proposalResult({...proposal,title:proposal.view.title,card:proposal.view}))));
   await append(scope,conversationId,turnId,last?closing([last],note,known):[]);
+  // Nobody knows what its last request has cost, so the owner does not pay for it.
+  await settleUsage(scope,turnId,{usage:{input:0,output:0,cacheRead:0,cacheWrite:0,units:0},modelCalls:0});
   await client.query(`update lumin.assistant_turns set status=$2,problem=$3::jsonb,lease_token=null,lease_until=null,finished_at=clock_timestamp(),
     activities=(select coalesce(jsonb_agg(case when a.value->>'state'='running' then jsonb_set(a.value,'{state}','"failed"') else a.value end order by a.n),'[]')
       from jsonb_array_elements(activities) with ordinality a(value,n)) where id=$1`,
@@ -302,15 +311,13 @@ export interface TurnRun {
   sources:string[];
   /** Everything old was already left out when it started. */
   trimmed:boolean;
-  /** The month its reservations are booked on. */
-  period:string|null;
 }
 export interface StartOptions {
   limits:UsageLimits;
   /** Changes whenever the instructions, the tools or the model do. */
   promptVersion:string;
   /** What the model is told about this business and this moment. */
-  context(business:AssistantBusiness,settings:AssistantSettings):Omit<TurnContext,'before'|'decided'|'waiting'|'carryOn'>;
+  context(business:AssistantBusiness,settings:AssistantSettings):Omit<TurnContext,'before'|'decided'|'waiting'|'carryOn'|'forgotten'|'notes'>;
 }
 export const titleOf=(message:string)=>{
   const line=message.split('\n')[0]!.replace(/\s+/g,' ').trim();
@@ -336,7 +343,7 @@ export async function startTurn(scope:Scope,input:StartAssistantTurn,options:Sta
     where started_at>clock_timestamp()-interval '1 hour'`)).rows[0];
   if(Number(counts.recent)>=RUN_LIMITS.startsPerMinute)throw new AssistantRefused('TOO_FAST');
   const usage=await readUsage(scope,options.limits.month);
-  if(usage.used>=usage.limit||await dayIsFull(scope,options.limits.day))throw new AssistantRefused('LIMIT_REACHED');
+  if(usage.used+options.limits.question>usage.limit||await dayIsFull(scope,options.limits))throw new AssistantRefused('LIMIT_REACHED');
 
   const carryOn=input.input.kind==='continue',words=input.input.kind==='message'?input.input.text:null;
   await client.query(`insert into lumin.assistant_conversations(tenant_id,id,actor_id,title) select $1,$2,$3,$4 where $5 on conflict do nothing`,
@@ -358,7 +365,8 @@ export async function startTurn(scope:Scope,input:StartAssistantTurn,options:Sta
   if(carryOn&&(!previous||previous.status==='completed'&&!previous.problem&&!decided.length))throw new AssistantRefused('NOTHING_TO_CONTINUE');
 
   // Stored messages never change. What is left out from now on only moves when a turn starts.
-  const count=(await client.query('select message_count from lumin.assistant_conversations where id=$1',[conversationId])).rows[0].message_count as number;
+  const {message_count:count,forgotten,notes}=(await client.query(`select c.message_count,exists(select from lumin.assistant_turns t where t.conversation_id=c.id and t.forgotten) as forgotten,
+    (select count(*)::integer from lumin.assistant_notes) as notes from lumin.assistant_conversations c where c.id=$1`,[conversationId])).rows[0] as {message_count:number;forgotten:boolean;notes:number};
   const version=options.promptVersion+(profile.settings.shareContactDetails?':contacts':':masked');
   const masked=conversation.prompt_version?.endsWith(':contacts')===true&&!profile.settings.shareContactDetails;
   // What customers wrote was refused, or may not be shown any more: then it must not come back from an earlier look-up either.
@@ -372,7 +380,7 @@ export async function startTurn(scope:Scope,input:StartAssistantTurn,options:Sta
     [tenant,turnId,actor,conversationId,conversation.turn_count+1,input.mode,words,lease,RUN_LIMITS.leaseSeconds]);
   const waiting=proposals.filter(p=>p.status==='waiting');
   await append(scope,conversationId,turnId,[{role:'user',content:[text(words??CARRY_ON)]},
-    fromServerContext({...options.context(scope.business,profile.settings),before,decided,waiting,carryOn})]);
+    fromServerContext({...options.context(scope.business,profile.settings),before,decided,waiting,carryOn,forgotten,notes})]);
   await client.query(`insert into lumin.assistant_usage(tenant_id,period,turns) values($1,date_trunc('month',clock_timestamp() at time zone 'UTC')::date,1)
     on conflict(tenant_id,period) do update set turns=lumin.assistant_usage.turns+1`,[tenant]);
 
@@ -381,9 +389,7 @@ export async function startTurn(scope:Scope,input:StartAssistantTurn,options:Sta
   const history=recall(stored,{trimmedThrough,unreasonedThrough,share:profile.settings.shareContactDetails});
   const ownerText=(await client.query('select request from lumin.assistant_turns where conversation_id=$1 and request is not null and not declined order by number',[conversationId]))
     .rows.map(row=>row.request as string).join('\n');
-  return {view:await readTurn(scope,turnId),run:{turnId,conversationId,lease,history,ownerText,profile,trimmed:trim,period:null,
-    // Without a measured size the text itself tells it, generously.
-    contextTokens:Math.max(trim?0:Number(conversation.context_tokens),Math.ceil(JSON.stringify(history).length/3)),withholdGuestText:conversation.withhold_guest_text,
+  return {view:await readTurn(scope,turnId),run:{turnId,conversationId,lease,history,ownerText,profile,trimmed:trim,contextTokens:trim?0:Number(conversation.context_tokens),withholdGuestText:conversation.withhold_guest_text,
     sources:[...new Set(stored.filter(message=>message.sequence>trimmedThrough).flatMap(message=>message.sources))]}};
 }
 export const fromServerContext=(context:TurnContext):StoredMessage=>
@@ -399,7 +405,7 @@ export async function recordStep(scope:Scope,run:TurnRun,step:TurnStep):Promise<
   await scope.client.query(`update lumin.assistant_turns set reply=$2,activities=$3::jsonb,model_calls=model_calls+$4,units=units+$5,
     lease_until=clock_timestamp()+make_interval(secs=>$6),sources=$7 where id=$1`,
     [run.turnId,step.reply,JSON.stringify(step.activities),step.modelCalls,step.usage.units,RUN_LIMITS.leaseSeconds,step.sources]);
-  await settleUsage(scope,step,run.period);
+  await settleUsage(scope,run.turnId,step);
 }
 /** Keeps the lease and shows other processes how far the answer is. Tells whether the owner has pressed Stop. */
 export async function renewLease({client}:Scope,run:TurnRun,progress:Pick<TurnStep,'reply'|'activities'>):Promise<{stop:boolean}>{
@@ -453,7 +459,7 @@ export const digestOf=(proposal:{id:string;view:unknown;steps:unknown;expiresAt:
 export const isExpired=(row:Pick<ProposalRow,'status'|'expires_at'>,now=Date.now())=>row.status==='waiting'&&row.expires_at.getTime()<=now;
 export const stateOf=(row:ProposalRow):ProposalState=>({
   id:row.id,number:row.number,title:row.view.title,ref:row.ref,createdAt:iso(row.created_at),status:isExpired(row)?'expired':row.status,
-  steps:row.steps,creates:row.creates,needs:row.needs,after:row.after,objects:row.objects,problem:row.problem?.message??null});
+  steps:row.steps,shown:row.view.steps,creates:row.creates,needs:row.needs,after:row.after,objects:row.objects,problem:row.problem?.message??null});
 export function proposalOf(row:ProposalRow,all:readonly ProposalRow[]):AssistantProposal{
   const {view}=row;
   return AssistantProposal.parse({
@@ -485,6 +491,9 @@ export async function lockProposals({client}:Scope,ids:readonly string[]):Promis
   await client.query('select 1 from lumin.assistant_proposals where id=any($1::uuid[]) order by number for update',[ids]);
   return (await client.query(PROPOSAL+' where p.id=any($1::uuid[]) order by p.number',[ids])).rows;
 }
+export const numbers=(rows:readonly {number:number}[])=>rows.map(row=>'#'+row.number).join(', ').replace(/, ([^,]*)$/,' and $1');
+/** What to say after Reject. What was written on top of it went as well. */
+export const rejectedMessage=(taken:readonly {number:number}[])=>taken.length?'Rejected. '+numbers(taken)+' needed it and '+(taken.length>1?'were':'was')+' taken back.':'Rejected.';
 export async function withdraw({client}:Scope,ids:Iterable<string>,why:string|null):Promise<void>{
   await client.query(`update lumin.assistant_proposals set status='withdrawn',decided_at=clock_timestamp(),problem=$2::jsonb where id=any($1::uuid[]) and status='waiting'`,
     [[...ids],why&&JSON.stringify({code:'NOT_AVAILABLE',message:why})]);
@@ -499,19 +508,21 @@ export async function expireProposals(scope:Scope,conversationId:string):Promise
   await withdraw(scope,dependents,'It needs a proposal that was not decided in time.');
 }
 
-export async function storeProposal(scope:Scope,run:TurnRun,call:string,prepared:PreparedProposal,ref:string|null,replaces:string|null,outdated:readonly string[]):Promise<{id:string;number:number;withdrawn:number[]}>{
+/** Null when one of the waiting proposals it was written for has been decided meanwhile. */
+export async function storeProposal(scope:Scope,run:TurnRun,call:string,prepared:PreparedProposal,ref:string|null,replaces:string|null,outdated:readonly string[],basis:readonly string[]):Promise<{id:string;number:number;withdrawn:number[]}|null>{
   const {client,tenant,actor}=scope;
-  const row=(await client.query('update lumin.assistant_conversations set proposal_count=proposal_count+1,updated_at=clock_timestamp() where id=$1 returning proposal_count',
-    [run.conversationId])).rows[0];
-  if(!row)throw new LeaseLost();
+  if(!(await client.query('select 1 from lumin.assistant_conversations where id=$1 for update',[run.conversationId])).rowCount)throw new LeaseLost();
   await holdLease(scope,run);
   const all=await proposalRows(scope,run.conversationId),old=all.find(proposal=>proposal.id===replaces),others=all.filter(proposal=>proposal.id!==replaces&&proposal.status==='waiting');
   const lost=[...(old?.creates??[]).filter(id=>!prepared.creates.includes(id)),...others.flatMap(proposal=>outdated.includes(proposal.id)?proposal.creates:[])];
-  const dependents=new Set([...others.flatMap(({id})=>outdated.includes(id)?[id]:[]),...dependentsOf(lost,others)]);
+  const dependents=new Set([...others.flatMap(({id})=>outdated.includes(id)?[id]:[]),...dependentsOf(lost,others)]),needed=new Set([...basis,...(replaces?[replaces]:[])]);
+  // An approval that is running just now is waited for. Its change is then in the business, and this card would count it twice.
+  const locked=await lockProposals(scope,[...needed,...dependents]);
+  if(locked.filter(proposal=>needed.has(proposal.id)&&proposal.status==='waiting').length<needed.size)return null;
+  const row=(await client.query('update lumin.assistant_conversations set proposal_count=proposal_count+1,updated_at=clock_timestamp() where id=$1 returning proposal_count',
+    [run.conversationId])).rows[0];
   if(old){
-    const locked=await lockProposals(scope,[old.id,...dependents]);
-    // The owner has just decided about it. The new version stands on its own then.
-    if(locked.some(proposal=>proposal.id===old.id&&proposal.status==='waiting'))await withdraw(scope,[old.id],'Replaced by #'+row.proposal_count+'.');
+    await withdraw(scope,[old.id],'Replaced by #'+row.proposal_count+'.');
     await withdraw(scope,dependents,'It was written for the version before #'+row.proposal_count+'.');
   }
   const id=randomUUID(),view=prepared.card,steps=prepared.steps,expiresAt=iso(prepared.expiresAt);
@@ -542,8 +553,9 @@ const OUTBOX:Record<string,string>={
   REFUSED:'The sending service refused this message.',SENDER_REJECTED:'The sending service does not accept our sender. We have been told.',
   RETRIES_EXHAUSTED:'The sending service could not be reached.',NOT_CONNECTED:'Sending is not connected.',
   UNKNOWN_OUTCOME:'It is not certain whether this message left. It was not sent again, so that nobody gets it twice.',TOO_LATE:'It was too late to send this message.',
+  TOO_LONG:'It is longer than a message can be. Shorten the words of your automatic messages.',
   BOOKING_CHANGED:'The booking changed before this message was sent, so it would have been wrong.',LIMIT_REACHED:'The limit for messages per day was reached.',
-  CANCELLED:'You cancelled this message.',NOT_ALLOWED:'This message is not allowed, for example because of the country.',
+  CANCELLED:'You cancelled this message.',NOT_ALLOWED:'Booking Lumin does not send this message: texts to this country are not possible, or sending is stopped for this business. Support knows more.',
 };
 const outboundOf=(row:Record<string,any>)=>OutboundMessage.parse({
   id:row.id,proposalId:row.proposal_id,bookingId:row.booking_id,leadId:row.lead_id,automatic:row.automatic===null?null:row.automatic==='confirmation'?'confirmation':'reminder',
@@ -557,10 +569,19 @@ export async function listOutbound({client}:Scope,filter:{bookingId?:string|unde
   return {messages:rows.slice(0,limit).map(outboundOf),nextCursor:rows.length>limit?cursorOf(rows[limit-1]!):null};
 }
 export async function cancelOutbound({client}:Scope,id:string):Promise<OutboundMessage>{
-  await client.query(`update lumin.outbound_messages set state='cancelled',problem='CANCELLED',finished_at=clock_timestamp(),address=null where id=$1 and state='queued'`,[id]);
+  // One whose answer got lost may have arrived. Then "cancelled" would not be true.
+  await client.query(`update lumin.outbound_messages set state=case when maybe_sent then 'unconfirmed' else 'cancelled' end,
+    problem=case when maybe_sent then 'UNKNOWN_OUTCOME' else 'CANCELLED' end,finished_at=clock_timestamp(),address=null where id=$1 and state='queued'`,[id]);
   const row=(await client.query('select * from lumin.outbound_messages where id=$1',[id])).rows[0];
   if(!row)throw new AssistantRefused('NOT_FOUND');
   return outboundOf(row);
+}
+/** How many more messages may leave within a day, for the business and for each address. What waits or is being sent counts as well. */
+export async function messagesLeft({client}:Scope,channel:'email'|'sms',addresses:readonly string[],tools:AddressTools,limits:{perAddress:number;perBusiness:number}):Promise<{business:number;people:number[]}>{
+  const {rows}=await client.query(`select address_hash as hash,count(*)::integer as n from (select address_hash from lumin.outbound_messages where state in ('queued','sending')
+    union all select address_hash from lumin.outbound_messages where state in ('sent','unconfirmed') and finished_at>clock_timestamp()-interval '24 hours') used group by 1`);
+  const used=new Map(rows.map(row=>[row.hash as string,row.n as number])),left=(limit:number,n=0)=>Math.max(0,limit-n);
+  return {business:left(limits.perBusiness,rows.reduce((sum,row)=>sum+row.n,0)),people:addresses.map(address=>left(limits.perAddress,used.get(tools.hash(channel,address))))};
 }
 export async function suppressedAddresses({client}:Scope,channel:'email'|'sms',addresses:readonly string[],tools:AddressTools):Promise<string[]>{
   const hashes=new Map(addresses.map(address=>[tools.hash(channel,address),address]));

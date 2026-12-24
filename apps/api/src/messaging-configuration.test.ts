@@ -19,7 +19,11 @@ describe('the switches for sending messages',()=>{
       [{...ON,BOOKING_LUMIN_EMAIL_FROM:'a@b.example'},'RESEND_API_KEY is missing.'],[{...ON,...EMAIL,BOOKING_LUMIN_EMAIL_FROM:'secret address'},'BOOKING_LUMIN_EMAIL_FROM does not look right.'],
       [{...ON,...SMS,TWILIO_ACCOUNT_SID:'secret'},'TWILIO_ACCOUNT_SID does not look right.'],[{...ON,...SMS,BOOKING_LUMIN_SMS_COUNTRIES:''},'BOOKING_LUMIN_SMS_COUNTRIES is missing.'],
       [{...ON,...SMS,BOOKING_LUMIN_SMS_COUNTRIES:'secret'},'BOOKING_LUMIN_SMS_COUNTRIES does not look right.'],[{...ON,...SMS,TWILIO_AUTH_TOKEN:''},'TWILIO_AUTH_TOKEN is missing.'],
-      [{...ON,BOOKING_LUMIN_MESSAGING_SIMULATED:'1'},'BOOKING_LUMIN_MESSAGING_SIMULATED is for staging only.']] as [Record<string,string>,string][]){
+      // A test switch that is not understood must never mean that real people are written to.
+      ...['true','yes','on','TRUE','1.0'].map(value=>[{...ON,...EMAIL,BOOKING_LUMIN_MESSAGING_SIMULATED:value},'BOOKING_LUMIN_MESSAGING_SIMULATED has to be 1, or empty.']),
+      [{BOOKING_LUMIN_MESSAGING:'on',...EMAIL},'BOOKING_LUMIN_MESSAGING has to be 1, or empty.'],
+      [{...ON,...EMAIL,BOOKING_LUMIN_MESSAGES_PER_DAY:'9999999'},'BOOKING_LUMIN_MESSAGES_PER_DAY has to be a whole number from 1 to 1000000.'],
+      [{...ON,BOOKING_LUMIN_MESSAGING_SIMULATED:' 1 '},'BOOKING_LUMIN_MESSAGING_SIMULATED is for staging only.']] as [Record<string,string>,string][]){
       let message='';
       try{read(env);}catch(error){message=(error as Error).message;}
       expect(message).toContain(problem);

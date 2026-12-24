@@ -118,6 +118,13 @@ async function book(owner:Owner,serviceId:string,answers:(date:string)=>Record<s
 
 const TYPES:BusinessType[]=['HOUSEKEEPING','JUNK_REMOVAL','AUTO_DETAILING','VEHICLE_RENTAL','TOURS_EXPERIENCES','EQUIPMENT_RENTAL','EVENT_RENTAL'];
 const only=process.env.ONLY?.split(','),done:{owner:Owner;serviceId:string;reference:string|null}[]=[];
+assert.deepEqual(only?.filter(name=>!TYPES.includes(name as BusinessType))??[],[],'every name in ONLY is a kind of business');
+/** A time the server offers for this booking on another day. */
+async function freeTime(owner:Owner,booking:string,day:string){
+  const times=await use(owner,'find_new_times',{booking,dates:[day]}),start=JSON.stringify(times).match(new RegExp(day+'T\\d{2}:\\d{2}'))?.[0];
+  assert.ok(start,owner.type+' offers another day: '+JSON.stringify(times).slice(0,600));
+  return start;
+}
 for(const type of TYPES.filter(item=>!only||only.includes(item))){
   const owner=await newBusiness(type);
   assert.equal((await service.setup(owner.actor,owner.tenant)).steps.find(step=>step.key==='services')!.state,'todo');
@@ -142,6 +149,12 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   assert.deepEqual(priced.steps.map(step=>step.kind),['inventory.service','journey.publish','website.install'],type);
   assert.deepEqual((await use(owner,'get_booking_form',{})).services.filter((item:{id:string})=>item.id===serviceId).map((item:{form:string;website:string})=>[item.form,item.website]),[['published',SITE]]);
   await change(owner,'propose_automatic_messages',{confirmation_email:'on',reminders:[{before:'1 day',email:'on'}]});
+  // Out of service and back again. Its service, its form and its website come back with it.
+  const online=async()=>(await use(owner,'get_booking_form',{})).services.map((item:{form:string;website:string})=>[item.form,item.website]),before=await online();
+  const unit={unit_id:String((await use(owner,'get_catalog',{})).units[0].id)};
+  await change(owner,'propose_unit_changes',{changes:[{...unit,maintenance:true}]});
+  await change(owner,'propose_unit_changes',{changes:[{...unit,maintenance:false}]});
+  assert.deepEqual(await online(),before,type);
 
   // Customers, except where the product itself cannot take a booking on a website.
   if(!onWebsite){done.push({owner,serviceId,reference:null});console.log('PASS '+type+' set up');continue;}
@@ -159,18 +172,16 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   const closing={what:'business',from:first.date,...(type==='VEHICLE_RENTAL'?{vehicles_may_stay_out:false}:{})};
   await use(owner,'propose_closure',closing,new RegExp(first.reference));
   // Cancel and tell the customer in one step.
-  await change(owner,'propose_booking_action',{booking:first.reference,action:'cancel',tell_customer:{channel:'email',subject:'Cancelled',text:'Hello {{customerName}}, we have to cancel {{bookingReference}}.'}});
+  await change(owner,'propose_booking_action',{booking:first.reference,action:'cancel',tell_customer:{channel:'email',language:'en',subject:'Cancelled',text:'Hello {{customerName}}, we have to cancel {{bookingReference}}.'}});
   const mail=await row(`select o.booking_state,o.body,b.state,b.reference from lumin.outbound_messages o join public.bookings b on b.id=o.booking_id where o.tenant_id=$1 and o.approved_by is not null`,[owner.tenant]);
   assert.deepEqual([mail.booking_state,mail.state,mail.reference],['cancelled','cancelled',first.reference]);
   assert.match(mail.body,/^Hello Maria Lopez, we have to cancel LMN-/);
   await change(owner,'propose_closure',closing);
   // Move the other one to a time the server offers.
-  const day=new Date(Date.parse(second.date)+7*86400000).toISOString().slice(0,10),times=await use(owner,'find_new_times',{booking:second.reference,dates:[day]});
-  const start=JSON.stringify(times).match(new RegExp(day+'T\\d{2}:\\d{2}'))?.[0];
-  assert.ok(start,type+' offers another day: '+JSON.stringify(times).slice(0,600));
-  await change(owner,'propose_booking_action',{booking:second.reference,action:'move',new_start:start,tell_customer:{channel:'sms',text:'New time: {{slotDate}}, {{slotTime}}.'}});
+  const day=new Date(Date.parse(second.date)+7*86400000).toISOString().slice(0,10),start=await freeTime(owner,second.reference,day);
+  await change(owner,'propose_booking_action',{booking:second.reference,action:'move',new_start:start,tell_customer:{channel:'sms',language:'en',text:'New time: {{slotDate}}, {{slotTime}}.'}});
   assert.match((await row(`select body from lumin.outbound_messages where tenant_id=$1 and channel='sms'`,[owner.tenant])).body,/^Sample .*: New time: .*Call \+13055550100/);
-  await change(owner,'propose_message',{channel:'email',subject:'See you',text:'See you on {{slotDate}}.',bookings_on:{date:day}});
+  await change(owner,'propose_message',{channel:'email',language:'en',subject:'See you',text:'See you on {{slotDate}}.',bookings_on:{date:day}});
   const sales=await use(owner,'get_sales',{from:'2026-01-01',to:'2027-12-31'});
   assert.match(JSON.stringify(sales),/simulated/i);
   done.push({owner,serviceId,reference:second.reference});
@@ -193,11 +204,17 @@ const outbox=async()=>(await pool.query("select coalesce(automatic,'approved')||
 const booked=done.filter(item=>item.reference).length;
 runtime.start();
 for(let wait=0;wait<150&&!(await outbox()).some(line=>line.startsWith('confirmation'))||(await outbox()).some(line=>/queued|sending/.test(line));wait++)await new Promise(resolve=>setTimeout(resolve,200));
-if(booked)assert.deepEqual(await outbox(),['approved email sent '+booked*2,'approved sms sent '+booked,'confirmation email sent '+booked]);
+const sent=booked?['approved email sent '+booked*2,'approved sms sent '+booked,'confirmation email sent '+booked]:[];
+assert.deepEqual(await outbox(),sent);
+// Moving a booking after its confirmation has left does not confirm it a second time.
+for(const {owner,reference} of done)if(reference){
+  const read=async()=>(await row('select slot_start from public.bookings where tenant_id=$1 and reference=$2',[owner.tenant,reference])).slot_start as Date,before=await read();
+  await change(owner,'propose_booking_action',{booking:reference,action:'move',new_start:await freeTime(owner,reference,new Date(before.getTime()+7*86400000).toISOString().slice(0,10))});
+  assert.ok((await read()).getTime()>before.getTime(),owner.type+' was moved');
+}
+assert.deepEqual((await row('select lumin.due_automatic_messages(100) as due',[])).due.filter((item:{automatic:string})=>item.automatic==='confirmation'),[]);
 await runtime.stop();
-// Moving a booking later does not confirm it a second time.
-await pool.query("update public.bookings set slot_start=slot_start+interval '1 hour',slot_end=slot_end+interval '1 hour' where state='confirmed'").catch(()=>undefined);
-assert.deepEqual((await pool.query('select lumin.due_automatic_messages(100) as due')).rows[0].due.filter((item:{automatic:string})=>item.automatic==='confirmation'),[]);
+assert.deepEqual(await outbox(),sent);
 console.log('PASS '+booked*4+' emails and texts left once, as they were approved');
 assert.deepEqual(reports.filter(event=>!['assistant_turn_finished','outbound_message'].includes((event as {event:string}).event)),[]);
 if(!only)console.log('PASS the assistant runs all seven kinds of business on a real database');

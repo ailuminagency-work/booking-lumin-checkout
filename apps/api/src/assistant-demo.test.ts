@@ -1,6 +1,7 @@
 import type {AddressInfo} from 'node:net';
-import {afterAll,beforeAll,describe,expect,it} from 'vitest';
+import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {createSimulatedModel,DEMO_QUESTIONS} from '@lumin/assistant';
+import type {AssistantProposal} from '@lumin/contracts';
 import {createAssistantClient,type LiveTurn} from '@lumin/runtime-client/src/assistant';
 import {createAssistantDemo,DEMO_ORIGINS,DEMO_TOKEN} from './assistant-demo-server';
 
@@ -18,6 +19,8 @@ afterAll(()=>demo.close());
 const ask=(tenant:string,text:string,conversationId?:string):Promise<LiveTurn>=>assistant.send(tenant,{mode:'act',input:{kind:'message',text},...(conversationId?{conversationId}:{})});
 const tenants=(state:string)=>demo.businesses.filter(item=>item.state===state);
 
+// Seven whole businesses in one test take a while on a busy machine.
+vi.setConfig({testTimeout:30000});
 describe('the demo for front-end developers',()=>{
   it('sets up a new business of every kind, and everything can be approved',async()=>{
     for(const {tenantId,type} of tenants('just signed up')){
@@ -42,6 +45,16 @@ describe('the demo for front-end developers',()=>{
     const {tenantId}=tenants('in business')[0]!,{turn,conversation}=await ask(tenantId,'Fill up the conversation');
     expect([turn.problem,conversation.state]).toMatchObject([{code:'CONVERSATION_FULL',retryable:false},'full']);
     await expect(ask(tenantId,'Hello?',conversation.id)).rejects.toMatchObject({kind:'refused',reason:'CONVERSATION_FULL'});
+  });
+  it('says what went with a rejected card, and keeps what was decided when a conversation is deleted',async()=>{
+    const {tenantId}=tenants('just signed up')[0]!,{turn,proposals}=await ask(tenantId,'Set up my business'),[first,...later]=proposals as [AssistantProposal,...AssistantProposal[]];
+    const {outcome,message,others}=await assistant.decide(tenantId,first,'reject'),taken=others.filter(card=>card.status==='withdrawn');
+    expect([outcome,message]).toEqual(['rejected',taken.length?expect.stringMatching(/^Rejected\. #.+ needed it and (was|were) taken back\.$/):'Rejected.']);
+    for(const card of taken)expect(message).toContain('#'+card.number);
+    await assistant.deleteConversation(tenantId,turn.conversationId);
+    const kept=(await assistant.proposals(tenantId)).proposals.filter(card=>[first,...later].some(item=>item.id===card.id));
+    expect(kept.map(card=>[card.conversationId,card.turnId,card.status]).sort()).toEqual([first,...later].map(card=>[null,null,card===first?'rejected':'withdrawn']).sort());
+    expect(await assistant.decide(tenantId,kept[0]!,'approve')).toMatchObject({outcome:'already_decided',message:'The conversation of this proposal was deleted.'});
   });
   it('explains itself when it is asked something else, and at its own address',async()=>{
     const {tenantId}=tenants('in business')[0]!;

@@ -23,12 +23,35 @@ export function databaseRecords(options:{
   report?:(event:ApprovalEvent)=>void;
 }){
   const {pool,messaging}=options,approvals=createApprovals(options);
+  /**
+   * Reading all bookings of a business locks that business and keeps this
+   * process busy for a moment. So all answers together do it one after the
+   * other, and customers in checkout get their turn in between.
+   */
+  let lane:Promise<unknown>=Promise.resolve();
+  const inTurn=<Input extends unknown[],T>(work:(...input:Input)=>Promise<T>)=>(...input:Input):Promise<T>=>{
+    const next=lane.then(()=>work(...input));
+    lane=next.catch(()=>undefined);
+    return next;
+  };
+  function patient(port:WritePort):WritePort{
+    const {settings,inventory,calendar,operations,journey,website,notifications}=port;
+    return {...port,
+      ...(settings?{settings:{...settings,read:inTurn(settings.read)}}:{}),
+      ...(inventory?{inventory:{...inventory,read:inTurn(inventory.read)}}:{}),
+      ...(calendar?{calendar:{...calendar,read:inTurn(calendar.read),check:inTurn(calendar.check)}}:{}),
+      ...(operations?{operations:{...operations,read:inTurn(operations.read),preview:inTurn(operations.preview)}}:{}),
+      ...(journey?{journey:{...journey,read:inTurn(journey.read)}}:{}),
+      ...(website?{website:{...website,read:inTurn(website.read)}}:{}),
+      ...(notifications?{notifications:{...notifications,read:inTurn(notifications.read)}}:{}),
+    };
+  }
   return (actor:string,tenant:string)=>{
     const own=<T>(work:(scope:Scope)=>Promise<T>)=>scoped(pool,actor,tenant,work);
     return {
-      port:():WritePort=>completePort(options.owner(pool,actor,tenant),own,messaging),
+      port:():WritePort=>patient(completePort(options.owner(pool,actor,tenant),own,messaging)),
       summary:(limits:UsageLimits)=>own(async scope=>
-        ({business:scope.business,profile:await readProfile(scope),usage:await readUsage(scope,limits.month),dayIsFull:await dayIsFull(scope,limits.day),waiting:await countWaiting(scope)})),
+        ({business:scope.business,profile:await readProfile(scope),usage:await readUsage(scope,limits.month),dayIsFull:await dayIsFull(scope,limits),waiting:await countWaiting(scope)})),
       saveSettings:(input:SaveAssistantSettings)=>own(scope=>saveSettings(scope,input)),
 
       conversations:(cursor:string|null)=>own(scope=>listConversations(scope,cursor)),
@@ -39,15 +62,15 @@ export function databaseRecords(options:{
       start:(input:StartAssistantTurn,start:StartOptions)=>own(async scope=>({business:scope.business,...await startTurn(scope,input,start)})),
       turn:(id:string)=>own(scope=>readTurn(scope,id)),
       requestStop:(id:string)=>own(scope=>requestStop(scope,id)),
-      reserve:(units:number,limits:UsageLimits)=>own(scope=>reserveUsage(scope,units,limits)),
+      reserve:(run:TurnRun,units:number,limits:UsageLimits)=>own(scope=>reserveUsage(scope,run,units,limits)),
       record:(run:TurnRun,step:TurnStep)=>own(scope=>recordStep(scope,run,step)),
       renew:(run:TurnRun,progress:Pick<TurnStep,'reply'|'activities'>)=>own(scope=>renewLease(scope,run,progress)),
       finish:(run:TurnRun,outcome:TurnOutcome)=>own(scope=>finishTurn(scope,run,outcome)),
       fail:(run:TurnRun)=>own(scope=>failTurn(scope,run)),
 
       states:(run:TurnRun):Promise<ProposalState[]>=>own(async scope=>(await proposalRows(scope,run.conversationId)).map(stateOf)),
-      propose:(run:TurnRun,call:string,prepared:PreparedProposal,ref:string|null,replaces:string|null,outdated:readonly string[])=>
-        own(scope=>storeProposal(scope,run,call,prepared,ref,replaces,outdated)),
+      propose:(run:TurnRun,call:string,prepared:PreparedProposal,ref:string|null,replaces:string|null,outdated:readonly string[],basis:readonly string[])=>
+        own(scope=>storeProposal(scope,run,call,prepared,ref,replaces,outdated,basis)),
       withdraw:(run:TurnRun,number:number)=>own(scope=>withdrawProposal(scope,run,number)),
       proposals:(filter:{waiting:boolean;cursor:string|null})=>own(scope=>listProposals(scope,filter)),
       proposal:(id:string):Promise<AssistantProposal>=>own(scope=>readProposal(scope,id)),

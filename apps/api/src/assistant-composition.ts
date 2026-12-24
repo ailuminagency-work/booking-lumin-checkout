@@ -66,9 +66,11 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
     // A database that is away is reported by the health check, and may be back for the next question.
     if(!client)return;
     const missing='The migrations 0177 to 0179 are missing.',said=(problem:string)=>log({event:'assistant_database_not_ready',problem});
+    let allowed=false;
     try{
       await client.query('begin');
       await client.query('set local role lumin_assistant');
+      allowed=true;
       // Asked in that role, because a login without inherited rights cannot look into the schema itself.
       const {rows}=await client.query("select to_regclass('lumin.outbound_messages') is not null as ready");
       if(!rows[0].ready)said(missing);
@@ -77,8 +79,8 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
     }catch(error){
       client.release(true);
       const {code}=error as {code?:unknown};
-      // 22023: there is no such role.
-      said(code==='22023'?missing:code==='42501'?'The login of DATABASE_URL may not use the role lumin_assistant. Grant it: grant lumin_assistant to that login.':describe(error));
+      // 22023: there is no such role. After it was accepted, 42501 is about the tables: the role comes from another database of this server.
+      said(code==='22023'||code==='42501'&&allowed?missing:code==='42501'?'The login of DATABASE_URL may not use the role lumin_assistant. Grant it: grant lumin_assistant to that login.':describe(error));
     }
   }
   return {

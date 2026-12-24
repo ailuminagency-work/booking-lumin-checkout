@@ -102,6 +102,12 @@ export function readOnly(port:WritePort):ReadPort{
     [part,Object.fromEntries(Object.entries(functions).filter(([name])=>!Object.hasOwn(CHANGES,name)))])) as unknown as ReadPort;
 }
 
+/** The reader cuts a long list after 400 characters, also in the middle of a price. Half of a price is a wrong one. */
+function wholeWords(value:string):string{
+  if(value.length<398)return value;
+  const item=value.lastIndexOf(' / ');
+  return value.slice(0,item>200?item:value.lastIndexOf(' '))+' … (the page has more)';
+}
 /** What a page says about the business itself. The kind of business is a guess of ours, and colours belong to the look. */
 const QUOTED=['name','contact','location','offerings','pricing'] as const;
 /**
@@ -123,7 +129,7 @@ export function websitePages(dependencies?:Parameters<typeof createStyleDiscover
     async facts(url,owner){
       count(owner,'facts:',5);
       const {websiteUrl,facts}=await readPage(url);
-      return {url:websiteUrl,facts:QUOTED.flatMap(key=>facts.filter(fact=>fact.key===key).map(({value})=>({key,label:ownerSetupFactLabels[key],value})))};
+      return {url:websiteUrl,facts:QUOTED.flatMap(key=>facts.filter(fact=>fact.key===key).map(({value})=>({key,label:ownerSetupFactLabels[key],value:wholeWords(value)})))};
     },
   };
 }

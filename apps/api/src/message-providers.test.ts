@@ -30,7 +30,11 @@ describe('email',()=>{
   ])('answer %i %j',async(status,body,outcome)=>{expect(await server(status,body).email()).toEqual(outcome);});
   it('waits as long as the provider asks, and repeats when the answer got lost',async()=>{
     expect(await server(429,{name:'rate_limit_exceeded'},{'retry-after':'7'}).email()).toEqual({outcome:'retry',seconds:7});
-    for(const error of [failure('ECONNREFUSED'),failure('ECONNRESET'),new DOMException('late','TimeoutError')])expect(await broken(error).email!.send(email)).toEqual({outcome:'retry',seconds:60});
+    expect(await broken(failure('ECONNREFUSED')).email!.send(email)).toEqual({outcome:'retry',seconds:60});
+    // Safe to repeat with the same key, but nobody knows whether it arrived.
+    for(const error of [failure('ECONNRESET'),new DOMException('late','TimeoutError')])expect(await broken(error).email!.send(email)).toEqual({outcome:'retry',seconds:60,lost:true});
+    for(const [status,body] of [[504,''],[200,'<html>a proxy</html>']] as const)expect(await server(status,body).email()).toEqual({outcome:'retry',seconds:60,lost:true});
+    expect(await server(200,{id:''}).email()).toEqual({outcome:'sent',providerMessageId:null});
   });
 });
 
@@ -49,7 +53,11 @@ describe('texts',()=>{
     [500,{},{outcome:'unknown'}],[503,'',{outcome:'unknown'}],
   ])('answer %i %j',async(status,body,outcome)=>{expect(await server(status,body).sms()).toEqual(outcome);});
   it('are repeated only when it is certain that nothing left',async()=>{
-    for(const reason of ['ECONNREFUSED','ENOTFOUND','EAI_AGAIN','UND_ERR_CONNECT_TIMEOUT'])expect(await broken(failure(reason)).sms!.send(text)).toEqual({outcome:'retry',seconds:60});
+    const early=[...['ECONNREFUSED','ENOTFOUND','EAI_AGAIN','ENETUNREACH','UND_ERR_CONNECT_TIMEOUT','CERT_HAS_EXPIRED'].map(failure),
+      Object.assign(new TypeError('fetch failed'),{cause:Object.assign(new AggregateError([Object.assign(new Error('x'),{code:'ETIMEDOUT',syscall:'connect'})]),{code:'ETIMEDOUT'})}),
+      Object.assign(new TypeError('fetch failed'),{cause:Object.assign(new Error('Client network socket disconnected before secure TLS connection was established'),{code:'ECONNRESET'})})];
+    for(const error of early)expect(await broken(error).sms!.send(text)).toEqual({outcome:'retry',seconds:60});
+    expect(await server(200,'<html>a proxy</html>').sms()).toEqual({outcome:'unknown'});
     for(const error of [failure('ECONNRESET'),failure('UND_ERR_SOCKET'),new DOMException('late','TimeoutError'),new Error('?')])expect(await broken(error).sms!.send(text)).toEqual({outcome:'unknown'});
   });
 });

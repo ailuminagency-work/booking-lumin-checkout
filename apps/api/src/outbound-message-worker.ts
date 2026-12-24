@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
 import {automaticMessage,DueMessage,type AutomaticMessage} from '@lumin/assistant';
 import {describe} from './assistant-approvals';
+import {isTransient} from './assistant-store';
 import {messageProviders,type MessageProvider,type ReadyMessage,type SendOutcome} from './message-providers';
 import type {MessagingConfiguration} from './messaging-configuration';
 
@@ -38,10 +39,11 @@ export function createOutboundMessageWorker(pool:Pick<Pool,'connect'>,messaging:
 }):OutboundMessageWorker{
   const {log}=options,serving=options.serving??(()=>true),now=options.now??Date.now,providers=options.providers??(messaging?messageProviders(messaging):{email:null,sms:null});
   const paused:Record<Channel,number>={email:0,sms:0},reported=new Map<string,number>();
-  let stopping=false,nextPlan=0,nextErase=0,timer:ReturnType<typeof setTimeout>|undefined,running:Promise<void>|null=null,wake=()=>{};
+  let stopping=false,nextPlan=0,nextErase=0,timer:ReturnType<typeof setTimeout>|undefined,running:Promise<void>|null=null;
+  const pauses=new Set<()=>void>();
   const rest=options.rest??(ms=>new Promise<void>(resolve=>{
-    const done=setTimeout(resolve,ms),before=wake;
-    wake=()=>{clearTimeout(done);resolve();before();};
+    const end=()=>{clearTimeout(over);pauses.delete(end);resolve();},over=setTimeout(end,ms);
+    pauses.add(end);
   }));
 
   async function database<T>(call:string,values:readonly unknown[]):Promise<T>{
@@ -63,7 +65,7 @@ export function createOutboundMessageWorker(pool:Pick<Pool,'connect'>,messaging:
     // A provider that is down for an hour must not cost anybody a message: 1, 4, 16 and 60 minutes.
     const later=(seconds:number)=>Math.min(3600,Math.max(seconds,60*4**(message.attempts-1)));
     const [outcome,problem,seconds]:[string,string|null,number|null]=result.outcome==='sent'?['sent',null,null]
-      :result.outcome==='retry'?['retry',null,later(result.seconds)]
+      :result.outcome==='retry'?['retry',result.lost?'UNKNOWN_OUTCOME':null,later(result.seconds)]
       :result.outcome==='account'?message.attempts<LAST_ATTEMPT?['retry',null,later(PAUSE/1000)]:['failed','SENDER_REJECTED',null]
       :result.outcome==='unknown'?['unconfirmed','UNKNOWN_OUTCOME',null]:['failed',result.problem,null];
     // Losing the outcome of a text would leave it in doubt forever, so a short failure of the database is waited for.
@@ -118,9 +120,11 @@ export function createOutboundMessageWorker(pool:Pick<Pool,'connect'>,messaging:
       const [message,problem]=finished(item),queue=(words:object,why:string|null)=>database('lumin.queue_automatic_message($1::jsonb,$2)',[JSON.stringify(words),why]);
       try{await queue(message,problem);}
       catch(error){
-        if(!/^2[23]/.test(String((error as {code?:unknown}).code)))throw error;
+        const {bookingId}=item as DueMessage,code=(error as {code?:unknown}).code;
+        // A business that is locked right now gets its turn in a minute. The others do not wait for it.
+        if(isTransient(code)&&!/^(?:08|57P)/.test(String(code)))continue;
+        if(!/^2[23]/.test(String(code)))throw error;
         // One message that cannot be stored must never hold up everybody else's. It is recorded without its words.
-        const {bookingId}=item as DueMessage;
         log({event:'outbound_worker_failed',part:'automatic',bookingId,error:describe(error)});
         await queue({...message,...WITHOUT_WORDS,subject:(item as DueMessage).channel==='email'?'-':null},'REFUSED');
       }
@@ -154,6 +158,6 @@ export function createOutboundMessageWorker(pool:Pick<Pool,'connect'>,messaging:
   return {
     tick,
     start(){if(!timer&&!stopping)again();},
-    async stop(){stopping=true;clearTimeout(timer);wake();await running;},
+    async stop(){stopping=true;clearTimeout(timer);for(const end of [...pauses])end();await running;},
   };
 }

@@ -277,11 +277,11 @@ describe('the port of a running model',()=>{
   it('can look at everything and change nothing',async()=>{
     const {calls,areas}=fakes(),nothing=async()=>{throw new Error('not here');};
     const whole={...ownerPort(areas,OWNER,BUSINESS,looking),snapshot:{read:nothing},notes:{list:async()=>[],save:nothing,remove:nothing},
-      messages:{status:nothing,sender:nothing,smsAllowed:nothing,suppressed:nothing,list:nothing,queue:nothing}} as unknown as WritePort;
+      messages:{status:nothing,sender:nothing,smsAllowed:nothing,suppressed:nothing,left:nothing,list:nothing,queue:nothing}} as unknown as WritePort;
     const port=readOnly(whole) as unknown as ReturnType<typeof portOf>;
     expect(Object.fromEntries(Object.entries(port).map(([area,functions])=>[area,Object.keys(functions).sort().join(' ')]))).toEqual({
       settings:'read',inventory:'read',calendar:'check departures obstacle read',operations:'preview read',journey:'read',
-      website:'facts originEnabled read siteEnabled style',notifications:'read',snapshot:'read',notes:'list',messages:'list sender smsAllowed status suppressed'});
+      website:'facts originEnabled read siteEnabled style',notifications:'read',snapshot:'read',notes:'list',messages:'left list sender smsAllowed status suppressed'});
     await port.journey!.read!('service');
     expect(calls).toEqual([{name:'journey.read',args:[OWNER,BUSINESS,'service']}]);
     // The port it was made from is not touched. An approval still needs it.
