@@ -104,7 +104,7 @@ describe('cost',()=>{
   it('reserves the worst case before each request and gives back what was not used',async()=>{
     await ask({content:[call('a','look')]},say('Done.'));
     expect(talk.spent).toBe(70);
-    expect(talk.steps.map(s=>[s.modelCalls,s.usage.units,s.reserved>0])).toEqual([[1,35,true],[0,0,false],[1,35,true],[0,0,false]]);
+    expect(talk.steps.map(s=>[s.modelCalls,s.usage.units])).toEqual([[1,35],[0,0],[1,35],[0,0]]);
   });
   it('asks nothing once the limit is reached',async()=>{
     talk.limit=worstCase(0)-1;

@@ -9,7 +9,7 @@ import {namedBookings,openBookings} from '../impact';
 import {defineKind,type Kind} from '../kinds';
 import {percentLabel,priceLabel} from '../money';
 import type {BusinessView} from '../state';
-import {durationLabel} from '../time';
+import {durationLabel,instantLabel} from '../time';
 import type {Json} from '../types';
 
 /** Services, units (cars, boats, crews, bays, equipment) and categories: how they read, what the server allows, and their commands. */
@@ -28,11 +28,21 @@ export function listed(items:readonly {name:string}[],max=6):string{
 export const counted=(count:number,what:string)=>count+' '+what+(count===1?'':'s');
 /** Names are compared the way the product does it. */
 export const fold=(name:string)=>name.normalize('NFKC').toLowerCase().trim();
-/** The name of something that is linked. Two with the same name are numbered, so that a change from one to the other can be seen. */
-export function nameIn(list:readonly {id:string;name:string}[],id:string|null|undefined):string|null{
+/** The name of something that is linked. Two with the same name have their plate or a number, so that a change from one to the other can be seen. */
+export function nameIn(list:readonly {id:string;name:string;vehicle?:InventoryVehicle|null}[],id:string|null|undefined):string|null{
   if(!id)return null;
   const item=list.find(entry=>entry.id===id),twins=list.filter(entry=>entry.name===item?.name);
-  return !item?'Unknown':twins.length>1?item.name+' ('+(twins.indexOf(item)+1)+')':item.name;
+  return !item?'Unknown':twins.length>1?item.name+' ('+(item.vehicle?.plate??twins.indexOf(item)+1)+')':item.name;
+}
+type Named={name:string}&Partial<Pick<Unit,'kind'|'vehicle'|'locationId'|'categoryId'>&Pick<Service,'rental'|'resourceId'>>;
+/** A name on a card. If another service or unit has the same, with what tells them apart: the plate, or else the location, the category or the unit. */
+export function nameOnCard(inventory:OwnerInventory,item:Named&{id:string|null}):string{
+  const list:readonly (Named&{id:string})[]='kind' in item?inventory.resources:'rental' in item?inventory.services:inventory.categories;
+  const own=fold(item.name),twins=list.filter(other=>other.id!==item.id&&fold(other.name)===own);
+  const marks=(one:Named)=>[one.vehicle?.plate,nameIn(inventory.locations,one.locationId),nameIn(inventory.categories,one.categoryId),
+    nameIn(inventory.resources,one.resourceId)];
+  const mark=twins.length?marks(item).find((text,index)=>text&&twins.every(twin=>marks(twin)[index]!==text)):null;
+  return mark?item.name+' ('+mark+')':nameIn(list,item.id)??item.name;
 }
 
 /** What a service uses: one unit, or any unit of a category. */
@@ -61,14 +71,16 @@ const period=(minutes:number)=>({60:'hour',1440:'day',10080:'week'} as Record<nu
 /** What the price is for depends on the type of service: a visit, a guest, a whole group, or a day. */
 export const pricePer=(service:Pick<Service,'mode'|'rental'>)=>service.rental?period(service.rental.periodMinutes)
   :service.mode==='SCHEDULED_CAPACITY'?'guest':service.mode==='EXCLUSIVE_RESOURCE_SLOT'?'group':null;
-export const answerWords=(question:InventoryQuestion,currency:string)=>
+export const answerWords=(question:InventoryQuestion,currency:string,once='')=>
   ({quantity:'a number',multi_choice:'several answers possible',single_choice:'one answer'})[question.kind]+
   (question.kind==='quantity'||question.unitPrice||question.minQty||question.maxQty!==1
-    ?' from '+question.minQty+' to '+question.maxQty+(question.unitPrice?', '+priceLabel(question.unitPrice,currency)+' each':''):'')+
+    ?' from '+question.minQty+' to '+question.maxQty+(question.unitPrice?', '+priceLabel(question.unitPrice,currency)+' each'+once:''):'')+
   (question.required?', required':', optional');
 
 function describeService(service:Service,inventory:OwnerInventory):Description{
   const money=(amount:number)=>priceLabel(amount,inventory.currency),{rental,detailing}=service,per=pricePer(service);
+  // Beside a price per day or guest it would look as if this were charged for each of them too.
+  const once=per?', once per booking':'';
   const outline=service.mode==='RESERVATION_GROUP',guests=service.mode==='SCHEDULED_CAPACITY'||service.mode==='EXCLUSIVE_RESOURCE_SLOT';
   return [
     ['Name',service.name],['Type',SERVICE_TYPES[service.mode]],['Description',service.description||null],
@@ -78,16 +90,17 @@ function describeService(service:Service,inventory:OwnerInventory):Description{
     ['Duration',outline&&!service.durationMinutes||rental?.periodMinutes===service.durationMinutes?null:durationLabel(service.durationMinutes)],
     ['Guests at most',guests||service.capacity!==1?String(service.capacity):null],
     ['Shortest rental',rental&&durationLabel(rental.minPeriods*rental.periodMinutes)],['Longest rental',rental&&durationLabel(rental.maxPeriods*rental.periodMinutes)],
-    ['Deposit',rental?.depositAmount?money(rental.depositAmount):null],
+    ['Deposit',rental?.depositAmount?money(rental.depositAmount)+', paid on top when booking, and you pay it back':null],
     ['Where',detailing&&WHERE[detailing.serviceMode]],['Service area',detailing?.serviceArea||null],
     ['Travel fee',detailing?.mobileSurcharge?money(detailing.mobileSurcharge):null],
-    ...(detailing?.vehicles??[]).map(type=>['Vehicle type: '+type.label,percentLabel(type.multiplierBp)+' of the price'] as const),
+    ...(detailing?.vehicles??[]).map(type=>['Vehicle type: '+type.label,percentLabel(type.multiplierBp)+' of the whole price, extras and travel fee included'] as const),
     ['Location',nameIn(inventory.locations,service.locationId)],
     ['Uses',nameIn(inventory.resources,service.resourceId)],['Uses one of',nameIn(inventory.categories,service.categoryId)],
     ['Time between bookings',service.turnaroundMinutes?durationLabel(service.turnaroundMinutes):null],
-    ...service.addons.map(extra=>['Extra: '+extra.name,money(extra.price)] as const),
-    ...service.questions.flatMap(question=>[['Question: '+question.prompt,answerWords(question,inventory.currency)] as const,
-      ...question.choices.map(choice=>['Answer: '+question.prompt+' › '+choice.label,choice.priceDelta?'+ '+money(choice.priceDelta):'no extra charge'] as const)]),
+    ...service.addons.map(extra=>['Extra: '+extra.name,money(extra.price)+once] as const),
+    ...service.questions.flatMap(question=>[['Question: '+question.prompt,answerWords(question,inventory.currency,once)] as const,
+      ...question.choices.map(choice=>['Answer: '+question.prompt+' › '+choice.label,
+        choice.priceDelta?'+ '+money(choice.priceDelta)+once:'no extra charge'] as const)]),
     ['Status',status(service.active)],
   ];
 }
@@ -195,6 +208,10 @@ export function serviceProblem(inventory:OwnerInventory,service:Service):string|
 }
 function unitProblem(inventory:OwnerInventory,unit:Unit):string|null{
   const {plain,scope}=objection(inventory,'resource',{resource:unit}),users=servicesOf(inventory,unit),category=quoted(nameIn(inventory.categories,unit.categoryId)??'');
+  const wayOut=(link:string)=>'. First switch that off and take the '+link+' out of it, then change the unit, and then put it back.';
+  if(TEAMS[unit.kind]&&unit.mode==='exclusive'&&unit.capacity>1)
+    return (unit.categoryId?'Everything in the category '+category+' takes':'It takes')+' one booking at a time, so it has no number of jobs. '+
+      'To do more at the same time, add one '+UNIT_TYPES[unit.kind].toLowerCase()+' for each job.';
   if(plain)return plain;
   switch(scope){
     case 'Use a unique fleet identifier.':{
@@ -204,12 +221,11 @@ function unitProblem(inventory:OwnerInventory,unit:Unit):string|null{
     case 'Resources in this category must share a type, allocation mode and location.':
       return 'Everything in the category '+category+' has to be of the same type, at the same location and booked in the same way.';
     case 'Remove existing service requirements before changing this resource type, allocation mode or location.':
-      return 'It cannot get another location while it is used by '+listed(users)+
-        '. First switch that off and take the unit out of it, then move the unit, and then put it back.';
+      return 'It cannot get another location while it is used by '+listed(users)+wayOut('unit');
     case 'A linked category must retain at least one matching resource.':{
       const before=inventory.resources.find(other=>other.id===unit.id)!;
-      return 'It is the last unit in '+quoted(nameIn(inventory.categories,before.categoryId)!)+', which '+listed(servicesOf(inventory,before))+
-        ' needs. It has to stay in this category and at this location.';
+      return 'It is the last unit in '+quoted(nameIn(inventory.categories,before.categoryId)!)+', which is used by '+listed(servicesOf(inventory,before))+
+        wayOut('category');
     }
     case 'This resource change conflicts with a service requirement.':
       for(const service of users){
@@ -278,25 +294,29 @@ async function serviceBlocked(view:BusinessView,before:InventoryService,after:Se
     :has+'As long as there is one, this cannot change: '+fixed.map(([,words])=>words).join(', ')+'. Cancel what is left, or add a new service with the new '+
       'values and switch this one off later.';
 }
-/** Bookings that hold a unit: it is out, or reserved for them. The time to get it ready again counts, as in the database. */
-export async function holdersOf(view:BusinessView,unit:InventoryResource):Promise<{out:OperationBooking[];reserved:OperationBooking[]}>{
-  if(!view.has('operations'))return {out:[],reserved:[]};
+interface Holders {out:OperationBooking[];reserved:OperationBooking[];/** Over, but the unit is still being made ready until then. */over:OperationBooking[];readyAt:number}
+/** Bookings that hold a unit: it is out, reserved for them, or needs time after them, as in the database. */
+export async function holdersOf(view:BusinessView,unit:InventoryResource):Promise<Holders>{
+  if(!view.has('operations'))return {out:[],reserved:[],over:[],readyAt:0};
   const {bookings,now}=await view.operations(),{services}=await view.inventory(),schedules=view.has('calendar')?(await view.calendar()).schedules:[];
   const mine=bookings.filter(booking=>booking.resourceId===unit.id&&booking.state!=='cancelled').sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
   const out=mine.filter(booking=>booking.state==='confirmed'&&(booking.phase==='IN_USE'||booking.phase==='CHECKED_IN'&&booking.mode==='DATE_RANGE_RESOURCE'));
-  return {out,reserved:mine.filter(booking=>{
+  const held=mine.flatMap(booking=>{
     const policy=schedules.find(schedule=>schedule.scope==='service'&&schedule.targetId===booking.serviceId)?.policy;
     const pause=Math.max(unit.turnaroundMinutes,services.find(service=>service.id===booking.serviceId)?.turnaroundMinutes??0);
-    const minutes=pause+(policy?policy.cleanupMinutes+policy.travelMinutes:0),until=booking.turnaroundUntil;
-    return !out.includes(booking)&&(until?Date.parse(until):Date.parse(booking.end)+minutes*60000)>Date.parse(now);
-  })};
+    const minutes=pause+(policy?policy.cleanupMinutes+policy.travelMinutes:0),{turnaroundUntil,end,phase}=booking;
+    const until=turnaroundUntil?Date.parse(turnaroundUntil):Date.parse(end)+minutes*60000;
+    return out.includes(booking)||until<=Date.parse(now)?[]:[{booking,until,isOver:phase==='RETURNED'||phase==='COMPLETED'||Date.parse(end)<=Date.parse(now)}];
+  }),over=held.filter(({isOver})=>isOver);
+  return {out,reserved:held.filter(({isOver})=>!isOver).map(({booking})=>booking),over:over.map(({booking})=>booking),readyAt:Math.max(0,...over.map(({until})=>until))};
 }
 async function unitBlocked(view:BusinessView,before:InventoryResource,after:Unit):Promise<string|null>{
   if(same({...before,name:''},{...after,name:''}))return null;
-  const {out,reserved}=await holdersOf(view,before);
-  if(!out.length&&!reserved.length)return null;
+  const {out,reserved,over,readyAt}=await holdersOf(view,before);
+  if(![out,reserved,over].some(list=>list.length))return null;
   const {timezone}=await view.operations(),name=quoted(before.name);
   if(out.length)return name+' is out with a customer: '+namedBookings(out,timezone)+'. Until it is back, only its name can change.';
+  if(!reserved.length)return name+' is still being made ready after '+namedBookings(over,timezone)+'. This is possible from '+instantLabel(readyAt,timezone)+' on.';
   // A second crew does more. A boat with more seats is still one boat.
   const more=TEAMS[before.kind]&&before.capacity<after.capacity;
   return name+' is reserved: '+namedBookings(reserved,timezone)+'. As long as that is so, only its name can change. '+(more
@@ -334,6 +354,8 @@ function catalogKind<T extends Item>(spec:{
   /** What has to be settled before these fields can be set. */
   reads(fields:Fields):string[];
   touches?(fields:Fields):string[];
+  /** What this change takes along, besides the thing itself. */
+  writes?(id:string,fields:Fields):string[];
   problem(inventory:OwnerInventory,item:Draft<T>,before:T|null):string|null;
   /** Bookings the server protects from this change. */
   blocked?(view:BusinessView,before:T,after:Draft<T>):Promise<string|null>;
@@ -356,7 +378,7 @@ function catalogKind<T extends Item>(spec:{
   return defineKind<Command<T>,Json>({
     kind:`inventory.${spec.action}`,area:'catalog',object:spec.object,command:spec.command as z.ZodType<Command<T>>,
     creates:command=>command.id===null,
-    writes:command=>command.id===null?[]:[spec.object+':'+command.id],
+    writes:command=>command.id===null?[]:[spec.object+':'+command.id,...spec.writes?.(command.id,fields(command))??[]],
     touches:command=>['catalog',...spec.touches?.(fields(command))??[]],
     reads:command=>[...spec.reads(fields(command)),...(fixes(command)?['business']:command.id!==null&&spec.blocked?['bookings']:[])],
     // Of a change exactly what the card says, so whatever somebody else does in between either shows or does not matter.
@@ -368,11 +390,11 @@ function catalogKind<T extends Item>(spec:{
     },
     async show(command,_facts,view){
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command);
-      return {target:{id:command.id,name:(before??after).name},changes:rows(inventory,before,after)};
+      return {target:{id:command.id,name:nameOnCard(inventory,before??after)},changes:rows(inventory,before,after)};
     },
     async refusal(view,command){
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command),problem=spec.problem(inventory,after,before);
-      const name=quoted((before??after).name),labels=spec.describe(after,inventory).map(([field])=>field);
+      const name=quoted(nameOnCard(inventory,before??after)),labels=spec.describe(after,inventory).map(([field])=>field);
       if(new Set(labels).size!==labels.length)return name+': '+(problem??'Two questions or answers could not be told apart. Word them differently.');
       return problem?name+': '+problem:before&&spec.blocked?await spec.blocked(view,before,after):null;
     },
@@ -385,10 +407,10 @@ function catalogKind<T extends Item>(spec:{
     async apply({port,view,command,key}){
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command);
       const saved=await port.inventory!.write({action:spec.action,revision:inventory.revision,idempotencyKey:key,[spec.action]:after} as unknown as SaveOwnerInventory);
-      const item=items(saved).find(entry=>entry.id===saved.lastObjectId)!;
+      const item=items(saved).find(entry=>entry.id===saved.lastObjectId)!,name=quoted(nameOnCard(saved,item));
       return {object:{type:spec.object,id:item.id,name:item.name},lines:[before
-        ?'Changed '+quoted(item.name)+'. '+rows(saved,before,item as Draft<T>).map(change=>change.field+': '+(change.after??'removed')).join('. ')+'.'
-        :'Added the '+spec.object+' '+quoted(item.name)+'.']};
+        ?'Changed '+name+'. '+rows(saved,before,item as Draft<T>).map(change=>change.field+': '+(change.after??'removed')).join('. ')+'.'
+        :'Added the '+spec.object+' '+name+'.']};
     },
   });
 }
@@ -415,6 +437,8 @@ export const services=catalogKind<InventoryService>({
     return problem&&before?.active&&service.active&&serviceProblem(inventory,before)
       ?problem+' Put that right first, or switch the service off in the same change.':problem;
   },
+  // The form and the website stop with it. A card that brings them online and was written before has to be decided first.
+  writes:(service,fields)=>fields.active===false?['form:'+service,'website:'+service]:[],
   // Switching on and a new guest limit depend on units that the command does not name.
   reads:fields=>[...links(fields),...(!fields.mode&&(fields.active||fields.capacity)?['catalog']:[])],
   told:async(view,before,after)=>({frozen:(await frozenBookings(view,before,after)).length>0}),

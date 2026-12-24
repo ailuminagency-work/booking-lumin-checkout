@@ -34,6 +34,8 @@ interface State {
   notes:AssistantNote[];outbox:(OutgoingMessage&{from:string;replyTo:string|null})[];
   /** The record of all messages, the newest first. */
   sent:OutboundMessage[];
+  /** Addresses on which a form has loaded with a connection that has been replaced since. */
+  loaded:string[];
 }
 
 export class PracticeBusiness {
@@ -43,6 +45,8 @@ export class PracticeBusiness {
   answers:Record<string,string>={};facts:{key:string;value:string}[]=[];
   /** Customers in the middle of a checkout. The calendar shows them, and nobody else can take their time. */
   holds:{serviceId:string;resourceId:string|null;start:string;end:string}[]=[];
+  /** The proposal that is being applied, for the record of its messages. */
+  approving:string|null=null;
   suppressed=new Set<string>();connection:'connected'|'simulated'|'not_connected'='connected';
   /** Set when emails and texts are not connected the same way. */
   connections:Partial<Record<'email'|'sms',PracticeBusiness['connection']>>={};
@@ -57,7 +61,7 @@ export class PracticeBusiness {
       inventory:OwnerInventory.parse({tenantId,businessType:type,currency:over.currency??'USD',revision:0,lastMutationId:null,lastObjectId:null,
         locations:[],services:[],resources:[],categories:[]}),
       calendar:{revision:0,lastMutationId:null,schedules:[],blocks:[]},
-      bookings:[],leads:[],customers:[],forms:{},sites:{},planner:null,notes:[],outbox:[],sent:[],
+      bookings:[],leads:[],customers:[],forms:{},sites:{},planner:null,notes:[],outbox:[],sent:[],loaded:[],
     };
   }
   id(){return uuid(this.next++);}
@@ -67,6 +71,7 @@ export class PracticeBusiness {
     try{return await work(this.port());}catch(error){this.state=before;throw error;}
   }
 
+  private loadedOrigins=():string[]=>[...new Set([...this.state.loaded,...Object.values(this.state.sites).flatMap(({site})=>site?.loaded?[site.origin]:[])])];
   private binding(serviceId:string):string{return bindingOf(this.calendarAt(null,1),serviceId);}
   private calendarAt(date:string|null,days:1|7):OwnerCalendar{
     const {inventory,calendar,settings}=this.state,day=date??localDate(this.now,settings.timezone);
@@ -332,7 +337,7 @@ export class PracticeBusiness {
           return {serviceId,versionId:form.active,draftIsLive:!!active&&canonical(active.document)===canonical(form.draft),
             current:!!active&&active.binding===this.binding(serviceId),origin:site?.profile?.origin??null,
             site:site?.site?{id:site.site.id,origin:site.site.origin,current:site.site.versionId===form.active,lastLoadedAt:site.site.loaded}:null};
-        })})},
+        }),loadedOrigins:this.loadedOrigins()})},
       journey:{
         read:async serviceId=>this.journey(serviceId),
         write:async request=>{
@@ -376,6 +381,7 @@ export class PracticeBusiness {
           else{
             if(!site.profile||input.versionId!==form.active||input.installationId!==form.installation||this.journey(input.serviceId).publishedIssues.length||
               site.site?.versionId===form.active&&site.site.origin===site.profile.origin)fail('CONFLICT');
+            this.state.loaded=this.loadedOrigins();
             site.site={id:this.id(),versionId:input.versionId,installationId:input.installationId,origin:site.profile!.origin,loaded:null};
           }
           site.revision++;site.last=input.idempotencyKey;
@@ -400,11 +406,12 @@ export class PracticeBusiness {
         sender:()=>({email:'bookings@platform.example',sms:'+15005550006'}),
         smsAllowed:number=>number.startsWith('+1')||number.startsWith('+297')||number.startsWith('+31'),
         suppressed:async(_channel,addresses)=>addresses.filter(address=>this.suppressed.has(address)),
+        left:async(_channel,addresses)=>({business:200-this.state.outbox.length,people:addresses.map(address=>5-this.state.outbox.filter(message=>message.address===address).length)}),
         list:async({bookingId,limit})=>structuredClone(this.state.sent.filter(message=>!bookingId||message.bookingId===bookingId).slice(0,limit)),
         queue:async(messages,from,replyTo)=>{
           refuse('messages');
           this.state.outbox.push(...messages.map(message=>({...structuredClone(message),from,replyTo})));
-          for(const {channel,name,address,bookingId,leadId,subject,body,sendBefore} of messages)this.state.sent.unshift({id:uuid(900000+this.state.sent.length),proposalId:null,
+          for(const {channel,name,address,bookingId,leadId,subject,body,sendBefore} of messages)this.state.sent.unshift({id:uuid(900000+this.state.sent.length),proposalId:this.approving,
             bookingId,leadId,automatic:null,channel,recipient:{name,addressHint:maskContact(address)},subject,body,status:'queued',problem:null,createdAt:this.now,sendBefore,sentAt:null});
         },
       },

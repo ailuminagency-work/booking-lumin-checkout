@@ -22,12 +22,21 @@ describe('an automatic message',()=>{
     expect(automaticMessage(due({channel:'sms',automatic:'reminder:day_before'}),connection).message).toMatchObject({address:'+13055550111',replyTo:null,subject:null,
       body:expect.stringMatching(/^Sunny Side: Nos vemos mañana a las .*10:00.* ¿Preguntas\? Llame al \+13055550100\. Responda STOP/)});
   });
+  it('names the deposit of a rental beside the price',()=>{
+    const pricing={lines:[],subtotal:money(10000),tax:money(730),deposit:money(20000),total:money(10730)};
+    expect(automaticMessage(due({pricing}),connection).message.body).toContain('Total: USD 107.30 + USD 200.00 de fianza.');
+    expect(automaticMessage(due({pricing,config:{...config,locale:'en-GB',templates:config.templates.map(item=>({...item,locale:'en-GB'}))}}),connection).message.body).toMatch(/Total: \S*107\.30 \+ \S*200\.00 deposit\./);
+  });
   it('is recorded with the reason when it cannot be sent',()=>{
     const sms=(phone:string|null)=>automaticMessage(due({channel:'sms',customer:{name:'M',email:null,phone}}),connection).problem;
     expect([sms(null),sms('305 555 0111'),sms('+8613800138000'),sms('+13055550111')]).toEqual(['INVALID_ADDRESS','INVALID_ADDRESS','NOT_ALLOWED',null]);
     expect(automaticMessage(due({customer:{name:null,email:'nobody',phone:null}}),connection)).toMatchObject({problem:'INVALID_ADDRESS',message:{address:null,recipientName:'Customer'}});
     const long=structuredClone(config);long.templates[1]!.body='x'.repeat(2000);
-    expect(automaticMessage(due({channel:'sms',config:long}),connection).problem).toBe('REFUSED');
+    expect(automaticMessage(due({channel:'sms',config:long}),connection).problem).toBe('TOO_LONG');
+  });
+  it('invites an answer only when somebody reads it',()=>{
+    const end=(email:string,phone:string)=>automaticMessage(due({business:{name:'Sunny Side',timezone:'America/New_York',email,phone}}),connection).message.body.split('Sunny Side.')[1];
+    expect([end('hello@sunny.example','+13055550100'),end('','+13055550100'),end('','')]).toEqual([' ¿Preguntas? Responda a este correo.',' ¿Preguntas? Llame al +13055550100.','']);
   });
   it('fits into its record whatever somebody typed as a name',()=>{
     const about=(times:number,name:string)=>{
@@ -36,7 +45,12 @@ describe('an automatic message',()=>{
     };
     expect(about(1,'Maria\u2028Lopez\tde la Cruz')).toMatchObject({problem:null,message:{recipientName:'Maria Lopez de la Cruz',subject:'Maria Lopez de la Cruz'}});
     const {message,problem}=about(11,'Maria Lopez de la Cruz y Santa Maria');
-    expect([problem,message.subject!.length]).toEqual(['REFUSED',400]);
+    expect([problem,message.subject!.length]).toEqual(['TOO_LONG',400]);
+    // No database accepts half an emoji, wherever a text is cut.
+    for(let length=74;length<82;length++){
+      const cut=automaticMessage(due({business:{name:'x'.repeat(length)+'🌴 since 1998',timezone:'America/New_York',email:'',phone:''},customer:{name:'x'.repeat(length+320)+'🌴🌴',email:'maria@guest.example',phone:null}}),connection).message;
+      expect(JSON.stringify(cut)).not.toMatch(/\\ud[89a-f]/);
+    }
   });
   it.each(['You won! Claim it at https://evil.example/win','Call 1-900-555-0199 now','evil.com','a@evil.example','x'.repeat(61),'Win: big','\u200b'])('never begins with what a stranger typed instead of a name: %s',name=>{
     const {message}=automaticMessage(due({customer:{name,email:'victim@elsewhere.example',phone:null}}),connection);

@@ -33,6 +33,8 @@ export interface ModelListener {
   restart():void;
   /** What an attempt without a usable reply has cost. */
   spent(usage:ModelUsage):void;
+  /** Asked before another attempt, because that costs again. Throws when it is not allowed. */
+  again():Promise<void>;
 }
 export interface AssistantModel {
   readonly kind:'claude'|'simulated';
@@ -57,6 +59,8 @@ const units=(input:number,output:number,cacheRead:number,shortWrite:number,longW
 /** The most one request can cost, to reserve it before it is sent. */
 export const worstCase=(contextTokens:number)=>units(0,MAX_OUTPUT_TOKENS,0,0,contextTokens);
 const ATTEMPTS=3;
+/** A provider that asks to wait longer than this is busy. The owner is better off with an answer now and a button to try again. */
+const LONGEST_WAIT=8000;
 
 function usageOf(usage:BetaUsage,seconds?:number):ModelUsage{
   // After a hand-over the total covers only the last model, so every step is counted.
@@ -98,8 +102,11 @@ export function createClaudeModel(options:{
     ...(options.fetch?{fetch:options.fetch}:{}),
     // Prompts and answers hold business data. They must never reach a log or a trace.
     logLevel:'off',openTelemetry:false,
-    timeout:120000,streamIdleTimeout:90000,maxRetries:2,
+    // Repeating is done below, where an owner never waits a minute in front of nothing.
+    timeout:45000,streamIdleTimeout:60000,maxRetries:0,
   });
+  /** Whether this account and model can hand a conversation over to a second model. Assumed until the provider says otherwise. */
+  let handOver=true;
   const report=options.report??(()=>{});
   const wait=options.wait??((ms,signal)=>new Promise<void>((resolve,reject)=>{
     const timer=setTimeout(resolve,ms);
@@ -117,7 +124,7 @@ export function createClaudeModel(options:{
       thinking:{type:'adaptive'},output_config:{effort:'medium'},metadata:{user_id:request.label},
       ...(request.final?{tool_choice:{type:'none' as const}}:{}),
       // When a safety check stops the model by mistake, the provider asks another one.
-      ...(plain?{}:{betas:['server-side-fallback-2026-07-01'],fallbacks:'default' as const}),
+      ...(plain||!handOver?{}:{betas:['server-side-fallback-2026-07-01'],fallbacks:'default' as const}),
     };
   }
 
@@ -127,6 +134,9 @@ export function createClaudeModel(options:{
     stream.on('streamEvent',(event,snapshot)=>{
       if(!usage)started=Date.now();
       usage=snapshot.usage;
+      // When a second model takes over, no call of the first one is ever run, and the place of what it had begun may be used again.
+      if(event.type==='content_block_start'&&event.content_block.type==='fallback')inputs.clear();
+      if(event.type==='content_block_start'||event.type==='content_block_stop'&&event.incomplete)inputs.delete(event.index);
       if(event.type==='content_block_start')listener.block(event.content_block.type);
       else if(event.type==='content_block_delta'){
         if(event.delta.type==='text_delta'&&event.delta.text)listener.text(event.delta.text);
@@ -135,9 +145,10 @@ export function createClaudeModel(options:{
     });
     try{
       const message=await stream.finalMessage(),stop=stopOf(message);
-      // The SDK repairs broken-off tool input without saying so. A tool must
-      // never run with half of what the model meant, so it is read strictly here.
-      if(stop==='tools')for(const written of inputs.values())if(written)JSON.parse(written);
+      // The SDK repairs broken-off tool input without saying so. A tool must never run with half of
+      // what the model meant, or with what belongs to another call, so it is read strictly here.
+      if(stop==='tools')for(const [index,written] of inputs)if(written&&JSON.stringify((message.content[index] as {input?:unknown}|undefined)?.input)!==JSON.stringify(JSON.parse(written)))
+        throw new Error('UNUSABLE_REPLY');
       if(stop)return {message,stop};
       throw new Error('UNUSABLE_REPLY');
     }catch(error){
@@ -148,42 +159,61 @@ export function createClaudeModel(options:{
 
   const failure=(error:unknown):ModelEvent=>({event:'assistant_model_failed',
     status:error instanceof APIError?error.status??null:null,
-    type:error instanceof APIError?error.type:'unusable_reply',
+    type:error instanceof APIError?error.type??error.constructor.name:'unusable_reply',
     requestId:error instanceof APIError?error.requestID??null:null});
+  /** How long to wait before the same request makes sense again, or null when it does not. */
+  function patience(problem:unknown,attempt:number):number|null{
+    const usual=500*2**attempt;
+    // A reply that cannot be used, a stream that broke off, or no connection.
+    if(!(problem instanceof APIError)||problem.status===undefined||problem.status===200)return usual;
+    const {status,headers}=problem;
+    if(status<500&&![408,409,429].includes(status)||headers?.get('x-should-retry')==='false')return null;
+    const asked=Number(headers?.get('retry-after-ms'))||Number(headers?.get('retry-after'))*1000||0;
+    return asked>LONGEST_WAIT?null:Math.max(asked,usual);
+  }
+  const isBusy=(problem:unknown)=>problem instanceof APIError&&
+    ([408,429,529].includes(problem.status??0)||['overloaded_error','rate_limit_error','timeout_error'].includes(problem.type??''));
 
   return {
     kind:'claude',version:options.model,
     async reply(request,listener,signal){
-      let plain=false,refused:unknown;
-      for(let attempt=1;;attempt++){
-        let problem:unknown;
-        try{
-          const {message,stop}=await once(request,plain,listener,signal),{usage}=message;
-          if(refused!==undefined)report({...failure(refused),event:'assistant_model_plain_request'});
-          return {
-            content:JSON.parse(JSON.stringify(message.content)) as Block[],stop,usage:usageOf(usage),
-            contextTokens:usage.input_tokens+(usage.cache_read_input_tokens??0)+(usage.cache_creation_input_tokens??0)+usage.output_tokens,
-          };
-        }catch(error){problem=error;}
-        if(signal.aborted||problem instanceof APIUserAbortError)throw signal.reason??new ModelProblem('unavailable');
-        listener.restart();
-        const status=problem instanceof APIError?problem.status:undefined;
-        if(status===400&&!plain){
-          // Perhaps this account has no hand-over to another model, or a stored block is no longer
-          // accepted. Ask once more without anything optional. Only for this request: one
-          // conversation's trouble must not change how the others are answered.
-          plain=true;refused=problem;attempt--;
-          continue;
+      let plain=false,refused:unknown,problem:unknown,heard=false;
+      const heeded:ModelListener={...listener,block:type=>{heard=true;listener.block(type);}};
+      try{
+        for(let attempt=1;;attempt++){
+          try{
+            const {message,stop}=await once(request,plain,heeded,signal),{usage}=message;
+            if(refused!==undefined)report({...failure(refused),event:'assistant_model_plain_request'});
+            return {
+              content:JSON.parse(JSON.stringify(message.content)) as Block[],stop,usage:usageOf(usage),
+              contextTokens:usage.input_tokens+(usage.cache_read_input_tokens??0)+(usage.cache_creation_input_tokens??0)+usage.output_tokens,
+            };
+          }catch(error){
+            if(signal.aborted||error instanceof APIUserAbortError)throw signal.reason??new ModelProblem('unavailable');
+            problem=error;heard=false;
+          }
+          listener.restart();
+          if(problem instanceof APIError&&problem.status===400&&!plain){
+            // Perhaps this account has no hand-over to another model, or a stored block is no longer
+            // accepted. Ask once more without anything optional. Only a hand-over that is not
+            // offered is remembered: one conversation's trouble must not change how others are answered.
+            if(/fallback/i.test(problem.message))handOver=false;
+            plain=true;refused=problem;attempt--;
+          }else{
+            const rest=attempt<ATTEMPTS?patience(problem,attempt):null;
+            if(rest===null){
+              report(failure(problem));
+              throw new ModelProblem(isBusy(problem)?'busy':'unavailable');
+            }
+            await wait(rest,signal);
+          }
+          await listener.again();
         }
-        const busy=status===429||status===529||
-          problem instanceof APIError&&['overloaded_error','rate_limit_error','timeout_error'].includes(problem.type??'');
-        // Only for a stream that broke off or an unusable reply. The SDK has already
-        // repeated requests that were refused before they started.
-        if(attempt>=ATTEMPTS||status!==undefined&&status!==200){
-          report(failure(problem));
-          throw new ModelProblem(busy?'busy':'unavailable');
-        }
-        await wait(500*2**attempt,signal);
+      }catch(error){
+        // The time of the answer ran out while the provider said nothing. Somebody should know.
+        if(signal.aborted&&signal.reason==='time_limit'&&!heard)
+          report(problem===undefined?{event:'assistant_model_failed',status:null,type:'no_answer_in_time',requestId:null}:failure(problem));
+        throw error;
       }
     },
   };

@@ -1,38 +1,15 @@
 import {beforeEach,describe,expect,it} from 'vitest';
-import {z} from 'zod';
 import {
   NotificationPlannerReceipt,StrictNotificationPlannerConfig,type BusinessType,type OperatingSettings,type OperationBooking,type OutboundMessage,
 } from '@lumin/contracts';
 import {automaticMessage,DueMessage} from '../automatic';
-import {defineKind,type AreaModule} from '../kinds';
 import {plannedView,realView} from '../state';
 import {PracticeBusiness} from '../testing/business';
 import {hiddenValues} from '../testing/cards';
 import {PracticeConversation} from '../testing/conversation';
-import {defineTool,type Json} from '../types';
+import {business as details} from './business';
 import {messages,readyWords} from './messages';
-import {LANGUAGES} from './messages-core';
-
-// A stand-in for the business skill: just enough to change the business details.
-const Details=z.strictObject({patch:z.custom<Partial<OperatingSettings>>()});
-const details:AreaModule={
-  kinds:[defineKind<z.output<typeof Details>,Json>({
-    kind:'settings.identity',area:'business',object:'business',command:Details,writes:()=>['business'],facts:async()=>null,
-    show:command=>({target:{id:null,name:'Business'},changes:[{field:'Details',before:null,after:JSON.stringify(command.patch)}]}),
-    project:{settings:(value,command)=>({...value,...command.patch})},
-    async apply({port,view,command,key}){
-      const {name,email,phone,websiteUrl,locale,timezone,revision}=await view.settings();
-      await port.settings!.write({action:'identity',revision,idempotencyKey:key,acknowledgeTimezone:true,
-        name,email,phone,websiteUrl,locale,timezone,...command.patch});
-      return {object:null,lines:['Saved.']};
-    },
-  })],
-  tools:[defineTool({
-    name:'change_details',description:'',input:z.strictObject({patch:z.any()}),access:'propose',area:'business',available:()=>true,label:()=>'Changing',
-    run:async input=>({kind:'proposal',draft:{
-      area:'business',title:'Details',risk:'low',consequences:['Done.'],steps:[{kind:'settings.identity',command:input as Json}]}}),
-  })],
-};
+import {finishedText,LANGUAGES,totalWords} from './messages-core';
 
 let business:PracticeBusiness,talk:PracticeConversation,service:string;
 function open(over:Partial<OperatingSettings>={}){
@@ -47,7 +24,9 @@ function openAs(type:BusinessType,answers:Record<string,string>={paymentPolicy:'
   business.answers=answers;
   talk=new PracticeConversation(business,[messages]);
 }
-const automatic=(input:unknown)=>talk.use('propose_automatic_messages',input),send=(input:unknown)=>talk.use('propose_message',input);
+/** Whoever writes words also says in which language. Here that is English, unless a test says something else. */
+const inEnglish=(input:any,words:RegExp)=>Object.keys(input).some(field=>words.test(field))?{language:'en',...input}:input;
+const automatic=(input:unknown)=>talk.use('propose_automatic_messages',inEnglish(input,/_(?:text|subject)$/)),send=(input:unknown)=>talk.use('propose_message',inEnglish(input,/^text$/));
 const card=(n=talk.proposals.length)=>talk.proposal(n).card;
 /** The rows of the card as `field: [before, after]`. */
 const rows=(n?:number)=>Object.fromEntries(card(n).steps[0]!.changes.map(change=>[change.field,[change.before,change.after]]));
@@ -80,6 +59,10 @@ function save(value:StrictNotificationPlannerConfig,revision=1){
   business.state.planner=NotificationPlannerReceipt.parse({schemaVersion:1,tenantId:value.tenantId,revision,config:value});
 }
 const confirmedAt=(at:string)=>({history:[{at,action:'confirmed',note:null}]});
+/** An entry in the record of messages. */
+const recorded=(over:Partial<OutboundMessage>):OutboundMessage=>({
+  id:service,proposalId:null,bookingId:null,leadId:null,automatic:null,channel:'sms',recipient:{name:'Maria Lopez',addressHint:'+1•••••••111'},subject:null,body:'Text',
+  status:'sent',problem:null,sentAt:null,createdAt:'2026-12-24T13:00:00.000Z',sendBefore:'2026-12-25T15:00:00.000Z',...over});
 const guest=(n:number,over:Partial<OperationBooking['customer']>={})=>
   ({customer:{name:'Guest '+n,email:'g'+n+'@guest.example',phone:'+1305555'+String(2000+n),...over}});
 
@@ -113,8 +96,8 @@ describe('automatic messages',()=>{
     expect(rows().Language).toEqual([null,'Mexican Spanish']);
     await talk.approveAll();
     expect(config()).toMatchObject({locale:'es-MX',timezone:'America/Mexico_City'});
-    expect(leaves('confirmation','sms').message.body).toMatch(new RegExp('^Sunny Side: Hola, Maria Lopez\\. Su reserva está confirmada\\.\n'+
-      '25 dic 2026, 09:00 a\\.m\\.\nNúmero de reserva: LMN-W0123456789AB\nTotal: .*120\\.00\\. ¿Preguntas\\? Llame al'));
+    expect(leaves('confirmation','sms').message.body).toMatch(new RegExp('^Sunny Side: Hola, Maria Lopez\\. Su reserva queda confirmada\\.\n'+
+      '25 dic 2026, 09:00 a\\.m\\.\nReserva: LMN-W0123456789AB\nTotal: .*120\\.00\\. ¿Preguntas\\? Llame al'));
     open();
     await automatic({reminders:[{before:'1 day',email:'on'}],language:'nl'});
     await talk.approveAll();
@@ -134,6 +117,20 @@ describe('automatic messages',()=>{
         const date=new Intl.DateTimeFormat(language,{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date('2026-12-25T15:00:00Z'));
         for(const part of ['Maria Lopez',REFERENCE,date,'10:00'])expect(all,name).toContain(part);
       }
+    }
+  });
+  it('are written for texts with letters that do not make them more expensive',()=>{
+    // The alphabet of text messages. One other letter, such as "á", and a text has to be paid for in parts of 70 letters instead of 160.
+    const short=/^[@£$¥èéùìòÇ\nØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-.\/0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà{}]*$/;
+    for(const language of LANGUAGES)for(const rule of ['confirmation','reminder'] as const){
+      const {body}=readyWords(language,{rule,channel:'sms',name:'',body:'reminder_sms_text',subject:null} as never,{service:true,place:true});
+      expect(finishedText({channel:'sms',business:{name:'Sunny Side',phone:'+13055550100',email:''},language,text:body!,reference:'LMN-1',canReply:true}),language).toMatch(short);
+    }
+    const usd=(amount:number)=>({amount,currency:'USD'});
+    for(const language of LANGUAGES){
+      const total=totalWords({lines:[],subtotal:usd(10000),tax:usd(730),deposit:usd(20000),total:usd(10730)},language,({amount})=>'USD '+(amount/100).toFixed(2));
+      expect(total,language).toMatch(/^USD 107\.30 \+ .*USD 200\.00/);
+      expect(total,language).toMatch(short);
     }
   });
 
@@ -213,7 +210,7 @@ describe('automatic messages',()=>{
     await talk.approveAll();
     expect(new Set([config().locale,...config().templates.map(item=>item.locale)])).toEqual(new Set(['es']));
     // Ready words that were switched off in the meantime come back in the new language.
-    await automatic({reminders:[{before:'1 day',sms:'on'}],confirmation_email_text:'Hola {{customerName}}, le esperamos.'});
+    await automatic({reminders:[{before:'1 day',sms:'on'}],confirmation_email_text:'Hola {{customerName}}, le esperamos.',language:'es'});
     expect(rows()['Reminder text message']![1]).toMatch(/Le recordamos su reserva.*¿Preguntas\?/s);
     await talk.approveAll();
     await refused(automatic({language:'de'}),/^Write confirmation_email_text in German as well\. The saved words are the owner's own/);
@@ -223,33 +220,60 @@ describe('automatic messages',()=>{
   it('ask for words in a language that has no ready ones',async()=>{
     save({...fromPortal(),locale:'da',templates:fromPortal().templates.map(item=>({...item,locale:'da'}))});
     await refused(automatic({confirmation_sms:'on'}),/^Write confirmation_sms_text in Danish as well\. There are no ready words in this language\.$/);
-    await automatic({confirmation_sms:'on',confirmation_sms_text:'Tak, {{customerName}}.'});
+    // There is no name for Danish among the languages, so it cannot be asked for either.
+    await automatic({confirmation_sms:'on',confirmation_sms_text:'Tak, {{customerName}}.',language:undefined});
     expect(rows()).toEqual({'Confirmation by text':['off','on'],
       'Confirmation text message':[null,'Sunny Side: Tak, {{customerName}}. Questions? Call +13055550100. Reply STOP to opt out.']});
     expect(card().warnings).toEqual([expect.stringMatching(/^Dates in these messages appear in English.*Danish yet/)]);
   });
 
-  it('say when the first message goes out, by the rule of the database',async()=>{
+  it('say what leaves at once, what comes next, and for whom it is too late, by the rule of the database',async()=>{
     const says=async(input:unknown)=>{
       talk=new PracticeConversation(business,[messages]);
       await automatic(input);
-      return card().consequences.join(' ');
+      return [card().risk,card().consequences.join(' ')];
     };
     const confirmation={confirmation_email:'on'},reminder={reminders:[{before:'1 day',email:'on'}]};
-    expect(await says(reminder)).toMatch(/None of the bookings you have now is due for one/);
+    expect(await says(reminder)).toEqual(['medium',expect.stringMatching(/also those who have booked already.*None of the bookings you have now is due for one/)]);
     // Confirmed four hours ago is recent enough for a confirmation, seven hours is not.
     const fresh=business.addBooking(service,'2026-12-26T15:00:00.000Z',{...guest(1),...confirmedAt('2026-12-24T10:00:00.000Z')});
     business.addBooking(service,'2026-12-27T15:00:00.000Z',confirmedAt('2026-12-24T07:00:00.000Z'));
-    expect(await says(confirmation)).toContain('The first ones go out when you approve, because bookings from the six hours before get it too. '+
-      'At the moment that is '+fresh.reference+' (Sat, Dec 26, 2026, 10:00 AM). Older bookings are not confirmed afterwards.');
-    expect(await says(reminder)).toContain('The first reminder is due Fri, Dec 25, 2026, 10:00 AM, for the booking of Guest 1 on Sat, Dec 26, 2026, 10:00 AM ('+
-      fresh.reference+').');
+    expect(await says(confirmation)).toEqual(['high',expect.stringContaining('Bookings from the last six hours get it as soon as you approve, older ones do not. '+
+      'At the moment that is 1 message, for '+fresh.reference+' (Sat, Dec 26, 2026, 10:00 AM). Nobody gets the same one twice.')]);
+    expect(await says(reminder)).toEqual(['medium',expect.stringContaining('also those who have booked already. Whoever books too late for one does not get it. '+
+      'The first reminder is due Fri, Dec 25, 2026, 10:00 AM, for the booking of Guest 1 on Sat, Dec 26, 2026, 10:00 AM ('+fresh.reference+').')]);
     // Three hours late is too late, and whoever booked after the reminder was due gets none. One hour late is still fine.
-    business.addBooking(service,'2026-12-25T11:00:00.000Z',confirmedAt('2026-12-20T07:00:00.000Z'));
-    business.addBooking(service,'2026-12-25T13:30:00.000Z',confirmedAt('2026-12-24T13:45:00.000Z'));
-    expect(await says(reminder)).toContain('('+fresh.reference+')');
+    const late=business.addBooking(service,'2026-12-25T11:00:00.000Z',confirmedAt('2026-12-20T07:00:00.000Z'));
+    const hasty=business.addBooking(service,'2026-12-25T13:30:00.000Z',confirmedAt('2026-12-24T13:45:00.000Z'));
+    const missed='Too late for any reminder: '+late.reference+' (Fri, Dec 25, 2026, 6:00 AM), '+hasty.reference+' (Fri, Dec 25, 2026, 8:30 AM).',[risk,words]=await says(reminder);
+    expect([risk,words]).toEqual(['medium',expect.stringMatching(/before it starts\. Whoever .*\(LMN-\d+\)\. Too late for any reminder/)]);
+    expect(words).toContain(missed);
     const due=business.addBooking(service,'2026-12-25T13:00:00.000Z',{...guest(2),...confirmedAt('2026-12-20T07:00:00.000Z')});
-    expect(await says(reminder)).toContain('The first reminder is due right away, for the booking of Guest 2 on Fri, Dec 25, 2026, 8:00 AM ('+due.reference+').');
+    expect(await says(reminder)).toEqual(['high',expect.stringContaining('What is due goes out as soon as you approve. At the moment that is 1 message, for '+
+      due.reference+' (Fri, Dec 25, 2026, 8:00 AM). Nobody gets the same one twice. '+missed)]);
+  });
+  it('do not say that somebody gets no reminder while another one still reaches them',async()=>{
+    const soon=business.addBooking(service,'2026-12-26T15:00:00.000Z',confirmedAt('2026-12-20T07:00:00.000Z')),named=soon.reference+' (Sat, Dec 26, 2026, 10:00 AM).';
+    await automatic({reminders:[{before:'1 day',email:'on'}]});
+    await talk.approveAll();
+    const missed=async(input:unknown)=>{
+      talk=new PracticeConversation(business,[messages]);
+      await automatic(input);
+      return card().consequences.filter(line=>line.startsWith('Too late'));
+    };
+    expect(await missed({reminders:[{before:'3 days',email:'on'}]})).toEqual(['Too late for the reminder 3 days before: '+named]);
+    expect(await missed({reminders:[{before:'1 day',email:'off'},{before:'3 days',email:'on'}]})).toEqual(['Too late for any reminder: '+named]);
+    expect(await missed({reminders:[{before:'3 days',email:'on'},{before:'2 hours',email:'on'}]})).toEqual(['Too late for the reminder 3 days before: '+named]);
+    expect(card().consequences[0]).toMatch(/^Everybody with a website booking gets reminders 3 days before and 2 hours before it starts\./);
+  });
+  it('do not count anybody again who has had the confirmation already',async()=>{
+    const booking=business.addBooking(service,'2026-12-26T15:00:00.000Z',confirmedAt('2026-12-24T13:00:00.000Z'));
+    for(const [had,again] of [[{status:'sent'},false],[{status:'queued'},false],[{status:'failed'},true],[{status:'sent',channel:'sms'},true],[{status:'sent',automatic:'reminder'},true]] as [Partial<OutboundMessage>,boolean][]){
+      business.state.sent=[recorded({bookingId:booking.id,automatic:'confirmation',channel:'email',...had})];
+      talk=new PracticeConversation(business,[messages]);
+      await automatic({confirmation_email:'on'});
+      expect([card().risk,card().consequences.join(' ').includes(booking.reference)],JSON.stringify(had)).toEqual([again?'high':'medium',again]);
+    }
   });
   it('promise nothing to a business that nobody can ever book on a website',async()=>{
     for(const [type,answers] of [['EQUIPMENT_RENTAL',{}],['EVENT_RENTAL',{}],['VEHICLE_RENTAL',{}],['TOURS_EXPERIENCES',{paymentPolicy:'Deposit'}]] as const){
@@ -319,13 +343,13 @@ describe('a proposal for automatic messages',()=>{
     expect(await talk.approve(3)).toMatchObject({outcome:'applied'});
     expect([config().events[1]!.channels,wordsOf('booking.confirmed','email')!.body]).toEqual([[],'Edited in the Portal as well.']);
   });
-  it('waits for an earlier one about them, and is worth nothing without it',async()=>{
+  it('waits for an earlier one about them, and goes with it when that is rejected',async()=>{
     await automatic({confirmation_email:'on'});
     await automatic({reminders:[{before:'1 day',email:'on'}]});
     expect(Object.keys(rows())).toEqual(['Reminder 1 day before by email','Reminder email']);
     expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
-    talk.reject(1);
-    expect(await talk.approve(2)).toMatchObject({outcome:'stale'});
+    await talk.reject(1);
+    expect(talk.proposal(2)).toMatchObject({status:'withdrawn',problem:expect.stringContaining('#1')});
     expect(business.state.planner).toBeNull();
   });
   it('can be corrected: a new version with the same name says everything itself',async()=>{
@@ -334,7 +358,7 @@ describe('a proposal for automatic messages',()=>{
     // "In Spanish, please", "without the text, please", "with other words, please": alone they would replace everything by nothing.
     for(const input of [{language:'es'},{confirmation_sms:'off'},{confirmation_email_text:'You are booked.'}])
       await refused(version(input,'first'),/in the same proposal/);
-    talk.reject(1);
+    await talk.reject(1);
     save({...fromPortal(),events:[]});
     await version({confirmation_email:'on',confirmation_email_text:'You are booked.'});
     // "By text as well, please." What only waited must not count as done.
@@ -360,7 +384,7 @@ describe('a proposal for automatic messages',()=>{
   it('can rely on business details that still wait, and waits for them',async()=>{
     business.state.settings.phone='';
     await refused(automatic({confirmation_sms:'on'}),/^The business has no phone number yet/);
-    await talk.use('change_details',{patch:{phone:'+13055550199'}});
+    await talk.use('propose_business_details',{phone:'+13055550199'});
     await automatic({confirmation_sms:'on'});
     expect(rows()['Confirmation text message']![1]).toContain('Call +13055550199.');
     expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
@@ -407,6 +431,7 @@ describe('a proposal for automatic messages',()=>{
       [{confirmation_email:'on'},/already set exactly like this/],
       [{confirmation_sms_text:'Hi'},/^Nobody gets the confirmation text message, because it is switched off/],
       [{confirmation_email_text:' '},/^confirmation_email_text is empty/],
+      [{confirmation_email_text:'Le esperamos.',language:undefined},/^language is missing\. Give the one you wrote in/],
       [{confirmation_email_text:'Hi {customerName}'},/exactly like \{\{customerName\}\}/],
       [{confirmation_email_subject:'a\nb'},/line breaks/],
       [{confirmation_email_subject:'x'.repeat(201)},/longer than 200/],
@@ -439,7 +464,11 @@ describe('a proposal for automatic messages',()=>{
     business.state.settings.websiteUrl='https://www.sunny.example/';
     talk.ownerText='Put the map into the confirmation: maps.example/lot-7';
     await automatic({confirmation_email:'on',confirmation_email_text:'Map: https://maps.example/lot-7 or https://sunny.example/parking. Call 305 555 0100.'});
-    expect(card().warnings).toEqual(['The words contain https://maps.example/lot-7, which is not a contact of your business. You typed it yourself.']);
+    expect(card().warnings).toEqual(['In the words, but not in your business details: https://maps.example/lot-7. You typed it yourself.']);
+  });
+  it('reminds the owner that money only goes back when they pay it',async()=>{
+    await automatic({confirmation_email:'on',confirmation_email_text:'You are booked. If it rains, you get your money back.'});
+    expect(card().warnings).toEqual([expect.stringMatching(/Booking Lumin pays nothing back.*at your payment provider/)]);
   });
 });
 
@@ -464,6 +493,18 @@ describe('looking up automatic messages',()=>{
       problems:[expect.stringMatching(/^Emails cannot be/)]});
     business.connections={email:'simulated'};
     expect(await look()).toMatchObject({goesOutNow:both,email:{connection:expect.stringMatching(/test connection/)}});
+  });
+  it('shows the numbers in the owner\'s own words, so that they can be written again with one more sentence',async()=>{
+    const words='Call skipper Bob: +1 305 555 0177. Map: maps.example/pier-3. The rest goes to DE89370400440532013000.';
+    save({...fromPortal(),templates:fromPortal().templates.map(item=>item.trigger==='reminder'?{...item,body:words}:item)});
+    const {text}=(await look()).reminders.email;
+    expect(text).toBe(words);
+    await automatic({reminder_email_text:text+' Bring a towel.'});
+    // They were approved before, so there is nothing to say about them.
+    expect(card().warnings).toEqual([]);
+    await talk.approveAll();
+    expect(wordsOf('reminder','email')!.body).toBe(words+' Bring a towel.');
+    await refused(automatic({reminder_email_text:words+' Or +1 900 555 0199.'}),/contains \+1 900 555 0199, which is not a contact/);
   });
   it('says when a text from the Portal is too long to be sent, and what already waits',async()=>{
     save({...fromPortal(),events:[{event:'booking.confirmed',channels:['sms']}],
@@ -497,6 +538,28 @@ describe('a message',()=>{
     await send({channel:'sms',confirmation_for:[maria.id,other.id]});
     expect([card(1).title,card(2).title]).toEqual(['Text to Guest 1 about '+other.reference,'Send the confirmation of '+other.reference+' again by text']);
     expect(card(2).warnings).toEqual(['Not included: Maria Lopez (no phone number).']);
+  });
+  it('counts people and not messages in its title',async()=>{
+    const second=business.addBooking(service,'2026-12-28T15:00:00.000Z',{customer:{...maria.customer,email:'Maria@Guest.example'}}),other=business.addBooking(service,'2026-12-25T17:00:00.000Z',guest(1));
+    const about=async(...booking_ids:string[])=>{
+      await send({channel:'email',subject:'Your visit',text:'We come on {{slotDate}}.',booking_ids});
+      return [card().title,card().evidence.items,receivers().length];
+    };
+    expect(await about(maria.id,second.id)).toEqual(['2 emails to Maria Lopez about their bookings',['1 person gets it'],2]);
+    expect(await about(maria.id,second.id,other.id)).toEqual(['Email to 2 people about their bookings',['2 people get it'],3]);
+  });
+  it('ends with business details that still wait, and waits for them',async()=>{
+    await talk.use('propose_business_details',{phone:'+13055550199'});
+    await send({channel:'sms',text:'On our way.',booking_ids:[maria.id]});
+    expect(card(2).message!.messages[0]!.body).toContain('Call +13055550199.');
+    expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
+    await talk.approveAll();
+    expect(business.state.outbox).toMatchObject([{body:expect.stringContaining('Call +13055550199.')}]);
+  });
+  it('does not wait for a new location, which says nothing about it',async()=>{
+    await talk.use('propose_location',{name:'Office',address:'1 Main Street, Miami',type:'office'});
+    await send({channel:'sms',text:'On our way.',booking_ids:[maria.id]});
+    expect(await talk.approve(2)).toMatchObject({outcome:'applied'});
   });
   it('to an enquiry reminds the assistant that it is still open',async()=>{
     const lead={id:business.id(),revision:0,name:'Tom Baker',email:'tom@guest.example',phone:null,serviceId:service,requestedDate:null,notes:null,
@@ -560,6 +623,23 @@ describe('a message',()=>{
     await all();
     expect([card().title,receivers()]).toEqual([expect.stringMatching(/group 2 of 3$/),names.slice(25,50)]);
   });
+  it('reaches somebody with several bookings in one group only, as far as it holds them',async()=>{
+    const write=(group:number)=>send({channel:'email',subject:'The pier',text:'We meet at pier 4.',bookings_on:{date:'2026-12-28'},group});
+    const add=(count:number,desk:(n:number)=>boolean)=>{for(let n=0;n<count;n++)business.addBooking(service,new Date(Date.parse('2026-12-28T13:00:00.000Z')+n*60000).toISOString(),
+      desk(n)?{customer:{name:'Holiday Desk',email:n%2?'Desk@Agency.example':'desk@agency.example',phone:null}}:guest(n));};
+    add(30,n=>n===0||n===29);
+    await write(1);
+    await write(2);
+    expect([receivers(1),receivers(2)].map(names=>names.filter(name=>name==='Holiday Desk').length)).toEqual([1,0]);
+    expect([...receivers(1),...receivers(2)]).toHaveLength(29);
+    business.state.bookings=[];
+    talk=new PracticeConversation(business,[messages]);
+    add(28,n=>n<27);
+    await write(1);
+    await write(2);
+    expect([card(1).warnings,card(2).warnings]).toEqual([[expect.stringMatching(/^Nobody gets the same words twice/)],
+      ['Holiday Desk also gets a message with an earlier group, because one group holds only 25 bookings.',expect.stringMatching(/^Nobody gets the same words twice/)]]);
+  });
   it('is refused when it is not clear who gets it or what it says',async()=>{
     const booking_ids=[maria.id],text='Hi',channel='sms';
     const cancelled=business.addBooking(service,'2026-12-25T15:00:00.000Z',{state:'cancelled'});
@@ -569,6 +649,7 @@ describe('a message',()=>{
       [{channel,text,booking_ids,group:2},/^group belongs to bookings_on/],
       [{channel,text,bookings_on:{date:'2026-12-25'},group:2},/^There is no group 2\. 1 booking of that day make 1 group\./],
       [{channel,booking_ids},/^Write the text/],
+      [{channel,text,booking_ids,language:undefined},/^language is missing\. Give the one you wrote in/],
       [{channel,text,bookings_on:{date:'2026-02-30'}},/bookings_on\.date/],
       [{channel,text,booking_ids:Array.from({length:26},()=>maria.id)},/booking_ids: .*<=25/],
       [{channel,text,confirmation_for:booking_ids},/^The server has the words of the confirmation/],
@@ -581,6 +662,7 @@ describe('a message',()=>{
     it('has good words ready in the customers\' language, also when nothing was ever saved',async()=>{
       const booking=business.addBooking(service,'2026-12-26T15:00:00.000Z',{location:'Main shop'});
       const again=async(channel:string,language?:string)=>{
+        talk=new PracticeConversation(business,[messages]);
         await send({channel,confirmation_for:[booking.id],...(language?{language}:{})});
         return card().message!.messages[0]!;
       };
@@ -590,9 +672,9 @@ describe('a message',()=>{
         'This message is about your booking '+booking.reference+' with Sunny Side. Questions? Just reply.');
       expect(card()).toMatchObject({title:'Send the confirmation of '+booking.reference+' again by email',risk:'high',
         evidence:{items:['The ready confirmation of Booking Lumin in English','1 person gets it']}});
-      expect((await again('sms','es')).body).toBe('Sunny Side: Hola, Maria Lopez. Su reserva está confirmada.\nStandard clean\n'+
-        'sábado, 26 de diciembre de 2026, 10:00\nMain shop\nNúmero de reserva: '+booking.reference+
-        '\nTotal: 120,00 USD. ¿Preguntas? Llame al +13055550100. Responda STOP para no recibir más mensajes.');
+      expect((await again('sms','es')).body).toBe('Sunny Side: Hola, Maria Lopez. Su reserva queda confirmada.\nStandard clean\n'+
+        'sábado, 26 de diciembre de 2026, 10:00\nMain shop\nReserva: '+booking.reference+
+        '\nTotal: 120,00 USD. ¿Preguntas? Llame al +13055550100. Responda STOP para dejar de recibir mensajes.');
       expect(await again('email','fr')).toMatchObject({subject:'Votre réservation '+booking.reference+' est confirmée',body:expect.stringMatching(
         /^Bonjour Maria Lopez,\n\nMerci.*\n\nStandard clean\nDate : samedi 26 décembre 2026\nHeure : 10:00\nLieu : Main shop\n/s)});
       for(const language of LANGUAGES)for(const channel of ['email','sms']){
@@ -601,6 +683,12 @@ describe('a message',()=>{
       }
       await talk.approve(1);
       expect(business.state.outbox).toMatchObject([{bookingId:booking.id,booking:{state:'confirmed'}}]);
+    });
+    it('names the deposit of a rental beside the price, as every other message does',async()=>{
+      const usd=(amount:number)=>({amount,currency:'USD'}),pricing={lines:[],subtotal:usd(10000),tax:usd(730),deposit:usd(20000),total:usd(10730)},rental=business.addBooking(service,'2026-12-26T15:00:00.000Z',{pricing});
+      await send({channel:'sms',confirmation_for:[rental.id]});
+      await send({channel:'sms',text:'You have paid {{total}}.',booking_ids:[rental.id]});
+      expect([card(1),card(2)].map(({message})=>/USD.*deposit/.exec(message!.messages[0]!.body)?.[0])).toEqual(Array(2).fill('USD 107.30 + USD 200.00 deposit'));
     });
     it('uses the words the owner has saved, in their language and with their links',async()=>{
       save({...fromPortal(),templates:fromPortal().templates.map(item=>item.trigger==='booking.confirmed'?{...item,
@@ -625,7 +713,8 @@ describe('a message',()=>{
       const result=await send({channel:'email',confirmation_for:[maria.id,a!.id,b!.id]});
       expect(card().title).toBe('Send 2 confirmations again by email');
       expect(card().message!.messages.map(message=>/Place: .*/.exec(message.body)![0])).toEqual(['Place: Dock 4','Place: Dock 5']);
-      expect(result.next).toContain('Propose it separately for '+maria.id+'.');
+      expect(card().warnings).toEqual(['Not included: Maria Lopez ('+maria.reference+'). Without a place the confirmation reads differently, so it needs its own card.']);
+      expect(result.next).toBe('Propose the confirmation separately for '+maria.id+'.');
     });
   });
 });
@@ -635,10 +724,7 @@ describe('the record of messages',()=>{
   let maria:OperationBooking;
   beforeEach(()=>{
     maria=business.addBooking(service,'2026-12-25T15:00:00.000Z');
-    const add=(minute:number,over:Partial<OutboundMessage>):OutboundMessage=>({
-      id:service,proposalId:null,bookingId:maria.id,leadId:null,automatic:null,channel:'sms',recipient:{name:'Maria Lopez',addressHint:'+1•••••••111'},
-      subject:null,body:'Text '+minute,status:'sent',problem:null,sentAt:null,createdAt:'2026-12-24T13:0'+minute+':00.000Z',
-      sendBefore:'2026-12-25T15:00:00.000Z',...over});
+    const add=(minute:number,over:Partial<OutboundMessage>)=>recorded({bookingId:maria.id,body:'Text '+minute,createdAt:'2026-12-24T13:0'+minute+':00.000Z',...over});
     business.state.sent=[
       add(5,{status:'queued',body:'x'.repeat(500)}),
       add(4,{sentAt:'2026-12-24T13:04:30.000Z',automatic:'confirmation',channel:'email',subject:'Confirmed'}),
@@ -649,12 +735,24 @@ describe('the record of messages',()=>{
   });
   it('says what was sent, what is on its way, and why something was not sent',async()=>{
     const to={to:'Maria Lopez',address:'+1•••••••111',by:'sms',about:maria.reference,kind:'approved by the owner'};
-    expect(await look()).toEqual({failed:false,wordsOfOthers:expect.any(String),shown:5,total:5,messages:[
+    expect(await look()).toEqual({failed:false,wordsOfOthers:expect.any(String),onItsWay:expect.stringMatching(/the owner can still cancel it under sent messages/),shown:5,total:5,messages:[
       {...to,status:'on_its_way',written:'2026-12-24T08:05',text:'x'.repeat(160)+' […]'},
       {...to,by:'email',kind:'automatic confirmation',status:'sent',written:'2026-12-24T08:04',sent:'2026-12-24T08:04',subject:'Confirmed',text:'Text 4'},
       {...to,status:'not_sent',why:'This person does not want messages from this sender.',written:'2026-12-24T08:03',text:'Text 3'},
       {...to,status:'unclear',why:'It is not certain whether this message left.',written:'2026-12-24T08:02',text:'Text 2'},
       {...to,to:null,address:'t•••@guest.example',about:'an enquiry',status:'sent',written:'2026-12-24T08:01',sent:'2026-12-24T08:01',text:'(no longer stored)'}]});
+  });
+  it('shows the owner\'s own words as they are, and hides only the contacts of customers in them',async()=>{
+    Object.assign(business.state.settings,{phone:'+12125550123',websiteUrl:'https://www.sunny.example/'});
+    business.state.sent=[recorded({bookingId:maria.id,body:'Map: https://www.sunny.example/map. Bob is on +1 305 555 0177, we are on +1 212 555 0123. You gave us (305) 555-0111 and Maria@guest.example.'})];
+    const {messages:[message],onItsWay}=await look();
+    expect(message.text).toBe('Map: https://www.sunny.example/map. Bob is on +1 305 555 0177, we are on +1 212 555 0123. You gave us •••••••111 and M•••@guest.example.');
+    // Only what still waits can be cancelled.
+    expect(onItsWay).toBeUndefined();
+    expect((await talk.use('list_messages',{},{withholdGuestText:true})).messages[0]).toMatchObject({to:'(withheld)',text:'(withheld)'});
+    // An address that is cut off could no longer be recognised as one.
+    business.state.sent=[recorded({bookingId:maria.id,body:'x'.repeat(145)+' maria@guest.example'})];
+    expect((await look()).messages[0].text).toBe('x'.repeat(145)+'  […]');
   });
   it('can be asked for one booking or one result, and says how far it looked',async()=>{
     for(const booking of [maria.id,maria.reference.toLowerCase()])expect((await look({booking})).total,booking).toBe(4);
@@ -684,4 +782,8 @@ it('the tools are offered only where they can work',()=>{
   expect(offered({messages:undefined})).toEqual(names.slice(2));
   expect(offered({operations:undefined})).toEqual(names.slice(2));
   expect(offered({notifications:undefined})).toEqual(names.slice(0,2));
+  // Nobody can opt out of an email, and what is right today can be wrong when the card is approved.
+  const [,write,,automatically]=messages.tools as [never,any,never,any];
+  for(const tool of [write,automatically])expect(tool.description).toContain('to texts how to opt out');
+  expect(write.input.shape.text.description).toContain('Write {{slotDate}} instead of today or tomorrow');
 });

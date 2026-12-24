@@ -3,6 +3,8 @@ import {ASSISTANT_LIMITS,AssistantNote} from '@lumin/contracts';
 import {describeChanges,same} from '../changes';
 import {defineKind,type AreaModule} from '../kinds';
 import {CURSOR,pageOf} from '../results';
+import {cut} from '../text';
+import {localDate} from '../time';
 import {CannotPropose,defineTool} from '../types';
 
 const {title,body}=AssistantNote.shape;
@@ -67,9 +69,9 @@ export const notes:AreaModule={
       label:()=>'Reading the notes',
       async run(input,{business}){
         const all=await business.notes(),{ids}=input,missing=ids?.filter(wanted=>!all.some(note=>note.id===wanted))??[];
-        const whole=!!ids||all.reduce((sum,note)=>sum+note.body.length,0)<=AT_ONCE;
-        const {rows,...counts}=pageOf(all.filter(note=>!ids||ids.includes(note.id)).map(({id:noteId,title:name,body:words})=>({id:noteId,title:name,...(whole?{text:words}:{})})),
-          {cursor:input.cursor,size:ASSISTANT_LIMITS.notes});
+        const whole=!!ids||all.reduce((sum,note)=>sum+note.body.length,0)<=AT_ONCE,zone=business.has('settings')?(await business.settings()).timezone:'UTC';
+        const {rows,...counts}=pageOf(all.filter(note=>!ids||ids.includes(note.id)).map(({id:noteId,title:name,body:words,updatedAt})=>
+          ({id:noteId,title:name,changed:localDate(updatedAt,zone),...(whole?{text:words}:{})})),{cursor:input.cursor,size:ASSISTANT_LIMITS.notes});
         return {kind:'result',data:{...(missing.length?{missing}:{}),notes:rows,...counts}};
       },
     }),
@@ -82,17 +84,23 @@ export const notes:AreaModule={
         title:z.string().describe('A short title.'),text:z.string().describe('The whole text, also when only a part of it changes.'),
       }),
       label:()=>'Drafting a note',
-      async run(input,{planned}){
-        const text=NoteCommand.omit({id:true}).safeParse({title:input.title,body:input.text});
-        if(!text.success)return {kind:'refused',message:'A note needs a title of up to '+ASSISTANT_LIMITS.noteTitle+' and a text of up to '+ASSISTANT_LIMITS.noteBody+' characters.'};
-        const current=(await planned.notes()).find(note=>note.id===input.note_id);
+      async run(input,{planned,business}){
+        const text=NoteCommand.omit({id:true}).safeParse({title:input.title,body:input.text}),issue=text.error?.issues[0];
+        if(!text.success)return {kind:'refused',message:issue?.code!=='custom'
+          ?'A note needs a title of up to '+ASSISTANT_LIMITS.noteTitle+' and a text of up to '+ASSISTANT_LIMITS.noteBody+' characters.'
+          :issue.path[0]==='title'?'The title has to stand on one line, without line breaks or special characters.':'The text has special characters that cannot be saved. Leave them out.'};
+        const all=await planned.notes(),current=all.find(note=>note.id===input.note_id);
         if(input.note_id&&!current)throw new CannotPropose('There is no note with this id. Read the notes first.');
         if(current&&same({title:current.title,body:current.body},text.data))return {kind:'refused',message:'The note already says exactly this.'};
+        const alike=all.filter(note=>note!==current&&note.title.toLowerCase()===text.data.title.toLowerCase()),other=alike.find(note=>note.body===text.data.body)??alike[0];
+        // One that only waits is no reason to refuse. The owner still has to approve it.
+        if(other?.body===text.data.body&&(await business.notes()).some(note=>note.id===other.id))return {kind:'refused',message:'There is already a note that says exactly this.'};
         return {kind:'proposal',draft:{
           area:'notes',title:(current?'Change the note "':'Remember "')+text.data.title+'"',risk:'low',
           steps:[{kind:'notes.save',command:{id:current?.id??null,...text.data}}],
           consequences:['Your assistant will use this in all conversations of this business.'],
-        }};
+          ...(other?{warnings:['Another note has the same title and stays as well: '+cut(other.body,300)+(other.body.length>300?' …':'')]}:{}),
+        },...(other?{next:'The other note with this title has the id '+other.id+'. If this one should take its place, take this proposal back and propose the change with note_id.'}:{})};
       },
     }),
     defineTool({
@@ -104,7 +112,7 @@ export const notes:AreaModule={
         const note=(await planned.notes()).find(item=>item.id===input.note_id);
         if(!note)throw new CannotPropose('There is no note with this id. Read the notes first.');
         return {kind:'proposal',draft:{
-          area:'notes',title:'Forget the note "'+note.title+'"',risk:'low',steps:[{kind:'notes.delete',command:{id:note.id}}],
+          area:'notes',title:'Forget the note "'+note.title+'"',risk:'high',steps:[{kind:'notes.delete',command:{id:note.id}}],
           consequences:['Your assistant will no longer know this. The text cannot be brought back.'],
         }};
       },

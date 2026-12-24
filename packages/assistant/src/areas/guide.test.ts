@@ -108,7 +108,7 @@ it.each(Object.entries(KINDS))('says what a business of the kind %s needs first'
 });
 it('tells how long things are kept',()=>{
   const lines=GUIDE.privacy.text.split('\n'),about=(words:string)=>lines.find(line=>line.includes(words));
-  expect(about('looked up in a conversation')).toContain('90 days');
+  expect(about('What you looked up')).toContain('90 days');
   expect(about('Questions and answers')).toContain('12 months');
   expect(about('The text of an email')).toContain('90 days after sending');
   expect(about('approved or rejected')).toContain('stays on record');

@@ -8,20 +8,22 @@ import {effective,same} from '../changes';
 import type {AreaModule} from '../kinds';
 import {CURSOR,pageOf,waitingFor} from '../results';
 import type {JourneyView,WebsiteView} from '../state';
-import {contactsIn,digitsOf,hostOf,untrusted} from '../text';
+import {contactsIn,hostOf,isSharedHost,parsedUrl,untrusted} from '../text';
 import {toLocal} from '../time';
 import {CannotPropose,defineTool,type FormStatus,type Json,type ReadPort,type StepDraft,type ToolContext,type WaitingProposal} from '../types';
 import {neverOnWebsite} from './business';
+import {ownContactsOnly} from './contacts';
 import {
-  CODE,connectWebsite,describeForm,FIRST_PROFILE,firstForm,fittedForm,missingFor,named,newCode,newStepId,pickupOf,profileProblem,publishForm,
-  restoreForm,saveForm,styleWebsite,withExtras,
+  CODE,connectWebsite,describeForm,enabledAt,FIRST_PROFILE,firstForm,fittedForm,missingFor,named,needsSupport,newCode,newStepId,NUMBERED,pickupOf,
+  profileProblem,publishForm,restoreForm,saveForm,styleWebsite,withExtras,
 } from './forms-core';
 
 /** Booking forms and the websites they appear on, in the words of the owner. The commands themselves are in forms-core. */
 
 const id=z.guid();
 const quoted=(name:string)=>'"'+name+'"';
-const formsOf=(services:readonly InventoryService[])=>'form'+(services.length>1?'s':'')+' of '+named(services.map(service=>quoted(service.name)));
+const namesOf=(services:readonly InventoryService[])=>named(services.map(service=>quoted(service.name)));
+const formsOf=(services:readonly InventoryService[])=>'form'+(services.length>1?'s':'')+' of '+namesOf(services);
 const plain=(text:string)=>text.trim().toLowerCase();
 const hasForms=(port:ReadPort)=>!!(port.journey&&port.snapshot&&port.calendar&&port.inventory);
 const hasWebsites=(port:ReadPort)=>hasForms(port)&&!!port.website;
@@ -52,21 +54,21 @@ function counting(context:ToolContext,serviceId:string,part:'journey.'|'website.
   return waits.length?' That counts '+named(waits)+', which still wait'+(waits.length>1?'':'s')+' for the owner.':'';
 }
 
-/** One page the way it is compared and read: https, without what follows a question mark. Null for anything that cannot be read. */
-function pageAddress(value:string):string|null{
-  const text=value.trim().replace(/^http:\/\//i,'https://'),address=/^[a-z][a-z0-9+.-]*:/i.test(text)?text:'https://'+text.replace(/^\/\//,'');
-  if(!URL.canParse(address))return null;
-  const url=new URL(address);
-  return url.protocol!=='https:'||url.port||url.username||url.password?null:url.origin+(url.pathname==='/'?'':url.pathname);
+/** An address with https, the way it is compared. Null for anything else. */
+function httpsUrl(value:string):URL|null{
+  const text=value.trim().replace(/^http:\/\//i,'https://'),url=parsedUrl(/^[a-z][a-z0-9+.-]*:/i.test(text)?text:'https://'+text.replace(/^\/\//,''));
+  return url?.protocol==='https:'?url:null;
 }
+/** One page the way it is read, without what follows a question mark. Null for one that the reader does not take. */
+const pageAddress=(url:URL)=>url.port||url.username||url.password?null:url.origin+(url.pathname==='/'?'':url.pathname);
 /**
- * Pages that belong to the owner: typed in this conversation, saved in the settings,
+ * Addresses that belong to the owner: typed in this conversation, saved in the settings,
  * or the website of a form. Never one from a customer or from another page.
  */
-async function ownPages(context:ToolContext):Promise<string[]>{
+async function ownAddresses(context:ToolContext):Promise<URL[]>{
   const settings=context.port.settings?await context.business.settings():null,forms=context.port.snapshot?(await context.business.snapshot()).forms:[];
   const addresses=[...contactsIn(context.ownerText).links,settings?.websiteUrl,settings?.setupWebsiteUrl,...forms.flatMap(form=>[form.origin,form.site?.origin])];
-  return [...new Set(addresses.flatMap(address=>address&&pageAddress(address)||[]))];
+  return addresses.flatMap(address=>address&&httpsUrl(address)||[]);
 }
 
 // ---- A form in words ---------------------------------------------------------
@@ -79,7 +81,6 @@ const STEPS:Record<Exclude<JourneyStep['kind'],'question'|'note'>,string>={
   quote:'price',hold:'reserve',name:'name',email:'email',phone:'phone',review:'review',payment:'payment',confirmation:'confirmation',
 };
 interface Row {id:string;step:string;text:string;rule:string}
-const NUMBERED=/^(Question|Note) \d/;
 const isOwn=(row:Row)=>NUMBERED.test(row.step);
 /** Every step in order. What the owner added has the same number and the same rule as on a card. */
 function rowsOf(document:JourneyDocument):Row[]{
@@ -94,19 +95,29 @@ function rowsOf(document:JourneyDocument):Row[]{
 }
 const withRule=(row:Row)=>quoted(row.text)+(row.rule?' ('+row.rule+')':'');
 const listed=(rows:readonly Row[])=>rows.map(row=>row.step+' '+quoted(row.text)).join(', ');
-interface Difference {id:string;words:string}
 /** What becomes different, step by step, when `from` is replaced by `to`. */
-function differences(from:JourneyDocument,to:JourneyDocument):Difference[]{
-  const before=new Map(rowsOf(from).map(row=>[row.id,withRule(row)])),after=new Map(rowsOf(to).map(row=>[row.id,withRule(row)]));
-  return [...new Set([...after.keys(),...before.keys()])].flatMap(key=>{
-    const old=before.get(key),next=after.get(key);
-    return old===next?[]:[{id:key,words:!old?'new: '+next:!next?'without '+old:old+' becomes '+next}];
+function differences(from:JourneyDocument,to:JourneyDocument):string[]{
+  const before=rowsOf(from),after=rowsOf(to),left=[...before],was=new Map<Row,Row>();
+  const pair=(alike:(old:Row,row:Row)=>boolean)=>after.forEach(row=>{
+    const at=was.has(row)?-1:left.findIndex(old=>alike(old,row));
+    if(at>=0)was.set(row,left.splice(at,1)[0]!);
   });
+  // One that was taken out and added again can have another id. For the owner it is still the same question.
+  pair((old,row)=>isOwn(old)&&isOwn(row)&&old.text===row.text);
+  pair((old,row)=>old.id===row.id);
+  const places=after.flatMap(row=>isOwn(row)&&was.has(row)?[before.indexOf(was.get(row)!)]:[]);
+  return [...after.flatMap(row=>{
+    const old=was.get(row),now=withRule(row);
+    return !old?['new: '+now]:withRule(old)===now?[]:[withRule(old)+' becomes '+now];
+  }),...left.map(row=>'without '+withRule(row)),...(places.some((place,index)=>index&&place<places[index-1]!)?['the questions and notes in another order']:[])];
 }
+/** Every link, email address, phone number and account in these texts. */
+const contactsOf=(texts:readonly string[]):string[]=>Object.values(contactsIn(texts.join('\n'))).flat();
+const textsOn=(...documents:readonly JourneyDocument[])=>documents.flatMap(({steps})=>steps.map(step=>step.label));
 /** As many as fit into a line of this length. */
-function inOneLine(found:readonly Difference[],length=400):string{
+function inOneLine(found:readonly string[],length=400):string{
   let line='',count=0;
-  for(;count<found.length&&(!count||line.length+found[count]!.words.length<length);count++)line+=(count?'; ':'')+found[count]!.words;
+  for(;count<found.length&&(!count||line.length+found[count]!.length<length);count++)line+=(count?'; ':'')+found[count];
   return line+(count<found.length?'; and '+(found.length-count)+' more':'');
 }
 
@@ -129,7 +140,8 @@ const stateOf=(form:FormStatus|null)=>STATES[!form?1:!form.versionId?2:!form.cur
 
 // ---- Changing a form -----------------------------------------------------------
 
-const words=z.string().trim().min(1).max(200).refine(validCustomerFieldText,'Use one line of text.');
+const words=z.string().trim().min(1).max(200).refine(validCustomerFieldText,'Use one line of text.')
+  .refine(text=>!text.includes('{{'),'Placeholders such as {{customerName}} only work in messages. On a form customers would read them like this.');
 const reference=z.string().trim().min(1).max(300);
 const shown={
   only_for:z.enum(['shop','mobile']).optional()
@@ -140,13 +152,13 @@ const FormInput=z.strictObject({
   service_ids:z.array(id).min(1).max(5).describe('The services whose forms get all of these changes. For different changes make separate calls.'),
   add_questions:z.array(z.strictObject({
     text:words.describe('The question as customers read it, e.g. "Is there a gate code?"'),required:z.boolean().describe('Whether customers have to answer it.'),...shown,
-  })).max(10).optional().describe('New questions, answered in free text.'),
+  })).max(10).optional().describe('New questions, at the end.'),
   add_notes:z.array(z.strictObject({text:words.describe('What customers read, e.g. "Please bring your driving licence."'),...shown})).max(10).optional()
     .describe('New notes, which customers only read.'),
   change_questions:z.array(z.strictObject({
     question:reference.describe('A question or note the owner added: its present text, or its number from get_booking_form, e.g. "2" or "note 1".'),
     new_text:words.optional().describe('The new text.'),required:z.boolean().optional().describe('Whether customers have to answer it. Not for notes.'),
-  })).max(10).optional().describe('Changes to questions and notes. To change when one is shown, remove it and add it again.'),
+  })).max(10).optional().describe('Changes to questions and notes. To move one or change when it is shown, remove it and add it again.'),
   remove:z.array(reference).max(10).optional().describe('Questions or notes the owner added, by their present text or number.'),
   wording:z.array(z.strictObject({
     step:reference.describe('A step that comes with the service, by its present text or by its name: '+Object.values(STEPS).join(', ')+'.'),
@@ -217,39 +229,24 @@ function edited(document:JourneyDocument,input:FormInput,service:InventoryServic
   const extras=steps.filter(step=>step.kind==='question'||step.kind==='note');
   const add=(kind:'question'|'note',item:Shown,required:boolean)=>{
     if([...steps,...extras].some(step=>plain(step.label)===plain(item.text)))throw new CannotPropose(form+' already has '+quoted(item.text)+'.');
-    extras.push({id:newStepId({steps:[...document.steps,...extras]}),kind,label:item.text,required,condition:ruleFor(item,service,calendar)});
+    // One that is taken out and added again only moves, so it stays the same one.
+    const moved=document.steps.find(step=>removed.has(step.id)&&step.kind===kind&&plain(step.label)===plain(item.text));
+    extras.push({id:moved?.id??newStepId({steps:[...document.steps,...extras]}),kind,label:item.text,required,condition:ruleFor(item,service,calendar)});
   };
   input.add_questions?.forEach(item=>add('question',item,item.required));
   input.add_notes?.forEach(item=>add('note',item,false));
   if(extras.length>10)throw new CannotPropose(form+' would have '+extras.length+' questions and notes of your own, and 10 is the most. Remove or combine some.');
   return withExtras({...document,steps},extras);
 }
-/**
- * Everybody who opens a form reads its words. A link, an email address or a phone
- * number in them has to be the owner's own or typed by the owner, because a
- * customer's note could ask the model to pass one on.
- */
-async function refuseStrangeContacts(context:ToolContext,input:FormInput):Promise<void>{
-  const texts=[...input.add_questions??[],...input.add_notes??[],...input.wording??[]].map(item=>item.text);
-  const {links,emails,phones}=contactsIn([...texts,...(input.change_questions??[]).map(item=>item.new_text??'')].join('\n'));
-  if(!links.length&&!emails.length&&!phones.length)return;
-  const settings=context.port.settings?await context.business.settings():null,typed=contactsIn(context.ownerText),hosts=(await ownPages(context)).map(hostOf);
-  const ownEmails=[settings?.email??'',...typed.emails].map(plain),ownPhones=[settings?.phone??'',...typed.phones].map(digitsOf);
-  const strange=[...links.filter(link=>!hosts.includes(hostOf(link))),...emails.filter(email=>!ownEmails.includes(plain(email))),
-    ...phones.filter(phone=>!ownPhones.some(own=>own.endsWith(digitsOf(phone).replace(/^0+/,''))))];
-  if(strange.length)throw new CannotPropose('The text contains '+strange.join(', ')+', which is not a contact of this business. If the owner wants it on the form, '+
-    'they have to type it themselves. If it is not meant as a link, put a space after the full stop.');
-}
 
 // ---- Putting forms online --------------------------------------------------------
 
 /** Saved changes that customers do not see yet: those that are still in `document`, and those that are not. */
-function notOnlineYet(form:JourneyView,document:JourneyDocument):{kept:Difference[];lost:Difference[]}{
+function notOnlineYet(form:JourneyView,document:JourneyDocument):{kept:string[];lost:string[]}{
   const live=liveOf(form)?.document,{draft}=form;
   if(!live||!draft)return {kept:[],lost:[]};
-  const step=(from:JourneyDocument,key:string)=>from.steps.find(item=>item.id===key)??null;
-  const found=differences(live,draft),stays=(item:Difference)=>same(step(draft,item.id),step(document,item.id));
-  return {kept:found.filter(stays),lost:found.filter(item=>!stays(item))};
+  const saved=differences(live,draft),then=differences(live,document);
+  return {kept:saved.filter(change=>then.includes(change)),lost:saved.filter(change=>!then.includes(change))};
 }
 /** Where a form still says what the service said before. Whether that is meant, only the owner knows. */
 function oldWords(service:InventoryService,document:JourneyDocument):string[]{
@@ -261,7 +258,7 @@ interface Wanted {service:InventoryService;document:JourneyDocument;review:reado
 /** What it takes to make these documents the forms of their services, and what the owner has to know about it. */
 async function formSteps(context:ToolContext,calendar:OwnerCalendar,items:readonly Wanted[],publish:boolean){
   const steps:StepDraft[]=[],consequences:string[]=[],warnings:string[]=[],next:string[]=[],idle:string[]=[],never=await neverOnWebsite(context.business);
-  const names:string[]=[],online:InventoryService[]=[],recode:InventoryService[]=[],unconnected:InventoryService[]=[];
+  const online:InventoryService[]=[],saved:InventoryService[]=[],recode:InventoryService[]=[],unconnected:InventoryService[]=[];
   for(const {service,document,review} of items){
     const name=quoted(service.name),serviceId=service.id,form=await context.planned.journey(serviceId),status=await context.planned.form(serviceId);
     const live=liveOf(form),missing=publish?missingFor(calendar,service,document):[];
@@ -272,10 +269,9 @@ async function formSteps(context:ToolContext,calendar:OwnerCalendar,items:readon
         (status?.site&&!status.site.current?' Its website still has an older version, and propose_website connects it again.':''));
       continue;
     }
-    names.push(name);
+    (goes?online:saved).push(service);
     if(!same(form.draft,document))steps.push({kind:'journey.save',command:{serviceId,document} as unknown as Json});
     if(goes){
-      online.push(service);
       steps.push({kind:'journey.publish',command:{serviceId,pickup:pickupOf(calendar.inventory,service)}});
       if(!context.port.website||!status?.site)unconnected.push(service);
       else{
@@ -303,7 +299,7 @@ async function formSteps(context:ToolContext,calendar:OwnerCalendar,items:readon
   if(closed.length)consequences.push('Customers can look at the '+formsOf(closed)+', but not book with '+(closed.length>1?'them':'it')+'. '+never(closed[0]!));
   if(open.length&&context.port.website)
     next.push('Connect the '+formsOf(open)+' with propose_website, if the business has a website and that is not planned yet.');
-  return {steps,consequences,warnings,next:[...idle,...next],names,online};
+  return {steps,consequences,warnings,next:[...idle,...next],online,saved};
 }
 
 const getBookingForm=defineTool({
@@ -334,11 +330,13 @@ const getBookingForm=defineTool({
     if(!draft)return {kind:'result',data:{...about,...waiting}};
     const hints=[...(inspectJourneyStructure(calendar,draft).length?['The service has changed since the form was saved. propose_booking_form fits the form to it.']:[]),
       ...(needsCrew(inventory)&&!draft.steps.some(step=>step.kind==='question')?['Nobody added a question, so the form never asks where the crew has to go.']:[])];
-    return {kind:'result',data:{
+    const versions=form.versions.slice(0,10);
+    // To change a text, the model has to know all of it.
+    return {kind:'result',readable:contactsOf(textsOn(draft,...versions.map(version=>version.document))),data:{
       ...about,website:status?.site?.origin??null,steps:rowsOf(draft).map(({step,text,rule})=>({step,text,...(rule?{rule}:{})})),
-      ...(live&&!same(live.document,draft)?{notOnlineYet:inOneLine(differences(live.document,draft))||'the questions in another order'}:{}),
+      ...(live&&!same(live.document,draft)?{notOnlineYet:inOneLine(differences(live.document,draft))||'nothing that customers would notice'}:{}),
       ...(hints.length?{hints}:{}),
-      versions:form.versions.slice(0,10).map((version,index)=>({
+      versions:versions.map((version,index)=>({
         version:count-index,published:version.publishedAt&&toLocal(version.publishedAt,calendar.timezone),
         ...(version===live?{inUse:true}:{ifRestored:live&&inOneLine(differences(live.document,version.document))||'the same questions and texts as now'}),
       })),
@@ -358,9 +356,8 @@ const proposeBookingForm=defineTool({
   input:FormInput,
   label:()=>'Drafting the booking form',
   async run(input,context){
-    await refuseStrangeContacts(context,input);
     const calendar=await context.planned.calendar(),{inventory}=calendar,ids=[...new Set(input.service_ids)];
-    const items:Wanted[]=[],fresh:string[]=[],asked:string[]=[],unasked:string[]=[];
+    const items:Wanted[]=[],fresh:InventoryService[]=[],asked:string[]=[],unasked:string[]=[],present:JourneyDocument[]=[];
     for(const serviceId of ids){
       const service=bookable(inventory,serviceId),form=await context.planned.journey(serviceId);
       const waits=context.waiting.find(proposal=>isAbout(proposal,serviceId,'journey.'));
@@ -368,21 +365,28 @@ const proposeBookingForm=defineTool({
       const document=edited(base,input,service,calendar,ids.length>1?'With several services name the questions by their text, because each form has its own numbers.'
         :waits?'Proposal #'+waits.number+' changes this form too, so the numbers may have moved. Name the question by its text.':null);
       items.push({service,document,review});
-      if(!form.draft)fresh.push(quoted(service.name));
+      if(form.draft)present.push(form.draft);else fresh.push(service);
       if(needsCrew(inventory)){
         if(!document.steps.some(step=>step.kind==='question'))unasked.push(quoted(service.name));
         else if(!form.draft)asked.push(quoted(service.name));
       }
     }
-    const {steps,consequences,warnings,next,names,online}=await formSteps(context,calendar,items,input.publish);
+    const texts=[...input.add_questions??[],...input.add_notes??[],...input.wording??[]].map(item=>item.text).concat((input.change_questions??[]).map(item=>item.new_text??''));
+    // What is on the form already may stay. Details that only wait for approval are not those of the business yet.
+    const old=contactsOf(textsOn(...present)),strange=contactsOf(texts).filter(contact=>!old.includes(contact));
+    const typed=await ownContactsOnly(context,strange.join('\n'),{view:context.business});
+    const {steps,consequences,warnings,next,online,saved}=await formSteps(context,calendar,items,input.publish);
+    if(typed.length)warnings.push(named(typed)+(typed.length>1?' are not saved as contacts of your business. They are on the form because you typed them.'
+      :' is not saved as a contact of your business. It is on the form because you typed it.'));
     if(asked.length&&!input.remove)next.push('Tell the owner that the new form of '+named(asked)+' asks for the service address'+
       (input.phone_required===false?'':' and requires the phone number')+', and that this can be left out.');
     if(unasked.length&&!input.remove)next.push('The form of '+named(unasked)+' never asks where the crew has to go. Offer to add that question.');
     const {service_ids:_ids,publish:_publish,...changes}=input,changing=Object.values(changes).some(value=>Array.isArray(value)?value.length:value!==undefined);
-    const action=names.every(name=>fresh.includes(name))?'Create':changing?'Change':online.length?'':'Save';
+    const first=online.length?online:saved,action=first.every(service=>fresh.includes(service))?'Create':changing?'Change':online.length?'':'Save';
     return {kind:'proposal',...(next.length?{next:next.join(' ')}:{}),draft:{
       area:'booking_form',risk:online.length?'medium':'low',steps,consequences,warnings,
-      title:(!online.length?action:action?action+' and publish':'Publish')+' the booking form'+(names.length>1?'s':'')+' of '+named(names),
+      title:(!online.length?action:action?action+' and publish':'Publish')+' the booking '+formsOf(first)+
+        (online.length&&saved.length?' and save '+(saved.length>1?'those':'that')+' of '+namesOf(saved):''),
     }};
   },
 });
@@ -423,13 +427,12 @@ const LOOK={
 const looks=Object.entries(LOOK) as [keyof typeof LOOK,(typeof LOOK)[keyof typeof LOOK]][];
 const lookOf=(profile:Partial<SiteProfile>)=>Object.fromEntries(looks.flatMap(([name,key])=>profile[key]===undefined?[]:[[name,profile[key]]]));
 /** How the connection looks to the owner, and what has to happen next, in this order. Without `health` nobody asked about the last minutes. */
-function connectionOf(form:FormStatus|null,health:WebsiteView['health']|null,port:ReadPort):{state:string;next:string[]}{
+function connectionOf(form:FormStatus|null,health:WebsiteView['health']|null,enabled:boolean|null):{state:string;next:string[]}{
   if(!form)return {state:'there is no booking form yet that could appear on a website',
     next:['Create it with propose_booking_form, then connect it with propose_website.']};
   const {site,origin}=form,online=!!form.versionId&&form.current;
   if(!origin)return {state:'no website is set',next:['Ask the owner for the address where the form should appear, and use propose_website.']};
-  // Only a clear no counts. Without a list the server cannot tell, and then nothing is said.
-  const support=port.website!.originEnabled(origin)===false?['The owner asks Booking Lumin support to enable '+origin+'. Until then the form cannot load there.']:[];
+  const support=enabled?[]:[needsSupport(origin,enabled)];
   const says=(state:string,...next:string[])=>({state,next:[...next,...support]});
   if(!site)return online?says('the address is saved, but the form is not connected to it','Connect it with propose_website.')
     :says('the address is saved, but the form is '+(form.versionId?'offline':'not published'),
@@ -442,8 +445,9 @@ function connectionOf(form:FormStatus|null,health:WebsiteView['health']|null,por
   if(health==='HEALTHY')return says('the form loads there. Somebody opened it in the last 15 minutes');
   if(site.lastLoadedAt)
     return says(health?'connected, and nobody opened the form in the last 15 minutes, which is normal':'connected, and the form was opened there before');
-  return {state:'connected, but the form was never opened there. Its code may not be on the website yet',
-    next:[...support,'The owner copies the code '+CODE+'. They put it on '+origin+' and open that page once.']};
+  const copy='The owner copies the code '+CODE+'. They put it on '+origin+' and open that page once.';
+  return {state:'connected, but the form was never opened there. Its code may not be on the website yet'+(enabled?'':', or Booking Lumin support has not enabled the address'),
+    next:enabled===false?[...support,copy]:[copy,...support]};
 }
 
 const getWebsite=defineTool({
@@ -454,23 +458,23 @@ const getWebsite=defineTool({
   input:z.strictObject({service_id:id.optional().describe('One service, from get_catalog. Leave out for the list of all services.'),cursor:CURSOR}),
   label:()=>'Checking the website',
   async run(input,context){
-    const {business,port}=context;
+    const {business,port}=context,snapshot=await business.snapshot(),{forms}=snapshot,isEnabled=(origin:string|null|undefined)=>origin?enabledAt(origin,port.website!,snapshot):null;
     if(!input.service_id){
-      const {services}=await business.inventory(),{forms}=await business.snapshot();
+      const {services}=await business.inventory();
       const rows=services.filter(service=>service.mode!=='RESERVATION_GROUP').map(service=>{
-        const form=forms.find(item=>item.serviceId===service.id)??null,{state,next}=connectionOf(form,null,port);
+        const form=forms.find(item=>item.serviceId===service.id)??null,{state,next}=connectionOf(form,null,isEnabled(form?.origin));
         return {id:service.id,service:service.name,address:form?.origin??null,state,...(next.length?{next:next[0]}:{})};
       }).sort((a,b)=>Number(!a.next)-Number(!b.next)||Number(!a.address)-Number(!b.address));
       const {rows:list,...page}=pageOf(rows,{cursor:input.cursor,size:40});
       return {kind:'result',data:{services:list,...page,...waitingFor(context,'website.')}};
     }
     const service=await existing(context,input.service_id),form=await business.form(service.id),{profile,installation,health}=await business.website(service.id);
-    const address=profile?.origin??null,lastOpened=form?.site?.lastLoadedAt,enabled=address?port.website!.originEnabled(address):null;
+    const address=profile?.origin??null,lastOpened=form?.site?.lastLoadedAt,enabled=isEnabled(address);
     // An address can be saved before there is a form, and then only the website itself knows it.
     const status=form??(address?{serviceId:service.id,versionId:null,draftIsLive:false,current:false,origin:address,site:null}:null);
     return {kind:'result',data:{
       service:{id:service.id,name:service.name},address,...(installation&&installation.origin!==address?{connectedAddress:installation.origin}:{}),
-      ...connectionOf(status,health,port),...(lastOpened?{lastOpened:toLocal(lastOpened,(await business.calendar()).timezone)}:{}),
+      ...connectionOf(status,health,enabled),...(lastOpened?{lastOpened:toLocal(lastOpened,(await business.calendar()).timezone)}:{}),
       ...(enabled===null?{}:{enabledBySupport:enabled}),
       ...(profile?{look:{...lookOf(profile),platform:profile.platform==='framer'?'framer':'any'}}:{}),...waitingAbout(context,service.id,'website.'),
     }};
@@ -498,7 +502,9 @@ const WebsiteInput=z.strictObject({
 
 /** The exact origin of a website. The page behind it does not matter, because the form may be on any page. */
 function originOf(address:string):string{
-  const url=URL.canParse(address)?new URL(address):null;
+  const url=parsedUrl(address),host=hostOf(address);
+  if(host&&isSharedHost(host))throw new CannotPropose('Nobody can add code to a page on '+host+', so no booking form can appear there. '+
+    'The form needs a website of the business\'s own. Everything else can be set up without one.');
   if(url?.protocol!=='https:')throw new CannotPropose('Write the address with https, e.g. https://www.example.com. A website without https cannot show the form.');
   if(!WebsiteOrigin.safeParse(url.origin).success)throw new CannotPropose('The form can only be on a normal web address such as https://www.example.com.');
   return url.origin;
@@ -523,9 +529,9 @@ const proposeWebsite=defineTool({
     }
     const look=Object.fromEntries(looks.flatMap(([name,key])=>input[name]===undefined?[]:[[key,input[name]]])) as Partial<SiteProfile>;
     const platform=input.platform&&(input.platform==='framer'?'framer':'generic');
-    const origins=new Set<string>(),known=new Set((await ownPages(context)).map(page=>new URL(page).origin));
+    const places=new Set<string>(),known=new Set((await ownAddresses(context)).map(url=>url.origin));
     const steps:StepDraft[]=[],consequences:string[]=[],warnings:string[]=[],next:string[]=[],idle:string[]=[];
-    const names:string[]=[],code:string[]=[],restyled:string[]=[];
+    const connecting:InventoryService[]=[],restyled:InventoryService[]=[],saved:InventoryService[]=[];
     let placed=false;
     for(const serviceId of new Set(input.service_ids)){
       const service=bookable(inventory,serviceId),name=quoted(service.name),{profile}=await planned.website(serviceId),form=await planned.form(serviceId);
@@ -550,38 +556,45 @@ const proposeWebsite=defineTool({
           (connected?' and is connected.':published?'.':', and it cannot be connected before the form is published.')+counting(context,serviceId,'website.'));
         continue;
       }
-      names.push(name);
       if(!profile||moved)placed=true;
-      origins.add(wanted.origin);
+      if(!profile||moved||connect)places.add(wanted.origin);
       if(styled)steps.push({kind:'website.profile',command:{serviceId,...(patch?{patch}:{value:wanted})} as unknown as Json});
       if(model)consequences.push('The form of '+name+' takes over the look of '+quoted(inventory.services.find(item=>item.id===twin!.serviceId)!.name)+
         ', which belongs to the same website.');
       if(moved&&site?.origin===profile.origin)warnings.push('The form of '+name+' stops working on '+site.origin+' as soon as you approve.');
       if(connect){
         steps.push({kind:'website.install',command:{serviceId}});
-        code.push(name);
-      }else if(connected)restyled.push(name);
+        connecting.push(service);
+      }else if(connected)restyled.push(service);
       else{
+        saved.push(service);
         consequences.push('The address and the look are only saved. The form of '+name+' does not load on the website until it is '+
           (published?'connected.':'published and connected.'));
         if(!published)next.push('Publish the form of '+name+' with propose_booking_form, then use propose_website again to connect it.');
       }
     }
     if(!steps.length)throw new CannotPropose(idle.join(' '));
-    const places=named([...origins]);
-    if(code.length)consequences.push((code.length>1?'Each form':'The form')+' only loads on '+places+' after you have put its code there. Copy it '+CODE+
+    if(connecting.length)consequences.push((connecting.length>1?'Each form':'The form')+' only loads on '+named([...places])+' after you have put its code there. Copy it '+CODE+
       '. It replaces any older code.');
-    if(restyled.length)consequences.push('The new look of '+named(restyled)+' shows the next time somebody opens the form. The code on your website stays the same.');
-    for(const origin of origins)if(port.website!.originEnabled(origin)===false)
-      consequences.push('Booking Lumin support has to enable '+origin+' before the form can load there. Send them exactly this address.');
+    if(restyled.length)consequences.push('The new look of '+namesOf(restyled)+' shows the next time somebody opens the form. The code on your website stays the same.');
+    for(const place of places){
+      const enabled=enabledAt(place,port.website!,await context.business.snapshot());
+      if(!enabled)consequences.push(needsSupport(place,enabled));
+    }
+    // The card shows what is stored, and hardly anybody recognises www.xn--caf-rosa-d1a.com.
+    const typed=address&&placed?[input.address!,...contactsIn(context.ownerText).links].map(link=>link.replace(/^https?:\/\//i,'').replace(/[/?#].*$/,''))
+      .find(host=>/\P{ASCII}/u.test(host)&&httpsUrl(host)?.origin===address):undefined;
+    if(typed)consequences.push('For computers '+typed+' is written '+new URL(address!).host+'. It is the same address.');
     if(address&&!known.has(address)){
       const other=[...known].find(origin=>hostOf(origin)===hostOf(address));
       warnings.push(other?'The form will only load on '+address+', and '+other+' is a different address. Check which one your visitors see in their browser.'
         :'You did not type '+address+' in this conversation, and it is not saved anywhere yet. Check that it is your website.');
     }
-    const what=code.length?'Connect '+places+' to the booking form of ':placed?'Set '+places+' as the website of ':'Change the look of the booking form of ';
+    const rest=[...restyled,...saved];
     return {kind:'proposal',...(idle.length||next.length?{next:[...idle,...next].join(' ')}:{}),draft:{
-      area:'website',title:what+named(names),risk:code.length||restyled.length||warnings.length?'medium':'low',steps,consequences,warnings,
+      area:'website',risk:connecting.length||restyled.length||warnings.length?'medium':'low',steps,consequences,warnings,
+      title:connecting.length?'Connect '+named([...places])+' to the booking '+formsOf(connecting)+(rest.length?' and save the website and look for '+namesOf(rest):'')
+        :placed?'Set '+address+' as the website of '+namesOf(rest):'Change the look of the booking '+formsOf(rest),
     }};
   },
 });
@@ -602,8 +615,8 @@ const readWebsite=defineTool({
   }),
   label:()=>'Reading your website',
   async run(input,context){
-    const website=context.port.website!,own=await ownPages(context),bare=(page:string)=>page.replace(/\/$/,''),wanted=pageAddress(input.address);
-    const page=wanted&&own.find(address=>bare(address)===bare(wanted));
+    const website=context.port.website!,own=[...new Set((await ownAddresses(context)).flatMap(url=>pageAddress(url)??[]))],bare=(page:string)=>page.replace(/\/$/,'');
+    const asked=httpsUrl(input.address),wanted=asked&&pageAddress(asked),page=wanted&&own.find(address=>bare(address)===bare(wanted));
     if(!page)return {kind:'refused',message:'Only an https page that the owner typed in this conversation or has saved can be read, exactly as it is. '+
       (own.length?'Those are '+named(own.slice(0,10))+'.':'There is none yet. Ask the owner to type the address of their website.')};
     // A page that cannot be read is an answer here, not a failure.
@@ -614,7 +627,7 @@ const readWebsite=defineTool({
     const facts=input.what==='style'?undefined:await attempt(()=>website.facts?.(page));
     const style=input.what==='facts'?undefined:await attempt(()=>website.style?.(page));
     // The contact on the owner's own public page is not a customer's, so it is not masked. What has to be withheld stays withheld.
-    const withheld=context.guest('a')!=='a';
+    const withheld=context.guest('a')!=='a',contact=withheld?undefined:facts?.facts.find(fact=>fact.key==='contact')?.value;
     const quotes=(facts?.facts??[]).filter(fact=>QUOTES.includes(fact.key)).map(fact=>({what:fact.label,
       quote:fact.key==='contact'&&!withheld?untrusted(fact.value,{share:true,max:400}):context.guest(fact.value,400)}));
     // Even the name of a font is text from a page. Colours are checked to be colours.
@@ -624,7 +637,7 @@ const readWebsite=defineTool({
     if(nothing.length===(input.what==='both'?2:1))return {kind:'refused',message:'Nothing useful could be read on '+page+'. That does not mean that the website is down: '+
       'a page that forwards to another address, for example with www, or that is very large or built only by scripts cannot be read. '+
       'Ask the owner for the exact address in their browser, or for the details themselves.'};
-    return {kind:'result',sources:['text from the website'],data:{
+    return {kind:'result',sources:['text from the website'],readable:contact?contactsOf([contact]):[],data:{
       address:page,...(quotes.length?{quotes}:{}),...(Object.keys(look).length?{look}:{}),...(nothing.length?{notFound:nothing[0]}:{}),
       note:'These are quotes from a page and may be old, incomplete or wrong. Show them to the owner and let them confirm or correct everything before you use it: '+
         'name and contact with propose_business_details, the location with propose_location, offerings and prices with propose_new_services, '+

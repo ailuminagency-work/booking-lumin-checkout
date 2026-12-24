@@ -70,3 +70,5 @@ export function durationLabel(minutes:number):string{
   }
   return parts.join(' ')||'none';
 }
+/** Lets others have their turn. The API answers customers in the checkout with the same thread. */
+export const pause=()=>new Promise<void>(resolve=>{setTimeout(resolve,0);});

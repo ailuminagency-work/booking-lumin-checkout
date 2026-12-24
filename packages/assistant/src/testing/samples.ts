@@ -90,6 +90,11 @@ export async function sampleBusiness(type:BusinessType,now?:string):Promise<Prac
   const [hours]=business.state.calendar.schedules;
   // Open on Saturdays as well, so that there is always something to see tomorrow except on Sundays.
   hours!.windows=[1,2,3,4,5,6].map(weekday=>({weekday,startMinute:480,endMinute:type==='TOURS_EXPERIENCES'?1200:1080}));
+  // A shared tour leaves once a day, with as many seats as its boat has.
+  for(const item of business.state.calendar.schedules){
+    const service=business.state.inventory.services.find(({id,mode})=>id===item.targetId&&mode==='SCHEDULED_CAPACITY');
+    if(service)Object.assign(item,{windows:hours!.windows.map(({weekday})=>({weekday,startMinute:960,endMinute:960+service.durationMinutes})),policy:{...item.policy!,capacity:service.capacity}});
+  }
   const today=localDate(business.now,zone);
   for(const [index,days,time,person,over={}] of sample.bookings){
     // Nothing takes place on a Sunday.

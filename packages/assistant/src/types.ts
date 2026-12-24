@@ -23,6 +23,8 @@ export interface BusinessSnapshot {
   answers:Record<string,string>;
   facts:{key:string;value:string}[];
   forms:FormStatus[];
+  /** Every address on which a form of the business has ever loaded. Support has enabled those. */
+  loadedOrigins:string[];
 }
 /** What a public page says about the business. Every value is a quote from the page, never a verified fact. */
 export interface WebsiteFacts {url:string;facts:{key:string;label:string;value:string}[]}
@@ -66,6 +68,8 @@ export interface ReadPort {
     smsAllowed(number:string):boolean;
     /** Those of the given addresses that opted out or do not work. */
     suppressed(channel:'email'|'sms',addresses:readonly string[]):Promise<string[]>;
+    /** How many more messages may leave within a day, for the whole business and for each of these addresses. What waits counts already. */
+    left(channel:'email'|'sms',addresses:readonly string[]):Promise<{business:number;people:number[]}>;
     list(filter:{bookingId?:string;limit:number}):Promise<OutboundMessage[]>;
   };
   notes:{list():Promise<AssistantNote[]>};
@@ -162,8 +166,11 @@ export interface ToolContext {
 }
 
 export type ToolOutcome=
-  /** Sent to the model as JSON. `sources` names text written by others that is in it, e.g. `notes and answers of customers`. */
-  |{kind:'result';data:unknown;sources?:string[]}
+  /**
+   * Sent to the model as JSON. `sources` names text written by others that is in it, e.g. `notes and answers of customers`.
+   * `readable` are contacts in it that belong to the business and are not masked, e.g. those on its own website.
+   */
+  |{kind:'result';data:unknown;sources?:string[];readable?:string[]}
   /** Checked, stored and shown to the owner. `next` tells the model what usually has to follow. */
   |{kind:'proposal';draft:ProposalDraft;next?:string}
   |{kind:'withdraw';number:number}

@@ -9,12 +9,14 @@ import {namedBookings,openBookings} from '../impact';
 import {defineKind,type AreaModule} from '../kinds';
 import {CURSOR,pageOf,waitingFor} from '../results';
 import type {BusinessView} from '../state';
-import {contactsIn,digitsOf} from '../text';
-import {localDate} from '../time';
+import {contactsIn,digitsOf,parsedUrl} from '../text';
+import {localDate,pause} from '../time';
 import {CannotPropose,defineTool,type Json,type StepDraft,type ToolContext} from '../types';
 import {costsNothing} from './catalog-core';
-import {backOnline,CODE} from './forms-core';
+import {ownContactsOnly} from './contacts';
+import {backOnline,CODE,enabledAt,needsSupport} from './forms-core';
 import {languageOf} from './messages-core';
+import {canBeReturned} from './schedule';
 
 /** Business details, locations and the setup checklist. */
 
@@ -70,7 +72,8 @@ async function messageSettings(view:BusinessView){
 }
 const saveDetails=defineKind<Details,Json>({
   kind:'settings.identity',area:'business',object:'business',command:Details,
-  writes:()=>['business'],
+  // Every message carries the name and the phone number. A new location, which also changes the business, does not matter to it.
+  writes:()=>['business'],touches:()=>['contact'],
   facts:async(view,command)=>touched(await view.settings(),command),
   async show(command,facts,view){
     const settings=await view.settings();
@@ -115,10 +118,8 @@ function missingFront(number:string,typed:readonly string[]):string|null{
 }
 /** An address without protocol, www and the slash at the end, because people write it both ways. */
 function bareAddress(link:string):string|null{
-  const address='https://'+link.trim().replace(/^[a-z]+:\/\//i,'');
-  if(!URL.canParse(address))return null;
-  const {hostname,pathname}=new URL(address);
-  return hostname.replace(/^www\./,'')+pathname.replace(/\/$/,'');
+  const url=parsedUrl('https://'+link.trim().replace(/^[a-z]+:\/\//i,''));
+  return url&&url.hostname.replace(/^www\./,'')+url.pathname.replace(/\/$/,'');
 }
 
 // ---- Locations --------------------------------------------------------------
@@ -235,7 +236,16 @@ async function lookAt(view:BusinessView){
   // What is active was accepted by the server, so the only thing that can be wrong by now is a unit that is off or in maintenance.
   const stuck=offered.filter(service=>inventoryScopeError(inventory!,{action:'service',service,revision:inventory!.revision,idempotencyKey:service.id}));
   // The check that decides about publishing. With the standard form of a service that is fine otherwise, it can only complain about the hours.
-  const squeezed=offered.filter(service=>timed(service)&&!stuck.includes(service)&&inspectJourney(calendar!,defaultJourney(service)).length>0);
+  // It reads through the whole calendar, so it gets no more of it than the service needs, and other requests get their turn in between.
+  const squeezed:InventoryService[]=[];
+  for(const [index,service] of offered.entries()){
+    if(!timed(service)||stuck.includes(service))continue;
+    if(index%10===9)await pause();
+    const units=resources.filter(unit=>unit.id===service.resourceId||service.categoryId!==null&&unit.categoryId===service.categoryId),mine=new Set([service.id,...units.map(unit=>unit.id)]);
+    const own={...calendar!,events:[],blocks:[],schedules:calendar!.schedules.filter(item=>item.targetId===null||mine.has(item.targetId)),
+      inventory:{...inventory!,revision:0,lastMutationId:null,lastObjectId:null,services:[service],resources:units}};
+    if(inspectJourney(own,defaultJourney(service)).length||!canBeReturned(calendar!,service))squeezed.push(service);
+  }
   const form=(service:Named)=>snapshot?.forms.find(item=>item.serviceId===service.id)??null;
   const site=(service:Named)=>{
     const {site:installed=null,origin=null}=form(service)??{};
@@ -248,9 +258,11 @@ async function lookAt(view:BusinessView){
     hasCatalog:!!inventory,hasForms,hasWebsites:hasForms&&view.has('website'),
     services,resources,locations,bookable,offered,untimed:offered.filter(service=>!timed(service)),stuck,squeezed,
     published,live,offline:published.filter(service=>!live.includes(service)),form,site,
-    origins:(list:readonly Named[])=>[...new Set(list.flatMap(service=>site(service)?.origin??form(service)?.origin??[]))]};
+    origins:(list:readonly Named[])=>[...new Set(list.flatMap(service=>site(service)?.origin??form(service)?.origin??[]))],
+    loadedOrigins:snapshot?.loadedOrigins??[]};
 }
 type Look=Awaited<ReturnType<typeof lookAt>>;
+const uses=(service:InventoryService,unit:{id:string;categoryId:string|null})=>service.resourceId===unit.id||service.categoryId!==null&&service.categoryId===unit.categoryId;
 const OFF='is not switched on here yet.';
 /** A part that this deployment does not have, or that comes later, says so instead of looking unfinished. */
 const part=({chosen}:Look,available:boolean,issues:readonly Issue[]):readonly Issue[]=>
@@ -266,13 +278,17 @@ function detailsStep({settings,chosen}:Look):CheckedStep{
     ...(missing.length?[todo('The '+joined(missing)+(missing.length>1?' are':' is')+' missing, so customers cannot reach you.')]:[])]);
 }
 function locationsStep(look:Look):CheckedStep{
-  const {settings,type,answers,services}=look,used=(settings?.locations??look.locations.map(item=>({...item,address:null}))).filter(item=>item.active);
+  const {settings,type,answers,services,offered}=look,used=(settings?.locations??look.locations.map(item=>({...item,address:null}))).filter(item=>item.active);
   const tours=type==='TOURS_EXPERIENCES';
   // Where the work is done is part of every detailing package. Before the first one only the sign-up can tell.
   const packages=services.flatMap(service=>service.detailing?[service.detailing.serviceMode]:[]),where=packages.length?packages:[answers?.serviceMode];
   return step('locations','Locations',used.length?'In use: '+named(used)+'.':tours?'Not needed. Add the departure point if customers should see where a tour starts.'
     :'Not needed, as long as you work at the address of your customers.',part(look,!!settings||look.hasCatalog,used.length
-    ?about(used.filter(item=>item.address===''),'attention',(names,many)=>names+(many?' have':' has')+' no address yet.',[])
+    ?[...about(used.filter(item=>item.address===''),'attention',(names,many)=>names+(many?' have':' has')+' no address yet.',[]),
+      // Cleaners and movers come to the customer, and a rental always has one.
+      ...about(offered.filter(service=>!service.locationId&&(service.detailing?service.detailing.serviceMode!=='Mobile'
+        :(type==='AUTO_DETAILING'||tours)&&look.resources.some(unit=>unit.locationId&&uses(service,unit)))),'attention',
+        (names,many)=>names+(many?' have':' has')+' no location, so customers do not see where to come.')]
     :rents(type)||tours&&services.some(service=>service.rental)?[todo('Add the place where customers pick up and return what they rent.')]
       :type!=='AUTO_DETAILING'||where.every(mode=>mode==='Mobile')?[]
       :[todo(where.some(Boolean)?'Add your shop, so that customers know where to come.'
@@ -294,6 +310,7 @@ function unitsStep(look:Look):CheckedStep{
   const {label='Units',advice='',crew}:Partial<UnitWords>=type?UNITS[type]:{};
   // Each service only counts its own bookings, so nothing but a shared unit keeps two of them apart.
   const loose=crew&&offered.length>1?offered.filter(service=>!service.resourceId&&!service.categoryId):[];
+  const idle=offered.length?ready.filter(unit=>(!rents(type)||unit.locationId)&&!offered.some(service=>uses(service,unit))):[];
   return step('units',label,ready.length?'In use: '+named(ready)+'.'
     :'Not needed for one service. As soon as there are two, both need the same '+crew+', or the same hour can be sold twice.',part(look,look.hasCatalog,[
       ...((crew?!ready.length&&!offered.length:!resources.length)?[todo(advice)]:[]),
@@ -301,6 +318,7 @@ function unitsStep(look:Look):CheckedStep{
       ...(rents(type)?about(ready.filter(unit=>!unit.locationId),'todo',
         (names,many)=>names+(many?' need':' needs')+' a location before customers can rent '+(many?'them.':'it.'),[]):[]),
       ...about(loose,ready.length?'attention':'todo',(names,many)=>names+(many?' use':' uses')+' no '+crew+' yet, so the same hour can be sold twice.'),
+      ...about(idle,'attention',(names,many)=>'No service uses '+names+', so nobody can book '+(many?'them.':'it.'),[]),
       ...about(stuck,'attention',(names,many)=>names+(many?' have':' has')+' no unit that can be booked right now.')]));
 }
 function servicesStep(look:Look):CheckedStep{
@@ -320,25 +338,28 @@ function hoursStep(look:Look):CheckedStep{
     ]:[{...todo('Your opening hours are not set yet.'),services:untimed}]));
 }
 function formStep(look:Look):CheckedStep{
-  const {offered,published,live,offline,form}=look;
+  const {offered,published,live,offline,stuck,form}=look;
   return step('booking_form','Booking form','Published for '+named(published)+'.',part(look,look.hasForms,[
     ...(offered.length?[]:[todo('Comes after the first service.')]),
-    ...about(offline,'attention',(names,many)=>'The published '+(many?'forms':'form')+' of '+names+(many?' do':' does')+
+    ...about(offline.filter(service=>stuck.includes(service)),'attention',(names,many)=>'The published '+(many?'forms':'form')+' of '+names+(many?' are':' is')+
+      ' offline as long as '+(many?'they have':'it has')+' no unit that can be booked. If nothing else has changed by then, '+(many?'they come':'it comes')+' back by '+(many?'themselves':'itself')+'.'),
+    ...about(offline.filter(service=>!stuck.includes(service)),'attention',(names,many)=>'The published '+(many?'forms':'form')+' of '+names+(many?' do':' does')+
       ' not match the price, hours or name any more, so '+(many?'they are':'it is')+' offline. Publish '+(many?'them':'it')+' again.'),
     ...about(offered.filter(service=>!published.includes(service)),'todo',(names,many)=>names+(many?' have':' has')+' no published booking form yet.'),
     ...about(live.filter(service=>!form(service)!.draftIsLive),'attention',(names,many)=>(many?'The forms of ':'The form of ')+names+(many?' have':' has')+
       ' changes that customers do not see, because they are not published yet.')]));
 }
-function websiteStep(look:Look):CheckedStep{
+function websiteStep(look:Look,connections:SiteConnections):CheckedStep{
   const {published,live,offline,site,origins}=look,silent=live.filter(service=>site(service)?.fits&&!site(service)!.lastLoadedAt);
   return step('website','Website','The booking form of '+named(live)+' loads on '+joined(origins(live))+'.',part(look,look.hasWebsites,[
     ...(published.length?[]:[todo('Comes after the booking form is published.')]),
-    ...about(offline.filter(site),'attention',(names,many)=>'Your website shows no form for '+names+' until '+(many?'they are':'it is')+' published again.'),
+    ...about(offline.filter(site),'attention',(names,many)=>'Your website shows no form for '+names+' until '+(many?'their forms are':'its form is')+' online again.'),
     ...about(live.filter(service=>site(service)?.fits===false),'attention',(names,many)=>'Your website still has the older version of '+names+', so '+
       (many?'they do':'it does')+' not load there. Connect it again and replace the code.'),
     ...about(live.filter(service=>!site(service)),'todo',(names,many)=>names+(many?' are':' is')+' not connected to your website yet.'),
     ...about(silent,'todo',(names,many)=>(many?'The forms of ':'The form of ')+names+(many?' have':' has')+' not loaded on '+joined(origins(silent))+' yet. '+
-      'Copy '+(many?'their':'its')+' code '+CODE+'. Then put it on that page.')]));
+      'Copy '+(many?'their':'its')+' code '+CODE+'. Then put it on that page.'),
+    ...origins(silent).flatMap(origin=>{const enabled=enabledAt(origin,connections,look);return enabled?[]:[todo(needsSupport(origin,enabled))];})]));
 }
 async function messagesStep(look:Look,view:BusinessView):Promise<CheckedStep>{
   const word:Record<Channel,string>={email:'email',sms:'text'},status=view.messaging()?.status(),settings=await messageSettings(view);
@@ -414,7 +435,7 @@ function bookingsStep(look:Look,steps:readonly CheckedStep[],connections:SiteCon
     ...(unfinished.length?[todo('Finish '+(unfinished.length>1?'these steps':'this step')+' first: '+joined(unfinished.map(item=>item.label))+'.')]:[]),
     ...about(free,'todo',(names,many)=>names+(many?' have':' has')+' a price of zero, and a booking without anything to pay is refused.'),
     ...origins(offered).filter(origin=>connections.originEnabled(origin)===false).flatMap(origin=>
-      about(offered.filter(service=>origins([service]).includes(origin)),'todo',()=>'Booking Lumin support has to enable '+origin+' before a form can load there.')),
+      about(offered.filter(service=>origins([service]).includes(origin)),'todo',()=>needsSupport(origin,false))),
     ...about(installed.filter(service=>connections.siteEnabled(site(service)!.id)===false),'todo',
       names=>'Booking Lumin support has to enable the form of '+names+' for bookings.'),
   ];
@@ -427,7 +448,7 @@ function bookingsStep(look:Look,steps:readonly CheckedStep[],connections:SiteCon
 
 async function checkSetup(view:BusinessView,connections:SiteConnections):Promise<CheckedStep[]>{
   const look=await lookAt(view);
-  const steps=[detailsStep(look),locationsStep(look),unitsStep(look),servicesStep(look),hoursStep(look),formStep(look),websiteStep(look),await messagesStep(look,view)];
+  const steps=[detailsStep(look),locationsStep(look),unitsStep(look),servicesStep(look),hoursStep(look),formStep(look),websiteStep(look,connections),await messagesStep(look,view)];
   return [...steps,bookingsStep(look,steps,connections)];
 }
 /** How far the setup is, for the checklist on the screen of the assistant. Always the nine steps of the contract, in its order. */
@@ -516,6 +537,7 @@ export const business:AreaModule={
           phone:input.phone===undefined?undefined:plainNumber(input.phone),
           timezone:input.time_zone===undefined?undefined:normalizedSetupZone(input.time_zone.trim())},HOW) as Details;
         if(!keysOf(given).length)throw new CannotPropose('Say what changes: name, email, phone, website, language or time_zone.');
+        if(given.name)await ownContactsOnly(context,given.name);
         const planned=await context.planned.settings(),patch:Details=effective(planned,given),keys=keysOf(patch);
         if(!keys.length)return {kind:'refused',message:'Nothing would change. The business details already say this, or a proposal that waits does.'};
         // Whoever approves one of these first can never correct the time zone again, so they may not wait beside it.
@@ -571,6 +593,7 @@ export const business:AreaModule={
       async run(input,context){
         const {location_id:locationId,name:title,address,type,active}=input;
         const given={...written(Place.shape,{name:title,address},PLACE_HOW),...(type?{type}:{}),...(active===undefined?{}:{active})} as Partial<Place>;
+        if(given.name)await ownContactsOnly(context,given.name);
         const {locations}=await context.planned.settings(),now=locations.find(item=>item.id===locationId);
         const twin=locations.find(item=>item.id!==locationId&&item.name.toLowerCase()===given.name?.toLowerCase());
         const warnings=twin?['There is already a location called "'+twin.name+'"'+

@@ -148,8 +148,7 @@ Photos of the home or the junk cannot be added to the form. Customers can send t
     title:'Car detailing: vehicle types, mobile work and the service area',
     portal:['Services','Add service','Detailing package','Package options','Service mode','Service area','Mobile surcharge','Add vehicle type'],
     text:`A detailing package has one price, one duration, up to 5 vehicle types and up to 5 extras.
-A vehicle type is a percentage of the price, for example sedan 100 and SUV 130.
-It applies to the whole job, so extras, answers and the mobile surcharge cost more for the SUV too.
+A vehicle type is a percentage of the whole price, for example sedan 100 and SUV 130. So extras, answers and the mobile surcharge cost more for the SUV too.
 The duration is the same for every vehicle type. If an SUV takes longer, use the longer time or create a second package.
 The work is done mobile, in the shop or both. With both, the customer chooses.
 Mobile work needs a service area and can have one surcharge. It is the same for every distance.
@@ -208,17 +207,17 @@ A crew that is away for some days: mark it as unavailable (propose_closure). A s
     text:`A rental has one price for a period (an hour, a day, a week or other), a shortest and a longest length and, if wanted, a deposit.
 You can set it up (propose_new_services). In the Portal: "Services", "Add service", "Date-range rental". There only hours and days can be chosen.
 It needs a location and a unit or a category. Customers choose the dates, a start time and one of the free units.
-One booking is one unit. A customer who needs ten tents books ten times. Or offer a set of ten as one unit.
+One booking is one unit. For ten tents a customer books ten times, or you offer a set of ten as one unit.
 The deposit is paid together with the price and is not taxed. Booking Lumin never pays it back by itself, see the topic payments_and_refunds.
-A longer rental is not cheaper per day. For that create a second one, for example with a lower price and a shortest length of 7 days.
-Pickup and return are at the same location and within the opening hours. A rental by the day ends at the time of day it began.
-In between the unit may stay out, also on closed weekdays. But a closure on any day of a rental prevents it.
+A longer rental is not cheaper per day. For that create a second one with a lower price and a shortest length of, say, 7 days.
+Pickup and return are at the same location and within the opening hours. A rental by the day ends at the time it began (an hour off if the clocks change).
+In between it may stay out, also on closed weekdays. But a closure on any day of a rental prevents it.
 A day without pickup and return is possible every week through the opening hours, but not for a single date.
-The turnaround is time for cleaning and checking between two rentals.
+The turnaround is the time between two rentals for cleaning.
 Recording pickup and return: see the topic running_the_day. Longer or shorter afterwards: see the topic moving_and_cancelling.
 On a website a rental can only be booked if the question about a minimum driver age was answered at sign-up. Equipment and event rental are
 never asked. ${WAY_OUT}
-There is no delivery, damage report, insurance or check of licences. Delivery can be an extra with a fixed price, and the form can ask for the address.`,
+There is no delivery, damage report, insurance or licence check. Delivery can be an extra with a fixed price, and the form can ask for the address.`,
   },
   tours:{
     title:'Tours and experiences: shared, private and combined trips, departures, prices for children',
@@ -296,7 +295,7 @@ In the Portal: "Booking Journey", choose the service under "Offering", then "Sav
 Publishing needs a service that is switched on, and saved opening hours for the business and the service.
 A published form goes offline by itself when the service, its units, its hours or the name of its location change,
 so that customers never see old prices or times.
-You add publishing it again to the proposal that causes it. After a change in the Portal the owner has to publish there.
+You add publishing it again to the proposal that causes it. After a change in the Portal it has to be published again, there or by you with propose_booking_form.
 Closures and bookings never take a form offline.
 You can bring back the questions and texts of an earlier version at any time. Prices, hours and units stay as they are today.
 In the Portal ("Version History", "Rollback") this works only while service, units and hours are the same as when it was published.
@@ -309,12 +308,13 @@ Today publishing gives a preview: customers can look at the form, but they canno
     portal:['Booking Journey','Website & installation','Copy preview code','Copy test booking code'],
     text:`The form is shown on the website of the owner. Each service is connected to one address. There is no booking page without a website.
 1. Publish the booking form.
-2. Set the address and the look, and connect (propose_website). You can read colours and fonts from the website (read_website).
+2. Set the address and the look, and connect (propose_website). You can read colours and fonts from the website, if you have read_website.
 3. The owner copies the code and puts it on the page where the form belongs. You cannot do this.
    In the Portal: "Booking Journey", choose the service, "Website & installation", "Copy preview code". The button is there after the first publication.
 4. Booking Lumin support has to enable the address. Until then the form does not load there. You do not know a contact of support, so do not invent one.
 The address starts with https:// and has no path. It has to match exactly: www.example.com and example.com are two different addresses.
-New code is needed after every new or restored version of the form and after a new address, because the code belongs to one version.
+A page on Facebook, Instagram, Linktree or Google cannot show it, because nobody can add code there.
+New code is needed after every new or restored version of the form and after a new address.
 Colours and fonts change without new code.
 Several services can be on the same website. Each has its own code, and each code is used once.
 A website cannot be disconnected. To hide the form, the owner removes the code from the page.
@@ -351,7 +351,7 @@ So after a change the owner has to copy the code again ("Website & installation"
 In the Portal on another computer the photos are missing.
 You cannot see or add photos, and files cannot be sent in this chat.
 Logo: there is no place for one in the form. The owner can show it on the page around the form.
-Colours and fonts: you can set them (propose_website) and read them from the website (read_website).
+Colours and fonts: you can set them (propose_website) and read them from the website, if you have read_website.
 The text has to stand out clearly from the background, and so does the main colour. Otherwise the look is refused.
 Fonts must already be in use on the website.
 A photo cannot be added to a unit, an extra or a message. Customers cannot upload photos.`,
@@ -360,11 +360,11 @@ A photo cannot be added to a unit, an extra or a message. Customers cannot uploa
     title:'Emails and texts: who can get them, replies, opt-out, and why one was not sent',
     portal:['Customers'],
     text:`You can write to people who have a booking or an enquiry, about that booking or enquiry (propose_message).
-The owner sees every message exactly as it leaves. After approval it cannot be called back. One proposal reaches up to ${LIMIT.recipientsPerMessage} people.
-Address and number come from the booking or enquiry and cannot be typed in. A text needs a number with a country code, otherwise write an email.
-An email comes from the name of the business via Booking Lumin, and replies go to the email address of the business.
+The owner sees every message exactly as it leaves. After approval it can only be stopped while it still waits under the sent messages. One proposal holds up to ${LIMIT.recipientsPerMessage} messages.
+Address and number come from the booking or enquiry. A text needs a number with a country code, otherwise write an email.
+An email comes from the business via Booking Lumin, and replies go to the email address of the business.
 A text begins with the name of the business and ends with its phone number, because nobody reads replies to it.
-Somebody who answers STOP to a text gets no more texts, from any business on Booking Lumin.
+Somebody who answers STOP to a text gets no more texts from any business on Booking Lumin. Emails have no such way: stop writing to that person.
 Seven languages are possible: English, Spanish, Portuguese, French, German, Dutch and Italian.
 list_messages shows what became of a message. Reasons why one was not sent:
 - The person does not want messages, or the address or number does not work.
@@ -372,10 +372,10 @@ list_messages shows what became of a message. Reasons why one was not sent:
 - It was too late. A text is only sent within about two hours of approval and an email within about twelve.
   What was written before a visit is not sent after it has begun.
 - Too many messages to this person or from this business within a day.
-- The sending service is not connected, or refused the message, for example because of the country. With a test connection nothing really leaves.
+- The sending service is not connected, or refused it, for example because of the country. With a test connection nothing really leaves.
 Not possible: advertising, newsletters, messages to other people, WhatsApp, attachments, sending at a chosen time.
 Offers to former customers: the owner can send them outside Booking Lumin, to people who agreed to get offers.
-Their addresses and numbers are in the Portal under "Customers", one by one, because there is no export.`,
+Their contacts are in the Portal under "Customers", one by one. There is no export.`,
   },
   automatic_messages:{
     title:'Automatic confirmations after a booking and reminders before it, and how the owner learns of a new booking',
@@ -448,7 +448,7 @@ Once customers really pay, this is the right order when the owner wants to give 
 The other way round is a trap. After a full refund at the payment provider only notes are possible here, and the unit stays blocked for that time.
 If a part was refunded at the payment provider, the booking goes on, but it cannot be moved any more.
 The deposit of a rental works the same way. After the return the owner refunds it at the payment provider.
-Never tell anybody that money was paid back or will be. You cannot see it before the payment provider reports it.
+Never tell anybody that money was paid back or will be, unless the owner says that they do it themselves. You cannot see a refund before the payment provider reports it.
 "Payments" in the menu shows the payments of all bookings with their state.`,
   },
   sales_and_reports:{
@@ -512,7 +512,7 @@ What works instead:
     portal:[],
     text:`Nothing is taken over from another system by itself, and there is no import of files.
 What works:
-- A public website: you can read a page and take over contact details, services and prices (read_website).
+- A public website: if you have read_website, you can read a page and take over contact details, services and prices.
   Let the owner confirm them, because pages are often out of date.
 - A price list, a list of cars or opening hours: the owner pastes it into the chat, up to ${LIMIT.message} characters in one message.
   You can prepare up to ${LIMIT.stepsPerProposal} things in one proposal and carry on with the next.
@@ -578,7 +578,7 @@ What you look up and what the owner writes is processed by the AI provider that 
 A conversation can be read only by the owner who started it. All owners of the business share the notes and the settings of the assistant.
 Other businesses see nothing.
 How long things are kept:
-- What you looked up in a conversation is erased 90 days after its last use. It can then still be read, but not continued.
+- What you looked up for an answer is erased after 90 days, and you no longer know that part of the conversation. The owner can still read it and go on.
 - Questions and answers are erased 12 months after the last use of the conversation.
 - The text of an email or text message is erased 90 days after sending, the full address as soon as it was sent.
 - What was approved or rejected stays on record.

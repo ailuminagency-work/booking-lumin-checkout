@@ -1,10 +1,10 @@
 // The engine and everything the API needs to store, run and apply what it produces.
-export {alreadyWaiting,applyProposal,blockersOf,BusyBusiness,createdObjects,dependentsOf,prepareProposal,waitingOf} from './plan';
+export {alreadyWaiting,applyProposal,blockersOf,BusyBusiness,createdObjects,dependentsOf,prepareProposal,unfitWithout,waitingOf} from './plan';
 export type {AppliedProposal,PreparedProposal,ProposalCard,ProposalState,StoredStep} from './plan';
 export {canonical,same} from './changes';
 export {closing,recall,text,toolCalls,toolResult,fromServer} from './history';
 export type {Block,StoredMessage} from './history';
-export {modelTools,proposalResult,runTurn,TURN_LIMITS} from './engine';
+export {leastUnits,modelTools,proposalResult,runTurn,TURN_LIMITS} from './engine';
 export type {TurnHost,TurnInterruption,TurnOutcome,TurnStep,TurnUpdate,UsageRefusal} from './engine';
 export {createClaudeModel,ModelProblem} from './model';
 export type {AssistantModel,ModelEvent,ModelTool} from './model';

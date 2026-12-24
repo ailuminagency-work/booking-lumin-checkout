@@ -30,7 +30,7 @@ export interface Applied {
   /** Read back from the server after the change, in the owner's words. At least one. */
   lines:string[];
   /** Something only the owner can do now. */
-  nextStep?:AssistantReceipt['nextStep'];
+  nextStep?:AssistantReceipt['nextSteps'][number];
 }
 
 /**
@@ -63,6 +63,11 @@ export interface Kind<C=unknown,F extends Json=Json> {
   show(command:C,facts:F,view:BusinessView):Promise<Shown>|Shown;
   /** Why the server would refuse it, or null. Asked when drafting and again on approval. */
   refusal?(view:BusinessView,command:C):Promise<string|null>;
+  /**
+   * Asked on approval: is it already the way this step wants it? Then it counts as done and nothing is changed. A form,
+   * for example, fits again by itself as soon as the crew it was published with is back.
+   */
+  already?(view:BusinessView,command:C):Promise<Applied|null>;
   project?:Projection<C>;
   /** Applies it with the owner function of this part of the product. `key` is the idempotency key, a uuid v4. */
   apply(input:{port:WritePort;view:BusinessView;command:C;key:string}):Promise<Applied>;

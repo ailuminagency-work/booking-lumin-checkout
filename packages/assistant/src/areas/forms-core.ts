@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {BusinessType,InventoryService,OwnerCalendar,OwnerInventory} from '@lumin/contracts';
+import {InventoryService,type AssistantChange,type BusinessType,type OwnerCalendar,type OwnerInventory} from '@lumin/contracts';
 import {
   defaultJourney,inspectJourney,inspectJourneyStructure,JourneyDocument,siteContrast,SiteProfile,type JourneyStep,
 } from '@lumin/workflow';
@@ -8,7 +8,7 @@ import {describeChanges,same,touched,type Description} from '../changes';
 import {defineKind} from '../kinds';
 import type {JourneyView} from '../state';
 import {instantLabel} from '../time';
-import type {Json,StepDraft,ToolContext} from '../types';
+import type {BusinessSnapshot,FormStatus,Json,ReadPort,StepDraft,ToolContext} from '../types';
 
 /** Booking forms and their websites: the commands, and how a form gets back online after a change. */
 
@@ -21,6 +21,12 @@ export const CODE='in the Portal: Booking Journey, choose the service, Website &
 /** Every new version makes the code on the website useless, and only the owner can replace it. */
 export const newCode=(names:readonly string[])=>'Your website needs new code for '+named(names)+'. '+(names.length>1?'These forms do':'The form does')+
   ' not load there until the new code is in place of the old one. Copy it '+CODE+'.';
+/** Support enables every address by hand. Null: this server cannot see whether they have. */
+export const needsSupport=(origin:string,enabled:false|null)=>'Booking Lumin support has to enable '+origin+' before a form can load there. '+
+  'Send them exactly this address.'+(enabled===null?' Whether they have enabled it cannot be seen here.':'');
+/** Whether they have. A form that has loaded on the address proves it, also to a server that was not told. */
+export const enabledAt=(origin:string,website:Pick<NonNullable<ReadPort['website']>,'originEnabled'>,{loadedOrigins}:Pick<BusinessSnapshot,'loadedOrigins'>):boolean|null=>
+  website.originEnabled(origin)??(loadedOrigins.includes(origin)||null);
 
 export const serviceIn=(inventory:OwnerInventory,serviceId:string):InventoryService=>
   inventory.services.find(service=>service.id===serviceId)??(()=>{throw Object.assign(new Error('NOT_AVAILABLE'),{code:'NOT_AVAILABLE'});})();
@@ -97,6 +103,20 @@ export function describeForm(document:JourneyDocument):Description{
       :['Note '+(++counters.note),step.label+(step.condition?' ('+when(step).slice(2)+')':'')] as const),
   ];
 }
+/** The rows for what the owner added. */
+export const NUMBERED=/^(Question|Note) \d/;
+/**
+ * What a card says when one version of a form takes the place of another. Questions and notes are numbered separately,
+ * so a note between two questions needs a row for the order. If nothing but the order changes, that row is all there is.
+ */
+function formChanges(before:JourneyDocument|null,after:JourneyDocument|null):AssistantChange[]{
+  const own=(form:JourneyDocument|null)=>form?.steps.filter(custom)??[];
+  const read=(form:JourneyDocument|null)=>form&&describeForm(form).flatMap(([field,value])=>NUMBERED.test(field)?[field[0]+value!]:[]).sort();
+  const moved=same(read(before),read(after)),ordered=moved||[before,after].some(form=>/note.*question/.test(own(form).map(step=>step.kind).join()));
+  const rows=(form:JourneyDocument|null):Description|null=>form&&[...describeForm(form).filter(([field])=>!moved||!NUMBERED.test(field)),
+    ...(ordered?[['Order of questions and notes',own(form).map(step=>step.label).join(' › ')||null] as const]:[])];
+  return describeChanges(rows(before),rows(after));
+}
 
 const HOURS='Set business hours and a service policy with enough overlapping hours for the service and its buffers.';
 /** What the product says about a form that cannot be published, in the owner's words. */
@@ -122,15 +142,12 @@ export function missingFor(calendar:OwnerCalendar,service:InventoryService,docum
 }
 
 const SaveForm=z.strictObject({serviceId:id,document:JourneyDocument});
-export const saveForm=defineKind<z.output<typeof SaveForm>,{draft:Json}>({
+export const saveForm=defineKind<z.output<typeof SaveForm>,{draft:Json;name:string}>({
   kind:'journey.save',area:'booking_form',object:'booking_form',command:SaveForm,
   writes:command=>['form:'+command.serviceId],reads:command=>['service:'+command.serviceId],
-  facts:async(view,command)=>({draft:(await view.journey(command.serviceId)).draft as Json}),
-  async show(command,facts,view){
-    const service=serviceIn(await view.inventory(),command.serviceId);
-    return {target:{id:command.serviceId,name:'Booking form of '+quoted(service.name)},
-      changes:describeChanges(facts.draft?describeForm(facts.draft as unknown as JourneyDocument):null,describeForm(command.document))};
-  },
+  // The name is the title that customers read on the form.
+  facts:async(view,command)=>({draft:(await view.journey(command.serviceId)).draft as Json,name:serviceIn((await view.calendar()).inventory,command.serviceId).name}),
+  show:(command,{draft,name})=>({target:{id:command.serviceId,name:'Booking form of '+quoted(name)},changes:formChanges(draft as unknown as JourneyDocument|null,command.document)}),
   async refusal(view,command){
     const calendar=await view.calendar(),service=calendar.inventory.services.find(item=>item.id===command.serviceId);
     if(!service)return 'This offering does not exist.';
@@ -159,12 +176,13 @@ export const publishForm=defineKind<z.output<typeof PublishForm>,{draft:Json;liv
   },
   async show(command,facts,view){
     const [inventory,form]=[await view.inventory(),await view.journey(command.serviceId)],service=serviceIn(inventory,command.serviceId);
-    const live=form.versions.find(version=>version.versionId===facts.live),draft=facts.draft as unknown as JourneyDocument|null;
-    const status=!facts.live?'Not published':form.publishedIssues.length?'Has to be published again':'Published';
+    const live=form.versions.find(version=>version.versionId===facts.live)?.document??null,draft=facts.draft as unknown as JourneyDocument|null;
+    // One that is offline may come back as the version it was, which only turns out on approval, see `already`.
+    const [before,after]=!facts.live?['Not published','Published']:form.publishedIssues.length?['Has to be published again','Published again']:['Published','New version published'];
     return {target:{id:command.serviceId,name:'Booking form of '+quoted(service.name)},changes:[
-      {field:'Status',before:status,after:facts.live?'New version published':'Published'},
+      {field:'Status',before,after},
       ...(command.pickup?[{field:'Pickup location',before:null,after:command.pickup.name}]:[]),
-      ...describeChanges(live?describeForm(live.document):null,draft&&describeForm(draft)),
+      ...formChanges(live,draft),
     ]};
   },
   async refusal(view,command){
@@ -176,6 +194,13 @@ export const publishForm=defineKind<z.output<typeof PublishForm>,{draft:Json;liv
     if(!same(command.pickup,pickupOf(calendar.inventory,service)))return 'The pickup location of this rental has changed.';
     const live=form.versions.find(version=>version.versionId===form.activeVersionId);
     return live&&!form.publishedIssues.length&&same(live.document,form.draft)?'This form is already published exactly like this.':null;
+  },
+  // It went offline because a unit, the service or the hours were switched off, and fits again now that they are back.
+  async already(view,command){
+    const form=await view.journey(command.serviceId),live=form.versions.find(version=>version.versionId===form.activeVersionId);
+    if(!live||form.publishedIssues.length||!same(live.document,form.draft))return null;
+    const {name}=serviceIn(await view.inventory(),command.serviceId);
+    return {created:live.versionId,object:{type:'booking_form',id:command.serviceId,name},lines:['The booking form of '+quoted(name)+' is online again as it was.']};
   },
   project:{journey:(value,command,version)=>value.serviceId!==command.serviceId||!value.draft?value
     :{...value,activeVersionId:version,publishedIssues:[],versions:[{versionId:version,publishedAt:null,document:value.draft},...value.versions]}},
@@ -202,7 +227,7 @@ export const restoreForm=defineKind<z.output<typeof RestoreForm>,{live:string|nu
     const from=form.versions.find(version=>version.versionId===facts.live),to=form.versions.find(version=>version.versionId===command.versionId);
     return {target:{id:command.serviceId,name:'Booking form of '+quoted(serviceIn(calendar.inventory,command.serviceId).name)},changes:[
       {field:'Published version',before:from?versionName(form,from,calendar.timezone):null,after:to?versionName(form,to,calendar.timezone):'Unknown version'},
-      ...describeChanges(from?describeForm(from.document):null,to?describeForm(to.document):null)]};
+      ...formChanges(from?.document??null,to?.document??null)]};
   },
   async refusal(view,command){
     const form=await view.journey(command.serviceId);
@@ -280,10 +305,9 @@ export const connectWebsite=defineKind<z.output<typeof ConnectWebsite>,{version:
     return {version:form?.versionId??null,origin:website.profile?.origin??null,connected:website.installation!==null};
   },
   async show(command,facts,view){
-    const website=await view.website(command.serviceId),service=serviceIn(await view.inventory(),command.serviceId);
-    return {target:{id:command.serviceId,name:'Website of '+quoted(service.name)},changes:[
-      {field:'Connection',before:facts.connected?'Older version of the form':null,after:'The published form of '+quoted(service.name)},
-      ...(website.installation?.origin===facts.origin?[]:[{field:'Website',before:website.installation?.origin??null,after:facts.origin}])]};
+    const site=(await view.form(command.serviceId))?.site,service=serviceIn(await view.inventory(),command.serviceId);
+    return {target:{id:command.serviceId,name:'Website of '+quoted(service.name)},changes:[{field:'Connection',
+      before:site?(site.current?'The published form on ':'The form as it was on ')+site.origin:null,after:'The published form on '+facts.origin}]};
   },
   async refusal(view,command){
     const [form,website]=[await view.form(command.serviceId),await view.website(command.serviceId)];
@@ -292,16 +316,21 @@ export const connectWebsite=defineKind<z.output<typeof ConnectWebsite>,{version:
     if(!website.profile)return 'Give the website address first.';
     return form.site?.current&&form.site.origin===website.profile.origin?'This website already shows the published form.':null;
   },
+  async already(view,command){
+    const form=await view.form(command.serviceId),site=form?.current?form.site:null,{profile}=await view.website(command.serviceId),{name}=serviceIn(await view.inventory(),command.serviceId);
+    return site?.current&&site.origin===profile?.origin?{object:{type:'website',id:command.serviceId,name},
+      lines:[quoted(name)+' is still connected to '+site.origin+'. The code on your website stays the same.']}:null;
+  },
   project:{website:(value,command,site)=>value.serviceId!==command.serviceId||!value.profile?value:{...value,
     installation:{siteId:site,installationId:site,versionId:site,origin:value.profile.origin,compatibility:1}}},
   async apply({port,view,command,key}){
     const [journey,website]=[await port.journey!.read(command.serviceId),await port.website!.read(command.serviceId)],service=serviceIn(await view.inventory(),command.serviceId);
     const saved=await port.website!.write({action:'install',serviceId:command.serviceId,revision:website.revision,idempotencyKey:key,
       installationId:journey.installationId!,versionId:journey.activeVersionId!}),site=saved.installation!;
-    const enabled=port.website!.originEnabled(site.origin)!==false;
+    const enabled=enabledAt(site.origin,port.website!,await view.snapshot());
     return {object:{type:'website',id:command.serviceId,name:service.name},
-      lines:['Connected '+quoted(service.name)+' to '+site.origin+'.',...(enabled?[]:['Booking Lumin support still has to enable this address before the form can load there.'])],
-      nextStep:{text:'Copy the new code '+CODE+'. Put it on '+site.origin+'. Until then the form does not load there.',
+      lines:['Connected '+quoted(service.name)+' to '+site.origin+'.',...(enabled?[]:[needsSupport(site.origin,enabled)])],
+      nextStep:{text:'Copy the new code for '+quoted(service.name)+' '+CODE+'. Put it on '+site.origin+'. Until then the form does not load there.',
         open:'website',id:command.serviceId}};
   },
 });
@@ -319,10 +348,12 @@ export async function backOnline(context:ToolContext,changes:readonly StepDraft[
   const result:BackOnline={steps:[],consequences:[],warnings:[]};
   if(!context.port.journey||!context.port.snapshot||!context.port.calendar)return result;
   const before=await context.planned.calendar(),afterwards=context.after(changes),after=await afterwards.calendar(),room=20-changes.length;
-  const published:string[]=[],websites:string[]=[];
+  const published:string[]=[],back:string[]=[],websites:string[]=[],kept:string[]=[];
   for(const service of after.inventory.services){
     const form=await context.planned.form(service.id),previous=before.inventory.services.find(item=>item.id===service.id);
     if(!form?.versionId||!previous||bindingOf(before,service.id)===bindingOf(after,service.id))continue;
+    // The change itself will be refused, with the reason.
+    if(!InventoryService.safeParse(service).success)continue;
     const name=quoted(service.name),journey=await context.planned.journey(service.id);
     // One that is offline already only stays so.
     const offline=(why:string)=>{if(form.current)result.warnings.push('The booking form of '+name+' goes offline with this change'+why);};
@@ -345,12 +376,17 @@ export async function backOnline(context:ToolContext,changes:readonly StepDraft[
       continue;
     }
     result.steps.push(...steps);
-    published.push(name);
-    if(form.site)websites.push(name);
+    // Only the server knows whether everything is as it was. Then it is the same version again, and the website keeps its code.
+    const returns=!form.current&&same(document,journey.draft);
+    (returns?back:published).push(name);
+    if(form.site)(returns&&form.site.current?kept:websites).push(name);
     if(review.length)result.warnings.push('Check these questions of '+name+', which are now always asked: '+review.join('; ')+'.');
   }
   if(published.length)result.consequences.push('The booking '+(published.length===1?'form of ':'forms of ')+named(published)+
     (published.length===1?' is':' are')+' published again in the same step, with the new details.');
+  if(back.length)result.consequences.push('The booking '+(back.length===1?'form of ':'forms of ')+named(back)+(back.length===1?' comes':' come')+' back online in the same step.'+
+    (kept.length?' If nothing is different from when '+(back.length===1?'it was':'they were')+' published, your website keeps its code. '+
+      'Otherwise it needs new code, and the receipt says so.':''));
   if(websites.length)result.warnings.unshift(newCode(websites));
   return result;
 }

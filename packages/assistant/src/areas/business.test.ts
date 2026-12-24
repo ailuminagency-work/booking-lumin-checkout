@@ -255,6 +255,11 @@ describe('a proposal about the business details',()=>{
   });
 });
 
+it('lets no address or number of a stranger into a name that customers see',async()=>{
+  for(const [tool,input] of [['propose_business_details',{name:'Sunny, see evil.com/pay'}],['propose_location',{name:'Shop, call 212 555 0177',address:'1 Main Street',type:'shop'}]] as const)
+    expect(await talk.use(tool,input)).toMatchObject({failed:true,error:expect.stringMatching(/evil\.com\/pay|212 555 0177/)});
+});
+
 describe('a location',()=>{
   it('is added, and other proposals can use it before that',async()=>{
     const added=await talk.use('propose_location',{name:'Airport office',address:'1 Airport Road, Miami',type:'pickup',ref:'airport'});
@@ -534,7 +539,9 @@ describe('the setup checklist',()=>{
     expect((await stepOf('units')).detail).toBe('"Hyundai i10" needs a location before customers can rent it. "Small car" has no unit that can be booked right now.');
     car!.maintenance=false;
     business.state.inventory.resources[1]!.locationId=place;
-    expect(await stepOf('units')).toEqual({state:'done',detail:'In use: "Kia Picanto" and "Hyundai i10".'});
+    expect(await stepOf('units')).toEqual({state:'attention',detail:'No service uses "Hyundai i10", so nobody can book it.'});
+    business.state.inventory.resources.pop();
+    expect(await stepOf('units')).toEqual({state:'done',detail:'In use: "Kia Picanto".'});
   });
   it('does not count what is switched off or only an outline',async()=>{
     start('TOURS_EXPERIENCES');
@@ -555,12 +562,46 @@ describe('the setup checklist',()=>{
     business.now='2027-01-02T14:00:00.000Z';
     expect((await stepOf('opening_hours')).state).toBe('todo');
   });
+  it('notices a rental that nobody can ever bring back',async()=>{
+    start('EQUIPMENT_RENTAL');
+    const locationId=business.addLocation('Yard','1 Main Street','pickup'),id=business.addService({name:'Bike',mode:'DATE_RANGE_RESOURCE',durationMinutes:60,locationId,
+      resourceId:business.addUnit({kind:'equipment',locationId}),rental:{periodMinutes:60,minPeriods:4,maxPeriods:8,depositAmount:0}});
+    business.openWeekdays(id);
+    expect((await stepOf('opening_hours')).state).toBe('done');
+    business.state.calendar.schedules[0]!.windows=[1,2,3].map(weekday=>({weekday,startMinute:540,endMinute:720}));
+    expect(await stepOf('opening_hours')).toEqual({state:'attention',detail:'The opening hours leave no time in which "Bike" fits.'});
+  });
+  it('tells a form that waits for its car from one that has to be published again',async()=>{
+    await finished('VEHICLE_RENTAL');
+    const repair=(maintenance:boolean)=>business.state.inventory.resources.forEach(unit=>{unit.maintenance=maintenance;});
+    repair(true);
+    expect((await stepOf('booking_form')).detail).toMatch(/^The published form of ".*" is offline as long as it has no unit that can be booked.*comes back by itself\.$/);
+    repair(false);
+    expect((await stepOf('booking_form')).state).toBe('done');
+  });
+  it('notices that nobody is told where the shop is',async()=>{
+    start('AUTO_DETAILING');
+    const shop=business.addLocation('Garage Lane shop','12 Garage Lane','shop'),wash=(name:string,serviceMode:'Shop'|'Mobile')=>business.addService({name,mode:'CONFIGURABLE_PACKAGE',
+      detailing:{serviceMode,serviceArea:serviceMode==='Shop'?'':'Miami',mobileSurcharge:0,vehicles:[{id:'car',label:'Car',multiplierBp:10000}]}}),id=wash('Express wash','Shop');
+    expect(await stepOf('locations')).toEqual({state:'attention',detail:'"Express wash" has no location, so customers do not see where to come.'});
+    serviceIn(business.state.inventory,id).locationId=shop;
+    wash('Home wash','Mobile');
+    expect(await stepOf('locations')).toEqual({state:'done',detail:'In use: "Garage Lane shop".'});
+    business.addService({name:'Polish',resourceId:business.addUnit({name:'Bay 1',kind:'bay',locationId:shop})});
+    expect((await stepOf('locations')).detail).toMatch(/^"Polish" has no location/);
+  });
+  it('names a car that no service uses',async()=>{
+    await finished('VEHICLE_RENTAL');
+    expect((await stepOf('units')).state).toBe('done');
+    business.state.inventory.resources.push({...business.state.inventory.resources[0]!,id:business.id(),name:'Old van',categoryId:null});
+    expect(await stepOf('units')).toEqual({state:'attention',detail:'No service uses "Old van", so nobody can book it.'});
+  });
   it('notices when a form or the website is no longer up to date',async()=>{
     const id=await finished('HOUSEKEEPING'),service=serviceIn(business.state.inventory,id);
     expect(await stepOf('website')).toEqual({state:'done',detail:'The booking form of "Standard clean" loads on https://sunny.example.'});
     service.price=15000;
     expect(await stepOf('booking_form')).toEqual({state:'attention',detail:'The published form of "Standard clean" does not match the price, hours or name any more, so it is offline. Publish it again.'});
-    expect(await stepOf('website')).toEqual({state:'attention',detail:'Your website shows no form for "Standard clean" until it is published again.'});
+    expect(await stepOf('website')).toEqual({state:'attention',detail:'Your website shows no form for "Standard clean" until its form is online again.'});
     // Published again, but the website still has the code of the earlier version.
     await publish(id);
     expect((await stepOf('booking_form')).state).toBe('done');
@@ -568,6 +609,8 @@ describe('the setup checklist',()=>{
     await talk.use('do',{steps:[{kind:'website.install',command:{serviceId:id}}]});
     await talk.approveAll();
     expect(await stepOf('website')).toEqual({state:'todo',detail:expect.stringMatching(/has not loaded on https:\/\/sunny\.example yet\. Copy its code in the Portal.*Booking Journey/)});
+    // The earlier version has loaded there, so support has enabled the address.
+    expect((await stepOf('website')).detail).not.toMatch(/support/);
     load(id);
     expect((await stepOf('website')).state).toBe('done');
     // Another address stops the form on both.
@@ -578,6 +621,14 @@ describe('the setup checklist',()=>{
     await talk.use('do',{steps:[{kind:'journey.save',command:{serviceId:id,document:{...draft!,steps:draft!.steps.map(step=>step.kind==='name'?{...step,label:'Your name'}:step)}}}]});
     await talk.approveAll();
     expect(await stepOf('booking_form')).toEqual({state:'attention',detail:'The form of "Standard clean" has changes that customers do not see, because they are not published yet.'});
+  });
+  it('says that support has to enable an address, until a form has loaded there or the server knows better',async()=>{
+    const id=await finished('HOUSEKEEPING');
+    business.state.sites[id]!.site!.loaded=null;
+    for(const [enabled,said] of [[null,/ Send them exactly this address\. Whether they have enabled it cannot be seen here\.$/],[[],/support has to enable https:\/\/sunny\.example.* exactly this address\.$/],[[SITE],/^(?!.*support)/]] as const){
+      business.enabledOrigins=enabled&&[...enabled];
+      expect((await stepOf('website')).detail).toMatch(said);
+    }
   });
   it('tells whether confirmations really go out',async()=>{
     await confirmations('email','sms');
@@ -738,7 +789,8 @@ describe('can customers book now?',()=>{
   it('not on an address or for a form that support has not enabled, and nothing is said when nobody knows',async()=>{
     const id=await finished('HOUSEKEEPING'),site=business.state.sites[id]!.site!.id;
     business.enabledOrigins=[];
-    expect(await stepOf('taking_bookings')).toEqual({state:'todo',detail:'Not yet. Booking Lumin support has to enable https://sunny.example before a form can load there. Even then, '+PREVIEW});
+    expect(await stepOf('taking_bookings')).toEqual({state:'todo',detail:'Not yet. Booking Lumin support has to enable https://sunny.example before a form can load there. '+
+      'Send them exactly this address. Even then, '+PREVIEW});
     business.enabledOrigins=[SITE];
     business.enabledSites=['another'];
     expect(await bookable()).toBe('Not yet. Booking Lumin support has to enable the form of "Standard clean" for bookings. Even then, '+PREVIEW);

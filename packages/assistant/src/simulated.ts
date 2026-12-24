@@ -75,10 +75,10 @@ const SCRIPTS:Record<string,Script>={
   },
   'Close the day after tomorrow':prepare('I will prepare a closure.',today=>['propose_closure',{what:'business',from:addDays(today,2),label:'Closed',vehicles_may_stay_out:false}]),
   'Text everybody who comes tomorrow':prepare('I will write one text for everybody.',today=>
-    ['propose_message',{channel:'sms',text:'See you on {{slotDate}} at {{slotTime}}!',bookings_on:{date:addDays(today,1)}}]),
+    ['propose_message',{channel:'sms',language:'en',text:'See you on {{slotDate}} at {{slotTime}}!',bookings_on:{date:addDays(today,1)}}]),
   'Cancel the next booking and tell the customer':({step,last})=>step===0?{say:'Let me find it.',calls:[['list_bookings',{status:'upcoming'}]]}
     :step===1?last.bookings?.length?{say:'The next one is '+last.bookings[0].reference+'.',calls:[['propose_booking_action',{booking:last.bookings[0].reference,action:'cancel',
-      tell_customer:{channel:'email',subject:'Your booking is cancelled',text:'Hello {{customerName}}, we are sorry, but we have to cancel your booking on {{slotDate}}.'}}]]}
+      tell_customer:{channel:'email',language:'en',subject:'Your booking is cancelled',text:'Hello {{customerName}}, we are sorry, but we have to cancel your booking on {{slotDate}}.'}}]]}
       :{say:last.error?problem(last):'There is no upcoming booking.'}
     :{say:last.error?problem(last):'I have prepared the cancellation and the email together as **#'+last.proposal+'**. Neither happens before you approve.'},
   'Turn on confirmations':prepare('I will prepare a confirmation by email and a reminder the day before.',()=>['propose_automatic_messages',{confirmation_email:'on',reminders:[{before:'1 day',email:'on'}]}]),

@@ -4,7 +4,7 @@ import type {
 import type {JourneyDocument,OwnerJourney,WebsiteWorkspace} from '@lumin/workflow';
 import {bindingOf} from './binding';
 import {kindOf,type Kinds,type Projection} from './kinds';
-import type {BusinessSnapshot,FormStatus,PlannedStep,ReadPort} from './types';
+import type {BusinessSnapshot,FormStatus,PlannedStep,ReadPort,WritePort} from './types';
 
 /** The parts of a booking form that can be known before anybody has opened its editor. */
 export type JourneyView=Pick<OwnerJourney,'serviceId'|'draft'|'activeVersionId'|'publishedIssues'>&{
@@ -39,14 +39,16 @@ export interface BusinessView {
 /** A tool was called although its part of the product is switched off. The registry prevents this. */
 const missing=():never=>{throw new Error('CAPABILITY_NOT_AVAILABLE');};
 
-export function realView(port:ReadPort):BusinessView{
-  const kept=new Map<string,Promise<unknown>>();
+/** What was read already, by name. */
+export type Known=Map<string,Promise<unknown>>;
+export function realView(port:ReadPort,kept:Known=new Map()):BusinessView{
   let queue:Promise<unknown>=Promise.resolve();
   // One after the other, whatever the caller does: two reads of one business would only wait for each other's lock.
   const once=<T>(key:string,read:()=>Promise<T>):Promise<T>=>{
     if(!kept.has(key)){
       const next=queue.then(read,read);
-      queue=next.catch(()=>undefined);
+      // A failure is not remembered. The next one who asks tries again.
+      queue=next.catch(()=>{kept.delete(key);});
       kept.set(key,next);
     }
     return kept.get(key) as Promise<T>;
@@ -72,6 +74,29 @@ export function realView(port:ReadPort):BusinessView{
     notes:()=>once('notes',()=>port.notes.list()),
     messaging:()=>port.messages??null,
   };
+}
+/**
+ * The same port, which remembers what the last change returned: the business right after it. So the next step of an
+ * approval does not read all of it once more, while customers wait for the lock. Everything else is forgotten then.
+ */
+export function remembering(port:WritePort):{port:WritePort;after():Known|null}{
+  let after:Known|null=null;
+  const keep=async<T>(key:string|null,change:Promise<T>):Promise<T>=>{
+    const value=await change;
+    after=new Map(key===null?[]:[[key,Promise.resolve(value)]]);
+    return value;
+  };
+  const {settings,inventory,calendar,operations,journey,website,notifications,notes}=port;
+  return {after:()=>after,port:{...port,
+    ...(settings?{settings:{...settings,write:input=>keep('settings',settings.write(input))}}:{}),
+    ...(inventory?{inventory:{...inventory,write:input=>keep('inventory',inventory.write(input))}}:{}),
+    ...(calendar?{calendar:{...calendar,write:input=>keep('calendar:null:1',calendar.write(input))}}:{}),
+    ...(operations?{operations:{...operations,write:input=>keep('operations',operations.write(input))}}:{}),
+    ...(journey?{journey:{...journey,write:input=>keep('journey:'+input.serviceId,journey.write(input))}}:{}),
+    ...(website?{website:{...website,write:input=>keep('website:'+input.serviceId,website.write(input))}}:{}),
+    ...(notifications?{notifications:{...notifications,save:input=>keep('notifications',notifications.save(input))}}:{}),
+    notes:{...notes,save:note=>keep(null,notes.save(note)),remove:note=>keep(null,notes.remove(note))},
+  }};
 }
 
 /**

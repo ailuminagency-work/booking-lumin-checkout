@@ -2,7 +2,8 @@ import {runTurn,modelTools,TURN_LIMITS,type TurnHost,type TurnOutcome,type TurnS
 import {fromServer,text,type Block,type StoredMessage} from '../history';
 import {kindsOf,type AreaModule} from '../kinds';
 import type {AssistantModel,ModelReply,ModelRequest} from '../model';
-import {applyProposal,blockersOf,BusyBusiness,createdObjects,dependentsOf,type AppliedProposal,type PreparedProposal,type ProposalState} from '../plan';
+import {applyProposal,blockersOf,BusyBusiness,createdObjects,dependentsOf,unfitWithout,type AppliedProposal,type PreparedProposal,type ProposalState} from '../plan';
+import {realView} from '../state';
 import {RefusedProposal,StaleProposal,type Json} from '../types';
 import type {PracticeBusiness} from './business';
 
@@ -33,7 +34,7 @@ export function scriptedModel(...replies:Scripted[]):AssistantModel&{requests:Mo
 export class PracticeConversation {
   messages:StoredMessage[]=[];proposals:StoredProposal[]=[];steps:TurnStep[]=[];updates:TurnUpdate[]=[];
   spent=0;limit=Infinity;ownerText='';
-  private ids=0;
+  private ids=0;private reserved=0;
   readonly kinds;
   constructor(readonly business:PracticeBusiness,readonly areas:readonly AreaModule[]){this.kinds=kindsOf(areas);}
   newId=()=>'c0000000-0000-4000-8000-'+String(++this.ids).padStart(12,'0');
@@ -43,19 +44,21 @@ export class PracticeConversation {
     return this.proposals.filter(p=>chosen.has(p.id)).map(p=>p.number);
   }
   readonly host:TurnHost={
-    reserve:async units=>{if(this.spent+units>this.limit)return 'USAGE_LIMIT';this.spent+=units;return null;},
+    reserve:async units=>{if(this.spent+units>this.limit)return 'USAGE_LIMIT';this.spent+=units;this.reserved+=units;return null;},
     record:async step=>{
       this.steps.push(structuredClone(step));
       this.messages.push(...structuredClone(step.messages) as StoredMessage[]);
-      this.spent+=step.usage.units-step.reserved;
+      this.spent+=step.usage.units-this.reserved;
+      this.reserved=0;
     },
     proposals:async()=>this.proposals,
-    propose:async(_call,prepared,ref,replaces,outdated)=>{
+    propose:async(_call,prepared,ref,replaces,outdated,basis)=>{
+      if([...basis,...(replaces?[replaces]:[])].some(needed=>this.proposals.find(p=>p.id===needed)?.status!=='waiting'))return null;
       const old=replaces?this.proposals.find(p=>p.id===replaces):undefined,number=this.proposals.length+1,id=this.newId();
       const lost=this.proposals.flatMap(p=>p===old?p.creates.filter(created=>!prepared.creates.includes(created)):outdated.includes(p.id)?p.creates:[]);
       const withdrawn=this.end([...outdated,...dependentsOf(lost,this.proposals.filter(p=>p!==old))],'withdrawn');
       if(old)this.end([old.id],'withdrawn');
-      this.proposals=[...this.proposals,{id,number,title:prepared.card.title,ref,createdAt:this.business.now,status:'waiting',steps:prepared.steps,
+      this.proposals=[...this.proposals,{id,number,title:prepared.card.title,ref,createdAt:this.business.now,status:'waiting',steps:prepared.steps,shown:prepared.card.steps,
         creates:prepared.creates,needs:prepared.needs,after:prepared.after,objects:{},problem:null,card:prepared.card,expiresAt:prepared.expiresAt,receipt:null}];
       return {id,number,withdrawn};
     },
@@ -93,6 +96,7 @@ export class PracticeConversation {
       return {outcome:'blocked',message:'Another proposal has to be decided first.'};
     const set=(change:Partial<StoredProposal>)=>{this.proposals=this.proposals.map(p=>p.id===proposal.id?{...p,...change}:p);};
     try{
+      this.business.approving=proposal.id;
       const applied=await this.business.transaction(port=>applyProposal(port,proposal.steps,known,this.kinds,async()=>this.business.conflicts.has('checkout')));
       set({status:'applied',objects:applied.objects,receipt:applied.receipt});
       return {outcome:'applied',message:applied.receipt.lines.join(' ')};
@@ -106,10 +110,12 @@ export class PracticeConversation {
       return {outcome:stale?'stale':'failed',message};
     }
   }
-  reject(number:number){
-    const proposal=this.proposal(number);
-    this.end(dependentsOf(proposal.creates,this.proposals),'withdrawn','Needs #'+number+', which was rejected.');
+  async reject(number:number){
+    const proposal=this.proposal(number),before=this.proposals,take=(ids:Iterable<string>)=>this.end(ids,'withdrawn','Needs #'+number+', which was rejected.');
+    take(dependentsOf(proposal.creates,this.proposals));
     this.end([proposal.id],'rejected');
+    const unfit=await unfitWithout(proposal.id,before,realView(this.business.port()),this.kinds);
+    take([...unfit,...dependentsOf(before.filter(other=>unfit.includes(other.id)).flatMap(other=>other.creates),before)]);
   }
   /** Approves everything that waits, whatever has to come first first. Throws at the first one that is not applied. */
   async approveAll(){

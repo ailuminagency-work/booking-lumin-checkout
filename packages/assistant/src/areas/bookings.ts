@@ -283,9 +283,9 @@ const TellCustomer=z.strictObject({
   channel:z.enum(['email','sms']).describe('email or sms.'),
   subject:z.string().max(200).optional().describe('Subject of an email. A text has none.'),
   text:z.string().max(5000).describe('The message in the language of the customer, about the booking as it will be afterwards. '+
-    'Let the server fill in the details: '+PLACEHOLDERS.map(name=>'{{'+name+'}}').join(', ')+'. '+
-    'Name and phone number of the business are added by themselves.'),
-  language:z.enum(LANGUAGES).optional().describe('Language of dates and of the added words. Leave out for the language of the business.'),
+    'Use '+PLACEHOLDERS.map(name=>'{{'+name+'}}').join(', ')+' for the details. '+
+    'Write {{slotDate}} instead of today or tomorrow, because the card can be approved later. Name and phone number of the business are added.'),
+  language:z.enum(LANGUAGES).describe('The language you write in. Dates and added words follow it.'),
 });
 const ActionInput=z.strictObject({
   booking:BOOKING,
@@ -371,15 +371,18 @@ function commandFor(input:ActionInput,bookingId:string,at:string,note:string|nul
     default:return {bookingId,action,note};
   }
 }
-/** Published forms that stop working when this unit is taken out of service. */
-async function formsWithout(context:ToolContext,unitId:string|null):Promise<string[]>{
-  if(!context.port.snapshot||!context.port.inventory)return [];
-  const {services,resources}=await context.planned.inventory(),unit=resources.find(item=>item.id===unitId),names:string[]=[];
+/** Published forms that stop working when this unit is taken out of service, by whether they can be published without it. */
+async function formsWithout(context:ToolContext,unitId:string|null):Promise<{again:string[];waiting:string[]}>{
+  const forms={again:[] as string[],waiting:[] as string[]};
+  if(!context.port.snapshot||!context.port.inventory)return forms;
+  const {services,resources}=await context.planned.inventory(),unit=resources.find(item=>item.id===unitId);
   for(const service of services){
     const uses=unit&&(service.resourceId===unit.id||service.categoryId!==null&&service.categoryId===unit.categoryId);
-    if(uses&&(await context.planned.form(service.id))?.current)names.push(quoted(service.name));
+    if(!uses||!(await context.planned.form(service.id))?.current)continue;
+    const others=service.resourceId!==unit.id&&resources.some(item=>item.id!==unit.id&&item.categoryId===unit.categoryId&&item.active&&!item.maintenance);
+    forms[others?'again':'waiting'].push(quoted(service.name));
   }
-  return names;
+  return forms;
 }
 interface Effects {title:string;consequences:string[];warnings:string[];next?:string}
 /** What the changes on the card do not say. */
@@ -392,6 +395,7 @@ async function effectsOf(context:ToolContext,input:ActionInput,booking:Operation
       return {title:'Cancel booking '+reference,warnings:[],consequences:[
         'The time'+(booking.resourceName?' and the unit are':' is')+' free again for other customers.',
         'Nothing is paid back automatically. '+(isSimulated(booking)?'The payment of '+paid+' was only simulated, so no real money is involved.'
+          :isPartlyPaidBack(booking)?'The customer paid '+paid+', and part of it was already paid back. Only your payment provider shows how much. If they should get more, do that there after cancelling here.'
           :'The customer paid '+paid+'. If they should get money back, do that at your payment provider after cancelling here.'),
         'A cancelled booking cannot be brought back. The customer would have to book again.']};
     }
@@ -415,11 +419,12 @@ async function effectsOf(context:ToolContext,input:ActionInput,booking:Operation
       const title='Record the return of '+reference;
       if(!needsMaintenance(booking,input.odometer!))
         return {title,warnings:[],consequences:['The rental is finished for good. '+unit+' is free again after its usual break.']};
-      const forms=(await formsWithout(context,booking.resourceId)).join(', ');
+      const {again,waiting}=await formsWithout(context,booking.resourceId);
       return {title,consequences:['The rental is finished for good.'],
         warnings:[unit+' has reached its maintenance mark of '+km(booking.maintenanceAt!)+'. This return switches it off, and nobody can book it until you '+
-          'switch it on again.'+(forms?' The booking form of '+forms+' goes offline with it and has to be published again.':'')],
-        ...(forms?{next:'Once this is applied, propose publishing the booking form of '+forms+' again.'}:{})};
+          'switch it on again.'+(again.length?' The booking form of '+again.join(', ')+' goes offline with it and has to be published again.':'')+
+          (waiting.length?' The booking form of '+waiting.join(', ')+' goes offline until then.':'')],
+        ...(again.length?{next:'Once this is applied, propose publishing the booking form of '+again.join(', ')+' again.'}:{})};
     }
     default:return {title:'Mark booking '+reference+' as '+stage.toLowerCase(),warnings:[],consequences:['The booking shows as '+quoted(stage)+'.']};
   }
@@ -466,7 +471,7 @@ const proposeBookingAction=defineTool({
       ...(message?[Date.parse(message.expiresAt)]:[])];
     return {kind:'proposal',draft:{
       area:'bookings',title,steps,consequences,warnings,
-      risk:message||['cancel','complete','return'].includes(input.action)?'high':input.action==='note'?'low':'medium',
+      risk:message||['cancel','complete','return','note'].includes(input.action)?'high':'medium',
       ...(limits.length?{expiresAt:new Date(Math.min(...limits)).toISOString()}:{}),
     },...(next??offer?{next:next??offer!}:{})};
   },

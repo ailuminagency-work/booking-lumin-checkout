@@ -24,8 +24,8 @@ const stop=(reason:string,over:Record<string,unknown>={}):Event[]=>[
 ];
 const stream=(...events:Event[])=>new Response(events.map(e=>'event: '+e.type+'\ndata: '+JSON.stringify(e)+'\n\n').join(''),
   {status:200,headers:{'content-type':'text/event-stream','request-id':'req_ok'}});
-const refused=(status:number,type:string)=>new Response(JSON.stringify({type:'error',error:{type,message:'secret prompt text'}}),
-  {status,headers:{'content-type':'application/json','request-id':'req_bad','retry-after-ms':'1','x-should-retry':'false'}});
+const refused=(status:number,type:string,headers:Record<string,string>={},message='secret prompt text')=>new Response(JSON.stringify({type:'error',error:{type,message}}),
+  {status,headers:{'content-type':'application/json','request-id':'req_bad',...headers}});
 
 const request:ModelRequest={
   system:'You are the assistant.',label:'7f0c1a52-6a0e-4b0e-9c62-0d6c1c1b2a11',
@@ -33,7 +33,8 @@ const request:ModelRequest={
   messages:[{role:'user',content:[text('Hello')]},{role:'system',content:[text('This app received the following.')]}],
 };
 function setup(...responses:(Response|Error)[]){
-  const sent:{url:string;headers:Headers;body:any}[]=[],events:ModelEvent[]=[],spent:ModelUsage[]=[];
+  const sent:{url:string;headers:Headers;body:any}[]=[],events:ModelEvent[]=[],spent:ModelUsage[]=[],waits:number[]=[];
+  let again=0;
   const reply=new ReplyText(),shown:string[]=[];
   const fetch=vi.fn(async(url:unknown,init?:RequestInit)=>{
     sent.push({url:String(url),headers:new Headers(init!.headers),body:JSON.parse(String(init!.body))});
@@ -43,12 +44,12 @@ function setup(...responses:(Response|Error)[]){
     return next;
   });
   const model=createClaudeModel({apiKey:'test-key-not-real',model:'test-model',fetch:fetch as unknown as typeof globalThis.fetch,
-    report:event=>events.push(event),wait:async()=>{}});
+    report:event=>events.push(event),wait:async(ms,signal)=>{waits.push(ms);signal.throwIfAborted();}});
   const listener={
     block:(type:string)=>reply.startBlock(type),text:(delta:string)=>{shown.push(reply.add(delta));},
-    restart:()=>{shown.length=0;reply.cut(0);},spent:(value:ModelUsage)=>{spent.push(value);},
+    restart:()=>{shown.length=0;reply.cut(0);},spent:(value:ModelUsage)=>{spent.push(value);},again:async()=>{again++;},
   };
-  return {model,sent,events,spent,reply,shown,ask:(signal=new AbortController().signal,over:Partial<ModelRequest>={})=>
+  return {model,sent,events,spent,reply,shown,waits,get again(){return again;},ask:(signal=new AbortController().signal,over:Partial<ModelRequest>={})=>
     model.reply({...request,...over},listener,signal)};
 }
 
@@ -98,6 +99,19 @@ describe('the reply',()=>{
     expect(t.reply.text).toBe('Sure, the answer.');
     expect(reply.usage).toMatchObject({input:190,output:12,units:190+60});
   });
+  it('drops the tool call that the first model had begun when a second one takes over',async()=>{
+    const handOver=[{type:'content_block_start',index:0,content_block:{type:'fallback',from:{model:'a'},to:{model:'b'},trigger:{type:'refusal'}}},{type:'content_block_stop',index:0}];
+    const begun=used(0,'toolu_1','get_catalog','{"a":1,"b":').slice(0,-1);
+    const taken=(...end:Event[])=>stream(start(),...begun,...end,...handOver,...used(1,'toolu_2','get_catalog','{"c":3}'),...stop('tool_use')),whole={type:'tool_use',id:'toolu_2',name:'get_catalog',input:{c:3}};
+    const t=setup(taken({type:'content_block_stop',index:0,incomplete:true}));
+    expect([(await t.ask()).content.at(-1),t.sent.length]).toEqual([whole,1]);
+    // It may also have been closed like a whole one, with the second model after it.
+    const closed=setup(stream(start(),...begun,{type:'content_block_stop',index:0},...handOver.map(event=>({...event,index:1})),...used(2,'toolu_2','get_catalog','{"c":3}'),...stop('tool_use')));
+    expect([(await closed.ask()).content.at(-1),closed.sent.length]).toEqual([whole,1]);
+    // Without that mark the library would mix up both calls. Such a reply is asked for again.
+    const mixed=setup(taken(),stream(start(),...used(0,'toolu_2','get_catalog','{"c":3}'),...stop('tool_use')));
+    expect([(await mixed.ask()).content.at(-1),mixed.sent.length]).toEqual([whole,2]);
+  });
   it.each([['end_turn','done'],['stop_sequence','done'],['max_tokens','cut_short'],['pause_turn','paused'],['refusal','declined'],
     ['model_context_window_exceeded','full']])('understands %s',async(reason,expected)=>{
     const t=setup(stream(start(),...said(0,'x'),...stop(reason)));
@@ -119,6 +133,15 @@ describe('when something goes wrong',()=>{
     expect(t.events).toEqual([{event:'assistant_model_plain_request',status:400,type:'invalid_request_error',requestId:'req_bad'}]);
     await t.ask();
     expect(t.sent[2]!.headers.get('anthropic-beta')).toBe('server-side-fallback-2026-07-01');
+  });
+  it('remembers only that the hand-over to a second model is not offered',async()=>{
+    const history:ModelRequest['messages']=[{role:'user',content:[text('One')]},{role:'assistant',content:[{type:'thinking',thinking:'',signature:'s'},text('Two')] as Block[]},{role:'user',content:[text('Three')]}];
+    const fine=()=>stream(start(),...said(0,'Hi'),...stop('end_turn')),t=setup(refused(400,'invalid_request_error',{},'fallbacks: not available for this model'),fine(),fine());
+    await t.ask();
+    await t.ask(undefined,{messages:history});
+    expect([t.sent.length,t.sent[2]!.headers.get('anthropic-beta'),t.sent[2]!.body.fallbacks]).toEqual([3,null,undefined]);
+    // The reasoning still goes along.
+    expect(t.sent[2]!.body.messages[1].content[0].type).toBe('thinking');
   });
   it('gives up when the plain request is refused too, and never reports what was written',async()=>{
     const t=setup(refused(400,'invalid_request_error'),refused(400,'invalid_request_error'));
@@ -148,12 +171,34 @@ describe('when something goes wrong',()=>{
     const reply=await t.ask();
     expect(reply.content).toEqual([{type:'tool_use',id:'toolu_2',name:'get_catalog',input:{}}]);
   });
-  it.each([[401,'authentication_error','unavailable'],[404,'not_found_error','unavailable'],[429,'rate_limit_error','busy'],[529,'overloaded_error','busy']] as const)(
-    'does not repeat a request that was refused with %i',async(status,type,code)=>{
-    const t=setup(refused(status,type));
+  it.each([[401,'authentication_error','unavailable',{}],[404,'not_found_error','unavailable',{}],[529,'overloaded_error','busy',{'x-should-retry':'false'}],[429,'rate_limit_error','busy',{'retry-after':'30'}]] as const)(
+    'does not repeat a request that was refused with %i for good or for long',async(status,type,code,headers)=>{
+    const t=setup(refused(status,type,headers));
     await expect(t.ask()).rejects.toEqual(new ModelProblem(code));
-    expect(t.sent).toHaveLength(1);
+    expect([t.sent.length,t.waits]).toEqual([1,[]]);
     expect(t.events).toEqual([{event:'assistant_model_failed',status,type,requestId:'req_bad'}]);
+  });
+  it('waits a moment when the provider is busy or away, and says so soon',async()=>{
+    const busy=setup(refused(429,'rate_limit_error',{'retry-after':'3'}),refused(529,'overloaded_error'),refused(503,'api_error'));
+    await expect(busy.ask()).rejects.toEqual(new ModelProblem('unavailable'));
+    expect([busy.sent.length,busy.waits,busy.again,busy.spent]).toEqual([3,[3000,2000],2,[]]);
+    const away=setup(new TypeError('fetch failed'),stream(start(),...said(0,'Hi'),...stop('end_turn')));
+    expect((await away.ask()).stop).toBe('done');
+    const gone=setup(...Array.from({length:3},()=>new TypeError('fetch failed')));
+    await expect(gone.ask()).rejects.toEqual(new ModelProblem('unavailable'));
+    expect(gone.events).toEqual([{event:'assistant_model_failed',status:null,type:'APIConnectionError',requestId:null}]);
+  });
+  it('reports a provider that says nothing until the time is over, but not an owner who stops',async()=>{
+    for(const [reason,events] of [['time_limit',[{event:'assistant_model_failed',status:null,type:'no_answer_in_time',requestId:null}]],['stopped',[]]] as const){
+      const controller=new AbortController(),t=setup(new Response(new ReadableStream({start(){setTimeout(()=>controller.abort(reason),20);}}),{status:200,headers:{'content-type':'text/event-stream'}}));
+      await expect(t.ask(controller.signal)).rejects.toBe(reason);
+      expect(t.events).toEqual(events);
+    }
+    const controller=new AbortController(),t=setup(refused(529,'overloaded_error'));
+    controller.signal.addEventListener('abort',()=>undefined);
+    t.waits.push=((...ms:number[])=>{controller.abort('time_limit');return ms.length;}) as typeof t.waits.push;
+    await expect(t.ask(controller.signal)).rejects.toBe('time_limit');
+    expect(t.events).toEqual([{event:'assistant_model_failed',status:529,type:'overloaded_error',requestId:'req_bad'}]);
   });
   it('stops at once and passes on why',async()=>{
     const controller=new AbortController();

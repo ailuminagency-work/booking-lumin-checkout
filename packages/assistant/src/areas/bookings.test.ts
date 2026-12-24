@@ -11,6 +11,7 @@ import {sampleBusiness} from '../testing/samples';
 import {toInstant} from '../time';
 import {bookings} from './bookings';
 import type {ActionName} from './bookings-core';
+import {forms} from './forms';
 import {sendMessages} from './messages-core';
 
 // It is Thursday, December 24, 2026, 9:00 AM in New York. Everybody is open from Monday to Friday, nine to five.
@@ -147,7 +148,7 @@ describe('the day of a booking',()=>{
   it('can tell the customer in the same decision',async()=>{
     const booking=book(cleaning(),TODAY);
     business.now=at('2026-12-24T10:20');
-    await act(booking,'on_the_way',{tell_customer:{channel:'sms',text:'We are on our way.'}});
+    await act(booking,'on_the_way',{tell_customer:{channel:'sms',language:'en',text:'We are on our way.'}});
     expect(last().card).toMatchObject({risk:'high',steps:[{kind:'bookings.action'},{kind:'messages.send'}]});
     await done();
     expect([now(booking).phase,business.state.outbox.length]).toEqual(['DISPATCHED',1]);
@@ -212,7 +213,8 @@ describe('an action that is not possible',()=>{
       ['return',{odometer:5,maintenance_at:9},'`maintenance_at` is only for pickup'],
       ['move',{new_start:MONDAY,note:'x'},'Propose it on its own with the action note.'],
       ['note',{note:' \n '},'Write the note.'],['note',{note:'x'.repeat(1001)},'up to 1000 characters'],
-      ['note',{note:'x',tell_customer:{channel:'sms',text:'x'}},'Customers never see a private note.'],
+      ['note',{note:'x',tell_customer:{channel:'sms',language:'en',text:'x'}},'Customers never see a private note.'],
+      ['cancel',{tell_customer:{channel:'sms',text:'Lo sentimos.'}},'tell_customer.language'],
       ['move',{new_start:'tomorrow at ten'},'2026-12-28T10:00'],['move',{new_start:'2027-03-14T02:30'},'The clock is changed'],
     ] as const)expect(await act(booking,action,more),action+' '+JSON.stringify(more)).toMatchObject(refusal(why));
     business.now=at(FRIDAY);
@@ -240,7 +242,7 @@ describe('cancelling',()=>{
     expect(await approve()).toEqual({outcome:'applied',
       message:'Cancelled '+booking.reference+' of Maria Lopez (Fri, Dec 25, 2026, 10:00 AM to 12:00 PM). The time is free again.'});
     expect(now(booking)).toMatchObject({state:'cancelled',phase:'CANCELLED',history:[{action:'cancel',note:'Burst pipe'}]});
-    expect([business.state.outbox,last().receipt!.nextStep]).toEqual([[],null]);
+    expect([business.state.outbox,last().receipt!.nextSteps]).toEqual([[],[]]);
   });
   it('leaves money that was really paid to the owner and the payment provider',async()=>{
     now(booking).provider='stripe_connect';
@@ -248,10 +250,10 @@ describe('cancelling',()=>{
     expect(last().card.consequences[1]).toBe('Nothing is paid back automatically. The customer paid USD 120.00. '+
       'If they should get money back, do that at your payment provider after cancelling here.');
     await done();
-    expect(last().receipt!.nextStep).toEqual({open:'booking',id:booking.id,text:expect.stringMatching(/has not paid anything back.*at your payment provider/)});
+    expect(last().receipt!.nextSteps).toEqual([{open:'booking',id:booking.id,text:expect.stringMatching(/has not paid anything back.*at your payment provider/)}]);
   });
   it('tells the customer in the same decision, and only if it happens',async()=>{
-    const tell={tell_customer:{channel:'sms',text:'Hi {{customerName}}, your visit on {{slotDate}} is cancelled. We are sorry.'}};
+    const tell={tell_customer:{channel:'sms',language:'en',text:'Hi {{customerName}}, your visit on {{slotDate}} is cancelled. We are sorry.'}};
     const drafted=await act(booking,'cancel',tell);
     expect(drafted.next).toBeUndefined();
     expect(last().card).toMatchObject({risk:'high',steps:[{kind:'bookings.action'},{kind:'messages.send',target:{name:'Text to Maria Lopez'}}]});
@@ -270,7 +272,7 @@ describe('cancelling',()=>{
   });
   it('says so when customers cannot be written to',async()=>{
     business.connection='not_connected';
-    expect(await act(booking,'cancel',{tell_customer:{channel:'email',subject:'x',text:'x'}}))
+    expect(await act(booking,'cancel',{tell_customer:{channel:'email',language:'en',subject:'x',text:'x'}}))
       .toMatchObject(refusal('Emails cannot be sent from Booking Lumin yet.'));
     expect((await act(booking,'cancel')).next).toMatch(/not connected, so remind the owner to tell them/);
   });
@@ -286,7 +288,7 @@ describe('cancelling',()=>{
   });
   it('gets its message afterwards when the owner says so, and can still become a move',async()=>{
     await act(booking,'cancel',{ref:'maria'});
-    expect(await act(booking,'cancel',{ref:'maria',tell_customer:{channel:'sms',text:'Your visit is cancelled.'}})).toMatchObject({failed:false,replaces:1});
+    expect(await act(booking,'cancel',{ref:'maria',tell_customer:{channel:'sms',language:'en',text:'Your visit is cancelled.'}})).toMatchObject({failed:false,replaces:1});
     expect(last().card.steps.map(step=>step.kind)).toEqual(['bookings.action','messages.send']);
     await act(booking,'move',{ref:'maria',new_start:MONDAY});
     await act(booking,'move',{ref:'maria',new_start:'2026-12-29T10:00'});
@@ -384,7 +386,7 @@ describe('moving',()=>{
   });
   it('tells the customer the new time',async()=>{
     await act(booking,'move',{new_start:MONDAY,
-      tell_customer:{channel:'email',subject:'New time for {{serviceName}}',text:'We now come on {{slotDate}} at {{slotTime}}.'}});
+      tell_customer:{channel:'email',language:'en',subject:'New time for {{serviceName}}',text:'We now come on {{slotDate}} at {{slotTime}}.'}});
     expect(last().card).toMatchObject({risk:'high',message:{messages:[{subject:'New time for Standard clean',
       body:expect.stringMatching(/^We now come on Monday, December 28, 2026 at 10:00 AM\./)}]}});
     await done();
@@ -573,7 +575,23 @@ describe('a car that is out',()=>{
     expect(last().card.warnings[0]).toContain('The booking form of "Compact car" goes offline with it and has to be published again.');
     expect(hint).toBe('Once this is applied, propose publishing the booking form of "Compact car" again.');
     await done();
-    expect((await business.port().snapshot!.read()).forms[0]!.current).toBe(false);
+    const online=async()=>(await business.port().snapshot!.read()).forms[0]!.current;
+    expect(await online()).toBe(false);
+    // Without another car nobody can publish it. It comes back with this one, with the same code on the website.
+    business=await sampleBusiness('VEHICLE_RENTAL');
+    talk=new PracticeConversation(business,[bookings,forms,{kinds:[sendMessages],tools:[]}]);
+    const only=Object.assign(business.state.bookings[0]!,{...OUT('2026-12-23T10:00'),startOdometer:18250,maintenanceAt:18500}),cars=business.state.inventory.resources;
+    cars.filter(car=>car.id!==only.resourceId).forEach(car=>{car.categoryId=null;});
+    business.state.bookings=[only];
+    await talk.use('propose_booking_form',{service_ids:[only.serviceId]});
+    await talk.approveAll();
+    expect(await online()).toBe(true);
+    const alone=await act(only,'return',{odometer:18600});
+    expect([last().card.warnings[0],alone.next]).toEqual([expect.stringMatching(/ until you switch it on again\. The booking form of "Compact car" goes offline until then\.$/),undefined]);
+    await done();
+    expect(await online()).toBe(false);
+    Object.assign(cars.find(car=>car.id===only.resourceId)!,{active:true,maintenance:false});
+    expect(await online()).toBe(true);
   });
   it.each<[string,ActionName,object,string]>([
     ['a return before the pickup','return',{odometer:18300,time:'2026-12-22T10:00'},
@@ -611,8 +629,9 @@ describe('a private note',()=>{
   it('is for the owner only, changes nothing else, and is always possible',async()=>{
     const booking=book(cleaning(),FRIDAY,CANCELLED);
     await act(booking,'note',{note:'Call back\nin January'});
-    expect(last().card).toMatchObject({risk:'low',steps:[{changes:[{field:'Private note',before:null,after:'Call back in January'}]}],
-      consequences:[expect.stringMatching(/Only you see it/)]});
+    // It cannot be changed or deleted, so it is no card that is approved in passing.
+    expect(last().card).toMatchObject({risk:'high',steps:[{changes:[{field:'Private note',before:null,after:'Call back in January'}]}],
+      consequences:[expect.stringMatching(/Only you see it.*cannot be changed or deleted later/)]});
     // Seven days, like everything that is not bound to a moment.
     expect(last().expiresAt).toBe('2026-12-31T14:00:00.000Z');
     expect(await approve()).toMatchObject({message:'Added a private note to '+booking.reference+' of Maria Lopez.'});

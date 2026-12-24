@@ -15,20 +15,22 @@ const remember=(title:string,text:string,note_id?:string)=>talk.use('propose_not
 const read=(ids?:string[])=>talk.use('read_notes',ids?{ids}:{});
 
 describe('reading the notes',()=>{
-  it('takes one look when there are only a few short ones',async()=>{
+  it('takes one look when there are only a few short ones, with the day of the last change in the clock of the business',async()=>{
     expect((await read()).notes).toEqual([]);
     await remember('Parking','Behind the shop.');
     await remember('Keys','In the office.');
     expect((await read()).notes).toEqual([]);
     await talk.approveAll();
-    expect((await read()).notes).toEqual([{id:expect.any(String),title:'Parking',text:'Behind the shop.'},
-      {id:expect.any(String),title:'Keys',text:'In the office.'}]);
+    // Three hours after midnight in London it is still the day before in New York.
+    business.state.notes[1]!.updatedAt='2026-12-21T03:00:00.000Z';
+    expect((await read()).notes).toEqual([{id:expect.any(String),title:'Parking',changed:'2026-12-24',text:'Behind the shop.'},
+      {id:expect.any(String),title:'Keys',changed:'2026-12-20',text:'In the office.'}]);
   });
   it('begins with the titles when there is a lot to read',async()=>{
     for(const title of ['One','Two','Three'])await remember(title,title.repeat(500));
     await talk.approveAll();
     const {notes:titles}=await read(),gone='d0000000-0000-4000-8000-000000000009';
-    expect(titles).toEqual(['One','Two','Three'].map(title=>({id:expect.any(String),title})));
+    expect(titles).toEqual(['One','Two','Three'].map(title=>({id:expect.any(String),title,changed:'2026-12-24'})));
     expect(await read([titles[1].id,gone])).toEqual({failed:false,notes:[{...titles[1],text:'Two'.repeat(500)}],shown:1,total:1,missing:[gone]});
   });
 });
@@ -64,6 +66,29 @@ describe('a note',()=>{
     await talk.use('propose_note_removal',{note_id:id});
     await talk.approveAll();
     expect(business.state.notes).toEqual([]);
+  });
+  it('is asked for a second time before it is forgotten, because its text cannot be brought back',async()=>{
+    await remember('Parking','Behind the shop.');
+    await talk.approveAll();
+    await talk.use('propose_note_removal',{note_id:business.state.notes[0]!.id});
+    expect([talk.proposal(1),talk.proposal(2)].map(({card})=>card.risk)).toEqual(['low','high']);
+  });
+  it('with the title of another one says so, and an exact copy is refused',async()=>{
+    await remember('Parking','Behind the shop.');
+    // As long as the first one only waits, nothing is noted yet.
+    expect(await remember('Parking','Behind the shop.')).toMatchObject({failed:false,waiting:1});
+    await talk.approveAll();
+    const {id}=business.state.notes[0]!;
+    expect((await remember('parking','In front of the shop.')).next).toContain('has the id '+id);
+    expect(talk.proposal(2).card.warnings).toEqual(['Another note has the same title and stays as well: Behind the shop.']);
+    await talk.approveAll();
+    for(const text of ['Behind the shop.','In front of the shop.'])expect(await remember('Parking',text)).toMatchObject({failed:true,error:expect.stringMatching(/says exactly this/)});
+    await remember('Parking','Next to the shop.',id);
+    expect(talk.proposal(3).card.steps[0]!.changes).toEqual([{field:'Text',before:'Behind the shop.',after:'Next to the shop.'}]);
+  });
+  it('that cannot be saved is refused with the real reason',async()=>{
+    for(const [title,text,reason] of [['Opening\nhours','Text',/title has to stand on one line/],['x'.repeat(ASSISTANT_LIMITS.noteTitle+1),'Text',/title of up to 120/],['Sound','Beep \u0007',/text has special characters/]] as const)
+      expect(await remember(title,text)).toMatchObject({failed:true,error:expect.stringMatching(reason)});
   });
   it('is refused when nothing would change, when it does not exist, or when there is no room left',async()=>{
     business.state.notes=Array.from({length:ASSISTANT_LIMITS.notes},(_,n)=>

@@ -1,10 +1,10 @@
 import type {AssistantArea,AssistantMessagePreview,AssistantProposalKind,AssistantProposalStep,AssistantReceipt,AssistantRisk} from '@lumin/contracts';
 import {ASSISTANT_LIMITS,AssistantProposalStep as StepSchema} from '@lumin/contracts';
 import {mentions,replaceIds,same} from './changes';
-import {kindOf,type Kinds} from './kinds';
-import {plannedView,realView,type BusinessView} from './state';
+import {kindOf,type Applied,type Kind,type Kinds,type Shown} from './kinds';
+import {plannedView,realView,remembering,type BusinessView,type Known} from './state';
 import {cleanResult} from './text';
-import {CannotPropose,RefusedProposal,StaleProposal,type Json,type PlannedStep,type ProposalDraft,type WaitingProposal,type WritePort} from './types';
+import {CannotPropose,RefusedProposal,StaleProposal,type Json,type PlannedStep,type ProposalDraft,type StepDraft,type WaitingProposal,type WritePort} from './types';
 
 /** A stored step: what is executed and the facts the owner's decision relies on. */
 export interface StoredStep extends PlannedStep {facts:Json}
@@ -53,14 +53,11 @@ export async function prepareProposal(draft:ProposalDraft,input:{
     const command=cleanResult(parsed.data),view=plannedView(input.real,[...before,...steps],kinds);
     const refusal=await kind.refusal?.(view,command);
     if(refusal)throw new CannotPropose(refusal);
-    const facts=await kind.facts(view,command),card=await kind.show(command,facts,view);
+    const facts=await kind.facts(view,command),card=await kind.show(command,facts,view),id=step.id??input.newId();
     if(new Set(card.changes.map(change=>change.field)).size!==card.changes.length)throw new Error('AMBIGUOUS_CARD '+step.kind);
-    const id=step.id??input.newId();
     steps.push({id,kind:step.kind,command,facts});
     if(kind.creates?.(command))(step.aside?aside:creates).push(id);
-    // Publishing what an earlier step saves shows the same rows. Once is enough.
-    const above=shown.flatMap(other=>other.target.type===kind.object&&other.target.id===card.target.id&&other.target.name===card.target.name?other.changes:[]);
-    shown.push(StepSchema.parse({kind:step.kind,target:{type:kind.object,...card.target},changes:card.changes.filter(change=>!above.some(other=>same(other,change)))}));
+    shown.push(rowsOf(kind,card,shown));
     if(card.message){
       if(message)throw new Error('TWO_MESSAGES_IN_ONE_PROPOSAL');
       message=card.message;
@@ -71,6 +68,13 @@ export async function prepareProposal(draft:ProposalDraft,input:{
       risk:draft.risk,evidence:{readAt:input.now.toISOString(),items:[...draft.evidence??[]]}},
     steps,creates:[...creates,...aside],...relations(steps,[...creates,...aside],input.waiting,kinds),expiresAt:latest(draft,input.now),
   };
+}
+
+/** One step the way the card shows it, below those that stand above it. */
+function rowsOf(kind:Kind,card:Shown,above:readonly AssistantProposalStep[]):AssistantProposalStep{
+  // Publishing what an earlier step saves shows the same rows. Once is enough. Two new things with one name are two things.
+  const rows=card.target.id===null?[]:above.flatMap(other=>other.target.type===kind.object&&other.target.id===card.target.id&&other.target.name===card.target.name?other.changes:[]);
+  return StepSchema.parse({kind:kind.kind,target:{type:kind.object,...card.target},changes:card.changes.filter(change=>!rows.some(row=>same(row,change)))});
 }
 
 function relations(steps:readonly StoredStep[],own:readonly string[],waiting:readonly WaitingProposal[],kinds:Kinds){
@@ -93,12 +97,15 @@ function relations(steps:readonly StoredStep[],own:readonly string[],waiting:rea
 export interface ProposalState {
   id:string;number:number;title:string;ref:string|null;createdAt:string;
   status:'waiting'|'applied'|'rejected'|'withdrawn'|'stale'|'failed'|'expired';
-  steps:readonly StoredStep[];creates:readonly string[];needs:readonly string[];after:readonly string[];
+  steps:readonly StoredStep[];
+  /** The steps as the owner sees them on the card. */
+  shown:readonly AssistantProposalStep[];
+  creates:readonly string[];needs:readonly string[];after:readonly string[];
   /** Real ids of what it created, by temporary id. */
   objects:Readonly<Record<string,string>>;
   problem:string|null;
 }
-export type Waiting=WaitingProposal&{steps:readonly StoredStep[]};
+export type Waiting=WaitingProposal&{steps:readonly StoredStep[];shown:readonly AssistantProposalStep[]};
 
 /** Real ids of everything this conversation has created, by temporary id. */
 export const createdObjects=(proposals:readonly ProposalState[])=>
@@ -139,21 +146,26 @@ export function waitingOf(proposals:readonly ProposalState[]):Waiting[]{
       left.splice(left.indexOf(proposal),1);
       proposal.creates.forEach(id=>known.add(id));
       ready.push({id:proposal.id,number:proposal.number,title:proposal.title,ref:proposal.ref,createdAt:proposal.createdAt,creates:proposal.creates,
-        steps:proposal.steps.map(step=>({...step,command:replaceIds(step.command,ids),facts:replaceIds(step.facts,ids)}))});
+        steps:proposal.steps.map(step=>({...step,command:replaceIds(step.command,ids),facts:replaceIds(step.facts,ids)})),shown:replaceIds(proposal.shown as unknown as Json,ids) as unknown as AssistantProposalStep[]});
     }
     open=left;
   }
   return ready;
 }
-/** Which of these proposals would be outdated when they are approved, now that the steps before them have changed. */
+/**
+ * Which of these proposals no longer fit, now that the steps before them have changed. They would fail, or their card
+ * says something else than what it would say now, such as the old name of a service.
+ */
 export async function outdatedAfter(before:readonly PlannedStep[],proposals:readonly Waiting[],real:BusinessView,kinds:Kinds):Promise<string[]>{
   const planned=[...before],outdated:string[]=[];
   for(const proposal of proposals){
-    const steps:PlannedStep[]=[];
+    const steps:PlannedStep[]=[],rows:AssistantProposalStep[]=[];
     try{
       for(const step of proposal.steps){
         const kind=kindOf(kinds,step.kind),view=plannedView(real,[...planned,...steps],kinds);
         if(!same(await kind.facts(view,step.command),step.facts)||await kind.refusal?.(view,step.command))break;
+        rows.push(rowsOf(kind,await kind.show(step.command,step.facts,view),rows));
+        if(!same(rows.at(-1),proposal.shown[rows.length-1]))break;
         steps.push(step);
       }
     }catch(error){
@@ -163,6 +175,50 @@ export async function outdatedAfter(before:readonly PlannedStep[],proposals:read
     if(steps.length===proposal.steps.length)planned.push(...steps);else outdated.push(proposal.id);
   }
   return outdated;
+}
+/**
+ * Waiting proposals that were written on top of this one and no longer fit when it is not applied. Those that use
+ * something it would have created are not among them, see `dependentsOf`. `proposals` are as they were while it waited.
+ */
+export async function unfitWithout(id:string,proposals:readonly ProposalState[],real:BusinessView,kinds:Kinds):Promise<string[]>{
+  const lost=dependentsOf(proposals.find(proposal=>proposal.id===id)?.creates??[],proposals),later=followersOf(id,proposals);
+  if([...later].every(other=>lost.has(other)))return [];
+  const open=waitingOf(proposals.filter(proposal=>proposal.id!==id&&!lost.has(proposal.id)));
+  return outdatedAfter(open.filter(proposal=>!later.has(proposal.id)).flatMap(proposal=>proposal.steps),open.filter(proposal=>later.has(proposal.id)),real,kinds);
+}
+/**
+ * Waiting messages that would say something untrue once this is applied, such as "see you on Friday" about a visit
+ * that it cancels. Other proposals about the same thing have an order.
+ */
+export async function untrueMessages(prepared:PreparedProposal,waiting:readonly Waiting[],real:BusinessView,kinds:Kinds):Promise<number[]>{
+  const isMessage=(proposal:Waiting)=>proposal.steps.some(step=>step.kind==='messages.send'),untrue:number[]=[];
+  const others=waiting.filter(proposal=>!isMessage(proposal)).flatMap(proposal=>proposal.steps);
+  for(const message of waiting.filter(isMessage)){
+    if(prepared.after.includes(message.id)||!(await outdatedAfter([...others,...prepared.steps],[message],real,kinds)).length)continue;
+    if(!(await outdatedAfter(others,[message],real,kinds)).length)untrue.push(message.number);
+  }
+  return untrue;
+}
+/** What the owner calls something new, with the plate of a car. */
+function calledIn(command:Json):string{
+  const {value,...own}=command as {value?:{name?:string;vehicle?:{plate?:string}|null};name?:string;title?:string;label?:string};
+  return [value?.name??own.name??own.title??own.label,value?.vehicle?.plate].filter(Boolean).join(' ').toLowerCase();
+}
+/**
+ * The temporary ids of an earlier version for the same things in its correction: those with the same name. What is left
+ * can only have been renamed while there are as many as before. Everything else is new, and what was built on the old one goes.
+ */
+export function sameThings<T extends StepDraft>(old:Waiting,steps:readonly T[],kinds:Kinds):Map<T,string>{
+  const ids=new Map<T,string>(),left=old.steps.filter(step=>old.creates.includes(step.id)),made=steps.filter(step=>kinds.get(step.kind)?.creates?.(step.command));
+  for(const step of made){
+    const at=left.findIndex(earlier=>earlier.kind===step.kind&&calledIn(earlier.command)===calledIn(step.command));
+    if(at>=0)ids.set(step,left.splice(at,1)[0]!.id);
+  }
+  for(const kind of new Set(made.map(step=>step.kind))){
+    const before=left.filter(step=>step.kind===kind),now=made.filter(step=>step.kind===kind&&!ids.has(step));
+    if(before.length===now.length)now.forEach((step,index)=>ids.set(step,before[index]!.id));
+  }
+  return ids;
 }
 /** Every waiting proposal that cannot be applied once `lost` will never exist. */
 export function dependentsOf(lost:Iterable<string>,proposals:readonly Pick<ProposalState,'id'|'status'|'creates'|'needs'>[]):Set<string>{
@@ -221,19 +277,23 @@ export class BusyBusiness extends Error {
 export async function applyProposal(port:WritePort,steps:readonly StoredStep[],created:ReadonlyMap<string,string>,kinds:Kinds,
   checkoutRunning:(serviceId:string|null,resourceId:string|null)=>Promise<boolean>):Promise<AppliedProposal>{
   const ids=new Map(created),objects:Record<string,string>={};
-  const receipt:Omit<AssistantReceipt,'at'>={lines:[],objects:[],nextStep:null};
+  const receipt:Omit<AssistantReceipt,'at'>={lines:[],objects:[],nextSteps:[]};
+  let known:Known=new Map();
   for(const step of steps){
     const kind=kindOf(kinds,step.kind),command=kind.command.parse(replaceIds(step.command,ids)),facts=replaceIds(step.facts,ids);
-    const view=realView(port);
+    const view=realView(port,known),change=remembering(port);
     if(!same(await kind.facts(view,command),facts))throw new StaleProposal(OUTDATED[step.kind]??'This has changed since the proposal was written.');
-    const refusal=await kind.refusal?.(view,command);
-    if(refusal)throw new RefusedProposal(refusal);
-    let applied;
-    try{applied=await kind.apply({port,view,command,key:step.id});}
-    catch(error){
-      const held=kind.contended?.(command);
-      if(held&&(error as {code?:string})?.code==='CONFLICT'&&await checkoutRunning(held.serviceId,held.resourceId))throw new BusyBusiness();
-      throw error;
+    let applied:Applied|null=await kind.already?.(view,command)??null;
+    if(!applied){
+      const refusal=await kind.refusal?.(view,command);
+      if(refusal)throw new RefusedProposal(refusal);
+      try{applied=await kind.apply({port:change.port,view,command,key:step.id});}
+      catch(error){
+        const held=kind.contended?.(command);
+        if(held&&(error as {code?:string})?.code==='CONFLICT'&&await checkoutRunning(held.serviceId,held.resourceId))throw new BusyBusiness();
+        throw error;
+      }
+      known=change.after()??known;
     }
     if(!applied.lines.length)throw new Error('EMPTY_RECEIPT '+step.kind);
     if(applied.object&&!receipt.objects.some(object=>object.type===applied.object!.type&&object.id===applied.object!.id))receipt.objects.push(applied.object);
@@ -242,8 +302,9 @@ export async function applyProposal(port:WritePort,steps:readonly StoredStep[],c
       if(!real)throw new Error('NOTHING_CREATED '+step.kind);
       ids.set(step.id,real);objects[step.id]=real;
     }
-    receipt.lines.push(...applied.lines);
-    if(applied.nextStep)receipt.nextStep=applied.nextStep;
+    // What holds for two steps is said once, for example what support has to do for the address of both.
+    receipt.lines.push(...applied.lines.filter(line=>!receipt.lines.includes(line)));
+    if(applied.nextStep)receipt.nextSteps.push(applied.nextStep);
   }
   return {receipt,objects};
 }
@@ -251,6 +312,6 @@ const OUTDATED:Partial<Record<AssistantProposalKind,string>>={
   'bookings.action':'This booking has changed since the proposal was written.',
   'leads.action':'This enquiry has changed since the proposal was written.',
   'journey.publish':'The booking form was edited after the proposal was written. Review it again before publishing.',
-  'messages.send':'The booking or enquiry this message is about has changed since it was written.',
+  'messages.send':'The booking, the enquiry or the business details in this message have changed since it was written.',
   'messages.automatic':'The automatic messages, or the business details in them, have changed since the proposal was written.',
 };

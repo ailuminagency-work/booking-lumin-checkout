@@ -17,6 +17,7 @@ const service=defineKind<z.output<typeof Patch>,any>({
   kind:'inventory.service',area:'catalog',object:'service',command:Patch,writes:command=>['service:'+command.id],touches:()=>['catalog'],
   facts:async(view,command)=>touched(serviceIn(await view.inventory(),command.id),command.patch),
   show:command=>({target:{id:command.id,name:'x'},changes:describeChanges(null,[['Patch',JSON.stringify(command.patch)]])}),
+  refusal:async(view,command)=>InventoryService.safeParse({...serviceIn(await view.inventory(),command.id),...command.patch}).success?null:'No service can be like this.',
   project:{inventory:(value,command)=>({...value,services:value.services.map(item=>item.id===command.id?{...item,...command.patch}:item)})},
   async apply({port,view,command,key}){
     const inventory=await view.inventory();
@@ -53,7 +54,7 @@ describe('a booking form',()=>{
     const id=await live();
     expect(await form(id)).toMatchObject({draftIsLive:true,current:true,site:{origin:'https://sunny.example',current:true}});
     const {receipt,card}=talk.proposal(1);
-    expect(receipt).toMatchObject({nextStep:{open:'website',id},lines:expect.arrayContaining(['Connected "Standard clean" to https://sunny.example.'])});
+    expect(receipt).toMatchObject({nextSteps:[{open:'website',id}],lines:expect.arrayContaining(['Connected "Standard clean" to https://sunny.example.'])});
     expect(receipt!.objects.map(object=>object.type)).toEqual(['booking_form','website']);
     expect(card.steps[0]!.changes).toContainEqual({field:'Question 1',before:null,after:'What is the service address? (required)'});
     expect(card.steps[1]!.changes[0]).toEqual({field:'Status',before:'Not published',after:'Published'});
@@ -80,6 +81,15 @@ describe('a booking form',()=>{
     await business.port().journey!.write({action:'save',serviceId:id,revision:again.revision,inventoryRevision:again.inventoryRevision,calendarRevision:again.calendarRevision,
       idempotencyKey:'somebody-else-1234',document:{...edited,steps:edited.steps.map(step=>step.kind==='question'?{...step,label:'Door code?'}:step)}});
     expect(await talk.approve(3)).toMatchObject({outcome:'stale',message:expect.stringMatching(/edited after/)});
+  });
+  it('is outdated when its service keeps the old name after all, because customers read the name on it',async()=>{
+    const id=business.addService({name:'Deep clean'}),renamed={...serviceIn(business.state.inventory,id),name:'Spring clean'};
+    business.openWeekdays(id);
+    await propose([{kind:'inventory.service',command:{id,patch:{name:'Spring clean'}}}]);
+    await propose([{kind:'journey.save',command:{serviceId:id,document:firstForm(renamed,'HOUSEKEEPING')} as any},{kind:'journey.publish',command:{serviceId:id,pickup:null}}]);
+    talk.reject(1);
+    expect(await talk.approve(2)).toMatchObject({outcome:'stale'});
+    expect(business.state.forms).toEqual({});
   });
   it('can go back to an earlier version, but only to one that exists',async()=>{
     const id=await live(),first=(await business.port().journey!.read(id)).activeVersionId!;
@@ -127,6 +137,37 @@ describe('a change to a published offering',()=>{
     expect(drafted.warnings).toEqual([expect.stringMatching(/"Standard clean" goes offline.*never published/)]);
     expect(talk.proposals.at(-1)!.steps).toHaveLength(1);
     expect((await form(other)).current).toBe(true);
+  });
+  it('comes back as it was when the service is switched on again, and the card promises no more than that',async()=>{
+    const id=await live(),before=await form(id),receipt=()=>talk.proposals.at(-1)!.receipt!;
+    const turn=async(active:boolean)=>({drafted:await propose([{kind:'inventory.service',command:{id,patch:{active}}}],true),rows:talk.proposals.at(-1)!.card.steps[1]?.changes});
+    await turn(false);
+    await talk.approveAll();
+    const {drafted,rows}=await turn(true);
+    expect(drafted.warnings).toBeUndefined();
+    expect(drafted.consequences).toEqual(['Done.','The booking form of "Standard clean" comes back online in the same step. '+
+      'If nothing is different from when it was published, your website keeps its code. Otherwise it needs new code, and the receipt says so.']);
+    expect(rows).toEqual([{field:'Status',before:'Has to be published again',after:'Published again'}]);
+    await talk.approveAll();
+    expect(await form(id)).toEqual(before);
+    expect(receipt().nextSteps).toEqual([]);
+    // Now something else does change while it is off.
+    await turn(false);
+    await talk.approveAll();
+    serviceIn(business.state.inventory,id).price=1;
+    await turn(true);
+    await talk.approveAll();
+    expect((await form(id)).versionId).not.toBe(before.versionId);
+    expect(receipt().nextSteps).toEqual([{open:'website',id,text:expect.stringMatching(/new code for "Standard clean"/)}]);
+    // A website that still has older code needs the new one in any case.
+    await turn(false);
+    await talk.approveAll();
+    business.state.sites[id]!.site!.versionId=before.versionId!;
+    expect((await turn(true)).drafted.warnings).toEqual([expect.stringMatching(/needs new code for "Standard clean"/)]);
+  });
+  it('leaves the word to the service when nobody could save it like this',async()=>{
+    const id=await live();
+    expect(await propose([{kind:'inventory.service',command:{id,patch:{durationMinutes:1560}}}],true)).toMatchObject({failed:true,error:'No service can be like this.'});
   });
   it('never says that a form goes offline that already is',async()=>{
     const id=await live(),change=async(price:number)=>propose([{kind:'inventory.service',command:{id,patch:{price}}}],true);
