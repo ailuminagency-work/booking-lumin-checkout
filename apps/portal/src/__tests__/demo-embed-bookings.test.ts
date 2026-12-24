@@ -149,4 +149,21 @@ describe("demo embed booking restore", () => {
     expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
     expect(JSON.parse(localStorage.getItem("lumin.demo.daily-counted.v1") || "[]")).toEqual(["later-hold"]);
   });
+
+  it("keeps a counted booking when this page cannot write the counted-id record", () => {
+    const serviceId = "5e601001-0000-4000-a000-00000000000b";
+    const setItem = localStorage.setItem.bind(localStorage);
+    localStorage.setItem = () => {
+      throw new Error("quota");
+    };
+    try {
+      rememberDemoDailyBooking(serviceId, "2026-12-29", "quota-hold");
+      rememberDemoDailyBooking(serviceId, "2026-12-29", "quota-hold");
+      expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+      releaseDemoDailyBooking(serviceId, "2026-12-29", "quota-hold");
+      expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(0);
+    } finally {
+      localStorage.setItem = setItem;
+    }
+  });
 });

@@ -45,24 +45,30 @@ function writeDemoDailyShare(share: DemoDailyShare): void {
 const COUNTED_KEY = "lumin.demo.daily-counted.v1";
 const countedBookingIds = new Set<string>();
 const releasedBookingIds = new Set<string>();
+let countedWriteLanded = true;
 
 function readCountedIds(): Set<string> {
+  const ids = new Set<string>();
+  let readable = false;
   try {
     const raw = localStorage.getItem(COUNTED_KEY);
     const parsed = raw ? JSON.parse(raw) as unknown : [];
-    const ids = new Set<string>();
     if (Array.isArray(parsed)) {
       for (const id of parsed) if (typeof id === "string" && id) ids.add(id);
     }
-    // Storage is shared across tabs. A page-local copy can still name a booking
-    // another tab already released, and writing that copy back would let this
-    // tab release the same slot again.
-    countedBookingIds.clear();
-    for (const id of ids) countedBookingIds.add(id);
-    return ids;
+    readable = true;
   } catch {
-    return new Set(countedBookingIds);
+    for (const id of countedBookingIds) ids.add(id);
   }
+  // A failed write leaves this page's counted ids only in memory. Keep those
+  // ids, and drop ids this page already released, until a write lands.
+  if (readable && !countedWriteLanded) {
+    for (const id of countedBookingIds) ids.add(id);
+  }
+  for (const id of releasedBookingIds) ids.delete(id);
+  countedBookingIds.clear();
+  for (const id of ids) countedBookingIds.add(id);
+  return ids;
 }
 
 function writeCountedIds(ids: Set<string>): void {
@@ -70,8 +76,10 @@ function writeCountedIds(ids: Set<string>): void {
   for (const id of ids) countedBookingIds.add(id);
   try {
     localStorage.setItem(COUNTED_KEY, JSON.stringify([...ids]));
+    countedWriteLanded = true;
   } catch {
     // The in-page set still knows which booking was counted.
+    countedWriteLanded = false;
   }
 }
 
@@ -79,6 +87,7 @@ function writeCountedIds(ids: Set<string>): void {
 export function resetDemoDailyBookingMemory(): void {
   countedBookingIds.clear();
   releasedBookingIds.clear();
+  countedWriteLanded = true;
   try {
     localStorage.removeItem(COUNTED_KEY);
   } catch {
