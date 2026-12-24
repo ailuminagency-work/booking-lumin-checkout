@@ -1,3 +1,4 @@
+import {request} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {ASSISTANT_LIMITS} from '@lumin/contracts';
@@ -238,6 +239,14 @@ describe('the door',()=>{
     expect((await get('/api/assistant?tenantId='+T)).status).toBe(200);
     for(let n=0;n<ASSISTANT_RATES.turns;n++){replies=[{content:[text('ok')]}];await ask('Hi '+n);}
     await expect(ask('One more')).rejects.toMatchObject({kind:'refused',reason:'TOO_FAST'});
+  });
+  it('counts a request where it really goes, whatever its address begins with',async()=>{
+    // A browser resolves the dots itself. Somebody who writes the request by hand does not.
+    const health=['/api/assistant/../../health','/api/assistant/%2e%2e/%2E./health','/api/assistant\\..\\..\\health','/health'],port=(server.address() as AddressInfo).port;
+    const ask=(path:string)=>new Promise<number>((resolve,reject)=>{request({host:'127.0.0.1',port,path,agent:false},response=>{response.resume();resolve(response.statusCode!);}).on('error',reject).end();});
+    const answers:number[]=[];
+    for(let n=0;n<121;n++)answers.push(await ask(health[n%4]!));
+    expect([new Set(answers.slice(0,120)),answers[120]]).toEqual([new Set([200]),429]);
   });
   it('writes down what failed although nobody made a mistake, and where, but never what was in it',async()=>{
     const broken=serve({notes:async()=>[{id:'secret words'} as never]});

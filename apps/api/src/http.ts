@@ -257,6 +257,8 @@ function jsonBody(req:IncomingMessage,maxBytes=32768,plain=false):Promise<unknow
   req.on("error",()=>reject(new FlowError("INVALID_REQUEST")));req.on("aborted",()=>reject(new FlowError("INVALID_REQUEST")));
  });
 }
+/** Where a request really goes, with the dots resolved. Empty when it is no address at all. */
+function pathOf(target="/"){try{return new URL(target,"http://127.0.0.1").pathname;}catch{return "";}}
 function originHeader(req:IncomingMessage,allowed:readonly string[]){const value=req.headers.origin;if(typeof value!=="string"||!allowed.includes(value))throw new FlowError("FORBIDDEN");return value;}
 function rawBody(req:IncomingMessage,maxBytes=65536):Promise<string>{
  return new Promise((resolve,reject)=>{let bytes=0;const chunks:Buffer[]=[];let failed=false;
@@ -278,7 +280,8 @@ export function createFlowHttpServer(options:FlowHttpOptions){
   try{
    const address=req.socket.remoteAddress??"";if(!trustProxy&&!["127.0.0.1","::1","::ffff:127.0.0.1"].includes(address))throw new FlowError("FORBIDDEN");
    // A chat asks more often than any other screen. It is counted where its owner signs in, so it can never lock a customer out of checkout.
-   const assistantPath=isAssistantPath((req.url??"").split("?")[0]!);
+   // Decided by the path that the routes below see. As it was sent, `/api/assistant/../stripe-webhook` would pass as one of these.
+   const assistantPath=isAssistantPath(pathOf(req.url));
    const instant=now();if(!assistantPath){let rate=limits.get(address);if(!rate||instant-rate.start>=60000){rate={start:instant,count:0};limits.set(address,rate);}if(++rate.count>120)throw new FlowError("RATE_LIMITED");}
    const url=new URL(req.url??"/","http://127.0.0.1");
    if(serveReleaseMetadata(req,res,url.pathname,releaseMetadata))return;
