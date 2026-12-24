@@ -1,4 +1,4 @@
-import { minorUnitFactor, type BookingRecord, type CurrencyCode } from "@lumin/contracts";
+import { minorUnitFactor, type BookingRecord, type BookingStateChange, type CurrencyCode } from "@lumin/contracts";
 import { getService, getTenant, zonedUtc } from "../data/api";
 import { demoContext, type PortalStore } from "../data/mockTenant";
 import { listEmbedBookings, type EmbedBooking } from "../demo-embed/catalog";
@@ -97,7 +97,7 @@ export function restoreEmbedBookings(store: PortalStore): void {
         createdAt: booking.createdAt,
       });
     }
-    const history = [{ bookingId: booking.id, from: "draft" as const, to: "pending_payment" as const, at: booking.createdAt }];
+    const history: BookingStateChange[] = [{ bookingId: booking.id, from: "draft", to: "pending_payment", at: booking.createdAt }];
     if (booking.state === "failed") {
       history.push({ bookingId: booking.id, from: "pending_payment", to: "failed", at: booking.updatedAt });
     } else if (booking.state !== "pending_payment") {
