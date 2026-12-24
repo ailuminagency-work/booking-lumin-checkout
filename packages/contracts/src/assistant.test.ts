@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {assistantReplyBlocks,visibleText,type AssistantReplySpan} from './assistant';
+import {ASSISTANT_RISK,AssistantTurnInput,assistantReplyBlocks,visibleText,type AssistantReplySpan} from './assistant';
 
 const words=(spans:AssistantReplySpan[])=>spans.map(({text})=>text).join('');
 /** Every block in one line: `ol 24: Dezember | Januar`. */
@@ -30,7 +30,7 @@ describe('an answer as blocks',()=>{
 
 describe('text a person can see',()=>{
   it('has no direction marks, hidden letters or tags, and only one kind of line break',()=>{
-    expect(visibleText('a\r\nb\rc\u2028d\u2029e')).toBe('a\nb\nc\nd\ne');
+    expect(visibleText('a\r\nb\rc\u2028d\u2029e\u000bf\u000cg')).toBe('a\nb\nc\nd\ne\nf\ng');
     expect(visibleText('pay\u202egpj.exe \u200bnow\u2060\ufeff\u{e0041}\u{e007f}')).toBe('paygpj.exe now');
     // Letters that look like nothing do not make a name.
     expect(visibleText('\u3164\u115f\uffa0\u2800').trim()).toBe('');
@@ -38,4 +38,14 @@ describe('text a person can see',()=>{
   it('keeps joiners, which emoji and some scripts need',()=>{
     for(const text of ['👩‍👩‍👧','می‌خواهم','مرحبا بالعالم','é','日本語'])expect(visibleText(text)).toBe(text);
   });
+  it('can be a question that was copied from a slide, where nobody sees how its lines break',()=>{
+    const ask=(text:string)=>AssistantTurnInput.safeParse({kind:'message',text});
+    expect(ask('Our new tours\u000bSunset sail, $75').data).toEqual({kind:'message',text:'Our new tours\nSunset sail, $75'});
+    for(const text of ['Beep\u0007','\u000b\u000c '])expect(ask(text).success).toBe(false);
+  });
+});
+
+it('a high risk is asked about twice, in words that also fit a change that can be undone, such as a phone number',()=>{
+  expect(Object.values(ASSISTANT_RISK).map(({confirm})=>confirm)).toEqual([false,false,true]);
+  expect(ASSISTANT_RISK.high.label).not.toMatch(/undo/);
 });

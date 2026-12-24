@@ -6,13 +6,13 @@ Do not build any of this in the front end: prompts, model calls, retries of a qu
 
 ## What to build in the Portal
 
-The backend, the client and the sample data are there. What is missing is the screen. This text can be given to Cursor as it is:
+What is missing is the screen. This text can be given to Cursor as it is:
 
 > Read `docs/ASSISTANT_FRONTEND.md` completely and follow its rules. Build the connected assistant screen of the Portal.
 >
 > 1. Add `apps/portal/src/connected/ConnectedAssistant.tsx`, with small components next to it, on top of `client.assistant` of the runtime client. Start from the example in the guide and keep how it behaves. Look at `ConnectedAnalytics.tsx` for how a connected page gets `client` and `tenantId` and drops everything when the owner or the business changes. The look comes from the demo page `apps/portal/src/pages/platform/Operator.tsx`.
-> 2. Give `PortalRoutes` a slot `operator`, the way `analytics` works: `<Route path="operator" element={operator ?? page(…)} />`. Fill it in `ConnectedPortal.tsx`, and show the menu entry "Operator AI" in the connected Portal (`Layout.tsx`, today `demo: true`).
-> 3. If `client.assistant.overview` fails with `kind: 'off'`, this deployment has no assistant. Then keep the page as it is today and leave out the menu entry.
+> 2. Give `PortalRoutes` a slot `operator`, the way `analytics` works: `<Route path="operator" element={operator ?? page(…)} />`. Fill it in `ConnectedPortal.tsx` for the owner of a business.
+> 3. Ask `client.assistant.overview` there once after every sign-in and change of business. When it has answered, also with an error, add `'/operator'` to `connectedDestinations`. That shows "Operator AI" in the menu, and `Layout.tsx` stays as it is. Only `kind: 'off'` means that this deployment has no assistant: then keep the page and the menu as they are today. Four test files list the menu or every request: `ConnectedHome`, `ConnectedPayments`, `ConnectedBookingFormLoader` and `__tests__/navigation`. There "Operator AI" comes last, `/api/assistant` is one more request, and nothing else changes.
 > 4. Build and test every state with `createAssistantFixture` first, all samples and all faults, on a phone and on a desktop. Then try it against `npm run assistant:demo`. Work through the list at the end of the guide before you call it finished.
 > 5. Do not change anything in `apps/api`, `packages/assistant`, `packages/contracts` or `packages/runtime-client`. If something is missing there, write down what and why instead of working around it.
 
@@ -20,7 +20,7 @@ The backend, the client and the sample data are there. What is missing is the sc
 
 | | How | What you see |
 |---|---|---|
-| **Sample data** | `createAssistantFixture('conversation')` and its business `FIXTURE_TENANT`, both from `@lumin/runtime-client/src/assistant-fixture`. Only in tests and previews. | Every state of the screen, also the rare ones. It is the real client, played from a recording. The samples are listed at the end of this guide. |
+| **Sample data** | `createAssistantFixture('conversation')` and its business `FIXTURE_TENANT`, both from `@lumin/runtime-client/src/assistant-fixture`. Only in tests and previews. | Every state of the screen, also the rare ones, see the list at the end. It is the real client, played from a recording. |
 | **Demo server** | `npm run assistant:demo`, no database and no keys. Port taken? `PORT=8788 npm run assistant:demo`. Then `createAssistantClient('http://localhost:8787',fetch,()=>({token:'booking-lumin-demo',generation:0}),()=>{})` from `@lumin/runtime-client`. | The real engine, tools, cards and approvals on fourteen made-up businesses in memory. `http://localhost:8787` lists their ids and what you can ask. With an AI key it answers everything. Front ends on the usual local ports are allowed, others with `ASSISTANT_DEMO_ORIGIN`. |
 | **Staging** | A signed-in owner and an API with `BOOKING_LUMIN_ASSISTANT=1`. In the Portal the client is already there as `client.assistant`. | The real thing |
 
@@ -28,49 +28,64 @@ All three speak the same contract, `packages/contracts/src/assistant.ts`, throug
 
 ## The smallest screen that works
 
-Copy it and change the look. It survives a lost connection, a new conversation during an answer, a reload, leaving the page and React strict mode. Give it a `key`, `<Chat key={tenant+chosen} … />`, and `chosen` a new value for every press on "New conversation". Then nothing of the last one is left.
+Copy it and change the look. It survives a lost connection, a new conversation during an answer, a question from another window, a reload, the end of the sign-in and React strict mode. Give it a `key`, `<Chat key={tenant+chosen} … />`, and `chosen` a new value for every press on "New conversation". Then nothing of the last one is left. The page opens the first conversation of the list, so show `Chat` only when the list has loaded.
 
 ```tsx
 import {useEffect,useRef,useState} from 'react';
 import {assistantReplyBlocks,type AssistantDecision,type AssistantProposal,type AssistantReplySpan,type AssistantTurn,type AssistantTurnInput} from '@lumin/contracts';
 import {mergeById,type AssistantClient,type AssistantError,type AssistantQuestion,type FollowOptions,type LiveTurn} from '@lumin/runtime-client';
 
+/** What was typed and is not sent yet. The next page begins with it, also after a new sign-in. */
+const kept=(tenant:string)=>{try{return sessionStorage.getItem('assistant-text:'+tenant)??'';}catch{return '';}};
+const keep=(tenant:string,text:string)=>{try{sessionStorage.setItem('assistant-text:'+tenant,text);}catch{/* Not every browser allows it. */}};
+
 /** One conversation, or a new one without `id`. `changed`: load the overview and the list of conversations again. */
 export function Chat({assistant,tenant,id,changed}:{assistant:AssistantClient;tenant:string;id?:string;changed:()=>void}){
   const [turns,setTurns]=useState<AssistantTurn[]>([]),[cards,setCards]=useState<AssistantProposal[]>([]),[link,setLink]=useState<LiveTurn['link']|null>(null);
-  const [text,setText]=useState(''),[said,setSaid]=useState<string>(),[error,setError]=useState<AssistantError|null>(null);
-  const [lost,setLost]=useState<AssistantQuestion|null>(null),[deciding,setDeciding]=useState(false),page=useRef(new AbortController());
+  const [text,setText]=useState(()=>kept(tenant)),[said,setSaid]=useState<string>(),[error,setError]=useState<AssistantError|null>(null);
+  const [lost,setLost]=useState<AssistantQuestion|null>(null),[deciding,setDeciding]=useState(false),[full,setFull]=useState(false),page=useRef(new AbortController());
   const last=turns.at(-1),running=last?.status==='running',conversationId=last?.conversationId??id,waiting=cards.filter(({status})=>status==='waiting').length;
-  const onChange=(live:LiveTurn)=>{setTurns(old=>mergeById(old,[live.turn]));setCards(old=>mergeById(old,live.proposals));setLink(live.link);};
+  const onChange=(live:LiveTurn)=>{setTurns(old=>mergeById(old,[live.turn]));setCards(old=>mergeById(old,live.proposals));setLink(live.link);setFull(live.conversation.state==='full');};
+  const write=(words:string)=>{setText(words);keep(tenant,words);};
   const onDecision=({proposal,others}:AssistantDecision)=>setCards(old=>mergeById(old,[proposal,...others]));
 
   /** Shows an answer until it ends, one way or the other. */
   async function follow(work:(options:Required<FollowOptions>)=>Promise<unknown>){
     const {signal}=page.current;
-    setError(null);setSaid(undefined);setLost(null);
-    const problem=await work({onChange,signal}).then(()=>null,error=>error as AssistantError);
-    if(signal.aborted)return;
-    setLink(null);setError(problem);changed();
-    if(!problem?.question)return;
-    if(problem.kind==='unknown')return setLost(problem.question);
+    setError(null);setSaid(undefined);
+    const problem=await work({onChange,signal}).then(()=>null,error=>error as AssistantError),question=problem?.question,asked=question?.input.kind==='message'?question.input.text:'';
+    changed();
+    // The page was left meanwhile, and something else may have been typed since.
+    if(signal.aborted){if(asked)keep(tenant,[asked,kept(tenant)].filter(Boolean).join('\n'));return;}
+    setLink(null);setError(problem);
+    if(!question)return;
+    if(problem!.kind==='unknown'){if(asked)keep(tenant,asked);return setLost(question);}
     // It was refused, so it is not in the conversation, and its text goes back into the field.
-    const {turnId,input}=problem.question;
-    setTurns(old=>old.filter(turn=>turn.id!==turnId));
-    if(input.kind==='message')setText(input.text);
+    setTurns(old=>old.filter(turn=>turn.id!==question.turnId));
+    if(asked)write(asked);
   }
-  const send=(question:AssistantQuestion)=>{setText('');void follow(options=>assistant.send(tenant,question,options));};
+  /** Continue sends no text, so what is in the field stays there. */
+  const send=(question:AssistantQuestion)=>{if(question.input.kind==='message')write('');setLost(null);void follow(options=>assistant.send(tenant,question,options));};
   const ask=(input:AssistantTurnInput)=>send({mode:'act',input,conversationId});
   function load(){
     page.current.abort();page.current=new AbortController();
     if(conversationId)void follow(async options=>{
       setLink('reconnecting');
-      const {turns,proposals}=await assistant.conversation(tenant,conversationId),open=turns.find(turn=>turn.status==='running');
+      // A first question that has not arrived leaves no conversation behind.
+      const found=await assistant.conversation(tenant,conversationId).catch((error:AssistantError)=>{if(id||error.reason!=='NOT_FOUND')throw error;return null;});
       if(options.signal.aborted)return;
-      setTurns(turns);setCards(proposals);
+      const turns=found?.turns??[],open=turns.find(turn=>turn.status==='running');
+      setTurns(turns);setCards(found?.proposals??[]);setFull(found?.conversation.state==='full');setLost(null);
+      // What nobody was sure about: either it has arrived, or its text goes back into the field.
+      const unsent=lost?.input.kind==='message'?lost.input.text:text;
+      if(unsent)write(turns.some(turn=>turn.id===lost?.turnId)||turns.at(-1)?.request===unsent?'':unsent);
       if(open)await assistant.watch(tenant,open.id,options);
     });
   }
   useEffect(()=>{load();return ()=>page.current.abort();},[]);
+  /** Something was asked in another window meanwhile. */
+  const gap=!running&&turns.some((turn,n)=>n>0&&turn.number>turns[n-1]!.number+1);
+  useEffect(()=>{if(gap)load();},[gap]);
 
   /** While a decision is on its way, no other button of a card can be pressed. */
   async function press(work:()=>Promise<string|undefined>){
@@ -89,16 +104,18 @@ export function Chat({assistant,tenant,id,changed}:{assistant:AssistantClient;te
       {turn.problem?<p>{turn.problem.message}</p>:turn.status==='stopped'&&<p>Stopped</p>}
     </article>)}
     {cards.map(card=><ProposalCard key={card.id} card={card} busy={deciding} decide={decision=>decide(card,decision)}
-      again={['stale','failed'].includes(card.status)&&assistant.mayContinue(turns,[card])?()=>ask({kind:'continue'}):undefined}/>)}
+      again={['stale','failed'].includes(card.status)&&card.decidedAt!>(last?.startedAt??'')&&assistant.mayContinue(turns,[card])?()=>ask({kind:'continue'}):undefined}/>)}
     {waiting>0&&<p>Waiting for your decision: {waiting} {assistant.approvable(cards).length>1&&<button disabled={deciding} onClick={approveAll}>Approve all</button>}</p>}
     {said&&<p role="status">{said}</p>}
     {error&&<p role="alert">{error.message}</p>}
     {link==='sending'?<p role="status">Sending …</p>:link==='reconnecting'&&<p role="status">Connecting …</p>}
     {running&&link&&<button disabled={last.stopRequested} onClick={()=>assistant.stop(tenant,last.id).catch(setError)}>{last.stopRequested?'Stopping …':'Stop'}</button>}
-    {lost?<button onClick={()=>send(lost)}>Send again</button>:!link&&(error||running)&&<button onClick={load}>Load again</button>}
+    {!link&&lost&&<button onClick={()=>send(lost)}>Send again</button>}
+    {!link&&conversationId&&(error||running)&&<button onClick={load}>Load again</button>}
     {assistant.mayContinue(turns,cards)&&<button onClick={()=>ask({kind:'continue'})}>{last!.status==='failed'?'Try again':'Continue'}</button>}
-    {!running&&!link&&<form onSubmit={event=>{event.preventDefault();ask({kind:'message',text});}}>
-      <textarea dir="auto" autoFocus={last?.question} value={text} onChange={event=>setText(event.target.value)}/><button disabled={!text.trim()}>Send</button>
+    {full&&<p>This conversation is full. Start a new one to carry on.</p>}
+    {!running&&!link&&!full&&<form onSubmit={event=>{event.preventDefault();ask({kind:'message',text});}}>
+      <textarea dir="auto" autoFocus={last?.question} value={text} onChange={event=>write(event.target.value)}/><button disabled={!text.trim()}>Send</button>
     </form>}
   </>;
 }
@@ -112,14 +129,14 @@ export const Reply=({text}:{text:string})=><div dir="auto" style={{whiteSpace:'p
 declare function ProposalCard(props:{card:AssistantProposal;busy:boolean;decide:(decision:'approve'|'reject')=>void;again?:()=>void}):JSX.Element;
 ```
 
-`onChange` gets the **complete** state every time, first of all the question itself with the ids it has from now on. The client reconnects by itself for as long as it takes, also after a phone has slept, and never asks a question twice. Leaving the page does not stop an answer. Aborting the `signal` only ends the listening; without it an old answer would come back into the next conversation.
+`onChange` gets the **complete** state every time, first of all the question itself with the ids it has from now on. The client reconnects by itself for as long as it takes, also after a phone has slept, and never asks a question twice. Opening another page of the Portal stops neither an answer nor a question that is still on its way. Aborting the `signal` only ends the listening; without it an old answer would come back into the next conversation.
 
 ## The rules that matter
 
 1. **Only the button approves.** Never approve because the owner typed "yes", and never on load, on a timer or by keyboard default.
 2. **Show the whole card before Approve is enabled**: every step with every change, all consequences, all warnings, and every single text (`message.messages`, up to 25). Let it scroll, but do not hide a part behind "and 12 more" without a way to open it.
 3. **Approve is possible only** when `status` is `waiting` and `waitingFor` is empty. Otherwise show "Decide on #2 first" with a link to that card.
-4. **`risk: 'high'` needs a second question** ("This cannot be undone. Send 3 texts?"). `ASSISTANT_RISK[risk]` has the label and `confirm`.
+4. **`risk: 'high'` needs a second question** ("Look twice before you approve. Send 3 texts?"). `ASSISTANT_RISK[risk]` has the label and `confirm`. Do not add "cannot be undone": where that is so, the consequences say it.
 5. **A decision changes other cards as well.** It unlocks some and takes others back. Replace the card and every card in `others`, and show `message` each time, also after Reject.
 6. **"Approve all" is there only** when `approvable(cards)` has more than one. `approveAll` keeps the order, leaves out what needs its own second question and stops at the first card that is not applied. So always say how many cards still wait.
 7. **Answers are rendered only through `assistantReplyBlocks`**, never through a Markdown or HTML component. Customers' own words can end up in an answer, and a hidden image would send data out.
@@ -144,7 +161,7 @@ declare function ProposalCard(props:{card:AssistantProposal;busy:boolean;decide:
 | `number`, `title` | `#3 Change price of "Deep clean"`. The assistant refers to cards by this number. `turnId` is the answer it belongs to. |
 | `steps[]` | One block per step: `target.name`, then `changes` as rows: field, before, after. `before: null` is new, `after: null` is removed. All steps are applied together or not at all. |
 | `message` | From, reply address, and every message: name, address, `detail`, subject, body. Null on an old card with a step `messages.send`: show "The text was erased after 90 days." |
-| `consequences`, `warnings`, `risk` | Two lists, where warnings stand out, and `ASSISTANT_RISK[risk].label` |
+| `consequences`, `warnings`, `risk` | Two lists, where warnings stand out, and `ASSISTANT_RISK[risk].label` while it waits |
 | `evidence`, `expiresAt` | Small print: when the business was read, and what the card is based on. When it expires, only if that is close. |
 
 | `status` | Show |
@@ -152,7 +169,7 @@ declare function ProposalCard(props:{card:AssistantProposal;busy:boolean;decide:
 | `waiting` | Approve and Reject, both disabled while a decision is on its way. The outcomes `blocked` and `busy` changed nothing: the card still waits, and `message` says why. |
 | `applied` | `receipt.lines` as the result, `receipt.objects` as links with type and name. `receipt.nextSteps` is what only the owner can do now, for example copying new code to their website: show each with a button that opens its screen. |
 | `rejected`, `withdrawn`, `expired` | A small, grey card. `problem.message` if there is one. |
-| `stale`, `failed` | `problem.message` and a button **Ask the assistant to look again**. It sends `{kind:'continue'}` and is there only while the decision is news to the assistant: `mayContinue(turns,[card])`. |
+| `stale`, `failed` | `problem.message` and a button **Ask the assistant to look again**. It sends `{kind:'continue'}` and is there only while the decision is news to the assistant: `decidedAt` is after the `startedAt` of the last turn, and `mayContinue(turns,[card])`. |
 
 | `type` of an object or a next step | Address in the Portal |
 |---|---|
@@ -168,9 +185,8 @@ declare function ProposalCard(props:{card:AssistantProposal;busy:boolean;decide:
 
 | Error | Also |
 |---|---|
-| any with a `question` | It is in the example. `unknown`: nobody knows whether it arrived, so keep it on the screen and offer **Send again** with exactly this `question`. Anything else: it was refused, so take it off the screen and put its text back into the field. |
-| `kind: 'off'` from `overview` | This deployment has no assistant. Hide it. |
-| `reason: 'CONVERSATION_FULL'` | Offer a new conversation. |
+| any with a `question` | It is in the example. `unknown`: nobody knows whether it arrived, so keep it on the screen and offer **Send again** with exactly this `question`, and **Load again** to look. Anything else: it was refused, so take it off the screen and put its text back into the field. |
+| `kind: 'session'` | The Portal shows the sign-in instead of this page (the samples have none). The example keeps what was typed in `sessionStorage`, so that it is in the field again afterwards. |
 | `reason: 'LIMIT_REACHED'`, `'DISABLED'`, `'NOT_CONNECTED'` | Load the overview and show its `notice`. |
 | everything else | **Load again**: the conversation, the settings or the note |
 
@@ -179,22 +195,22 @@ declare function ProposalCard(props:{card:AssistantProposal;busy:boolean;decide:
 | On the screen | Where it comes from |
 |---|---|
 | Status pill, notice | `overview.status`, `overview.notice`. Anything but `ready` only stops new questions. Reading, deciding, notes and settings keep working. |
-| Mode: explain or act | A switch next to the text field, sent as `mode` with every question. The assistant tells owners that it is there. |
-| Conversation list | `conversations(tenant)`, last used first. Rename and delete are there. |
-| Conversation | `conversation(tenant,id)`: 20 turns with their cards. While `hasEarlier`, a button loads those `before` the first turn number. Put them in front, and sort the cards by number. |
-| Business, role, time | `overview.business`, `overview.role`, `overview.now`. "Resource" of the demo page has no counterpart, so leave it out. |
+| Mode: explain or act | Next to the text field, with the words of `ASSISTANT_CONTROLS`, because the assistant tells owners to choose "Only explain" or "Prepare changes". Sent as `mode` with every question. |
+| Conversation list | `conversations(tenant)`, last used first. Rename and delete are there. Deleting also takes back its cards that still wait, so say that and ask first. `proposals(tenant,{waiting:true})` has the `conversationId` of each. |
+| Conversation | `conversation(tenant,id)`: 20 turns with their cards. While `hasEarlier`, a button loads those `before` the first turn number. Put them in front, and sort the cards by number. When `conversation.state` is `full`, offer a new conversation instead of the text field. |
+| Business, role, time | `overview.business`, `overview.role`, `overview.now`. Show every time in `overview.business.timezone`, and compare it with `overview.now`, not with the clock of the browser: the samples begin on the day of their recording. "Resource" of the demo page has no counterpart, so leave it out. |
 | Authority, allowlist, risk policy | `overview.capabilities`: per area whether it can look things up and propose changes. `ASSISTANT_RISK` |
 | Provider connections | `overview.connections`: AI, email, texts. `simulated` means that nothing real happens. Say so. |
 | Usage | `overview.usage`: `used` of `limit` as a percentage, and when it starts again (`resetsAt`). The unit means nothing to an owner. |
-| All open cards | `proposals(tenant,{waiting:true})`, and without the filter the history. The number for a badge: `overview.waitingProposals`. `conversationId: null` means that the conversation was deleted. |
+| All open cards | `proposals(tenant,{waiting:true})`, and without the filter the history. The number for a badge: `overview.waitingProposals`. `conversationId: null` means that the conversation was deleted. Every conversation begins with #1, so show its title as well, from the list of conversations. |
 | Setup checklist | `setup(tenant)`. `attention`: it was done and does not work any more. `unavailable`: the owner cannot do anything about it now. |
-| Notes | `notes`, `saveNote`, `deleteNote`: what the business has asked its assistant to remember |
-| Settings | `saveSettings`: on or off, name, tone, standing wishes, whether the assistant may see customers' contact details |
+| Notes | `notes`, `saveNote`, `deleteNote`: what the business has asked its assistant to remember. A new note gets its `id` (`crypto.randomUUID()`) and `revision: 0` when its form opens. Then after `unknown` exactly this can be saved again and is not stored twice. After `STALE` load the notes again. |
+| Settings | `saveSettings`: on or off, name, tone, standing wishes, and `ASSISTANT_CONTROLS.shareContactDetails` |
 | Sent messages | `outboundMessages`. `queued` can last for hours, because a message above the daily limit waits for a free place. Until then `cancelMessage` works. `sent` means that the provider accepted it, not that somebody read it. Show `problem.message`; after `TOO_LONG` the owner has to shorten the words in `/settings/notifications`. Mark what is `automatic`. `body: null`: its text was erased, too. |
 
 **Pages.** Conversations, cards and sent messages come 30 at a time (10 in the samples). While `nextCursor` is not null, show "More" and pass it as `cursor`.
 
-**Limits.** An owner has 90 requests and 12 questions a minute, which is plenty for a screen that does not poll. Load the overview and the list of conversations when the page opens and after every answer and decision, but only once after "Approve all". Load the checklist, notes and sent messages when their part is opened, and an open checklist again after an applied card.
+**Limits.** An owner has 90 requests and 12 questions a minute, which is plenty for a screen that does not poll. Load the overview and the list of conversations when the page opens, after every answer and decision, and when an answer is left, but only once after "Approve all". Load the checklist, notes and sent messages when their part is opened, and an open checklist again after an applied card. `ASSISTANT_LIMITS` from `@lumin/contracts` has the most characters for every field. Say at the field when a text is too long, because the error leaves open what is wrong.
 
 ## Before you call it finished
 
@@ -202,14 +218,14 @@ Look at every sample on a phone and on a desktop screen: `createAssistantFixture
 
 | Sample | What it shows | What has to be right |
 |---|---|---|
-| `new-business` | Nothing yet, an open checklist | The first question prepares the whole setup. |
-| `set-up` | Six cards that depend on each other | Approve cannot be pressed twice, and on #2 not before #1 is decided. Approve #1, and #2 is unlocked. Reject #1, and the others are taken back. "Approve all" sets up everything, also after #1. Then there is Continue. |
+| `new-business` | Nothing yet, an open checklist | The first question prepares the whole setup. Press "New conversation" in the middle of it, and the list shows the one that goes on. |
+| `set-up` | Six cards that depend on each other | Approve cannot be pressed twice, and on #2 not before #1 is decided. Approve #1, and #2 is unlocked. Reject #1, and #2, #3, #5 and #6 are taken back, while #4 stays. "Approve all" sets up everything, also after #1. Then there is Continue. |
 | `conversation` | Two conversations, notes, an answer that ends with a question | The cursor is in the field. The next answer brings three cards. |
-| the same with `question-lost` | A question that does not get through | It is on the screen at once, and Send again asks it only once. With `TOO_FAST` its text is back in the field. |
+| the same with `question-lost` | A question that does not get through | It is on the screen at once, and Send again asks it only once. After Stop, Load again takes it away and puts its text back into the field. With `TOO_FAST` that happens by itself. |
 | `writing` | The page opens while an answer is being written | It goes on growing, also after a reload. "New conversation" in the middle of it stays empty. Signing out shows nothing of it to the next person. |
-| `decided`, `outdated` | Every way a card can end, and one that turns out to be outdated when it is approved | #7 has two next steps, each with its own button. The links open the right pages. "Look again" goes away after the next answer. |
+| `decided`, `outdated` | Every way a card can end, and one that turns out to be outdated when it is approved | #7 has two next steps, each with its own button. The links open the right pages. "Look again" goes away after the next answer and stays away. What was typed before pressing it is still in the field. |
 | `many-texts` | One card with 25 texts and high risk | All 25 texts are there with their line breaks. Approve asks a second time, "Approve all" is not there, and afterwards the texts are in the list of sent messages. |
 | `cancellation`, `problems` | A cancellation with its email, and answers that were stopped, cut short, declined, too busy and interrupted | Try again and Continue are there only for the last answer. |
 | `strange-text` | HTML, links, a very long word and other scripts | The first answer shows `<img …>`, `<script>` and `![picture](…)` letter by letter. **A picture, a link or an alert means that the screen is not safe.** Nothing is wider than the screen. |
 | `history` | What collects over time: a message in every status, a failed card, setup steps that need attention, a test connection | "More" in every list, and earlier turns |
-| `full`, `limit-reached`, `switched-off`, `not-connected` | No new question is possible | `full` offers a new conversation. In the others the waiting card can still be decided. |
+| `full`, `limit-reached`, `switched-off`, `not-connected` | No new question is possible | `full` offers a new conversation. In the others the waiting card can still be decided. `switched-off` can be switched on in its settings. |

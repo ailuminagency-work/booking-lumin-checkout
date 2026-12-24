@@ -4,7 +4,7 @@ import {
   type AssistantSetup,type AssistantSetupStep,type AssistantTurn,type OutboundMessage,
 } from '@lumin/contracts';
 import recordings from './assistant-fixture.json';
-import {createAssistantClient,TRIES,type AssistantClient} from './assistant';
+import {createAssistantClient,titleOf,TRIES,type AssistantClient} from './assistant';
 
 /**
  * Sample data for building screens and for visual tests. It is the real client,
@@ -58,6 +58,7 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
   const start=Date.parse(overview.now)-Date.now(),now=()=>new Date(start+Date.now()).toISOString(),sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
   const listeners=new Map<string,Set<(event:AssistantEvent|null)=>void>>(),stopped=new Set<string>(),decidedOnly:AssistantProposal[]=[];
   let breaks=fault==='connection-lost',lost=fault==='question-lost'?TRIES:0;
+  const switchedOn:Pick<AssistantOverview,'status'|'notice'>=overview.status==='disabled'?{status:'ready',notice:null}:{status:overview.status,notice:overview.notice};
   /** Like the server: only a card that waits can wait for others, and only for those that still wait. */
   const cardsOf=({proposals}:Chat)=>proposals.map(card=>({...card,waitingFor:card.status!=='waiting'?[]:card.waitingFor.filter(first=>proposals.some(({id,status})=>id===first.id&&status==='waiting'))}));
   const all=()=>[...chats.flatMap(cardsOf),...decidedOnly],find=<T>(item:T|undefined):T=>item??refuse('NOT_FOUND');
@@ -131,7 +132,7 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
     if(input.kind==='continue'&&(!last||last.status==='completed'&&!last.problem&&!chat!.proposals.some(({status,decidedAt})=>status!=='withdrawn'&&decidedAt!==null&&decidedAt>last.startedAt)))
       refuse('NOTHING_TO_CONTINUE');
     const request=input.kind==='message'?input.text:null;
-    if(!chat)chats.unshift(chat={turns:[],proposals:[],conversation:{id:conversationId,title:request!.slice(0,ASSISTANT_LIMITS.conversationTitle),state:'idle',turnCount:0,createdAt:now(),updatedAt:now()}});
+    if(!chat)chats.unshift(chat={turns:[],proposals:[],conversation:{id:conversationId,title:titleOf(request!),state:'idle',turnCount:0,createdAt:now(),updatedAt:now()}});
     const turn:AssistantTurn={id:turnId,conversationId,number:chat.turns.length+1,mode,status:'running',request,reply:'',question:false,activities:[],proposalIds:[],problem:null,
       stopRequested:false,startedAt:now(),finishedAt:null};
     const {next}=data,first=next?.[0],recorded=first?.type==='turn'?first:null;
@@ -167,25 +168,26 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
   }
   function changeNote(body:unknown){
     const change=ChangeAssistantNote.parse(body),at=notes.findIndex(note=>note.id===change.noteId),old=notes[at];
-    if((old?.revision??0)!==change.revision)refuse('STALE');
-    if(change.action==='delete')notes.splice(at,1);
-    else{
-      const note:AssistantNote={id:change.noteId,revision:change.revision+1,title:change.title,body:change.body,source:'owner',updatedAt:now()};
-      if(old)notes[at]=note;else notes.unshift(note);
+    // Like the server: repeating a request whose answer was lost changes nothing.
+    if(change.action==='delete'?old:old?.revision!==change.revision+1||old.title!==change.title||old.body!==change.body){
+      if((old?.revision??0)!==change.revision)refuse(old?'STALE':'NOT_FOUND');
+      if(old)notes.splice(at,1);
+      if(change.action==='save')notes.unshift({id:change.noteId,revision:change.revision+1,title:change.title,body:change.body,source:old?.source??'owner',updatedAt:now()});
     }
     return {tenantId:overview.tenantId,notes};
   }
   function changeConversation(body:unknown){
-    const change=ChangeAssistantConversation.parse(body),chat=chatOf(change.conversationId);
-    if(change.action==='rename')chat.conversation.title=change.title;
-    else if(chat.conversation.state==='running')refuse('CONVERSATION_BUSY');
-    else{
+    const change=ChangeAssistantConversation.parse(body),chat=chats.find(({conversation})=>conversation.id===change.conversationId);
+    if(change.action==='rename')find(chat).conversation.title=change.title;
+    // Deleting it once more is no mistake.
+    else if(chat){
+      if(chat.conversation.state==='running')refuse('CONVERSATION_BUSY');
       // What was asked and answered goes. What was decided stays on record.
       const at=now(),problem={code:'NOT_AVAILABLE' as const,message:'The conversation was deleted before this was decided.'};
       decidedOnly.push(...cardsOf(chat).map(card=>({...card,conversationId:null,turnId:null,...(card.status==='waiting'?{status:'withdrawn' as const,decidedAt:at,waitingFor:[],problem}:{})})));
       chats.splice(chats.indexOf(chat),1);
     }
-    return {tenantId:overview.tenantId,conversation:change.action==='rename'?chat.conversation:null};
+    return {tenantId:overview.tenantId,conversation:change.action==='rename'?chat!.conversation:null};
   }
   function cancelMessage(body:unknown){
     const message=find(data.messages.find(item=>item.id===(body as {messageId:string}).messageId));
@@ -213,6 +215,7 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
           const {idempotencyKey,...settings}=SaveAssistantSettings.parse(body);
           if(settings.revision!==overview.settings.revision)refuse('STALE');
           overview.settings={...settings,revision:settings.revision+1,lastMutationId:idempotencyKey,updatedAt:now()};
+          Object.assign(overview,settings.enabled?switchedOn:{status:'disabled',notice:'Your assistant is switched off. You can switch it on in its settings.'});
           return overview.settings;
         }
       }
@@ -260,7 +263,7 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
       return Response.json({ok:false,code:'REFUSED',...(reason?{reason}:{})},{status});
     }
   };
-  return createAssistantClient('https://assistant.fixture',transport as typeof fetch,()=>({token:'fixture',generation:0}),()=>undefined,ms=>sleep(pace&&Math.min(ms,1000)));
+  return createAssistantClient('https://assistant.fixture',transport as typeof fetch,()=>({token:'fixture',generation:0}),()=>undefined,(ms,signal)=>sleep(signal?.aborted?0:pace&&Math.min(ms,1000)));
 }
 /** The business in the sample data. */
 export const FIXTURE_TENANT=(recordings as unknown as Record<string,RecordedScenario>)['new-business']!.overview.tenantId;

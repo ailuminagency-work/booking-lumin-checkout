@@ -44,6 +44,8 @@ describe('the sample data',()=>{
     expect((await assistant.decide(T,first,'reject')).outcome).toBe('rejected');
     // What was taken back waits for nothing any more, like on the server.
     expect(await assistant.proposal(T,last.id)).toMatchObject({status:'withdrawn',waitingFor:[]});
+    // The list at the end of the guide names them.
+    expect((await assistant.proposals(T)).proposals.map(({number,status})=>number+' '+status).sort()).toEqual(['1 rejected','2 withdrawn','3 withdrawn','4 waiting','5 withdrawn','6 withdrawn']);
   });
   it('says with a decision which other cards have changed, so that nothing has to be loaded again',async()=>{
     for(const decision of ['approve','reject'] as const){
@@ -107,7 +109,7 @@ describe('the sample data',()=>{
   it('can go wrong on purpose',async()=>{
     for(const [fault,kind] of [['offline','dependency'],['signed-out','session'],['forbidden','forbidden'],['off','off']] as const)await expect(open('conversation',fault).overview(T)).rejects.toMatchObject({kind});
     await expect(open('conversation','TOO_FAST').send(T,words('Hi'))).rejects.toMatchObject({kind:'refused',reason:'TOO_FAST'});
-    await expect(open('conversation','NOTES_FULL').saveNote(T,{title:'a',body:'b'})).rejects.toMatchObject({kind:'refused',reason:'NOTES_FULL'});
+    await expect(open('conversation','NOTES_FULL').saveNote(T,{id:crypto.randomUUID(),revision:0,title:'a',body:'b'})).rejects.toMatchObject({kind:'refused',reason:'NOTES_FULL'});
     const lost=open('conversation','question-lost'),error=await lost.send(T,words('Hi')).then(()=>null,problem=>problem as AssistantError);
     expect(error).toMatchObject({kind:'unknown',question:{input:{text:'Hi'}}});
     expect((await lost.send(T,error!.question!)).turn).toMatchObject({id:error!.question!.turnId,status:'completed'});
@@ -128,6 +130,31 @@ describe('the sample data',()=>{
     expect(await look()).toBe(true);
     expect((await on()).turn).toMatchObject({request:null,status:'completed'});
     expect(await look()).toBe(false);
+  });
+  it('is switched on and off in its settings, and says the same as before when it is on again',async()=>{
+    for(const name of ['switched-off','conversation','limit-reached','history'] as const){
+      const assistant=open(name),before=await assistant.overview(T),set=async(enabled:boolean)=>{
+        await assistant.saveSettings(T,{...(await assistant.overview(T)).settings,enabled});
+        const {status,notice}=await assistant.overview(T);
+        return {status,notice};
+      };
+      expect(await set(false)).toEqual({status:'disabled',notice:expect.stringContaining('switched off')});
+      await expect(assistant.send(T,words('Hi'))).rejects.toMatchObject({reason:'DISABLED'});
+      expect(await set(true)).toEqual(name==='switched-off'?{status:'ready',notice:null}:{status:before.status,notice:before.notice});
+      if(name!=='limit-reached')expect((await assistant.send(T,words('Hi'))).turn.status).toBe('completed');
+    }
+  });
+  it('names a conversation, keeps the author of a note and takes a repeated request like the server',async()=>{
+    const assistant=open('conversation'),{conversation}=await assistant.send(T,words('This is a very long question that goes on and on, with a second line\nand here it is'));
+    expect(conversation.title).toBe('This is a very long question that goes on and on, with a…');
+    for(let time=0;time<2;time++)await assistant.deleteConversation(T,conversation.id);
+    const its=(await assistant.notes(T)).notes.find(({source})=>source==='assistant')!;
+    expect((await assistant.saveNote(T,{...its,body:'New'})).notes[0]).toMatchObject({id:its.id,body:'New',source:'assistant'});
+    const own={id:crypto.randomUUID(),revision:0,title:'Pier',body:'We leave from pier 5.'},stored=({notes}:{notes:{id:string}[]})=>notes.filter(({id})=>id===own.id);
+    for(let time=0;time<2;time++)expect(stored(await assistant.saveNote(T,own))).toMatchObject([{revision:1,source:'owner'}]);
+    await expect(assistant.saveNote(T,{...own,body:'We leave from pier 6.'})).rejects.toMatchObject({reason:'STALE'});
+    for(let time=0;time<2;time++)expect(stored(await assistant.deleteNote(T,{id:own.id,revision:1}))).toEqual([]);
+    await expect(assistant.saveNote(T,{...own,revision:1})).rejects.toMatchObject({reason:'NOT_FOUND'});
   });
   it('remembers settings, notes, names and what was deleted',async()=>{
     const assistant=open('conversation'),{settings}=await assistant.overview(T),[chat,other]=(await assistant.conversations(T)).conversations,[note]=(await assistant.notes(T)).notes;

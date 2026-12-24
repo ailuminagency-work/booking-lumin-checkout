@@ -74,6 +74,10 @@ describe('an answer',()=>{
     expect(AssistantTurnState.parse({tenantId:T,...state})).toMatchObject({conversation:{title:'Hi',state:'running',turnCount:1},turn:{number:1,status:'running',request:'Hi',reply:''},proposals:[]});
     await answered;
     expect(JSON.parse(String(asked[0]!.init.body))).toMatchObject({conversationId:state.conversation.id,turnId:state.turn.id});
+    // The same title as the server gives it, so that it does not change a moment later.
+    answers.unshift(stream(written(begin,done('Hello'))));
+    await client.send(T,{mode:'act',input:{kind:'message',text:'This is a very long question that goes on and on, with a second line\nand here it is'}},{onChange:state=>seen.push(state)});
+    expect(seen.find(({turn:{request}})=>request?.startsWith('This'))!.conversation.title).toBe('This is a very long question that goes on and on, with a…');
     // The conversation that is open keeps its title and its count.
     seen.length=0;
     await client.conversation(T,C);
@@ -121,6 +125,35 @@ describe('an answer',()=>{
     // After an attempt with an unknown end, "too fast" does not mean that it was refused.
     answers=[new TypeError('offline'),refusal(429,'TOO_FAST'),stream(written(begin,done('Hello')))];
     expect((await client.send(T,same)).turn.reply).toBe('Hello');
+    // Neither does it after "Send again", through whichever client of the page.
+    answers=Array.from({length:8},()=>new TypeError('offline'));
+    const {question}:AssistantError=await client.send(T,hello).then(()=>null!,problem=>problem);
+    answers=[refusal(429,'TOO_FAST'),refusal(429,'BUSINESS_BUSY'),stream(written(begin,done('Hello')))];
+    expect((await createAssistantClient('https://api.example',transport,()=>session,()=>{},async()=>{}).send(T,question!)).turn.reply).toBe('Hello');
+    // What the server says only about a question it does not know is final.
+    answers=[refusal(409,'LIMIT_REACHED')];
+    await expect(client.send(T,question!)).rejects.toMatchObject({kind:'refused',reason:'LIMIT_REACHED',question});
+  });
+  it('still goes out when the page is left while it is on its way, and then nobody listens any more',async()=>{
+    let page!:AbortController,cut:boolean[];
+    const leaving=(answer:()=>Response):Answer=>(_url,{signal})=>{page.abort();cut.push(signal!.aborted);return answer();};
+    const lost=()=>{throw new TypeError('offline');},there=()=>stream(written(begin,text('Private')));
+    // Left during the request, between two attempts, and while something holds the answer back.
+    for(const all of [[leaving(there)],[leaving(lost),there],[leaving(lost),lost,lost,json({tenantId:T,conversation,turn:turn({reply:'Private'}),proposals:[]})]] as Answer[][]){
+      const seen:string[]=[];
+      page=new AbortController();cut=[];asked=[];answers=[...all];
+      await expect(client.send(T,same,{signal:page.signal,onChange:({link})=>seen.push(link)})).rejects.toMatchObject({kind:'left',question:null});
+      expect([cut,asked.length,seen]).toEqual([[false],all.length,['sending']]);
+    }
+    // A refusal is not seen by whoever has left, so the question comes back all the same.
+    page=new AbortController();answers=[leaving(()=>refusal(429,'TOO_FAST'))];
+    await expect(client.send(T,same,{signal:page.signal})).rejects.toMatchObject({kind:'refused',question:same});
+  });
+  it('comes back when the sign-in has ended, however that is noticed',async()=>{
+    for(const end of [refusal(401),()=>{session={generation:2};throw new TypeError('offline');}] as Answer[]){
+      session={token:'t'.repeat(20),generation:1};answers=[end];
+      await expect(client.send(T,same)).rejects.toMatchObject({kind:'session',question:same});
+    }
   });
   it('is fetched now and then when something on the way holds the stream back',async()=>{
     vi.useFakeTimers();
@@ -291,7 +324,7 @@ describe('a decision',()=>{
     write(done('Hello',[proposal(1),proposal(2)]));
     expect((await pending).proposals.map(p=>p.status)).toEqual(['applied','waiting']);
   });
-  it('about everything goes in the right order, without what cannot be undone, and stops at the first problem',async()=>{
+  it('about everything goes in the right order, without a high risk, and stops at the first problem',async()=>{
     const list=[proposal(3,{waitingFor:[{id:id(102),number:2}]}),proposal(1),proposal(4,{risk:'high'}),proposal(2,{waitingFor:[{id:id(101),number:1}]}),
       proposal(5,{waitingFor:[{id:id(104),number:4}]}),proposal(6),proposal(7)];
     expect(client.approvable(list).map(p=>p.number)).toEqual([1,2,3,6,7]);
@@ -316,17 +349,25 @@ describe('a decision',()=>{
     const yes=proposal(1,{status:'rejected',decidedAt:later}),before=proposal(2,{status:'rejected',decidedAt:at}),back=proposal(3,{status:'withdrawn',decidedAt:later});
     expect([may({},yes),may({},yes,back),may({},yes,proposal(4)),may({},before),may({},back)]).toEqual([true,true,false,false,false]);
   });
+  it('is nothing to carry on with in a conversation that is full',async()=>{
+    const own=createAssistantClient('https://api.example',transport,()=>session,()=>{}),last=turn({status:'completed',finishedAt:at}) as AssistantTurn;
+    const cards=[proposal(1,{status:'rejected',decidedAt:'2026-12-24T14:05:00.000Z'})];
+    expect(own.mayContinue([last],cards)).toBe(true);
+    answers=[json({tenantId:T,conversation:{...conversation,state:'full'},turns:[last],proposals:cards,hasEarlier:false})];
+    await own.conversation(T,C);
+    expect(own.mayContinue([last],cards)).toBe(false);
+  });
 });
 
 it('the other calls fit what the server expects',async()=>{
   const note={id:id(5),revision:2,title:'Gate',body:'1234',source:'owner',updatedAt:at},notes={tenantId:T,notes:[note]};
   answers=[json(notes),json(notes),json(notes),json({tenantId:T,conversation:null}),json({tenantId:T,messages:[],nextCursor:null}),json({tenantId:id(9),notes:[]})];
-  await client.saveNote(T,{title:'New',body:'Text'});
+  await client.saveNote(T,{id:id(6),revision:0,title:'New',body:'Text'});
   await client.saveNote(T,note);
   await client.deleteNote(T,note);
   await client.deleteConversation(T,C);
   await client.outboundMessages(T,{bookingId:id(7)});
-  expect(asked.slice(0,4).map(({init})=>JSON.parse(String(init.body)))).toEqual([{action:'save',noteId:expect.any(String),revision:0,title:'New',body:'Text'},
+  expect(asked.slice(0,4).map(({init})=>JSON.parse(String(init.body)))).toEqual([{action:'save',noteId:id(6),revision:0,title:'New',body:'Text'},
     {action:'save',noteId:note.id,revision:2,title:'Gate',body:'1234'},{action:'delete',noteId:note.id,revision:2},{action:'delete',conversationId:C}]);
   expect(asked[4]!.url.search).toBe('?tenantId='+T+'&bookingId='+id(7));
   // An answer about another business is never shown.

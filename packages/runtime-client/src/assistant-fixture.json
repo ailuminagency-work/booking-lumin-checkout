@@ -151,7 +151,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "Comes after the booking form is published."
+     "detail": "Comes after the booking form is published. Booking Lumin support then has to enable the address."
     },
     {
      "key": "messages",
@@ -600,7 +600,7 @@
          "after": "America/New_York"
         },
         {
-         "field": "Start times on Fri, Dec 25, 2026",
+         "field": "Start times on Fri, Dec 25, 2026, as long as nothing is booked",
          "before": null,
          "after": "9:00 AM to 3:00 PM, every hour"
         }
@@ -655,7 +655,7 @@
          "after": "none"
         },
         {
-         "field": "Start times on Fri, Dec 25, 2026",
+         "field": "Start times on Fri, Dec 25, 2026, as long as nothing is booked",
          "before": null,
          "after": "9:00 AM, 10:00 AM, 11:00 AM, 12:00 PM, 1:00 PM"
         }
@@ -665,6 +665,7 @@
      "message": null,
      "consequences": [
       "This counts for new bookings. Bookings you already have stay as they are.",
+      "No time is kept free between two jobs, for example for the drive from one customer to the next.",
       "Customers cannot book a service before its booking form is published."
      ],
      "warnings": [],
@@ -1229,7 +1230,7 @@
           "after": "America/New_York"
          },
          {
-          "field": "Start times on Fri, Dec 25, 2026",
+          "field": "Start times on Fri, Dec 25, 2026, as long as nothing is booked",
           "before": null,
           "after": "9:00 AM to 3:00 PM, every hour"
          }
@@ -1284,7 +1285,7 @@
           "after": "none"
          },
          {
-          "field": "Start times on Fri, Dec 25, 2026",
+          "field": "Start times on Fri, Dec 25, 2026, as long as nothing is booked",
           "before": null,
           "after": "9:00 AM, 10:00 AM, 11:00 AM, 12:00 PM, 1:00 PM"
          }
@@ -1294,6 +1295,7 @@
       "message": null,
       "consequences": [
        "This counts for new bookings. Bookings you already have stay as they are.",
+       "No time is kept free between two jobs, for example for the drive from one customer to the next.",
        "Customers cannot book a service before its booking form is published."
       ],
       "warnings": [],
@@ -1931,7 +1933,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "Comes after the booking form is published."
+     "detail": "Comes after the booking form is published. Booking Lumin support then has to enable the address."
     },
     {
      "key": "messages",
@@ -2388,7 +2390,7 @@
           "after": "America/New_York"
          },
          {
-          "field": "Start times on Fri, Dec 25, 2026",
+          "field": "Start times on Fri, Dec 25, 2026, as long as nothing is booked",
           "before": null,
           "after": "9:00 AM, 10:00 AM, 11:00 AM, 12:00 PM, 1:00 PM, 2:00 PM"
          }
@@ -3232,20 +3234,20 @@
   },
   "notes": [
    {
-    "id": "a0000000-0000-4000-8000-000000000001",
-    "revision": 1,
-    "title": "Keys",
-    "body": "Keys of regular customers hang in the office, with their booking reference on the tag.",
-    "source": "owner",
-    "updatedAt": "2026-12-24T14:00:00.000Z"
-   },
-   {
     "id": "90000000-0000-4000-8000-000000000001",
     "revision": 1,
     "title": "Products",
     "body": "We bring our own products. We do not use bleach.",
     "source": "assistant",
     "updatedAt": "2026-12-24T14:02:00.000Z"
+   },
+   {
+    "id": "a0000000-0000-4000-8000-000000000001",
+    "revision": 1,
+    "title": "Keys",
+    "body": "Keys of regular customers hang in the office, with their booking reference on the tag.",
+    "source": "owner",
+    "updatedAt": "2026-12-24T14:00:00.000Z"
    }
   ],
   "messages": [],
@@ -3396,7 +3398,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -3605,7 +3607,7 @@
         {
          "field": "Bookings at the same time",
          "before": null,
-         "after": "2"
+         "after": "1"
         },
         {
          "field": "Preparation before",
@@ -3623,7 +3625,7 @@
          "after": "none"
         },
         {
-         "field": "Start times on Fri, Dec 25, 2026",
+         "field": "Start times on Fri, Dec 25, 2026, as long as nothing is booked",
          "before": null,
          "after": "8:00 AM to 4:30 PM, every 30 minutes"
         }
@@ -3929,7 +3931,7 @@
          {
           "field": "Bookings at the same time",
           "before": null,
-          "after": "2"
+          "after": "1"
          },
          {
           "field": "Preparation before",
@@ -3947,7 +3949,7 @@
           "after": "none"
          },
          {
-          "field": "Start times on Fri, Dec 25, 2026",
+          "field": "Start times on Fri, Dec 25, 2026, as long as nothing is booked",
           "before": null,
           "after": "8:00 AM to 4:30 PM, every 30 minutes"
          }
@@ -4156,7 +4158,7 @@
        "receipt": {
         "at": "2026-12-24T17:11:00.000Z",
         "lines": [
-         "Hours and booking rules of \"Window cleaning\": the same as the business. Notice before a booking: 2 hours. Can be booked ahead: 60 days. Start times: every 30 minutes. Bookings at the same time: 2. Preparation before: none. Cleanup after: none. Travel before and after: none."
+         "Hours and booking rules of \"Window cleaning\": the same as the business. Notice before a booking: 2 hours. Can be booked ahead: 60 days. Start times: every 30 minutes. Bookings at the same time: 1. Preparation before: none. Cleanup after: none. Travel before and after: none."
         ],
         "objects": [
          {
@@ -5132,7 +5134,7 @@
        "The booking form of \"Standard clean\" is published again in the same step, with the new details."
       ],
       "warnings": [
-       "Your website needs new code for \"Standard clean\". The form does not load there until the new code is in place of the old one. Copy it in the Portal: Booking Journey, choose the service, Website & installation."
+       "Your website needs new code for \"Standard clean\". The form does not load there until the new code is on the page, in place of any old one. Copy it in the Portal: Booking Journey, choose the service, Website & installation."
       ],
       "risk": "medium",
       "evidence": {
@@ -5208,7 +5210,7 @@
        "The booking form of \"Standard clean\" is published again in the same step, with the new details."
       ],
       "warnings": [
-       "Your website needs new code for \"Standard clean\". The form does not load there until the new code is in place of the old one. Copy it in the Portal: Booking Journey, choose the service, Website & installation."
+       "Your website needs new code for \"Standard clean\". The form does not load there until the new code is on the page, in place of any old one. Copy it in the Portal: Booking Journey, choose the service, Website & installation."
       ],
       "risk": "medium",
       "evidence": {
@@ -5802,7 +5804,7 @@
        "This counts for new bookings. Bookings that already exist stay as they were made, with the same price."
       ],
       "warnings": [
-       "2 upcoming bookings of \"Deep clean\" can then no longer be moved to another day, only cancelled: LMN-001013 (Fri, Dec 25, 2026, 1:00 PM), LMN-001028 (Mon, Dec 28, 2026, 9:00 AM). Move a booking that has to change before you approve this."
+       "2 upcoming bookings of \"Deep clean\" can then no longer be moved to another day, only cancelled: LMN-001013 of Aisha Khan (Fri, Dec 25, 2026, 1:00 PM), LMN-001028 of Maria Lopez (Mon, Dec 28, 2026, 9:00 AM). Move a booking that has to change before you approve this. The same goes for every booking that comes in until then."
       ],
       "risk": "medium",
       "evidence": {
@@ -7079,7 +7081,7 @@
        ]
       },
       "consequences": [
-       "The time and the unit are free again for other customers.",
+       "The booking no longer takes up its time or \"Cleaning crews\".",
        "Nothing is paid back automatically. The payment of USD 120.00 was only simulated, so no real money is involved.",
        "A cancelled booking cannot be brought back. The customer would have to book again.",
        "Sends 1 email as soon as you approve. It cannot be called back."
@@ -7178,7 +7180,7 @@
        "receipt": {
         "at": "2026-12-24T14:03:00.000Z",
         "lines": [
-         "Cancelled LMN-001003 of Maria Lopez (Fri, Dec 25, 2026, 9:00 AM to 11:00 AM). The time is free again.",
+         "Cancelled LMN-001003 of Maria Lopez (Fri, Dec 25, 2026, 9:00 AM to 11:00 AM).",
          "Handed over 1 email for sending. The result is shown under sent messages."
         ],
         "objects": [
@@ -7868,7 +7870,7 @@
        ]
       },
       "consequences": [
-       "The time and the unit are free again for other customers.",
+       "The booking no longer takes up its time or \"Cleaning crews\".",
        "Nothing is paid back automatically. The payment of USD 120.00 was only simulated, so no real money is involved.",
        "A cancelled booking cannot be brought back. The customer would have to book again.",
        "Sends 1 email as soon as you approve. It cannot be called back."
@@ -7905,7 +7907,7 @@
        "receipt": {
         "at": "2026-12-24T14:04:00.000Z",
         "lines": [
-         "Cancelled LMN-001003 of <b>Bobby</b> \"Tables\" O’Neil-van-der-Something-Extraordinarily-Long (Fri, Dec 25, 2026, 9:00 AM to 11:00 AM). The time is free again.",
+         "Cancelled LMN-001003 of <b>Bobby</b> \"Tables\" O’Neil-van-der-Something-Extraordinarily-Long (Fri, Dec 25, 2026, 9:00 AM to 11:00 AM).",
          "Handed over 1 email for sending. The result is shown under sent messages."
         ],
         "objects": [
@@ -8138,42 +8140,42 @@
    {
     "id": "90000000-0000-4000-8000-000000000001",
     "revision": 1,
-    "title": "Big truck",
-    "body": "The big truck needs a gate that is 3 metres wide.",
+    "title": "Garden waste",
+    "body": "Garden waste goes to the other dump.",
     "source": "assistant",
-    "updatedAt": "2027-04-03T14:05:00.000Z"
+    "updatedAt": "2027-04-03T14:25:00.000Z"
    },
    {
     "id": "90000000-0000-4000-8000-000000000002",
     "revision": 1,
-    "title": "Paint",
-    "body": "We do not take paint or chemicals.",
+    "title": "Photos",
+    "body": "Ask for a photo before a full truckload.",
     "source": "assistant",
-    "updatedAt": "2027-04-03T14:07:00.000Z"
+    "updatedAt": "2027-04-03T14:23:00.000Z"
    },
    {
     "id": "90000000-0000-4000-8000-000000000003",
     "revision": 1,
-    "title": "Fridges",
-    "body": "A fridge has to be empty and dry.",
+    "title": "Keys",
+    "body": "Keys of landlords hang in the office.",
     "source": "assistant",
-    "updatedAt": "2027-04-03T14:09:00.000Z"
+    "updatedAt": "2027-04-03T14:21:00.000Z"
    },
    {
     "id": "90000000-0000-4000-8000-000000000004",
     "revision": 1,
-    "title": "Dump",
-    "body": "The dump closes at 4 on Fridays.",
+    "title": "Mattresses",
+    "body": "The dump asks for 15 dollars for each mattress.",
     "source": "assistant",
-    "updatedAt": "2027-04-03T14:11:00.000Z"
+    "updatedAt": "2027-04-03T14:19:00.000Z"
    },
    {
     "id": "90000000-0000-4000-8000-000000000005",
     "revision": 1,
-    "title": "Stairs",
-    "body": "More than two floors without a lift: send three people.",
+    "title": "Parking",
+    "body": "On Main Street the truck may only stop until 10.",
     "source": "assistant",
-    "updatedAt": "2027-04-03T14:13:00.000Z"
+    "updatedAt": "2027-04-03T14:17:00.000Z"
    },
    {
     "id": "90000000-0000-4000-8000-000000000006",
@@ -8186,42 +8188,42 @@
    {
     "id": "90000000-0000-4000-8000-000000000007",
     "revision": 1,
-    "title": "Parking",
-    "body": "On Main Street the truck may only stop until 10.",
+    "title": "Stairs",
+    "body": "More than two floors without a lift: send three people.",
     "source": "assistant",
-    "updatedAt": "2027-04-03T14:17:00.000Z"
+    "updatedAt": "2027-04-03T14:13:00.000Z"
    },
    {
     "id": "90000000-0000-4000-8000-000000000008",
     "revision": 1,
-    "title": "Mattresses",
-    "body": "The dump asks for 15 dollars for each mattress.",
+    "title": "Dump",
+    "body": "The dump closes at 4 on Fridays.",
     "source": "assistant",
-    "updatedAt": "2027-04-03T14:19:00.000Z"
+    "updatedAt": "2027-04-03T14:11:00.000Z"
    },
    {
     "id": "90000000-0000-4000-8000-000000000009",
     "revision": 1,
-    "title": "Keys",
-    "body": "Keys of landlords hang in the office.",
+    "title": "Fridges",
+    "body": "A fridge has to be empty and dry.",
     "source": "assistant",
-    "updatedAt": "2027-04-03T14:21:00.000Z"
+    "updatedAt": "2027-04-03T14:09:00.000Z"
    },
    {
     "id": "90000000-0000-4000-8000-000000000010",
     "revision": 1,
-    "title": "Photos",
-    "body": "Ask for a photo before a full truckload.",
+    "title": "Paint",
+    "body": "We do not take paint or chemicals.",
     "source": "assistant",
-    "updatedAt": "2027-04-03T14:23:00.000Z"
+    "updatedAt": "2027-04-03T14:07:00.000Z"
    },
    {
     "id": "90000000-0000-4000-8000-000000000011",
     "revision": 1,
-    "title": "Garden waste",
-    "body": "Garden waste goes to the other dump.",
+    "title": "Big truck",
+    "body": "The big truck needs a gate that is 3 metres wide.",
     "source": "assistant",
-    "updatedAt": "2027-04-03T14:25:00.000Z"
+    "updatedAt": "2027-04-03T14:05:00.000Z"
    }
   ],
   "messages": [
@@ -8947,7 +8949,7 @@
        ]
       },
       "consequences": [
-       "The time is free again for other customers.",
+       "The booking no longer takes up its time or \"Trucks with crew\".",
        "Nothing is paid back automatically. The payment of USD 90.00 was only simulated, so no real money is involved.",
        "A cancelled booking cannot be brought back. The customer would have to book again.",
        "Sends 1 email as soon as you approve. It cannot be called back."
@@ -8967,7 +8969,7 @@
       "receipt": {
        "at": "2027-04-03T14:48:00.000Z",
        "lines": [
-        "Cancelled LMN-001026 of Nora Fields (Tue, Apr 6, 2027, 10:00 AM to 11:00 AM). The time is free again.",
+        "Cancelled LMN-001026 of Nora Fields (Tue, Apr 6, 2027, 10:00 AM to 11:00 AM).",
         "Handed over 1 email for sending. The result is shown under sent messages."
        ],
        "objects": [
@@ -9137,7 +9139,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -9159,7 +9161,7 @@
        "objects": [
         {
          "type": "note",
-         "id": "90000000-0000-4000-8000-000000000011",
+         "id": "90000000-0000-4000-8000-000000000001",
          "name": "Garden waste"
         }
        ],
@@ -9236,7 +9238,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -9258,7 +9260,7 @@
        "objects": [
         {
          "type": "note",
-         "id": "90000000-0000-4000-8000-000000000010",
+         "id": "90000000-0000-4000-8000-000000000002",
          "name": "Photos"
         }
        ],
@@ -9335,7 +9337,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -9357,7 +9359,7 @@
        "objects": [
         {
          "type": "note",
-         "id": "90000000-0000-4000-8000-000000000009",
+         "id": "90000000-0000-4000-8000-000000000003",
          "name": "Keys"
         }
        ],
@@ -9434,7 +9436,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -9456,7 +9458,7 @@
        "objects": [
         {
          "type": "note",
-         "id": "90000000-0000-4000-8000-000000000008",
+         "id": "90000000-0000-4000-8000-000000000004",
          "name": "Mattresses"
         }
        ],
@@ -9533,7 +9535,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -9555,7 +9557,7 @@
        "objects": [
         {
          "type": "note",
-         "id": "90000000-0000-4000-8000-000000000007",
+         "id": "90000000-0000-4000-8000-000000000005",
          "name": "Parking"
         }
        ],
@@ -9632,7 +9634,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -9731,7 +9733,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -9753,7 +9755,7 @@
        "objects": [
         {
          "type": "note",
-         "id": "90000000-0000-4000-8000-000000000005",
+         "id": "90000000-0000-4000-8000-000000000007",
          "name": "Stairs"
         }
        ],
@@ -9830,7 +9832,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -9852,7 +9854,7 @@
        "objects": [
         {
          "type": "note",
-         "id": "90000000-0000-4000-8000-000000000004",
+         "id": "90000000-0000-4000-8000-000000000008",
          "name": "Dump"
         }
        ],
@@ -9929,7 +9931,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -9951,7 +9953,7 @@
        "objects": [
         {
          "type": "note",
-         "id": "90000000-0000-4000-8000-000000000003",
+         "id": "90000000-0000-4000-8000-000000000009",
          "name": "Fridges"
         }
        ],
@@ -10028,7 +10030,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -10050,7 +10052,7 @@
        "objects": [
         {
          "type": "note",
-         "id": "90000000-0000-4000-8000-000000000002",
+         "id": "90000000-0000-4000-8000-000000000010",
          "name": "Paint"
         }
        ],
@@ -10127,7 +10129,7 @@
       ],
       "message": null,
       "consequences": [
-       "Your assistant will use this in all conversations of this business."
+       "Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot."
       ],
       "warnings": [],
       "risk": "low",
@@ -10149,7 +10151,7 @@
        "objects": [
         {
          "type": "note",
-         "id": "90000000-0000-4000-8000-000000000001",
+         "id": "90000000-0000-4000-8000-000000000011",
          "name": "Big truck"
         }
        ],
@@ -10719,7 +10721,7 @@
        "Everybody who books on your website gets a confirmation by email right away, without your approval each time.",
        "The first one goes out with the next booking. The bookings you have now are not confirmed afterwards.",
        "Everybody with a website booking gets a reminder 1 day before it starts, also those who have booked already. Whoever books too late for one does not get it.",
-       "What is due goes out as soon as you approve. At the moment that is 1 message, for LMN-001003 (Fri, Dec 25, 2026, 9:00 AM). Nobody gets the same one twice.",
+       "What is due goes out as soon as you approve. At the moment that is 1 message, for LMN-001003 of <b>Bobby</b> \"Tables\" O’Neil-van-der-Something-Extraordinarily-Long (Fri, Dec 25, 2026, 9:00 AM). Nobody gets the same one twice.",
        "The words in double brackets are filled in for each customer, for example {{customerName}}."
       ],
       "warnings": [],
@@ -11055,7 +11057,7 @@
        "Everybody who books on your website gets a confirmation by email right away, without your approval each time.",
        "The first one goes out with the next booking. The bookings you have now are not confirmed afterwards.",
        "Everybody with a website booking gets a reminder 1 day before it starts, also those who have booked already. Whoever books too late for one does not get it.",
-       "What is due goes out as soon as you approve. At the moment that is 1 message, for LMN-001003 (Fri, Dec 25, 2026, 9:00 AM). Nobody gets the same one twice.",
+       "What is due goes out as soon as you approve. At the moment that is 1 message, for LMN-001003 of <b>Bobby</b> \"Tables\" O’Neil-van-der-Something-Extraordinarily-Long (Fri, Dec 25, 2026, 9:00 AM). Nobody gets the same one twice.",
        "The words in double brackets are filled in for each customer, for example {{customerName}}."
       ],
       "warnings": [],
@@ -11391,7 +11393,7 @@
        "Everybody who books on your website gets a confirmation by email right away, without your approval each time.",
        "The first one goes out with the next booking. The bookings you have now are not confirmed afterwards.",
        "Everybody with a website booking gets a reminder 1 day before it starts, also those who have booked already. Whoever books too late for one does not get it.",
-       "What is due goes out as soon as you approve. At the moment that is 1 message, for LMN-001003 (Fri, Dec 25, 2026, 9:00 AM). Nobody gets the same one twice.",
+       "What is due goes out as soon as you approve. At the moment that is 1 message, for LMN-001003 of <b>Bobby</b> \"Tables\" O’Neil-van-der-Something-Extraordinarily-Long (Fri, Dec 25, 2026, 9:00 AM). Nobody gets the same one twice.",
        "The words in double brackets are filled in for each customer, for example {{customerName}}."
       ],
       "warnings": [],

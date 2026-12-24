@@ -1,7 +1,7 @@
 import {
   ASSISTANT_RISK,AssistantConversationChanged,AssistantConversations,AssistantDecision,AssistantEvent,AssistantNotes,AssistantOverview,AssistantProposals,AssistantProposalView,
   AssistantRefusal,AssistantSettings,AssistantSetup,AssistantTranscript,AssistantTurnState,OutboundMessage,OutboundMessages,receiptMessage,StartAssistantTurn,
-  type AssistantConversation,type AssistantProposal,type AssistantTurn,type SaveAssistantSettings,
+  type AssistantConversation,type AssistantNote,type AssistantProposal,type AssistantTurn,type SaveAssistantSettings,
 } from '@lumin/contracts';
 
 /**
@@ -17,8 +17,8 @@ import {
  * - `refused`: not possible now, see `reason`.
  * - `invalid`: the input is not allowed, for example too long.
  * - `dependency`: could not be loaded. Offer to try again.
- * - `unknown`: sent, but the answer got lost. Repeating `send` with its `question`
- *   and `decide` is safe. Anything else you load again first.
+ * - `unknown`: sent, but the answer got lost. Repeating `send` with its `question`,
+ *   `decide` and `saveNote` is safe. Anything else you load again first.
  * - `left`: you have aborted the `signal` yourself. Show nothing.
  */
 export type AssistantErrorKind='session'|'forbidden'|'off'|'refused'|'invalid'|'dependency'|'unknown'|'left';
@@ -68,16 +68,26 @@ interface Shown {
   arrived:Promise<boolean>;
 }
 const shown=new Set<Shown>();
+/** Questions that were given back although they may have arrived. */
+const doubtful=new Set<string>();
 /** So often a question is sent before the owner is asked. Attempts and not minutes, because a phone in a pocket makes none. */
 export const TRIES=8;
 const SILENCE=25000,PAUSES=[1000,2000,5000,10000],POLL=3000;
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const FAILED:Partial<Record<number,AssistantErrorKind>>={400:'invalid',401:'session',403:'forbidden',404:'refused',409:'refused',422:'off',429:'refused'};
 
+/** What the server calls a new conversation. */
+export const titleOf=(question:string)=>{
+  const line=question.split('\n')[0]!.replace(/\s+/g,' ').trim();
+  return line.length<=60?line:line.slice(0,60).replace(/\s+\S*$|[\ud800-\udbff]$/,'')+'…';
+};
+
 export function createAssistantClient(origin:string|undefined,transport:typeof fetch,auth:()=>Actor,invalidate:()=>void,
   wait:(ms:number,signal?:AbortSignal)=>Promise<void>=pause){
   /** One sign-in covers the whole operation. Never go on with somebody else's. */
-  const check=(actor:Actor)=>{if(!actor.token||actor.generation!==auth().generation||actor.token!==auth().token)throw new AssistantError('session');};
+  const check=(actor:Actor,question:StartAssistantTurn|null=null)=>{
+    if(!actor.token||actor.generation!==auth().generation||actor.token!==auth().token)throw new AssistantError('session',null,question);
+  };
   const stay=(signal:AbortSignal|undefined)=>{if(signal?.aborted)throw new AssistantError('left');};
   /** What the server last said about a conversation, so that a question can be shown under its title before it has arrived. */
   const known=new Map<string,AssistantConversation>(),learn=(conversation:AssistantConversation)=>{known.set(conversation.id,conversation);return conversation;};
@@ -148,7 +158,7 @@ export function createAssistantClient(origin:string|undefined,transport:typeof f
   /** The question as it will look once the server has it. */
   function sending({conversationId,turnId,mode,input}:StartAssistantTurn):LiveTurn{
     const now=new Date().toISOString(),request=input.kind==='message'?input.text:null;
-    const {turnCount,...rest}=known.get(conversationId)??{id:conversationId,title:request?.split('\n')[0]!.slice(0,60)||'New conversation',turnCount:0,createdAt:now};
+    const {turnCount,...rest}=known.get(conversationId)??{id:conversationId,title:titleOf(request??'')||'New conversation',turnCount:0,createdAt:now};
     return {link:'sending',proposals:[],conversation:{...rest,state:'running',turnCount:turnCount+1,updatedAt:now},turn:{id:turnId,conversationId,number:turnCount+1,mode,status:'running',
       request,reply:'',question:false,activities:[],proposalIds:[],problem:null,stopRequested:false,startedAt:now,finishedAt:null}};
   }
@@ -156,18 +166,21 @@ export function createAssistantClient(origin:string|undefined,transport:typeof f
   /**
    * Shows an answer until it is finished. A running answer is never given up, it
    * is there when the connection is. A question that may not have arrived is
-   * given back after a while, so that it is not asked hours later.
+   * given back after a while, so that it is not asked hours later. Leaving the
+   * page ends the listening, but a question that is on its way still goes out.
    */
   async function follow(tenant:string,turnId:string,question:StartAssistantTurn|null,{onChange,signal}:FollowOptions):Promise<LiveTurn>{
     const actor={...auth()};
     let state:LiveTurn|null=null,confirmed=!question,stopping=false,failures=0,silences=0,plain=false,arrive!:(arrived:boolean)=>void;
     /** The question, as long as nobody knows whether it has arrived. */
     const unsent=()=>confirmed?null:question;
+    /** Leaving the page ends this only when the question has arrived. */
+    const leaving=()=>unsent()?undefined:signal;
     const show=(live:LiveTurn)=>{
       state=live;
       if(!signal?.aborted)onChange?.(stopping&&live.turn.status==='running'?{...live,turn:{...live.turn,stopRequested:true}}:live);
     };
-    const confirm=(live:LiveTurn)=>{confirmed=true;arrive(true);show(live);};
+    const confirm=(live:LiveTurn)=>{confirmed=true;arrive(true);show(live);stay(signal);};
     const change:Shown['change']=how=>{const next=state&&how(state);if(next&&next!==state)show(next);};
     const here:Shown={turnId,change,stop:pressed=>{if(stopping!==pressed){stopping=pressed;if(state)show(state);}},arrived:new Promise(resolve=>{arrive=resolve;})};
     /** A decision is final. A message that was on its way meanwhile cannot open the card again. */
@@ -196,14 +209,14 @@ export function createAssistantClient(origin:string|undefined,transport:typeof f
     try{
       if(question)show(sending(question));
       for(;;){
-        stay(signal);
-        const control=new AbortController(),stop=()=>control.abort();
+        stay(leaving());
+        const control=new AbortController(),stop=()=>control.abort(),leave=()=>{if(leaving())stop();};
         let silent=false,timer:ReturnType<typeof setTimeout>|undefined;
         const alive=()=>{clearTimeout(timer);timer=setTimeout(()=>{silent=true;stop();},SILENCE);};
-        signal?.addEventListener('abort',stop,{once:true});
+        signal?.addEventListener('abort',leave,{once:true});
         try{
           if(plain){
-            const now=all(await call(AssistantTurnState,'/turn',tenant,{turnId},undefined,signal,actor));
+            const now=all(await call(AssistantTurnState,'/turn',tenant,{turnId},undefined,leaving(),actor));
             failures=0;confirm(now);
             if(now.turn.status!=='running')return now;
             if(silences>=2)await wait(POLL,signal);else plain=false;
@@ -215,22 +228,22 @@ export function createAssistantClient(origin:string|undefined,transport:typeof f
           const again=unsent(),response=again?await open(actor,'/turns',tenant,{},again,control.signal):await open(actor,'/turn/events',tenant,{turnId},undefined,control.signal);
           if(await read(response,actor,take,alive,control.signal))return state!;
         }catch(error){
-          stay(signal);
+          stay(leaving());
           if(error instanceof AssistantError&&error.kind!=='dependency'){
             // Too many requests just now. That says nothing about a question, unless it was sent for the first time.
             const {kind,reason}=error,busy=reason==='TOO_FAST'||reason==='BUSINESS_BUSY';
-            if(!(unsent()?failures&&(busy||plain&&reason==='NOT_FOUND'):busy))throw new AssistantError(kind,reason,unsent());
+            if(!(unsent()?(failures||doubtful.has(turnId))&&(busy||plain&&reason==='NOT_FOUND'):busy))throw new AssistantError(kind,reason,unsent());
           }
-          check(actor);
-        }finally{clearTimeout(timer);signal?.removeEventListener('abort',stop);stop();}
+          check(actor,unsent());
+        }finally{clearTimeout(timer);signal?.removeEventListener('abort',leave);stop();}
         if(silent)silences++;
         failures++;
         // Something on the way can hold a stream back, or cut it again and again. Then asking now and then works. What was not there is sent again first.
         plain=(silences>=2||failures%4===3)&&!(plain&&unsent());
         change(live=>live.link==='live'?{...live,link:'reconnecting'}:live);
         // What the owner has stopped meanwhile is not sent once more.
-        if(unsent()&&(stopping||failures>=TRIES))throw new AssistantError('unknown',null,question);
-        await wait(PAUSES[Math.min(failures,PAUSES.length)-1]!,signal);
+        if(unsent()&&(stopping||failures>=TRIES)){doubtful.add(turnId);throw new AssistantError('unknown',null,question);}
+        await wait(PAUSES[Math.min(failures,PAUSES.length)-1]!,leaving());
       }
     }finally{shown.delete(here);arrive(false);}
   }
@@ -259,8 +272,9 @@ export function createAssistantClient(origin:string|undefined,transport:typeof f
     /**
      * Asks and follows the answer until it is finished. `onChange` gets the
      * question at once, with the ids it has from now on. Without a conversationId
-     * it starts a new conversation. Leaving the page does not stop the answer:
-     * open the conversation again and `watch` its running turn.
+     * it starts a new conversation. Aborting the `signal` stops neither the
+     * question nor the answer: open the conversation again and `watch` its
+     * running turn.
      */
     async send(tenant:string,question:AssistantQuestion,options:FollowOptions={}):Promise<LiveTurn>{
       const asked={...question,conversationId:question.conversationId??crypto.randomUUID(),turnId:question.turnId??crypto.randomUUID()},parsed=StartAssistantTurn.safeParse(asked);
@@ -288,10 +302,11 @@ export function createAssistantClient(origin:string|undefined,transport:typeof f
     /**
      * Whether there is something to carry on with, so that Continue makes sense:
      * the last answer broke off, or the owner has decided on every card since.
+     * Never in a conversation that is full.
      */
     mayContinue(turns:readonly AssistantTurn[],proposals:readonly AssistantProposal[]):boolean{
       const last=turns.at(-1);
-      if(!last||last.status==='running')return false;
+      if(!last||last.status==='running'||known.get(last.conversationId)?.state==='full')return false;
       if(last.problem||last.status!=='completed')return last.problem?.retryable??true;
       return proposals.every(({status})=>status!=='waiting')&&
         proposals.some(({status,decidedAt})=>['applied','rejected','stale','failed'].includes(status)&&decidedAt!==null&&decidedAt>last.startedAt);
@@ -325,7 +340,7 @@ export function createAssistantClient(origin:string|undefined,transport:typeof f
     },
     /**
      * The cards `approveAll` takes, in its order: each when nothing before it is
-     * open. What cannot be undone is not among them, because that needs its own
+     * open. Those with a high risk are not among them, because each needs its own
      * second question. The button makes sense from two cards on.
      */
     approvable(proposals:readonly AssistantProposal[]):AssistantProposal[]{
@@ -352,9 +367,9 @@ export function createAssistantClient(origin:string|undefined,transport:typeof f
     },
 
     notes:(tenant:string)=>call(AssistantNotes,'/notes',tenant),
-    /** Without an id it creates a note. */
-    saveNote:(tenant:string,note:{id?:string;revision?:number;title:string;body:string})=>
-      call(AssistantNotes,'/notes',tenant,{},{action:'save',noteId:note.id??crypto.randomUUID(),revision:note.id?note.revision:0,title:note.title,body:note.body}),
+    /** A new note gets `id:crypto.randomUUID()` and `revision:0`. With the same id it is never stored twice, so after `unknown` save exactly this again. */
+    saveNote:(tenant:string,note:Pick<AssistantNote,'id'|'revision'|'title'|'body'>)=>
+      call(AssistantNotes,'/notes',tenant,{},{action:'save',noteId:note.id,revision:note.revision,title:note.title,body:note.body}),
     deleteNote:(tenant:string,note:{id:string;revision:number})=>call(AssistantNotes,'/notes',tenant,{},{action:'delete',noteId:note.id,revision:note.revision}),
 
     /** What was sent to customers, newest first, and what became of it. */

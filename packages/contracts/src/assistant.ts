@@ -29,10 +29,11 @@ const words=z.string().min(1);
  * Removes what a reader cannot see: direction marks, zero-width characters and
  * hidden tags. Text that looks harmless on an approval card must be harmless.
  * Joiners stay, because emoji and some scripts need them. Letters that look
- * like nothing become a space, so that no name is there and yet empty.
+ * like nothing become a space, so that no name is there and yet empty. Every
+ * kind of line break becomes the usual one, also the one copied from a slide.
  */
 export const visibleText=(value:string)=>
-  value.replace(/\r\n?|[\u2028\u2029]/g,'\n').replace(/(?![\u200c\u200d])\p{Cf}/gu,'').replace(/[\u115f\u1160\u2800\u3164\uffa0]/g,' ');
+  value.replace(/\r\n?|[\u000b\u000c\u2028\u2029]/g,'\n').replace(/(?![\u200c\u200d])\p{Cf}/gu,'').replace(/[\u115f\u1160\u2800\u3164\uffa0]/g,' ');
 const printable=(value:string)=>!/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]|[\ud800-\udfff]/u.test(value);
 const prose=(max:number)=>z.string().max(max*2).transform(value=>visibleText(value).trim())
   .pipe(z.string().max(max).refine(printable,'Remove invalid characters.'));
@@ -141,7 +142,7 @@ export const AssistantConversations=z.strictObject({
   tenantId:id,conversations:z.array(AssistantConversation),nextCursor:words.nullable(),
 });
 export type AssistantConversations=z.infer<typeof AssistantConversations>;
-/** Deleting removes questions, answers and look-ups. What the owner approved or rejected stays on record. */
+/** Deleting removes questions, answers and look-ups, and takes back every card that still waits. What the owner approved or rejected stays on record. */
 export const ChangeAssistantConversation=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('rename'),conversationId:id,title:line(ASSISTANT_LIMITS.conversationTitle)}),
   z.strictObject({action:z.literal('delete'),conversationId:id}),
@@ -230,11 +231,13 @@ export const AssistantProposalStatus=z.enum(['waiting','applied','rejected','wit
 export type AssistantProposalStatus=z.infer<typeof AssistantProposalStatus>;
 export const AssistantRisk=z.enum(['low','medium','high']);
 export type AssistantRisk=z.infer<typeof AssistantRisk>;
-/** `confirm`: ask a second time before approving, and leave it out of "approve all". */
+/** `confirm`: ask a second time before approving, and leave it out of "approve all". The consequences say what cannot be undone. */
+/** What stands next to the text field and in the settings. The assistant tells owners about these controls in the same words. */
+export const ASSISTANT_CONTROLS=Object.freeze({act:'Prepare changes',explain:'Only explain',shareContactDetails:'Show contact details to the assistant'});
 export const ASSISTANT_RISK=Object.freeze({
   low:{label:'Low risk',confirm:false},
   medium:{label:'Customers can notice this',confirm:false},
-  high:{label:'Cannot be undone',confirm:true},
+  high:{label:'Look twice before you approve',confirm:true},
 } satisfies Record<AssistantRisk,{label:string;confirm:boolean}>);
 export const AssistantChange=z.strictObject({
   field:words,before:z.string().nullable(),after:z.string().nullable(),
