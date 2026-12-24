@@ -1,7 +1,7 @@
 import type {z} from 'zod';
 import type {
   AssistantArea,AssistantChange,AssistantMessagePreview,AssistantNote,AssistantObjectType,AssistantProposalKind,AssistantReceipt,
-  NotificationPlannerReceipt,OperatingSettings,OwnerCalendar,OwnerInventory,
+  NotificationPlannerReceipt,OperatingSettings,OwnerCalendar,OwnerInventory,OwnerOperations,
 } from '@lumin/contracts';
 import type {BusinessView,JourneyView,WebsiteView} from './state';
 import type {AssistantTool,Json,WritePort} from './types';
@@ -12,6 +12,8 @@ export interface Projection<C> {
   inventory?(value:OwnerInventory,command:C,id:string):OwnerInventory;
   /** The inventory inside the calendar is projected by `inventory`. */
   calendar?(value:OwnerCalendar,command:C,id:string):OwnerCalendar;
+  /** Exact in everything a customer is told: state, start, end and contact. */
+  operations?(value:OwnerOperations,command:C,id:string):OwnerOperations;
   journey?(value:JourneyView,command:C,id:string):JourneyView;
   website?(value:WebsiteView,command:C,id:string):WebsiteView;
   notifications?(value:NotificationPlannerReceipt|null,command:C,id:string):NotificationPlannerReceipt|null;

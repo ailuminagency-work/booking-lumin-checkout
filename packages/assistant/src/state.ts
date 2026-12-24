@@ -18,6 +18,8 @@ export type WebsiteView=Pick<WebsiteWorkspace,'serviceId'|'profile'|'installatio
  * parallel, because each read locks the business for a moment.
  */
 export interface BusinessView {
+  /** Whether this deployment has that part of the product. Reading a part that is missing is a programming error. */
+  has(part:keyof ReadPort):boolean;
   settings():Promise<OperatingSettings>;
   inventory():Promise<OwnerInventory>;
   /** Without a date: today, with every schedule and every closure. Events only cover the days asked for. */
@@ -30,6 +32,8 @@ export interface BusinessView {
   website(serviceId:string):Promise<WebsiteView>;
   notifications():Promise<NotificationPlannerReceipt|null>;
   notes():Promise<AssistantNote[]>;
+  /** The connection for emails and texts and the platform's own sender. Null when this deployment has none. */
+  messaging():Pick<NonNullable<ReadPort['messages']>,'status'|'sender'>|null;
 }
 
 /** A tool was called although its part of the product is switched off. The registry prevents this. */
@@ -50,6 +54,7 @@ export function realView(port:ReadPort):BusinessView{
   const calendar=(date:string|null=null,days:1|7=1)=>once('calendar:'+date+':'+days,()=>port.calendar?.read(date,days)??missing());
   const snapshot=()=>once('snapshot',()=>port.snapshot?.read()??missing());
   return {
+    has:part=>port[part]!==undefined,
     settings:()=>once('settings',()=>port.settings?.read()??missing()),
     // The calendar snapshot contains the inventory, so one read serves both.
     inventory:()=>{
@@ -65,6 +70,7 @@ export function realView(port:ReadPort):BusinessView{
     website:serviceId=>once('website:'+serviceId,()=>port.website?.read(serviceId)??missing()),
     notifications:()=>once('notifications',()=>port.notifications?.read()??missing()),
     notes:()=>once('notes',()=>port.notes.list()),
+    messaging:()=>port.messages??null,
   };
 }
 
@@ -97,11 +103,12 @@ export function plannedView(real:BusinessView,steps:readonly PlannedStep[],kinds
     return bindingOf(await base.calendar(),serviceId)===bindingOf(await calendar(),serviceId);
   }
   return {
+    has:part=>real.has(part),
     settings:()=>fold(real.settings(),'settings'),
     inventory:()=>fold(real.inventory(),'inventory'),
     calendar,
-    // Nothing about a booking or an enquiry is assumed before it has happened.
-    operations:()=>real.operations(),
+    // A booking as it will be once a waiting move or cancellation is approved, so that a message can speak about it.
+    operations:()=>fold(real.operations(),'operations'),
     snapshot:()=>real.snapshot(),
     async form(serviceId){
       let form=created.has(serviceId)?null:await real.form(serviceId);
@@ -129,5 +136,6 @@ export function plannedView(real:BusinessView,steps:readonly PlannedStep[],kinds
       ?Promise.resolve({serviceId,profile:null,installation:null,health:'UNKNOWN',issues:[]}):real.website(serviceId),'website'),
     notifications:()=>fold(real.notifications(),'notifications'),
     notes:()=>fold(real.notes(),'notes'),
+    messaging:()=>real.messaging(),
   };
 }
