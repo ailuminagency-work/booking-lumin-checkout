@@ -1,0 +1,112 @@
+# The assistant of every business
+
+Every business account has its own assistant from the moment it is created. The owner talks to it, it looks at the business, answers, and **proposes** changes. Nothing is changed or sent until the owner presses Approve on the exact proposal. This page is for whoever runs or extends the backend. Building the screens: `docs/ASSISTANT_FRONTEND.md`.
+
+## What it can do
+
+| Area | Looks up | Proposes |
+|---|---|---|
+| Business | details, setup checklist | name, contact, website, language, time zone, locations |
+| Catalog | services, units, categories | services with prices, extras and questions; cars, boats, crews, tents; categories |
+| Hours | opening hours, closures, free times | hours, booking rules, closures, maintenance, reopening |
+| Bookings | bookings, one booking, new times, enquiries, sales | cancel, move, extend, mark progress, notes, enquiries |
+| Booking form and website | forms, versions, the owner's public website | questions, texts, publishing, an earlier version, look and connection |
+| Messages | what was sent, automatic messages | one email or text to up to 25 customers, confirmations, reminders |
+| Notes | what it should remember | a note, or removing one |
+
+It also explains every screen and what Booking Lumin cannot do (`how_to`). It never refunds, never sees or asks for a password, card or key, and never contacts anybody without an approval, except for the automatic messages the owner has switched on.
+
+## How an answer is made
+
+```
+browser ── POST /api/assistant/turns ──► assistant-http.ts     sign-in, limits, contract in and out
+                                         assistant-service.ts  runs the turn, streams it, keeps the lease
+                                         assistant-store.ts    conversations, proposals, usage (Postgres, own role)
+packages/assistant/src/engine.ts ◄────── the loop: model, tools, proposals
+  model.ts      the AI provider, or simulated.ts, a script for staging and the demo
+  areas/*.ts    the tools, and one `Kind` for every sort of change
+  plan.ts       turns a draft into a proposal, and applies an approved one
+                                         assistant-port.ts     the owner functions of the Portal, for this owner only
+browser ── POST /api/assistant/decision ► assistant-approvals.ts  one transaction: check, change, receipt
+                                         outbound-message-worker.ts  sends what was approved
+```
+
+- The answer goes on when the browser leaves, and survives in the database when a process dies. Whoever looks next closes a dead answer, and the owner can press Continue.
+- The model gets only functions that read. It drafts; code writes the card from the draft, so a card can never say something else than what will be done.
+- A proposal has 1 to 20 steps that are applied together or not at all. It stores the facts it relied on. On approval they are read again: if one has changed, the proposal is outdated and nothing happens.
+- An approval runs the same owner functions as the Portal, with their own checks, inside the transaction that marks the proposal as applied. It is applied at most once, whatever is repeated.
+- `packages/assistant` knows nothing about databases or HTTP. `ReadPort` and `WritePort` in `types.ts` are all it can reach.
+
+## What keeps businesses apart and customers safe
+
+- **Database.** The tables of 0177 and 0178 are reached only through the role `lumin_assistant`, with row level security for one business and one owner at a time. `lumin.assistant_scope()` checks the owner in every transaction. A forgotten filter returns nothing. Browser roles have no access.
+- **Conversations belong to one owner.** Another owner of the same business does not see them.
+- **Other people's words are data.** Names, answers and notes of customers and text from websites are marked as untrusted, cleaned of invisible characters and links, and never put into the messages that carry the server's authority. Whatever they talk the model into, only a card can come out of it, and it says what it was based on.
+- **Contact details are masked** before the AI provider sees them, unless the owner allows it in the settings of the assistant. The provider gets a random label instead of the name of the account.
+- **Messages** go only to customers of a booking or enquiry, never to a typed address. The card shows every single text. Links are allowed only to the business's own website. Everyone who has opted out is left out.
+- **Answers** are cleaned of links and markup, and the front end renders them as plain blocks.
+- **Logs** contain ids, codes and counts. Never a question, an answer, a name or an address.
+
+## Switching it on
+
+Everything is off unless it is switched on, in every environment. A wrong value is logged with the name of the variable, and only that part stays off. Checkout is never affected.
+
+| Variable | Meaning |
+|---|---|
+| `BOOKING_LUMIN_ASSISTANT=1` | The assistant. Without the next two it can be opened but says that it is not connected. |
+| `ANTHROPIC_API_KEY`, `BOOKING_LUMIN_ASSISTANT_MODEL` | The AI account and the name of the model |
+| `BOOKING_LUMIN_ASSISTANT_SIMULATED=1` | Staging only: answers by a script |
+| `BOOKING_LUMIN_ASSISTANT_UNITS_PER_MONTH` | Limit for one business, 5,000,000 by default |
+| `BOOKING_LUMIN_ASSISTANT_UNITS_PER_DAY` | Limit for all businesses together, 100,000,000 by default |
+| `BOOKING_LUMIN_MESSAGING=1` | Sending emails and texts to **real customers**. Needs the approval of a person (`docs/GOVERNANCE.md`). |
+| `RESEND_API_KEY`, `BOOKING_LUMIN_EMAIL_FROM` | Email. The domain has to be verified at Resend. |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `BOOKING_LUMIN_SMS_FROM`, `BOOKING_LUMIN_SMS_COUNTRIES` | Texts, and the countries they may go to, for example `+1,+297`. `+1` is the United States and Canada only: other places with +1 cost much more and are a target of fraud, so each needs its own entry, such as `+1721`. Email and texts do not need each other. |
+| `BOOKING_LUMIN_MESSAGES_PER_ADDRESS_DAY`, `_PER_BUSINESS_DAY`, `BOOKING_LUMIN_MESSAGES_PER_DAY` | At most 5 messages to one person, 200 from one business and 2,000 in total within 24 hours, unless you set other numbers |
+| `BOOKING_LUMIN_MESSAGING_SIMULATED=1` | Staging only: messages are recorded as sent and nobody gets one |
+
+One unit costs as much as one word piece of input at the AI provider. An answer with a few look-ups takes some ten thousand, setting up a whole business a few hundred thousand.
+
+The assistant can do as much as the owner areas that are switched on in the same service (`BOOKING_LUMIN_OPERATING_SETTINGS`, `_OWNER_INVENTORY`, `_OWNER_CALENDAR`, `_OWNER_OPERATIONS`, `_OWNER_JOURNEY`, `_WEBSITE_ADAPTATION`, `_NOTIFICATION_AUTHORING`). They are staging only today, so in production the assistant can do very little until that changes. Reading an owner's website needs `BOOKING_LUMIN_WEBSITE_DISCOVERY`.
+
+**Order for the first time:** apply migrations 0177 to 0179, set the assistant's variables, run `npm run assistant:check`, open the assistant with a test business, then decide about messaging separately. Rolling back means removing `BOOKING_LUMIN_ASSISTANT`; nothing else depends on the new tables.
+
+## Limits
+
+| | |
+|---|---|
+| One answer | 16 calls of the model, 40 look-ups or drafts, 4 minutes |
+| Per owner | 12 questions and 90 requests a minute, 3 answers at the same time |
+| Per business | 30 waiting proposals in one conversation, 200 notes |
+| Per process | 20 answers at the same time, 4 database connections of its own |
+| One conversation | Earlier look-ups are left out above 100,000 word pieces, and it is full at 180,000 |
+| Messages | 25 people on one card, and the daily limits above. What is over the limit is marked as failed, not sent later. |
+
+What the assistant looked up and the text of sent messages are erased after 90 days, whole conversations after 12 months without use. What was approved or rejected stays on record.
+
+## Running it
+
+- `assistant_turn_finished` in the log has the outcome, the number of model calls, the units and the time of every answer. Alert on `assistant_turn_broken`, `assistant_approval_failed` and `assistant_model_failed`.
+- A restart ends running answers as interrupted. Nothing is lost, and the owner sees Continue.
+- `update lumin.assistant_profiles set sending_blocked=true where tenant_id=…` stops all messages of one business at once, also the ones that are queued.
+- `outbound_message` in the log has the outcome of every message. `sent` means that the provider accepted it. There are no delivery reports yet, so later bounces are not known.
+- `outbound_channel_paused` means that the provider refuses our account, sender or quota. The queue waits ten minutes and tries again, for about an hour and a half per message.
+- A provider that is down is asked again after 1, 4, 16 and 60 minutes. A text whose fate is unknown after a crash is marked `unconfirmed` and not sent again. An email is repeated with the same key, so that the provider sends it once.
+- Who answers STOP to a text is remembered for all businesses, because all of them send from the same number.
+
+## Testing
+
+| Command | What it proves |
+|---|---|
+| `npm test --workspace=@lumin/assistant` | Engine, every tool, every card, on businesses in memory |
+| `npm test --workspace=@lumin/api -- assistant` | Routes, streaming, storage rules, demo, sample data |
+| `npm run test:integration --workspace=@lumin/api` | On a real database: two businesses side by side, crashes, limits, and all seven kinds of business from an empty account to a cancelled booking (`assistant.integration.ts`) |
+| `supabase/tests/assistant_tests.sql` | Nobody reaches another business, whatever the API does |
+| `npm run assistant:check` | With a real key: one question |
+| `npm run assistant:eval` | With a real key: every conversation with an owner in `assistant-cases.ts`, checked by code. Run it after every change of a prompt, a tool or the model. It costs money. |
+
+## Adding something it can do
+
+1. A **tool** (`defineTool`): `access:'read'` looks something up, `access:'propose'` returns a draft with steps. Describe when to use it and what it cannot do; that text is what the model goes by.
+2. A new sort of change also needs a **kind** (`defineKind`): the command, the facts it relies on, when it is refused, how the card looks, what the business looks like afterwards (`project`, so that the next proposal can build on it), and how it is applied through the `WritePort`.
+3. Add it to the area in `packages/assistant/src/areas`, extend `PracticeBusiness` if it needs new data, and mention it in `guide.ts`. The tests in `areas/index.test.ts` and `guide.test.ts` say what is missing.
+4. `npm test --workspace=@lumin/api -- assistant-fixture -u` records the sample data of the front end again.
