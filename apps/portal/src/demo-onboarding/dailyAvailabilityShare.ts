@@ -101,6 +101,8 @@ export function rememberDemoDailyBooking(serviceId: string, day: string, booking
   if (bookingId) {
     const counted = readCountedIds();
     if (counted.has(bookingId)) return;
+    // A failed payment releases the id, and the same reference can be held again.
+    releasedBookingIds.delete(bookingId);
     counted.add(bookingId);
     writeCountedIds(counted);
   }

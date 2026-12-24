@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { holdEmbedBooking } from "../demo-embed/catalog";
+import { confirmEmbedBooking, failEmbedBooking, holdEmbedBooking } from "../demo-embed/catalog";
 import { createStore, demoContext } from "../data/mockTenant";
 import { journeyDayIsFull, listBookings, listCustomers, setServiceAvailablePerDay, transitionBooking } from "../data/api";
 import { restoreEmbedBookings } from "../demo-onboarding/demoEmbedBookings";
@@ -165,5 +165,30 @@ describe("demo embed booking restore", () => {
     } finally {
       localStorage.setItem = setItem;
     }
+  });
+
+  it("counts a retried payment once after the first attempt failed", () => {
+    const serviceId = "5e601001-0000-4000-a000-00000000000b";
+    const booking = {
+      id: "LMN-RETRY",
+      serviceId,
+      date: "2026-12-29",
+      time: "10:00",
+      durationMinutes: 90,
+      optionName: "Pressure Washing",
+      totalLabel: "$120.00",
+      customerName: "Casey Customer",
+      email: "casey@example.test",
+      state: "pending_payment" as const,
+    };
+    holdEmbedBooking(booking);
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+    failEmbedBooking("LMN-RETRY");
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(0);
+    holdEmbedBooking(booking);
+    confirmEmbedBooking("LMN-RETRY");
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+    releaseDemoDailyBooking(serviceId, "2026-12-29", "LMN-RETRY");
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(0);
   });
 });
