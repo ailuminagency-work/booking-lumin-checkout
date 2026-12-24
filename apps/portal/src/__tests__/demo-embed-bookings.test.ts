@@ -4,7 +4,7 @@ import { createStore, demoContext } from "../data/mockTenant";
 import { journeyDayIsFull, listBookings, listCustomers, setServiceAvailablePerDay, transitionBooking } from "../data/api";
 import { restoreEmbedBookings } from "../demo-onboarding/demoEmbedBookings";
 import { applyDemoServiceScope } from "../demo-onboarding/scopeStore";
-import { readDemoDailyShare, rememberDemoDailyBooking, resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
+import { readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking, resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
 
 afterEach(() => {
   localStorage.clear();
@@ -134,5 +134,19 @@ describe("demo embed booking restore", () => {
     expect(booking).toBeTruthy();
     transitionBooking(demoContext, booking!.id, "cancelled", "Owner cancelled", store);
     expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+  });
+
+  it("does not release a slot again after another tab already removed the counted id", () => {
+    const serviceId = "5e601001-0000-4000-a000-00000000000b";
+    rememberDemoDailyBooking(serviceId, "2026-12-29", "later-hold");
+    rememberDemoDailyBooking(serviceId, "2026-12-29", "stale-hold");
+    // Another tab released stale-hold: storage and the cookie no longer include it.
+    localStorage.setItem("lumin.demo.daily-counted.v1", JSON.stringify(["later-hold"]));
+    const share = readDemoDailyShare();
+    share.booked[`${serviceId}:2026-12-29`] = 1;
+    document.cookie = `booking-lumin-demo-daily-availability=${encodeURIComponent(JSON.stringify(share))}; Path=/; SameSite=Lax`;
+    releaseDemoDailyBooking(serviceId, "2026-12-29", "stale-hold");
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+    expect(JSON.parse(localStorage.getItem("lumin.demo.daily-counted.v1") || "[]")).toEqual(["later-hold"]);
   });
 });

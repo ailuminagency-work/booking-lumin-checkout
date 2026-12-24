@@ -47,17 +47,22 @@ const countedBookingIds = new Set<string>();
 const releasedBookingIds = new Set<string>();
 
 function readCountedIds(): Set<string> {
-  const ids = new Set(countedBookingIds);
   try {
     const raw = localStorage.getItem(COUNTED_KEY);
     const parsed = raw ? JSON.parse(raw) as unknown : [];
+    const ids = new Set<string>();
     if (Array.isArray(parsed)) {
       for (const id of parsed) if (typeof id === "string" && id) ids.add(id);
     }
+    // Storage is shared across tabs. A page-local copy can still name a booking
+    // another tab already released, and writing that copy back would let this
+    // tab release the same slot again.
+    countedBookingIds.clear();
+    for (const id of ids) countedBookingIds.add(id);
+    return ids;
   } catch {
-    // A missing record means this booking was not counted in this browser.
+    return new Set(countedBookingIds);
   }
-  return ids;
 }
 
 function writeCountedIds(ids: Set<string>): void {
