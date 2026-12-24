@@ -17,6 +17,7 @@ beforeAll(async()=>{
 });
 afterAll(()=>demo.close());
 const ask=(tenant:string,text:string,conversationId?:string):Promise<LiveTurn>=>assistant.send(tenant,{mode:'act',input:{kind:'message',text},...(conversationId?{conversationId}:{})});
+const everything=async(tenant:string)=>[(await assistant.conversations(tenant)).conversations,(await assistant.proposals(tenant)).proposals,(await assistant.notes(tenant)).notes];
 const tenants=(state:string)=>demo.businesses.filter(item=>item.state===state);
 
 // Seven whole businesses in one test take a while on a busy machine.
@@ -67,6 +68,20 @@ describe('the demo for front-end developers',()=>{
     expect([...titles]).toEqual(['What is the weather tomorrow afternoon at the pier where…']);
     for(let time=0;time<2;time++)await assistant.deleteConversation(tenantId,conversation.id);
     expect((await assistant.conversations(tenantId)).conversations.some(({id})=>id===conversation.id)).toBe(false);
+  });
+  it('refuses a business that is not in its list, like the server',async()=>{
+    const {tenantId}=tenants('in business')[0]!,wrong='d0000000-0000-4000-8000-000000000099';
+    const {turn:{id:turnId,conversationId},proposals:[card]}=await ask(tenantId,'Remember that parking is behind the shop'),note={id:crypto.randomUUID(),revision:0,title:'Keys',body:'In the office.'};
+    await assistant.saveNote(tenantId,note);
+    const settings=(await assistant.overview(tenantId)).settings,before=await everything(tenantId);
+    for(const [name,attempt] of Object.entries({
+      overview:()=>assistant.overview(wrong),setup:()=>assistant.setup(wrong),settings:()=>assistant.saveSettings(wrong,settings),
+      conversations:()=>assistant.conversations(wrong),conversation:()=>assistant.conversation(wrong,conversationId),rename:()=>assistant.renameConversation(wrong,conversationId,'Mine'),
+      delete:()=>assistant.deleteConversation(wrong,conversationId),send:()=>ask(wrong,'Hi'),watch:()=>assistant.watch(wrong,turnId),stop:()=>assistant.stop(wrong,turnId),
+      proposals:()=>assistant.proposals(wrong),proposal:()=>assistant.proposal(wrong,card!.id),decide:()=>assistant.decide(wrong,card!,'approve'),
+      notes:()=>assistant.notes(wrong),saveNote:()=>assistant.saveNote(wrong,{...note,revision:1}),deleteNote:()=>assistant.deleteNote(wrong,{...note,revision:1}),messages:()=>assistant.outboundMessages(wrong),cancel:()=>assistant.cancelMessage(wrong,card!.id),
+    }))await expect(attempt(),name).rejects.toMatchObject({kind:'forbidden'});
+    expect(await everything(tenantId)).toEqual(before);
   });
   it('explains itself when it is asked something else, and at its own address',async()=>{
     const {tenantId}=tenants('in business')[0]!;

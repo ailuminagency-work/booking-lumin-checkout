@@ -26,11 +26,13 @@ export type AssistantReport=ApprovalEvent
 /** The live state of a turn that runs in this process, and everybody who watches it. */
 class Feed {
   private readonly listeners=new Set<(event:AssistantEvent|null)=>void>();
+  /** How it ended, for whoever comes only then. */
+  private last?:AssistantEvent|null;
   constructor(private view:TurnView){}
   /** Begins with everything known so far. `null` means that this process cannot go on with it. */
   watch(listener:(event:AssistantEvent|null)=>void):()=>void{
     listener({type:'turn',...structuredClone(this.view)});
-    this.listeners.add(listener);
+    if(this.last===undefined)this.listeners.add(listener);else listener(this.last);
     return ()=>this.listeners.delete(listener);
   }
   private send(event:AssistantEvent|null){for(const listener of [...this.listeners])listener(event);}
@@ -53,7 +55,8 @@ class Feed {
   /** Cards that the owner has decided on, or that wait for others now, as far as this answer shows them. */
   decided(cards:TurnView['proposals']){this.proposals(cards.filter(card=>card.turnId===this.view.turn.id||this.view.proposals.some(({id})=>id===card.id)));}
   end(view:TurnView|null){
-    this.send(view&&{type:'done',...view});
+    this.last=view&&{type:'done',...view};
+    this.send(this.last);
     this.listeners.clear();
   }
 }
@@ -219,8 +222,9 @@ export function createAssistantService(options:AssistantServiceOptions){
           const leave=here.feed.watch(event=>{
             if(event)listener(event);
             if(!event||event.type==='done')resolve();
-          });
-          signal.addEventListener('abort',()=>{leave();resolve();},{once:true});
+          }),go=()=>{leave();resolve();};
+          // Who left while the answer was looked up is gone already. That is not announced again.
+          if(signal.aborted)go();else signal.addEventListener('abort',go,{once:true});
         });
         return;
       }

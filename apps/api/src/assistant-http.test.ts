@@ -8,6 +8,7 @@ import {demoBusiness,memoryRecords,type DemoBusiness} from './assistant-demo';
 import {ASSISTANT_RATES} from './assistant-http';
 import type {OwnerRecords} from './assistant-records';
 import {createAssistantService,type AssistantReport,type AssistantService} from './assistant-service';
+import type {TurnView} from './assistant-store';
 import {createFlowHttpServer} from './http';
 import {FlowError,type FlowRepository} from './repository';
 
@@ -20,6 +21,8 @@ const model:AssistantModel={kind:'simulated',version:'test',reply:(request,liste
 const fetchAs=(token=TOKEN)=>(async(url:string,init:RequestInit)=>fetch(url,{...init,headers:{...init.headers as object,Origin:ORIGIN,Authorization:'Bearer '+token}})) as unknown as typeof fetch;
 const clientFor=(token=TOKEN)=>createAssistantClient(origin,fetchAs(token),()=>({token,generation:1}),()=>undefined,async()=>undefined);
 const ask=(words:string,onChange?:(state:LiveTurn)=>void,over={})=>clientFor().send(T,{mode:'act',input:{kind:'message',text:words},...over},onChange?{onChange}:{});
+/** Whether something ends without anybody helping. */
+const soon=(work:Promise<unknown>,milliseconds=500)=>Promise.race([work.then(()=>'ended'),new Promise<string>(resolve=>setTimeout(resolve,milliseconds,'still waiting'))]);
 const untilStopped:Scripted=(_request,signal)=>new Promise((_resolve,reject)=>{signal.addEventListener('abort',()=>reject(signal.reason),{once:true});});
 const serve=(over:Partial<OwnerRecords>={},areas:readonly AreaModule[]=small)=>{
   const records=memoryRecords(new Map([[T,demo]]),areas,1000000);
@@ -75,6 +78,29 @@ describe('one question',()=>{
     expect((await watched).turn.reply).toBe('First part.\n\nSecond part.');
     // Watching a finished answer shows it at once.
     expect((await clientFor().watch(T,turnId)).turn.status).toBe('completed');
+  });
+  it('lets go of a browser that was gone before the answer was looked up',async()=>{
+    replies=[untilStopped];
+    const {turn}=await service.start(OWNER,T,{conversationId:crypto.randomUUID(),turnId:crypto.randomUUID(),mode:'act',input:{kind:'message',text:'Hi'}});
+    expect(await soon(service.follow(OWNER,T,turn.id,()=>undefined,AbortSignal.abort()))).toBe('ended');
+    expect(service.running).toBe(1);
+  });
+  it('ends also for somebody who looks it up at the very moment it ends',async()=>{
+    // The look-up still finds the answer running, and its result arrives a tiny step later each time.
+    const late=async(steps:number)=>{
+      const own=memoryRecords(new Map([[T,demo]]),small,1000000)(OWNER,T),ids={conversationId:crypto.randomUUID(),turnId:crypto.randomUUID()},events:string[]=[];
+      let arrive!:()=>void;
+      const running=new Promise<void>(resolve=>{arrive=resolve;}),looked:Promise<TurnView>[]=[],target=serve({
+        turn:async id=>{if(looked.length)return own.turn(id);looked.push(own.turn(id));const [view]=await Promise.all(looked);await running;return view!;},
+        finish:async(run,outcome)=>{const view=await own.finish(run,outcome);void (async()=>{for(let step=0;step<steps;step++)await null;arrive();})();return view;},
+      });
+      await target.start(OWNER,T,{...ids,mode:'act',input:{kind:'message',text:'Hi'}});
+      const end=await soon(target.follow(OWNER,T,ids.turnId,event=>events.push(event.type),new AbortController().signal),3000);
+      return [end,events[0],events.at(-1)];
+    };
+    const moments=Array.from({length:12},(_,steps)=>steps);
+    replies=moments.map(()=>async()=>{await new Promise(resolve=>setTimeout(resolve,20));return {content:[text('Hello.')]};});
+    expect(await Promise.all(moments.map(late))).toEqual(moments.map(()=>['ended','turn','done']));
   });
   it('is asked only once, whatever the browser repeats',async()=>{
     replies=[{content:[text('Once.')]}];

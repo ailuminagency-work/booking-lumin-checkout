@@ -7,6 +7,7 @@ import type {PracticeBusiness} from '@lumin/assistant/src/testing/business';
 import {PracticeConversation} from '@lumin/assistant/src/testing/conversation';
 import type {OwnerRecords} from './assistant-records';
 import {AssistantRefused,changedBy,digestOf,fromServerContext,isExpired,PROBLEMS,proposalOf,rejectedMessage,RETRY,stateOf,titleOf,type ProposalRow,type TurnRun,type TurnView} from './assistant-store';
+import {FlowError} from './repository';
 
 /**
  * The assistant's records in memory, for the demo: the real service, engine,
@@ -24,10 +25,12 @@ export interface DemoBusiness {business:PracticeBusiness;chats:Map<string,Chat>;
 export const demoBusiness=(business:PracticeBusiness):DemoBusiness=>({business,chats:new Map(),deleted:[],used:0,settings:{
   enabled:true,name:'Lumin',tone:'friendly',instructions:'',shareContactDetails:false,revision:0,lastMutationId:null,updatedAt:new Date().toISOString()}});
 
+/** The same functions, and each one refuses. */
+const refusing=<T extends object>(functions:T):T=>Object.fromEntries(Object.keys(functions).map(name=>[name,async()=>{throw new FlowError('FORBIDDEN');}])) as T;
+
 export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:readonly AreaModule[],month:number,clock:()=>Date=()=>new Date()){
-  return (_actor:string,tenant:string):OwnerRecords=>{
-    const now=()=>clock().toISOString();
-    const demo=businesses.get(tenant)??[...businesses.values()][0]!,{business,chats}=demo,reserved=new Map<string,number>();
+  const recordsOf=(demo:DemoBusiness,tenant:string):OwnerRecords=>{
+    const now=()=>clock().toISOString(),{business,chats}=demo,reserved=new Map<string,number>();
     business.now=now();
     const chatOf=(id:string)=>chats.get(id)??(()=>{throw new AssistantRefused('NOT_FOUND');})();
     const conversationOf=(chat:Chat):AssistantConversation=>({id:chat.id,title:chat.title,state:chat.running?'running':chat.full?'full':'idle',turnCount:chat.turns.length,createdAt:chat.createdAt,updatedAt:chat.updatedAt});
@@ -202,5 +205,12 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
         return structuredClone(message);
       },
     };
+  };
+  return (_actor:string,tenant:string):OwnerRecords=>{
+    const demo=businesses.get(tenant);
+    if(demo)return recordsOf(demo,tenant);
+    // Like on the server, nothing of a business that is not yours can be read or changed. The service still sees which functions there are.
+    const {port,...others}=recordsOf([...businesses.values()][0]!,tenant);
+    return {...refusing(others),port:()=>Object.fromEntries(Object.entries(port()).map(([part,functions])=>[part,refusing(functions)])) as unknown as ReturnType<typeof port>};
   };
 }
