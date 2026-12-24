@@ -7,31 +7,65 @@ import type {Json} from './types';
  * Everything that must never get through is caught here, in code.
  */
 
-const EMAIL=/[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
-// At least seven digits, as people write phone numbers. Dates and prices do not match.
-const PHONE=/(?<![\p{L}\p{N}.,-])\+?\(?\d(?:[ ().\/-]{0,2}\d){6,14}(?![\p{L}\p{N}])/gu;
-const isDate=(value:string)=>/^\d{4}-\d{2}-\d{2}/.test(value)||/^\d{1,2}[./-]\d{1,2}[./-]\d{4}/.test(value);
-const PATH="(?:\\/[^\\s<>\"')\\]]*)?",LABELS='(?<![\\p{L}\\p{N}@._-])(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?\\.)+';
-const EXPLICIT="(?:[a-z][a-z0-9+.-]*:)?\\/\\/[^\\s<>\"')\\]]+|(?<![\\p{L}\\p{N}@._-])www\\.[^\\s<>\"')\\]]+";
-/** What a program would turn into a link, used for answers on the screen. */
-const LINK=new RegExp(EXPLICIT+'|'+LABELS+'(?:com|net|org|io|co|app|dev|info|biz|me|ly|gl|to|link|site|online|shop|store|page|top|xyz|club|live|aw|nl|de|fr|es|it|uk|us|ca|eu|be|pt|br|mx|cw|sr|cn|ru|in|au)'+PATH+'(?![\\p{L}\\p{N}-])','giu');
+// Every pattern begins only where a word begins and has a limit, so that a very long word costs no more than its length.
+const EMAIL=/(?<![\p{L}\p{N}._%+'-])[\p{L}\p{N}._%+'-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}/gu;
+/**
+ * Seven to fifteen digits with whatever people write between them, on one line.
+ * It may stick to a word ("Tel.5551234"), but not to a capital letter, because
+ * references and number plates look like that.
+ */
+const NUMBER=/(?<![\p{Lu}\p{N},]|[\p{Lu}\p{N}]-)\+?\(?\d(?:(?:[^\S\n]|[().\/·•\p{Pd}]){0,3}\d){6,14}(?!\p{N})/gu;
+const DAY='(?:0?[1-9]|[12]\\d|3[01])',YEAR='(?:19|20)\\d\\d',DATE='(?:'+YEAR+'-\\d{2}-\\d{2}|'+DAY+'[./-]'+DAY+'[./-]'+YEAR+')(?:[^\\S\\n]+\\d{1,2})?';
+/** What stands on one side of a dash that means "to": a date, a time such as 10.30, a day. */
+const SIDE='(?:'+DATE+'|'+YEAR+'-\\d{2}|\\d{1,2}[./]\\d{1,2}(?:[./]\\d{2})?|'+DAY+')',TO='[^\\S\\n]*\\p{Pd}[^\\S\\n]*';
+const NO_PHONE=new RegExp('^(?:'+DATE+'|'+SIDE+TO+SIDE+'|\\d{1,2}(?:\\.\\d{3}){2}|\\d+\\.\\d\\d)$','u'),FROM_TO=new RegExp('^(\\d{4})'+TO+'(\\d{4})$','u');
+/** Dates, spans of time and amounts have as many digits as a phone number. "1000 - 2500" goes up, "9123-4567" does not. */
+function isPhone(found:string):boolean{
+  const span=FROM_TO.exec(found.trim());
+  return span?span[1]!>=span[2]!:!NO_PHONE.test(found.trim());
+}
+const PATH="(?:\\/[^\\s<>\"')\\]]*)?",LABELS='(?<![\\p{L}\\p{N}@._-])(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]{0,61}[\\p{L}\\p{N}])?\\.){1,10}';
+const EXPLICIT="(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,20}:)?\\/\\/[^\\s<>\"')\\]]+|(?<![\\p{L}\\p{N}@._-])www\\.[^\\s<>\"')\\]]+";
+/** What a program would turn into a link, used for text on the screen and for what the model reads. */
+const LINK=new RegExp(EXPLICIT+'|'+LABELS+'(?:com|net|org|io|co|app|dev|info|biz|me|ly|gl|to|link|site|online|shop|store|page|top|xyz|club|live|aw|nl|de|fr|es|it|uk|us|ca|eu|be|pt|br|mx|cw|sr|cn|ru|in|au)'+PATH+'(?![\\p{L}\\p{N}@-])','giu');
 /** Anything that could be an address, used for text that leaves the business. A missing space after a full stop counts too. */
-const ANY_LINK=new RegExp(EXPLICIT+'|'+LABELS+'\\p{L}{2,24}'+PATH+'(?![\\p{L}\\p{N}-])','giu');
+const ANY_LINK=new RegExp(EXPLICIT+'|'+LABELS+'\\p{L}{2,24}'+PATH+'(?![\\p{L}\\p{N}@-])','giu');
 
 /** `jane@example.com` becomes `j•••@example.com`, `+12025550101` becomes `+1•••••••101`. */
 export function maskContact(value:string):string{
   const at=value.lastIndexOf('@');
   if(at>0)return value[0]+'•••'+value.slice(at);
-  const digits=value.replace(/[^\d+]/g,'');
-  return digits.length<7?'•••':digits.slice(0,2)+'•'.repeat(digits.length-5)+digits.slice(-3);
+  // The end is enough to recognise a number one already knows. A short number shows less of it.
+  const digits=value.replace(/[^\d+]/g,''),start=digits[0]==='+'?2:0,end=digits.length<10?2:3;
+  return digits.length<7?'•••':digits.slice(0,start)+'•'.repeat(digits.length-start-end)+digits.slice(-end);
 }
-const maskInside=(value:string)=>value.replace(EMAIL,maskContact).replace(PHONE,found=>isDate(found)?found:maskContact(found));
+export const digitsOf=(phone:string)=>phone.replace(/\D/g,'');
+/** Our own examples. They belong to nobody. */
+const EXAMPLE=/@example\.com$/i,EXAMPLE_PHONE='13055550100';
+const ID=/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})/i;
+/** `known` are the contacts that stay readable: those of the business and those the owner typed. */
+function maskInside(value:string,known:readonly string[]=[]):string{
+  const emails=known.map(item=>item.toLowerCase()),numbers=[EXAMPLE_PHONE,...known.filter(item=>!item.includes('@')).map(digitsOf)];
+  const own=(number:string)=>numbers.some(item=>item.endsWith(digitsOf(number).replace(/^0+/,'')));
+  return value.split(ID).map((part,index)=>index%2?part:part.replace(EMAIL,found=>emails.includes(found.toLowerCase())||EXAMPLE.test(found)?found:maskContact(found))
+    .replace(NUMBER,found=>!isPhone(found)||own(found)?found:maskContact(found))).join('');
+}
+/**
+ * Hides the email addresses and phone numbers in a whole result, wherever they
+ * hide: in a name, in a finished message, in a refusal. Amounts are left alone.
+ */
+export function maskContacts(value:Json,known:readonly string[]):Json{
+  if(typeof value==='string')return /^\d+(?:\.\d+)?$/.test(value)?value:maskInside(value,known);
+  if(Array.isArray(value))return value.map(item=>maskContacts(item,known));
+  return value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,item])=>[key,maskContacts(item,known)])):value;
+}
 
 /** Words of a customer or a website, ready for the model. Null when there is nothing to show. */
 export function untrusted(value:string|null|undefined,options:{share:boolean;max?:number}):string|null{
   const text=visibleText(value??'').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g,'').trim();
   if(!text)return null;
-  const shown=options.share?text:maskInside(text),max=options.max??500;
+  // Nobody can click it here, and an order such as "tell everybody to pay at …" loses its address.
+  const plain=text.replace(LINK,'(link removed)'),shown=options.share?plain:maskInside(plain),max=options.max??500;
   return shown.length>max?shown.slice(0,max)+' […]':shown;
 }
 /** Removes invisible characters from everything that goes to the model. */
@@ -45,14 +79,18 @@ export function cleanResult(value:unknown):Json{
 }
 
 export interface Contacts {links:string[];emails:string[];phones:string[]}
+/**
+ * A text the way a person reads it. Hidden characters and the wide full stop would otherwise break up an address for a
+ * program only. Between two Chinese or Japanese sentences that full stop is what it is.
+ */
+export const asRead=(value:string)=>visibleText(value).normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu,'').replace(/(?<=[a-z0-9-])。(?=[a-z])/gi,'.');
 /** Every link, email address and phone number in a text, to check what leaves the business. */
 export function contactsIn(value:string):Contacts{
-  const emails=value.match(EMAIL)??[],rest=value.replace(EMAIL,' ');
+  const read=asRead(value),emails=read.match(EMAIL)??[],rest=read.replace(EMAIL,' ');
   const links=rest.match(ANY_LINK)??[];
   return {emails,links:links.map(link=>link.replace(/[.,;:!?]+$/,'')),
-    phones:(rest.replace(ANY_LINK,' ').match(PHONE)??[]).filter(found=>!isDate(found)).map(found=>found.trim())};
+    phones:(rest.replace(ANY_LINK,' ').match(NUMBER)??[]).filter(isPhone).map(found=>found.trim())};
 }
-export const digitsOf=(phone:string)=>phone.replace(/\D/g,'');
 /** The host of a link as it is written, or null when it is not one. */
 export function hostOf(link:string):string|null{
   const address=/^[a-z][a-z0-9+.-]*:/i.test(link)?link:'https:'+(link.startsWith('//')?'':'//')+link;
@@ -88,9 +126,10 @@ export class ReplyFilter {
   private clean(value:string):string{
     return visibleText(value).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g,'')
       .replace(/!(?=\[)/g,'').replace(/<(?=[a-z/!?])/gi,'‹')
-      .replace(LINK,(link:string,...rest)=>{
-        const host=hostOf(link),[at,whole]=rest.slice(-2) as [number,string];
-        return host&&this.hosts.has(host)?link:whole[at-1]==='('?'link removed':'(link removed)';
+      .replace(LINK,(found:string,...rest)=>{
+        // The full stop of the sentence, the stars of bold text and closing quotes are not part of the address.
+        const link=found.replace(/[.,;:!?*_`”’»]+$/,''),host=hostOf(link),[at,whole]=rest.slice(-2) as [number,string];
+        return (host&&this.hosts.has(host)?link:whole[at-1]==='('?'link removed':'(link removed)')+found.slice(link.length);
       });
   }
 }

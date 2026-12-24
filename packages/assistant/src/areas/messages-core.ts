@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {ASSISTANT_LIMITS,formatMoney,visibleText,type AssistantChange,type OperatingSettings,type OperationBooking,type OwnerOperations} from '@lumin/contracts';
 import {defineKind} from '../kinds';
 import type {BusinessView} from '../state';
-import {contactsIn,digitsOf,hostOf} from '../text';
+import {asRead,contactsIn,digitsOf,hostOf} from '../text';
 import {instantLabel} from '../time';
 import {CannotPropose,type Json,type StepDraft,type ToolContext} from '../types';
 
@@ -22,32 +22,44 @@ const WINDOW:Record<Channel,number>={sms:2*HOUR,email:12*HOUR};
 /** The languages in which the fixed words exist. The model writes the rest in any of them. */
 export const LANGUAGES=['en','es','pt','fr','de','nl','it'] as const;
 export type Language=(typeof LANGUAGES)[number];
-const PHRASES:Record<Language,{call(phone:string):string;stop:string;booking(reference:string,business:string):string;lead(business:string):string}>={
-  en:{call:phone=>'Questions? Call '+phone+'.',stop:'Reply STOP to opt out.',
+const PHRASES:Record<Language,{customer:string;call(phone:string):string;stop:string;booking(reference:string,business:string):string;lead(business:string):string}>={
+  en:{customer:'Customer',call:phone=>'Questions? Call '+phone+'.',stop:'Reply STOP to opt out.',
     booking:(reference,business)=>'This message is about your booking '+reference+' with '+business+'. Questions? Just reply.',
     lead:business=>'This message is about your enquiry to '+business+'. Questions? Just reply.'},
-  es:{call:phone=>'¿Preguntas? Llame al '+phone+'.',stop:'Responda STOP para no recibir más mensajes.',
+  es:{customer:'Cliente',call:phone=>'¿Preguntas? Llame al '+phone+'.',stop:'Responda STOP para no recibir más mensajes.',
     booking:(reference,business)=>'Este mensaje es sobre su reserva '+reference+' con '+business+'. ¿Preguntas? Responda a este correo.',
     lead:business=>'Este mensaje es sobre su consulta a '+business+'. ¿Preguntas? Responda a este correo.'},
-  pt:{call:phone=>'Dúvidas? Ligue para '+phone+'.',stop:'Responda STOP para não receber mais mensagens.',
+  pt:{customer:'Cliente',call:phone=>'Dúvidas? Ligue para '+phone+'.',stop:'Responda STOP para não receber mais mensagens.',
     booking:(reference,business)=>'Esta mensagem é sobre a sua reserva '+reference+' com '+business+'. Dúvidas? Responda a este e-mail.',
     lead:business=>'Esta mensagem é sobre o seu pedido a '+business+'. Dúvidas? Responda a este e-mail.'},
-  fr:{call:phone=>'Des questions ? Appelez le '+phone+'.',stop:'Répondez STOP pour ne plus recevoir de messages.',
+  fr:{customer:'Client',call:phone=>'Des questions ? Appelez le '+phone+'.',stop:'Répondez STOP pour ne plus recevoir de messages.',
     booking:(reference,business)=>'Ce message concerne votre réservation '+reference+' chez '+business+'. Des questions ? Répondez à cet e-mail.',
     lead:business=>'Ce message concerne votre demande auprès de '+business+'. Des questions ? Répondez à cet e-mail.'},
-  de:{call:phone=>'Fragen? Rufen Sie '+phone+' an.',stop:'Antworten Sie STOP, um keine Nachrichten mehr zu erhalten.',
+  de:{customer:'Kunde',call:phone=>'Fragen? Rufen Sie '+phone+' an.',stop:'Antworten Sie STOP, um keine Nachrichten mehr zu erhalten.',
     booking:(reference,business)=>'Diese Nachricht betrifft Ihre Buchung '+reference+' bei '+business+'. Fragen? Antworten Sie einfach auf diese E-Mail.',
     lead:business=>'Diese Nachricht betrifft Ihre Anfrage bei '+business+'. Fragen? Antworten Sie einfach auf diese E-Mail.'},
-  nl:{call:phone=>'Vragen? Bel '+phone+'.',stop:'Antwoord STOP om geen berichten meer te ontvangen.',
+  nl:{customer:'Klant',call:phone=>'Vragen? Bel '+phone+'.',stop:'Antwoord STOP om geen berichten meer te ontvangen.',
     booking:(reference,business)=>'Dit bericht gaat over uw boeking '+reference+' bij '+business+'. Vragen? Beantwoord deze e-mail.',
     lead:business=>'Dit bericht gaat over uw aanvraag bij '+business+'. Vragen? Beantwoord deze e-mail.'},
-  it:{call:phone=>'Domande? Chiami il '+phone+'.',stop:'Risponda STOP per non ricevere altri messaggi.',
+  it:{customer:'Cliente',call:phone=>'Domande? Chiami il '+phone+'.',stop:'Risponda STOP per non ricevere altri messaggi.',
     booking:(reference,business)=>'Questo messaggio riguarda la sua prenotazione '+reference+' presso '+business+'. Domande? Risponda a questa e-mail.',
     lead:business=>'Questo messaggio riguarda la sua richiesta a '+business+'. Domande? Risponda a questa e-mail.'},
 };
 /** The closest of the fixed languages to a locale such as `es-MX`. */
 export const languageOf=(locale:string):Language=>LANGUAGES.find(language=>locale.toLowerCase().split('-')[0]===language)??'en';
 
+/** Text on one line. A name or a subject cannot have a second one. */
+export const oneLine=(value:string)=>visibleText(value).replace(/\s+/g,' ').trim();
+/**
+ * How a message addresses somebody. Anybody can type anything as a name when
+ * they book, also with the address of somebody else, so an advertisement, a
+ * link or a number never becomes the first line of an email from us.
+ */
+export function salutation(name:string,language:Language):string{
+  // "J.Smith" is a name and not an address.
+  const plain=oneLine(name).replace(/(?<![\p{L}\p{N}])(\p{Lu}\p{L}{0,3})\.(?=\p{Lu}\p{Ll})/gu,'$1. '),{links,emails,phones}=contactsIn(plain);
+  return !plain||plain.length>60||links.length||emails.length||phones.length||/[!?:;/\\<>]/.test(plain)?PHRASES[language].customer:plain;
+}
 /**
  * The name customers see as the sender. It cannot look like an address or carry
  * a second one, and it always says who really sends it.
@@ -101,13 +113,13 @@ const format=(instant:string,zone:string,locale:string,options:Intl.DateTimeForm
   new Intl.DateTimeFormat(locale,{timeZone:zone,...options}).format(new Date(instant)).replace(/[\u00a0\u202f]/g,' ');
 
 export function bookingPerson(booking:OperationBooking,settings:OperatingSettings):Person{
-  const name=visibleText(booking.customer.name);
+  const name=oneLine(booking.customer.name)||'Customer';
   return {
     bookingId:booking.id,leadId:null,name,email:booking.customer.email,phone:booking.customer.phone,
     booking:{state:booking.state,start:new Date(booking.start).toISOString()},about:booking.reference+' · '+booking.serviceName,reference:booking.reference,
     values(language){
       const locale=localeFor(language,settings);
-      return {customerName:name,bookingReference:booking.reference,serviceName:booking.serviceName,
+      return {customerName:salutation(name,language),bookingReference:booking.reference,serviceName:booking.serviceName,
         slotDate:format(booking.start,settings.timezone,locale,{weekday:'long',year:'numeric',month:'long',day:'numeric'}),
         slotTime:format(booking.start,settings.timezone,locale,{hour:'numeric',minute:'2-digit'}),
         ...(booking.location?{location:booking.location}:{}),
@@ -116,11 +128,11 @@ export function bookingPerson(booking:OperationBooking,settings:OperatingSetting
   };
 }
 export function leadPerson(lead:OwnerOperations['leads'][number],operations:OwnerOperations,settings:OperatingSettings):Person{
-  const service=operations.services.find(item=>item.id===lead.serviceId)?.name,name=visibleText(lead.name);
+  const service=operations.services.find(item=>item.id===lead.serviceId)?.name,name=oneLine(lead.name)||'Customer';
   return {
     bookingId:null,leadId:lead.id,name,email:lead.email,phone:lead.phone,booking:null,
     about:'Enquiry'+(service?' · '+service:''),reference:null,
-    values:language=>({customerName:name,...(service?{serviceName:service}:{}),
+    values:language=>({customerName:salutation(name,language),...(service?{serviceName:service}:{}),
       ...(lead.requestedDate?{slotDate:format(lead.requestedDate+'T12:00:00Z','UTC',localeFor(language,settings),
         {weekday:'long',year:'numeric',month:'long',day:'numeric'})}:{})}),
   };
@@ -260,7 +272,7 @@ export async function checkContacts(context:ToolContext,view:BusinessView,words:
     ...contacts.emails.filter(email=>!ownEmails.includes(email.toLowerCase())),
     ...contacts.phones.filter(phone=>!ownPhones.some(own=>own.endsWith(digitsOf(phone).replace(/^0+/,'')))),
   ])];
-  const owner=context.ownerText.toLowerCase(),ownerDigits=contactsIn(context.ownerText).phones.map(digitsOf);
+  const owner=asRead(context.ownerText).toLowerCase(),ownerDigits=contactsIn(context.ownerText).phones.map(digitsOf);
   const refused=strange.filter(item=>!owner.includes(plainLink(item))&&!(ownerDigits.includes(digitsOf(item))&&digitsOf(item)!==''));
   if(refused.length)throw new CannotPropose('The text contains '+refused.join(', ')+', which is not a contact of this business. '+
     'Use only the contacts from the business details. If the owner wants this one, they have to type it themselves. If it is not meant as a link, put a space after the full stop.');
@@ -272,7 +284,7 @@ export async function composeMessages(context:ToolContext,request:MessageRequest
   const {channel}=request,view=request.view??context.planned,settings=await view.settings(),port=context.port.messages;
   const problem=channelProblem(view,settings,channel);
   if(problem||!port)throw new CannotPropose(problem??'Messages are not switched on.');
-  const language=request.language??languageOf(settings.locale),operations=await view.operations(),text=request.text.trim(),subject=request.subject?.trim()||null;
+  const language=request.language??languageOf(settings.locale),operations=await view.operations(),text=visibleText(request.text).trim(),subject=visibleText(request.subject??'').trim()||null;
   if(!text)throw new CannotPropose('Write the text of the message.');
   if(channel==='email'&&!subject)throw new CannotPropose('An email needs a subject.');
   if(channel==='sms'&&subject)throw new CannotPropose('A text message has no subject. Leave it out.');

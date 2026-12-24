@@ -66,3 +66,14 @@ describe('two cards about the same published form',()=>{
     expect(versions.find(version=>version.versionId===active)!.document.steps.map(step=>step.label)).toContain('What is the gate code?');
   });
 });
+
+it('keeps the words of customers away in every tool, once the provider has refused them',async()=>{
+  const business=await sampleBusiness('HOUSEKEEPING',NOW),talk=new PracticeConversation(business,AREAS),booking=business.state.bookings.find(item=>item.actions.includes('cancel'))!,{name}=booking.customer;
+  await talk.use('propose_message',{channel:'email',subject:'Tomorrow',text:'See you.',booking_ids:[booking.id]});
+  expect(JSON.stringify(await talk.use('get_proposals'))).toContain(name);
+  for(const [tool,input] of [['get_proposals',{}],['list_bookings',{}],['get_booking',{booking:booking.id}],['list_messages',{}]] as const){
+    const seen=await talk.use(tool,input,{withholdGuestText:true});
+    expect([tool,seen.failed]).toEqual([tool,false]);
+    expect([tool,JSON.stringify(seen).includes(name)]).toEqual([tool,false]);
+  }
+});

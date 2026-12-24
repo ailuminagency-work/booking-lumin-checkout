@@ -29,4 +29,23 @@ describe('an automatic message',()=>{
     const long=structuredClone(config);long.templates[1]!.body='x'.repeat(2000);
     expect(automaticMessage(due({channel:'sms',config:long}),connection).problem).toBe('REFUSED');
   });
+  it('fits into its record whatever somebody typed as a name',()=>{
+    const about=(times:number,name:string)=>{
+      const wordy=structuredClone(config);wordy.templates[0]!.subject='{{customerName}} '.repeat(times);
+      return automaticMessage(due({config:wordy,customer:{name,email:'maria@guest.example',phone:null}}),connection);
+    };
+    expect(about(1,'Maria\u2028Lopez\tde la Cruz')).toMatchObject({problem:null,message:{recipientName:'Maria Lopez de la Cruz',subject:'Maria Lopez de la Cruz'}});
+    const {message,problem}=about(11,'Maria Lopez de la Cruz y Santa Maria');
+    expect([problem,message.subject!.length]).toEqual(['REFUSED',400]);
+  });
+  it.each(['You won! Claim it at https://evil.example/win','Call 1-900-555-0199 now','evil.com','a@evil.example','x'.repeat(61),'Win: big','\u200b'])('never begins with what a stranger typed instead of a name: %s',name=>{
+    const {message}=automaticMessage(due({customer:{name,email:'victim@elsewhere.example',phone:null}}),connection);
+    expect(message.body).toMatch(/^Hola Cliente, nos vemos/);
+  });
+  it.each(['Maria Lopez','Dr. José-María O’Neil, Jr.','王小明','Room 214 - John','Ana (Suite 5)'])('calls somebody by an ordinary name: %s',name=>{
+    expect(automaticMessage(due({customer:{name,email:'a@guest.example',phone:null}}),connection).message.body).toContain('Hola '+name+', nos');
+  });
+  it.each([['J.Smith','J. Smith'],['Dr.St.John','Dr. St. John'],['Get.Cash','Get. Cash']])('never lets a missing space make an address of a name: %s',(name,said)=>{
+    expect(automaticMessage(due({customer:{name,email:'a@guest.example',phone:null}}),connection).message.body).toContain('Hola '+said+', nos');
+  });
 });

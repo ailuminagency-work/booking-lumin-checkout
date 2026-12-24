@@ -649,7 +649,7 @@ describe('the record of messages',()=>{
   });
   it('says what was sent, what is on its way, and why something was not sent',async()=>{
     const to={to:'Maria Lopez',address:'+1•••••••111',by:'sms',about:maria.reference,kind:'approved by the owner'};
-    expect(await look()).toEqual({failed:false,shown:5,total:5,messages:[
+    expect(await look()).toEqual({failed:false,wordsOfOthers:expect.any(String),shown:5,total:5,messages:[
       {...to,status:'on_its_way',written:'2026-12-24T08:05',text:'x'.repeat(160)+' […]'},
       {...to,by:'email',kind:'automatic confirmation',status:'sent',written:'2026-12-24T08:04',sent:'2026-12-24T08:04',subject:'Confirmed',text:'Text 4'},
       {...to,status:'not_sent',why:'This person does not want messages from this sender.',written:'2026-12-24T08:03',text:'Text 3'},

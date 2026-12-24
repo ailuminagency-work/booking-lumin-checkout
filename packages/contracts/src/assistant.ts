@@ -28,10 +28,11 @@ const words=z.string().min(1);
 /**
  * Removes what a reader cannot see: direction marks, zero-width characters and
  * hidden tags. Text that looks harmless on an approval card must be harmless.
- * Joiners stay, because emoji and some scripts need them.
+ * Joiners stay, because emoji and some scripts need them. Letters that look
+ * like nothing become a space, so that no name is there and yet empty.
  */
 export const visibleText=(value:string)=>
-  value.replace(/\r\n?|[\u2028\u2029]/g,'\n').replace(/(?![\u200c\u200d])\p{Cf}/gu,'');
+  value.replace(/\r\n?|[\u2028\u2029]/g,'\n').replace(/(?![\u200c\u200d])\p{Cf}/gu,'').replace(/[\u115f\u1160\u2800\u3164\uffa0]/g,' ');
 const printable=(value:string)=>!/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]|[\ud800-\udfff]/u.test(value);
 const prose=(max:number)=>z.string().max(max*2).transform(value=>visibleText(value).trim())
   .pipe(z.string().max(max).refine(printable,'Remove invalid characters.'));
@@ -175,7 +176,7 @@ export type StopAssistantTurn=z.infer<typeof StopAssistantTurn>;
 export const AssistantTurnStatus=z.enum(['running','completed','stopped','failed','interrupted']);
 export type AssistantTurnStatus=z.infer<typeof AssistantTurnStatus>;
 export const AssistantProblemCode=z.enum([
-  'MODEL_UNAVAILABLE','MODEL_BUSY','DECLINED','CUT_SHORT','TIME_LIMIT','USAGE_LIMIT','CONVERSATION_FULL','INTERRUPTED','INTERNAL',
+  'MODEL_UNAVAILABLE','MODEL_BUSY','DECLINED','CUT_SHORT','TIME_LIMIT','USAGE_LIMIT','DAILY_LIMIT','CONVERSATION_FULL','INTERRUPTED','INTERNAL',
 ]);
 export type AssistantProblemCode=z.infer<typeof AssistantProblemCode>;
 export const AssistantTurnProblem=z.strictObject({
@@ -278,6 +279,7 @@ export const AssistantProposal=z.strictObject({
   /** Counts up inside a conversation. The assistant refers to proposals as #1, #2 and so on. */
   number:count.min(1),
   area:AssistantArea,title:words,steps:z.array(AssistantProposalStep).min(1).max(ASSISTANT_LIMITS.stepsPerProposal),
+  /** Null when nothing is sent. Also on an old card, because the words and addresses are erased 90 days after it was made. */
   message:AssistantMessagePreview.nullable(),
   consequences:z.array(words).min(1),warnings:z.array(words),risk:AssistantRisk,
   evidence:z.strictObject({readAt:instant,items:z.array(words)}),
@@ -289,7 +291,7 @@ export const AssistantProposal=z.strictObject({
 }).refine(p=>(p.status==='applied')===(p.receipt!==null))
   .refine(p=>['waiting','expired'].includes(p.status)===(p.decidedAt===null))
   .refine(p=>!['stale','failed'].includes(p.status)||p.problem!==null)
-  .refine(p=>p.steps.some(step=>step.kind==='messages.send')===(p.message!==null));
+  .refine(p=>p.message===null?p.status!=='waiting'||!p.steps.some(step=>step.kind==='messages.send'):p.steps.some(step=>step.kind==='messages.send'));
 export type AssistantProposal=z.infer<typeof AssistantProposal>;
 /** Newest first. */
 export const AssistantProposals=z.strictObject({tenantId:id,proposals:z.array(AssistantProposal),nextCursor:words.nullable()});
@@ -308,6 +310,12 @@ export const AssistantDecision=z.strictObject({
    */
   outcome:z.enum(['applied','rejected','already_decided','stale','failed','expired','blocked','busy']),
   message:words,proposal:AssistantProposal,
+  /**
+   * The other cards of this conversation that still wait or were taken back
+   * now, because a decision can unlock some and end others. Replace them on the
+   * screen as well.
+   */
+  others:z.array(AssistantProposal),
 });
 export type AssistantDecision=z.infer<typeof AssistantDecision>;
 
@@ -397,7 +405,8 @@ export type CancelOutboundMessage=z.infer<typeof CancelOutboundMessage>;
 export type AssistantReplySpan={text:string;style:'plain'|'bold'|'code'};
 export type AssistantReplyBlock=
   |{type:'paragraph'|'heading';spans:AssistantReplySpan[]}
-  |{type:'list';ordered:boolean;items:AssistantReplySpan[][]};
+  /** `start` is the number of the first item, so render an ordered list with it. */
+  |{type:'list';ordered:boolean;start:number;items:AssistantReplySpan[][]};
 
 function spans(value:string):AssistantReplySpan[]{
   const result:AssistantReplySpan[]=[];
@@ -428,9 +437,10 @@ export function assistantReplyBlocks(reply:string):AssistantReplyBlock[]{
     else if(heading){flush();blocks.push({type:'heading',spans:spans(heading[1]!)});}
     else if(item){
       flush();
-      const ordered=item[2]!==undefined,last=blocks.at(-1);
-      if(last?.type==='list'&&last.ordered===ordered)last.items.push(spans(item[3]!));
-      else blocks.push({type:'list',ordered,items:[spans(item[3]!)]});
+      const ordered=item[2]!==undefined,number=Number(item[2]??1),last=blocks.at(-1);
+      // Numbers count on after details in between, and "24. Dezember" is a date.
+      if(last?.type==='list'&&last.ordered===ordered&&(!ordered||number===last.start+last.items.length))last.items.push(spans(item[3]!));
+      else blocks.push({type:'list',ordered,start:number,items:[spans(item[3]!)]});
     }else paragraph.push(row);
   }
   flush();

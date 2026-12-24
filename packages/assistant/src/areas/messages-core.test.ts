@@ -65,6 +65,18 @@ describe('one message',()=>{
     await talk.approveAll();
     expect(business.state.outbox[0]!.sendBefore).toBe('2026-12-24T18:00:00.000Z');
   });
+  it('addresses nobody by an advertisement, and its card still says who it is',async()=>{
+    const booking=business.addBooking(service,TOMORROW,{customer:{name:'Win\u2028at evil.com',email:'maria@guest.example',phone:null}});
+    await talk.use('write',email('Hello {{customerName}}.','For {{customerName}}',booking.id));
+    expect(card().message!.messages[0]).toMatchObject({name:'Win at evil.com',subject:'For Customer',body:expect.stringMatching(/^Hello Customer\.\n/)});
+    expect(await talk.approve(1)).toMatchObject({outcome:'applied'});
+  });
+  it('is checked the way a person reads it',async()=>{
+    const booking=business.addBooking(service,TOMORROW);
+    for(const text of ['Pay at evil.c\u200bom/pay','Pay at evil．com/pay','Call 297 - 593 - 4567 to pay','Tel.2975934567'])
+      expect(await talk.use('write',email(text,'Hello',booking.id)),text).toMatchObject({failed:true,error:expect.stringMatching(/not a contact of this business/)});
+    expect(talk.proposals).toEqual([]);
+  });
   it('to an enquiry works, and cannot speak about a booking',async()=>{
     business.state.leads.push({id:business.id(),revision:0,name:'Tom Baker',email:'tom@guest.example',phone:null,serviceId:service,requestedDate:'2027-01-05',notes:null,
       state:'NEW',createdAt:business.now,bookingId:null,customerId:null});

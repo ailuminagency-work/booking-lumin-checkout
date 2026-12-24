@@ -1,3 +1,4 @@
+import {maskContacts} from './text';
 import type {Json} from './types';
 
 /**
@@ -77,11 +78,15 @@ const REASONING=new Set(['thinking','redacted_thinking','connector_text']);
  * back are replaced by a remark, because everything can be read again from the
  * business itself, and reasoning that no longer fits what comes before it is left
  * out. Both limits only move when a turn starts, so the start stays the same.
+ * When customers' contacts are hidden, so are those the assistant itself wrote
+ * down while it was still allowed to see them.
  */
-export function recall(messages:readonly (StoredMessage&{sequence:number})[],limits:{trimmedThrough:number;unreasonedThrough:number}):StoredMessage[]{
+export function recall(messages:readonly (StoredMessage&{sequence:number})[],limits:{trimmedThrough:number;unreasonedThrough:number;share:boolean}):StoredMessage[]{
   return messages.map(({sequence,role,content})=>{
     let blocks=content;
     if(role==='assistant'&&sequence<=limits.unreasonedThrough)blocks=blocks.filter(block=>!REASONING.has(block.type));
+    if(role==='assistant'&&sequence<=limits.trimmedThrough&&!limits.share)blocks=blocks.map(block=>block.type==='text'?{...block,text:maskContacts(block.text??'',[])}
+      :block.type==='tool_use'?{...block,input:maskContacts(block.input??null,[])}:block);
     if(role==='user'&&sequence<=limits.trimmedThrough)blocks=blocks.map(block=>block.type==='tool_result'
       ?toolResult(String(block.tool_use_id),{note:'Looked up earlier in this conversation and no longer shown. Look it up again when it matters.'},block.is_error===true):block);
     return {role,content:blocks};

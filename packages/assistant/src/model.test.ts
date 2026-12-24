@@ -159,7 +159,7 @@ describe('when something goes wrong',()=>{
     const controller=new AbortController();
     const t=setup(new Response(new ReadableStream({start(c){
       c.enqueue(new TextEncoder().encode('event: message_start\ndata: '+JSON.stringify(start())+'\n\n'));
-      setTimeout(()=>controller.abort('stopped'),5);
+      setTimeout(()=>controller.abort('stopped'),40);
     }}),{status:200,headers:{'content-type':'text/event-stream'}}));
     await expect(t.ask(controller.signal)).rejects.toBe('stopped');
     // The provider reports output only at the end, so a stopped answer is counted by time.

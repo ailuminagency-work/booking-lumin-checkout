@@ -43,7 +43,7 @@ export class PracticeConversation {
     return this.proposals.filter(p=>chosen.has(p.id)).map(p=>p.number);
   }
   readonly host:TurnHost={
-    reserve:async units=>{if(this.spent+units>this.limit)return false;this.spent+=units;return true;},
+    reserve:async units=>{if(this.spent+units>this.limit)return 'USAGE_LIMIT';this.spent+=units;return null;},
     record:async step=>{
       this.steps.push(structuredClone(step));
       this.messages.push(...structuredClone(step.messages) as StoredMessage[]);
@@ -72,7 +72,7 @@ export class PracticeConversation {
     this.messages.push({role:'user',content:[text(words)]},fromServer('Now: '+this.business.now));
     return runTurn({
       model,system:'You are the assistant.',tools,schemas:modelTools(tools),kinds:this.kinds,history:this.messages,contextTokens:0,port,host:this.host,
-      mode:'act',label:'practice',ownerText:this.ownerText,shareContactDetails:false,withholdGuestText:false,linkOrigins:[],
+      mode:'act',label:'practice',ownerText:this.ownerText,shareContactDetails:false,withholdGuestText:false,sources:[],linkOrigins:[],
       now,newId:this.newId,deadline:now().getTime()+TURN_LIMITS.milliseconds,signal:new AbortController().signal,...over,
     });
   }

@@ -70,7 +70,7 @@ const answers=(step:number)=>talk.steps[step]!.messages[0]!.content.map(b=>({id:
 describe('a turn',()=>{
   it('answers and leaves a history that can be continued',async()=>{
     const outcome=await ask(say('You sell ','three services.'));
-    expect(outcome).toEqual({status:'completed',problem:null,reply:'You sell three services.',question:false,activities:[],declined:false,sources:[],overflow:false});
+    expect(outcome).toEqual({status:'completed',problem:null,reply:'You sell three services.',question:false,activities:[],declined:false,overflow:false});
     expect(shown()).toBe(outcome.reply);
     valid(talk.messages);
   });
@@ -133,9 +133,24 @@ describe('tool calls',()=>{
     expect((await once(call('a','huge')))[0]).toMatchObject({failed:true,data:{error:expect.stringMatching(/too much at once/)}});
   });
   it('masks contact details and removes invisible characters in what customers wrote',async()=>{
-    expect((await once(call('a','guests')))[0]!.data).toEqual({note:'Call 30•••••234 now',email:'a•••@guest.example'});
+    expect((await once(call('a','guests')))[0]!.data).toEqual({note:'Call •••••••234 now',email:'a•••@guest.example',wordsOfOthers:expect.any(String)});
     await talk.ask('Again',scriptedModel({content:[call('b','guests')]},say('Ok.')),{withholdGuestText:true,shareContactDetails:true});
     expect(JSON.stringify(talk.messages)).toContain('(withheld)');
+  });
+  it('hides the contacts of customers wherever a tool leaves them, but not what is known anyway',async()=>{
+    const leaky:AreaModule={kinds:[],tools:[defineTool({name:'leak',description:'',input:z.strictObject({text:z.string().optional()}),access:'read',area:'catalog',available:()=>true,label:()=>'',
+      run:async({text:mine})=>({kind:'result',data:{to:'Maria 305 555 0111',said:'We reach you at ana@guest.example or '+(mine??''),own:'hello@sunny.example, +1 305 555 0100',typed:'+297 593 1234'}})})]};
+    talk=new PracticeConversation(new PracticeBusiness('HOUSEKEEPING'),[leaky]);
+    talk.ownerText='His number is 00297 593 1234';
+    const hidden={to:'Maria •••••••111',said:'We reach you at a•••@guest.example or tom@guest.example',own:'hello@sunny.example, +1 305 555 0100',typed:'+297 593 1234'};
+    expect(await talk.use('leak',{text:'tom@guest.example'})).toMatchObject(hidden);
+    expect(await talk.use('leak',{},{shareContactDetails:true})).toMatchObject({to:'Maria 305 555 0111'});
+  });
+  it('says on a card whose words were read before, also in an earlier answer',async()=>{
+    await talk.ask('Any news?',scriptedModel({content:[call('a','guests')]},say('Two.')));
+    expect(talk.steps.at(-1)!.sources).toEqual(['notes of customers']);
+    await talk.use('propose_thing',{name:'Boat'},{sources:talk.steps.at(-1)!.sources});
+    expect(talk.proposal(1).card.evidence.items).toEqual(['Written after reading notes of customers. Check that this is what you asked for.']);
   });
   it('proposes nothing when the owner only asked for explanations',async()=>{
     await talk.ask('Explain',scriptedModel({content:[call('a','propose_thing',{name:'Boat'})]},say('No.')),{mode:'explain'});
@@ -219,7 +234,7 @@ describe('proposals',()=>{
 describe('a turn that does not end normally',()=>{
   it('throws a declined answer away completely and marks the turn',async()=>{
     const outcome=await ask({content:[text('First step.'),call('a','guests')]},{content:[text('Something half finished')],stop:'declined'});
-    expect(outcome).toMatchObject({status:'failed',problem:'DECLINED',declined:true,reply:'First step.',sources:['notes of customers']});
+    expect(outcome).toMatchObject({status:'failed',problem:'DECLINED',declined:true,reply:'First step.'});
     expect(shown()).toBe('First step.');
     expect(JSON.stringify(talk.messages)).not.toContain('half finished');
   });
@@ -300,8 +315,8 @@ describe('the stored history',()=>{
     const all=[...start,{role:'assistant' as const,content:[thinking,call('a','look')]},{role:'user' as const,content:[toolResult('a',{big:'data'})]},
       {role:'assistant' as const,content:[thinking,text('Answer.')]},{role:'user' as const,content:[text('More')]},{role:'assistant' as const,content:[thinking,text('Yes.')]}]
       .map((message,index)=>({...message,sequence:index+1}));
-    expect(recall(all,{trimmedThrough:0,unreasonedThrough:0})).toEqual(all.map(({sequence:_,...message})=>message));
-    const short=recall(all,{trimmedThrough:4,unreasonedThrough:5});
+    expect(recall(all,{trimmedThrough:0,unreasonedThrough:0,share:true})).toEqual(all.map(({sequence:_,...message})=>message));
+    const short=recall(all,{trimmedThrough:4,unreasonedThrough:5,share:true});
     valid(short);
     expect(JSON.stringify(short)).not.toContain('big');
     expect(short.map(m=>m.content.filter(b=>b.type==='thinking').length)).toEqual([0,0,0,0,0,0,1]);
