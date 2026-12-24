@@ -68,7 +68,7 @@ export function describe(error:unknown):string{
   if(error instanceof ZodError)return 'ZodError at '+error.issues.slice(0,3).map(issue=>issue.path.join('.')||'the top').join(', ').slice(0,200);
   return error instanceof Error?[error.name,(error as {code?:unknown}).code,/^[A-Z][A-Z_]+(?: [\w.]+)?$/.test(error.message)?error.message:''].filter(Boolean).join(' '):'unknown';
 }
-export interface ApprovalEvent {event:'assistant_approval_failed';proposalId:string;kinds:string[];error:string}
+export interface ApprovalEvent {event:'assistant_approval_failed'|'assistant_check_failed';proposalId:string;kinds:string[];error:string}
 
 export function createApprovals(options:{
   pool:Pool;kinds:Kinds;messaging:Messaging|null;
@@ -95,7 +95,10 @@ export function createApprovals(options:{
     }
   }
 
-  /** What was written on top of a rejected proposal and says something else without it. Whatever stays is checked again when it is approved. */
+  /**
+   * What was written while a proposal counted that is not applied now, and says something else without it. Whatever stays is
+   * checked again when it is approved, so nothing that goes wrong here may keep the owner from rejecting something.
+   */
   async function withoutIt(scope:Scope,rejected:ProposalRow,before:readonly ProposalRow[]):Promise<Set<string>>{
     const {client,actor,tenant}=scope,nested=nestedPool(client),states=before.map(stateOf);
     const own:Run=async work=>{await client.query('set local role lumin_assistant');return work(scope);};
@@ -104,7 +107,7 @@ export function createApprovals(options:{
       const unfit=await unfitWithout(rejected.id,states,realView(completePort(options.owner(nested,actor,tenant),own,messaging)),kinds);
       return new Set([...unfit,...dependentsOf(states.filter(item=>unfit.includes(item.id)).flatMap(item=>item.creates),states.filter(item=>item.id!==rejected.id))]);
     }catch(error){
-      if(!nested.failure&&!(error as {code?:unknown}|null)?.code)throw error;
+      if(!nested.failure&&!(error as {code?:unknown}|null)?.code)options.report?.({event:'assistant_check_failed',proposalId:rejected.id,kinds:rejected.steps.map(step=>step.kind),error:describe(error)});
       await client.query('rollback to savepoint look');
       return new Set();
     }finally{await client.query('set local role lumin_assistant');}
@@ -124,23 +127,26 @@ export function createApprovals(options:{
       return {outcome,message,proposal:proposalOf(now.find(row=>row.id===input.proposalId)!,now),
         others:now.filter(row=>row.id!==input.proposalId&&waited.has(row.id)).map(row=>proposalOf(row,now))};
     };
-    const dependents=dependentsOf(target.creates,before.filter(row=>row.id!==target.id));
-    const row=(await lockProposals(scope,[target.id,...dependents])).find(item=>item.id===target.id)!;
+    const needing=(rows:readonly ProposalRow[])=>dependentsOf(target.creates,rows.filter(row=>row.id!==target.id));
+    const row=(await lockProposals(scope,[target.id,...needing(before)])).find(item=>item.id===target.id)!;
     if(row.status==='expired')return done('expired','This proposal was not decided in time. Ask your assistant to prepare it again.');
     if(row.status!=='waiting')return done('already_decided','This was decided before. Nothing was done now.');
     // The owner approves exactly what was on the screen, and exactly that is stored.
     if(input.digest!==row.digest||digestOf({id:row.id,view:row.view,steps:row.steps,expiresAt:row.expires_at.toISOString()})!==row.digest)throw new AssistantRefused('STALE');
+    // Read under the lock, because a card that was stored while this waited for it may need it as well.
+    const all=await proposalRows(scope,conversationId),dependents=needing(all);
+    for(const other of all)if(other.status==='waiting')waited.add(other.id);
 
     if(input.decision==='reject'){
       await client.query(`update lumin.assistant_proposals set status='rejected',decided_at=clock_timestamp(),decided_by=$2 where id=$1`,[row.id,actor]);
       await withdraw(scope,dependents,'It needs #'+row.number+', which was rejected.');
       await client.query(`select lumin.assistant_audit('rejected',$1)`,[row.id]);
-      const unfit=await withoutIt(scope,row,before);
-      await withdraw(scope,unfit,'It was written for what #'+row.number+' would have changed, which was rejected.');
-      return done('rejected',rejectedMessage(before.filter(item=>dependents.has(item.id)||unfit.has(item.id))));
+      const unfit=await withoutIt(scope,row,all);
+      await withdraw(scope,unfit,'It no longer fits without #'+row.number+', which was rejected.');
+      return done('rejected',rejectedMessage(all.filter(item=>dependents.has(item.id)||unfit.has(item.id))));
     }
 
-    const all=await proposalRows(scope,conversationId),blockers=blockersOf(row,all);
+    const blockers=blockersOf(row,all);
     if(blockers.length)return done('blocked','Decide on '+numbers(blockers)+' first.');
     const bookings=new Set(row.steps.flatMap(step=>kindOf(kinds,step.kind).booking?.(step.command)??[]));
     if(bookings.size>1)throw new Error('SEVERAL_BOOKINGS_IN_ONE_PROPOSAL');
@@ -161,6 +167,7 @@ export function createApprovals(options:{
       const status=problem.code==='STALE'?'stale':'failed';
       await client.query('update lumin.assistant_proposals set status=$2,problem=$3::jsonb,decided_at=clock_timestamp(),decided_by=$4 where id=$1',[row.id,status,JSON.stringify(problem),actor]);
       await withdraw(scope,dependents,'It needs #'+row.number+', which could not be applied.');
+      await withdraw(scope,await withoutIt(scope,row,all),'It no longer fits without #'+row.number+', which could not be applied.');
       return done(status,problem.message);
     }
     await client.query('set local role lumin_assistant');

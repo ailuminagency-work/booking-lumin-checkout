@@ -286,6 +286,11 @@ await check('an approval that fails leaves nothing behind, and says why',async()
     assert.deepEqual([later.status,later.problem!.message],['withdrawn','It needs #'+proposal.number+', which could not be applied.']);
   }
   assert.deepEqual(reports.map(event=>(event as {error:string}).error),['Error SOMETHING_BROKE','error 23514']);
+  // What counted on it says something else now, and what did not stays.
+  const {id:gate}=await as(scope=>saveNote(scope,{id:randomUUID(),revision:0,title:'Door',body:'code 0'},'owner')),door=(body:string)=>({kind:'notes.save',command:{id:gate,title:'Door',body}});
+  const broken=await draft(run!,[door('code 1'),place('Ghost','refuse')]),onTop=await draft(run!,[door('code 2')]),apart=await draft(run!,[note('Apart')]);
+  assert.deepEqual((await decide(broken)).others.map(item=>[item.number,item.status,item.problem?.message]),
+    [[onTop.number,'withdrawn','It no longer fits without #'+broken.number+', which could not be applied.'],[apart.number,'waiting',undefined]]);
   // Somebody else has changed the note after the owner saw the card.
   const saved=await as(scope=>saveNote(scope,{id:randomUUID(),revision:0,title:'Gate',body:'1234'},'owner'));
   const change=await draft(run!,[{kind:'notes.save',command:{id:saved.id,title:'Gate',body:'9999'}}]);
@@ -346,6 +351,8 @@ await check('proposals wait for each other, are replaced, taken back, rejected a
     onWrong=await draft(run!,[note('on it')],null,null,{needs:wrong.creates});
   const corrected=await draft(run!,[{...place('Pier 9'),id:old.creates[0]}],'dock',old.id,{},[wrong.id]);
   assert.deepEqual(corrected.withdrawn,[wrong.number,onWrong.number]);
+  const inTheList=async(id:string)=>(await as(scope=>listProposals(scope,{waiting:true,cursor:null}))).proposals.find(item=>item.id===id)!.waitingFor.map(item=>item.number);
+  assert.deepEqual(await inTheList(later.id),[corrected.number]);
   assert.deepEqual([(await decide(later)).message,(await decide(wrong)).outcome],['Decide on #'+corrected.number+' first.','already_decided']);
   assert.deepEqual([(await decide(corrected)).outcome,(await decide(later)).outcome],['applied','applied']);
   const [first,second,third]=[await draft(run!,[place('Pier 3')]),await draft(run!,[place('Pier 4')]),await draft(run!,[place('Pier 5')])];
@@ -359,7 +366,11 @@ await check('proposals wait for each other, are replaced, taken back, rejected a
   await sql(`alter table lumin.assistant_proposals disable trigger assistant_proposals_decided_once`);
   await sql(`update lumin.assistant_proposals set expires_at=clock_timestamp()-interval '1 second' where id=$1`,[third.id]);
   await sql(`alter table lumin.assistant_proposals enable trigger assistant_proposals_decided_once`);
+  // Nobody can decide it any more, so what was written after it is free, also before anybody has marked it.
+  const free=await draft(run!,[note('free')],null,null,{after:[third.id]});
+  assert.deepEqual([await inTheList(free.id),(await as(scope=>readProposal(scope,free.id))).waitingFor,(await as(scope=>readProposal(scope,third.id))).status],[[],[],'expired']);
   assert.equal((await decide(third)).outcome,'expired');
+  assert.equal((await decide(free)).outcome,'applied');
   const rows=await as(scope=>proposalRows(scope,run!.conversationId)),status=(id:string)=>rows.find(row=>row.id===id)!.status;
   assert.deepEqual([first,second,third,a,b,c].map(item=>status(item.id)),['rejected','withdrawn','expired','withdrawn','withdrawn','withdrawn']);
   assert.deepEqual((await as(scope=>readTurn(scope,run!.turnId))).proposals.filter(p=>p.status==='waiting').map(p=>p.number),[]);
@@ -375,6 +386,20 @@ await check('rejecting a change takes back what was written on top of it, and no
   const {outcome,message,others}=await decide(first,'reject');
   assert.deepEqual([outcome,message,others.map(item=>[item.number,item.status])],['rejected','Rejected. #3 needed it and was taken back.',[[3,'withdrawn'],[4,'waiting']]]);
   await finish(run!);
+});
+await check('an answer that corrects a card or takes it back also brings the one that waited for it',async()=>{
+  const earlier=(await begin()).run!,first=await draft(earlier,[place('Dock 1')],'dock'),later=await draft(earlier,[note('Later')],null,null,{after:[first.id]});
+  await finish(earlier);
+  const run=(await begin({conversationId:earlier.conversationId})).run!;
+  const seen=async()=>(await as(scope=>readTurn(scope,run.turnId))).proposals.map(item=>[item.number,item.status,item.waitingFor.map(({number})=>number)]);
+  assert.deepEqual(await seen(),[]);
+  const better=await draft(run,[{...place('Dock 2'),id:first.creates[0]}],'dock',first.id);
+  assert.deepEqual(await seen(),[[first.number,'withdrawn',[]],[later.number,'waiting',[better.number]],[better.number,'waiting',[]]]);
+  await as(scope=>withdrawProposal(scope,run,better.number));
+  assert.deepEqual(await seen(),[[first.number,'withdrawn',[]],[later.number,'waiting',[]],[better.number,'withdrawn',[]]]);
+  assert.equal((await decide(later)).outcome,'applied');
+  await finish(run);
+  await sql(`update lumin.assistant_turns set started_at=started_at-interval '2 minutes'`);
 });
 await check('a card is not stored when what it was written for is approved at the same moment',async()=>{
   const {run}=await begin(),first=await draft(run!,[place('Quay 1')],'quay'),{prepared}=await draft(run!,[note('about the quay')]);
@@ -458,6 +483,12 @@ await check('lists are read page by page without gaps',async()=>{
   // All of them still wait and count already, for the business and for each person. Another business has its own count.
   const left=(scope:Scope)=>messagesLeft(scope,'email',['g3@guest.example','nobody@guest.example'],messaging,messaging.limits);
   assert.deepEqual([await as(left),await as(left,B.actors[0]!,B.tenant)],[{business:20,people:[1,5]},{business:120,people:[5,5]}]);
+  // The owner reads who refused a message: the sending service, or nobody, because the words could not be used.
+  await sql(`do $$ begin set local session_replication_role=replica; update lumin.outbound_messages set state='failed',problem='REFUSED',address=null,attempts=1,
+    finished_at=clock_timestamp(),provider=case recipient_name when 'Guest 3 0' then 'resend' end where recipient_name in ('Guest 3 0','Guest 3 1'); end $$`);
+  const why=(await as(scope=>listOutbound(scope,{limit:100}))).messages.flatMap(({recipient,problem})=>problem?[[recipient.name,problem.message]]:[]).sort();
+  assert.deepEqual(why.map(([name])=>name),['Guest 3 0','Guest 3 1']);
+  assert.match(why[0]![1]!,/sending service refused/);assert.match(why[1]![1]!,/settings of your automatic messages cannot be used/);
 });
 
 console.log('PASS assistant records and approvals: '+passed.length+' checks\n - '+passed.join('\n - '));

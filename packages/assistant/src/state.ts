@@ -2,7 +2,7 @@ import type {
   AssistantNote,NotificationPlannerReceipt,OperatingSettings,OwnerCalendar,OwnerInventory,OwnerOperations,
 } from '@lumin/contracts';
 import type {JourneyDocument,OwnerJourney,WebsiteWorkspace} from '@lumin/workflow';
-import {bindingOf} from './binding';
+import {sameBinding} from './binding';
 import {kindOf,type Kinds,type Projection} from './kinds';
 import type {BusinessSnapshot,FormStatus,PlannedStep,ReadPort,WritePort} from './types';
 
@@ -99,6 +99,8 @@ export function remembering(port:WritePort):{port:WritePort;after():Known|null}{
   }};
 }
 
+/** Kinds of steps after which a published form may no longer fit. */
+export const mayUnpublish=({kind}:Pick<PlannedStep,'kind'>)=>/^(settings|inventory|calendar)\./.test(kind);
 /**
  * The business as it will look once these steps are applied. Proposals are
  * drafted and checked against this, so a tour can use a boat that was proposed a
@@ -115,17 +117,22 @@ export function plannedView(real:BusinessView,steps:readonly PlannedStep[],kinds
     }
     return value;
   }
+  const calendars=new Map<string,{of:OwnerCalendar;then:Promise<OwnerCalendar>}>();
+  // Every published form asks for the same one, so it is only worked out once.
   const calendar=async(date?:string|null,days?:1|7)=>{
-    const value=await real.calendar(date,days);
-    return fold(Promise.resolve({...value,inventory:await fold(Promise.resolve(value.inventory),'inventory')}),'calendar');
+    const value=await real.calendar(date,days),key=date+':'+days,kept=calendars.get(key);
+    if(kept?.of===value)return kept.then;
+    const then=fold(fold(Promise.resolve(value.inventory),'inventory').then(inventory=>({...value,inventory})),'calendar');
+    calendars.set(key,{of:value,then});
+    return then;
   };
   const about=(step:PlannedStep,serviceId:string)=>(step.command as {serviceId?:string}).serviceId===serviceId;
   /** Whether the version that would be live then still fits the offering, its units and its hours. */
   async function stillCurrent(serviceId:string):Promise<boolean>{
     const last=steps.map(step=>(step.kind==='journey.publish'||step.kind==='journey.rollback')&&about(step,serviceId)).lastIndexOf(true);
-    if(!steps.slice(last+1).some(step=>/^(settings|inventory|calendar)\./.test(step.kind)))return true;
+    if(!steps.slice(last+1).some(mayUnpublish))return true;
     const base=last<0?real:plannedView(real,steps.slice(0,last+1),kinds);
-    return bindingOf(await base.calendar(),serviceId)===bindingOf(await calendar(),serviceId);
+    return sameBinding(await base.calendar(),await calendar(),serviceId);
   }
   return {
     has:part=>real.has(part),

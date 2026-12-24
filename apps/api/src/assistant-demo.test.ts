@@ -56,6 +56,18 @@ describe('the demo for front-end developers',()=>{
     expect(kept.map(card=>[card.conversationId,card.turnId,card.status]).sort()).toEqual([first,...later].map(card=>[null,null,card===first?'rejected':'withdrawn']).sort());
     expect(await assistant.decide(tenantId,kept[0]!,'approve')).toMatchObject({outcome:'already_decided',message:'The conversation of this proposal was deleted.'});
   });
+  it('names a conversation, keeps the author of a note and takes a repeated request like the server',async()=>{
+    const {tenantId}=tenants('in business')[0]!,note={id:crypto.randomUUID(),revision:0,title:'Pier',body:'We leave from pier 5.'},stored=({notes}:{notes:{id:string}[]})=>notes.filter(({id})=>id===note.id);
+    for(let time=0;time<2;time++)expect(stored(await assistant.saveNote(tenantId,note))).toMatchObject([{revision:1,source:'owner'}]);
+    await expect(assistant.saveNote(tenantId,{...note,body:'We leave from pier 6.'})).rejects.toMatchObject({reason:'STALE'});
+    expect(stored(await assistant.saveNote(tenantId,{...note,revision:1,body:'We leave from pier 6.'}))).toMatchObject([{revision:2,source:'owner'}]);
+    for(let time=0;time<2;time++)expect(stored(await assistant.deleteNote(tenantId,{id:note.id,revision:2}))).toEqual([]);
+    // The browser shows the title before the server has given it, and it does not change then.
+    const titles=new Set<string>(),{conversation}=await assistant.send(tenantId,{mode:'act',input:{kind:'message',text:'What is the weather tomorrow afternoon at the pier  where our boats leave?\nAnd on Friday?'}},{onChange:live=>titles.add(live.conversation.title)});
+    expect([...titles]).toEqual(['What is the weather tomorrow afternoon at the pier where…']);
+    for(let time=0;time<2;time++)await assistant.deleteConversation(tenantId,conversation.id);
+    expect((await assistant.conversations(tenantId)).conversations.some(({id})=>id===conversation.id)).toBe(false);
+  });
   it('explains itself when it is asked something else, and at its own address',async()=>{
     const {tenantId}=tenants('in business')[0]!;
     expect((await ask(tenantId,'What is the weather?')).turn.reply).toMatch(/I am a test script/);

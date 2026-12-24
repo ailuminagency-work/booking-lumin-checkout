@@ -50,6 +50,8 @@ class Feed {
       this.send({type:'proposal',turnId:this.view.turn.id,proposal});
     }
   }
+  /** Cards that the owner has decided on, or that wait for others now, as far as this answer shows them. */
+  decided(cards:TurnView['proposals']){this.proposals(cards.filter(card=>card.turnId===this.view.turn.id||this.view.proposals.some(({id})=>id===card.id)));}
   end(view:TurnView|null){
     this.send(view&&{type:'done',...view});
     this.listeners.clear();
@@ -249,7 +251,7 @@ export function createAssistantService(options:AssistantServiceOptions){
     async decide(actor:string,tenant:string,input:DecideAssistantProposal):Promise<AssistantDecision>{
       const decision=await records(actor,tenant).decide(input);
       // An answer that is still being written shows its cards. It must not go on saying that this one waits.
-      for(const proposal of [decision.proposal,...decision.others])if(proposal.turnId)live.get(tenant+proposal.turnId)?.feed.proposals([proposal]);
+      for(const {feed} of live.values())feed.decided([decision.proposal,...decision.others]);
       return {tenantId:tenant,...decision};
     },
 

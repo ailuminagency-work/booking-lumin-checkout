@@ -249,8 +249,14 @@ export async function readTurn(scope:Scope,turnId:string):Promise<TurnView>{
     row=(await find())!;
   }
   const conversation=await readConversation(scope,row.conversation_id),proposals=await proposalRows(scope,row.conversation_id);
-  // A withdrawal by a later turn changes a proposal of an earlier one.
-  return {conversation,turn:turnOf(row),proposals:proposals.filter(p=>p.turn_id===row!.id||p.withdrawn_during===row!.id).map(p=>proposalOf(p,proposals))};
+  return {conversation,turn:turnOf(row),proposals:changedBy(row.id,proposals).map(p=>proposalOf(p,proposals))};
+}
+/** What an answer created or took back, and what waited for something it took back: that one may be free now, or wait for the correction. */
+export function changedBy(turnId:string,all:readonly ProposalRow[]):ProposalRow[]{
+  const back=all.filter(p=>p.withdrawn_during===turnId),created=new Set(back.flatMap(p=>p.creates));
+  // What waited for the first version of a card waits for its correction, see `blockersOf`.
+  const gone=new Set(back.flatMap(p=>all.flatMap(other=>other===p||p.ref&&other.ref===p.ref?[other.id]:[])));
+  return all.filter(p=>p.turn_id===turnId||back.includes(p)||p.status==='waiting'&&(p.after.some(id=>gone.has(id))||p.needs.some(id=>created.has(id))));
 }
 /** Newest turns last. `before` is the first turn number of the page that is already shown. */
 export async function readTranscript(scope:Scope,id:string,before:number|null):Promise<{conversation:AssistantConversation;turns:AssistantTurn[];proposals:AssistantProposal[];hasEarlier:boolean}>{
@@ -321,7 +327,7 @@ export interface StartOptions {
 }
 export const titleOf=(message:string)=>{
   const line=message.split('\n')[0]!.replace(/\s+/g,' ').trim();
-  return line.length<=60?line:line.slice(0,60).replace(/\s+\S*$/,'')+'…';
+  return line.length<=60?line:line.slice(0,60).replace(/\s+\S*$|[\ud800-\udbff]$/,'')+'…';
 };
 
 /**
@@ -461,11 +467,12 @@ export const stateOf=(row:ProposalRow):ProposalState=>({
   id:row.id,number:row.number,title:row.view.title,ref:row.ref,createdAt:iso(row.created_at),status:isExpired(row)?'expired':row.status,
   steps:row.steps,shown:row.view.steps,creates:row.creates,needs:row.needs,after:row.after,objects:row.objects,problem:row.problem?.message??null});
 export function proposalOf(row:ProposalRow,all:readonly ProposalRow[]):AssistantProposal{
-  const {view}=row;
+  // One that has run out cannot be decided any more, so nothing waits for it.
+  const {view}=row,open=all.filter(other=>!isExpired(other));
   return AssistantProposal.parse({
     id:row.id,conversationId:row.conversation_id,turnId:row.conversation_id&&row.turn_id,number:row.number,area:view.area,title:view.title,steps:view.steps,message:view.message,
     consequences:view.consequences,warnings:view.warnings,risk:view.risk,evidence:view.evidence,
-    waitingFor:isExpired(row)?[]:blockersOf(row,all).map(({id,number})=>({id,number})),
+    waitingFor:isExpired(row)?[]:blockersOf(row,open).map(({id,number})=>({id,number})),
     digest:row.digest,status:isExpired(row)?'expired':row.status,createdAt:iso(row.created_at),expiresAt:iso(row.expires_at),decidedAt:at(row.decided_at),
     receipt:row.receipt,problem:row.problem});
 }
@@ -476,7 +483,8 @@ export async function listProposals(scope:Scope,filter:{waiting:boolean;cursor:s
   const [before,id]=readCursor(filter.cursor),{client}=scope;
   const rows=(await client.query(PROPOSAL+` where ($1::timestamptz is null or (p.created_at,p.id)<($1::timestamptz,$2::uuid))
     and (not $3 or p.status='waiting' and p.expires_at>clock_timestamp()) order by p.created_at desc,p.id desc limit $4`,[before,id,filter.waiting,PAGE+1])).rows as ProposalRow[];
-  const page=rows.slice(0,PAGE),others=(await client.query(PROPOSAL+` where p.status='waiting' and p.conversation_id=any($1::uuid[])`,
+  // A withdrawn one still tells which correction has taken its place in the order.
+  const page=rows.slice(0,PAGE),others=(await client.query(PROPOSAL+` where p.status in ('waiting','withdrawn') and p.conversation_id=any($1::uuid[])`,
     [[...new Set(page.flatMap(row=>row.conversation_id??[]))]])).rows as ProposalRow[];
   return {proposals:page.map(row=>proposalOf(row,others.filter(other=>other.conversation_id===row.conversation_id))),
     nextCursor:rows.length>PAGE?cursorOf(page.at(-1)!):null};
@@ -557,10 +565,13 @@ const OUTBOX:Record<string,string>={
   BOOKING_CHANGED:'The booking changed before this message was sent, so it would have been wrong.',LIMIT_REACHED:'The limit for messages per day was reached.',
   CANCELLED:'You cancelled this message.',NOT_ALLOWED:'Booking Lumin does not send this message: texts to this country are not possible, or sending is stopped for this business. Support knows more.',
 };
+/** Without a provider nobody was asked: the saved words or language cannot be used. */
+const whyNot=({problem,provider}:Record<string,any>)=>problem==='REFUSED'&&!provider
+  ?'Nothing was sent, because the settings of your automatic messages cannot be used. Choose their language and words again.':OUTBOX[problem];
 const outboundOf=(row:Record<string,any>)=>OutboundMessage.parse({
   id:row.id,proposalId:row.proposal_id,bookingId:row.booking_id,leadId:row.lead_id,automatic:row.automatic===null?null:row.automatic==='confirmation'?'confirmation':'reminder',
   channel:row.channel,recipient:{name:row.recipient_name,addressHint:row.address_hint},subject:row.subject,body:row.body,status:row.state,
-  problem:row.problem&&{code:row.problem,message:OUTBOX[row.problem]},createdAt:iso(row.created_at),sendBefore:iso(row.send_before),
+  problem:row.problem&&{code:row.problem,message:whyNot(row)},createdAt:iso(row.created_at),sendBefore:iso(row.send_before),
   sentAt:row.state==='sent'?iso(row.finished_at):null});
 export async function listOutbound({client}:Scope,filter:{bookingId?:string|undefined;cursor?:string|null;limit?:number}):Promise<{messages:OutboundMessage[];nextCursor:string|null}>{
   const [before,id]=readCursor(filter.cursor??null),limit=filter.limit??PAGE;

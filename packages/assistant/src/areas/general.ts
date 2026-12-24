@@ -18,7 +18,7 @@ export const general:AreaModule={
         return {kind:'result',data:{proposals:chosen.map(p=>({p,first:blockersOf(p,proposals).map(other=>other.number)})).map(({p,first})=>({
           number:p.number,title:p.title,...(p.ref?{ref:p.ref}:{}),
           status:p.status==='waiting'?waiting.some(w=>w.id===p.id)?'waiting for the owner':'waiting for something that no longer exists':p.status,
-          ...(first.length?{decidedAfter:first}:{}),...(p.problem?{reason:p.problem}:{}),...(p.status==='waiting'&&p.creates.length?{temporaryIds:p.creates}:{}),
+          ...(first.length?{decidedAfter:first}:{}),...(p.problem?{reason:p.problem}:{}),...(p.status==='waiting'&&p.creates.length?{temporaryIds:p.creates.map((id,index)=>p.ref?'ref:'+p.ref+(index?'.'+(index+1):''):id)}:{}),
           ...(Object.keys(p.objects).length?{createdIds:Object.values(p.objects)}:{}),
         })),...(input.numbers||proposals.length<=30?{}:{earlier:proposals.length-30})}};
       },

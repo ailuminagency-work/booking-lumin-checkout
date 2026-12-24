@@ -104,18 +104,22 @@ export class PracticeConversation {
       if(error instanceof BusyBusiness)return {outcome:'busy',message:'A customer is booking this right now.'};
       const stale=error instanceof StaleProposal;
       if(!stale&&!(error instanceof RefusedProposal)&&!(error as {code?:string}).code)throw error;
-      const message=(error as Error).message;
+      const message=(error as Error).message,before=this.proposals;
       set({status:stale?'stale':'failed',problem:message});
-      this.end(dependentsOf(proposal.creates,this.proposals),'withdrawn','Needs #'+number+'.');
+      await this.takeBack(proposal,before,'Needs #'+number+'.');
       return {outcome:stale?'stale':'failed',message};
     }
   }
   async reject(number:number){
-    const proposal=this.proposal(number),before=this.proposals,take=(ids:Iterable<string>)=>this.end(ids,'withdrawn','Needs #'+number+', which was rejected.');
-    take(dependentsOf(proposal.creates,this.proposals));
+    const proposal=this.proposal(number),before=this.proposals;
     this.end([proposal.id],'rejected');
+    await this.takeBack(proposal,before,'Needs #'+number+', which was rejected.');
+  }
+  /** What needs a proposal that is not applied, and what was written while it counted and says something else without it. */
+  private async takeBack(proposal:StoredProposal,before:readonly StoredProposal[],why:string){
+    this.end(dependentsOf(proposal.creates,this.proposals),'withdrawn',why);
     const unfit=await unfitWithout(proposal.id,before,realView(this.business.port()),this.kinds);
-    take([...unfit,...dependentsOf(before.filter(other=>unfit.includes(other.id)).flatMap(other=>other.creates),before)]);
+    this.end([...unfit,...dependentsOf(before.filter(other=>unfit.includes(other.id)).flatMap(other=>other.creates),before)],'withdrawn',why);
   }
   /** Approves everything that waits, whatever has to come first first. Throws at the first one that is not applied. */
   async approveAll(){

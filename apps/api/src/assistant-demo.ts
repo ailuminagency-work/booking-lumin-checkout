@@ -6,7 +6,7 @@ import {closing,recall,text,CARRY_ON,type AreaModule,type StoredMessage} from '@
 import type {PracticeBusiness} from '@lumin/assistant/src/testing/business';
 import {PracticeConversation} from '@lumin/assistant/src/testing/conversation';
 import type {OwnerRecords} from './assistant-records';
-import {AssistantRefused,digestOf,fromServerContext,isExpired,PROBLEMS,proposalOf,rejectedMessage,RETRY,stateOf,titleOf,type ProposalRow,type TurnRun,type TurnView} from './assistant-store';
+import {AssistantRefused,changedBy,digestOf,fromServerContext,isExpired,PROBLEMS,proposalOf,rejectedMessage,RETRY,stateOf,titleOf,type ProposalRow,type TurnRun,type TurnView} from './assistant-store';
 
 /**
  * The assistant's records in memory, for the demo: the real service, engine,
@@ -46,7 +46,7 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
     const view=(turnId:string):TurnView=>{
       const {chat,turn}=find(turnId),all=rows(chat);
       return structuredClone({conversation:conversationOf(chat),turn:{...turn,proposalIds:all.filter(p=>p.turn_id===turnId).map(p=>p.id)},
-        proposals:all.filter(p=>p.turn_id===turnId||p.withdrawn_during===turnId).map(p=>proposalOf(p,all))});
+        proposals:changedBy(turnId,all).map(p=>proposalOf(p,all))});
     };
     const finish=(run:TurnRun,change:Partial<AssistantTurn>)=>{
       const {chat,turn}=find(run.turnId);
@@ -79,6 +79,8 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
           proposals:all.filter(p=>turns.some(turn=>turn.id===p.turn_id)||before===null&&p.status==='waiting').map(p=>proposalOf(p,all))};
       },
       async changeConversation(input){
+        // Deleting it once more is no mistake.
+        if(input.action==='delete'&&!chats.has(input.conversationId))return null;
         const chat=chatOf(input.conversationId);
         if(input.action==='rename'){chat.title=input.title;return conversationOf(chat);}
         if(chat.running)throw new AssistantRefused('CONVERSATION_BUSY');
@@ -181,11 +183,14 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
       notes:async():Promise<AssistantNote[]>=>port().notes.list(),
       async changeNote(input){
         const current=business.state.notes.find(note=>note.id===input.noteId);
-        if((current?.revision??0)!==input.revision)throw new AssistantRefused('STALE');
-        if(input.action==='delete')await port().notes.remove({id:input.noteId,revision:input.revision});
-        else{
-          await port().notes.save({id:input.noteId,revision:input.revision,title:input.title,body:input.body});
-          if(!current)business.state.notes.find(note=>note.id===input.noteId)!.source='owner';
+        // Like the server: repeating a request whose answer was lost changes nothing.
+        if(input.action==='delete'?current:current?.revision!==input.revision+1||current.title!==input.title||current.body!==input.body){
+          if((current?.revision??0)!==input.revision)throw new AssistantRefused(current?'STALE':'NOT_FOUND');
+          if(input.action==='delete')await port().notes.remove({id:input.noteId,revision:input.revision});
+          else{
+            await port().notes.save({id:input.noteId,revision:input.revision,title:input.title,body:input.body});
+            if(!current)business.state.notes.find(note=>note.id===input.noteId)!.source='owner';
+          }
         }
         return port().notes.list();
       },

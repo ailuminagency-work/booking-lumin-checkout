@@ -112,6 +112,139 @@ describe('a card that was written on top of one that is not applied',()=>{
   });
 });
 
+describe('a published form',()=>{
+  const online=async(talk:PracticeConversation)=>(await talk.business.port().snapshot!.read()).forms.filter(form=>form.versionId&&form.current).length;
+  const touring=async()=>{
+    const talk=new PracticeConversation(await sampleBusiness('TOURS_EXPERIENCES',NOW),AREAS),[service]=talk.business.state.inventory.services;
+    talk.business.state.bookings.length=0;
+    return {talk,service:service!};
+  };
+  it.each(['reject','withdraw'] as const)('never goes offline without a word because an earlier card is gone: %s',async how=>{
+    const {talk,service}=await touring(),before=await online(talk);
+    // While the first card counts, the form is offline anyway, so the other two say nothing about it.
+    expect(await talk.use('propose_unit_changes',{changes:[{unit_id:service.resourceId,maintenance:true}]})).toMatchObject({failed:false});
+    expect(await talk.use('propose_hours',{for:'business',days:{sunday:'10:00-20:00'}})).toMatchObject({failed:false});
+    expect(talk.proposal(2).card.steps.map(step=>step.kind)).not.toContain('journey.publish');
+    await talk.use('propose_note',{title:'Parking',text:'Behind the pier.'});
+    if(how==='reject')await talk.reject(1);else expect(await talk.use('withdraw_proposal',{number:1})).toMatchObject({withdrawn:[1,2]});
+    expect(statuses(talk).slice(1)).toEqual(['withdrawn','waiting']);
+    await talk.approveAll();
+    expect(await online(talk)).toBe(before);
+  });
+  it('is asked about again when it has come online since the card was written',async()=>{
+    const {talk,service}=await touring();
+    await talk.use('propose_service_changes',{changes:[{service_id:service.id,active:false}]});await talk.approveAll();
+    expect(await talk.use('propose_service_changes',{changes:[{service_id:service.id,price:'85'}]})).toMatchObject({failed:false});
+    talk.business.state.inventory.services[0]!.active=true;
+    expect(await talk.approve(2)).toMatchObject({outcome:'stale',message:expect.stringMatching(/booking form would now go offline/)});
+  });
+  it('may go offline when the card says so',async()=>{
+    const {talk,service}=await touring();
+    expect(await talk.use('propose_service_changes',{changes:[{service_id:service.id,active:false}]})).toMatchObject({failed:false});
+    expect((await talk.approve(1)).outcome).toBe('applied');
+    expect(await online(talk)).toBe(0);
+  });
+  it('does not tie cards to each other that only publish it again',async()=>{
+    const talk=new PracticeConversation(await sampleBusiness('HOUSEKEEPING',NOW),AREAS),[service]=talk.business.state.inventory.services,[unit]=talk.business.state.inventory.resources,before=await online(talk);
+    talk.business.state.bookings.length=0;
+    for(const [name,input] of [['propose_service_changes',{changes:[{service_id:service!.id,price:'150'}]}],['propose_hours',{for:'business',days:{sunday:'10:00-14:00'}}],
+      ['propose_unit_changes',{changes:[{unit_id:unit!.id,name:'Zeta'}]}],['propose_booking_form',{service_ids:[service!.id],add_questions:[{text:'Do you have pets?',required:false}]}]] as const)
+      expect(await talk.use(name,input),name).toMatchObject({failed:false});
+    await talk.reject(1);
+    expect(statuses(talk)).toEqual(['rejected','waiting','waiting','waiting']);
+    await talk.approveAll();
+    expect([await online(talk),service!.price===talk.business.state.inventory.services[0]!.price]).toEqual([before,true]);
+  });
+});
+
+describe('a card that is not possible any more without the one before it',()=>{
+  it('is taken back when a booking has to be in another state for it',async()=>{
+    const talk=new PracticeConversation(await sampleBusiness('HOUSEKEEPING',NOW),AREAS),booking=talk.business.state.bookings.find(item=>item.state==='confirmed')!;
+    talk.business.now=new Date(Date.parse(booking.start)+600000).toISOString();
+    expect(await talk.use('propose_booking_action',{booking:booking.reference,action:'arrived'})).toMatchObject({failed:false});
+    expect(await talk.use('propose_booking_action',{booking:booking.reference,action:'complete'})).toMatchObject({failed:false});
+    await talk.reject(1);
+    expect(statuses(talk)).toEqual(['rejected','withdrawn']);
+  });
+  it('is taken back when two things would have the same name',async()=>{
+    const talk=new PracticeConversation(newBusiness('HOUSEKEEPING',NOW),AREAS);
+    await talk.use('propose_new_services',{services:[{name:'Deep clean',price:'220',duration_minutes:240,extras:[{name:'Oven',price:'20'}]}],jobs_at_the_same_time:1});
+    await talk.approveAll();
+    const service_id=talk.business.state.inventory.services[0]!.id;
+    expect(await talk.use('propose_service_changes',{changes:[{service_id,change_extras:[{name:'Oven',new_name:'Oven deluxe'}]}]})).toMatchObject({failed:false});
+    expect(await talk.use('propose_service_changes',{changes:[{service_id,add_extras:[{name:'Oven',price:'10'}]}]})).toMatchObject({failed:false});
+    await talk.reject(2);
+    expect(statuses(talk)).toEqual(['applied','rejected','withdrawn']);
+  });
+});
+
+describe('a card that would spoil an older one',()=>{
+  type Call=readonly [name:string,input:(ids:{service:string;other:string;unit:string})=>object];
+  const cleaning=async()=>{
+    const talk=new PracticeConversation(await sampleBusiness('HOUSEKEEPING',NOW),AREAS),{services,resources}=talk.business.state.inventory;
+    return {talk,ids:{service:services[0]!.id,other:services[1]!.id,unit:resources[0]!.id}};
+  };
+  it.each<[string,Call,Call]>([
+    ['the name in automatic messages',['propose_automatic_messages',()=>({confirmation_email:'on'})],['propose_business_details',()=>({name:'Moon Cleaning'})]],
+    ['the title of a form that is only saved',['propose_booking_form',({service})=>({service_ids:[service],add_questions:[{text:'Any pets?',required:false}],publish:false})],
+      ['propose_service_changes',({service})=>({changes:[{service_id:service,name:'Basic clean'}]})]],
+    ['the start times on a card about hours',['propose_hours',()=>({for:'business',days:{sunday:'10:00-20:00'}})],['propose_service_changes',({other})=>({changes:[{service_id:other,duration_minutes:75}]})]],
+    ['the only crew of a service',['propose_service_changes',({service})=>({changes:[{service_id:service,price:'150'}]})],['propose_unit_changes',({unit})=>({changes:[{unit_id:unit,maintenance:true}]})]],
+  ])('waits for it: %s',async(_what,[first,one],[second,two])=>{
+    const {talk,ids}=await cleaning();
+    talk.business.state.bookings.length=0;
+    expect(await talk.use(first,one(ids))).toMatchObject({failed:false});
+    expect(await talk.use(second,two(ids))).toMatchObject({failed:false,decidedAfter:[1]});
+    expect((await talk.approve(2)).outcome).toBe('blocked');
+    await talk.approveAll();
+    expect(statuses(talk)).toEqual(['applied','applied']);
+  });
+  it('waits for one that takes a form offline which it says nothing about',async()=>{
+    const talk=new PracticeConversation(await sampleBusiness('TOURS_EXPERIENCES',NOW),AREAS),[service]=talk.business.state.inventory.services;
+    talk.business.state.bookings.length=0;
+    await talk.use('propose_service_changes',{changes:[{service_id:service!.id,active:false}]});
+    expect(await talk.use('propose_unit_changes',{changes:[{unit_id:service!.resourceId,name:'Old boat'}]})).toMatchObject({failed:false,decidedAfter:[1]});
+  });
+  it('has no order with one that it does not touch',async()=>{
+    const {talk,ids}=await cleaning(),booking=talk.business.state.bookings.find(item=>item.serviceId===ids.other&&item.actions.includes('cancel'))!;
+    await talk.use('propose_service_changes',{changes:[{service_id:ids.service,price:'150'}]});
+    for(const [name,input] of [['propose_booking_action',{booking:booking.reference,action:'cancel'}],['propose_location',{name:'Second office',address:'2 Main Street, Miami',type:'shop'}],
+      ['propose_automatic_messages',{confirmation_email:'on'}]] as const){
+      const result=await talk.use(name,input);
+      expect([name,result.failed,result.decidedAfter]).toEqual([name,false,undefined]);
+    }
+  });
+});
+
+it('never lets two cards wait for each other',async()=>{
+  const business=newBusiness('TOURS_EXPERIENCES',NOW),talk=new PracticeConversation(business,AREAS),location_id=business.addLocation('Main office','1 Main Street','departure');
+  const address=(street:string)=>talk.use('propose_location',{location_id,address:street,ref:'address'});
+  await address('2 Main Street');
+  await talk.use('propose_location',{location_id,type:'pickup',ref:'kind'});
+  await talk.use('withdraw_proposal',{number:1});
+  // Written after #2, although it has the name of the one that #2 was written after.
+  expect(await address('3 Main Street')).toMatchObject({failed:false,proposal:3,decidedAfter:[2]});
+  await talk.approveAll();
+  expect(statuses(talk)).toEqual(['withdrawn','applied','applied']);
+});
+
+it('lets a website card follow its own form when the forms are named in another order',async()=>{
+  const talk=new PracticeConversation(await sampleBusiness('HOUSEKEEPING',NOW),AREAS),[first,second]=talk.business.state.inventory.services.map(service=>service.id);
+  const forms=(ids:unknown[],text:string)=>talk.use('propose_booking_form',{service_ids:ids,add_questions:[{text,required:false}],ref:'forms'});
+  await forms([first,second],'Any pets?');
+  for(const service_ids of [[first],[second]])expect(await talk.use('propose_website',{service_ids,address:'https://www.other-address.example'})).toMatchObject({failed:false});
+  const again=await forms([second,first],'Do you have pets?');
+  expect(again).toMatchObject({failed:false,replaces:1});
+  expect(again.alsoTakenBack).toBeUndefined();
+});
+
+it('names what a correction has left out',async()=>{
+  const talk=new PracticeConversation(newBusiness('HOUSEKEEPING',NOW),AREAS),offer=(name:string,over:object={})=>({name,price:'120',duration_minutes:120,...over});
+  const services=(...list:object[])=>talk.use('propose_new_services',{services:list,jobs_at_the_same_time:1,ref:'services'});
+  expect(await services(offer('Standard clean',{description:'Kitchen and bath'}),offer('Deep clean'))).not.toHaveProperty('noLongerOnTheCard');
+  expect(await services(offer('Standard clean'))).toMatchObject({replaces:1,noLongerOnTheCard:['Standard clean: Description','Deep clean']});
+});
+
 it('says when a new card makes a waiting message untrue',async()=>{
   const business=await sampleBusiness('HOUSEKEEPING',NOW),talk=new PracticeConversation(business,AREAS),booking=business.state.bookings.find(item=>item.actions.includes('cancel'))!;
   await talk.use('propose_message',{channel:'email',language:'en',subject:'Your visit',text:'See you on {{slotDate}}.',booking_ids:[booking.id]});

@@ -119,10 +119,11 @@ describe('cost',()=>{
 describe('tool calls',()=>{
   const once=async(...calls:Block[])=>{const at=talk.steps.length;await ask({content:calls},say('Done.'));valid(talk.messages);return answers(at+1);};
   it('tells the model what was wrong with its input and runs nothing',async()=>{
-    expect(await once(call('a','look',{what:'too long'}),call('b','unknown'),call('c','propose_thing',{name:'x',uses:'ref:boat'}))).toEqual([
+    expect(await once(call('a','look',{what:'too long'}),call('b','unknown'),call('c','propose_thing',{name:'x',uses:'ref:boat'}),call('d','propose_thing',null))).toEqual([
       {id:'a',failed:true,data:{error:expect.stringMatching(/^Check these values: what/)}},
       {id:'b',failed:true,data:{error:'There is no tool with this name.'}},
-      {id:'c',failed:true,data:{error:expect.stringMatching(/Nothing here is called ref:boat/)}}]);
+      {id:'c',failed:true,data:{error:expect.stringMatching(/Nothing here is called ref:boat/)}},
+      {id:'d',failed:true,data:{error:expect.stringMatching(/^Check these values/)}}]);
     expect(order).toEqual([]);
   });
   it.each([['FORBIDDEN',/may no longer manage/],['NOT_AVAILABLE',/Not found/],['INTERNAL_ERROR',/could not be read/]])('explains %s without the internal text',async(code,expected)=>{
@@ -154,7 +155,7 @@ describe('tool calls',()=>{
   });
   it('proposes nothing when the owner only asked for explanations',async()=>{
     await talk.ask('Explain',scriptedModel({content:[call('a','propose_thing',{name:'Boat'})]},say('No.')),{mode:'explain'});
-    expect(answers(1)[0]).toMatchObject({failed:true,data:{error:expect.stringMatching(/explanations only/)}});
+    expect(answers(1)[0]).toMatchObject({failed:true,data:{error:expect.stringMatching(/"Only explain".*"Prepare changes" next to the text field/)}});
     expect(talk.proposals).toEqual([]);
   });
 });
@@ -168,6 +169,7 @@ describe('proposals',()=>{
     expect(talk.updates).toContainEqual({type:'proposals',ids:[talk.proposal(1).id]});
     await propose('Tour',{uses:'ref:boat'});
     expect(result.temporaryIds).toEqual([{id:'ref:boat',name:'Boat'}]);
+    expect(result).not.toHaveProperty('lookTwice');
     expect(talk.proposal(2)).toMatchObject({needs:talk.proposal(1).creates,after:[talk.proposal(1).id]});
     expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
     expect((await talk.approve(1)).outcome).toBe('applied');
@@ -181,6 +183,10 @@ describe('proposals',()=>{
   it('uses a name within the same answer',async()=>{
     await ask({content:[call('a','propose_thing',{name:'Boat',ref:'boat'}),call('b','propose_thing',{name:'Tour',uses:'ref:boat'})]},say('Two.'));
     expect(talk.proposal(2).needs).toEqual(talk.proposal(1).creates);
+  });
+  it('says that what a call builds on was refused a moment ago',async()=>{
+    await ask({content:[call('a','propose_thing',{name:7,ref:'boat'}),call('b','propose_thing',{name:'Tour',uses:'ref:boat.2'}),call('c','propose_thing',{name:'Tour',uses:'ref:pier'})]},say('Again.'));
+    expect(answers(1).map(({data})=>data.error)).toEqual([expect.stringMatching(/^Check these values/),expect.stringMatching(/ref:boat\.2 was refused just now/),expect.stringMatching(/Nothing here is called ref:pier/)]);
   });
   it('does not create the boat twice when the owner answers "yes, do it" in the chat',async()=>{
     await propose('Boat');
@@ -338,5 +344,7 @@ describe('the tools as the provider gets them',()=>{
     const [look,,,,propose]=modelTools(practice.tools);
     expect(look).toEqual({name:'look',description:'',schema:{type:'object',properties:{what:{type:'string',maxLength:5}},additionalProperties:false}});
     expect(Object.keys((propose!.schema as any).properties)).toEqual(['name','uses','ref']);
+    const [withdraw]=modelTools(general.tools.filter(tool=>tool.name==='withdraw_proposal'));
+    expect(Object.keys((withdraw!.schema as any).properties)).toEqual(['number']);
   });
 });
