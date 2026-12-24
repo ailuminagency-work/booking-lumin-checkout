@@ -34,7 +34,7 @@ export function ConnectedNotificationSettings({client,tenantId,role}:Props){
  function edit(){if(!current?.loaded||!current.context||current.busy||current.blocked||current.review||current.auth!==client.authContextRevision())return;
   const draft=current.receipt?copy(current.receipt.config):{tenantId:tenantId.toLowerCase(),locale:'',timezone:current.context.timezone,sender:{},events:[],reminders:[],templates:[]};
   if(!draft.events.some(row=>row.event==='booking.confirmed'))draft.events.push({event:'booking.confirmed',channels:[]});
-  setState({...current,draft,error:undefined,message:'Unsaved draft. Saving stores planner settings only; it does not send a notification.'});
+  setState({...current,draft,error:undefined,message:'Unsaved draft. Saving sends nothing by itself.'});
  }
  async function save(){
   if(!allowed||!current?.draft||flight.current||current.blocked||current.review||current.auth!==client.authContextRevision())return;
@@ -45,7 +45,7 @@ export function ConnectedNotificationSettings({client,tenantId,role}:Props){
    const value=await client.saveNotificationPlannerConfig(tenantId,frozen);if(!live(at,revision))throw new NotificationPlannerError('unknown','changed');
    const parsed=NotificationPlannerReceipt.safeParse(value);
    if(!parsed.success||parsed.data.tenantId!==tenantId.toLowerCase()||parsed.data.revision!==frozen.expectedRevision+1||JSON.stringify(parsed.data.config)!==JSON.stringify(frozen.config))throw new NotificationPlannerError('unknown','unverified');
-   setState({...current,busy:false,receipt:parsed.data,draft:undefined,message:'Planner settings saved. No notification was sent, and provider readiness has not been verified.'});
+   setState({...current,busy:false,receipt:parsed.data,draft:undefined,message:'Planner settings saved. Nothing was sent now. Customers get these messages after a booking as soon as email or texts are connected.'});
   }catch(error){if(at===generation.current){const uncertain=!(error instanceof NotificationPlannerError)||error.delivery==='unknown'||error.delivery==='conflict';setState({...current,busy:false,loaded:uncertain||error instanceof NotificationPlannerError&&error.delivery==='unavailable'?false:current.loaded,blocked:uncertain||error instanceof NotificationPlannerError&&error.delivery==='unavailable',review:uncertain,error:uncertain?'Save outcome or revision is unverified. Do not repeat this save. Refresh current settings, then explicitly review them before editing.':error.delivery==='unavailable'?'Notification settings are unavailable in this workspace.':'The save was not accepted. Check the draft and refresh current settings before trying again.'});}}
   finally{if(at===generation.current)flight.current=false;}
  }
@@ -54,7 +54,7 @@ export function ConnectedNotificationSettings({client,tenantId,role}:Props){
  function templateChange(channel:NotificationChannel,field:'subject'|'body',text:string){mutate(value=>{const template=value.templates.find(row=>row.trigger==='booking.confirmed'&&row.channel===channel&&row.locale===value.locale);if(template){if(field==='subject'&&!text)delete template.subject;else template[field]=text;}});}
  const locked=!!current?.busy||!!current?.blocked||!!current?.review;
  return <section aria-label="Booking confirmation notification settings" style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}>
- <p>Configure saved booking-confirmation rules for this business. Saving does not send email or SMS or connect a provider.</p>
+ <p>Choose what customers get after a booking. Saving sends nothing by itself. As soon as email or texts are connected, these messages go out automatically.</p>
  {!allowed?<p role="alert">An authenticated business owner and the notification settings capability are required.</p>:<>
  <button type="button" disabled={current?.busy} onClick={()=>void refresh()}>Refresh notification settings</button>
  {current?.busy&&<p role="status">Checking or saving current business settings…</p>}{current?.error&&<p role="alert">{current.error}</p>}{current?.message&&<p role="status">{current.message}</p>}

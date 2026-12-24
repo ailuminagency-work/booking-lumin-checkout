@@ -64,7 +64,7 @@ create index outbound_messages_by_proposal on lumin.outbound_messages(tenant_id,
 create index outbound_messages_recently_sent on lumin.outbound_messages(finished_at,tenant_id,address_hash) where state='sent';
 create index outbound_messages_due on lumin.outbound_messages(channel,available_at,id) where state in ('queued','sending');
 create index outbound_messages_to_erase on lumin.outbound_messages(finished_at) where erased_at is null and finished_at is not null;
--- A booking gets each automatic message once. A moved booking gets a new reminder.
+-- A booking gets each automatic message once for the same time.
 create unique index outbound_messages_automatic_once on lumin.outbound_messages(booking_id,channel,automatic,booking_start)
   where automatic is not null;
 
@@ -203,8 +203,9 @@ language sql stable security definer set search_path=pg_catalog as $$
       join lumin.website_allocations x on x.tenant_id=r.tenant_id and x.booking_id=b.id
       join public.services s on s.tenant_id=r.tenant_id and s.id=x.service_id
       cross join lateral(select max(h.at) as at from public.booking_state_history h where h.booking_id=b.id and h.to_state='confirmed') c
-    where not exists(select from lumin.outbound_messages m where m.booking_id=b.id and m.channel=r.channel
-        and m.automatic=r.automatic and m.booking_start=b.slot_start)
+    -- A moved booking gets its reminder for the new time. Its confirmation comes again only if the first one never left.
+    where not exists(select from lumin.outbound_messages m where m.booking_id=b.id and m.channel=r.channel and m.automatic=r.automatic
+        and (m.booking_start=b.slot_start or r.minutes is null and m.state in ('queued','sending','sent','unconfirmed')))
       and case when r.minutes is null then c.at>clock_timestamp()-interval '6 hours'
         else c.at<b.slot_start-make_interval(mins=>r.minutes)
           and clock_timestamp()>=b.slot_start-make_interval(mins=>r.minutes)
