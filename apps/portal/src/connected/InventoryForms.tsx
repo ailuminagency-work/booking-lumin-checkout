@@ -596,7 +596,7 @@ function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormP
         </div>
       </fieldset>
     </form>
-    {step===0?<ServiceReadiness data={data}/>:draft&&<ServiceCard data={data} mode={mode} draft={draft} cover={image} notes={notes} review={step===2}
+    {step===0?<ServiceReadiness data={data} item={item}/>:draft&&<ServiceCard data={data} mode={mode} draft={draft} cover={image} notes={notes} review={step===2}
       previewId={previewId} returnToForm={()=>jump(heading.current)}/>}
   </div>;
 }

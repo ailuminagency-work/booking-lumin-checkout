@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
+import {catalog} from './wave3-catalog.mts';
 import {detailingStory,rentalStory,toursStory} from './wave3-stories.mts';
 
 const endpoint='/api/owner-inventory';
@@ -98,7 +99,7 @@ export async function exerciseInventory(fixture){
       await heading.waitFor();
       assert.equal(await heading.evaluate(el=>el===document.activeElement),true,name+' should receive focus');
       const current=page.getByRole('list',{name:'Service setup steps'}).locator('[aria-current="step"]');
-      assert.ok((await current.innerText()).endsWith({'Service setup':'Setup','Fill in details':'Details','Review service':'Review'}[name]));
+      assert.ok((await current.innerText()).endsWith({'Service setup':'Setup','Fill in details':'Details','Review service':'Review'}[name]??name));
     };
     const inspect=async id=>{
       const initial=page.viewportSize();
@@ -130,15 +131,15 @@ export async function exerciseInventory(fixture){
       await button('Sign in').click();
       await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
       if(firstEntry)assert.ok(!assetRequests.some(path=>/Owner(?:Inventory|Journey)Page-/.test(path)), 'Editor modules must not load on the dashboard');
-      if(!await link('Services & Pricing').isVisible())await button('Menu').click();
-      await link('Services & Pricing').click();
+      if(!await link('Services').isVisible())await button('Menu').click();
+      await link('Services').click();
       await page.waitForURL(ownerOrigin+'/services');
       await link('Resources').waitFor();
       if(firstEntry){
         assert.ok(assetRequests.some(path=>/OwnerInventoryPage-/.test(path)));
         assert.ok(!assetRequests.some(path=>/OwnerJourneyPage-/.test(path)));
         firstEntry=false;
-        check('Cold authenticated dashboard defers editor assets; Services loads inventory on demand only');
+        check('Cold authenticated dashboard defers editor assets; Services loads inventory on demand');
       }
     };
     const relogin=async()=>{
@@ -149,8 +150,9 @@ export async function exerciseInventory(fixture){
     try{
       await page.goto(ownerOrigin+'/');
       await enter();
-      await story({pool,owner,staff,foreign:rental,tenant,page,api,faults,trace,writes,link,button,field,select,fill,
-        text,card,keys,wizardStep,inspect,relogin,check});
+      const actions={pool,owner,staff,foreign:rental,tenant,page,api,faults,trace,writes,link,button,field,select,fill,
+        text,card,keys,wizardStep,inspect,relogin,check};
+      await story(actions);
       const current=await api();
       const receipts=(await pool.query('select revision,mutation_id,object_id from public.inventory_receipts where tenant_id=$1 order by revision',[tenant])).rows;
       assert.equal(receipts.length,current.revision);
@@ -159,14 +161,19 @@ export async function exerciseInventory(fixture){
       const audit=await pool.query("select data->>'revision' as revision from public.audit_events where tenant_id=$1 and data->>'section'='inventory' order by (data->>'revision')::int",[tenant]);
       assert.deepEqual(audit.rows.map(row=>Number(row.revision)),receipts.map(row=>row.revision));
       if(owner===tours){
-        await button('Edit').click();
+        const {edit,toDetails,toReview}=catalog(actions);
+        await edit();
+        await toDetails();
         await fill('Price','1.00');
+        await toReview('Private Catamaran');
         assert.equal(fixture.revoke(owner),true);
         await button('Save service').click();
         await button('Sign in').waitFor();
         assert.ok(trace.some(([method,path,status])=>method==='POST'&&path===endpoint&&status===401));
         assert.equal(await field('Price').count(),0);
         assert.equal(await page.getByText('Private Catamaran',{exact:true}).count(),0);
+        // The review step shows the name and the price as text, not in a field.
+        assert.doesNotMatch(await page.locator('body').innerText(),/Private Catamaran|\$1\.00/,'Private details must not stay on the sign-in page');
         const revision=await pool.query('select max(revision) as id from public.inventory_receipts where tenant_id=$1',[tenant]);
         assert.equal(revision.rows[0].id,current.revision);
         check('C · Revoked session cannot save and clears private editing details');
