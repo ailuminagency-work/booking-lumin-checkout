@@ -70,9 +70,9 @@ const SCRIPTS:Record<string,Script>={
     const waits=results.find(result=>result.waiting);
     if(waits)return {say:waits.note};
     if(!next)return {say:'Your business is ready to be set up: proposals **#'+results[1].proposal+'** to **#'+last.proposal+'**. Approve them from top to bottom, or all at once.'};
-    // A crew or a category can be created along with the services.
+    // A crew or a category can be created along with the services. A name that exists already is shown with its place.
     const {services}=first[offers]![2] as {services:{name:string}[]},created=(results[offers+1]?.temporaryIds??[]) as {id:string;name:string}[];
-    const input=step-1>offers&&next[0]!=='hours'?{...next[2],service_ids:services.map(({name})=>created.find(item=>item.name===name)!.id)}:next[2];
+    const input=step-1>offers&&next[0]!=='hours'?{...next[2],service_ids:services.map(({name})=>created.find(item=>item.name===name||item.name.startsWith(name+' ('))!.id)}:next[2];
     return {say:step===1?'First what you offer, then the hours and the booking form.':'',calls:[[next[1],{...input,ref:next[0]}]]};
   },
   'Close the day after tomorrow':prepare('I will prepare a closure.',today=>['propose_closure',{what:'business',from:addDays(today,2),label:'Closed',vehicles_may_stay_out:false}]),

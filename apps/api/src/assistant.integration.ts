@@ -111,7 +111,7 @@ async function book(owner:Owner,serviceId:string,answers:(date:string)=>Record<s
     await issue('hold');await issue('customer',{customer});
     const paid=await issue('pay');
     assert.equal(paid.phase,'CONFIRMED');
-    return {reference:paid.reference!,start:options[0]!.start,date};
+    return {reference:paid.reference!,start:options[0]!.start,date,day};
   }
   throw new Error('NOTHING_FREE '+owner.type);
 }
@@ -164,7 +164,8 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   const answers=(date:string)=>type==='VEHICLE_RENTAL'?{date,return_date:new Date(Date.parse(date)+2*86400000).toISOString().slice(0,10),pickup_location:location,category}
     :type==='TOURS_EXPERIENCES'?{date,guests:2}:{date};
   const customer=(name:string)=>({name,email:name.toLowerCase().replace(' ','.')+'.'+type.toLowerCase()+'@guest.example',phone:'+1305555011'+TYPES.indexOf(type),...(extra?{[extra]:'18 Palm Avenue'}:{}),...(type==='VEHICLE_RENTAL'?{driver:name}:{})});
-  const first=await book(owner,serviceId,answers,customer('Maria Lopez')),second=await book(owner,serviceId,answers,customer('Tom Baker'),6);
+  // The second one comes later, on whatever day this runs: a car that is not brought back at a weekend leaves few days to begin.
+  const first=await book(owner,serviceId,answers,customer('Maria Lopez')),second=await book(owner,serviceId,answers,customer('Tom Baker'),Math.max(6,first.day+3));
   const found=await use(owner,'get_booking',{booking:first.reference});
   assert.match(JSON.stringify(found),/Maria Lopez/);
   assert.doesNotMatch(JSON.stringify(found),/maria\.lopez|305555011/,'contacts are masked');

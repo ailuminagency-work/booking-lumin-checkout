@@ -78,14 +78,26 @@ describe('the demo for front-end developers',()=>{
     }
     await demo.close();
   });
+  it('sets up a business that has a service of that name already',async()=>{
+    // A Friday. On a Wednesday or Thursday a booking is in the way of the new hours, and the script ends before it needs the new service.
+    vi.useFakeTimers({toFake:['Date'],now:Date.parse('2026-12-25T06:30:00Z')});
+    const {demo,ask}=await open();
+    try{
+      const {tenantId}=demo.businesses.find(({type,state})=>type==='VEHICLE_RENTAL'&&state==='in business')!,{turn,proposals}=await ask(tenantId,'Set up my business');
+      expect([turn.status,turn.reply,proposals.length]).toEqual(['completed',expect.stringMatching(/Your business is ready to be set up/),7]);
+    }finally{vi.useRealTimers();await demo.close();}
+  });
   it('frees what waited for a card that has run out',async()=>{
+    // A Tuesday morning. On a Friday there would be nothing to close, because nobody works on Sundays anyway.
+    vi.useFakeTimers({toFake:['Date'],now:Date.parse('2026-12-01T15:00:00Z')});
     const {demo,assistant,ask}=await open();
     try{
       const {tenantId}=demo.businesses.find(({type,state})=>type==='JUNK_REMOVAL'&&state==='in business')!;
-      const {conversation:{id}}=await ask(tenantId,'Cancel the next booking and tell the customer'),{proposals:[closure]}=await ask(tenantId,'Close the day after tomorrow',id);
+      const {conversation:{id},proposals:[cancellation]}=await ask(tenantId,'Cancel the next booking and tell the customer'),{proposals:[closure]}=await ask(tenantId,'Close the day after tomorrow',id);
       expect(closure!.waitingFor.map(({number})=>number)).toEqual([1]);
       expect(await assistant.decide(tenantId,closure!,'approve')).toMatchObject({outcome:'blocked',message:'Decide on #1 first.'});
-      vi.useFakeTimers({toFake:['Date'],now:Date.now()+24*3600000});
+      // The booking begins, so nobody can cancel it any more.
+      vi.setSystemTime(Date.parse(cancellation!.expiresAt)+1000);
       expect((await assistant.conversation(tenantId,id)).proposals.map(({number,status,waitingFor})=>[number,status,waitingFor])).toEqual([[1,'expired',[]],[2,'waiting',[]]]);
       const {outcome,others}=await assistant.decide(tenantId,closure!,'approve');
       expect([outcome,others.map(({number,status})=>[number,status])]).toEqual(['applied',[[1,'expired']]]);
