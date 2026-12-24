@@ -23,7 +23,7 @@ create table lumin.outbound_messages (
   booking_start timestamptz,
   recipient_name text check(length(btrim(recipient_name)) between 1 and 400),
   -- The approved address, erased as soon as the outcome is final. The masked
-  -- hint and the hash stay for the owner's record and the opt-out check.
+  -- hint stays for the owner's record, the hash for the limits until the text is erased.
   address text check(length(address) between 3 and 254),
   address_hint text not null check(length(address_hint) between 1 and 254),
   address_hash text not null check(address_hash ~ '^[a-f0-9]{64}$'),
@@ -74,10 +74,11 @@ create function lumin.guard_outbound_message() returns trigger
 language plpgsql set search_path=pg_catalog as $$
 begin
   if (new.id,new.tenant_id,new.approved_by,new.automatic,new.channel,new.booking_id,new.lead_id,new.booking_state,new.booking_start,
-      new.address_hint,new.address_hash,new.sender_name,new.created_at,new.send_before)
+      new.address_hint,new.sender_name,new.created_at,new.send_before)
      is distinct from
      (old.id,old.tenant_id,old.approved_by,old.automatic,old.channel,old.booking_id,old.lead_id,old.booking_state,old.booking_start,
-      old.address_hint,old.address_hash,old.sender_name,old.created_at,old.send_before)
+      old.address_hint,old.sender_name,old.created_at,old.send_before)
+    or new.erased_at is null and new.address_hash is distinct from old.address_hash
     or new.proposal_id is not null and new.proposal_id is distinct from old.proposal_id
     or new.address is not null and new.address is distinct from old.address
     or new.erased_at is null and (new.recipient_name,new.reply_to,new.subject,new.body)
@@ -123,7 +124,7 @@ begin
       order by available_at,id limit 1 for update skip locked;
     if not found then return null; end if;
     verdict:=null; outcome:='failed'; b:=null;
-    if m.state='sending' and (m.channel='sms' or m.first_attempt_at<clock_timestamp()-interval '23 hours') then
+    if m.state='sending' and (m.channel='sms' or m.attempts>=10 or m.first_attempt_at<clock_timestamp()-interval '23 hours') then
       -- The process sending it is gone. A text cannot be repeated safely. An
       -- email can, but only while the provider still knows its key.
       verdict:='UNKNOWN_OUTCOME'; outcome:='unconfirmed';
@@ -135,7 +136,7 @@ begin
       or m.approved_by is not null and not exists(select from public.tenant_members
         where tenant_id=m.tenant_id and user_id=m.approved_by and role='BUSINESS_OWNER') then verdict:='NOT_ALLOWED';
     elsif exists(select from lumin.message_suppressions s where s.channel=m.channel and s.address_hash=m.address_hash) then verdict:='OPTED_OUT';
-    elsif (select count(*) from lumin.outbound_messages where address_hash=m.address_hash and state='sent' and finished_at>day)>=p_per_address
+    elsif (select count(*) from lumin.outbound_messages where tenant_id=m.tenant_id and address_hash=m.address_hash and state='sent' and finished_at>day)>=p_per_address
       or (select count(*) from lumin.outbound_messages where tenant_id=m.tenant_id and state='sent' and finished_at>day)>=p_per_business
       or (select count(*) from lumin.outbound_messages where state='sent' and finished_at>day)>=p_platform then verdict:='LIMIT_REACHED';
     elsif m.booking_id is not null then
@@ -234,8 +235,9 @@ begin
   return found;
 end $$;
 
--- What the assistant looked up and what was sent to customers is not kept
--- forever. Questions, answers and decisions stay readable for a year.
+-- What the assistant looked up and what was written to customers is not kept
+-- forever. Questions and answers stay readable for a year, and what was decided
+-- stays on record, without the words and addresses of messages.
 create function lumin.erase_old_assistant_data(p_limit integer) returns integer
 language plpgsql security definer set search_path=pg_catalog as $$
 declare n integer; total integer:=0;
@@ -250,9 +252,14 @@ begin
   delete from lumin.assistant_conversations where (tenant_id,id) in (select tenant_id,id from lumin.assistant_conversations
     where updated_at<clock_timestamp()-interval '12 months' order by updated_at limit p_limit for update skip locked);
   get diagnostics n=row_count; total:=total+n;
-  update lumin.outbound_messages set erased_at=clock_timestamp(),recipient_name=null,reply_to=null,subject=null,body=null
+  update lumin.outbound_messages set erased_at=clock_timestamp(),recipient_name=null,reply_to=null,subject=null,body=null,address_hash=repeat('0',64)
     where id in (select id from lumin.outbound_messages where erased_at is null and finished_at<clock_timestamp()-interval '90 days'
       order by finished_at limit p_limit for update skip locked);
+  get diagnostics n=row_count; total:=total+n;
+  update lumin.assistant_proposals set status='expired' where status='waiting' and expires_at<clock_timestamp()-interval '90 days';
+  update lumin.assistant_proposals set view=lumin.card_without_messages(view),steps=lumin.steps_without_messages(steps)
+    where id in (select id from lumin.assistant_proposals where view->'message'<>'null'::jsonb and status<>'waiting'
+      and created_at<clock_timestamp()-interval '90 days' order by created_at limit p_limit for update skip locked);
   get diagnostics n=row_count; total:=total+n;
   return total;
 end $$;

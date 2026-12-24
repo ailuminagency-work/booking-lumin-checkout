@@ -19,8 +19,8 @@ begin
   -- Whoever applies migrations and every login that can already act as
   -- service_role may switch to it, so the API needs no extra step. The API roles
   -- themselves belong to no other role (0024 refuses that on the next database
-  -- of the same server), and authenticator, the login of browsers, stays out.
-  for login in select r.rolname from pg_roles r where not r.rolsuper and r.rolname<>'authenticator' and (r.rolname=current_user
+  -- of the same server). The login of browsers and those of the platform stay out.
+  for login in select r.rolname from pg_roles r where not r.rolsuper and r.rolname !~ '^(authenticator$|supabase_)' and (r.rolname=current_user
       or r.rolcanlogin and exists(select from pg_auth_members m where m.member=r.oid and m.roleid='service_role'::regrole)) loop
     execute format('grant lumin_assistant to %I',login)||
       case when current_setting('server_version_num')::integer>=160000 then ' with inherit false, set true' else '' end;
@@ -121,6 +121,8 @@ create table lumin.assistant_turns (
   reply text not null default '' check(octet_length(reply)<=262144),
   question boolean not null default false,
   activities jsonb not null default '[]'::jsonb check(jsonb_typeof(activities)='array' and octet_length(activities::text)<=65536),
+  -- Whose words were read, such as notes of customers. A card that is drafted later says so.
+  sources text[] not null default '{}' check(cardinality(sources)<=20),
   problem jsonb check(jsonb_typeof(problem)='object'),
   -- The provider declined this turn. Nothing of it is ever sent again, or every later question would be declined too.
   declined boolean not null default false,
@@ -210,17 +212,28 @@ create table lumin.assistant_proposals (
 );
 create index assistant_proposals_by_owner on lumin.assistant_proposals(tenant_id,actor_id,created_at desc,id);
 create index assistant_proposals_waiting on lumin.assistant_proposals(tenant_id,actor_id) where status='waiting';
+create index assistant_proposals_with_messages on lumin.assistant_proposals(created_at) where view->'message'<>'null'::jsonb;
+
+-- A card and its commands without the words and addresses of messages to
+-- customers. That is all that is ever taken out of an old one.
+create function lumin.card_without_messages(p_view jsonb) returns jsonb language sql immutable set search_path=pg_catalog as $$
+  select jsonb_set(p_view,'{message}','null') $$;
+create function lumin.steps_without_messages(p_steps jsonb) returns jsonb language sql immutable set search_path=pg_catalog as $$
+  select jsonb_agg(case when step->>'kind'='messages.send' then step||'{"command":null,"facts":null}' else step end order by n)
+    from jsonb_array_elements(p_steps) with ordinality x(step,n) $$;
 
 -- What the owner read is what runs, and it runs at most once. This does not
 -- depend on any application code.
 create function lumin.guard_assistant_proposal() returns trigger
 language plpgsql set search_path=pg_catalog as $$
 begin
-  if (new.id,new.tenant_id,new.actor_id,new.number,new.tool_use_id,new.ref,new.view,new.steps,new.creates,new.needs,
+  if (new.id,new.tenant_id,new.actor_id,new.number,new.tool_use_id,new.ref,new.creates,new.needs,
       new.after,new.digest,new.created_at,new.expires_at)
      is distinct from
-     (old.id,old.tenant_id,old.actor_id,old.number,old.tool_use_id,old.ref,old.view,old.steps,old.creates,old.needs,
+     (old.id,old.tenant_id,old.actor_id,old.number,old.tool_use_id,old.ref,old.creates,old.needs,
       old.after,old.digest,old.created_at,old.expires_at)
+    or (new.view,new.steps) is distinct from (old.view,old.steps) and (old.status='waiting' or (new.view,new.steps)
+      is distinct from (lumin.card_without_messages(old.view),lumin.steps_without_messages(old.steps)))
     or new.conversation_id is not null and new.conversation_id is distinct from old.conversation_id
     or new.turn_id is not null and new.turn_id is distinct from old.turn_id
     or old.status<>'waiting' and (new.status,new.decided_at,new.decided_by,new.objects,new.receipt,new.problem)
@@ -346,7 +359,7 @@ begin
   end loop;
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace='lumin'::regnamespace and p.proname in (
     'assistant_tenant','assistant_actor','create_assistant_profile','reject_assistant_message_update','guard_assistant_proposal',
-    'assistant_scope','assistant_snapshot','assistant_checkout_running','assistant_audit') loop
+    'card_without_messages','steps_without_messages','assistant_scope','assistant_snapshot','assistant_checkout_running','assistant_audit') loop
     execute format('revoke all on function %s from public,anon,authenticated,service_role,lumin_assistant',f);
   end loop;
 end $lock$;
@@ -381,10 +394,12 @@ grant select,insert,update(revision,title,body,updated_at),delete on lumin.assis
 grant select,insert,update(title,turn_count,message_count,proposal_count,context_tokens,is_full,trimmed_through,
   unreasoned_through,prompt_version,withhold_guest_text,updated_at),delete on lumin.assistant_conversations to lumin_assistant;
 grant select,insert,update(status,reply,question,activities,problem,declined,lease_token,lease_until,stop_requested,
-  model_calls,units,finished_at) on lumin.assistant_turns to lumin_assistant;
+  sources,model_calls,units,finished_at) on lumin.assistant_turns to lumin_assistant;
 grant select,insert on lumin.assistant_messages to lumin_assistant;
 grant select,insert,update(status,decided_at,decided_by,objects,receipt,problem) on lumin.assistant_proposals to lumin_assistant;
 grant select,insert,update on lumin.assistant_usage,lumin.assistant_platform_usage to lumin_assistant;
 grant execute on function lumin.assistant_tenant(),lumin.assistant_actor(),lumin.assistant_scope(uuid,uuid),lumin.assistant_snapshot(),
-  lumin.assistant_checkout_running(uuid,uuid),lumin.assistant_audit(text,uuid) to lumin_assistant;
+  lumin.assistant_checkout_running(uuid,uuid),lumin.assistant_audit(text,uuid),
+  -- Used by the trigger on proposals.
+  lumin.card_without_messages(jsonb),lumin.steps_without_messages(jsonb) to lumin_assistant;
 commit;

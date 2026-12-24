@@ -175,6 +175,12 @@ update public.bookings set slot_start=now()+interval '2 days',slot_end=now()+int
 set local session_replication_role=origin;
 select pg_temp.queue(87,'email','one@example.test'),pg_temp.queue(88,'sms','+12025550102');
 select pg_temp.assert(pg_temp.next('email',1) is null and pg_temp.state(87)='failed LIMIT_REACHED','one person is not written to without end');
+-- What another business wrote to the same person does not count, or five of its messages would silence everybody else.
+select lumin.assistant_scope(pg_temp.id(4),pg_temp.id(11));
+select pg_temp.queue(92,'email','one@example.test',71);
+select pg_temp.assert(pg_temp.next('email',1)->>'body'='See you','each business has its own limit for one person');
+select pg_temp.assert(lumin.settle_outbound_message(pg_temp.id(92),pg_temp.id(98),'sent',null,'resend','m9',null),'sent as well');
+select lumin.assistant_scope(pg_temp.id(1),pg_temp.id(10));
 -- A process that died: a text is never repeated, an email is, under the same key.
 select pg_temp.assert(pg_temp.next('sms') is not null,'text handed out');
 select pg_temp.queue(89,'email','again@example.test');
@@ -183,6 +189,13 @@ update lumin.outbound_messages set lease_until=clock_timestamp()-interval '1 sec
 select pg_temp.assert(pg_temp.next('sms') is null and pg_temp.state(88)='unconfirmed UNKNOWN_OUTCOME','a text in doubt is not repeated');
 select pg_temp.assert((pg_temp.next('email')->>'attempts')::int=2,'an email in doubt is repeated with its key');
 select pg_temp.assert(lumin.settle_outbound_message(pg_temp.id(89),pg_temp.id(98),'retry',null,'resend',null,1),'retry later');
+-- One that breaks every process that sends it must not hold up the others behind it.
+select pg_temp.queue(93,'email','stuck@example.test'),pg_temp.queue(94,'email','behind@example.test');
+set local session_replication_role=replica;
+update lumin.outbound_messages set state='sending',attempts=10,lease_token=pg_temp.id(98),first_attempt_at=now(),lease_until=now()-interval '1 second',available_at=now()-interval '1 hour' where id=pg_temp.id(93);
+set local session_replication_role=origin;
+select pg_temp.assert(pg_temp.next('email')->>'address'='behind@example.test' and pg_temp.state(93)='unconfirmed UNKNOWN_OUTCOME','a message that was tried too often is given up');
+select pg_temp.assert(lumin.settle_outbound_message(pg_temp.id(94),pg_temp.id(98),'sent',null,'resend','m10',null),'the one behind it leaves');
 select pg_temp.assert(pg_temp.next('email') is null,'not before its time');
 update lumin.outbound_messages set available_at=clock_timestamp()-interval '1 second' where id=pg_temp.id(89);
 update lumin.assistant_profiles set sending_blocked=true where tenant_id=pg_temp.id(10);
@@ -219,12 +232,23 @@ insert into lumin.assistant_messages(tenant_id,actor_id,conversation_id,sequence
  values(pg_temp.id(10),pg_temp.id(2),pg_temp.id(31),1,pg_temp.id(42),'user','[]');
 set local session_replication_role=replica;
 update lumin.outbound_messages set finished_at=now()-interval '91 days' where id=pg_temp.id(80);
+-- An approved and an undecided card with a message, both old, and a new one.
+insert into lumin.assistant_proposals(id,tenant_id,actor_id,number,tool_use_id,view,steps,digest,status,created_at,expires_at,decided_at,decided_by,receipt)
+ select pg_temp.id(60+n),pg_temp.id(10),pg_temp.id(2),n,'old_'||n,'{"title":"Text","message":{"messages":[{"address":"ana@example.test","body":"Gate code 4711"}]}}',
+  '[{"id":"s1","kind":"bookings.action","command":{"a":1},"facts":2},{"id":"s2","kind":"messages.send","command":{"messages":["Gate code 4711"]},"facts":{"address":"ana@example.test"}}]',
+  repeat('a',64),case n when 2 then 'waiting' else 'applied' end,now()-case n when 3 then interval '1 day' else interval '91 days' end,now()-interval '90 days 1 hour',
+  case when n<>2 then now() end,case when n<>2 then pg_temp.id(2) end,case when n<>2 then '{"at":"x"}'::jsonb end from generate_series(1,3) n;
 set local session_replication_role=origin;
 select lumin.erase_old_assistant_data(100);
+select pg_temp.assert((select bool_and(view='{"title":"Text","message":null}'::jsonb and steps='[{"id":"s1","kind":"bookings.action","command":{"a":1},"facts":2},{"id":"s2","kind":"messages.send","command":null,"facts":null}]'::jsonb)
+  from lumin.assistant_proposals where id in (pg_temp.id(61),pg_temp.id(62))) and (select status='expired' from lumin.assistant_proposals where id=pg_temp.id(62)),'old cards lose the words and addresses of messages, and nothing else');
+select pg_temp.assert((select view::text||steps::text like '%4711%ana@example.test%4711%' from lumin.assistant_proposals where id=pg_temp.id(63)),'a new card keeps them');
+select pg_temp.reject(format('update lumin.assistant_proposals set view=jsonb_set(view,''{title}'',''"x"'') where id=%L',pg_temp.id(63)),'55000');
+select pg_temp.reject(format('update lumin.assistant_proposals set steps=''[{"kind":"notes.save"}]'' where id=%L',pg_temp.id(61)),'55000');
 select pg_temp.assert((select count(*)=0 from lumin.assistant_messages where conversation_id=pg_temp.id(31))
   and (select is_full from lumin.assistant_conversations where id=pg_temp.id(31)) and (select reply='Old answer' from lumin.assistant_turns where id=pg_temp.id(42))
   and not exists(select from lumin.assistant_conversations where id=pg_temp.id(32)),'look-ups go after 90 days, conversations after a year');
-select pg_temp.assert((select state='sent' and body is null and recipient_name is null and address_hint='a***' from lumin.outbound_messages where id=pg_temp.id(80))
+select pg_temp.assert((select state='sent' and body is null and recipient_name is null and address_hint='a***' and address_hash=repeat('0',64) from lumin.outbound_messages where id=pg_temp.id(80))
   and (select body is not null from lumin.outbound_messages where id=pg_temp.id(81)),'old messages lose their text, not their outcome');
 
 -- 12. Deleting a business removes everything.
