@@ -198,8 +198,14 @@ export function rememberDemoBookingEvents(store: PortalStore, booking: BookingRe
   );
   const at = booking.updatedAt || booking.createdAt || store.now;
   const names = ["booking.created", "booking.pending_payment"] as const;
-  const outcome = booking.state === "failed" ? "booking.failed" : booking.state === "confirmed" ? "booking.confirmed" : null;
-  for (const name of outcome ? [...names, outcome] : names) {
+  const outcomes: Array<"booking.failed" | "booking.confirmed" | "booking.cancelled" | "booking.completed"> = [];
+  if (booking.state === "failed") outcomes.push("booking.failed");
+  else if (booking.state === "confirmed" || booking.state === "cancelled" || booking.state === "completed") {
+    outcomes.push("booking.confirmed");
+    if (booking.state === "cancelled") outcomes.push("booking.cancelled");
+    if (booking.state === "completed") outcomes.push("booking.completed");
+  }
+  for (const name of [...names, ...outcomes]) {
     if (existing.has(name)) continue;
     store.events.push({
       id: `evt-${booking.id}-${name}`,

@@ -4,7 +4,7 @@ import { createStore, demoContext } from "../data/mockTenant";
 import { journeyDayIsFull, listBookings, listCustomers, setServiceAvailablePerDay, transitionBooking } from "../data/api";
 import { restoreEmbedBookings } from "../demo-onboarding/demoEmbedBookings";
 import { applyDemoServiceScope } from "../demo-onboarding/scopeStore";
-import { resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
+import { readDemoDailyShare, rememberDemoDailyBooking, resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
 
 afterEach(() => {
   localStorage.clear();
@@ -96,11 +96,43 @@ describe("demo embed booking restore", () => {
     restoreEmbedBookings(store);
     const booking = listBookings(demoContext, {}, store).find((row) => row.reference === "LMN-TEST04");
     expect(booking).toBeTruthy();
+    resetDemoDailyBookingMemory();
+    // Reload drops the in-page set. The counted id is still in this browser.
+    localStorage.setItem("lumin.demo.daily-counted.v1", JSON.stringify(["LMN-TEST04"]));
     transitionBooking(demoContext, booking!.id, "cancelled", "Owner cancelled", store);
+    expect(readDemoDailyShare().booked["5e601001-0000-4000-a000-00000000000b:2026-12-29"]).toBe(0);
 
     const reloaded = createStore();
     applyDemoServiceScope(reloaded, "pressure-washing");
     restoreEmbedBookings(reloaded);
     expect(listBookings(demoContext, {}, reloaded).find((row) => row.reference === "LMN-TEST04")?.state).toBe("cancelled");
+    expect(reloaded.events.some((event) => event.name === "booking.confirmed" && event.data.reference === "LMN-TEST04")).toBe(true);
+    expect(reloaded.events.some((event) => event.name === "booking.cancelled" && event.data.reference === "LMN-TEST04")).toBe(true);
+  });
+
+  it("does not release another day's slot when the cancelled booking is no longer counted", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "pressure-washing");
+    const serviceId = "5e601001-0000-4000-a000-00000000000b";
+    holdEmbedBooking({
+      id: "LMN-TEST05",
+      serviceId,
+      date: "2026-12-29",
+      time: "10:00",
+      durationMinutes: 90,
+      optionName: "Pressure Washing",
+      totalLabel: "$120.00",
+      customerName: "Casey Customer",
+      email: "casey@example.test",
+      state: "confirmed",
+    });
+    document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
+    resetDemoDailyBookingMemory();
+    rememberDemoDailyBooking(serviceId, "2026-12-29", "later-hold");
+    restoreEmbedBookings(store);
+    const booking = listBookings(demoContext, {}, store).find((row) => row.reference === "LMN-TEST05");
+    expect(booking).toBeTruthy();
+    transitionBooking(demoContext, booking!.id, "cancelled", "Owner cancelled", store);
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
   });
 });

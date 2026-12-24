@@ -50,5 +50,7 @@ describe("demo panel booking restore", () => {
     applyDemoServiceScope(reloaded, "car-detailing");
     restoreDemoPanelBookings(reloaded);
     expect(getBooking(demoContext, created.booking.id, reloaded)?.state).toBe("cancelled");
+    expect(reloaded.events.some((event) => event.name === "booking.confirmed" && event.data.reference === created.booking.reference)).toBe(true);
+    expect(reloaded.events.some((event) => event.name === "booking.cancelled" && event.data.reference === created.booking.reference)).toBe(true);
   });
 });

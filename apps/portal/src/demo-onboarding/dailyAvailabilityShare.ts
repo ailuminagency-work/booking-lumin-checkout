@@ -42,21 +42,53 @@ function writeDemoDailyShare(share: DemoDailyShare): void {
   document.cookie = `${DEMO_DAILY_AVAILABILITY_COOKIE}=${encodeURIComponent(JSON.stringify(share))}; Path=/; SameSite=Lax; Max-Age=604800`;
 }
 
+const COUNTED_KEY = "lumin.demo.daily-counted.v1";
 const countedBookingIds = new Set<string>();
 const releasedBookingIds = new Set<string>();
+
+function readCountedIds(): Set<string> {
+  const ids = new Set(countedBookingIds);
+  try {
+    const raw = localStorage.getItem(COUNTED_KEY);
+    const parsed = raw ? JSON.parse(raw) as unknown : [];
+    if (Array.isArray(parsed)) {
+      for (const id of parsed) if (typeof id === "string" && id) ids.add(id);
+    }
+  } catch {
+    // A missing record means this booking was not counted in this browser.
+  }
+  return ids;
+}
+
+function writeCountedIds(ids: Set<string>): void {
+  countedBookingIds.clear();
+  for (const id of ids) countedBookingIds.add(id);
+  try {
+    localStorage.setItem(COUNTED_KEY, JSON.stringify([...ids]));
+  } catch {
+    // The in-page set still knows which booking was counted.
+  }
+}
 
 /** Tests clear the in-page booking ids between cases. */
 export function resetDemoDailyBookingMemory(): void {
   countedBookingIds.clear();
   releasedBookingIds.clear();
+  try {
+    localStorage.removeItem(COUNTED_KEY);
+  } catch {
+    // Tests can run without storage.
+  }
 }
 
 /** Count one demo booking against the shared daily tally. */
 export function rememberDemoDailyBooking(serviceId: string, day: string, bookingId?: string): void {
   if (typeof document === "undefined") return;
   if (bookingId) {
-    if (countedBookingIds.has(bookingId)) return;
-    countedBookingIds.add(bookingId);
+    const counted = readCountedIds();
+    if (counted.has(bookingId)) return;
+    counted.add(bookingId);
+    writeCountedIds(counted);
   }
   const share = readDemoDailyShare();
   const key = `${serviceId}:${day}`;
@@ -65,14 +97,18 @@ export function rememberDemoDailyBooking(serviceId: string, day: string, booking
 }
 
 /**
- * Release the day only for a booking that actually failed.
- * A confirmed booking keeps its place even if a later click fails.
+ * Release the day only for a booking that this browser counted.
+ * The shared tally does not name bookings, so an uncounted id must not
+ * decrement a slot that belongs to another booking.
  */
 export function releaseDemoDailyBooking(serviceId: string, day: string, bookingId: string): void {
   if (typeof document === "undefined") return;
   if (releasedBookingIds.has(bookingId)) return;
+  const counted = readCountedIds();
+  if (!counted.has(bookingId)) return;
   releasedBookingIds.add(bookingId);
-  countedBookingIds.delete(bookingId);
+  counted.delete(bookingId);
+  writeCountedIds(counted);
   const share = readDemoDailyShare();
   const key = `${serviceId}:${day}`;
   share.booked[key] = Math.max(0, (share.booked[key] ?? 0) - 1);
