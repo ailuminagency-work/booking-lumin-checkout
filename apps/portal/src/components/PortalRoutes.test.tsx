@@ -10,9 +10,12 @@ it('connected settings without an authenticated composition stay honestly unavai
 it('demo business settings retain their separate demo component and never consume connected shell',async()=>{render(<MemoryRouter initialEntries={['/settings/business']}><PortalRoutes mode="demo" settings={<p>Never connected</p>}/></MemoryRouter>);expect(screen.getByRole('status')).toHaveTextContent('Loading page');expect(await screen.findByRole('heading',{name:'Demo settings fixture'})).toBeTruthy();expect(screen.queryByText('Never connected')).toBeNull();expect(demo.mount).toHaveBeenCalledTimes(1);});
 
 function JourneyRouteFixture(){const location=useLocation();return <h1>{location.pathname+location.search+location.hash}</h1>;}
-it('redirects the connected journey alias to the genuine composer preserving the offering query',async()=>{
- render(<MemoryRouter initialEntries={['/booking-journey?service=fixture#composer']}><PortalRoutes mode="connected" journey={<JourneyRouteFixture/>}/></MemoryRouter>);
- expect(await screen.findByRole('heading',{name:'/embed?service=fixture#composer'})).toBeVisible();
+it('opens the connected journey composer on the booking-journey alias and keeps Booking Form on embed',async()=>{
+ render(<MemoryRouter initialEntries={['/booking-journey?service=fixture#composer']}><PortalRoutes mode="connected" journey={<JourneyRouteFixture/>} embed={<h1>Booking Form fixture</h1>}/></MemoryRouter>);
+ expect(await screen.findByRole('heading',{name:'/booking-journey?service=fixture#composer'})).toBeVisible();
+ cleanup();
+ render(<MemoryRouter initialEntries={['/embed']}><PortalRoutes mode="connected" journey={<JourneyRouteFixture/>} embed={<h1>Booking Form fixture</h1>}/></MemoryRouter>);
+ expect(await screen.findByRole('heading',{name:'Booking Form fixture'})).toBeVisible();
 });
 it('does not load a demo journey when connected capability is absent',()=>{
  render(<MemoryRouter initialEntries={['/booking-journey']}><PortalRoutes mode="connected"/></MemoryRouter>);

@@ -112,7 +112,7 @@ it("offers every connected screen in the sidebar and greets the business by its 
   expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   expect(destinations()).toEqual([
     ["Home", "/"], ["Calendar", "/calendar"], ["Bookings", "/bookings"], ["Customers", "/customers"], ["Leads", "/leads"],
-    ["Booking Form", "/embed"], ["Services & Pricing", "/services"], ["Availability", "/calendar/availability"],
+    ["Booking Form", "/embed"], ["Services", "/services"], ["Availability", "/calendar/availability"],
     ["Payments", "/payments"], ["Analytics", "/analytics"], ["Integrations", "/settings/integrations"], ["Settings", "/settings"],
   ]);
   expect(sidebar().getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
@@ -271,7 +271,7 @@ it("requests no profile when the session starts on another screen, and keeps the
 it("keeps the earlier Home, its workspace Refresh and the sidebar when owner operations are off", async () => {
   const { count } = signIn("/", { operations: false });
   await screen.findByRole("heading", { level: 1, name: "Dashboard" });
-  expect(destinations().map(([name]) => name)).toEqual(["Home", "Bookings", "Booking Form", "Services & Pricing", "Settings"]);
+  expect(destinations().map(([name]) => name)).toEqual(["Home", "Bookings", "Booking Form", "Services", "Settings"]);
   expect(screen.queryByText(/^Overview for/)).toBeNull();
   expect(screen.getByTitle(`Business ${tenant}`)).toBeVisible();
   expect(screen.getByRole("button", { name: "Refresh" })).toBeVisible();

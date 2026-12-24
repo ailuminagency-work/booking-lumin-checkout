@@ -83,6 +83,8 @@ import type {OperatingSettingsApi} from './operating-settings';
 import type {ProviderSettingsApi} from './provider-settings';
 import {OwnerInventory, SaveOwnerInventory} from '@lumin/contracts';
 import type {OwnerInventoryApi} from './owner-inventory';
+import {OwnerMediaContent,OwnerMediaLibrary,OwnerMediaWrite,type OwnerMediaApi} from './owner-media';
+import {JourneyStripeIntentRequest,type JourneyStripeHttp} from './journey-stripe-http';
 import {CalendarCheck, CalendarDate, CalendarProof, OwnerCalendar, SaveOwnerCalendar} from '@lumin/contracts';
 import type {OwnerCalendarApi} from './owner-calendar';
 import {MovePreview,OwnerOperations,PreviewOwnerMove,SaveOwnerOperation} from '@lumin/contracts';
@@ -103,6 +105,8 @@ import { ConfirmationInput,ConfirmationReceipt,type BookingConfirmation } from '
 import { HoldInput,HoldReceipt,type ReservationWriter } from './reservation';
 import type {CustomerHoldWriter} from './customer-hold';
 import type {CustomerAvailabilityReader} from './customer-availability';
+import {ASSISTANT_RATES,assistantReason,counter,handleAssistantRoute,isAssistantPath,signInLimit} from './assistant-http';
+import type {AssistantService} from './assistant-service';
 import { handleRosterRoute } from "./roster-http";
 import { createServer,type IncomingMessage,type ServerResponse } from "node:http";
 import { createHash,randomBytes,randomUUID } from "node:crypto";
@@ -119,6 +123,8 @@ const DiscoverBusinessImportInput=z.object({
  websiteUrl:BusinessImportWebsiteUrl,
 }).strict();
 export interface FlowHttpOptions{
+ /** The assistant of every business. Absent: its routes answer that it is not available here. */
+ assistant?:AssistantService;
  notificationAuthoring?:boolean;
  notificationPlannerConfig?:NotificationPlannerConfigApi;
  bookingFormAnswers?:BookingFormAnswersReader;
@@ -160,6 +166,8 @@ export interface FlowHttpOptions{
  operatingSettings?:OperatingSettingsApi;
  providerSettings?:ProviderSettingsApi;
  ownerInventory?:OwnerInventoryApi;
+ ownerMedia?:OwnerMediaApi;
+ journeyStripe?:JourneyStripeHttp;
  ownerCalendar?:OwnerCalendarApi;
  ownerOperations?:OwnerOperationsApi;
  ownerJourney?:OwnerJourneyApi;
@@ -249,7 +257,16 @@ function jsonBody(req:IncomingMessage,maxBytes=32768,plain=false):Promise<unknow
   req.on("error",()=>reject(new FlowError("INVALID_REQUEST")));req.on("aborted",()=>reject(new FlowError("INVALID_REQUEST")));
  });
 }
+/** Where a request really goes, with the dots resolved. Empty when it is no address at all. */
+function pathOf(target="/"){try{return new URL(target,"http://127.0.0.1").pathname;}catch{return "";}}
 function originHeader(req:IncomingMessage,allowed:readonly string[]){const value=req.headers.origin;if(typeof value!=="string"||!allowed.includes(value))throw new FlowError("FORBIDDEN");return value;}
+function rawBody(req:IncomingMessage,maxBytes=65536):Promise<string>{
+ return new Promise((resolve,reject)=>{let bytes=0;const chunks:Buffer[]=[];let failed=false;
+  req.on("data",(chunk:Buffer)=>{bytes+=chunk.length;if(bytes>maxBytes){if(!failed){failed=true;reject(new FlowError("INVALID_REQUEST"));}return;}if(!failed)chunks.push(chunk);});
+  req.on("end",()=>{if(failed)return;resolve(Buffer.concat(chunks).toString("utf8"));});
+  req.on("error",()=>reject(new FlowError("INVALID_REQUEST")));req.on("aborted",()=>reject(new FlowError("INVALID_REQUEST")));
+ });
+}
 /** Local harness HTTP only. Production needs a separately reviewed TLS/auth composition. */
 export function createFlowHttpServer(options:FlowHttpOptions){
  const releaseMetadata=readReleaseMetadata(options.releaseEnvironment??{});
@@ -257,11 +274,15 @@ export function createFlowHttpServer(options:FlowHttpOptions){
  const trustProxy=options.trustProxy===true;
  const now=options.now??Date.now;const limits=new Map<string,{start:number;count:number}>();
  const discoveryLimits=new Map<string,{start:number;count:number}>();
+ const countAssistant=counter(ASSISTANT_RATES.actor,now),countTurns=counter(ASSISTANT_RATES.turns,now),signIns=signInLimit(now);
  const server=createServer({maxHeaderSize:16384},async(req,res)=>{
   attachRequestId(req,res);
   try{
    const address=req.socket.remoteAddress??"";if(!trustProxy&&!["127.0.0.1","::1","::ffff:127.0.0.1"].includes(address))throw new FlowError("FORBIDDEN");
-   const instant=now();let rate=limits.get(address);if(!rate||instant-rate.start>=60000){rate={start:instant,count:0};limits.set(address,rate);}if(++rate.count>120)throw new FlowError("RATE_LIMITED");
+   // A chat asks more often than any other screen. It is counted where its owner signs in, so it can never lock a customer out of checkout.
+   // Decided by the path that the routes below see. As it was sent, `/api/assistant/../stripe-webhook` would pass as one of these.
+   const assistantPath=isAssistantPath(pathOf(req.url));
+   const instant=now();if(!assistantPath){let rate=limits.get(address);if(!rate||instant-rate.start>=60000){rate={start:instant,count:0};limits.set(address,rate);}if(++rate.count>120)throw new FlowError("RATE_LIMITED");}
    const url=new URL(req.url??"/","http://127.0.0.1");
    if(serveReleaseMetadata(req,res,url.pathname,releaseMetadata))return;
    if(url.pathname==="/health"&&req.method==="GET"){send(res,200,{ok:true,data:{mode:"LOCAL_HARNESS",providerConnections:false}});return;}
@@ -286,6 +307,30 @@ export function createFlowHttpServer(options:FlowHttpOptions){
       send(res,409,{ok:false,error:{code:error.code,field:error.field}});
     }
     return;
+   }
+   if(url.pathname==='/api/stripe-webhook'){
+    if(!options.journeyStripe)throw new FlowError('FORBIDDEN');
+    if(req.method!=='POST'||url.search||req.headers.origin!==undefined)throw new FlowError('INVALID_REQUEST');
+    const payload=await rawBody(req,262144);
+    const signature=typeof req.headers['stripe-signature']==='string'?req.headers['stripe-signature']:null;
+    const data=await options.journeyStripe.webhook(payload,signature);
+    send(res,200,{ok:true,data});return;
+   }
+   if(url.pathname==='/api/journey-stripe/intent'||url.pathname==='/api/journey-stripe/verify'||url.pathname==='/api/journey-stripe/confirm'){
+    const origin=WebsiteOrigin.safeParse(req.headers.origin);
+    if(!options.journeyStripe||!origin.success||req.headers.authorization!==undefined||req.headers.cookie!==undefined)
+      throw new FlowError('FORBIDDEN');
+    res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Origin',origin.data);
+    if(req.method==='OPTIONS'){
+     if(req.headers['access-control-request-method']!=='POST')throw new FlowError('FORBIDDEN');
+     res.writeHead(204,{'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'60'});res.end();return;
+    }
+    if(req.method!=='POST'||url.search)throw new FlowError('INVALID_REQUEST');
+    const input=JourneyStripeIntentRequest.parse(await jsonBody(req,2048));
+    const data=url.pathname.endsWith('/intent')?await options.journeyStripe.createIntent(origin.data,input)
+      :url.pathname.endsWith('/verify')?await options.journeyStripe.verify(origin.data,input)
+      :await options.journeyStripe.confirm(origin.data,input);
+    send(res,200,{ok:true,data});return;
    }
    if(url.pathname==='/api/website-session'){
     const origin=WebsiteOrigin.safeParse(req.headers.origin);
@@ -580,7 +625,41 @@ export function createFlowHttpServer(options:FlowHttpOptions){
      const body=RequestInput.parse(raw);const data=await call("submit_flow_request",[tokenHash(token),origin,body.idempotencyKey,body.answers,body.customer,body.requestedStart]);send(res,200,{ok:true,data});return;
     }throw new FlowError("NOT_AVAILABLE");
    }
+   if(assistantPath)signIns.count(address,req.headers.authorization);
    const actor=await owner();
+   if(assistantPath){
+    signIns.accept(req.headers.authorization);
+    if(!options.assistant)throw new FlowError('UNSUPPORTED_CONFIG');
+    countAssistant(actor);
+    await handleAssistantRoute({req,res,url,actor,service:options.assistant,body:()=>jsonBody(req),countTurn:()=>countTurns(actor)});
+    return;
+   }
+   if(url.pathname==='/api/owner-media'||url.pathname==='/api/owner-media/content'){
+    const api=options.ownerMedia;
+    if(!api)throw new FlowError('UNSUPPORTED_CONFIG');
+    const content=url.pathname.endsWith('/content');
+    if(content){
+     if(req.method!=='GET'||url.searchParams.size!==2||!url.searchParams.has('tenantId')||!url.searchParams.has('assetId')||
+        req.headers['transfer-encoding']!==undefined||(req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))
+       throw new FlowError('INVALID_REQUEST');
+     const tenant=Uuid.parse(url.searchParams.get('tenantId')).toLowerCase();
+     const assetId=Uuid.parse(url.searchParams.get('assetId')).toLowerCase();
+     const data=OwnerMediaContent.safeParse(await api.content(actor,tenant,assetId));
+     if(!data.success||data.data.tenantId!==tenant||data.data.assetId!==assetId)throw new FlowError('INTERNAL_ERROR');
+     send(res,200,{ok:true,data:data.data});return;
+    }
+    if(req.method!=='GET'&&req.method!=='POST')throw new FlowError('NOT_AVAILABLE');
+    if(url.searchParams.size!==1||!url.searchParams.has('tenantId')||
+       (req.method==='GET'&&(req.headers['transfer-encoding']!==undefined||
+        (req.headers['content-length']!==undefined&&req.headers['content-length']!=='0'))))
+      throw new FlowError('INVALID_REQUEST');
+    const tenant=Uuid.parse(url.searchParams.get('tenantId')).toLowerCase();
+    const raw=req.method==='POST'?await jsonBody(req,2_200_000):undefined;
+    const data=OwnerMediaLibrary.safeParse(raw===undefined?await api.read(actor,tenant):
+      await api.write(actor,tenant,OwnerMediaWrite.parse(raw)));
+    if(!data.success||data.data.tenantId!==tenant)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:data.data});return;
+   }
    if(url.pathname==='/api/website-adaptation'||url.pathname==='/api/website-adaptation/discover'){
     const api=options.website;
     if(!api)throw new FlowError('UNSUPPORTED_CONFIG');
@@ -1456,8 +1535,8 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     const data=RpcResults.publish_bound_flow.parse(await call("publish_bound_flow",[actor,tenant,flow,body.expectedRevision,randomUUID(),randomUUID(),body.allowedOrigins]));
     send(res,200,{ok:true,data:{...data,hostedPath:`/checkout/flow/${data.installationId}`}});return;
    }throw new FlowError("NOT_AVAILABLE");
-  }catch(error){const code=error instanceof FlowError&&Object.hasOwn(statuses,error.code)?error.code:error instanceof z.ZodError?"INVALID_REQUEST":"INTERNAL_ERROR";if(!res.headersSent)send(res,statuses[code],{ok:false,code});else res.end();}
+  }catch(error){const code=error instanceof FlowError&&Object.hasOwn(statuses,error.code)?error.code:error instanceof z.ZodError?"INVALID_REQUEST":"INTERNAL_ERROR";if(!res.headersSent)send(res,statuses[code],{ok:false,code,...assistantReason(error)});else res.end();}
  });
- server.requestTimeout=10000;server.headersTimeout=10000;server.keepAliveTimeout=5000;
+ server.requestTimeout=20000;server.headersTimeout=25000;server.keepAliveTimeout=5000;
  return server;
 }

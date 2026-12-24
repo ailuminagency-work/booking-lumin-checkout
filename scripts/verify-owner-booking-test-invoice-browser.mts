@@ -107,6 +107,12 @@ try{
   }
   const before=await sourceSnapshot();
   let credentialExpires=Date.now()+90_000;
+  // A booking refresh starts several owner API reads. The first 401 signs the
+  // session out and aborts the others, so the invoice denial is recorded only
+  // when that invoice read finishes first. Hold the other expired reads until
+  // the denied invoice read has been observed.
+  let releaseInvoiceDenial=()=>{};
+  let invoiceDenial=Promise.resolve();
   const api=createFlowHttpServer({repository:createFlowRepository(pool),
     authenticateOwner:async token=>token===identity.token&&Date.now()<credentialExpires?actor:null,
     ownerOrigins:[ownerOrigin],customerOrigins:[],ownerBookingTestInvoice:createOwnerBookingTestInvoiceRepository(pool)});
@@ -118,6 +124,8 @@ try{
     if(request.method==='POST'&&request.url?.startsWith('/auth/v1/token?')){
       identity.token=randomUUID();
       credentialExpires=Date.now()+90_000;
+      releaseInvoiceDenial();
+      invoiceDenial=Promise.resolve();
     }
   });
   async function listen(server){
@@ -138,10 +146,19 @@ try{
     const login=method==='POST'&&url.origin===detailingFixtureIdentityOrigin&&url.pathname==='/auth/v1/token';
     const issue=method==='POST'&&url.origin===apiOrigin&&url.pathname===invoiceRoute;
     if(!login&&!issue&&method!=='GET'&&method!=='OPTIONS'){proof.unexpectedWrites.push(method);return route.abort();}
+    if(Date.now()>=credentialExpires&&url.origin===apiOrigin&&method==='GET'&&url.pathname!==invoiceRoute){
+      await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('The denied invoice read was not observed.')),10000);
+        invoiceDenial.then(()=>{clearTimeout(timer);resolve();},reject);
+      });
+    }
     const response=await route.fetch({url:target+url.pathname+url.search,maxRedirects:0,maxRetries:0,timeout:12000});
     if(url.origin===apiOrigin&&url.pathname===invoiceRoute&&method==='GET'){
       proof.inspection++;
-      if(response.status()===401)proof.invoiceUnauthorizedReads++;
+      if(response.status()===401){
+        proof.invoiceUnauthorizedReads++;
+        releaseInvoiceDenial();
+      }
     }
     if(issue){
       proof.issuance++;
@@ -186,6 +203,7 @@ try{
   // performs the usual scoped invoice read, which the route then denies.
   const previousCredential=identity.token;
   credentialExpires=Date.now()-1;
+  invoiceDenial=new Promise(resolve=>{releaseInvoiceDenial=resolve;});
   await page.getByRole('button',{name:'Refresh booking',exact:true}).click();
   await page.getByRole('heading',{name:'Sign in to your business',exact:true}).waitFor();
   assert.equal(proof.invoiceUnauthorizedReads,1);

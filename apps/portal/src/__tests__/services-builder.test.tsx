@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../components/PortalProvider";
 import { ServiceBuilderPage } from "../pages/ServiceBuilder";
 import { ServiceDetailPage, ServicesPage } from "../pages/Services";
-import { createService, getBookingHistory, getService, listServices, serviceBookingsOnDay, serviceQuestionOrder, serviceWrittenQuestions, setServiceAvailablePerDay } from "../data/api";
+import { createService, getBookingHistory, getService, listServices, serviceAvailablePerDay, serviceBookingsOnDay, serviceCustomerSetsPrice, serviceQuestionOrder, serviceWrittenQuestions, setServiceAvailablePerDay, updateService } from "../data/api";
+import { builderDraftFromService } from "../pages/serviceBuilderDraft";
 import { createStore, demoContext } from "../data/mockTenant";
 
 afterEach(cleanup);
@@ -16,6 +17,7 @@ function renderCatalog(store = createStore()) {
         <Routes>
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/services/new" element={<ServiceBuilderPage />} />
+          <Route path="/services/:serviceId/edit" element={<ServiceBuilderPage />} />
           <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
         </Routes>
       </MemoryRouter>
@@ -24,9 +26,46 @@ function renderCatalog(store = createStore()) {
 }
 
 describe("services and pricing builder", () => {
+  it("shows the existing schedule controls on the selected service", () => {
+    const store = createStore();
+    const service = listServices(demoContext, store).find((row) => row.name === "Standard Consultation")!;
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <MemoryRouter initialEntries={[`/services/${service.id}`]}>
+          <Routes>
+            <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    const scheduling = screen.getByRole("region", { name: "Scheduling" });
+    expect(within(scheduling).getByText("Lead time")).toBeInTheDocument();
+    expect(within(scheduling).getByRole("heading", { name: "Weekly windows" })).toBeInTheDocument();
+    expect(within(scheduling).getByRole("heading", { name: "Date overrides" })).toBeInTheDocument();
+    expect(scheduling).not.toHaveTextContent("until those editors");
+    expect(screen.getByRole("link", { name: "Open Availability" })).toHaveAttribute("href", "/calendar/availability");
+  });
+
+  it("shows only the service windows and exceptions that booking uses", () => {
+    const store = createStore();
+    const express = listServices(demoContext, store).find((service) => service.name === "Express Appointment")!;
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <MemoryRouter initialEntries={[`/services/${express.id}`]}>
+          <Routes>
+            <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    expect(screen.getByRole("listitem", { name: /Wednesday:/ })).toHaveAccessibleName(/5:00 PM–8:00 PM/);
+    expect(screen.getByRole("listitem", { name: /Wednesday:/ })).not.toHaveAccessibleName(/9:00 AM–5:00 PM/);
+    expect(screen.getByRole("listitem", { name: /Monday:/ })).toHaveAccessibleName(/9:00 AM–5:00 PM/);
+  });
+
   it("lists services and prices in columns", () => {
     renderCatalog();
-    expect(screen.getByRole("heading", { name: "Services & Pricing" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Service" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Price" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Duration" })).toBeInTheDocument();
@@ -185,7 +224,7 @@ describe("services and pricing builder", () => {
     expect(screen.getByText("This workspace only. Not saved to a server.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(screen.getByRole("heading", { name: "Services & Pricing" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument();
     const row = screen.getByRole("row", { name: /Interior Detail/ });
     expect(within(row).getByLabelText("Interior Detail price")).toHaveValue("95");
     expect(within(row).getByLabelText("Interior Detail available per day")).toHaveValue("6");
@@ -768,5 +807,153 @@ describe("services and pricing builder", () => {
     );
     expect(created.tenantId).toBe(demoContext.tenantId);
     expect(listServices(demoContext, store).some((service) => service.id === created.id)).toBe(true);
+  });
+
+  it("reopens the same service id in the approved builder and keeps bookings", () => {
+    const store = createStore();
+    renderCatalog(store);
+    fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Cabin clean" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "80" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const created = listServices(demoContext, store).find((service) => service.name === "Cabin clean")!;
+    fireEvent.click(screen.getByRole("link", { name: "Cabin clean" }));
+    expect(screen.getByRole("link", { name: "Setup" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Edit service" }));
+    expect(screen.getByRole("heading", { name: "Setup" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "90" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const saved = listServices(demoContext, store).filter((service) => service.name === "Cabin clean");
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.id).toBe(created.id);
+    expect(saved[0]?.basePrice).toBe(9000);
+  });
+
+  it("keeps customer-set price, daily availability, quantity questions, cart limits, and rental rates on same-id save", () => {
+    const store = createStore();
+    const rental = listServices(demoContext, store).find((service) => service.name === "Floor Sander Rental")!;
+    const rentalDraft = builderDraftFromService(demoContext, rental, store);
+    expect(rentalDraft.groups[0]?.items[0]?.price).toBe("65.00");
+    updateService(demoContext, rental.id, {
+      name: rental.name,
+      description: rental.description,
+      basePrice: 7000,
+      durationMinutes: rental.durationMinutes,
+      addons: [],
+      options: [{ id: rentalDraft.groups[0]!.items[0]!.id, name: rental.name, description: rental.description, price: 7000 }],
+    }, store);
+    expect(getService(demoContext, rental.id, store)?.rental?.pricePerPeriod).toBe(7000);
+    expect(getService(demoContext, rental.id, store)?.basePrice).toBe(0);
+
+    const clean = listServices(demoContext, store).find((service) => service.name === "Deep Clean Visit")!;
+    const cleanDraft = builderDraftFromService(demoContext, clean, store);
+    expect(cleanDraft.questions.some((question) => question.name === "Bedrooms")).toBe(false);
+    updateService(demoContext, clean.id, {
+      name: clean.name,
+      description: clean.description,
+      basePrice: clean.basePrice,
+      durationMinutes: clean.durationMinutes,
+      addons: clean.addons.map((addon) => ({ id: addon.id, name: addon.name, price: addon.price })),
+      questions: [],
+    }, store);
+    expect(getService(demoContext, clean.id, store)?.questions).toEqual([
+      expect.objectContaining({ id: "q-bedrooms", kind: "quantity", minQty: 1, maxQty: 6 }),
+    ]);
+
+    const cart = listServices(demoContext, store).find((service) => service.name === "Bulk Item Pickup")!;
+    const cartDraft = builderDraftFromService(demoContext, cart, store);
+    expect(cartDraft.groups[0]?.mode).toBe("qty");
+    expect(cartDraft.groups[0]?.items.map((item) => [item.min, item.max])).toEqual([["0", "10"], ["0", "10"], ["0", "5"]]);
+    const reversed = [...cart.items].reverse();
+    updateService(demoContext, cart.id, {
+      name: cart.name,
+      description: cart.description,
+      basePrice: 0,
+      durationMinutes: cart.durationMinutes,
+      addons: cart.addons.map((addon) => ({ id: addon.id, name: addon.name, price: addon.price })),
+      options: reversed.map((item) => ({
+        id: item.id,
+        name: item.name,
+        description: item.description ?? "",
+        price: item.unitPrice,
+        minQty: item.minQty,
+        maxQty: item.maxQty,
+      })),
+    }, store);
+    expect(getService(demoContext, cart.id, store)?.items.map((item) => item.id)).toEqual(reversed.map((item) => item.id));
+    expect(getService(demoContext, cart.id, store)?.items.map((item) => item.maxQty)).toEqual([5, 10, 10]);
+
+    const priced = createService(demoContext, {
+      name: "Customer quote",
+      description: "Ask",
+      basePrice: 0,
+      durationMinutes: 30,
+      addons: [],
+      customerSetsPrice: true,
+      options: [{ name: "Customer quote", description: "Ask", price: 0, customerSetsPrice: true }],
+    }, store);
+    setServiceAvailablePerDay(demoContext, priced.id, 4, store);
+    const pricedDraft = builderDraftFromService(demoContext, getService(demoContext, priced.id, store)!, store);
+    expect(pricedDraft.enabled.price).toBe(true);
+    expect(pricedDraft.groups[0]?.items[0]?.pricing).toBe("ask");
+    expect(pricedDraft.staff).toBe("4");
+    updateService(demoContext, priced.id, {
+      name: priced.name,
+      description: priced.description,
+      basePrice: 0,
+      durationMinutes: priced.durationMinutes,
+      addons: [],
+      customerSetsPrice: true,
+      options: [{ id: pricedDraft.groups[0]!.items[0]!.id, name: priced.name, description: "Ask", price: 0, customerSetsPrice: true }],
+    }, store);
+    expect(serviceCustomerSetsPrice(priced.id)).toBe(true);
+    expect(serviceAvailablePerDay(demoContext, priced.id, store)).toBe(4);
+  });
+
+  it("saves a new daily limit when an edited service had none", () => {
+    const store = createStore();
+    const service = createService(demoContext, {
+      name: "Open consult",
+      description: "No cap yet",
+      basePrice: 4000,
+      durationMinutes: 30,
+      addons: [],
+    }, store);
+    expect(serviceAvailablePerDay(demoContext, service.id, store)).toBeNull();
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <MemoryRouter initialEntries={[`/services/${service.id}/edit`]}>
+          <Routes>
+            <Route path="/services/:serviceId/edit" element={<ServiceBuilderPage />} />
+            <Route path="/services" element={<ServicesPage />} />
+          </Routes>
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Daily slots per person"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review selection →" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(serviceAvailablePerDay(demoContext, service.id, store)).toBe(6);
+  });
+
+  it("shows the cart or rental list price in the read-only preview", () => {
+    const store = createStore();
+    const cart = listServices(demoContext, store).find((service) => service.name === "Bulk Item Pickup")!;
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <MemoryRouter initialEntries={[`/services/${cart.id}?preview=1`]}>
+          <Routes>
+            <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    expect(screen.getByRole("region", { name: "Read-only preview" })).toHaveTextContent("$45.00");
   });
 });

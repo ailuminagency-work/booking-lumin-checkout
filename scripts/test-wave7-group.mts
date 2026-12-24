@@ -12,7 +12,7 @@ assert.ok(process.execArgv.some((arg,i,args)=>args[i-1]==='--import'&&
   resolve(arg)===resolve('apps/api/scripts/deny-external-network.mjs')));
 const checkout='https://checkout.wave7.example.test';
 await withWaveOneDatabase(async(pool,postgres)=>{
-  assert.equal(postgres.head,'0173_owner_operations_attestation.sql');
+  assert.equal(postgres.head,'0179_assistant_attestation.sql');
   const sites=await prepareRuntimeFixtures(pool,checkout,{rentalChecks:true});
   await testRuntimeLifecycle(pool,sites);
   const {island,shared}=sites,siteIds=[island.siteId,shared.siteId];

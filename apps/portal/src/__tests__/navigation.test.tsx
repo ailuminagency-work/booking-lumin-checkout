@@ -48,7 +48,7 @@ const labels = [
   "Customers",
   "Leads",
   "Booking Form",
-  "Services & Pricing",
+  "Services",
   "Resources",
   "Workforce",
   "Booking Journey",
@@ -118,7 +118,7 @@ describe("Portal navigation migration", () => {
     expect(screen.queryByText("Service not found")).not.toBeInTheDocument();
     view.unmount();
     const templates = portal("/services/templates");
-    expect(await screen.findByRole("heading", { level: 1, name: "Services & Pricing" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Services" })).toBeInTheDocument();
     expect(screen.queryByTestId("template-catalog")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Adopt a template" })).toBeNull();
     templates.unmount();
@@ -180,9 +180,9 @@ describe("Portal navigation migration", () => {
     expect(runtime.bookings).toHaveBeenCalledWith(tenant);
     const navigation = screen.getByRole("navigation", { name: "Portal sections" });
     expect(within(navigation).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Home", "Bookings", "Booking Form", "Services & Pricing", "Settings",
+      "Home", "Bookings", "Booking Form", "Services", "Settings",
     ]);
-    fireEvent.click(within(navigation).getByRole("link", { name: /Services & Pricing/ }));
+    fireEvent.click(within(navigation).getByRole("link", { name: /Services/ }));
     expect(await screen.findByText(/Connected service/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Deactivate" }));
     await waitFor(() => expect(runtime.setServiceActive).toHaveBeenCalledWith(tenant, "service", false));

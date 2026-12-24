@@ -9,7 +9,8 @@ const plain=(max:number)=>z.string().max(max).refine(v=>!/\p{Cc}|\p{Cs}/u.test(v
 const required=(max:number)=>plain(max).pipe(z.string().min(1));
 const phone=plain(40)
   .refine(v=>/^\+[1-9](?:\d|[ .-]|\(\d{1,6}\))*\d$/.test(v),'Include the country code, starting with +.')
-  .transform(v=>v.replace(/[ .()-]/g,''))
+  // The zero in "+31 (0)6 12345678" is only dialled inside the country. With it the number would be wrong.
+  .transform(v=>v.replace(/\(0\)/,'').replace(/[ .()-]/g,''))
   .pipe(z.string().regex(/^\+[1-9]\d{7,14}$/,'Use 8–15 digits, including the country code.'));
 const email=plain(254).pipe(z.union([z.literal(''),z.email()]));
 const locale=plain(35).transform((v,ctx)=>{

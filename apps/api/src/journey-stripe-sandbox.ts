@@ -121,5 +121,13 @@ export function createJourneyStripeSandbox(options:JourneyStripeSandboxOptions){
         result.state==='succeeded'?'stripe_test_payment_verified':result.state;
       return {intentId:result.intentId,status,accountId,tenantId,quoteId,amount:result.amount,livemode:false as const};
     },
+    async resumeIntent(quoteId:string){
+      const {result,deadline}=await request('read',quoteId);
+      const prefix=result.intentId+'_secret_';
+      const payable=Date.now()<deadline&&result.state==='requires_payment'&&typeof result.clientToken==='string'
+        &&result.clientToken.startsWith(prefix)&&matches(result.clientToken.slice(prefix.length),/^[a-zA-Z0-9]+$/);
+      // The client token is returned only while the same test intent can still be paid.
+      return {intentId:result.intentId,clientToken:payable?result.clientToken:null,livemode:false as const};
+    },
   };
 }

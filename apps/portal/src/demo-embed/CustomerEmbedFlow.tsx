@@ -49,7 +49,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
       <main className="be-page">
         <section className="be-empty">
           <h1>Booking embed</h1>
-          <p>Create a service in Services & Pricing, then open this embed to book it.</p>
+          <p>Create a service in Services, then open this embed to book it.</p>
         </section>
       </main>
     );

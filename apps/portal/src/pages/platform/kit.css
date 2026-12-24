@@ -811,7 +811,8 @@
 
 .bk-table {
   border-radius: 16px;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   box-shadow: 0 1px 2px rgb(27 23 71/5%), 0 12px 30px -22px rgb(27 23 71/26%);
 }
 .bk-table .data-table td { vertical-align: middle }

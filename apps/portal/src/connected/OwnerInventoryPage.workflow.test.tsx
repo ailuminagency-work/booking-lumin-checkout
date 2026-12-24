@@ -43,10 +43,16 @@ async function start(fault?:Fault,journeyEnabled=true){
       }
       const command=SaveOwnerInventory.parse(JSON.parse(String(init?.body)));
       writes.push(command);
-      if(command.action!=='service'||command.service.id!==null||command.revision!==inventory.revision)
+      if(command.action!=='service'||command.revision!==inventory.revision)
         return new Response(null,{status:409});
-      inventory=OwnerInventory.parse({...inventory,revision:inventory.revision+1,lastMutationId:command.idempotencyKey,
-        lastObjectId:createdId,services:[...inventory.services,{...command.service,id:createdId}]});
+      if(command.service.id===null){
+        inventory=OwnerInventory.parse({...inventory,revision:inventory.revision+1,lastMutationId:command.idempotencyKey,
+          lastObjectId:createdId,services:[...inventory.services,{...command.service,id:createdId}]});
+      }else if(inventory.services.some(service=>service.id===command.service.id)){
+        const savedId=command.service.id;
+        inventory=OwnerInventory.parse({...inventory,revision:inventory.revision+1,lastMutationId:command.idempotencyKey,
+          lastObjectId:savedId,services:inventory.services.map(service=>service.id===savedId?{...command.service,id:savedId}:service)});
+      }else return new Response(null,{status:409});
       if(fault==='lost response')throw new Error('Transport closed after commit');
       return ok(inventory);
     }
@@ -65,7 +71,8 @@ async function start(fault?:Fault,journeyEnabled=true){
   const common={role:'BUSINESS_OWNER',client:client.settings,tenantId};
   render(<MemoryRouter initialEntries={['/services']}><Routes>
     <Route path="/services/*" element={<OwnerInventoryPage {...common} journeyEnabled={journeyEnabled} legacy={()=>null}/>}/>
-    <Route path="/embed" element={<OwnerJourneyPage {...common} edits={new Map()}/>}/>
+    <Route path="/booking-journey" element={<OwnerJourneyPage {...common} edits={new Map()}/>}/>
+    <Route path="/embed" element={<h1>Booking Form fixture</h1>}/>
   </Routes></MemoryRouter>);
   await heading(original.name);
   click('Add service');
@@ -106,13 +113,14 @@ describe('Services to Booking Journey',()=>{
     expect(writes[0]).toMatchObject({revision:3,service:{id:null,name:'Deep clean',price:12345,
       addons:[{name:'Windows',price:950}],questions:[{kind:'quantity',prompt:'How many rooms?',
         unitPrice:225,maxQty:8,required:false,choices:[]}]}});
-    expect(screen.getByRole('link',{name:'Booking Journey'})).toHaveAttribute('href','/embed?service='+createdId);
+    expect(screen.getByRole('link',{name:'Booking Journey'})).toHaveAttribute('href','/services/'+createdId+'?tab=journey');
     fireEvent.click(screen.getByRole('link',{name:'Back to offerings'}));
     const row=within((await heading('Deep clean')).closest('article')!);
     expect(row.getByText(/123\.45/)).toBeVisible();
     expect(screen.getAllByRole('article')).toHaveLength(2);
     fireEvent.click(row.getByRole('link',{name:'Booking Journey'}));
     const steps=await screen.findByRole('region',{name:'Journey steps'});
+    expect(screen.getByRole('link',{name:'Booking Journey'})).toHaveAttribute('aria-current','page');
     expect(screen.getByLabelText('Offering')).toHaveValue(createdId);
     expect(steps).toHaveTextContent('Deep clean');
     expect(steps).toHaveTextContent('How many rooms?');
@@ -135,7 +143,12 @@ describe('Services to Booking Journey',()=>{
   it('hands notes to the new service in an unsaved Journey after a lost acknowledgement reconciles exactly once',async()=>{
     const {trace,writes}=await start('lost response');
     toggle(notes);details();review();click('Save and open Booking Journey');
+    const saveDraft=await screen.findByRole('button',{name:'Save draft'});
+    saveDraft.focus();
+    expect(saveDraft).toHaveFocus();
     expect(await screen.findByText(/Customer notes added to this draft/)).toBeVisible();
+    expect(saveDraft).toHaveFocus();
+    expect(screen.getByRole('heading',{name:'Deep clean'})).not.toHaveFocus();
     const steps=await screen.findByRole('region',{name:'Journey steps'});
     expect(steps).toHaveTextContent('Anything else we should know?');
     expect(screen.getByRole('button',{name:'Save draft'})).toBeEnabled();
@@ -190,6 +203,49 @@ describe('Services to Booking Journey',()=>{
     expect(await row.findByRole('img')).toHaveAttribute('src',cover.src);
     expect(within((await heading(original.name)).closest('article')!).queryByRole('img')).toBeNull();
     expect(trace).toEqual([read,update,read]);
+  });
+  it('reopens a connected service, saves one changed field, and reads the same id back',async()=>{
+    let inventory:OwnerInventory={tenantId,businessType:'HOUSEKEEPING',revision:3,lastMutationId:id(3),
+      lastObjectId:original.id,services:[{...original,description:'Keep me',taxRateBp:250}],currency:'USD',
+      locations:[],categories:[],resources:[]};
+    const writes:SaveOwnerInventory[]=[];
+    const ok=(data:unknown)=>Response.json({ok:true,data});
+    const transport:typeof fetch=async(input,init)=>{
+      const url=new URL(String(input));
+      if(url.pathname==='/auth/v1/token')return Response.json({access_token:'owner-fixture'});
+      if(url.pathname==='/auth/v1/user')return Response.json({id:id(7)});
+      if(url.pathname!=='/api/owner-inventory')throw new Error('Unexpected fixture request');
+      if(init?.method==='GET')return ok(inventory);
+      const command=SaveOwnerInventory.parse(JSON.parse(String(init?.body)));
+      writes.push(command);
+      if(command.action!=='service'||command.service.id!==original.id||command.revision!==inventory.revision)
+        return new Response(null,{status:409});
+      inventory=OwnerInventory.parse({...inventory,revision:inventory.revision+1,lastMutationId:command.idempotencyKey,
+        lastObjectId:original.id,services:[{...command.service,id:original.id}]});
+      return ok(inventory);
+    };
+    const client=createRuntimeClient({url:'https://identity.example.test',publishableKey:'sb_publishable_fixture',
+      tenantId,bookingApiOrigin:'https://api.example.test'},transport);
+    await client.signIn('owner@example.test','fixture');
+    render(<MemoryRouter initialEntries={['/services/'+original.id+'/edit']}><Routes>
+      <Route path="/services/*" element={<OwnerInventoryPage role="BUSINESS_OWNER" client={client.settings} tenantId={tenantId} legacy={()=>null}/>}/>
+    </Routes></MemoryRouter>);
+    expect(await heading('Setup')).toBeVisible();
+    click('Continue to details');
+    expect(screen.getByLabelText('Name')).toHaveValue(original.name);
+    set('Name','Renamed offering');
+    click('Review');
+    click('Save service');
+    expect(await screen.findByText('Saved and verified.')).toBeVisible();
+    expect(screen.getByRole('heading',{level:1,name:'Renamed offering'})).toBeVisible();
+    expect(screen.queryByRole('heading',{name:'Setup'})).toBeNull();
+    expect(screen.getByText('Keep me')).toBeVisible();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({action:'service',service:{id:original.id,name:'Renamed offering',description:'Keep me',
+      price:2900,taxRateBp:250,durationMinutes:45}});
+    expect(inventory.services).toEqual([expect.objectContaining({id:original.id,name:'Renamed offering',description:'Keep me'})]);
+    expect(await client.settings.inventory(tenantId)).toMatchObject({
+      lastObjectId:original.id,services:[{id:original.id,name:'Renamed offering'}]});
   });
   it('hides both notes handoff and the Journey link when the feature is unavailable',async()=>{
     const {trace}=await start(undefined,false);

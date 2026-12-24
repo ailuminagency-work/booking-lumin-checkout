@@ -16,7 +16,9 @@
   "dependencies": {
     "@lumin/action-api": "*",
     "@lumin/adapters": "*",
+    "@lumin/assistant": "*",
     "@lumin/integrations": "*",
+    "@lumin/media": "*",
     "@lumin/core": "*",
     "@lumin/contracts": "*",
     "@lumin/resources": "*",

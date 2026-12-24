@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PortalProvider } from "../../components/PortalProvider";
 import { createDemoJourneyBooking, journeyDayIsFull, journeyPrice, setServiceAvailablePerDay, transitionBooking } from "../../data/api";
 import { readDemoDailyShare } from "../../demo-onboarding/dailyAvailabilityShare";
@@ -10,12 +10,19 @@ import { listJourneyBookings, questionIdForStep, rememberJourneyBooking, restore
 import { applyDemoServiceScope } from "../../demo-onboarding/scopeStore";
 import { DemoBookingJourneyPage } from "./DemoBookingJourneyPage";
 
+beforeEach(() => {
+  // Journey date fields reject days before today. These cases book December 22.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-18T18:00:00.000Z"));
+});
+
 afterEach(() => {
   cleanup();
   localStorage.removeItem("lumin.demo.booking-journey.v1");
   localStorage.removeItem("lumin.demo.journey-bookings.v1");
   document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
   resetDemoDailyBookingMemory();
+  vi.useRealTimers();
 });
 
 function renderJourney(serviceKey = "car-detailing") {

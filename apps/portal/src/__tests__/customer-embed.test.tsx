@@ -13,6 +13,7 @@ import { ServicesPage } from "../pages/Services";
 import { createStore, demoContext } from "../data/mockTenant";
 
 beforeEach(() => {
+  // Schedule days before today are disabled. These cases book December 21 and 22.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-18T18:00:00.000Z"));
 });
@@ -25,6 +26,7 @@ afterEach(() => {
   document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
   clearEmbedCatalogShare();
   resetDemoDailyBookingMemory();
+  vi.useRealTimers();
 });
 
 const PIXEL =

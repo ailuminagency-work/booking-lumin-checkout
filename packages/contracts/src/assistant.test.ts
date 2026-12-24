@@ -1,0 +1,51 @@
+import {describe,expect,it} from 'vitest';
+import {ASSISTANT_RISK,AssistantTurnInput,assistantReplyBlocks,visibleText,type AssistantReplySpan} from './assistant';
+
+const words=(spans:AssistantReplySpan[])=>spans.map(({text})=>text).join('');
+/** Every block in one line: `ol 24: Dezember | Januar`. */
+const shape=(reply:string)=>assistantReplyBlocks(reply).map(block=>block.type==='list'
+  ?(block.ordered?'ol '+block.start:'ul')+': '+block.items.map(words).join(' | '):block.type+': '+words(block.spans));
+
+describe('an answer as blocks',()=>{
+  it('keeps the numbers of a list, because people answer "to 2", and "24. Dezember" is a date',()=>{
+    expect(shape('1. first\n2. second\n3) third')).toEqual(['ol 1: first | second | third']);
+    expect(shape('1. What should it cost?\nFor example $80.\n2. How long does it take?')).toEqual(['ol 1: What should it cost?','paragraph: For example $80.','ol 2: How long does it take?']);
+    expect(shape('24. Dezember ist geschlossen.')).toEqual(['ol 24: Dezember ist geschlossen.']);
+    expect(shape('24. Dezember\n25. Dezember\n1. Januar\n1. Mai')).toEqual(['ol 24: Dezember | Dezember','ol 1: Januar','ol 1: Mai']);
+    expect(shape('2026. was a year')).toEqual(['paragraph: 2026. was a year']);
+  });
+  it('knows paragraphs with line breaks, headings, points, bold and code',()=>{
+    expect(shape('Monday 9 to 5\nTuesday 9 to 5\n\n## Prices ##\n- one\n* two\n\n• three')).toEqual(['paragraph: Monday 9 to 5\nTuesday 9 to 5','heading: Prices','ul: one | two | three']);
+    expect(assistantReplyBlocks('Use **#1** or `#2`, not **this')).toEqual([{type:'paragraph',spans:[{text:'Use ',style:'plain'},{text:'#1',style:'bold'},{text:' or ',style:'plain'},
+      {text:'#2',style:'code'},{text:', not **this',style:'plain'}]}]);
+    expect([shape(''),shape(' \n\n ')]).toEqual([[],[]]);
+  });
+  it('leaves everything else as the text it is: images, links and HTML',()=>{
+    for(const text of ['<img src=x onerror=alert(1)>','[click here](https://evil.example/?q=secret)','![picture](https://evil.example/a.png)','<script>alert(1)</script>','<a href="javascript:alert(1)">x</a>','| a | b |','> quoted'])
+      expect(assistantReplyBlocks(text)).toEqual([{type:'paragraph',spans:[{text,style:'plain'}]}]);
+    // Also inside of what is allowed.
+    expect(shape('- <b>x</b> [y](https://evil.example)')).toEqual(['ul: <b>x</b> [y](https://evil.example)']);
+  });
+});
+
+describe('text a person can see',()=>{
+  it('has no direction marks, hidden letters or tags, and only one kind of line break',()=>{
+    expect(visibleText('a\r\nb\rc\u2028d\u2029e\u000bf\u000cg')).toBe('a\nb\nc\nd\ne\nf\ng');
+    expect(visibleText('pay\u202egpj.exe \u200bnow\u2060\ufeff\u{e0041}\u{e007f}')).toBe('paygpj.exe now');
+    // Letters that look like nothing do not make a name.
+    expect(visibleText('\u3164\u115f\uffa0\u2800').trim()).toBe('');
+  });
+  it('keeps joiners, which emoji and some scripts need',()=>{
+    for(const text of ['👩‍👩‍👧','می‌خواهم','مرحبا بالعالم','é','日本語'])expect(visibleText(text)).toBe(text);
+  });
+  it('can be a question that was copied from a slide, where nobody sees how its lines break',()=>{
+    const ask=(text:string)=>AssistantTurnInput.safeParse({kind:'message',text});
+    expect(ask('Our new tours\u000bSunset sail, $75').data).toEqual({kind:'message',text:'Our new tours\nSunset sail, $75'});
+    for(const text of ['Beep\u0007','\u000b\u000c '])expect(ask(text).success).toBe(false);
+  });
+});
+
+it('a high risk is asked about twice, in words that also fit a change that can be undone, such as a phone number',()=>{
+  expect(Object.values(ASSISTANT_RISK).map(({confirm})=>confirm)).toEqual([false,false,true]);
+  expect(ASSISTANT_RISK.high.label).not.toMatch(/undo/);
+});

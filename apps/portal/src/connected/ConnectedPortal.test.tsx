@@ -12,15 +12,15 @@ const catalog=()=>json([{id:service,tenant_id:tenant,name:'Housekeeping',currenc
 it('removes the service status controls when the owner leaves the catalog',async()=>{
  setup('BUSINESS_OWNER',async()=>json({}));
  await login();
- fireEvent.click(screen.getByRole('link',{name:'Services & Pricing'}));
+ fireEvent.click(screen.getByRole('link',{name:'Services'}));
  await screen.findByRole('button',{name:'Deactivate'});
  fireEvent.click(screen.getByRole('link',{name:'Booking Form'}));
  await screen.findByRole('heading',{name:'Booking Form'});
- expect(screen.queryByRole('heading',{name:'Services & Pricing'})).toBeNull();
+ expect(screen.queryByRole('heading',{name:'Services'})).toBeNull();
  expect(screen.queryByRole('button',{name:'Deactivate'})).toBeNull();
  fireEvent.click(screen.getByRole('link',{name:'Settings'}));
  await screen.findByRole('heading',{name:'Settings'});
- expect(screen.queryByRole('heading',{name:'Services & Pricing'})).toBeNull();
+ expect(screen.queryByRole('heading',{name:'Services'})).toBeNull();
 });
 function setup(role:string,publish:()=>Promise<Response>,readCatalog:()=>Promise<Response>=async()=>catalog()){
  const fetcher=vi.fn(async(input:RequestInfo|URL,options?:RequestInit)=>{
@@ -413,7 +413,7 @@ it('keeps verified booking records when the service catalog is unavailable',asyn
  expect(await screen.findByRole('link',{name:recoveryBooking.reference})).toHaveAttribute('href','/bookings/'+recoveryBooking.id);
  expect(screen.queryByText('Booking records could not be verified.')).toBeNull();
 
- fireEvent.click(screen.getByRole('link',{name:'Services & Pricing'}));
+ fireEvent.click(screen.getByRole('link',{name:'Services'}));
  await screen.findByText('The service catalog could not be verified. Refresh to try again.');
  expect(screen.queryByText('No simple services found.')).toBeNull();
 });
@@ -463,7 +463,7 @@ it('restores Refresh and verified bookings when the catalog request never return
 
  expect(screen.getByRole('button',{name:'Refresh'})).toBeEnabled();
  expect(screen.getByRole('link',{name:recoveryBooking.reference})).toBeVisible();
- fireEvent.click(screen.getByRole('link',{name:'Services & Pricing'}));
+ fireEvent.click(screen.getByRole('link',{name:'Services'}));
  expect(screen.getByText('The service catalog could not be verified. Refresh to try again.')).toBeVisible();
 
  catalogStalled=false;

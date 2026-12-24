@@ -74,8 +74,6 @@ function sampleService(): SavedEmbedService {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-12-18T18:00:00.000Z"));
   sessionStorage.clear();
   localStorage.clear();
   resetDemoEmbedCatalogMemory();
@@ -85,6 +83,9 @@ beforeEach(() => {
   vi.stubEnv("VITE_RUNTIME_ENV", "demo");
   vi.stubEnv("VITE_RUNTIME_MODE", "demo");
   vi.stubGlobal("location", { protocol: "http:", pathname: "/", search: "", hostname: "localhost" });
+  // The saved-embed calendar disables dates before today. Keep December 21 bookable.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-18T18:00:00.000Z"));
 });
 
 afterEach(() => {

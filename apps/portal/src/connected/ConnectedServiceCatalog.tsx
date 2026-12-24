@@ -23,7 +23,7 @@ export function ConnectedServiceCatalog({services,loading,readFailed,locked,onTo
   const id=useId(), search=query.trim().toLocaleLowerCase();
   const found=services.filter(service=>(filter==='all'||service.active===(filter==='active'))&&service.name.toLocaleLowerCase().includes(search));
   return <section className="owner-catalog" aria-labelledby={id+'-title'}>
-    {legacy?<h2 id={id+'-title'}>Previously published and legacy services</h2>:<header className="catalog-header"><div><p className="catalog-kicker">Business catalog</p><h1 id={id+'-title'}>Services &amp; Pricing</h1><p>Review base prices and durations, and choose which services are active.</p></div></header>}
+    {legacy?<h2 id={id+'-title'}>Previously published and legacy services</h2>:<header className="catalog-header"><div><p className="catalog-kicker">Business catalog</p><h1 id={id+'-title'}>Services</h1><p>Review base prices and durations, and choose which services are active.</p></div></header>}
     <section className="catalog-body" aria-labelledby={id+'-catalog'}>
       <header className="catalog-heading"><h2 id={id+'-catalog'}>Service catalog</h2>{!loading&&!readFailed&&<span className="catalog-count">{services.length} {services.length===1?'service':'services'} loaded</span>}</header>
       {loading?<p role="status" className="catalog-message">Loading services…</p>:readFailed?<div className="catalog-message"><p role="status">The service catalog could not be verified. Refresh to try again.</p><button type="button" onClick={onRetry}>Retry service catalog</button></div>:services.length===0?<p className="catalog-message">No simple services found.</p>:<>

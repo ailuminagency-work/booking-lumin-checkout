@@ -12,11 +12,11 @@ export function journeyControls(actions,page,owner,service){
     await page.getByRole('heading',{name:'Booking Journey Composer',exact:true}).waitFor();
     await tab('Journey Builder').waitFor();
     if(await field('Offering').inputValue()!==service.id)await field('Offering').selectOption(service.id);
-    await page.waitForURL(url=>url.pathname==='/embed'&&url.searchParams.get('service')===service.id);
+    await page.waitForURL(url=>url.pathname==='/booking-journey'&&url.searchParams.get('service')===service.id);
     await tab('Journey Builder').waitFor();
   };
   const direct=async()=>{
-    await page.goto(ownerOrigin+'/embed?service='+service.id);
+    await page.goto(ownerOrigin+'/booking-journey?service='+service.id);
     await ready();
   };
   const row=step=>page.locator('[data-step="'+step+'"]');
