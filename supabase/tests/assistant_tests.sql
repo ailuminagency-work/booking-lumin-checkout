@@ -190,7 +190,25 @@ select pg_temp.queue(90,'email','demoted@example.test');
 delete from public.tenant_members where tenant_id=pg_temp.id(10) and user_id=pg_temp.id(1);
 select pg_temp.assert(pg_temp.next('email') is null and pg_temp.state(90)='failed NOT_ALLOWED','approval ends with ownership');
 
--- 10. Old data is erased, the record of what happened stays.
+-- 10. A customer in the middle of a checkout counts only for the service and the unit they are holding.
+set local session_replication_role=replica;
+insert into public.bookings(id,tenant_id,reference,state,slot_start,slot_end,idempotency_key,selection) values
+ (pg_temp.id(72),pg_temp.id(10),'ASSIST-72','draft',now()+interval '3 days',now()+interval '3 days 1 hour','assistant-fixture-72',jsonb_build_object('serviceId',pg_temp.id(75)));
+insert into public.capacity_holds(tenant_id,service_id,slot_start,slot_end,booking_id,hold_key,expires_at)
+ select tenant_id,pg_temp.id(75),slot_start,slot_end,id,'assistant-72',now()+interval '10 minutes' from public.bookings where id=pg_temp.id(72);
+insert into public.resource_reservations(tenant_id,resource_id,slot_start,slot_end,booking_id,hold_key,expires_at)
+ select tenant_id,pg_temp.id(77),slot_start,slot_end,id,'assistant-72',now()+interval '10 minutes' from public.bookings where id=pg_temp.id(72);
+set local session_replication_role=origin;
+create function pg_temp.running(service integer,unit integer) returns boolean language sql as $$
+ select lumin.assistant_checkout_running(pg_temp.id(service),pg_temp.id(unit)) $$;
+select lumin.assistant_scope(pg_temp.id(2),pg_temp.id(10));
+select pg_temp.assert(pg_temp.running(75,null) and pg_temp.running(null,77) and pg_temp.running(null,null),'the service, the unit and the business are busy');
+select pg_temp.assert(not pg_temp.running(76,null) and not pg_temp.running(null,78),'every other service and unit is free to change');
+select lumin.assistant_scope(pg_temp.id(4),pg_temp.id(11));
+select pg_temp.assert(not pg_temp.running(75,null) and not pg_temp.running(null,77) and not pg_temp.running(null,null),'a checkout of another business does not count');
+reset role;
+
+-- 11. Old data is erased, the record of what happened stays.
 insert into lumin.assistant_conversations(tenant_id,id,actor_id,title,message_count,turn_count,updated_at)
  values(pg_temp.id(10),pg_temp.id(31),pg_temp.id(2),'Old',1,1,now()-interval '91 days'),(pg_temp.id(10),pg_temp.id(32),pg_temp.id(2),'Ancient',0,0,now()-interval '13 months');
 insert into lumin.assistant_turns(tenant_id,id,actor_id,conversation_id,number,mode,request,reply,status,finished_at)
@@ -207,7 +225,7 @@ select pg_temp.assert((select count(*)=0 from lumin.assistant_messages where con
 select pg_temp.assert((select state='sent' and body is null and recipient_name is null and address_hint='a***' from lumin.outbound_messages where id=pg_temp.id(80))
   and (select body is not null from lumin.outbound_messages where id=pg_temp.id(81)),'old messages lose their text, not their outcome');
 
--- 11. Deleting a business removes everything.
+-- 12. Deleting a business removes everything.
 delete from public.tenants where id=pg_temp.id(11);
 select pg_temp.assert(not exists(select from lumin.assistant_profiles where tenant_id=pg_temp.id(11))
   and not exists(select from lumin.assistant_conversations where tenant_id=pg_temp.id(11)),'nothing is left of a deleted business');

@@ -307,14 +307,20 @@ end $$;
 
 -- An owner function answers only CONFLICT when a customer is in the middle of
 -- a checkout. This tells "try again in ten minutes" apart from a real refusal.
+-- Only a checkout of this service or on this unit counts, the same ones that
+-- 0164 refuses for. Without either it is a change of the whole business.
 create function lumin.assistant_checkout_running(p_service uuid,p_resource uuid) returns boolean
 language sql stable security definer set search_path=pg_catalog as $$
   select exists(select from public.capacity_holds h where h.tenant_id=lumin.assistant_tenant()
-      and (p_service is null or h.service_id=p_service) and h.status='active' and h.expires_at>clock_timestamp())
-    or exists(select from public.resource_reservations r where r.tenant_id=lumin.assistant_tenant()
-      and (p_resource is null or r.resource_id=p_resource) and r.status='held' and r.expires_at>clock_timestamp())
+      and h.status='active' and h.expires_at>clock_timestamp()
+      and (coalesce(p_service,p_resource) is null or h.service_id=p_service))
+    or exists(select from public.resource_reservations r
+      left join public.bookings b on b.tenant_id=r.tenant_id and b.id=r.booking_id
+      where r.tenant_id=lumin.assistant_tenant() and r.status='held' and r.expires_at>clock_timestamp()
+      and (coalesce(p_service,p_resource) is null or r.resource_id=p_resource or b.selection->>'serviceId'=p_service::text))
     or exists(select from public.bookings b where b.tenant_id=lumin.assistant_tenant() and b.state='pending_payment'
-      and b.updated_at>clock_timestamp()-interval '30 minutes' and (p_service is null or b.selection->>'serviceId'=p_service::text))
+      and b.updated_at>clock_timestamp()-interval '30 minutes'
+      and (coalesce(p_service,p_resource) is null or b.selection->>'serviceId'=p_service::text))
 $$;
 
 -- Ids and fixed words only. What was changed is in the proposal itself.

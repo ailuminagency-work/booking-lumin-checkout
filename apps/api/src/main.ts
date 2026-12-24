@@ -20,7 +20,6 @@ import {createOwnerServiceSlotRescheduler} from './owner-booking-service-resched
 import {createOwnerServiceSlotRescheduleDiscovery} from './owner-booking-service-reschedule-discovery';
 import {createOwnerBookingTestReceiptReader} from './owner-booking-test-receipt';
 import {createOwnerBookingTestInvoiceRepository} from './owner-booking-test-invoice';
-import {createNotificationPlannerConfigApi} from './notification-planner-config';
 import {createConfirmationReceiptStatusReader} from './confirmation-receipt-status';
 import {createConfirmationReceiptHistoryReader} from './confirmation-receipt-history';
 import {createDetailingPaymentApi} from './detailing-payment';
@@ -52,16 +51,12 @@ import {businessOnboardingEnabled,createBusinessApi} from './business';
 import {businessImportEnabled,createBusinessImportDraftApi} from './business-import-drafts';
 import {createOwnerSetupDiscovery,createWebsiteDiscovery,websiteDiscoveryEnabled} from './website-discovery';
 import {createOwnerSetupApi} from './owner-setup';
-import {createOperatingSettingsApi} from './operating-settings';
 import {createProviderSettingsApi} from './provider-settings';
-import {createOwnerInventoryApi} from './owner-inventory';
 import {createOwnerMediaApi,ownerMediaStorageFromEnv} from './owner-media';
 import {createJourneyStripeHttp,journeyStripeHttpPreflight} from './journey-stripe-http';
-import {createOwnerCalendarApi} from './owner-calendar';
-import {createOwnerOperationsApi} from './owner-operations';
-import {createOwnerJourneyApi} from './owner-journey';
+import {composeAssistant} from './assistant-composition';
+import {CHECKOUT_ORIGIN,ownerAreas} from './owner-areas';
 import {createRuntimeApi} from './customer-runtime';
-import {createWebsiteApi} from './website-adaptation';
 import {createStyleDiscovery} from './website-discovery';
 import {createPaidPublicationRollback} from './paid-publication-rollback';
 import {createPaidVersionHistoryReader} from './paid-version-history-reader';
@@ -219,12 +214,16 @@ function main(): void {
   const journeyTestBooking=process.env.BOOKING_LUMIN_ENV==='staging'&&
     process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'&&process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&
     process.env.BOOKING_LUMIN_OWNER_JOURNEY==='1'&&process.env.BOOKING_LUMIN_WEBSITE_ADAPTATION==='1'&&
-    customerOrigins.includes('https://booking-lumin-checkout-staging-staging.up.railway.app')&&
+    customerOrigins.includes(CHECKOUT_ORIGIN)&&
     process.env.BOOKING_LUMIN_CUSTOMER_RUNTIME==='1'&&ownerBookingOperationsEnabled(process.env)&&mockPaymentsEnabled(process.env);
   const journeyTestSiteIds=journeyTestBooking?
     (process.env.BOOKING_LUMIN_TEST_BOOKING_SITES??'').split(',').map(id=>id.trim()).filter(Boolean):[];
+  const areas=ownerAreas(process.env,pool,{customerOrigins,testBookingSiteIds:journeyTestSiteIds});
+  const assistant=composeAssistant(process.env,{connectionString:databaseUrl,ownerOrigins,customerOrigins,testBookingSiteIds:journeyTestSiteIds,
+    serving:()=>simulatedPaymentGuard.serving(),log:event=>console.log(JSON.stringify(event))});
   const flowServer = createFlowHttpServer({
     repository: createFlowRepository(pool),
+    ...(assistant?.service?{assistant:assistant.service}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_AUTHORING==='1'&&process.env.BOOKING_LUMIN_JOURNEY_PUBLICATION==='1'?{paidJourneyCustomerFieldPublication:createPaidJourneyCustomerFieldPublicationOperations(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldPublicRead:createPaidJourneyCustomerFieldPublicReader(pool,customerOrigins),paidJourneyCustomerFieldSessionIssue:createPaidJourneyCustomerFieldSessionIssuer(pool,customerOrigins),paidJourneyCustomerFieldSessionRead:createPaidJourneyCustomerFieldSessionReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldAvailability:createPaidJourneyCustomerFieldAvailabilityReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldHold:createPaidJourneyCustomerFieldHoldWriter(pool,{configuredCustomerOrigins:customerOrigins}),...(mockPaymentsEnabled(process.env)?{
       paidJourneyCustomerFieldMockPayment:createPaidJourneyCustomerFieldMockPaymentWriter(pool,process.env,{configuredCustomerOrigins:customerOrigins}),
       paidJourneyCustomerFieldPaymentStatus:createPaidJourneyCustomerFieldPaymentStatusReader(pool,{configuredCustomerOrigins:customerOrigins}),
@@ -233,7 +232,7 @@ function main(): void {
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_AUTHORING==='1'?{paidJourneyDrafts:true,...(()=>{const operations=createPaidJourneyCustomerFieldDraftOperations(pool);return{paidJourneyCustomerFieldDraftRead:operations.read,paidJourneyCustomerFieldDraftSave:operations.save};})()}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_PUBLICATION==='1'?{paidJourneyPublication:true,...(()=>{const operations=createPaidJourneyHistoryRollback(pool,customerOrigins);return{paidJourneyHistory:operations.history,paidJourneyRollback:operations.rollback};})()}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_SESSIONS==='1'?{paidJourneySessions:true,paidJourneyAvailability:createPaidJourneyAvailabilityReader(pool),paidJourneyHold:createPaidJourneyHoldWriter(pool),paidJourneyHoldRead:createPaidJourneyHoldReader(pool),...(mockPaymentsEnabled(process.env)?{paidJourneyMockPayment:createPaidJourneyMockPaymentWriter(pool,process.env)}:{})}:{}),
-    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_NOTIFICATION_AUTHORING==='1'?{notificationAuthoring:true,notificationPlannerConfig:createNotificationPlannerConfigApi(pool),confirmationReceiptStatus:createConfirmationReceiptStatusReader(pool),confirmationReceiptHistory:createConfirmationReceiptHistoryReader(pool)}:{}),
+    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_NOTIFICATION_AUTHORING==='1'?{notificationAuthoring:true,notificationPlannerConfig:areas.notifications!,confirmationReceiptStatus:createConfirmationReceiptStatusReader(pool),confirmationReceiptHistory:createConfirmationReceiptHistoryReader(pool)}:{}),
     ...(paymentAttentionVisibilityEnabled(process.env)?{ownerPaymentAttention:createOwnerPaymentAttentionReader(pool)}:{}),
     ...(paymentAttentionAcknowledgmentEnabled(process.env)?{ownerPaymentAttentionAcknowledger:createOwnerPaymentAttentionAcknowledger(pool)}:{}),
     ...(ownerBookingOperationsEnabled(process.env)?{bookingFormAnswers:createBookingFormAnswersReader(pool),ownerBookings:createOwnerBookingsListReader(pool),ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),ownerPaymentReviews:createOwnerPaymentReviewsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerBookingPaymentSummary:createOwnerBookingPaymentSummaryReader(pool),ownerBookingTestReceipt:createOwnerBookingTestReceiptReader(pool),ownerBookingCancel:createOwnerBookingCancelWriter(pool)}:{}),
@@ -247,32 +246,21 @@ function main(): void {
     // payment connection exists to look at, and this one is read-only.
     ...(paymentConnectionVisibilityEnabled(process.env)?{ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool)}:{}),
     tenantProfile: createTenantProfileReader(pool),
-    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OPERATING_SETTINGS==='1'
-      ?{operatingSettings:createOperatingSettingsApi(pool)}:{}),
+    ...(areas.settings?{operatingSettings:areas.settings}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_TEST_CONNECTIONS==='1'
       ?{providerSettings:createProviderSettingsApi(pool)}:{}),
-    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'
-      ?{ownerInventory:createOwnerInventoryApi(pool)}:{}),
+    ...(areas.inventory?{ownerInventory:areas.inventory}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_MEDIA==='1'
       ?{ownerMedia:createOwnerMediaApi(pool,ownerMediaStorageFromEnv(process.env))}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&journeyStripeHttpPreflight(process.env).configured
       ?{journeyStripe:createJourneyStripeHttp(pool,process.env)}:{}),
-    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&
-      process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'?{ownerCalendar:createOwnerCalendarApi(pool)}:{}),
-    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&
-      process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'&&process.env.BOOKING_LUMIN_OWNER_OPERATIONS==='1'
-      ?{ownerOperations:createOwnerOperationsApi(pool)}:{}),
-    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_INVENTORY==='1'&&
-      process.env.BOOKING_LUMIN_OWNER_CALENDAR==='1'&&process.env.BOOKING_LUMIN_OWNER_JOURNEY==='1'&&
-      customerOrigins.includes('https://booking-lumin-checkout-staging-staging.up.railway.app')
-      ?{ownerJourney:createOwnerJourneyApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app'),
-        ...(process.env.BOOKING_LUMIN_WEBSITE_ADAPTATION==='1'?{
-          website:createWebsiteApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app',{testBookingSiteIds:journeyTestSiteIds}),
-          ...(journeyTestBooking?{
-            booking:createRuntimeApi(pool,'https://booking-lumin-checkout-staging-staging.up.railway.app',{siteIds:journeyTestSiteIds}),
-          }:{}),
-          ...(websiteDiscoveryEnabled(process.env)?{websiteDiscoveryStyle:createStyleDiscovery()}:{}),
-        }:{})}:{}),
+    ...(areas.calendar?{ownerCalendar:areas.calendar}:{}),
+    ...(areas.operations?{ownerOperations:areas.operations}:{}),
+    ...(areas.journey?{ownerJourney:areas.journey}:{}),
+    ...(areas.website?{website:areas.website,
+      ...(journeyTestBooking?{booking:createRuntimeApi(pool,CHECKOUT_ORIGIN,{siteIds:journeyTestSiteIds})}:{}),
+      ...(websiteDiscoveryEnabled(process.env)?{websiteDiscoveryStyle:createStyleDiscovery()}:{}),
+    }:{}),
     ...(businessOnboardingEnabled(process.env)?{businessOnboarding:true,ownerSetup:createOwnerSetupApi(pool),businessCreate:createBusinessApi(pool).create,businessProfile:createBusinessApi(pool).read,businessProfileInitialize:createBusinessProfileInitializer(pool)}:{}),
     ...(businessImportEnabled(process.env)?{businessImportDrafts:createBusinessImportDraftApi(pool)}:{}),
     ...(websiteDiscoveryEnabled(process.env)?{ownerSetupDiscovery:createOwnerSetupDiscovery(),businessImportDiscovery:createWebsiteDiscovery(),businessImportOwnerProfile:createBusinessApi(pool).read}:{}),
@@ -367,6 +355,7 @@ function main(): void {
       // Keep deployment logs truthful without printing secrets or arbitrary env text.
       const environment = process.env.BOOKING_LUMIN_ENV === "staging" ? "STAGING" : process.env.BOOKING_LUMIN_ENV === "demo" ? "DEMO" : "PRODUCTION";
       console.log("@lumin/api listening on 0.0.0.0:" + listenPort + " (" + environment + "; real Supabase-JWT auth)");
+      assistant?.start();
     });
   };
   // The first provenance check runs BEFORE the socket opens, so a process
@@ -409,8 +398,10 @@ function main(): void {
     stopping = true;
     console.log(`@lumin/api received ${signal}; shutting down`);
     simulatedPaymentGuard.stop();
+    // Answers that are being written are stored as interrupted. That also ends their streams, which the server waits for.
+    const assistantStopped = assistant?.stop();
     server.close(() => {
-      void Promise.resolve(confirmationDriver?.stop())
+      void Promise.all([confirmationDriver?.stop(), assistantStopped])
         .catch(() => {})
         .finally(() => pool.end().finally(() => process.exit(0)));
     });

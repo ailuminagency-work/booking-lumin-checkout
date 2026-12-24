@@ -1,6 +1,7 @@
 import type {Pool,PoolClient} from 'pg';
 import {CalendarCheck,CalendarProof,OwnerCalendar,TenantId,type CalendarSchedule,type CalendarEvent,
   type InventoryService,type InventoryResource} from '@lumin/contracts';
+import {durationLabel,timeLabel} from '@lumin/assistant/src/time';
 import {createAvailabilityEngine,localMinuteToUtcMs} from '@lumin/core';
 import {overlaps,resourceAvailability} from '@lumin/resources';
 import {calendarServicePolicy,readCalendarSnapshot} from './owner-calendar';
@@ -11,6 +12,8 @@ const iso=(epoch:number)=>new Date(epoch).toISOString();
 const engine=createAvailabilityEngine();
 type Policy=NonNullable<CalendarSchedule['policy']>;
 type Option=CalendarProof['options'][number];
+type Span={start:number;end:number};
+type Wall=ReturnType<ReturnType<typeof localClock>['wall']>;
 
 /** Tenant wall clock. UTC requests that map to a repeated local minute cannot
  * silently pick one of two departures. A missing local boundary is closed. */
@@ -48,24 +51,25 @@ function localClock(zone:string){
     const w=windowAt(schedule,utc);
     return w==='inherit'||!!w&&utc>=w.from&&(allowEnd?utc<=w.to:utc<w.to);
   }
-  function covers(schedule:CalendarSchedule,start:number,end:number){
+  /** The first moment that is not open, or null when all of it is. */
+  function gap(schedule:CalendarSchedule,start:number,end:number):number|null{
     // Walk contiguous day boundaries, not just the first occupied minute.
     for(let cursor=start;cursor<end;){
       const window=windowAt(schedule,cursor);
-      if(!window)return false;
+      if(!window)return cursor;
       if(window==='inherit'){
         const tomorrow=new Date(wall(cursor).midnight+day);
         const next=localMinuteToUtcMs(zone,tomorrow.getUTCFullYear(),tomorrow.getUTCMonth()+1,tomorrow.getUTCDate(),0);
-        if(!(next>cursor))return false;
+        if(!(next>cursor))return cursor;
         cursor=next;
       }else{
-        if(cursor<window.from||cursor>=window.to)return false;
+        if(cursor<window.from||cursor>=window.to)return cursor;
         cursor=window.to;
       }
     }
-    return true;
+    return null;
   }
-  return {wall,unambiguous,covers,includes};
+  return {wall,unambiguous,gap,includes,windowAt};
 }
 
 function onGrid(calendar:OwnerCalendar,s:InventoryService,start:string,policy:Policy,schedule:CalendarSchedule){
@@ -126,56 +130,174 @@ function interval(q:CalendarCheck,service:InventoryService){
   return {start,end};
 }
 
-function occupancy(requested:{start:number;end:number},policy:Policy,s:InventoryService,r:InventoryResource|null){
+function occupancy(requested:Span,policy:Policy,s:InventoryService,r:InventoryResource|null){
   const occupiedStart=requested.start-(policy.prepMinutes+policy.travelMinutes)*minute;
   const occupiedEnd=requested.end+(policy.cleanupMinutes+policy.travelMinutes+
     Math.max(s.turnaroundMinutes,r?.turnaroundMinutes??0))*minute;
   return {resourceId:r?.id??null,occupiedStart:iso(occupiedStart),occupiedEnd:iso(occupiedEnd)};
 }
 
-function prove(calendar:OwnerCalendar,q:CalendarCheck,service:InventoryService):CalendarProof{
-  const {start,end}=interval(q,service),rental=service.rental;
+/** What is in the way, for the owner. Written only when somebody asks, not for every slot a customer looks at. */
+type Why=()=>string;
+const quoted=(name:string)=>'"'+name+'"';
+const weekdays=['Sundays','Mondays','Tuesdays','Wednesdays','Thursdays','Fridays','Saturdays'];
+const plurals:Partial<Record<InventoryResource['kind'],string>>={vessel:'boats',atv:'ATVs',equipment:'units',other:'units'};
+const monthDay=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'short',day:'numeric'});
+/** `9:00 AM to 5:00 PM on Fridays`, or null on a day without hours. */
+function hoursOn(schedule:CalendarSchedule,{date,weekday,midnight}:Wall):string|null{
+  const special=schedule.special.find(w=>w.date===date),span=special??schedule.windows.find(w=>w.weekday===weekday);
+  return span?timeLabel(span.startMinute)+' to '+timeLabel(span.endMinute)+' on '+
+    (special?monthDay.format(midnight):weekdays[weekday]):null;
+}
+/** `Dec 24 to Dec 26` for whole days, otherwise with the times. */
+function period(from:Wall,to:Wall):string{
+  const [last,until]=to.clock?[to.midnight,to.clock]:[to.midnight-day,1440];
+  const first=monthDay.format(from.midnight),end=from.midnight===last?'':monthDay.format(last);
+  if(!from.clock&&until===1440)return first+(end&&' to '+end);
+  return first+', '+timeLabel(from.clock)+' to '+(end&&end+', ')+timeLabel(until);
+}
+
+/** One walk through every rule. It says whether a request fits, and why not if it does not. */
+function prove(calendar:OwnerCalendar,q:CalendarCheck,service:InventoryService):{proof:CalendarProof;why:Why|null}{
+  const asked=interval(q,service),{start,end}=asked,rental=service.rental,{inventory}=calendar;
   const proof:CalendarProof={tenantId:calendar.tenantId,serviceId:service.id,start:q.start,end:iso(end),quantity:q.quantity,
     periods:q.periods,revision:calendar.revision,inventoryRevision:calendar.inventory.revision,timezone:calendar.timezone,options:[]};
-  const enabledLocation=(id:string|null)=>!id||calendar.inventory.locations.some(l=>l.id===id&&l.active);
+  const no=(why:Why)=>({proof,why}),name=quoted(service.name);
+  const nameOf=(list:readonly {id:string;name:string}[],id:string|null)=>quoted(list.find(item=>item.id===id)?.name??'');
+  const enabledLocation=(id:string|null)=>!id||inventory.locations.some(l=>l.id===id&&l.active);
   const policy=calendarServicePolicy(calendar,service);
   const business=calendar.schedules.find(s=>s.scope==='business');
   const schedule=calendar.schedules.find(s=>s.scope==='service'&&s.targetId===service.id);
-  if(!business||!schedule||!policy||!service.active||!enabledLocation(service.locationId))return proof;
-  if(rental?q.periods<rental.minPeriods||q.periods>rental.maxPeriods:q.periods!==1)return proof;
-  if(q.quantity>service.capacity)return proof;
-  if(service.categoryId&&!calendar.inventory.categories.some(c=>c.id===service.categoryId&&c.active))return proof;
-  const clock=localClock(calendar.timezone);
-  if(!clock.unambiguous(start)||!clock.unambiguous(end))return proof;
-  const wall=clock.wall(start);
+  if(!business)return no(()=>'The business has no opening hours yet.');
+  if(!schedule||!policy)return no(()=>name+' has no booking hours yet.');
+  if(!service.active)return no(()=>name+' is switched off.');
+  if(!enabledLocation(service.locationId))return no(()=>'The location '+nameOf(inventory.locations,service.locationId)+' is switched off.');
+  if(rental&&q.periods<rental.minPeriods)return no(()=>'The shortest rental is '+durationLabel(rental.minPeriods*rental.periodMinutes)+'.');
+  if(rental&&q.periods>rental.maxPeriods)return no(()=>'The longest rental is '+durationLabel(rental.maxPeriods*rental.periodMinutes)+'.');
+  if(!rental&&q.periods!==1)return no(()=>name+' always takes '+durationLabel(service.durationMinutes)+'. Only rentals can be longer.');
+  if(q.quantity>service.capacity)return no(()=>service.capacity===1?name+' is booked one at a time.':
+    'One booking can have at most '+service.capacity+' guests.');
+  if(service.categoryId&&!inventory.categories.some(c=>c.id===service.categoryId&&c.active))
+    return no(()=>'The category '+nameOf(inventory.categories,service.categoryId)+' is switched off.');
+  const clock=localClock(calendar.timezone),wall=clock.wall(start);
+  const clockChange=(utc:number)=>'The clock changes on '+monthDay.format(clock.wall(utc).midnight)+
+    '. Opening hours and bookings cannot begin or end during the change.';
+  if(!clock.unambiguous(start)||!clock.unambiguous(end))return no(()=>clockChange(clock.unambiguous(start)?end:start));
+  /** `at` is the first moment outside these hours. It can be in the time that is needed before or after the booking. */
+  function outside(h:CalendarSchedule,at:number,occupied:Span,unit:InventoryResource|null):string{
+    const then=clock.wall(at),hours=hoursOn(h,then),window=clock.windowAt(h,at);
+    if(window==='inherit'||hours&&!window)return clockChange(at);
+    const who=h.scope==='business'?'The business':h.scope==='service'?name:quoted(unit?.name??'');
+    const [open,closed]=h.scope==='business'?[' is open ',' is closed']:[' is available ',' is not available'];
+    const usual=hours?open+hours+'.':closed+' on '+weekdays[then.weekday]+'.';
+    if(at===start)return who+(hours?closed+' then. It':'')+usual;
+    const label=(utc:number)=>timeLabel(clock.wall(utc).clock);
+    const extra=(time:number,side:string)=>time?'With the '+durationLabel(time/minute)+' '+side+' it, this':'This';
+    const reach=rental?'It would come back on '+monthDay.format(then.midnight)+' at '+label(end):
+      at<start?extra(start-occupied.start,'before')+' begins at '+label(occupied.start):
+        extra(occupied.end-end,'after')+' takes until '+label(occupied.end);
+    return reach+'. '+who+usual;
+  }
   const grid=schedule.windows.length||schedule.special.some(w=>w.date===wall.date)?schedule:business;
   // A nonexistent DST wall time can normalize to a real instant on another
   // grid. Check the actual wall minute before asking the availability engine.
   const opening=grid.special.find(w=>w.date===wall.date)??grid.windows.find(w=>w.weekday===wall.weekday);
-  if(!opening||(wall.clock-opening.startMinute)%policy.slotIntervalMinutes!==0)return proof;
-  if(!onGrid(calendar,service,q.start,policy,grid))return proof;
+  if(!opening||wall.clock<opening.startMinute||wall.clock>=opening.endMinute)return no(()=>outside(grid,start,asked,null));
+  if((wall.clock-opening.startMinute)%policy.slotIntervalMinutes!==0)return no(()=>'Start times are every '+
+    durationLabel(policy.slotIntervalMinutes).replace(/^1 (\w+)$/,'$1')+' from '+timeLabel(opening.startMinute)+'.');
+  const now=Date.parse(calendar.now);
+  if(start<now+policy.leadTimeMinutes*minute)return no(()=>start<now?'This time has already passed.':
+    'Bookings need '+durationLabel(policy.leadTimeMinutes)+' notice.');
+  if(start>now+policy.horizonDays*day)return no(()=>'Bookings are possible up to '+durationLabel(policy.horizonDays*1440)+' ahead.');
+  if(!onGrid(calendar,service,q.start,policy,grid))return no(()=>clockChange(start));
   const resourceBound=!!(service.categoryId||service.resourceId);
   const candidates:(InventoryResource|null)[]=resourceBound?
-    calendar.inventory.resources.filter(r=>matchesResource(service,r)&&(!q.resourceId||q.resourceId===r.id)):
+    inventory.resources.filter(r=>matchesResource(service,r)&&(!q.resourceId||q.resourceId===r.id)):
     q.resourceId?[]:[null];
+  // The higher the rule, the further a unit came. `own` reasons say nothing about the other units.
+  const refused:{rule:number;own:boolean;unit:InventoryResource|null;why:Why}[]=[];
   for(const r of candidates){
-    if(r&&(!r.active||r.maintenance||!enabledLocation(r.locationId)))continue;
-    if((rental||service.mode==='EXCLUSIVE_RESOURCE_SLOT')&&r?.mode!=='exclusive')continue;
-    if(service.mode==='SCHEDULED_CAPACITY'&&r?.mode!=='pooled')continue;
-    const span=occupancy({start,end},policy,service,r);
-    const occupiedStart=Date.parse(span.occupiedStart),occupiedEnd=Date.parse(span.occupiedEnd);
-    if(occupiedStart<Date.parse(calendar.now))continue;
+    const refuse=(rule:number,own:boolean,why:Why)=>{refused.push({rule,own,unit:r,why});};
+    if(r&&(!r.active||r.maintenance||!enabledLocation(r.locationId))){
+      refuse(1,true,()=>quoted(r.name)+(!r.active?' is switched off.':r.maintenance?' is in maintenance.':
+        ' is at '+nameOf(inventory.locations,r.locationId)+', which is switched off.'));
+      continue;
+    }
+    if((rental||service.mode==='EXCLUSIVE_RESOURCE_SLOT')&&r?.mode!=='exclusive'||
+       service.mode==='SCHEDULED_CAPACITY'&&r?.mode!=='pooled'){
+      refuse(2,true,()=>r?quoted(r.name)+' cannot be used for '+name+'.':name+' has no unit yet.');
+      continue;
+    }
+    const span=occupancy(asked,policy,service,r);
+    const occupied={start:Date.parse(span.occupiedStart),end:Date.parse(span.occupiedEnd)};
+    if(occupied.start<now){
+      refuse(3,false,()=>'It is too late for this time. The '+durationLabel((start-occupied.start)/minute)+
+        ' before it are needed for preparation and travel.');
+      continue;
+    }
     const hours=[business,schedule,...calendar.schedules.filter(v=>v.scope==='resource'&&v.targetId===r?.id)];
     // Rental handovers must fit operating hours. Between handovers the
     // physical unit remains occupied overnight, including all intervening days.
-    if(!hours.every(h=>rental?clock.includes(h,start)&&clock.includes(h,end,true):clock.covers(h,occupiedStart,occupiedEnd)))continue;
+    const gap=(h:CalendarSchedule)=>!rental?clock.gap(h,occupied.start,occupied.end):
+      !clock.includes(h,start)?start:!clock.includes(h,end,true)?end:null;
+    const shut=hours.find(h=>gap(h)!==null);
+    if(shut){refuse(4,shut.scope==='resource',()=>outside(shut,gap(shut)!,occupied,r));continue;}
     const from=span.occupiedStart,to=span.occupiedEnd;
-    if(calendar.blocks.some(b=>(b.scope==='business'||b.scope==='service'&&b.targetId===service.id||
-      b.scope==='resource'&&b.targetId===r?.id)&&overlaps(b.start,b.end,from,to)))continue;
+    const block=calendar.blocks.find(b=>(b.scope==='business'||b.scope==='service'&&b.targetId===service.id||
+      b.scope==='resource'&&b.targetId===r?.id)&&overlaps(b.start,b.end,from,to));
+    if(block){
+      refuse(5,block.scope==='resource',()=>(block.scope==='business'?'Closed: ':(block.scope==='service'?name:quoted(r!.name))+
+        (block.kind==='maintenance'?' is in maintenance: ':' is not available: '))+
+        block.label+', '+period(clock.wall(Date.parse(block.start)),clock.wall(Date.parse(block.end)))+'.');
+      continue;
+    }
     const remaining=availableUnits(calendar,service,policy,r,from,to);
-    if(remaining>=units(service,q))proof.options.push({...span,remaining});
+    if(remaining>=units(service,q)){proof.options.push({...span,remaining});continue;}
+    if(service.mode==='SCHEDULED_CAPACITY')refuse(6,false,()=>!remaining?'No places are left.':
+      'Only '+remaining+(remaining===1?' place is':' places are')+' left.');
+    // A unit that is free itself does not help when the offering takes no more bookings at once.
+    else if(!r||availableUnits(calendar,service,{...policy,capacity:Number.MAX_SAFE_INTEGER},r,from,to))
+      refuse(7,false,()=>name+' is fully booked then: '+policy.capacity+' of '+policy.capacity+' at the same time.');
+    else refuse(6,true,()=>{
+      const count=(list:(InventoryResource|null)[])=>list.reduce((sum,unit)=>sum+unit!.capacity,0),all=count(candidates);
+      const busy=count(refused.filter(item=>item.rule===6).map(item=>item.unit)),kind=plurals[r.kind]??r.kind+'s';
+      return q.resourceId?quoted(r.name)+' is busy then.':busy===all?'All '+kind+' are busy then: '+busy+' of '+all+'.':
+        busy+' of '+all+' '+kind+(busy===1?' is':' are')+' busy then.';
+    });
   }
-  return proof;
+  if(proof.options.length)return {proof,why:null};
+  return no(()=>{
+    const units=refused.sort((a,b)=>b.rule-a.rule),reasons=[...new Set(units.slice(0,units[0]?.own?undefined:1).map(item=>item.why()))];
+    if(reasons.length>3)return reasons.slice(0,3).join(' ')+' '+(reasons.length-3)+' more cannot be used either.';
+    return reasons.join(' ')||(q.resourceId?nameOf(inventory.resources,q.resourceId)+' cannot be used for '+name+'.':name+' has no unit yet.');
+  });
+}
+
+/** Why a request does not fit, for the owner. Null exactly when `checkCalendarAllocation` finds room in the same calendar.
+ * Like `calendarDepartures` it takes the calendar as it is, because it is asked once for every start time of a day. */
+export function calendarObstacle(calendar:OwnerCalendar,request:CalendarCheck):string|null{
+  const query=CalendarCheck.safeParse(request);
+  if(!query.success)throw new FlowError('INVALID_REQUEST');
+  const service=calendar.inventory.services.find(s=>s.id===query.data.serviceId);
+  if(!service)throw new FlowError('NOT_AVAILABLE');
+  if(service.mode==='RESERVATION_GROUP')return quoted(service.name)+' is only the outline of a combined trip. It cannot be booked.';
+  return prove(calendar,query.data,service).why?.()??null;
+}
+
+/** The owner's calendar shows a booking from its start to its end. Its crew or unit is taken for longer, because of
+ * preparation, travel, cleaning and turnaround. The database adds that time only for its own check. This adds it to
+ * a calendar that was read for the owner, so that both say the same about what is free. */
+export function withOccupancy(calendar:OwnerCalendar):OwnerCalendar{
+  return {...calendar,events:calendar.events.map(event=>{
+    const service=calendar.inventory.services.find(s=>s.id===event.serviceId),policy=service&&calendarServicePolicy(calendar,service);
+    // The row of an assigned unit has all of its time already.
+    if(!policy||!event.bookingId||event.resourceId||!['held','pending','confirmed','completed'].includes(event.kind))return event;
+    const assigned=new Set(calendar.events.flatMap(e=>e.resourceId&&e.bookingId===event.bookingId?[e.resourceId]:[]));
+    const slowest=calendar.inventory.resources.filter(r=>assigned.size?assigned.has(r.id):matchesResource(service,r))
+      .sort((a,b)=>b.turnaroundMinutes-a.turnaroundMinutes)[0]??null;
+    const {occupiedStart,occupiedEnd}=occupancy({start:Date.parse(event.start),end:Date.parse(event.end)},policy,service,slowest);
+    return {...event,start:occupiedStart,end:occupiedEnd};
+  })};
 }
 
 /** Enumerate the same server schedule used at allocation. Never normalize
@@ -195,7 +317,7 @@ export function calendarDepartures(calendar:OwnerCalendar,service:InventoryServi
     const time=localMinuteToUtcMs(calendar.timezone,d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),m);
     if(!Number.isFinite(time)||clock.wall(time).value!==d.getTime()+m*minute)continue;
     const q=CalendarCheck.parse({serviceId:service.id,start:iso(time),periods,quantity,resourceId:null});
-    const proof=prove(calendar,q,service);
+    const {proof}=prove(calendar,q,service);
     if(proof.options.length)result.push(CalendarProof.parse(proof));
   }
   return result;
@@ -207,7 +329,7 @@ export function checkCalendarAllocation(input:OwnerCalendar,request:CalendarChec
   if(!current.success)throw new FlowError('INTERNAL_ERROR');
   const service=current.data.inventory.services.find(s=>s.id===query.data.serviceId);
   if(!service||service.mode==='RESERVATION_GROUP')throw new FlowError('NOT_AVAILABLE');
-  return CalendarProof.parse(prove(current.data,query.data,service));
+  return CalendarProof.parse(prove(current.data,query.data,service).proof);
 }
 
 export type CalendarHold={

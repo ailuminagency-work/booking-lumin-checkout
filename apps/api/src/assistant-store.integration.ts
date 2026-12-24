@@ -39,9 +39,8 @@ const as=<T>(work:(scope:Scope)=>Promise<T>,actor=owner,tenant=A.tenant)=>scoped
 const LIMITS={month:1000000,day:5000000};
 const begin=(over:Partial<StartAssistantTurn>={},actor=owner,tenant=A.tenant,limits=LIMITS)=>{
   const input={conversationId:randomUUID(),turnId:randomUUID(),mode:'act' as const,input:{kind:'message' as const,text:'Remember where to park.\nPlease'},...over};
-  return scoped(pool,actor,tenant,scope=>startTurn(scope,input,{limits,promptVersion:'v1',context:({profile})=>({now:'today',date:'2026-12-24',mode:input.mode,
-    business:{name:scope.business.name,kind:null,timezone:scope.business.timezone,currency:scope.business.currency},
-    assistant:{name:profile.settings.name,tone:profile.settings.tone,instructions:profile.settings.instructions,shareContactDetails:profile.settings.shareContactDetails}})}));
+  return scoped(pool,actor,tenant,scope=>startTurn(scope,input,{limits,promptVersion:'v1',context:({name,timezone,currency},settings)=>
+    ({now:'today',date:'2026-12-24',mode:input.mode,business:{name,kind:null,timezone,currency},assistant:settings})}));
 };
 const USAGE={input:100,output:10,cacheRead:0,cacheWrite:0,units:150},NONE={input:0,output:0,cacheRead:0,cacheWrite:0,units:0};
 const step=(content:unknown[],over={})=>({messages:[{role:'assistant' as const,content:content as never}],usage:USAGE,reserved:0,modelCalls:1,contextTokens:500,reply:'Hello',activities:[],...over});
@@ -72,12 +71,12 @@ const ownerFunctions=(db:Pool,actor:string,tenant:string)=>{
 };
 const reports:unknown[]=[];
 const approvals=createApprovals({pool,kinds,messaging,owner:ownerFunctions,report:event=>reports.push(event)});
-async function draft(run:TurnRun,steps:unknown[],ref:string|null=null,replaces:string|null=null,over:Partial<PreparedProposal>={},actor=owner,tenant=A.tenant){
+async function draft(run:TurnRun,steps:unknown[],ref:string|null=null,replaces:string|null=null,over:Partial<PreparedProposal>={},outdated:string[]=[],actor=owner,tenant=A.tenant){
   const port=completePort(ownerFunctions(pool,actor,tenant),work=>scoped(pool,actor,tenant,work),messaging);
   const known=(await scoped(pool,actor,tenant,scope=>proposalRows(scope,run.conversationId))).map(stateOf);
   const prepared=await prepareProposal({area:'notes',title:'Test',steps:steps as never,consequences:['Something.'],risk:'low'},
     {real:realView(port),waiting:waitingOf(known.filter(p=>p.id!==replaces)),kinds,now:new Date(),newId:randomUUID});
-  const stored=await scoped(pool,actor,tenant,scope=>storeProposal(scope,run,'call_'+randomUUID(),{...prepared,...over},ref,replaces));
+  const stored=await scoped(pool,actor,tenant,scope=>storeProposal(scope,run,'call_'+randomUUID(),{...prepared,...over},ref,replaces,outdated));
   return {...stored,prepared,...(await scoped(pool,actor,tenant,scope=>proposalRows(scope,run.conversationId))).find(row=>row.id===stored.id)!};
 }
 const note=(title:string,body='text')=>({kind:'notes.save',command:{id:null,title,body}});
@@ -159,7 +158,7 @@ await check('a dead process loses its turn, and the conversation goes on with wh
     {activities:[{id:'call_1',label:'Drafting a note',state:'running'}]})));
   const port=completePort(ownerFunctions(pool,owner,A.tenant),work=>as(work),messaging);
   const prepared=await prepareProposal({area:'notes',title:'Remember parking',steps:[note('Parking') as never],consequences:['x'],risk:'low'},{real:realView(port),waiting:[],kinds,now:new Date(),newId:randomUUID});
-  await as(scope=>storeProposal(scope,run!,'call_1',prepared,'parking',null));
+  await as(scope=>storeProposal(scope,run!,'call_1',prepared,'parking',null,[]));
   await sql(`update lumin.assistant_turns set lease_until=clock_timestamp()-interval '1 second' where id=$1`,[run!.turnId]);
   const next=await begin({conversationId,input:{kind:'continue'}});
   const [,,said,answers,note2,ask,context]=next.run!.history;
@@ -171,7 +170,7 @@ await check('a dead process loses its turn, and the conversation goes on with wh
   assert.match(String(context!.content[0]!.text),/broke off.*#1 \(ref parking\)/s);
   // The first process wakes up again and may not write any more.
   const late:((scope:Scope)=>Promise<unknown>)[]=[scope=>recordStep(scope,run!,step([])),scope=>renewLease(scope,run!,{reply:'late',activities:[]}),
-    scope=>finishTurn(scope,run!,outcome()),scope=>withdrawProposal(scope,run!,1),scope=>storeProposal(scope,run!,'call_9',prepared,null,null)];
+    scope=>finishTurn(scope,run!,outcome()),scope=>withdrawProposal(scope,run!,1),scope=>storeProposal(scope,run!,'call_9',prepared,null,null,[])];
   for(const write of late)await assert.rejects(as(write),LeaseLost);
   await finish(next.run!);
   const {turns}=await as(scope=>readTranscript(scope,conversationId,null));
@@ -291,6 +290,13 @@ await check('proposals wait for each other, are replaced, taken back, rejected a
   assert.equal((await decide(boat)).outcome,'already_decided');
   assert.equal((await decide(better)).outcome,'applied');
   assert.equal((await decide(tour)).outcome,'applied');
+  // What only came after the old version now comes after the new one. A card that shows the old version goes, with whatever needs it.
+  const old=await draft(run!,[place('Pier 7')],'dock'),later=await draft(run!,[note('later')],null,null,{after:[old.id]}),wrong=await draft(run!,[place('Pier 8')],null,null,{needs:old.creates}),
+    onWrong=await draft(run!,[note('on it')],null,null,{needs:wrong.creates});
+  const corrected=await draft(run!,[{...place('Pier 9'),id:old.creates[0]}],'dock',old.id,{},[wrong.id]);
+  assert.deepEqual(corrected.withdrawn,[wrong.number,onWrong.number]);
+  assert.deepEqual([(await decide(later)).message,(await decide(wrong)).outcome],['Decide on #'+corrected.number+' first.','already_decided']);
+  assert.deepEqual([(await decide(corrected)).outcome,(await decide(later)).outcome],['applied','applied']);
   const [first,second,third]=[await draft(run!,[place('Pier 3')]),await draft(run!,[place('Pier 4')]),await draft(run!,[place('Pier 5')])];
   const needs=async(on:typeof first)=>draft(run!,[note('n'+on.number)],null,null,{needs:on.creates});
   const [a,b,c]=[await needs(first),await needs(second),await needs(third)];

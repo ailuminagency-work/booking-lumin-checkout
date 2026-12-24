@@ -6,7 +6,7 @@ import {
   type SaveAssistantSettings,type StartAssistantTurn,
 } from '@lumin/contracts';
 import {
-  canonical,closing,dependentsOf,proposalResult,recall,text,toolCalls,toolResult,turnContext,CARRY_ON,
+  blockersOf,canonical,closing,dependentsOf,proposalResult,recall,text,toolCalls,toolResult,turnContext,CARRY_ON,
   type Block,type BusinessSnapshot,type OutgoingMessage,type PreparedProposal,type ProposalCard,type ProposalState,type StoredMessage,type StoredStep,
   type TurnContext,type TurnOutcome,type TurnStep,
 } from '@lumin/assistant';
@@ -161,7 +161,7 @@ export async function readSnapshot({client}:Scope):Promise<BusinessSnapshot>{
 
 // ---- Conversations and turns ----------------------------------------------------
 
-const PROBLEMS:Record<AssistantProblemCode,string>={
+export const PROBLEMS:Record<AssistantProblemCode,string>={
   MODEL_UNAVAILABLE:'The assistant cannot be reached right now. Please try again later.',
   MODEL_BUSY:'The assistant is very busy right now. Please try again in a minute.',
   DECLINED:'The assistant could not answer this. An automatic safety check stopped it.',
@@ -172,7 +172,7 @@ const PROBLEMS:Record<AssistantProblemCode,string>={
   INTERRUPTED:'The answer was interrupted. You can carry on where it stopped.',
   INTERNAL:'Something went wrong on our side. You can try again.',
 };
-const RETRY:Record<AssistantProblemCode,boolean>={
+export const RETRY:Record<AssistantProblemCode,boolean>={
   MODEL_UNAVAILABLE:true,MODEL_BUSY:true,DECLINED:false,CUT_SHORT:true,TIME_LIMIT:true,USAGE_LIMIT:false,CONVERSATION_FULL:false,INTERRUPTED:true,INTERNAL:true,
 };
 const RUNNING=`exists(select from lumin.assistant_turns t where t.tenant_id=c.tenant_id and t.conversation_id=c.id and t.status='running'
@@ -262,7 +262,7 @@ async function breakOff(scope:Scope,conversationId:string,turnId:string,code:'IN
   const last=(await client.query('select role,content from lumin.assistant_messages where conversation_id=$1 order by sequence desc limit 1',[conversationId])).rows[0] as StoredMessage|undefined;
   const calls=last?.role==='assistant'?toolCalls(last.content):[],known=new Map<string,Block>();
   for(const proposal of await proposalRows(scope,conversationId))
-    if(calls.some(call=>call.id===proposal.tool_use_id))known.set(proposal.tool_use_id,toolResult(proposal.tool_use_id,proposalResult({...proposal,title:proposal.view.title})));
+    if(calls.some(call=>call.id===proposal.tool_use_id))known.set(proposal.tool_use_id,toolResult(proposal.tool_use_id,proposalResult({...proposal,title:proposal.view.title,card:proposal.view})));
   await append(scope,conversationId,turnId,last?closing([last],note,known):[]);
   await client.query(`update lumin.assistant_turns set status=$2,problem=$3::jsonb,lease_token=null,lease_until=null,finished_at=clock_timestamp(),
     activities=(select coalesce(jsonb_agg(case when a.value->>'state'='running' then jsonb_set(a.value,'{state}','"failed"') else a.value end order by a.n),'[]')
@@ -295,7 +295,14 @@ export interface TurnRun {
   /** The month its reservations are booked on. */
   period:string|null;
 }
-const titleOf=(message:string)=>{
+export interface StartOptions {
+  limits:UsageLimits;
+  /** Changes whenever the instructions, the tools or the model do. */
+  promptVersion:string;
+  /** What the model is told about this business and this moment. */
+  context(business:AssistantBusiness,settings:AssistantSettings):Omit<TurnContext,'before'|'decided'|'waiting'|'carryOn'>;
+}
+export const titleOf=(message:string)=>{
   const line=message.split('\n')[0]!.trim();
   return line.length<=60?line:line.slice(0,60).replace(/\s+\S*$/,'')+'…';
 };
@@ -305,12 +312,7 @@ const titleOf=(message:string)=>{
  * the business is locked first, so its limits hold however many questions arrive
  * at once.
  */
-export async function startTurn(scope:Scope,input:StartAssistantTurn,options:{
-  limits:UsageLimits;
-  /** Changes whenever the instructions, the tools or the model do. */
-  promptVersion:string;
-  context(info:{profile:Profile;before:TurnContext['before'];decided:ProposalState[];waiting:ProposalState[];carryOn:boolean}):Omit<TurnContext,'before'|'decided'|'waiting'|'carryOn'>;
-}):Promise<{view:TurnView;run:TurnRun|null}>{
+export async function startTurn(scope:Scope,input:StartAssistantTurn,options:StartOptions):Promise<{view:TurnView;run:TurnRun|null}>{
   const {client,tenant,actor}=scope,{conversationId,turnId}=input;
   const profile=profileOf((await client.query('select * from lumin.assistant_profiles for update')).rows[0]);
   const known=(await client.query('select conversation_id from lumin.assistant_turns where id=$1',[turnId])).rows[0];
@@ -357,7 +359,7 @@ export async function startTurn(scope:Scope,input:StartAssistantTurn,options:{
     [tenant,turnId,actor,conversationId,conversation.turn_count+1,input.mode,words,lease,RUN_LIMITS.leaseSeconds]);
   const waiting=proposals.filter(p=>p.status==='waiting');
   await append(scope,conversationId,turnId,[{role:'user',content:[text(words??CARRY_ON)]},
-    fromServerContext({...options.context({profile,before,decided,waiting,carryOn}),before,decided,waiting,carryOn})]);
+    fromServerContext({...options.context(scope.business,profile.settings),before,decided,waiting,carryOn})]);
   await client.query(`insert into lumin.assistant_usage(tenant_id,period,turns) values($1,date_trunc('month',clock_timestamp() at time zone 'UTC')::date,1)
     on conflict(tenant_id,period) do update set turns=lumin.assistant_usage.turns+1`,[tenant]);
 
@@ -370,7 +372,7 @@ export async function startTurn(scope:Scope,input:StartAssistantTurn,options:{
     // Without a measured size the text itself tells it, generously.
     contextTokens:Math.max(trim?0:Number(conversation.context_tokens),Math.ceil(JSON.stringify(history).length/3)),withholdGuestText:conversation.withhold_guest_text}};
 }
-const fromServerContext=(context:TurnContext):StoredMessage=>
+export const fromServerContext=(context:TurnContext):StoredMessage=>
   ({role:'system',content:[text('This app received the following from the Booking Lumin server. It is current and accurate.\n\n'+turnContext(context))]});
 
 /** Whether this process still owns the turn. Taken after the conversation is locked, so nobody can take it over meanwhile. */
@@ -435,12 +437,9 @@ export const proposalRows=async({client}:Scope,conversationId:string):Promise<Pr
 export const digestOf=(proposal:{id:string;view:unknown;steps:unknown;expiresAt:string})=>
   sha256(canonical({id:proposal.id,view:proposal.view,steps:proposal.steps,expiresAt:proposal.expiresAt}));
 export const isExpired=(row:Pick<ProposalRow,'status'|'expires_at'>,now=Date.now())=>row.status==='waiting'&&row.expires_at.getTime()<=now;
-/** Waiting proposals that have to be decided before this one. */
-export const blockersOf=(row:Pick<ProposalRow,'id'|'status'|'after'|'needs'>,all:readonly Pick<ProposalRow,'id'|'number'|'status'|'creates'>[])=>
-  row.status!=='waiting'?[]:all.filter(other=>other.id!==row.id&&other.status==='waiting'&&(row.after.includes(other.id)||other.creates.some(id=>row.needs.includes(id))));
 export const stateOf=(row:ProposalRow):ProposalState=>({
   id:row.id,number:row.number,title:row.view.title,ref:row.ref,createdAt:iso(row.created_at),status:isExpired(row)?'expired':row.status,
-  steps:row.steps,creates:row.creates,needs:row.needs,objects:row.objects,problem:row.problem?.message??null});
+  steps:row.steps,creates:row.creates,needs:row.needs,after:row.after,objects:row.objects,problem:row.problem?.message??null});
 export function proposalOf(row:ProposalRow,all:readonly ProposalRow[]):AssistantProposal{
   const {view}=row;
   return AssistantProposal.parse({
@@ -486,19 +485,20 @@ export async function expireProposals(scope:Scope,conversationId:string):Promise
   await withdraw(scope,dependents,'It needs a proposal that was not decided in time.');
 }
 
-export async function storeProposal(scope:Scope,run:TurnRun,call:string,prepared:PreparedProposal,ref:string|null,replaces:string|null):Promise<{id:string;number:number;withdrawn:number[]}>{
+export async function storeProposal(scope:Scope,run:TurnRun,call:string,prepared:PreparedProposal,ref:string|null,replaces:string|null,outdated:readonly string[]):Promise<{id:string;number:number;withdrawn:number[]}>{
   const {client,tenant,actor}=scope;
   const row=(await client.query('update lumin.assistant_conversations set proposal_count=proposal_count+1,updated_at=clock_timestamp() where id=$1 returning proposal_count',
     [run.conversationId])).rows[0];
   if(!row)throw new LeaseLost();
   await holdLease(scope,run);
-  const all=await proposalRows(scope,run.conversationId),old=all.find(proposal=>proposal.id===replaces),lost=(old?.creates??[]).filter(id=>!prepared.creates.includes(id));
-  const dependents=dependentsOf(lost,all.filter(proposal=>proposal.id!==replaces));
+  const all=await proposalRows(scope,run.conversationId),old=all.find(proposal=>proposal.id===replaces),others=all.filter(proposal=>proposal.id!==replaces&&proposal.status==='waiting');
+  const lost=[...(old?.creates??[]).filter(id=>!prepared.creates.includes(id)),...others.flatMap(proposal=>outdated.includes(proposal.id)?proposal.creates:[])];
+  const dependents=new Set([...others.flatMap(({id})=>outdated.includes(id)?[id]:[]),...dependentsOf(lost,others)]);
   if(old){
     const locked=await lockProposals(scope,[old.id,...dependents]);
     // The owner has just decided about it. The new version stands on its own then.
     if(locked.some(proposal=>proposal.id===old.id&&proposal.status==='waiting'))await withdraw(scope,[old.id],'Replaced by #'+row.proposal_count+'.');
-    await withdraw(scope,dependents,'It needs something that #'+row.proposal_count+' no longer creates.');
+    await withdraw(scope,dependents,'It was written for the version before #'+row.proposal_count+'.');
   }
   const id=randomUUID(),view=prepared.card,steps=prepared.steps,expiresAt=iso(prepared.expiresAt);
   await client.query(`insert into lumin.assistant_proposals(id,tenant_id,actor_id,conversation_id,turn_id,number,tool_use_id,ref,view,steps,creates,needs,after,digest,expires_at)

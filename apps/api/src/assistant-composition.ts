@@ -1,0 +1,72 @@
+import {Pool} from 'pg';
+import {AREAS,createClaudeModel,createSimulatedModel,kindsOf,type AssistantModel} from '@lumin/assistant';
+import {describe} from './assistant-approvals';
+import {assistantConfiguration} from './assistant-configuration';
+import {ownerPort,websitePages,websiteSwitches} from './assistant-port';
+import {databaseRecords} from './assistant-records';
+import {createAssistantService,type AssistantService} from './assistant-service';
+import {messagingConfiguration} from './messaging-configuration';
+import {createOutboundMessageWorker} from './outbound-message-worker';
+import {CHECKOUT_ORIGIN,ownerAreas} from './owner-areas';
+import {websiteDiscoveryEnabled} from './website-discovery';
+
+export interface AssistantRuntime {
+  /** Missing when only the sending of messages is switched on. */
+  service:AssistantService|null;
+  /** Begins to send messages. Nothing is sent before. */
+  start():void;
+  /** No new questions, running answers are stored as interrupted, and the message on its way is finished. */
+  stop():Promise<void>;
+}
+/**
+ * Puts the assistant and the sending of messages together from the switches of
+ * this deployment. Checkout comes first: a mistake in these settings is logged,
+ * and only the part it is about stays off. docs/ASSISTANT.md lists the switches.
+ */
+export function composeAssistant(env:Readonly<Record<string,string|undefined>>,options:{
+  connectionString:string;ownerOrigins:readonly string[];customerOrigins:readonly string[];testBookingSiteIds:readonly string[];
+  /** False when this process must not serve anybody, for example in front of the wrong database. */
+  serving():boolean;
+  log(event:object):void;
+  /** Instead of the configured one, for tests. */
+  model?:AssistantModel;
+}):AssistantRuntime|null{
+  const {log}=options;
+  function configured<T>(part:string,read:()=>T|null):T|null{
+    // These messages name a variable and never its value.
+    try{return read();}catch(error){log({event:'assistant_part_not_configured',part,problem:error instanceof Error?error.message:'unknown'});return null;}
+  }
+  const configuration=configured('assistant',()=>assistantConfiguration(env));
+  const messaging=configured('messaging',()=>messagingConfiguration(env,{staging:env.BOOKING_LUMIN_ENV==='staging'}));
+  if(!configuration&&!messaging)return null;
+
+  // A pool of its own, so that look-ups for a chat can never use up the connections of checkout.
+  const pool=new Pool({connectionString:options.connectionString,max:4,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:8000});
+  pool.on('error',()=>{/* The next query opens a new connection. The message could contain the address of the database. */});
+
+  let service:AssistantService|null=null;
+  if(configuration){
+    const kinds=kindsOf(AREAS),extras={
+      ...(websiteDiscoveryEnabled(env)?{pages:websitePages()}:{}),
+      // Which websites may show a form is a setting of the checkout, which this server does not know.
+      switches:websiteSwitches({sites:options.testBookingSiteIds}),
+    };
+    const model:AssistantModel|null=options.model??(!configuration.model?null:configuration.model.kind==='simulated'?createSimulatedModel()
+      :createClaudeModel({apiKey:configuration.model.apiKey,model:configuration.model.name,report:log}));
+    service=createAssistantService({
+      model,messaging,areas:AREAS,kinds,limits:configuration.limits,platformSites:[...options.ownerOrigins,CHECKOUT_ORIGIN],report:log,
+      records:databaseRecords({pool,kinds,messaging,report:log,owner:(db,actor,tenant)=>
+        ownerPort(ownerAreas(env,db,{customerOrigins:options.customerOrigins,testBookingSiteIds:options.testBookingSiteIds}),actor,tenant,extras)}),
+    });
+  }
+  const worker=createOutboundMessageWorker(pool,messaging,{serving:options.serving,log});
+  return {
+    service,
+    start(){worker.start();},
+    async stop(){
+      const results=await Promise.allSettled([service?.close(),worker.stop()]);
+      for(const result of results)if(result.status==='rejected')log({event:'assistant_stop_failed',error:describe(result.reason)});
+      await pool.end().catch(()=>undefined);
+    },
+  };
+}

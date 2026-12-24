@@ -4,7 +4,7 @@ import {businessOnboardingEnabled} from './business';
 import {catalogAuthoringEnabled} from './owner-catalog';
 import {schedulingAuthoringEnabled} from './owner-scheduling';
 import {detailingPublicationEnabled} from './detailing-publication';
-import {paidPublicationEnabled, ownerBookingOperationsEnabled, paymentConnectionVisibilityEnabled} from './capability-flags';
+import {assistantEnabled, messagingEnabled, paidPublicationEnabled, ownerBookingOperationsEnabled, paymentConnectionVisibilityEnabled} from './capability-flags';
 import {mockPaymentsEnabled} from './mock-payment';
 
 /**
@@ -26,6 +26,9 @@ const CAPABILITIES: Array<[string, string, (e: Record<string, string | undefined
   // P1 step 3: the read-only payment connection view. Reading only -- it opens
   // no path to begin a handoff, bind an account or record an observation.
   ['BOOKING_LUMIN_PAYMENT_CONNECTION_VISIBILITY', 'paymentConnectionVisibility', paymentConnectionVisibilityEnabled],
+  // The assistant, and separately the sending of messages to real customers.
+  ['BOOKING_LUMIN_ASSISTANT', 'assistant', assistantEnabled],
+  ['BOOKING_LUMIN_MESSAGING', 'messaging', messagingEnabled],
 ];
 const everyFlagOn = Object.fromEntries(CAPABILITIES.map(([flag]) => [flag, '1']));
 

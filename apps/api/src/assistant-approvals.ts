@@ -1,8 +1,8 @@
 import type {Pool} from 'pg';
 import {type AssistantConnectionStatus,type AssistantDecision,type AssistantProposalProblem,type DecideAssistantProposal} from '@lumin/contracts';
-import {applyProposal,BusyBusiness,createdObjects,dependentsOf,kindOf,RefusedProposal,StaleProposal,type AppliedProposal,type Kinds,type WritePort} from '@lumin/assistant';
+import {applyProposal,blockersOf,BusyBusiness,createdObjects,dependentsOf,kindOf,RefusedProposal,StaleProposal,type AppliedProposal,type Kinds,type WritePort} from '@lumin/assistant';
 import {
-  AssistantRefused,blockersOf,DatabaseBusy,digestOf,expireProposals,isTransient,listNotes,listOutbound,lockProposals,proposalRows,queueOutbound,readProposal,
+  AssistantRefused,DatabaseBusy,digestOf,expireProposals,isTransient,listNotes,listOutbound,lockProposals,proposalRows,queueOutbound,readProposal,
   readSnapshot,removeNote,saveNote,scoped,stateOf,suppressedAddresses,withdraw,type AddressTools,type ProposalRow,type Scope,
 } from './assistant-store';
 import {nestedPool} from './nested-transaction';

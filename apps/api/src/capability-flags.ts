@@ -74,3 +74,21 @@ export function paymentAttentionVisibilityEnabled(env:Record<string,string|undef
 
 /** Review accountability only; visibility never enables this write. */
 export function paymentAttentionAcknowledgmentEnabled(env:Record<string,string|undefined>):boolean{return capabilityEnabled(env,'BOOKING_LUMIN_PAYMENT_ATTENTION_ACKNOWLEDGMENT');}
+
+/**
+ * The assistant of every business. It works only on the owner areas that are
+ * switched on as well, and without an AI key and a model it says that it is not
+ * connected. See docs/ASSISTANT.md.
+ */
+export function assistantEnabled(env: Record<string, string | undefined>): boolean {
+  return capabilityEnabled(env, 'BOOKING_LUMIN_ASSISTANT');
+}
+
+/**
+ * Sending the emails and texts that owners approved, and the confirmations and
+ * reminders they switched on, through the platform's own provider accounts.
+ * Real customers are contacted, so it is separate from the assistant.
+ */
+export function messagingEnabled(env: Record<string, string | undefined>): boolean {
+  return capabilityEnabled(env, 'BOOKING_LUMIN_MESSAGING');
+}
