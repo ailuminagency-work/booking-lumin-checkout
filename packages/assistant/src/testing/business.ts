@@ -1,8 +1,8 @@
 import {
   calendarMatches,CalendarDate,inventoryMatches,inventoryScopeError,OperatingSettings,OwnerCalendar,OwnerInventory,OwnerOperations,
   SaveNotificationPlannerConfig,SaveOperatingSettings,SaveOwnerCalendar,SaveOwnerInventory,SaveOwnerOperation,toInventoryService,
-  type AssistantNote,type BusinessType,type CalendarProof,type InventoryResource,type InventoryService,type NotificationPlannerReceipt,
-  type OperationBooking,type OperationLead,type OutboundMessage,
+  type AssistantNote,type BusinessType,type CalendarCheck,type CalendarProof,type InventoryResource,type InventoryService,type NotificationPlannerReceipt,
+  type OperationAction,type OperationBooking,type OperationLead,type OutboundMessage,
 } from '@lumin/contracts';
 import {
   ChangeWebsite,compileJourney,inspectJourney,inspectJourneyStructure,OwnerJourney,SaveJourney,WebsiteWorkspace,
@@ -10,7 +10,8 @@ import {
 } from '@lumin/workflow';
 import {bindingOf} from '../binding';
 import {canonical} from '../changes';
-import {addDays,localDate,toInstant,toLocal,toMinute,fromMinute} from '../time';
+import {maskContact} from '../text';
+import {addDays,durationLabel,localDate,timeLabel,toInstant,toLocal,toMinute,fromMinute} from '../time';
 import type {BusinessSnapshot,OutgoingMessage,WebsiteFacts,WritePort} from '../types';
 
 /**
@@ -31,6 +32,8 @@ interface State {
   bookings:OperationBooking[];leads:OperationLead[];customers:OwnerOperations['customers'];
   forms:Record<string,Form>;sites:Record<string,Site>;planner:NotificationPlannerReceipt|null;
   notes:AssistantNote[];outbox:(OutgoingMessage&{from:string;replyTo:string|null})[];
+  /** The record of all messages, the newest first. */
+  sent:OutboundMessage[];
 }
 
 export class PracticeBusiness {
@@ -38,8 +41,12 @@ export class PracticeBusiness {
   /** Set to make every write of that part fail, as a running checkout or a changed revision would. */
   conflicts=new Set<string>();
   answers:Record<string,string>={};facts:{key:string;value:string}[]=[];
+  /** Customers in the middle of a checkout. The calendar shows them, and nobody else can take their time. */
+  holds:{serviceId:string;resourceId:string|null;start:string;end:string}[]=[];
   suppressed=new Set<string>();connection:'connected'|'simulated'|'not_connected'='connected';
-  pages:Record<string,WebsiteFacts>={};enabledOrigins:string[]|null=null;
+  /** Set when emails and texts are not connected the same way. */
+  connections:Partial<Record<'email'|'sms',PracticeBusiness['connection']>>={};
+  pages:Record<string,WebsiteFacts>={};enabledOrigins:string[]|null=null;enabledSites:string[]|null=null;
   private next=1000;
   constructor(readonly type:BusinessType,public now='2026-12-24T14:00:00.000Z',over:Partial<OperatingSettings>={}){
     const tenantId=uuid(1);
@@ -50,7 +57,7 @@ export class PracticeBusiness {
       inventory:OwnerInventory.parse({tenantId,businessType:type,currency:over.currency??'USD',revision:0,lastMutationId:null,lastObjectId:null,
         locations:[],services:[],resources:[],categories:[]}),
       calendar:{revision:0,lastMutationId:null,schedules:[],blocks:[]},
-      bookings:[],leads:[],customers:[],forms:{},sites:{},planner:null,notes:[],outbox:[],
+      bookings:[],leads:[],customers:[],forms:{},sites:{},planner:null,notes:[],outbox:[],sent:[],
     };
   }
   id(){return uuid(this.next++);}
@@ -62,14 +69,25 @@ export class PracticeBusiness {
 
   private binding(serviceId:string):string{return bindingOf(this.calendarAt(null,1),serviceId);}
   private calendarAt(date:string|null,days:1|7):OwnerCalendar{
-    const {inventory,calendar,settings,bookings}=this.state,day=date??localDate(this.now,settings.timezone);
+    const {inventory,calendar,settings}=this.state,day=date??localDate(this.now,settings.timezone);
     CalendarDate.parse(day);
     const from=toInstant(day+'T00:00',settings.timezone)??day+'T00:00:00.000Z',to=toInstant(addDays(day,days)+'T00:00',settings.timezone)??addDays(day,days)+'T00:00:00.000Z';
     return OwnerCalendar.parse(structuredClone({
       tenantId:settings.tenantId,timezone:settings.timezone,inventory,...calendar,defaults:settings.defaults&&{...settings.defaults},
-      date:day,days,now:this.now,events:bookings.filter(b=>b.state==='confirmed'&&b.start<to&&b.end>from).map(b=>({
-        id:'booking:'+b.id,kind:'confirmed',start:b.start,end:b.end,serviceId:b.serviceId,resourceId:b.resourceId,bookingId:b.id,quantity:b.quantity,label:b.serviceName})),
+      date:day,days,now:this.now,events:this.events().filter(event=>event.start<to&&event.end>from),
     }));
+  }
+  /** As the database shows them: a booking from its start to its end, and its unit for as long as it is taken. */
+  private events():OwnerCalendar['events']{
+    const {bookings,inventory,calendar}=this.state,at=(time:string,minutes:number)=>new Date(Date.parse(time)+minutes*60000).toISOString();
+    return [...bookings.filter(b=>b.state==='confirmed').map(b=>({...b,kind:'confirmed' as const,prefix:'booking:'})),
+      ...this.holds.map((hold,index)=>({...hold,id:uuid(900+index),quantity:1,mode:'',kind:'held' as const,prefix:'hold:'}))].flatMap(b=>{
+      const service=inventory.services.find(s=>s.id===b.serviceId)!,unit=inventory.resources.find(r=>r.id===b.resourceId),policy=calendar.schedules.find(s=>s.targetId===b.serviceId)?.policy;
+      const shared={serviceId:b.serviceId,bookingId:b.id,quantity:b.mode==='SCHEDULED_CAPACITY'?b.quantity:1},travel=policy?.travelMinutes??0;
+      return [{...shared,id:b.prefix+b.id,kind:b.kind,start:b.start,end:b.end,resourceId:null,label:service.name},...(unit?[{...shared,id:'allocation:'+b.id,
+        kind:b.kind==='held'?b.kind:'assignment' as const,resourceId:unit.id,label:unit.name,start:at(b.start,-(policy?.prepMinutes??0)-travel),
+        end:at(b.end,(policy?.cleanupMinutes??0)+travel+Math.max(service.turnaroundMinutes,unit.turnaroundMinutes))}]:[])];
+    });
   }
   /** Start times by hours and grid alone. The real rules live in the API and are tested there. */
   private starts(calendar:OwnerCalendar,serviceId:string,date:string):string[]{
@@ -87,10 +105,30 @@ export class PracticeBusiness {
     }
     return result;
   }
-  private operations():OwnerOperations{
-    const {settings,inventory,bookings,leads,customers,sites}=this.state;
-    return OwnerOperations.parse(structuredClone({tenantId:settings.tenantId,timezone:settings.timezone,now:this.now,bookings,leads,customers,
-      services:inventory.services.map(s=>({id:s.id,name:s.name,active:s.active,website:sites[s.id]?.site?.origin??null})),receipt:null}));
+  /** Bookings whose actions a test has fixed, and what each customer was sold. */
+  private fixed=new Set<string>();private sold=new Map<string,string>();
+  private offer(serviceId:string){const s=this.state.inventory.services.find(item=>item.id===serviceId);return canonical([s?.name,s?.price,s?.taxRateBp,s?.addons]);}
+  /** What can be done with a booking follows from its phase and the clock, as in owner-operations.ts. */
+  private today():OperationBooking[]{
+    const {inventory,bookings}=this.state,now=this.now,open=bookings.filter(b=>b.state==='confirmed'&&b.resourceId);
+    const isOut=(b:OperationBooking)=>b.phase==='IN_USE'||b.phase==='CHECKED_IN'&&b.mode==='DATE_RANGE_RESOURCE';
+    return bookings.map(b=>{
+      const unit=inventory.resources.find(r=>r.id===b.resourceId),service=inventory.services.find(s=>s.id===b.serviceId),begun=b.start<=now,odometer=unit?.vehicle?.odometer??null;
+      if(this.fixed.has(b.id))return {...b,odometer};
+      const first:Partial<Record<string,OperationAction[]>>={TIME_SLOT_SERVICE:['dispatch','arrive'],SCHEDULED_CAPACITY:['checkIn'],EXCLUSIVE_RESOURCE_SLOT:['checkIn'],
+        CONFIGURABLE_PACKAGE:[b.answers.some(a=>a.value==='Mobile')?'dispatch':'arrive'],DATE_RANGE_RESOURCE:now<b.end&&unit?.active&&!unit.maintenance?[unit.vehicle?'pickup':'checkIn']:[]};
+      const later:Partial<Record<string,OperationAction[]>>={DISPATCHED:['arrive','start'],ARRIVED:['start'],IN_SERVICE:['complete'],CHECKED_IN:['complete'],IN_USE:['return']};
+      const early:OperationAction[]=['cancel',...(service?.active&&service.mode===b.mode?['reschedule' as const,...(service.rental&&b.periods<service.rental.maxPeriods?['extend' as const]:[])]:[])];
+      const upcoming=b.state==='confirmed'&&b.phase==='UPCOMING',blocker=upcoming&&begun?open.find(r=>r.resourceId===b.resourceId&&r.start<b.start&&isOut(r)):undefined;
+      const next=isOut(b)?open.filter(o=>o.resourceId===b.resourceId&&o.phase==='UPCOMING'&&o.start>b.start).sort((x,y)=>x.start.localeCompare(y.start))[0]:undefined;
+      return {...b,odometer,...(blocker?{blockedBy:blocker.reference}:{}),...(next?{nextReference:next.reference}:{}),
+        actions:['note',...(b.state!=='confirmed'?[]:blocker?['cancel' as const,'reschedule' as const]:!upcoming?later[b.phase]??[]:begun?first[b.mode]??[]:early)]};
+    });
+  }
+  private operations(receipt:{idempotencyKey:string;objectId:string;revision:number;action:string}|null=null):OwnerOperations{
+    const {settings,inventory,leads,customers,sites}=this.state;
+    return OwnerOperations.parse(structuredClone({tenantId:settings.tenantId,timezone:settings.timezone,now:this.now,bookings:this.today(),leads,customers,
+      services:inventory.services.map(s=>({id:s.id,name:s.name,active:s.active,website:sites[s.id]?.site?.origin??null})),receipt:receipt&&{...receipt,digest:'0'.repeat(64)}}));
   }
   private form(serviceId:string):Form{
     if(!this.state.inventory.services.some(s=>s.id===serviceId&&s.mode!=='RESERVATION_GROUP'))fail('NOT_AVAILABLE');
@@ -108,11 +146,13 @@ export class PracticeBusiness {
   }
   private website(serviceId:string):WebsiteWorkspace{
     const form=this.form(serviceId),site=this.state.sites[serviceId],journey=this.journey(serviceId),installed=site?.site??null;
-    const issues=installed&&(installed.versionId!==form.active||installed.origin!==site?.profile?.origin)?['Connect the published version again.']:journey.publishedIssues;
+    const older=!!installed&&(installed.versionId!==form.active||installed.origin!==site?.profile?.origin),age=installed?.loaded?Date.parse(this.now)-Date.parse(installed.loaded):Infinity;
+    const issues=journey.publishedIssues.length||!older?journey.publishedIssues:['Connect the published version again.'];
     return WebsiteWorkspace.parse(structuredClone({
       tenantId:journey.tenantId,serviceId,revision:site?.revision??0,lastMutationId:site?.last??null,profile:site?.profile??null,
       installation:installed&&{siteId:installed.id,installationId:installed.installationId,versionId:installed.versionId,origin:installed.origin,compatibility:1},
-      health:!installed||!installed.loaded?'UNKNOWN':issues.length?'BROKEN':'HEALTHY',issues,
+      // As the server judges it: a visit only counts for fifteen minutes, and only while nothing is wrong.
+      health:!installed?'UNKNOWN':journey.publishedIssues.length?'BROKEN':older?'UPDATE_REQUIRED':age>=0&&age<=900000?'HEALTHY':'UNKNOWN',issues,
     }));
   }
 
@@ -137,7 +177,12 @@ export class PracticeBusiness {
           }else if(input.action==='defaults')next.defaults=input.defaults;
           else{
             const id=input.location.id??this.id(),location={...input.location,id};
-            if(input.location.id&&!next.locations.some(l=>l.id===id))fail('NOT_AVAILABLE');
+            const old=next.locations.find(l=>l.id===id),{services,resources}=this.state.inventory;
+            if(input.location.id&&!old)fail('NOT_AVAILABLE');
+            // Like the triggers on the table: not off while something active uses it, no new address while customers are expected there.
+            if(old&&!location.active&&[...services,...resources].some(item=>item.active&&item.locationId===id))fail('CONFLICT');
+            if(old&&(old.address!==location.address||old.type!==location.type)&&this.state.bookings.some(b=>b.state==='confirmed'&&b.end>this.now&&
+              [...services.filter(s=>s.id===b.serviceId),...resources.filter(r=>r.id===b.resourceId)].some(item=>item.locationId===id)))fail('CONFLICT');
             next.locations=input.location.id?next.locations.map(l=>l.id===id?location:l):[...next.locations,location];
             next.lastLocationId=id;
             this.state.inventory.locations=next.locations.map(({id:key,name,active})=>({id:key,name,active}));
@@ -175,16 +220,23 @@ export class PracticeBusiness {
           const saved=OwnerInventory.parse(next);
           if(!inventoryMatches(saved,input))fail('INTERNAL_ERROR');
           this.state.inventory=saved;
-          this.state.settings.timezoneLocked=true;
+          if(input.action!=='category')this.state.settings.timezoneLocked=true;
           return structuredClone(saved);
         },
       },
       calendar:{
         read:async(date,days)=>this.calendarAt(date,days),
-        check:async query=>this.proof(query.serviceId,query.start,query.quantity,query.periods),
-        departures:(calendar,input)=>this.starts(calendar,input.serviceId,input.date).map(start=>this.proof(input.serviceId,start,input.quantity,input.periods)),
-        obstacle:(calendar,query)=>this.starts(calendar,query.serviceId,toLocal(query.start,calendar.timezone).slice(0,10)).includes(query.start)?null
-          :'The business or this service is not open then.',
+        check:async query=>this.room({...this.calendarAt(null,1),events:this.events()},query).proof,
+        departures:(calendar,{serviceId,date,quantity,periods})=>{
+          const own=calendar.schedules.find(s=>s.scope==='service'&&s.targetId===serviceId),weekday=new Date(date+'T00:00:00Z').getUTCDay(),every=own?.policy?.slotIntervalMinutes;
+          const grid=own?.windows.length||own?.special.some(w=>w.date===date)?own:calendar.schedules.find(s=>s.scope==='business');
+          const span=grid?.special.find(w=>w.date===date)??grid?.windows.find(w=>w.weekday===weekday);
+          return !span||!every?[]:Array.from({length:Math.ceil((span.endMinute-span.startMinute)/every)},(_,n)=>span.startMinute+n*every).flatMap(minute=>{
+            const start=toInstant(date+'T'+fromMinute(minute),calendar.timezone),proof=start?this.room(calendar,{serviceId,start,quantity,periods,resourceId:null}).proof:null;
+            return proof?.options.length?[proof]:[];
+          });
+        },
+        obstacle:(calendar,query)=>this.room(calendar,query).why,
         write:async request=>{
           refuse('calendar');
           const input=parse<SaveOwnerCalendar>(SaveOwnerCalendar,request),current=this.calendarAt(null,1),state=this.state.calendar;
@@ -208,42 +260,69 @@ export class PracticeBusiness {
       operations:{
         read:async()=>this.operations(),
         preview:async input=>{
-          const b=this.state.bookings.find(item=>item.id===input.bookingId);
+          const b=this.today().find(item=>item.id===input.bookingId),{settings:{timezone,tenantId},inventory,calendar,bookings}=this.state;
           if(!b||b.revision!==input.revision||!b.actions.includes(input.action))return fail('CONFLICT');
-          const zone=this.state.settings.timezone,length=Date.parse(b.end)-Date.parse(b.start);
-          const start=input.date?toInstant(input.date+toLocal(b.start,zone).slice(10),zone)!:b.start;
-          const end=new Date(Date.parse(start)+(input.periods?length/b.periods*input.periods:length)).toISOString();
-          const option={start,end,resourceId:b.resourceId,resourceName:b.resourceName,occupiedStart:start,occupiedEnd:end};
-          const taken=this.state.bookings.some(o=>o.id!==b.id&&o.state==='confirmed'&&o.resourceId!==null&&o.resourceId===b.resourceId&&o.start<end&&o.end>start);
-          return {tenantId:this.state.settings.tenantId,bookingId:b.id,revision:b.revision,currency:b.pricing.total.currency,due:0,
-            options:taken?[]:[option],issue:taken?'CONFLICT':null};
+          const service=inventory.services.find(s=>s.id===b.serviceId)!,periods=input.periods??b.periods,extending=input.action==='extend';
+          if(extending&&(periods<=b.periods||periods>b.maxPeriods))return fail('INVALID_REQUEST');
+          // Opening hours, breaks and other bookings of the same unit. The other rules live in the API and are tested there.
+          const policy=calendar.schedules.find(s=>s.targetId===service.id)?.policy,length=(Date.parse(b.end)-Date.parse(b.start))/b.periods*periods;
+          const at=(start:string,minutes:number)=>new Date(Date.parse(start)+minutes*60000).toISOString();
+          const starts=extending?[b.start]:policy?this.starts(this.calendarAt(input.date!,1),service.id,input.date!):[toInstant(input.date+toLocal(b.start,timezone).slice(10),timezone)!];
+          const units=extending||!service.categoryId?[inventory.resources.find(r=>r.id===b.resourceId)??null]:inventory.resources.filter(r=>r.categoryId===service.categoryId&&r.active&&!r.maintenance);
+          const options=starts.filter(start=>start>this.now).flatMap(start=>units.flatMap(unit=>{
+            const end=at(start,length/60000),pause=Math.max(service.turnaroundMinutes,unit?.turnaroundMinutes??0);
+            const occupiedStart=at(start,-(policy?.prepMinutes??0)-(policy?.travelMinutes??0)),occupiedEnd=at(end,(policy?.cleanupMinutes??0)+(policy?.travelMinutes??0)+pause);
+            const taken=unit?.mode==='exclusive'&&bookings.some(o=>o.id!==b.id&&o.state==='confirmed'&&o.resourceId===unit.id&&o.start<occupiedEnd&&at(o.end,pause)>occupiedStart);
+            return taken||!extending&&start===b.start&&(unit?.id??null)===b.resourceId?[]:[{start,end,resourceId:unit?.id??null,resourceName:unit?.name??null,occupiedStart,occupiedEnd}];
+          }));
+          const due=extending?service.price*(periods-b.periods):0;
+          const issue=!options.length||b.paymentState!=='succeeded'?'CONFLICT' as const:due?'PAYMENT_REQUIRED' as const:this.sold.get(b.id)!==this.offer(service.id)?'PRICE_CHANGED' as const:null;
+          return {tenantId,bookingId:b.id,revision:b.revision,currency:b.pricing.total.currency,due:issue==='PAYMENT_REQUIRED'?due:0,options:issue?[]:options,issue};
         },
         write:async request=>{
           refuse('operations');
           const input=parse<SaveOwnerOperation>(SaveOwnerOperation,request);
           if(input.action==='createLead'){
-            this.state.leads=[{id:this.id(),revision:0,name:input.name,email:input.email.toLowerCase(),phone:input.phone??null,serviceId:input.serviceId,
+            if(!this.state.inventory.services.some(s=>s.id===input.serviceId&&s.active))fail('INVALID_REQUEST');
+            const id=this.id();
+            this.state.leads=[{id,revision:0,name:input.name,email:input.email.toLowerCase(),phone:input.phone??null,serviceId:input.serviceId,
               requestedDate:input.requestedDate??null,notes:input.notes??null,state:'NEW',createdAt:this.now,bookingId:null,customerId:null},...this.state.leads];
-            return this.operations();
+            return this.operations({idempotencyKey:input.idempotencyKey,objectId:id,revision:0,action:input.action});
           }
           if('leadId' in input){
             const lead=this.state.leads.find(l=>l.id===input.leadId);
-            if(!lead||lead.revision!==input.revision||!['NEW','CONTACTED'].includes(lead.state))return fail('CONFLICT');
+            if(!lead||lead.revision!==input.revision||!['NEW','CONTACTED'].includes(lead.state)||input.action==='contactLead'&&lead.state!=='NEW')return fail('CONFLICT');
             lead.revision++;
             lead.state=input.action==='contactLead'?'CONTACTED':input.action==='closeLead'?'CLOSED':'CONVERTED';
-            if(input.action==='convertLead'){lead.bookingId=input.bookingId;lead.customerId=this.state.bookings.find(b=>b.id===input.bookingId)!.customerId;}
-            return this.operations();
+            if(input.action==='convertLead'){
+              const booking=this.state.bookings.find(b=>b.id===input.bookingId&&['confirmed','completed'].includes(b.state)&&b.serviceId===lead.serviceId&&b.customer.email.toLowerCase()===lead.email);
+              if(!booking||this.state.leads.some(l=>l.bookingId===input.bookingId))return fail('CONFLICT');
+              lead.bookingId=booking.id;lead.customerId=booking.customerId;
+            }
+            return this.operations({idempotencyKey:input.idempotencyKey,objectId:lead.id,revision:lead.revision,action:input.action});
           }
-          const b=this.state.bookings.find(item=>item.id===input.bookingId);
-          if(!b||b.revision!==input.revision||!b.actions.includes(input.action))return fail('CONFLICT');
+          const b=this.state.bookings.find(item=>item.id===input.bookingId),shown=this.today().find(item=>item.id===input.bookingId),unit=this.state.inventory.resources.find(r=>r.id===b?.resourceId);
+          if(!b||!shown||b.revision!==input.revision||!shown.actions.includes(input.action))return fail('CONFLICT');
           b.revision++;
-          b.history=[...b.history,{at:this.now,action:input.action,note:'note' in input?input.note??null:null}];
-          if('option' in input)Object.assign(b,{start:input.option.start,end:input.option.end,resourceId:input.option.resourceId,resourceName:input.option.resourceName});
+          const place=(start:string,end:string,resource:string|null)=>({start,end,resource});
+          b.history=[...b.history,{at:this.now,action:input.action,note:'note' in input?input.note??null:null,
+            ...('option' in input?{previous:place(b.start,b.end,b.resourceName),next:place(input.option.start,input.option.end,input.option.resourceName)}:{})}];
+          if(input.action!=='note')this.fixed.delete(b.id);
+          if('option' in input)Object.assign(b,{start:input.option.start,end:input.option.end,resourceId:input.option.resourceId,resourceName:input.option.resourceName},
+            input.action==='extend'?{periods:input.periods}:{});
+          if(input.action==='pickup')Object.assign(b,{pickupAt:input.at,startOdometer:input.odometer,maintenanceAt:input.maintenanceAt??b.maintenanceAt});
+          if(input.action==='return'){
+            const maintenanceDue=b.maintenanceAt!==null&&input.odometer>=b.maintenanceAt;
+            Object.assign(b,{returnAt:input.at,endOdometer:input.odometer,maintenanceDue});
+            // A return is also a change of the unit: the reading, and out of service when its maintenance is due.
+            if(unit?.vehicle){unit.vehicle.odometer=input.odometer;if(maintenanceDue)Object.assign(unit,{active:false,maintenance:true});}
+            Object.assign(this.state.inventory,{revision:this.state.inventory.revision+1,lastMutationId:'vehicle-return-'+b.id,lastObjectId:b.resourceId});
+          }
           const phase={cancel:'CANCELLED',arrive:'ARRIVED',dispatch:'DISPATCHED',start:'IN_SERVICE',checkIn:'CHECKED_IN',complete:'COMPLETED',pickup:'IN_USE',return:'RETURNED'} as const;
           if(input.action in phase)b.phase=phase[input.action as keyof typeof phase];
           if(input.action==='cancel'){b.state='cancelled';b.actions=['note'];}
           if(input.action==='complete'||input.action==='return'){b.state='completed';b.actions=['note'];}
-          return this.operations();
+          return this.operations({idempotencyKey:input.idempotencyKey,objectId:b.id,revision:b.revision,action:input.action});
         },
       },
       snapshot:{read:async():Promise<BusinessSnapshot>=>({answers:{...this.answers},facts:structuredClone(this.facts),
@@ -286,7 +365,7 @@ export class PracticeBusiness {
         facts:async url=>this.pages[url]??fail('NOT_AVAILABLE'),
         style:async()=>({primary:'#1a73e8',headingFont:'Inter'}),
         originEnabled:origin=>this.enabledOrigins?this.enabledOrigins.includes(origin):null,
-        siteEnabled:()=>null,
+        siteEnabled:site=>this.enabledSites?this.enabledSites.includes(site):null,
         write:async request=>{
           refuse('website');
           const input=parse<ChangeWebsite>(ChangeWebsite,request),form=this.form(input.serviceId);
@@ -304,22 +383,29 @@ export class PracticeBusiness {
         },
       },
       notifications:{
-        read:async()=>structuredClone(this.state.planner),
+        // The database opens the settings only while they have the time zone of the business.
+        read:async()=>this.state.planner&&this.state.planner.config.timezone!==this.state.settings.timezone?fail('NOT_AVAILABLE'):structuredClone(this.state.planner),
         save:async request=>{
           refuse('notifications');
           const input=parse<SaveNotificationPlannerConfig>(SaveNotificationPlannerConfig,request);
+          if(input.config.tenantId!==this.state.settings.tenantId||input.config.timezone!==this.state.settings.timezone)fail('INVALID_REQUEST');
           if(input.expectedRevision!==(this.state.planner?.revision??0))fail('CONFLICT');
           this.state.planner={schemaVersion:1,tenantId:input.config.tenantId,revision:input.expectedRevision+1,config:input.config};
           return structuredClone(this.state.planner);
         },
       },
       messages:{
-        status:()=>({email:this.connection,sms:this.connection}),
+        status:()=>({email:this.connection,sms:this.connection,...this.connections}),
         sender:()=>({email:'bookings@platform.example',sms:'+15005550006'}),
         smsAllowed:number=>number.startsWith('+1')||number.startsWith('+297')||number.startsWith('+31'),
         suppressed:async(_channel,addresses)=>addresses.filter(address=>this.suppressed.has(address)),
-        list:async():Promise<OutboundMessage[]>=>[],
-        queue:async(messages,from,replyTo)=>{refuse('messages');this.state.outbox.push(...messages.map(message=>({...structuredClone(message),from,replyTo})));},
+        list:async({bookingId,limit})=>structuredClone(this.state.sent.filter(message=>!bookingId||message.bookingId===bookingId).slice(0,limit)),
+        queue:async(messages,from,replyTo)=>{
+          refuse('messages');
+          this.state.outbox.push(...messages.map(message=>({...structuredClone(message),from,replyTo})));
+          for(const {channel,name,address,bookingId,leadId,subject,body,sendBefore} of messages)this.state.sent.unshift({id:uuid(900000+this.state.sent.length),proposalId:null,
+            bookingId,leadId,automatic:null,channel,recipient:{name,addressHint:maskContact(address)},subject,body,status:'queued',problem:null,createdAt:this.now,sendBefore,sentAt:null});
+        },
       },
       notes:{
         list:async()=>structuredClone(this.state.notes),
@@ -337,19 +423,66 @@ export class PracticeBusiness {
       },
     };
   }
-  private proof(serviceId:string,start:string,quantity:number,periods:number):CalendarProof{
-    const calendar=this.calendarAt(toLocal(start,this.state.settings.timezone).slice(0,10),1),service=calendar.inventory.services.find(s=>s.id===serviceId)??fail('NOT_AVAILABLE');
-    const end=new Date(Date.parse(start)+(service.rental?service.rental.periodMinutes*periods:service.durationMinutes)*60000).toISOString();
-    const open=this.starts(calendar,serviceId,toLocal(start,calendar.timezone).slice(0,10)).includes(start);
-    return {tenantId:calendar.tenantId,serviceId,start,end,quantity,periods,revision:calendar.revision,inventoryRevision:calendar.inventory.revision,timezone:calendar.timezone,
-      options:open?[{resourceId:service.resourceId,remaining:service.capacity,occupiedStart:start,occupiedEnd:end}]:[]};
+  /**
+   * Every rule of `prove` in calendar-allocation.ts for one moment, in fewer
+   * words: who can still take it, or what is in the way.
+   */
+  private room(calendar:OwnerCalendar,{serviceId,start,quantity,periods}:CalendarCheck):{proof:CalendarProof;why:string|null}{
+    const {inventory,timezone,schedules,now}=calendar,service=inventory.services.find(s=>s.id===serviceId)??fail('NOT_AVAILABLE'),{rental}=service,name='"'+service.name+'"';
+    const at=(time:string,minutes:number)=>new Date(Date.parse(time)+minutes*60000).toISOString(),end=at(start,rental?rental.periodMinutes*periods:service.durationMinutes);
+    const proof:CalendarProof={tenantId:calendar.tenantId,serviceId,start,end,quantity,periods,revision:calendar.revision,inventoryRevision:inventory.revision,timezone,options:[]};
+    const no=(why:string)=>({proof,why}),schedule=(scope:string,id:string|null)=>schedules.find(s=>s.scope===scope&&s.targetId===id);
+    const shop=schedule('business',null),own=schedule('service',serviceId),policy=own?.policy;
+    if(!shop)return no('The business has no opening hours yet.');
+    if(!own||!policy)return no(name+' has no booking hours yet.');
+    if(!service.active)return no(name+' is switched off.');
+    if(rental&&(periods<rental.minPeriods||periods>rental.maxPeriods))return no('This is too short or too long for a rental.');
+    if(quantity>service.capacity)return no('One booking can have at most '+service.capacity+' guests.');
+    if(!toInstant(toLocal(end,timezone),timezone))return no('The clock changes then. Bookings cannot begin or end during the change.');
+    // Null is closed, undefined follows the business.
+    const hours=(s:typeof shop,date:string)=>s.special.find(w=>w.date===date)??s.windows.find(w=>w.weekday===new Date(date+'T00:00:00Z').getUTCDay())??
+      (s.scope==='business'||s.windows.length?null:undefined);
+    const local=toLocal(start,timezone),day=local.slice(0,10),minute=toMinute(local.slice(11)),grid=hours(own,day)===undefined?hours(shop,day):hours(own,day);
+    if(!grid||minute<grid.startMinute||minute>=grid.endMinute)return no('The business or this service is not open then.');
+    if((minute-grid.startMinute)%policy.slotIntervalMinutes)return no('Start times are every '+durationLabel(policy.slotIntervalMinutes)+' from '+timeLabel(grid.startMinute)+'.');
+    if(start<at(now,policy.leadTimeMinutes))return no('Bookings need '+durationLabel(policy.leadTimeMinutes)+' notice.');
+    if(start>at(now,policy.horizonDays*1440))return no('Bookings are possible up to '+policy.horizonDays+' days ahead.');
+    const open=(s:typeof shop,from:string,to:string)=>{
+      const [first,last]=[toLocal(from,timezone),toLocal(to,timezone)],a=toMinute(first.slice(11)),b=toMinute(last.slice(11)),until=last.slice(0,10);
+      const within=(date:string,x:number,y:number)=>{const span=hours(s,date);return span===undefined||!!span&&x>=span.startMinute&&y<=span.endMinute;};
+      if(rental)return within(first.slice(0,10),a,a+1)&&within(until,b,b);
+      for(let date=first.slice(0,10);date<=until;date=addDays(date,1))
+        if((date<until||b>0)&&!within(date,date===first.slice(0,10)?a:0,date===until?b:1440))return false;
+      return true;
+    };
+    const linked=service.resourceId||service.categoryId,units=linked?inventory.resources.filter(r=>r.id===service.resourceId||!!service.categoryId&&r.categoryId===service.categoryId):[null];
+    let why=name+' has no unit yet.';
+    for(const unit of units){
+      if(unit&&(!unit.active||unit.maintenance)){why='"'+unit.name+'" is '+(unit.active?'in maintenance.':'switched off.');continue;}
+      const from=at(start,-policy.prepMinutes-policy.travelMinutes),to=at(end,policy.cleanupMinutes+policy.travelMinutes+Math.max(service.turnaroundMinutes,unit?.turnaroundMinutes??0));
+      if(from<now){why='It is too late for this time. The time before it is needed for preparation and travel.';continue;}
+      if(![shop,own,schedule('resource',unit?.id??'none')].every(s=>!s||open(s,rental?start:from,rental?end:to))){why='With the time around it, it does not fit into the opening hours.';continue;}
+      const block=calendar.blocks.find(b=>(b.scope==='business'||b.targetId===serviceId||b.targetId===unit?.id)&&b.start<to&&b.end>from);
+      if(block){why='Closed: '+block.label+'.';continue;}
+      // A booking keeps the time around it. The event of a unit has it already.
+      const busy=(id:string|null)=>calendar.events.filter(event=>{
+        if(!['confirmed','held','assignment'].includes(event.kind)||event.resourceId!==id||!id&&event.serviceId!==serviceId)return false;
+        const before=id?0:policy.prepMinutes+policy.travelMinutes,after=id?0:policy.cleanupMinutes+policy.travelMinutes+Math.max(service.turnaroundMinutes,unit?.turnaroundMinutes??0);
+        return at(event.start,-before)<to&&at(event.end,after)>from;
+      }).reduce((sum,event)=>sum+event.quantity,0);
+      const shared=service.mode==='SCHEDULED_CAPACITY',most=rental?Infinity:(shared?Math.min(policy.capacity,service.capacity):policy.capacity)-busy(null);
+      const left=Math.min(most,unit?unit.capacity-busy(unit.id):Infinity);
+      if(left<(shared?quantity:1)){why=left>0?'Only '+left+' places are left.':'It is fully booked then.';continue;}
+      proof.options.push({resourceId:unit?.id??null,remaining:left,occupiedStart:from,occupiedEnd:to});
+    }
+    return proof.options.length?{proof,why:null}:no(why);
   }
 
   // ---- Quick ways to fill it in a test ---------------------------------------
 
-  addLocation(name='Main shop',address='1 Main Street'){
+  addLocation(name='Main shop',address='1 Main Street',type:OperatingSettings['locations'][number]['type']='shop'){
     const id=this.id();
-    this.state.settings.locations.push({id,name,address,type:'shop',active:true});
+    this.state.settings.locations.push({id,name,address,type,active:true});
     this.state.inventory.locations.push({id,name,active:true});
     return id;
   }
@@ -389,6 +522,8 @@ export class PracticeBusiness {
       periods:1,periodMinutes:null,maxPeriods:1,history:[],...over,
     };
     this.state.bookings.push(booking);
+    this.sold.set(id,this.offer(serviceId));
+    if(over.actions)this.fixed.add(id);
     this.state.customers.push({id:booking.customerId,...booking.customer});
     this.operations();
     return booking;

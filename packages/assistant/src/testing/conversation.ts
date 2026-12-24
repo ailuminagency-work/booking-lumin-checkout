@@ -2,11 +2,11 @@ import {runTurn,modelTools,TURN_LIMITS,type TurnHost,type TurnOutcome,type TurnS
 import {fromServer,text,type Block,type StoredMessage} from '../history';
 import {kindsOf,type AreaModule} from '../kinds';
 import type {AssistantModel,ModelReply,ModelRequest} from '../model';
-import {applyProposal,BusyBusiness,createdObjects,dependentsOf,type AppliedProposal,type PreparedProposal,type ProposalState} from '../plan';
+import {applyProposal,blockersOf,BusyBusiness,createdObjects,dependentsOf,type AppliedProposal,type PreparedProposal,type ProposalState} from '../plan';
 import {RefusedProposal,StaleProposal,type Json} from '../types';
 import type {PracticeBusiness} from './business';
 
-export type StoredProposal=ProposalState&Pick<PreparedProposal,'card'|'after'|'expiresAt'>&{receipt:AppliedProposal['receipt']|null};
+export type StoredProposal=ProposalState&Pick<PreparedProposal,'card'|'expiresAt'>&{receipt:AppliedProposal['receipt']|null};
 export const call=(id:string,name:string,input:unknown={}):Block=>({type:'tool_use',id,name,input:input as Json});
 export const USAGE={input:10,output:5,cacheRead:0,cacheWrite:0,units:35};
 
@@ -50,10 +50,10 @@ export class PracticeConversation {
       this.spent+=step.usage.units-step.reserved;
     },
     proposals:async()=>this.proposals,
-    propose:async(_call,prepared,ref,replaces)=>{
+    propose:async(_call,prepared,ref,replaces,outdated)=>{
       const old=replaces?this.proposals.find(p=>p.id===replaces):undefined,number=this.proposals.length+1,id=this.newId();
-      const lost=old?old.creates.filter(created=>!prepared.creates.includes(created)):[];
-      const withdrawn=this.end(dependentsOf(lost,this.proposals),'withdrawn');
+      const lost=this.proposals.flatMap(p=>p===old?p.creates.filter(created=>!prepared.creates.includes(created)):outdated.includes(p.id)?p.creates:[]);
+      const withdrawn=this.end([...outdated,...dependentsOf(lost,this.proposals.filter(p=>p!==old))],'withdrawn');
       if(old)this.end([old.id],'withdrawn');
       this.proposals=[...this.proposals,{id,number,title:prepared.card.title,ref,createdAt:this.business.now,status:'waiting',steps:prepared.steps,
         creates:prepared.creates,needs:prepared.needs,after:prepared.after,objects:{},problem:null,card:prepared.card,expiresAt:prepared.expiresAt,receipt:null}];
@@ -89,7 +89,7 @@ export class PracticeConversation {
     const proposal=this.proposal(number);
     if(proposal.status!=='waiting')throw new Error('NOT_WAITING '+proposal.status);
     const known=createdObjects(this.proposals);
-    if(proposal.needs.some(id=>!known.has(id))||this.proposals.some(p=>proposal.after.includes(p.id)&&p.status==='waiting'))
+    if(proposal.needs.some(id=>!known.has(id))||blockersOf(proposal,this.proposals).length)
       return {outcome:'blocked',message:'Another proposal has to be decided first.'};
     const set=(change:Partial<StoredProposal>)=>{this.proposals=this.proposals.map(p=>p.id===proposal.id?{...p,...change}:p);};
     try{
@@ -114,7 +114,7 @@ export class PracticeConversation {
   /** Approves everything that waits, whatever has to come first first. Throws at the first one that is not applied. */
   async approveAll(){
     for(;;){
-      const next=this.proposals.find(p=>p.status==='waiting'&&!this.proposals.some(o=>o.status==='waiting'&&(p.after.includes(o.id)||o.creates.some(id=>p.needs.includes(id)))));
+      const next=this.proposals.find(p=>p.status==='waiting'&&!blockersOf(p,this.proposals).length);
       if(!next)return;
       const {outcome,message}=await this.approve(next.number);
       if(outcome!=='applied')throw new Error('#'+next.number+' '+next.title+': '+outcome+': '+message);

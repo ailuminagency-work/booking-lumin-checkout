@@ -110,6 +110,8 @@ export interface StepDraft {
   kind:AssistantProposalKind;command:Json;
   /** Set it with `context.newId()` when a later step of the same proposal uses what this one creates. */
   id?:string;
+  /** Created along the way for the others, such as the crew of the first services. A ref counts it last. */
+  aside?:true;
 }
 /** What a tool decides. The list of changes is not among it: that is generated from the commands, so it cannot leave anything out. */
 export interface ProposalDraft {
@@ -138,7 +140,10 @@ export interface ToolContext {
   port:ReadPort;
   /** The business as it is. The only source for answers to the owner. */
   business:import('./state').BusinessView;
-  /** The business as it will be once the waiting proposals are approved. New proposals are drafted against this. */
+  /**
+   * The business as it will be once the waiting proposals are approved. New proposals are drafted against this. When a
+   * call corrects a waiting proposal, that one and everything built on it is left out, here and in `waiting`.
+   */
   planned:import('./state').BusinessView;
   /** The business after some more steps, on top of everything that waits. For checking what a draft would cause. */
   after(steps:readonly StepDraft[]):import('./state').BusinessView;

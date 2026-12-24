@@ -88,9 +88,9 @@ export class ReplyFilter {
   private clean(value:string):string{
     return visibleText(value).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g,'')
       .replace(/!(?=\[)/g,'').replace(/<(?=[a-z/!?])/gi,'‹')
-      .replace(LINK,link=>{
-        const host=hostOf(link);
-        return host&&this.hosts.has(host)?link:'(link removed)';
+      .replace(LINK,(link:string,...rest)=>{
+        const host=hostOf(link),[at,whole]=rest.slice(-2) as [number,string];
+        return host&&this.hosts.has(host)?link:whole[at-1]==='('?'link removed':'(link removed)';
       });
   }
 }

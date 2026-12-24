@@ -4,7 +4,7 @@ import {replaceIds} from './changes';
 import {closing,fromServer,ReplyText,toolCalls,toolResult,type Block,type StoredMessage,type ToolCall} from './history';
 import type {Kinds} from './kinds';
 import {ModelProblem,worstCase,type AssistantModel,type ModelTool,type ModelUsage} from './model';
-import {alreadyWaiting,createdObjects,dependentsOf,prepareProposal,references,waitingOf,type PreparedProposal,type ProposalState} from './plan';
+import {alreadyWaiting,createdObjects,followersOf,outdatedAfter,prepareProposal,references,waitingOf,type PreparedProposal,type ProposalCard,type ProposalState} from './plan';
 import {plannedView,realView} from './state';
 import {cleanResult,maskContact,ReplyFilter,untrusted} from './text';
 import {CannotPropose,type AssistantTool,type Json,type ProposalDraft,type ReadPort,type ToolContext} from './types';
@@ -37,8 +37,8 @@ export interface TurnHost {
   record(step:TurnStep):Promise<void>;
   /** Every proposal of the conversation. */
   proposals():Promise<ProposalState[]>;
-  /** Stores a proposal once per tool call. Withdraws the one it replaces and whatever cannot do without it. */
-  propose(call:string,prepared:PreparedProposal,ref:string|null,replaces:string|null):Promise<{id:string;number:number;withdrawn:number[]}>;
+  /** Stores a proposal once per tool call. Withdraws the one it replaces, those that are outdated because of that, and whatever cannot do without them. */
+  propose(call:string,prepared:PreparedProposal,ref:string|null,replaces:string|null,outdated:readonly string[]):Promise<{id:string;number:number;withdrawn:number[]}>;
   /** Withdraws a waiting proposal and those that need it. Null when it does not wait any more. */
   withdraw(number:number):Promise<number[]|null>;
   /** Live updates for the browser. Losing one is harmless, everything is stored as well. */
@@ -68,13 +68,18 @@ const add=(a:ModelUsage,b:ModelUsage):ModelUsage=>({
   input:a.input+b.input,output:a.output+b.output,cacheRead:a.cacheRead+b.cacheRead,cacheWrite:a.cacheWrite+b.cacheWrite,units:a.units+b.units,
 });
 const REF=z.string().regex(/^[a-z][a-z0-9_]{0,39}$/,'Use lower-case letters, digits and _, starting with a letter.').optional();
-const REF_HELP='Optional short name you choose for this proposal, e.g. catamaran. Later you can write ref:catamaran wherever an id is asked, to mean what it creates (ref:cars.2 for the second thing). Proposing again with the same ref replaces the waiting proposal.';
+const REF_HELP='Optional short name you choose for this proposal, e.g. catamaran. Later you can write ref:catamaran wherever an id is asked, to mean what it creates (ref:cars.2 for the second thing). Proposing again with the same ref corrects the waiting proposal: it is replaced as a whole.';
 
 /** The tools as the provider gets them. Proposing tools also take a `ref`. */
 export function modelTools(tools:readonly AssistantTool[]):ModelTool[]{
   return tools.map(tool=>{
     const input=tool.access==='propose'?tool.input.extend({ref:REF.describe(REF_HELP)}):tool.input;
-    const {$schema:_,...schema}=z.toJSONSchema(input,{io:'input'}) as {[key:string]:Json};
+    const {$schema:_,...schema}=z.toJSONSchema(input,{io:'input',override:({jsonSchema:part})=>{
+      // An id can also be a ref, and the largest number JavaScript can count to tells the model nothing.
+      if(part.format==='uuid'){delete part.format;delete part.pattern;}
+      if(part.minimum===Number.MIN_SAFE_INTEGER)delete part.minimum;
+      if(part.maximum===Number.MAX_SAFE_INTEGER)delete part.maximum;
+    }}) as {[key:string]:Json};
     if(schema.type!=='object')throw new Error('TOOL_SCHEMA_MUST_BE_AN_OBJECT '+tool.name);
     return {name:tool.name,description:tool.description,schema:schema as ModelTool['schema']};
   });
@@ -96,10 +101,12 @@ const issuesOf=(error:z.ZodError)=>'Check these values: '+error.issues.slice(0,8
   (issue.path.length?issue.path.map(String).join('.')+': ':'')+issue.message).join('; ');
 
 /** What the model is told about a stored proposal. Also used to repair a turn whose process died. */
-export function proposalResult(proposal:{number:number;title:string;ref:string|null;creates:readonly string[]},extra:{[key:string]:unknown}={}):Json{
+export function proposalResult(proposal:{number:number;title:string;ref:string|null;creates:readonly string[];steps:readonly {id:string}[];card:Pick<ProposalCard,'steps'>},
+  extra:{[key:string]:unknown}={}):Json{
+  const {ref,creates,steps,card}=proposal,nameOf=(id:string)=>card.steps[steps.findIndex(step=>step.id===id)]!.target.name;
   return cleanResult({
     proposal:proposal.number,title:proposal.title,status:'Waiting for the owner. Nothing has changed or been sent yet.',
-    ...(proposal.ref?{ref:proposal.ref}:{}),...(proposal.creates.length?{temporaryIds:proposal.creates}:{}),...extra,
+    ...(ref?{ref}:{}),...(creates.length?{temporaryIds:creates.map((id,index)=>({id:!ref?id:index?'ref:'+ref+'.'+(index+1):'ref:'+ref,name:nameOf(id)}))}:{}),...extra,
   });
 }
 const endsWithQuestion=(reply:string)=>/[?？؟]["'”’)\]]*$/u.test(reply.trim());
@@ -145,36 +152,45 @@ export async function runTurn(input:{
       activities,declined,sources:[...sources],overflow:false};
   }
 
-  async function propose(call:ToolCall,draft:ProposalDraft,ref:string|undefined,proposals:ProposalState[],next:string|undefined){
-    const all=waitingOf(proposals),old=ref?all.find(proposal=>proposal.ref===ref):undefined;
+  /**
+   * What a call is drafted against. With the ref of a waiting proposal it is a correction: then the business is seen
+   * without the version it corrects, and without everything that was built on that.
+   */
+  function basis(proposals:readonly ProposalState[],ref:string|undefined){
+    const all=waitingOf(proposals),old=ref?all.find(proposal=>proposal.ref===ref):undefined,followers=old?followersOf(old.id,proposals):new Set<string>();
+    return {all,old,followers:all.filter(proposal=>followers.has(proposal.id)),waiting:all.filter(proposal=>proposal!==old&&!followers.has(proposal.id))};
+  }
+  async function propose(call:ToolCall,draft:ProposalDraft,ref:string|undefined,proposals:readonly ProposalState[],{all,old,followers,waiting}:ReturnType<typeof basis>,next:string|undefined){
     if(!old&&proposals.filter(proposal=>proposal.status==='waiting').length>=ASSISTANT_LIMITS.waitingProposals)
       throw new CannotPropose('Too many proposals are waiting. The owner has to decide on some of them first.');
-    // A correction is written against the business without the version it corrects.
-    const affected=old?dependentsOf(old.creates,proposals):new Set<string>();
-    const waiting=all.filter(proposal=>proposal!==old&&!affected.has(proposal.id));
     let steps=draft.steps;
     if(old){
       // What it creates keeps its temporary id, so proposals that already use it stay valid.
-      const kept=[...old.creates],renamed=new Map<string,string>();
+      const kept=old.steps.filter(step=>old.creates.includes(step.id)),renamed=new Map<string,string>();
       steps=draft.steps.map(step=>{
-        const kind=kinds.get(step.kind),same=old.steps.find(earlier=>earlier.id===kept[0])?.kind===step.kind;
-        if(!kept.length||!same||!kind?.creates?.(step.command))return step;
-        const id=kept.shift()!;
+        const at=kinds.get(step.kind)?.creates?.(step.command)?kept.findIndex(earlier=>earlier.kind===step.kind):-1;
+        if(at<0)return step;
+        const {id}=kept.splice(at,1)[0]!;
         if(step.id)renamed.set(step.id,id);
         return {...step,id};
       }).map(step=>({...step,command:replaceIds(step.command,renamed)}));
     }
-    const prepared=await prepareProposal({...draft,steps},{real:realView(input.port),waiting,kinds,now:input.now(),newId:input.newId});
+    const real=realView(input.port),prepared=await prepareProposal({...draft,steps},{real,waiting,kinds,now:input.now(),newId:input.newId});
     if(sources.size)prepared.card.evidence.items.push('Written after reading '+[...sources].join(' and ')+'. Check that this is what you asked for.');
     const twin=alreadyWaiting(prepared,all);
     if(twin!==null)return {waiting:twin,note:'Exactly this already waits as #'+twin+'. The owner approves it with the button on the card, not in the chat. Nothing new was stored.'};
-    const stored=await host.propose(call.id,prepared,ref??null,old?.id??null);
+    // The owner approves what a card says, so cards that still show the old version have to go.
+    const outdated=await outdatedAfter([...waiting.flatMap(proposal=>proposal.steps),...prepared.steps],followers,real,kinds);
+    const stored=await host.propose(call.id,prepared,ref??null,old?.id??null,outdated);
     proposed++;
     host.show({type:'proposals',ids:[stored.id]});
-    const written=JSON.stringify(prepared.card.steps);
-    return proposalResult({number:stored.number,title:draft.title,ref:ref??null,creates:prepared.creates},{
-      ...(old?{replaces:old.number}:{}),...(stored.withdrawn.length?{withdrawnBecauseTheyNeededIt:stored.withdrawn}:{}),
-      steps:written.length>8000?prepared.card.steps.map(step=>step.target.name):prepared.card.steps.map(step=>({target:step.target.name,changes:step.changes})),
+    const {steps:shown,message}=prepared.card,first=all.filter(proposal=>prepared.after.includes(proposal.id)).map(proposal=>proposal.number);
+    return proposalResult({...prepared,number:stored.number,title:draft.title,ref:ref??null},{
+      ...(first.length?{decidedAfter:first}:{}),
+      ...(old?{replaces:old.number}:{}),...(stored.withdrawn.length?{alsoTakenBack:stored.withdrawn,note:'Those were written for the old version. Propose them again now if they are still wanted.'}:{}),
+      steps:JSON.stringify(shown).length>8000?shown.map(step=>step.target.name):shown.map(step=>({target:step.target.name,changes:step.changes})),
+      // The finished words, without the addresses: only the owner sees those on the card.
+      ...(message?{message:{from:message.from,to:message.messages.map(({name})=>name),first:{...(message.messages[0]!.subject?{subject:message.messages[0]!.subject}:{}),text:message.messages[0]!.body}}}:{}),
       consequences:draft.consequences,...(draft.warnings?.length?{warnings:draft.warnings}:{}),...(next?{next}:{}),
     });
   }
@@ -209,7 +225,7 @@ export async function runTurn(input:{
         :toolResult(call.id,clean,failed);
     };
     try{
-      const waiting=waitingOf(proposals),business=realView(input.port),planned=waiting.flatMap(proposal=>proposal.steps);
+      const base=basis(proposals,ref),{waiting}=base,business=realView(input.port),planned=waiting.flatMap(proposal=>proposal.steps);
       const context:ToolContext={
         port:input.port,business,planned:plannedView(business,planned,kinds),
         after:steps=>plannedView(business,[...planned,...steps.map(step=>({...step,id:step.id??input.newId()}))],kinds),
@@ -226,7 +242,7 @@ export async function runTurn(input:{
           return withdrawn?answer({withdrawn,...(withdrawn.length>1?{note:'The others needed it. Propose them again if they are still wanted.'}:{})})
             :answer({error:'Proposal #'+outcome.number+' does not wait any more, so it cannot be withdrawn.'},true);
         }
-        case 'proposal':return answer(await propose(call,outcome.draft,ref,proposals,outcome.next));
+        case 'proposal':return answer(await propose(call,outcome.draft,ref,proposals,base,outcome.next));
       }
     }catch(error){
       if(signal.aborted)throw error;

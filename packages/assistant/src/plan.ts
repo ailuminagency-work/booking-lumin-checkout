@@ -44,7 +44,7 @@ export async function prepareProposal(draft:ProposalDraft,input:{
   if(!draft.steps.length||draft.steps.length>ASSISTANT_LIMITS.stepsPerProposal)
     throw new CannotPropose('One proposal can have 1 to '+ASSISTANT_LIMITS.stepsPerProposal+' steps. Split it.');
   if(!draft.consequences.length)throw new Error('PROPOSAL_WITHOUT_CONSEQUENCES');
-  const steps:StoredStep[]=[],shown:AssistantProposalStep[]=[],creates:string[]=[];
+  const steps:StoredStep[]=[],shown:AssistantProposalStep[]=[],creates:string[]=[],aside:string[]=[];
   let message:AssistantMessagePreview|null=null;
   for(const step of draft.steps){
     const kind=kindOf(kinds,step.kind),parsed=kind.command.safeParse(step.command);
@@ -57,8 +57,10 @@ export async function prepareProposal(draft:ProposalDraft,input:{
     if(new Set(card.changes.map(change=>change.field)).size!==card.changes.length)throw new Error('AMBIGUOUS_CARD '+step.kind);
     const id=step.id??input.newId();
     steps.push({id,kind:step.kind,command,facts});
-    if(kind.creates?.(command))creates.push(id);
-    shown.push(StepSchema.parse({kind:step.kind,target:{type:kind.object,...card.target},changes:card.changes}));
+    if(kind.creates?.(command))(step.aside?aside:creates).push(id);
+    // Publishing what an earlier step saves shows the same rows. Once is enough.
+    const above=shown.flatMap(other=>other.target.type===kind.object&&other.target.id===card.target.id&&other.target.name===card.target.name?other.changes:[]);
+    shown.push(StepSchema.parse({kind:step.kind,target:{type:kind.object,...card.target},changes:card.changes.filter(change=>!above.some(other=>same(other,change)))}));
     if(card.message){
       if(message)throw new Error('TWO_MESSAGES_IN_ONE_PROPOSAL');
       message=card.message;
@@ -67,7 +69,7 @@ export async function prepareProposal(draft:ProposalDraft,input:{
   return {
     card:{area:draft.area,title:draft.title,steps:shown,message,consequences:[...draft.consequences],warnings:[...draft.warnings??[]],
       risk:draft.risk,evidence:{readAt:input.now.toISOString(),items:[...draft.evidence??[]]}},
-    steps,creates,...relations(steps,creates,input.waiting,kinds),expiresAt:latest(draft,input.now),
+    steps,creates:[...creates,...aside],...relations(steps,[...creates,...aside],input.waiting,kinds),expiresAt:latest(draft,input.now),
   };
 }
 
@@ -91,7 +93,7 @@ function relations(steps:readonly StoredStep[],own:readonly string[],waiting:rea
 export interface ProposalState {
   id:string;number:number;title:string;ref:string|null;createdAt:string;
   status:'waiting'|'applied'|'rejected'|'withdrawn'|'stale'|'failed'|'expired';
-  steps:readonly StoredStep[];creates:readonly string[];needs:readonly string[];
+  steps:readonly StoredStep[];creates:readonly string[];needs:readonly string[];after:readonly string[];
   /** Real ids of what it created, by temporary id. */
   objects:Readonly<Record<string,string>>;
   problem:string|null;
@@ -102,9 +104,27 @@ export type Waiting=WaitingProposal&{steps:readonly StoredStep[]};
 export const createdObjects=(proposals:readonly ProposalState[])=>
   new Map(proposals.flatMap(proposal=>proposal.status==='applied'?Object.entries(proposal.objects):[]));
 
+type Ordered=Pick<ProposalState,'id'|'number'|'ref'|'status'|'creates'|'needs'|'after'>;
+/** Waiting proposals that have to be decided before this one. A corrected version takes the place of the one it replaced. */
+export function blockersOf<T extends Ordered>(proposal:Ordered,all:readonly T[]):T[]{
+  if(proposal.status!=='waiting')return [];
+  const first=new Set(proposal.after),names=new Map(all.flatMap(other=>first.has(other.id)&&other.ref&&other.status==='withdrawn'?[[other.ref,other.number] as const]:[]));
+  return all.filter(other=>other.id!==proposal.id&&other.status==='waiting'&&(first.has(other.id)||other.creates.some(id=>proposal.needs.includes(id))||
+    other.ref!==null&&(names.get(other.ref)??Infinity)<other.number));
+}
+/** Every waiting proposal that was written on top of this one, directly or not. */
+export function followersOf(id:string,proposals:readonly ProposalState[]):Set<string>{
+  const found=new Set([id]);
+  for(let size=0;size<found.size;){
+    size=found.size;
+    for(const proposal of proposals)if(blockersOf(proposal,proposals).some(first=>found.has(first.id)))found.add(proposal.id);
+  }
+  found.delete(id);
+  return found;
+}
 /**
  * The waiting proposals that can still be applied, with the ids of things that
- * exist by now filled in, and whatever creates something before whatever uses
+ * exist by now filled in, each after everything that has to be decided before
  * it. One that needs a rejected or outdated proposal is left out.
  */
 export function waitingOf(proposals:readonly ProposalState[]):Waiting[]{
@@ -112,16 +132,37 @@ export function waitingOf(proposals:readonly ProposalState[]):Waiting[]{
   let open=proposals.filter(proposal=>proposal.status==='waiting').sort((a,b)=>a.number-b.number);
   for(let found=true;found;){
     found=false;
-    open=open.filter(proposal=>{
-      if(proposal.needs.some(id=>!known.has(id)))return true;
+    const left=[...open];
+    for(const proposal of open){
+      if(proposal.needs.some(id=>!known.has(id))||blockersOf(proposal,proposals).some(first=>left.some(other=>other.id===first.id)))continue;
       found=true;
+      left.splice(left.indexOf(proposal),1);
       proposal.creates.forEach(id=>known.add(id));
       ready.push({id:proposal.id,number:proposal.number,title:proposal.title,ref:proposal.ref,createdAt:proposal.createdAt,creates:proposal.creates,
         steps:proposal.steps.map(step=>({...step,command:replaceIds(step.command,ids),facts:replaceIds(step.facts,ids)}))});
-      return false;
-    });
+    }
+    open=left;
   }
   return ready;
+}
+/** Which of these proposals would be outdated when they are approved, now that the steps before them have changed. */
+export async function outdatedAfter(before:readonly PlannedStep[],proposals:readonly Waiting[],real:BusinessView,kinds:Kinds):Promise<string[]>{
+  const planned=[...before],outdated:string[]=[];
+  for(const proposal of proposals){
+    const steps:PlannedStep[]=[];
+    try{
+      for(const step of proposal.steps){
+        const kind=kindOf(kinds,step.kind),view=plannedView(real,[...planned,...steps],kinds);
+        if(!same(await kind.facts(view,step.command),step.facts)||await kind.refusal?.(view,step.command))break;
+        steps.push(step);
+      }
+    }catch(error){
+      // What it is about does not exist any more.
+      if(!(error instanceof CannotPropose)&&!(error as {code?:unknown}|null)?.code)throw error;
+    }
+    if(steps.length===proposal.steps.length)planned.push(...steps);else outdated.push(proposal.id);
+  }
+  return outdated;
 }
 /** Every waiting proposal that cannot be applied once `lost` will never exist. */
 export function dependentsOf(lost:Iterable<string>,proposals:readonly Pick<ProposalState,'id'|'status'|'creates'|'needs'>[]):Set<string>{
@@ -211,4 +252,5 @@ const OUTDATED:Partial<Record<AssistantProposalKind,string>>={
   'leads.action':'This enquiry has changed since the proposal was written.',
   'journey.publish':'The booking form was edited after the proposal was written. Review it again before publishing.',
   'messages.send':'The booking or enquiry this message is about has changed since it was written.',
+  'messages.automatic':'The automatic messages, or the business details in them, have changed since the proposal was written.',
 };

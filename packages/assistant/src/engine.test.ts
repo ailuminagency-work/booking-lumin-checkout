@@ -52,6 +52,12 @@ const practice:AreaModule={kinds:[thing],tools:[
   defineTool({name:'propose_thing',description:'',input:z.strictObject({name:z.string(),uses:z.guid().optional()}),access:'propose',area:'catalog',available:()=>true,
     label:()=>'Drafting a thing',run:async input=>({kind:'proposal',draft:{area:'catalog',title:'Add '+input.name,risk:'low',consequences:['It exists.'],
       steps:[{kind:'inventory.resource',command:{id:null,name:input.name,uses:input.uses??null}}]}})}),
+  defineTool({name:'propose_crew_and_services',description:'',input:z.strictObject({names:z.array(z.string())}),access:'propose',area:'catalog',available:()=>true,
+    label:()=>'Drafting services',run:async(input,context)=>{
+      const crew=context.newId();
+      return {kind:'proposal',draft:{area:'catalog',title:'Add '+input.names.length,risk:'low',consequences:['They exist.'],steps:[{id:crew,aside:true,kind:'inventory.resource',command:{id:null,name:'Our team',uses:null}},
+        ...input.names.map(name=>({kind:'inventory.resource' as const,command:{id:null,name,uses:crew}}))]}};
+    }}),
 ]};
 
 let talk:PracticeConversation;
@@ -87,7 +93,7 @@ describe('a turn',()=>{
   });
   it('defuses images, HTML and foreign links in the answer, but stores what the model wrote',async()=>{
     const outcome=await ask(say('See ![x](https://evil.example/?n=Ana) and <img src=x> or evil.com, not https://sunny.example/book ok'));
-    expect(outcome.reply).toBe('See [x]((link removed)) and ‹img src=x> or (link removed), not (link removed) ok');
+    expect(outcome.reply).toBe('See [x](link removed) and ‹img src=x> or (link removed), not (link removed) ok');
     expect(JSON.stringify(talk.messages.at(-1))).toContain('evil.example');
     const own=await talk.ask('Again',scriptedModel(say('Look at https://www.sunny.example/book now')),{linkOrigins:['https://sunny.example']});
     expect(own.reply).toBe('Look at https://www.sunny.example/book now');
@@ -146,14 +152,15 @@ describe('proposals',()=>{
       steps:[{target:'Boat',changes:[{field:'Name',before:null,after:'Boat'}]}],consequences:['It exists.']});
     expect(talk.updates).toContainEqual({type:'proposals',ids:[talk.proposal(1).id]});
     await propose('Tour',{uses:'ref:boat'});
-    expect(talk.proposal(2)).toMatchObject({needs:result.temporaryIds,after:[talk.proposal(1).id]});
+    expect(result.temporaryIds).toEqual([{id:'ref:boat',name:'Boat'}]);
+    expect(talk.proposal(2)).toMatchObject({needs:talk.proposal(1).creates,after:[talk.proposal(1).id]});
     expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
     expect((await talk.approve(1)).outcome).toBe('applied');
     const real=Object.values(talk.proposal(1).objects)[0];
     expect(await talk.approve(2)).toEqual({outcome:'applied',message:'Added Tour using '+real+'.'});
     // By now the name and the temporary id both mean the real thing.
     await propose('Second tour',{uses:'ref:boat'});
-    await propose('Third tour',{uses:result.temporaryIds[0]});
+    await propose('Third tour',{uses:talk.proposal(1).creates[0]});
     expect([3,4].map(n=>talk.proposal(n).steps[0]!.command)).toEqual([expect.objectContaining({uses:real}),expect.objectContaining({uses:real})]);
   });
   it('uses a name within the same answer',async()=>{
@@ -173,6 +180,17 @@ describe('proposals',()=>{
     expect(talk.proposal(3).creates).toEqual(talk.proposal(1).creates);
     await talk.approveAll();
     expect(talk.proposals.map(p=>p.status)).toEqual(['withdrawn','applied','applied']);
+  });
+  it('names what was made along the way last, so that a ref means what was asked for',async()=>{
+    const made=await talk.use('propose_crew_and_services',{names:['Deep clean','Quick clean'],ref:'work'});
+    expect(made.temporaryIds).toEqual([{id:'ref:work',name:'Deep clean'},{id:'ref:work.2',name:'Quick clean'},{id:'ref:work.3',name:'Our team'}]);
+    expect(talk.proposal(1).card.steps.map(step=>step.target.name)).toEqual(['Our team','Deep clean','Quick clean']);
+    await propose('Tour',{uses:'ref:work.2'});
+    // A correction keeps every id, whatever comes first in it.
+    expect(await talk.use('propose_crew_and_services',{names:['Deep clean','Fast clean'],ref:'work'})).toMatchObject({replaces:1});
+    expect(talk.proposal(3).creates).toEqual(talk.proposal(1).creates);
+    await talk.approveAll();
+    expect(talk.proposal(2).status).toBe('applied');
   });
   it('takes back what cannot do without a withdrawn or rejected proposal, and says so',async()=>{
     await propose('Boat',{ref:'boat'});await propose('Tour',{uses:'ref:boat',ref:'tour'});await propose('Extra',{uses:'ref:tour'});await propose('Other');
@@ -233,7 +251,7 @@ describe('a turn that does not end normally',()=>{
     expect(outcome).toMatchObject({status,problem});
     expect(order).toEqual([]);
     const [first,second]=talk.messages.at(-2)!.content;
-    expect(JSON.parse(String(first!.content))).toMatchObject({proposal:1,temporaryIds:talk.proposal(1).creates});
+    expect(JSON.parse(String(first!.content))).toMatchObject({proposal:1,temporaryIds:[{id:'ref:boat',name:'Boat'}]});
     expect(JSON.parse(String(second!.content))).toEqual({error:'Not run: the turn ended first.'});
     valid(talk.messages);
   });
