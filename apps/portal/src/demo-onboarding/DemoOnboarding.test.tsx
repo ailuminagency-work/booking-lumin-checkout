@@ -22,6 +22,9 @@ describe("demo onboarding service choice", () => {
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "alex@example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("Service"), { target: { value: "car-detailing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("heading", { name: "Create your account" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: "Open portal" }));
     expect(onComplete).toHaveBeenCalledWith({
       ownerName: "Alex Owner",

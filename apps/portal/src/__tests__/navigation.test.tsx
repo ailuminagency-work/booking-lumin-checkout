@@ -123,13 +123,13 @@ describe("Portal navigation migration", () => {
     expect(screen.queryByRole("heading", { name: "Adopt a template" })).toBeNull();
     templates.unmount();
     portal("/services/new");
-    expect(await screen.findByRole("heading", { name: "Setup" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Fill in details" })).toBeInTheDocument();
     expect(screen.getAllByRole("note").some((note) => note.textContent?.includes("not saved to a server"))).toBe(true);
   });
 
   it("opens the pricing builder from the pricing path", async () => {
     portal("/pricing");
-    expect(await screen.findByRole("heading", { name: "Setup" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Fill in details" })).toBeInTheDocument();
     expect(screen.getByLabelText("Live preview")).toBeInTheDocument();
   });
 
@@ -142,7 +142,7 @@ describe("Portal navigation migration", () => {
   it("does not offer a fake installation snippet in the retained demo builder preview", async () => {
     portal("/embed");
     expect(await screen.findByRole("heading", { name: "Customer embed" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open customer embed" })).toHaveAttribute("href", "http://localhost:5173/");
+    expect(screen.getByRole("link", { name: "Open customer embed" })).toHaveAttribute("href", `${window.location.origin}/book`);
     expect(screen.queryByRole("button", { name: /Copy snippet/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/cdn.bookinglumin.example/)).not.toBeInTheDocument();
   });

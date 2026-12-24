@@ -10,6 +10,7 @@ import type { PortalStore } from "../data/mockTenant";
 import { readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking } from "../demo-onboarding/dailyAvailabilityShare";
 import { applyDemoServiceScope } from "../demo-onboarding/scopeStore";
 import { readDemoOnboarding } from "../demo-onboarding/choice";
+import { restoreDemoPortalServices } from "../demo-onboarding/demoPortalPersist";
 import { appStore, demoContext } from "../data/mockTenant";
 import { fetchEmbedCatalogShare, publishEmbedCatalogShare, readEmbedCatalogShare } from "./catalogShare";
 
@@ -307,6 +308,11 @@ export function getSavedEmbedService(id: string | undefined): SavedEmbedService 
   return listSavedEmbedServices().find((row) => row.id === id) ?? null;
 }
 
+/** A saved service that is no longer active stays in the draft archive. */
+export function getSavedEmbedDraft(id: string): SavedEmbedService | null {
+  return readDraftArchive().get(id) ?? null;
+}
+
 export function publishEmbedService(service: SavedEmbedService): void {
   const rows = listSavedEmbedServices().filter((row) => row.id !== service.id);
   rows.push(service);
@@ -575,6 +581,8 @@ export function ensureCustomerEmbedCatalog(): void {
   if (listSavedEmbedServices().length > 0) return;
   const record = readDemoOnboarding();
   if (record) applyDemoServiceScope(appStore, record.serviceKey);
+  // The customer page does not mount the owner portal, so saved active flags must be restored here.
+  restoreDemoPortalServices(appStore);
   syncEmbedCatalogFromStore(demoContext, appStore);
 }
 
@@ -586,6 +594,46 @@ export function slotTimes(durationMinutes: number): string[] {
     times.push(`${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`);
   }
   return times;
+}
+
+function minuteOfDay(timeZone: string, now: Date): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(now);
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? "0");
+  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? "0");
+  return (hour === 24 ? 0 : hour) * 60 + minute;
+}
+
+function dayInZone(timeZone: string, now: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+/** Hide times that are already past, or inside the booking lead time, on the selected day. */
+export function bookableSlotTimes(
+  durationMinutes: number,
+  day: string,
+  timeZone: string,
+  leadTimeMinutes: number,
+  now = new Date(),
+): string[] {
+  const slots = slotTimes(durationMinutes);
+  const today = dayInZone(timeZone, now);
+  if (day > today) return slots;
+  if (day < today) return [];
+  const earliest = minuteOfDay(timeZone, now) + Math.max(0, leadTimeMinutes);
+  return slots.filter((slot) => {
+    const [hourText, minuteText] = slot.split(":");
+    return Number(hourText) * 60 + Number(minuteText) >= earliest;
+  });
 }
 
 export function formatSlot(time: string): string {

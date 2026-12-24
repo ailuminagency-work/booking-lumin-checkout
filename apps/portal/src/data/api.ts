@@ -35,7 +35,8 @@ import type {
 import type { CheckoutSettings, CustomerRecord, PortalStore, TenantMember } from "./mockTenant";
 import { DAY_MS, appStore } from "./mockTenant";
 import { publishDemoDailyLimit, readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking } from "../demo-onboarding/dailyAvailabilityShare";
-import { journeyBookingCountedInShare, journeyBookingsOnDay, syncJourneyBooking } from "../demo-onboarding/demoJourney";
+import { journeyBookingCountedInShare, journeyBookingsOnDay, rememberDemoBookingEvents, syncJourneyBooking } from "../demo-onboarding/demoJourney";
+import { rememberDemoPanelBooking } from "../demo-onboarding/demoPanelBookings";
 
 interface TenantScoped {
   tenantId: string;
@@ -180,7 +181,7 @@ function localDay(iso: string, timeZone: string): string {
   }).format(new Date(iso));
 }
 
-function zonedUtc(day: string, timeZone: string, minuteOfDay: number): string {
+export function zonedUtc(day: string, timeZone: string, minuteOfDay: number): string {
   const [year, month, date] = day.split("-").map(Number);
   const wall = Date.UTC(year!, month! - 1, date!, 0, 0, 0) + minuteOfDay * 60_000;
   const offset = (utc: number) => {
@@ -263,6 +264,24 @@ export function roundBasisPoints(amount: number, rate: number): number {
 
 export type DemoBookingResult = { ok: true; booking: BookingRecord } | { ok: false; message: string };
 
+/** A closed override, or a weekday with no window, cannot take a Book this day reservation. */
+export function demoBookingDayClosed(
+  ctx: TenantContext,
+  serviceId: string,
+  day: string,
+  store: PortalStore = appStore,
+): boolean {
+  const overrides = store.overrides.filter(
+    (row) => row.tenantId === ctx.tenantId && row.date === day && (row.serviceId == null || row.serviceId === serviceId),
+  );
+  if (overrides.some((row) => row.kind === "closed")) return true;
+  if (overrides.length > 0) return false;
+  const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+  return !store.rules.some(
+    (rule) => rule.tenantId === ctx.tenantId && rule.weekday === weekday && (rule.serviceId == null || rule.serviceId === serviceId),
+  );
+}
+
 /**
  * Record a demo booking in this workspace. A day that has reached the
  * service's daily availability cannot take another booking.
@@ -277,6 +296,9 @@ export function createDemoBooking(
   if (!service) return { ok: false, message: "That service is not in this workspace." };
   if (!service.active) return { ok: false, message: "That service is inactive." };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, message: "Choose a booking day." };
+  if (demoBookingDayClosed(ctx, serviceId, day, store)) {
+    return { ok: false, message: "This day is closed." };
+  }
   if (serviceDayIsFull(ctx, serviceId, day, store)) {
     return { ok: false, message: "This service is fully booked for that day." };
   }
@@ -320,6 +342,8 @@ export function createDemoBooking(
     { bookingId: booking.id, from: "draft", to: "pending_payment", at: store.now },
     { bookingId: booking.id, from: "pending_payment", to: "confirmed", at: store.now },
   ]);
+  rememberDemoBookingEvents(store, booking);
+  rememberDemoPanelBooking(store, booking);
   store.notify();
   return { ok: true, booking };
 }
@@ -494,6 +518,7 @@ export function createDemoJourneyBooking(
     { bookingId: booking.id, from: "draft", to: "pending_payment", at: store.now },
     { bookingId: booking.id, from: "pending_payment", to: "confirmed", at: store.now },
   ]);
+  rememberDemoBookingEvents(store, booking);
   rememberDemoDailyBooking(service.id, input.day, booking.id);
   store.notify();
   return { ok: true, booking };

@@ -47,7 +47,7 @@ export function DemoBusinessProfile({ tenant }: { tenant: Tenant }) {
     if (Object.keys(patch).length) {
       updateTenantSettings(ctx, patch, store);
       announce.current = true;
-      setNotice("Changes saved in this demo session.");
+      setNotice("Changes saved in this browser.");
     }
     setDraft(current => ({ ...current, name }));
   }

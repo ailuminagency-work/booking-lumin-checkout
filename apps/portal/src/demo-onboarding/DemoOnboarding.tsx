@@ -68,67 +68,72 @@ export function DemoOnboarding({ onComplete }: { onComplete: (record: DemoOnboar
                 <p>{error}</p>
               </div>
             ) : null}
-            {step === "account" ? (
-              <form noValidate onSubmit={submitAccount}>
-                <fieldset>
-                  <p>Create the owner account for this business. The next step records the service this portal will show.</p>
-                  <div className="setup-grid">
-                    <label>
-                      Business owner name
-                      <input
-                        value={ownerName}
-                        maxLength={200}
-                        autoComplete="name"
-                        onChange={(event) => setOwnerName(event.target.value)}
-                      />
-                    </label>
-                    <label>
-                      Email
-                      <input
-                        type="email"
-                        value={email}
-                        maxLength={200}
-                        autoComplete="email"
-                        onChange={(event) => setEmail(event.target.value)}
-                      />
-                    </label>
-                  </div>
-                  <div className="setup-actions">
-                    <button type="submit" className="btn btn-primary">
-                      Continue
-                    </button>
-                  </div>
-                </fieldset>
-              </form>
-            ) : (
-              <form noValidate onSubmit={submitService}>
-                <fieldset>
-                  <p>Choose the service this business offers. The portal will show only that type.</p>
+            <form noValidate hidden={step !== "account"} onSubmit={submitAccount}>
+              <fieldset>
+                <p>Create the owner account for this business. The next step records the service this portal will show.</p>
+                <div className="setup-grid">
                   <label>
-                    Service
-                    <select
-                      value={serviceKey}
-                      onChange={(event) => setServiceKey(event.target.value)}
-                    >
-                      <option value="">Choose a service</option>
-                      {DEMO_SERVICE_CHOICES.map((choice) => (
-                        <option key={choice.key} value={choice.key}>
-                          {choice.label}
-                        </option>
-                      ))}
-                    </select>
+                    Business owner name
+                    <input
+                      value={ownerName}
+                      maxLength={200}
+                      autoComplete="name"
+                      onChange={(event) => setOwnerName(event.target.value)}
+                    />
                   </label>
-                  <div className="setup-actions">
-                    <button type="button" onClick={() => { setError(""); setStep("account"); }}>
-                      Back
-                    </button>
-                    <button type="submit" className="btn btn-primary">
-                      Open portal
-                    </button>
-                  </div>
-                </fieldset>
-              </form>
-            )}
+                  <label>
+                    Email
+                    <input
+                      type="email"
+                      value={email}
+                      maxLength={200}
+                      autoComplete="email"
+                      onChange={(event) => setEmail(event.target.value)}
+                    />
+                  </label>
+                </div>
+                <div className="setup-actions">
+                  <button type="submit" className="btn btn-primary">
+                    Continue
+                  </button>
+                </div>
+              </fieldset>
+            </form>
+            <form noValidate hidden={step !== "service"} onSubmit={submitService}>
+              <fieldset>
+                <p>Choose the service this business offers. The portal will show only that type.</p>
+                <label>
+                  Service
+                  <select
+                    value={serviceKey}
+                    onChange={(event) => setServiceKey(event.target.value)}
+                  >
+                    <option value="">Choose a service</option>
+                    {DEMO_SERVICE_CHOICES.map((choice) => (
+                      <option key={choice.key} value={choice.key}>
+                        {choice.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="setup-actions">
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setError("");
+                      setStep("account");
+                    }}
+                  >
+                    Back
+                  </button>
+                  <button type="submit" className="btn btn-primary">
+                    Open portal
+                  </button>
+                </div>
+              </fieldset>
+            </form>
           </div>
         </div>
       </main>

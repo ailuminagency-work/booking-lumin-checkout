@@ -190,6 +190,27 @@ export function listJourneyBookings(): JourneyBookingRecord[] {
   });
 }
 
+export function rememberDemoBookingEvents(store: PortalStore, booking: BookingRecord): void {
+  const existing = new Set(
+    store.events
+      .filter((event) => event.data["bookingId"] === booking.id)
+      .map((event) => event.name),
+  );
+  const at = booking.updatedAt || booking.createdAt || store.now;
+  const names = ["booking.created", "booking.pending_payment"] as const;
+  const outcome = booking.state === "failed" ? "booking.failed" : booking.state === "confirmed" ? "booking.confirmed" : null;
+  for (const name of outcome ? [...names, outcome] : names) {
+    if (existing.has(name)) continue;
+    store.events.push({
+      id: `evt-${booking.id}-${name}`,
+      tenantId: booking.tenantId,
+      name,
+      data: { bookingId: booking.id, reference: booking.reference },
+      at,
+    });
+  }
+}
+
 export function restoreJourneyBookings(store: PortalStore): void {
   let added = false;
   for (const row of listJourneyBookings()) {
@@ -213,6 +234,7 @@ export function restoreJourneyBookings(store: PortalStore): void {
             : [{ bookingId: row.booking.id, from: "confirmed" as const, to: row.booking.state, at: row.booking.updatedAt }]),
         ];
     store.history.set(row.booking.id, history);
+    rememberDemoBookingEvents(store, row.booking);
     added = true;
   }
   if (added) store.notify();

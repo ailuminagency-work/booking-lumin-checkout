@@ -269,7 +269,7 @@ describe("Business profile form", () => {
     save().focus();
     fireEvent.click(save());
     expect(save()).toBeDisabled();
-    expect(screen.getByText("Changes saved in this demo session.")).toHaveFocus();
+    expect(screen.getByText("Changes saved in this browser.")).toHaveFocus();
 
     fireEvent.change(name, { target: { value: "Discarded Studio" } });
     cancel().focus();

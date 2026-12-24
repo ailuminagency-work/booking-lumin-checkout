@@ -10,6 +10,8 @@ import { syncEmbedCatalogFromStore } from "../demo-embed/catalog";
 import { demoContext } from "../data/mockTenant";
 import { holdDemoPortalSaves, restoreDemoPortalServices, saveDemoPortalServices, watchDemoPortalServices } from "./demoPortalPersist";
 import { restoreJourneyBookings } from "./demoJourney";
+import { restoreEmbedBookings } from "./demoEmbedBookings";
+import { restoreDemoPanelBookings } from "./demoPanelBookings";
 
 const skipOnboarding = import.meta.env.MODE === "test";
 
@@ -19,6 +21,8 @@ function openScopedPortal(record: DemoOnboardingRecord | null) {
   if (!skipOnboarding) {
     restoreDemoPortalServices(appStore);
     restoreJourneyBookings(appStore);
+    restoreEmbedBookings(appStore);
+    restoreDemoPanelBookings(appStore);
     watchDemoPortalServices(appStore);
     holdDemoPortalSaves(false);
     saveDemoPortalServices(appStore);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createService, listServices, serviceAvailablePerDay, serviceImage, setServiceAvailablePerDay, setServiceImage } from "../data/api";
+import { createService, getTenant, listServices, serviceAvailablePerDay, serviceImage, setServiceAvailablePerDay, setServiceImage, updateTenantSettings } from "../data/api";
 import { createStore, demoContext } from "../data/mockTenant";
 import { restoreDemoPortalServices, saveDemoPortalServices } from "../demo-onboarding/demoPortalPersist";
 import { applyDemoServiceScope } from "../demo-onboarding/scopeStore";
@@ -42,5 +42,16 @@ describe("demo portal service persistence", () => {
     expect(serviceAvailablePerDay(demoContext, saved.id, reloaded)).toBe(2);
     applyDemoServiceScope(reloaded, "car-detailing");
     expect(listServices(demoContext, reloaded).some((service) => service.id === saved.id)).toBe(true);
+  });
+
+  it("restores the saved business name after the in-memory store is replaced", () => {
+    const store = createStore();
+    updateTenantSettings(demoContext, { name: "Persist Check Co" }, store);
+    saveDemoPortalServices(store);
+
+    const reloaded = createStore();
+    expect(getTenant(demoContext, reloaded).name).toBe("Demo Services Co");
+    restoreDemoPortalServices(reloaded);
+    expect(getTenant(demoContext, reloaded).name).toBe("Persist Check Co");
   });
 });

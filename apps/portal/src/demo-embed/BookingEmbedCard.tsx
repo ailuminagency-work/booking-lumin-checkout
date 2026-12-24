@@ -532,7 +532,7 @@ export function BookingEmbedCard({
         <button
           type="button"
           className="be-book"
-          disabled={interactive ? bookDisabled : false}
+          disabled={!interactive || bookDisabled}
           onClick={() =>
             interactive &&
             selectedBase &&
