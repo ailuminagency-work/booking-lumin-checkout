@@ -195,8 +195,9 @@ language sql stable security definer set search_path=pg_catalog as $$
       from public.tenant_notification_planner_configs c,jsonb_array_elements(c.config->'reminders') r,jsonb_array_elements(r->'channels') ch
   ), due as (
     select r.*,b.id,b.reference,b.state,b.slot_start,b.slot_end,b.pricing,x.customer_snapshot,s.name as service_name,
-      t.name as tenant_name,t.timezone
+      t.name as tenant_name,t.timezone,ts.settings->'operating' as operating
     from rules r join public.tenants t on t.id=r.tenant_id and t.status='active'
+      left join public.tenant_settings ts on ts.tenant_id=r.tenant_id
       join lumin.assistant_profiles p on p.tenant_id=r.tenant_id and not p.sending_blocked
       join public.bookings b on b.tenant_id=r.tenant_id and b.state='confirmed' and b.slot_start>clock_timestamp()
       join lumin.website_allocations x on x.tenant_id=r.tenant_id and x.booking_id=b.id
@@ -210,7 +211,8 @@ language sql stable security definer set search_path=pg_catalog as $$
           and clock_timestamp()<b.slot_start-make_interval(mins=>r.minutes)+least(interval '2 hours',make_interval(mins=>r.minutes)) end
     order by b.slot_start,b.id limit least(greatest(p_limit,1),200)
   )
-  select coalesce(jsonb_agg(jsonb_build_object('tenantId',tenant_id,'tenantName',tenant_name,'timezone',timezone,'config',config,
+  select coalesce(jsonb_agg(jsonb_build_object('tenantId',tenant_id,'business',jsonb_build_object('name',tenant_name,'timezone',timezone,
+      'email',coalesce(operating->>'email',''),'phone',coalesce(operating->>'phone','')),'config',config,
     'automatic',automatic,'channel',channel,'bookingId',id,'reference',reference,'state',state,'start',slot_start,'end',slot_end,
     'pricing',pricing,'serviceName',service_name,'customer',jsonb_build_object('name',customer_snapshot->>'name',
       'email',customer_snapshot->>'email','phone',customer_snapshot->>'phone'))),'[]'::jsonb) from due

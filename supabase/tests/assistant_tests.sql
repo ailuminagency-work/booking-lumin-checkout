@@ -62,7 +62,7 @@ select pg_temp.reject(format('select lumin.assistant_scope(%L,%L)',pg_temp.id(3)
 select pg_temp.reject(format('select lumin.assistant_scope(%L,%L)',pg_temp.id(4),pg_temp.id(10)),'42501');
 select pg_temp.reject('select lumin.assistant_snapshot()','42501');
 select pg_temp.reject(format('insert into lumin.assistant_notes(tenant_id,id,title,body,source) values(%L,%L,''x'',''y'',''owner'')',pg_temp.id(10),pg_temp.id(20)),'42501');
-select pg_temp.assert(lumin.assistant_scope(pg_temp.id(1),pg_temp.id(10))='{"name":"Assistant A","type":null,"timezone":"America/Aruba","currency":"USD"}'::jsonb,
+select pg_temp.assert(lumin.assistant_scope(pg_temp.id(1),pg_temp.id(10))='{"name":"Assistant A","type":null,"sites":[],"timezone":"America/Aruba","currency":"USD"}'::jsonb,
   'the scope returns the business');
 select pg_temp.assert((select count(*)=1 and min(tenant_id::text)=pg_temp.id(10)::text from lumin.assistant_profiles),'one business is visible');
 

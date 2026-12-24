@@ -259,7 +259,11 @@ create function lumin.assistant_scope(p_actor uuid,p_tenant uuid) returns jsonb
 language plpgsql security definer set search_path=pg_catalog as $$
 declare result jsonb;
 begin
-  select jsonb_build_object('name',t.name,'timezone',t.timezone,'currency',btrim(t.currency::text),'type',b.business_type) into result
+  select jsonb_build_object('name',t.name,'timezone',t.timezone,'currency',btrim(t.currency::text),'type',b.business_type,
+      -- The business's own addresses, the only ones a link in an answer may lead to.
+      'sites',(select coalesce(jsonb_agg(distinct x.site),'[]'::jsonb) from (
+        select s.settings->'operating'->>'websiteUrl' as site from public.tenant_settings s where s.tenant_id=t.id
+        union all select a.profile->>'origin' from public.website_adaptations a where a.tenant_id=t.id) x where x.site<>'')) into result
     from public.tenants t left join public.business_profiles b on b.tenant_id=t.id
     where t.id=p_tenant and t.status='active' and exists(select from public.tenant_members m
       where m.tenant_id=p_tenant and m.user_id=p_actor and m.role='BUSINESS_OWNER');

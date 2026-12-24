@@ -105,6 +105,8 @@ import { ConfirmationInput,ConfirmationReceipt,type BookingConfirmation } from '
 import { HoldInput,HoldReceipt,type ReservationWriter } from './reservation';
 import type {CustomerHoldWriter} from './customer-hold';
 import type {CustomerAvailabilityReader} from './customer-availability';
+import {ASSISTANT_RATES,assistantReason,counter,handleAssistantRoute,isAssistantPath} from './assistant-http';
+import type {AssistantService} from './assistant-service';
 import { handleRosterRoute } from "./roster-http";
 import { createServer,type IncomingMessage,type ServerResponse } from "node:http";
 import { createHash,randomBytes,randomUUID } from "node:crypto";
@@ -121,6 +123,8 @@ const DiscoverBusinessImportInput=z.object({
  websiteUrl:BusinessImportWebsiteUrl,
 }).strict();
 export interface FlowHttpOptions{
+ /** The assistant of every business. Absent: its routes answer that it is not available here. */
+ assistant?:AssistantService;
  notificationAuthoring?:boolean;
  notificationPlannerConfig?:NotificationPlannerConfigApi;
  bookingFormAnswers?:BookingFormAnswersReader;
@@ -268,11 +272,14 @@ export function createFlowHttpServer(options:FlowHttpOptions){
  const trustProxy=options.trustProxy===true;
  const now=options.now??Date.now;const limits=new Map<string,{start:number;count:number}>();
  const discoveryLimits=new Map<string,{start:number;count:number}>();
+ const countAssistant=counter(ASSISTANT_RATES.actor,now),countTurns=counter(ASSISTANT_RATES.turns,now);
  const server=createServer({maxHeaderSize:16384},async(req,res)=>{
   attachRequestId(req,res);
   try{
    const address=req.socket.remoteAddress??"";if(!trustProxy&&!["127.0.0.1","::1","::ffff:127.0.0.1"].includes(address))throw new FlowError("FORBIDDEN");
-   const instant=now();let rate=limits.get(address);if(!rate||instant-rate.start>=60000){rate={start:instant,count:0};limits.set(address,rate);}if(++rate.count>120)throw new FlowError("RATE_LIMITED");
+   // A chat asks more often than any other screen. It has its own count, so it can never lock a customer out of checkout.
+   const assistantPath=isAssistantPath((req.url??"").split("?")[0]!),bucket=assistantPath?"assistant|"+address:address;
+   const instant=now();let rate=limits.get(bucket);if(!rate||instant-rate.start>=60000){rate={start:instant,count:0};limits.set(bucket,rate);}if(++rate.count>(assistantPath?ASSISTANT_RATES.address:120))throw new FlowError("RATE_LIMITED");
    const url=new URL(req.url??"/","http://127.0.0.1");
    if(serveReleaseMetadata(req,res,url.pathname,releaseMetadata))return;
    if(url.pathname==="/health"&&req.method==="GET"){send(res,200,{ok:true,data:{mode:"LOCAL_HARNESS",providerConnections:false}});return;}
@@ -616,6 +623,12 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     }throw new FlowError("NOT_AVAILABLE");
    }
    const actor=await owner();
+   if(assistantPath){
+    if(!options.assistant)throw new FlowError('UNSUPPORTED_CONFIG');
+    countAssistant(actor);
+    await handleAssistantRoute({req,res,url,actor,service:options.assistant,body:()=>jsonBody(req),countTurn:()=>countTurns(actor)});
+    return;
+   }
    if(url.pathname==='/api/owner-media'||url.pathname==='/api/owner-media/content'){
     const api=options.ownerMedia;
     if(!api)throw new FlowError('UNSUPPORTED_CONFIG');
@@ -1517,7 +1530,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     const data=RpcResults.publish_bound_flow.parse(await call("publish_bound_flow",[actor,tenant,flow,body.expectedRevision,randomUUID(),randomUUID(),body.allowedOrigins]));
     send(res,200,{ok:true,data:{...data,hostedPath:`/checkout/flow/${data.installationId}`}});return;
    }throw new FlowError("NOT_AVAILABLE");
-  }catch(error){const code=error instanceof FlowError&&Object.hasOwn(statuses,error.code)?error.code:error instanceof z.ZodError?"INVALID_REQUEST":"INTERNAL_ERROR";if(!res.headersSent)send(res,statuses[code],{ok:false,code});else res.end();}
+  }catch(error){const code=error instanceof FlowError&&Object.hasOwn(statuses,error.code)?error.code:error instanceof z.ZodError?"INVALID_REQUEST":"INTERNAL_ERROR";if(!res.headersSent)send(res,statuses[code],{ok:false,code,...assistantReason(error)});else res.end();}
  });
  server.requestTimeout=20000;server.headersTimeout=25000;server.keepAliveTimeout=5000;
  return server;

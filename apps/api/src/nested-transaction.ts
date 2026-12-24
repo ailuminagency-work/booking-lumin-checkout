@@ -1,5 +1,10 @@
 import type {Pool,PoolClient,QueryResult} from 'pg';
 
+export interface NestedPool extends Pool {
+  /** SQLSTATE of the last statement that failed since a module last began. Modules turn a short wait for a lock into the same answer as a real refusal. */
+  readonly failure:string|null;
+}
+
 /**
  * Lets an existing owner module run inside a transaction that is already open.
  *
@@ -14,40 +19,45 @@ import type {Pool,PoolClient,QueryResult} from 'pg';
  *   of the outer transaction, because releasing a savepoint keeps them.
  * - Locks the module took are held until the outer transaction ends.
  */
-export function nestedPool(client:PoolClient):Pool{
-  let sequence=0;
+export function nestedPool(client:PoolClient):NestedPool{
+  let sequence=0,running:string|null=null,failure:string|null=null;
+  const send=async(text:string,values?:unknown[]):Promise<QueryResult>=>{
+    try{return await client.query(text,values);}
+    catch(error){failure=String((error as {code?:unknown}|null)?.code??'')||null;throw error;}
+  };
   const connect=async()=>{
     const name='nested_'+(++sequence);
-    let open=false;
     const query=async(text:string,values?:unknown[]):Promise<QueryResult>=>{
       const begin=/^\s*begin\b([^;]*)/i.exec(text);
       if(begin){
         // A savepoint inherits the isolation of the outer transaction. Refuse
-        // anything stricter instead of quietly running it with less.
-        if(open||!/^\s*(?:isolation level read committed)?\s*$/i.test(begin[1]!))
+        // anything stricter instead of quietly running it with less. Two modules
+        // side by side would undo each other's work on this one connection.
+        if(running||!/^\s*(?:isolation level read committed)?\s*$/i.test(begin[1]!))
           throw new Error('NESTED_TRANSACTION_UNSUPPORTED');
         // Set first: if a later statement of the same text fails, the module's
         // rollback must still find the savepoint and free the outer transaction.
-        open=true;
-        return client.query('savepoint '+name+text.slice(begin[0].length));
+        running=name;failure=null;
+        return send('savepoint '+name+text.slice(begin[0].length));
       }
+      const open=running===name;
       if(/^\s*commit\s*;?\s*$/i.test(text)){
         if(!open)throw new Error('NESTED_TRANSACTION_NOT_OPEN');
-        const result=await client.query('release savepoint '+name);
-        open=false;
+        const result=await send('release savepoint '+name);
+        running=null;
         return result;
       }
       if(/^\s*rollback\s*;?\s*$/i.test(text)){
         // Modules roll back in their error path even when `begin` itself failed.
         if(!open)return client.query('select 1 where false');
-        open=false;
+        running=null;
         await client.query('rollback to savepoint '+name);
         return client.query('release savepoint '+name);
       }
       if(!open)throw new Error('NESTED_TRANSACTION_NOT_OPEN');
-      return client.query(text,values);
+      return send(text,values);
     };
     return {query,release:()=>undefined};
   };
-  return {connect} as unknown as Pool;
+  return {connect,get failure(){return failure;}} as unknown as NestedPool;
 }
