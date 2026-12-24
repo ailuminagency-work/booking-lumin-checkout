@@ -6,9 +6,10 @@ import {CASES} from '../apps/api/src/assistant-cases';
 import {evaluate,type Result} from '../apps/api/src/assistant-eval';
 import {createClaudeModel,type ModelEvent} from '../packages/assistant/src/index';
 
-const {ANTHROPIC_API_KEY:apiKey,BOOKING_LUMIN_ASSISTANT_MODEL:name}=process.env,words=process.argv.slice(2);
+const {ANTHROPIC_API_KEY:apiKey,BOOKING_LUMIN_ASSISTANT_MODEL:name}=process.env,words=process.argv.slice(2).join(' ');
 if(!apiKey||!name){console.error('Set ANTHROPIC_API_KEY and BOOKING_LUMIN_ASSISTANT_MODEL first.');process.exit(2);}
-const check=words[0]==='--check',wanted=check?['knows who comes tomorrow']:words,cases=CASES.filter(item=>!wanted.length||wanted.some(part=>item.name.includes(part)));
+const check=words==='--check',cases=CASES.filter(item=>item.name.includes(check?'knows who comes tomorrow':words));
+if(!cases.length){console.error('No conversation has "'+words+'" in its name. These exist:\n'+CASES.map(item=>'  '+item.name).join('\n'));process.exit(2);}
 const failures:ModelEvent[]=[],model=createClaudeModel({apiKey,model:name,report:event=>failures.push(event)}),results:Result[]=[],open=[...cases];
 console.log(cases.length+(cases.length===1?' conversation':' conversations')+' with '+name);
 // Four at a time, so that the limits of a new account are not reached.
@@ -22,6 +23,7 @@ await Promise.all(Array.from({length:4},async()=>{
   }
 }));
 const failed=results.filter(result=>result.problems.length).length,units=results.reduce((sum,result)=>sum+result.units,0);
-for(const {status,type,requestId} of failures)console.log('The provider answered '+status+' '+type+(requestId?' (request '+requestId+')':'')+'.');
+for(const {status,type,requestId} of failures)
+  console.log(status===null?'No usable answer from the provider: '+type+'.':'The provider answered '+status+' '+type+(requestId?' (request '+requestId+')':'')+'.');
 console.log('\n'+(results.length-failed)+' of '+results.length+' as expected. '+units+' units: that many word pieces of input is what it costs.');
 process.exit(failed?1:0);

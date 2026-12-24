@@ -1,4 +1,4 @@
-// npm run assistant:demo
+// npm run assistant:demo, or with another port: PORT=8788 npm run assistant:demo
 // The assistant for building a front end: no database, nothing stored, nothing sent.
 // With ANTHROPIC_API_KEY and BOOKING_LUMIN_ASSISTANT_MODEL the answers come from the real AI, otherwise from a script.
 import {createAssistantDemo} from '../apps/api/src/assistant-demo-server';
@@ -9,6 +9,10 @@ if(!apiKey!==!name)throw new Error('Real answers need both ANTHROPIC_API_KEY and
 const demo=await createAssistantDemo({
   ...(apiKey&&name?{model:createClaudeModel({apiKey,model:name,report:event=>console.log(JSON.stringify(event))})}:{}),
   ...(origin?{origins:[origin]}:{}),report:event=>console.log(JSON.stringify(event)),
+});
+demo.server.once('error',(error:NodeJS.ErrnoException)=>{
+  console.error(error.code==='EADDRINUSE'?'Port '+port+' is taken. Choose another one: PORT='+(port+1)+' npm run assistant:demo':error.message);
+  process.exit(1);
 });
 demo.server.listen(port,'127.0.0.1',()=>{
   console.log('\nThe assistant answers '+(apiKey?'with '+name:'by a script')+' on http://localhost:'+port+'. This address lists the token, the origins and what you can ask.\n');

@@ -11,7 +11,7 @@ Every business account has its own assistant from the moment it is created. The 
 | Hours | opening hours, closures, free times | hours, booking rules, closures, maintenance, reopening |
 | Bookings | bookings, one booking, new times, enquiries, sales | cancel, move, extend, mark progress, notes, enquiries |
 | Booking form and website | forms, versions, the owner's public website | questions, texts, publishing, an earlier version, look and connection |
-| Messages | what was sent, automatic messages | one email or text to up to 25 customers, confirmations, reminders |
+| Messages | what was sent, automatic messages | up to 25 emails or texts to customers at a time, confirmations, reminders |
 | Notes | what it should remember | a note, or removing one |
 
 It also explains every screen and what Booking Lumin cannot do (`how_to`). It never refunds, never sees or asks for a password, card or key, and never contacts anybody without an approval, except for the automatic messages the owner has switched on.
@@ -42,7 +42,7 @@ browser ── POST /api/assistant/decision ► assistant-approvals.ts  one tran
 - **Database.** The tables of 0177 and 0178 are reached only through the role `lumin_assistant`, with row level security for one business and one owner at a time. `lumin.assistant_scope()` checks the owner in every transaction. A forgotten filter returns nothing. Browser roles have no access.
 - **Conversations belong to one owner.** Another owner of the same business does not see them.
 - **Other people's words are data.** Names, answers and notes of customers and text from websites lose links and invisible characters, a result that contains them is marked as other people's words, and they are never put into the messages that carry the server's authority. Whatever they talk the model into, only a card can come out of it, and it says whose words were read before.
-- **Contact details are masked** in everything that is looked up, before the AI provider sees it, unless the owner allows it in the settings of the assistant. What the owner types or puts on the own website goes as it is. The provider gets a random label instead of the name of the account.
+- **Contact details are masked** in everything that is looked up, before the AI provider sees it, unless the owner allows it in the settings of the assistant. What the owner types or puts on the own website goes as it is. For its abuse checks the provider gets a random label instead of an id or an address. The name, the kind and the time zone of the business are part of every conversation, so a privacy notice has to mention the AI provider.
 - **Messages** go only to customers of a booking or enquiry, never to a typed address. The card shows every single text. Links are allowed only to the business's own website. Everyone who has opted out is left out.
 - **Sign-ins.** Behind the proxy everybody has the same address, so only sign-ins that were not accepted yet share one count. An owner who is at work has a count of their own, which nobody else can use up.
 - **Answers** are cleaned of links and markup, and the front end renders them as plain blocks.
@@ -50,26 +50,26 @@ browser ── POST /api/assistant/decision ► assistant-approvals.ts  one tran
 
 ## Switching it on
 
-Everything is off unless it is switched on, in every environment. A wrong value is logged with the name of the variable, and only that part stays off. Checkout is never affected.
+Everything is off unless it is switched on, in every environment. A switch takes `1`, or `0` or nothing for off. Any other value is logged with the name of the variable, and only that part stays off. Checkout is never affected.
 
 | Variable | Meaning |
 |---|---|
 | `BOOKING_LUMIN_ASSISTANT=1` | The assistant. Without the next two it can be opened but says that it is not connected. |
-| `ANTHROPIC_API_KEY`, `BOOKING_LUMIN_ASSISTANT_MODEL` | The AI account and the name of the model |
+| `ANTHROPIC_API_KEY`, `BOOKING_LUMIN_ASSISTANT_MODEL` | The AI account and the name of the model. It has to be a newer one: it needs messages with the role `system` inside a conversation, and thinking that adapts itself. `npm run assistant:check` tells whether it works. |
 | `BOOKING_LUMIN_ASSISTANT_SIMULATED=1` | Staging only: answers by a script |
-| `BOOKING_LUMIN_ASSISTANT_UNITS_PER_MONTH` | Limit for one business, 5,000,000 by default |
-| `BOOKING_LUMIN_ASSISTANT_UNITS_PER_DAY` | Limit for all businesses together, 100,000,000 by default |
+| `BOOKING_LUMIN_ASSISTANT_UNITS_PER_MONTH` | Limit for one business, 5,000,000 by default and at least 200,000 |
+| `BOOKING_LUMIN_ASSISTANT_UNITS_PER_DAY` | Limit for all businesses together, 100,000,000 by default and at least 200,000 |
 | `BOOKING_LUMIN_MESSAGING=1` | Sending emails and texts to **real customers**. Needs the approval of a person (`docs/GOVERNANCE.md`). |
 | `RESEND_API_KEY`, `BOOKING_LUMIN_EMAIL_FROM` | Email. The domain has to be verified at Resend. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `BOOKING_LUMIN_SMS_FROM`, `BOOKING_LUMIN_SMS_COUNTRIES` | Texts, and the countries they may go to, for example `+1,+297`. `+1` is the United States and Canada only: other places with +1 cost much more and are a target of fraud, so each needs its own entry, such as `+1721`. For the United States the number has to be registered at Twilio first (A2P 10DLC, or a verified toll-free number): carriers block texts from any other number (error 30034), and here they would still count as sent. Email and texts do not need each other. |
-| `BOOKING_LUMIN_MESSAGES_PER_ADDRESS_DAY`, `_PER_BUSINESS_DAY`, `BOOKING_LUMIN_MESSAGES_PER_DAY` | Within 24 hours at most 5 messages from one business to the same person, 200 from one business and 2,000 in total, unless you set other numbers |
+| `BOOKING_LUMIN_MESSAGES_PER_ADDRESS_DAY`, `_PER_BUSINESS_DAY`, `BOOKING_LUMIN_MESSAGES_PER_DAY` | Within 24 hours at most 5 messages from one business to the same person, 200 from one business and 2,000 in total, unless you set other numbers (up to 1,000, 100,000 and 1,000,000) |
 | `BOOKING_LUMIN_MESSAGING_SIMULATED=1` | Staging only: messages are recorded as sent and nobody gets one |
 
 One unit costs as much as one word piece of input at the AI provider. An answer with a few look-ups takes some ten thousand, setting up a whole business a few hundred thousand.
 
-The assistant can do as much as the owner areas that are switched on in the same service (`BOOKING_LUMIN_OPERATING_SETTINGS`, `_OWNER_INVENTORY`, `_OWNER_CALENDAR`, `_OWNER_OPERATIONS`, `_OWNER_JOURNEY`, `_WEBSITE_ADAPTATION`, `_NOTIFICATION_AUTHORING`). They are staging only today, so in production the assistant can do very little until that changes. Reading an owner's website needs `BOOKING_LUMIN_WEBSITE_DISCOVERY`.
+The assistant can do as much as the owner areas that are switched on in the same service (`BOOKING_LUMIN_OPERATING_SETTINGS`, `_OWNER_INVENTORY`, `_OWNER_CALENDAR`, `_OWNER_OPERATIONS`, `_OWNER_JOURNEY`, `_WEBSITE_ADAPTATION`, `_NOTIFICATION_AUTHORING`). They are staging only today, so in production the assistant can do very little until that changes. Reading an owner's website needs `BOOKING_LUMIN_WEBSITE_DISCOVERY` and `BOOKING_LUMIN_BUSINESS_IMPORT`, and works on staging only.
 
-**Order for the first time:** apply migrations 0177 to 0179 (they let every login that may act as `service_role` use the role `lumin_assistant`; a login that is created later needs `grant lumin_assistant to …`), set the assistant's variables, run `npm run assistant:check`, open the assistant with a test business, then decide about messaging separately. Rolling back means removing `BOOKING_LUMIN_ASSISTANT`; nothing else depends on the new tables.
+**Order for the first time:** apply migrations 0177 to 0179 (they let every login that may act as `service_role` use the role `lumin_assistant`; a login that is created later needs `grant lumin_assistant to …`), set the assistant's variables, run `npm run assistant:check`, open the assistant with a test business, then decide about messaging separately. Rolling back means removing `BOOKING_LUMIN_ASSISTANT` and `BOOKING_LUMIN_MESSAGING`: with the second one left, approved and automatic messages go on leaving. Nothing else depends on the new tables.
 
 **Before switching messaging on:**
 
@@ -85,9 +85,9 @@ The assistant can do as much as the owner areas that are switched on in the same
 | Per business | 30 waiting proposals in one conversation, 200 notes |
 | Per process | 20 answers at the same time, 4 database connections of its own |
 | One conversation | Earlier look-ups are left out above 100,000 word pieces, and it is full at 180,000 |
-| Messages | 25 people on one card, and the daily limits above. What is over the limit is marked as failed, not sent later. |
+| Messages | 25 on one card, and the daily limits above. A card that needs more than is left cannot be drafted. What is over the limit anyway, such as automatic messages, waits for a free place, for at most 12 hours (email) or 2 hours (texts and reminders), and is then marked as not sent. |
 
-After 90 days the server erases what the assistant looked up, and the text and address of every message, also on the card it was approved with. Whole conversations go after 12 months without use. What was approved or rejected stays on record, with a title such as "Email to Maria Lopez". An opt-out stays as a fingerprint of the address, otherwise it would be forgotten.
+After 90 days the server erases what the assistant looked up for an answer, also in a conversation that is still used, and the text and address of every message, also on the card it was approved with. The owner can still read the questions and answers, and the assistant is told that it no longer knows them. Whole conversations go after 12 months without use. What was approved or rejected stays on record, with a title such as "Email to Maria Lopez". An opt-out is kept as a fingerprint of the address, see below.
 
 ## Running it
 
@@ -97,8 +97,8 @@ After 90 days the server erases what the assistant looked up, and the text and a
 - `update lumin.assistant_profiles set sending_blocked=true where tenant_id=…` stops all messages of one business at once, also the ones that are queued.
 - `outbound_message` in the log has the outcome of every message. `sent` means that the provider accepted it. There are no delivery reports yet, so later bounces are not known.
 - `outbound_channel_paused` means that the provider refuses our account, sender or quota. The queue waits ten minutes and tries again, for about an hour and a half per message.
-- A provider that is down is asked again after 1, 4, 16 and 60 minutes. A text whose fate is unknown after a crash is marked `unconfirmed` and not sent again. An email is repeated with the same key, so that the provider sends it once.
-- Who answers STOP to a text is remembered for all businesses, because all of them send from the same number.
+- A provider that cannot be reached is asked again after 1, 4, 16 and 60 minutes. When it was reached but its answer got lost, nobody knows whether the message left: an email is repeated with the same key, so that the provider sends it once, and a text is marked `unconfirmed` and not sent again.
+- Who answers STOP to a text is remembered for all businesses, because all of them send from the same number. The provider keeps the opt-out, refuses every further text and lets the number through again after START, which only it hears of. So ours holds for 30 days and is renewed with every refusal. Before the sending number is changed, run `update lumin.message_suppressions set created_at='infinity' where reason='OPTED_OUT'`: the provider does not know the old opt-outs for a new number.
 
 ## Testing
 

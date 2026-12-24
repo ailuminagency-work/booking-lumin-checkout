@@ -1,10 +1,10 @@
 import {
   ASSISTANT_LIMITS,AssistantRefusal,ChangeAssistantConversation,ChangeAssistantNote,DecideAssistantProposal,SaveAssistantSettings,StartAssistantTurn,
   type AssistantConversation,type AssistantDecision,type AssistantEvent,type AssistantNote,type AssistantOverview,type AssistantProposal,
-  type AssistantSetup,type AssistantTurn,type OutboundMessage,
+  type AssistantSetup,type AssistantSetupStep,type AssistantTurn,type OutboundMessage,
 } from '@lumin/contracts';
 import recordings from './assistant-fixture.json';
-import {createAssistantClient,type AssistantClient} from './assistant';
+import {createAssistantClient,TRIES,type AssistantClient} from './assistant';
 
 /**
  * Sample data for building screens and for visual tests. It is the real client,
@@ -14,7 +14,7 @@ import {createAssistantClient,type AssistantClient} from './assistant';
  * Import it only in tests and previews, never in the app itself.
  */
 export const ASSISTANT_SCENARIOS=[
-  'new-business','set-up','conversation','writing','decided','outdated','many-texts','cancellation','problems','strange-text','full',
+  'new-business','set-up','conversation','writing','decided','outdated','many-texts','cancellation','problems','strange-text','history','full',
   'limit-reached','switched-off','not-connected',
 ] as const;
 export type AssistantScenario=typeof ASSISTANT_SCENARIOS[number];
@@ -24,6 +24,8 @@ export type AssistantFault=
   AssistantRefusal
   /** The connection breaks once in the middle of an answer and comes back. */
   |'connection-lost'
+  /** The first question does not get through and is given back as `unknown`. Sending it again works. */
+  |'question-lost'
   /** A customer is in the middle of a checkout, so an approval has to wait. */
   |'checkout-running'
   /** Nothing can be loaded, the owner is signed out, may not manage this business, or this deployment has no assistant. */
@@ -32,7 +34,8 @@ export interface FixtureOptions {fault?:AssistantFault;/** Milliseconds between 
 
 type Chat={conversation:AssistantConversation;turns:AssistantTurn[];proposals:AssistantProposal[]};
 type Change=Pick<AssistantProposal,'number'|'status'|'decidedAt'|'receipt'|'problem'>;
-type Outcome=Pick<AssistantDecision,'outcome'|'message'>&{changes:Change[]};
+/** `messages` and `steps`: what is new in the list of sent messages, and what has changed in the setup checklist. */
+type Outcome=Pick<AssistantDecision,'outcome'|'message'>&{changes:Change[];messages:OutboundMessage[];steps:AssistantSetupStep[]};
 export interface RecordedScenario {
   overview:AssistantOverview;setup:AssistantSetup;notes:AssistantNote[];messages:OutboundMessage[];chats:Chat[];
   /** The answer to whatever is asked next, or the rest of the one that is being written. */
@@ -45,16 +48,25 @@ const REFUSALS:Partial<Record<AssistantRefusal,number>>={TOO_FAST:429,BUSINESS_B
 const refuse=(reason:AssistantRefusal):never=>{throw new Refused(REFUSALS[reason]??409,reason);};
 const DOORS:Partial<Record<AssistantFault,number>>={offline:503,'signed-out':401,forbidden:403,off:422};
 const OTHER='This is sample data, so there is only one answer in it. `npm run assistant:demo` answers more questions.';
+/** The server sends 30 at a time. Fewer here, so that a next page is seen with little data. */
+const PAGE=10;
 
 /** The assistant of one business in one of the scenarios. Every call starts from the beginning again. */
 export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30}:FixtureOptions={}):AssistantClient{
   const data=structuredClone((recordings as unknown as Record<AssistantScenario,RecordedScenario>)[scenario]),{overview,setup,notes,chats}=data;
-  const now=()=>new Date().toISOString(),sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
-  const listeners=new Map<string,Set<(event:AssistantEvent|null)=>void>>(),stopped=new Set<string>();
-  let breaks=fault==='connection-lost';
-  const all=()=>chats.flatMap(chat=>chat.proposals),find=<T>(item:T|undefined):T=>item??refuse('NOT_FOUND');
+  // The clock goes on from the recording, so that all times on a screen fit together.
+  const start=Date.parse(overview.now)-Date.now(),now=()=>new Date(start+Date.now()).toISOString(),sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
+  const listeners=new Map<string,Set<(event:AssistantEvent|null)=>void>>(),stopped=new Set<string>(),decidedOnly:AssistantProposal[]=[];
+  let breaks=fault==='connection-lost',lost=fault==='question-lost'?TRIES:0;
+  /** Like the server: only a card that waits can wait for others, and only for those that still wait. */
+  const cardsOf=({proposals}:Chat)=>proposals.map(card=>({...card,waitingFor:card.status!=='waiting'?[]:card.waitingFor.filter(first=>proposals.some(({id,status})=>id===first.id&&status==='waiting'))}));
+  const all=()=>[...chats.flatMap(cardsOf),...decidedOnly],find=<T>(item:T|undefined):T=>item??refuse('NOT_FOUND');
   const chatOf=(id:string)=>find(chats.find(chat=>chat.conversation.id===id)),turnOf=(id:string)=>find(chats.flatMap(chat=>chat.turns).find(turn=>turn.id===id));
-  const stateOf=({conversation,proposals}:Chat,turn:AssistantTurn)=>structuredClone({conversation,turn,proposals:proposals.filter(proposal=>proposal.turnId===turn.id)});
+  const stateOf=(chat:Chat,turn:AssistantTurn)=>structuredClone({conversation:chat.conversation,turn,proposals:cardsOf(chat).filter(({turnId})=>turnId===turn.id)});
+  const page=<T extends {id:string}>(list:T[],query:URLSearchParams):[T[],string|null]=>{
+    const from=list.findIndex(({id})=>id===query.get('cursor'))+1,rows=list.slice(from,from+PAGE);
+    return [rows,from+PAGE<list.length?rows.at(-1)!.id:null];
+  };
 
   /** Plays the recorded events one after the other, like the server. */
   async function play(chat:Chat,turn:AssistantTurn,events:readonly AssistantEvent[]){
@@ -77,8 +89,11 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
         if(event.type==='reply')turn.reply=event.reply;
         else if(event.type==='activity')turn.activities=[...turn.activities.filter(item=>item.id!==event.activity.id),event.activity];
         else if(event.type==='proposal'){
-          chat.proposals=[...chat.proposals.filter(item=>item.number!==event.proposal.number),event.proposal].sort((a,b)=>a.number-b.number);
-          turn.proposalIds=[...new Set([...turn.proposalIds,event.proposal.id])];
+          const {proposal}=event;
+          chat.proposals=[...chat.proposals.filter(({id})=>id!==proposal.id),proposal].sort((a,b)=>a.number-b.number);
+          turn.proposalIds=[...new Set([...turn.proposalIds,proposal.id])];
+          send({...event,turnId:turn.id,proposal:cardsOf(chat).find(({id})=>id===proposal.id)!});
+          continue;
         }else if(event.type==='done')return finish({status:event.turn.status,question:event.turn.question,problem:event.turn.problem,reply:event.turn.reply},event.conversation.state);
         if(event.type!=='turn')send({...event,turnId:turn.id});
       }
@@ -112,7 +127,9 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
     if(overview.status!=='ready')refuse(overview.status==='disabled'?'DISABLED':overview.status==='limit_reached'?'LIMIT_REACHED':'NOT_CONNECTED');
     let chat=chats.find(item=>item.conversation.id===conversationId);
     if(chat&&chat.conversation.state!=='idle')refuse(chat.conversation.state==='full'?'CONVERSATION_FULL':'CONVERSATION_BUSY');
-    if(!chat&&input.kind==='continue')refuse('NOTHING_TO_CONTINUE');
+    const last=chat?.turns.at(-1);
+    if(input.kind==='continue'&&(!last||last.status==='completed'&&!last.problem&&!chat!.proposals.some(({status,decidedAt})=>status!=='withdrawn'&&decidedAt!==null&&decidedAt>last.startedAt)))
+      refuse('NOTHING_TO_CONTINUE');
     const request=input.kind==='message'?input.text:null;
     if(!chat)chats.unshift(chat={turns:[],proposals:[],conversation:{id:conversationId,title:request!.slice(0,ASSISTANT_LIMITS.conversationTitle),state:'idle',turnCount:0,createdAt:now(),updatedAt:now()}});
     const turn:AssistantTurn={id:turnId,conversationId,number:chat.turns.length+1,mode,status:'running',request,reply:'',question:false,activities:[],proposalIds:[],problem:null,
@@ -123,21 +140,29 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
     Object.assign(chat.conversation,{state:'running',turnCount:chat.turns.length,updatedAt:now()});
     // The recording has its own ids. The browser has chosen others.
     void play(chat,turn,recorded?JSON.parse(JSON.stringify(next).replaceAll(recorded.turn.id,turnId).replaceAll(recorded.conversation.id,conversationId)):
-      [{type:'text',turnId,delta:OTHER},{type:'done',...stateOf(chat,{...turn,status:'completed',reply:OTHER,finishedAt:now()})}]);
+      [{type:'text',turnId,delta:OTHER},{type:'done',...stateOf({...chat,conversation:{...chat.conversation,state:'idle'}},{...turn,status:'completed',reply:OTHER,finishedAt:now()})}]);
     return follow(turnId);
   }
   function decide(body:unknown):AssistantDecision{
-    const {proposalId,digest,decision}=DecideAssistantProposal.parse(body),chat=find(chats.find(item=>item.proposals.some(p=>p.id===proposalId)));
-    const proposal=chat.proposals.find(item=>item.id===proposalId)!,{tenantId}=overview;
-    const answer=(outcome:AssistantDecision['outcome'],message:string)=>({tenantId,outcome,message,proposal:chat.proposals.find(item=>item.id===proposalId)!});
+    const {proposalId,digest,decision}=DecideAssistantProposal.parse(body),{tenantId}=overview,old=decidedOnly.find(({id})=>id===proposalId);
+    if(old)return {tenantId,outcome:'already_decided',message:'The conversation of this proposal was deleted.',proposal:old,others:[]};
+    const chat=find(chats.find(item=>item.proposals.some(({id})=>id===proposalId))),before=cardsOf(chat),proposal=before.find(({id})=>id===proposalId)!;
+    /** With every other card that waited until now, as it is after the decision. */
+    const answer=(outcome:AssistantDecision['outcome'],message:string):AssistantDecision=>{
+      const cards=structuredClone(cardsOf(chat)),waited=new Set(before.filter(({status})=>status==='waiting').map(({id})=>id));
+      return {tenantId,outcome,message,proposal:cards.find(({id})=>id===proposalId)!,others:cards.filter(({id})=>id!==proposalId&&waited.has(id))};
+    };
     if(proposal.status!=='waiting')return answer('already_decided','This was decided before. Nothing was done now.');
     if(digest!==proposal.digest)refuse('STALE');
     if(decision==='approve'&&proposal.waitingFor.length)return answer('blocked','Decide on '+proposal.waitingFor.map(first=>'#'+first.number).join(' and ')+' first.');
     if(decision==='approve'&&fault==='checkout-running')return answer('busy','A customer is booking this right now. Nothing was changed. Try again in about ten minutes.');
-    const {outcome,message,changes}=find(data.decisions[proposal.number])[decision];
-    chat.proposals=chat.proposals.map(item=>({...item,...item.status==='waiting'?changes.find(change=>change.number===item.number):{}}));
-    const open=new Set(chat.proposals.filter(item=>item.status==='waiting').map(item=>item.id));
-    chat.proposals=chat.proposals.map(item=>({...item,waitingFor:item.waitingFor.filter(first=>open.has(first.id))}));
+    const {outcome,message,changes,messages,steps}=find(data.decisions[proposal.number])[decision],at=now();
+    chat.proposals=chat.proposals.map(card=>{
+      const change=card.status==='waiting'&&changes.find(({number})=>number===card.number);
+      return change?{...card,...change,decidedAt:change.decidedAt&&at,receipt:change.receipt&&{...change.receipt,at}}:card;
+    });
+    data.messages.unshift(...messages.map(item=>({...item,proposalId,createdAt:at})));
+    setup.steps=setup.steps.map(step=>steps.find(({key})=>key===step.key)??step);
     return answer(outcome,message);
   }
   function changeNote(body:unknown){
@@ -154,7 +179,12 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
     const change=ChangeAssistantConversation.parse(body),chat=chatOf(change.conversationId);
     if(change.action==='rename')chat.conversation.title=change.title;
     else if(chat.conversation.state==='running')refuse('CONVERSATION_BUSY');
-    else chats.splice(chats.indexOf(chat),1);
+    else{
+      // What was asked and answered goes. What was decided stays on record.
+      const at=now(),problem={code:'NOT_AVAILABLE' as const,message:'The conversation was deleted before this was decided.'};
+      decidedOnly.push(...cardsOf(chat).map(card=>({...card,conversationId:null,turnId:null,...(card.status==='waiting'?{status:'withdrawn' as const,decidedAt:at,waitingFor:[],problem}:{})})));
+      chats.splice(chats.indexOf(chat),1);
+    }
     return {tenantId:overview.tenantId,conversation:change.action==='rename'?chat.conversation:null};
   }
   function cancelMessage(body:unknown){
@@ -164,7 +194,7 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
   }
 
   function answer(path:string,query:URLSearchParams,body:unknown):unknown{
-    const {tenantId}=overview,waiting=()=>all().filter(proposal=>proposal.status==='waiting');
+    const {tenantId}=overview,waiting=()=>all().filter(({status})=>status==='waiting');
     if(body!==undefined){
       const reason=AssistantRefusal.safeParse(fault);
       if(reason.success&&path!=='/stop'&&path!=='/decision')refuse(reason.data);
@@ -191,17 +221,26 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
       case '':return {...overview,waitingProposals:waiting().length};
       case '/setup':return setup;
       case '/notes':return {tenantId,notes};
-      case '/conversations':return {tenantId,conversations:chats.map(chat=>chat.conversation),nextCursor:null};
+      case '/conversations':{
+        const [conversations,nextCursor]=page(chats.map(({conversation})=>conversation).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)),query);
+        return {tenantId,conversations,nextCursor};
+      }
       case '/conversation':{
         const chat=chatOf(query.get('conversationId')!),before=Number(query.get('before')??Infinity),older=chat.turns.filter(turn=>turn.number<before),turns=older.slice(-ASSISTANT_LIMITS.turnsPerPage);
         return {tenantId,conversation:chat.conversation,turns,hasEarlier:older.length>turns.length,
-          proposals:chat.proposals.filter(proposal=>turns.some(turn=>turn.id===proposal.turnId)||before===Infinity&&proposal.status==='waiting')};
+          proposals:cardsOf(chat).filter(({turnId,status})=>turns.some(({id})=>id===turnId)||before===Infinity&&status==='waiting')};
       }
       case '/turn':{const turn=turnOf(query.get('turnId')!);return {tenantId,...stateOf(chatOf(turn.conversationId),turn)};}
       case '/turn/events':return follow(query.get('turnId')!);
-      case '/proposals':return {tenantId,proposals:(query.has('waiting')?waiting():all()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.number-a.number),nextCursor:null};
-      case '/proposal':return {tenantId,proposal:find(all().find(proposal=>proposal.id===query.get('proposalId')))};
-      case '/outbound-messages':return {tenantId,messages:data.messages.filter(message=>!query.has('bookingId')||message.bookingId===query.get('bookingId')),nextCursor:null};
+      case '/proposals':{
+        const [proposals,nextCursor]=page((query.has('waiting')?waiting():all()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.number-a.number),query);
+        return {tenantId,proposals,nextCursor};
+      }
+      case '/proposal':return {tenantId,proposal:find(all().find(({id})=>id===query.get('proposalId')))};
+      case '/outbound-messages':{
+        const [messages,nextCursor]=page(data.messages.filter(({bookingId})=>!query.has('bookingId')||bookingId===query.get('bookingId')),query);
+        return {tenantId,messages,nextCursor};
+      }
       default:throw new Refused(404,'NOT_FOUND');
     }
   }
@@ -211,6 +250,7 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
   const transport=async(input:string|URL|Request,init?:RequestInit):Promise<Response>=>{
     const url=new URL(String(input)),door=fault&&DOORS[fault];
     await sleep(pace?80:0);
+    if(lost&&/\/turns?$/.test(url.pathname)){lost--;throw new TypeError('Failed to fetch');}
     try{
       if(door)throw new Refused(door);
       const result=answer(url.pathname.replace(/^\/api\/assistant/,''),url.searchParams,init?.body?JSON.parse(String(init.body)):undefined);
@@ -220,7 +260,7 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
       return Response.json({ok:false,code:'REFUSED',...(reason?{reason}:{})},{status});
     }
   };
-  return createAssistantClient('https://assistant.fixture',transport as typeof fetch,()=>({token:'fixture',generation:0}),()=>undefined);
+  return createAssistantClient('https://assistant.fixture',transport as typeof fetch,()=>({token:'fixture',generation:0}),()=>undefined,ms=>sleep(pace&&Math.min(ms,1000)));
 }
 /** The business in the sample data. */
 export const FIXTURE_TENANT=(recordings as unknown as Record<string,RecordedScenario>)['new-business']!.overview.tenantId;

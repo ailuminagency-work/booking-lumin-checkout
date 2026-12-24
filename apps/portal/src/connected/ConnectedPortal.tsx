@@ -22,7 +22,7 @@ import {ConnectedSignIn} from './ConnectedSignIn';
 import {ConnectedServiceCatalog} from './ConnectedServiceCatalog';
 import {ConnectedDetailingCatalog} from './ConnectedDetailingCatalog';
 import {Fragment,useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
-import {createRuntimeClient,type RuntimeConfig,type Membership,type BookingRow,type ServiceRow} from '@lumin/runtime-client';
+import {createAssistantClient,createRuntimeClient,type RuntimeConfig,type Membership,type BookingRow,type ServiceRow} from '@lumin/runtime-client';
 import { PortalShell } from "../components/Layout";
 import { PortalRoutes } from "../components/PortalRoutes";
 import {Link,useLocation} from 'react-router-dom';
@@ -92,7 +92,7 @@ export function ConnectedPortal({
  const calendarEnabled=inventoryEnabled&&operatingSettings&&import.meta.env.VITE_OWNER_CALENDAR_STAGING==='true';
  const journeyEnabled=calendarEnabled&&import.meta.env.VITE_OWNER_JOURNEY_STAGING==='true';
  const setupRoute=location.pathname.replace(/\/+$/,'')==='/settings/business-type';
- const client=useMemo(()=>{try{return createRuntimeClient({...config,allowMembershipDiscovery:true})}catch{return null}},[config.url,config.publishableKey,config.tenantId,config.bookingApiOrigin]);
+ const client=useMemo(()=>{try{return createRuntimeClient({...config,allowMembershipDiscovery:true,assistant:createAssistantClient})}catch{return null}},[config.url,config.publishableKey,config.tenantId,config.bookingApiOrigin]);
  const journeyEdits=useMemo(()=>new Map<string,PendingJourney>(),[client,client?.authContextRevision()]);
  const [,setCreationRevision]=useState(0);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[members,setMembers]=useState<Membership[]>([]),[tenant,setTenant]=useState('');

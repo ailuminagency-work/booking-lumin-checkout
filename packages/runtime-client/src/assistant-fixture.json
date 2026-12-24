@@ -126,8 +126,8 @@
     {
      "key": "units",
      "label": "Crews",
-     "state": "done",
-     "detail": "Not needed."
+     "state": "todo",
+     "detail": "Your assistant adds the crew together with your first service."
     },
     {
      "key": "services",
@@ -243,6 +243,26 @@
      "title": "Add 2 services",
      "steps": [
       {
+       "kind": "inventory.category",
+       "target": {
+        "type": "category",
+        "id": null,
+        "name": "Crews"
+       },
+       "changes": [
+        {
+         "field": "Name",
+         "before": null,
+         "after": "Crews"
+        },
+        {
+         "field": "Status",
+         "before": null,
+         "after": "switched on"
+        }
+       ]
+      },
+      {
        "kind": "inventory.resource",
        "target": {
         "type": "unit",
@@ -264,6 +284,11 @@
          "field": "Booked as",
          "before": null,
          "after": "up to 2 jobs at the same time"
+        },
+        {
+         "field": "Category",
+         "before": null,
+         "after": "Crews"
         },
         {
          "field": "Status",
@@ -306,9 +331,9 @@
          "after": "2 hours"
         },
         {
-         "field": "Uses",
+         "field": "Uses one of",
          "before": null,
-         "after": "Our team"
+         "after": "Crews"
         },
         {
          "field": "Extra: Inside the oven",
@@ -356,9 +381,9 @@
          "after": "4 hours"
         },
         {
-         "field": "Uses",
+         "field": "Uses one of",
          "before": null,
-         "after": "Our team"
+         "after": "Crews"
         },
         {
          "field": "Status",
@@ -372,8 +397,8 @@
      "consequences": [
       "This fixes the time zone of your business for good: America/New_York. Check that it is right before you approve.",
       "All of this is done by one shared crew, \"Our team\": up to 2 jobs at the same time, whatever the service. Customers see this name next to the times they choose from.",
-      "The number of jobs can only be changed while no booking is waiting. If it may grow soon, say so before you approve.",
-      "Customers can book once there are opening hours and a published booking form."
+      "The services use a category with this crew in it, so another crew can join at any time.",
+      "Customers cannot book a service before it has opening hours and a published booking form."
      ],
      "warnings": [],
      "risk": "low",
@@ -462,13 +487,18 @@
          "field": "Sunday",
          "before": null,
          "after": "closed"
+        },
+        {
+         "field": "Time zone, fixed for good with this",
+         "before": null,
+         "after": "America/New_York"
         }
        ]
       }
      ],
      "message": null,
      "consequences": [
-      "Customers can then only book inside these hours. Bookings you already have stay as they are.",
+      "New bookings then have to fit into these hours. Bookings you already have stay as they are.",
       "\"Standard clean\" and \"Deep clean\" have no booking rules yet, so nobody can book them."
      ],
      "warnings": [],
@@ -565,6 +595,11 @@
          "after": "none"
         },
         {
+         "field": "Time zone, fixed for good with this",
+         "before": null,
+         "after": "America/New_York"
+        },
+        {
          "field": "Start times on Fri, Dec 25, 2026",
          "before": null,
          "after": "9:00 AM to 3:00 PM, every hour"
@@ -630,7 +665,7 @@
      "message": null,
      "consequences": [
       "This counts for new bookings. Bookings you already have stay as they are.",
-      "\"Standard clean\" and \"Deep clean\" can be booked as soon as the booking form is published."
+      "Customers cannot book a service before its booking form is published."
      ],
      "warnings": [],
      "risk": "medium",
@@ -642,6 +677,10 @@
       {
        "id": "90000000-0000-4000-8000-000000000001",
        "number": 1
+      },
+      {
+       "id": "90000000-0000-4000-8000-000000000002",
+       "number": 2
       }
      ],
      "digest": "0000000000000000000000000000000000000000000000000000000000000003",
@@ -877,6 +916,26 @@
       "title": "Add 2 services",
       "steps": [
        {
+        "kind": "inventory.category",
+        "target": {
+         "type": "category",
+         "id": null,
+         "name": "Crews"
+        },
+        "changes": [
+         {
+          "field": "Name",
+          "before": null,
+          "after": "Crews"
+         },
+         {
+          "field": "Status",
+          "before": null,
+          "after": "switched on"
+         }
+        ]
+       },
+       {
         "kind": "inventory.resource",
         "target": {
          "type": "unit",
@@ -898,6 +957,11 @@
           "field": "Booked as",
           "before": null,
           "after": "up to 2 jobs at the same time"
+         },
+         {
+          "field": "Category",
+          "before": null,
+          "after": "Crews"
          },
          {
           "field": "Status",
@@ -940,9 +1004,9 @@
           "after": "2 hours"
          },
          {
-          "field": "Uses",
+          "field": "Uses one of",
           "before": null,
-          "after": "Our team"
+          "after": "Crews"
          },
          {
           "field": "Extra: Inside the oven",
@@ -990,9 +1054,9 @@
           "after": "4 hours"
          },
          {
-          "field": "Uses",
+          "field": "Uses one of",
           "before": null,
-          "after": "Our team"
+          "after": "Crews"
          },
          {
           "field": "Status",
@@ -1006,8 +1070,8 @@
       "consequences": [
        "This fixes the time zone of your business for good: America/New_York. Check that it is right before you approve.",
        "All of this is done by one shared crew, \"Our team\": up to 2 jobs at the same time, whatever the service. Customers see this name next to the times they choose from.",
-       "The number of jobs can only be changed while no booking is waiting. If it may grow soon, say so before you approve.",
-       "Customers can book once there are opening hours and a published booking form."
+       "The services use a category with this crew in it, so another crew can join at any time.",
+       "Customers cannot book a service before it has opening hours and a published booking form."
       ],
       "warnings": [],
       "risk": "low",
@@ -1074,13 +1138,18 @@
           "field": "Sunday",
           "before": null,
           "after": "closed"
+         },
+         {
+          "field": "Time zone, fixed for good with this",
+          "before": null,
+          "after": "America/New_York"
          }
         ]
        }
       ],
       "message": null,
       "consequences": [
-       "Customers can then only book inside these hours. Bookings you already have stay as they are.",
+       "New bookings then have to fit into these hours. Bookings you already have stay as they are.",
        "\"Standard clean\" and \"Deep clean\" have no booking rules yet, so nobody can book them."
       ],
       "warnings": [],
@@ -1155,6 +1224,11 @@
           "after": "none"
          },
          {
+          "field": "Time zone, fixed for good with this",
+          "before": null,
+          "after": "America/New_York"
+         },
+         {
           "field": "Start times on Fri, Dec 25, 2026",
           "before": null,
           "after": "9:00 AM to 3:00 PM, every hour"
@@ -1220,7 +1294,7 @@
       "message": null,
       "consequences": [
        "This counts for new bookings. Bookings you already have stay as they are.",
-       "\"Standard clean\" and \"Deep clean\" can be booked as soon as the booking form is published."
+       "Customers cannot book a service before its booking form is published."
       ],
       "warnings": [],
       "risk": "medium",
@@ -1232,6 +1306,10 @@
        {
         "id": "90000000-0000-4000-8000-000000000001",
         "number": 1
+       },
+       {
+        "id": "90000000-0000-4000-8000-000000000002",
+        "number": 2
        }
       ],
       "digest": "0000000000000000000000000000000000000000000000000000000000000003",
@@ -1379,36 +1457,75 @@
        "receipt": {
         "at": "2026-12-24T14:06:00.000Z",
         "lines": [
+         "Added the category \"Crews\".",
          "Added the unit \"Our team\".",
          "Added the service \"Standard clean\".",
          "Added the service \"Deep clean\"."
         ],
         "objects": [
          {
-          "type": "unit",
+          "type": "category",
           "id": "b0000000-0000-4000-8000-000000001000",
+          "name": "Crews"
+         },
+         {
+          "type": "unit",
+          "id": "b0000000-0000-4000-8000-000000001001",
           "name": "Our team"
          },
          {
           "type": "service",
-          "id": "b0000000-0000-4000-8000-000000001001",
+          "id": "b0000000-0000-4000-8000-000000001002",
           "name": "Standard clean"
          },
          {
           "type": "service",
-          "id": "b0000000-0000-4000-8000-000000001002",
+          "id": "b0000000-0000-4000-8000-000000001003",
           "name": "Deep clean"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "business_details",
+       "label": "Business details",
+       "state": "done",
+       "detail": "Customers reach you at +13055550100 and hello@sunny.example."
+      },
+      {
+       "key": "units",
+       "label": "Crews",
+       "state": "done",
+       "detail": "In use: \"Our team\"."
+      },
+      {
+       "key": "services",
+       "label": "Services and prices",
+       "state": "done",
+       "detail": "In use: \"Standard clean\" and \"Deep clean\"."
+      },
+      {
+       "key": "booking_form",
+       "label": "Booking form",
+       "state": "todo",
+       "detail": "\"Standard clean\" and \"Deep clean\" have no published booking form yet."
+      },
+      {
+       "key": "taking_bookings",
+       "label": "Taking bookings",
+       "state": "todo",
+       "detail": "Not yet. Finish these steps first: Opening hours, Booking form and Website. Even then, Booking Lumin only shows a preview of the form today, without real bookings or payments."
       }
      ]
     },
     "reject": {
      "outcome": "rejected",
-     "message": "Rejected.",
+     "message": "Rejected. #3 and #4 needed it and were taken back.",
      "changes": [
       {
        "number": 1,
@@ -1437,7 +1554,9 @@
         "message": "Needs #1, which was rejected."
        }
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    },
    "2": {
@@ -1461,15 +1580,24 @@
           "name": "Opening hours"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "opening_hours",
+       "label": "Opening hours",
+       "state": "todo",
+       "detail": "\"Standard clean\" and \"Deep clean\" have no opening hours yet."
       }
      ]
     },
     "reject": {
      "outcome": "rejected",
-     "message": "Rejected.",
+     "message": "Rejected. #3 and #4 needed it and were taken back.",
      "changes": [
       {
        "number": 2,
@@ -1477,8 +1605,30 @@
        "decidedAt": "2026-12-24T14:03:00.000Z",
        "receipt": null,
        "problem": null
+      },
+      {
+       "number": 3,
+       "status": "withdrawn",
+       "decidedAt": "2026-12-24T14:03:00.000Z",
+       "receipt": null,
+       "problem": {
+        "code": "NOT_ALLOWED",
+        "message": "Needs #2, which was rejected."
+       }
+      },
+      {
+       "number": 4,
+       "status": "withdrawn",
+       "decidedAt": "2026-12-24T14:03:00.000Z",
+       "receipt": null,
+       "problem": {
+        "code": "NOT_ALLOWED",
+        "message": "Needs #2, which was rejected."
+       }
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    },
    "3": {
@@ -1499,24 +1649,39 @@
         "objects": [
          {
           "type": "schedule",
-          "id": "b0000000-0000-4000-8000-000000001001",
+          "id": "b0000000-0000-4000-8000-000000001002",
           "name": "Hours and booking rules of \"Standard clean\""
          },
          {
           "type": "schedule",
-          "id": "b0000000-0000-4000-8000-000000001002",
+          "id": "b0000000-0000-4000-8000-000000001003",
           "name": "Hours and booking rules of \"Deep clean\""
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "opening_hours",
+       "label": "Opening hours",
+       "state": "done",
+       "detail": "Open 5 days a week, with hours for \"Standard clean\" and \"Deep clean\"."
+      },
+      {
+       "key": "taking_bookings",
+       "label": "Taking bookings",
+       "state": "todo",
+       "detail": "Not yet. Finish these steps first: Booking form and Website. Even then, Booking Lumin only shows a preview of the form today, without real bookings or payments."
       }
      ]
     },
     "reject": {
      "outcome": "rejected",
-     "message": "Rejected.",
+     "message": "Rejected. #4 needed it and was taken back.",
      "changes": [
       {
        "number": 3,
@@ -1524,8 +1689,20 @@
        "decidedAt": "2026-12-24T14:04:00.000Z",
        "receipt": null,
        "problem": null
+      },
+      {
+       "number": 4,
+       "status": "withdrawn",
+       "decidedAt": "2026-12-24T14:04:00.000Z",
+       "receipt": null,
+       "problem": {
+        "code": "NOT_ALLOWED",
+        "message": "Needs #3, which was rejected."
+       }
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    },
    "4": {
@@ -1548,18 +1725,39 @@
         "objects": [
          {
           "type": "booking_form",
-          "id": "b0000000-0000-4000-8000-000000001001",
+          "id": "b0000000-0000-4000-8000-000000001002",
           "name": "Standard clean"
          },
          {
           "type": "booking_form",
-          "id": "b0000000-0000-4000-8000-000000001002",
+          "id": "b0000000-0000-4000-8000-000000001003",
           "name": "Deep clean"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "booking_form",
+       "label": "Booking form",
+       "state": "done",
+       "detail": "Published for \"Standard clean\" and \"Deep clean\"."
+      },
+      {
+       "key": "website",
+       "label": "Website",
+       "state": "todo",
+       "detail": "\"Standard clean\" and \"Deep clean\" are not connected to your website yet."
+      },
+      {
+       "key": "taking_bookings",
+       "label": "Taking bookings",
+       "state": "todo",
+       "detail": "Not yet. Finish this step first: Website. Even then, Booking Lumin only shows a preview of the form today, without real bookings or payments."
       }
      ]
     },
@@ -1574,7 +1772,9 @@
        "receipt": null,
        "problem": null
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    }
   }
@@ -1927,7 +2127,7 @@
       "message": null,
       "consequences": [
        "This fixes the time zone of your business for good: America/New_York. Check that it is right before you approve.",
-       "It cannot be booked yet. A service has to use it first."
+       "It cannot be booked yet. A service that is switched on has to use it first."
       ],
       "warnings": [],
       "risk": "low",
@@ -2015,7 +2215,8 @@
       ],
       "message": null,
       "consequences": [
-       "Customers can book once there are opening hours and a published booking form."
+       "This fixes the time zone of your business for good: America/New_York. Check that it is right before you approve.",
+       "Customers cannot book a service before it has opening hours and a published booking form."
       ],
       "warnings": [],
       "risk": "low",
@@ -2091,13 +2292,18 @@
           "field": "Sunday",
           "before": null,
           "after": "closed"
+         },
+         {
+          "field": "Time zone, fixed for good with this",
+          "before": null,
+          "after": "America/New_York"
          }
         ]
        }
       ],
       "message": null,
       "consequences": [
-       "Customers can then only book inside these hours. Bookings you already have stay as they are.",
+       "New bookings then have to fit into these hours. Bookings you already have stay as they are.",
        "\"Sunset tour\" has no booking rules yet, so nobody can book it."
       ],
       "warnings": [],
@@ -2106,7 +2312,12 @@
        "readAt": "2026-12-24T14:01:00.000Z",
        "items": []
       },
-      "waitingFor": [],
+      "waitingFor": [
+       {
+        "id": "90000000-0000-4000-8000-000000000001",
+        "number": 1
+       }
+      ],
       "digest": "0000000000000000000000000000000000000000000000000000000000000004",
       "status": "waiting",
       "createdAt": "2026-12-24T14:01:00.000Z",
@@ -2172,6 +2383,11 @@
           "after": "none"
          },
          {
+          "field": "Time zone, fixed for good with this",
+          "before": null,
+          "after": "America/New_York"
+         },
+         {
           "field": "Start times on Fri, Dec 25, 2026",
           "before": null,
           "after": "9:00 AM, 10:00 AM, 11:00 AM, 12:00 PM, 1:00 PM, 2:00 PM"
@@ -2182,9 +2398,11 @@
       "message": null,
       "consequences": [
        "This counts for new bookings. Bookings you already have stay as they are.",
-       "\"Sunset tour\" can be booked as soon as the booking form is published."
+       "Customers cannot book a service before its booking form is published."
       ],
-      "warnings": [],
+      "warnings": [
+       "\"Sunset tour\" can start every hour, but takes 3 hours. While seats are free, guests can book start times that overlap, for the same boat or guide. If it leaves at fixed times, those have to be set as departures."
+      ],
       "risk": "medium",
       "evidence": {
        "readAt": "2026-12-24T14:01:00.000Z",
@@ -2192,8 +2410,20 @@
       },
       "waitingFor": [
        {
+        "id": "90000000-0000-4000-8000-000000000001",
+        "number": 1
+       },
+       {
+        "id": "90000000-0000-4000-8000-000000000002",
+        "number": 2
+       },
+       {
         "id": "90000000-0000-4000-8000-000000000003",
         "number": 3
+       },
+       {
+        "id": "90000000-0000-4000-8000-000000000004",
+        "number": 4
        }
       ],
       "digest": "0000000000000000000000000000000000000000000000000000000000000005",
@@ -2376,15 +2606,24 @@
           "name": "Main location"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "locations",
+       "label": "Locations",
+       "state": "done",
+       "detail": "In use: \"Main location\"."
       }
      ]
     },
     "reject": {
      "outcome": "rejected",
-     "message": "Rejected.",
+     "message": "Rejected. #2, #3, #5 and #6 needed it and were taken back.",
      "changes": [
       {
        "number": 1,
@@ -2433,7 +2672,9 @@
         "message": "Needs #1, which was rejected."
        }
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    },
    "2": {
@@ -2457,15 +2698,36 @@
           "name": "Catamaran"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "business_details",
+       "label": "Business details",
+       "state": "done",
+       "detail": "Customers reach you at +13055550100 and hello@sunny.example."
+      },
+      {
+       "key": "units",
+       "label": "Boats and vehicles",
+       "state": "done",
+       "detail": "In use: \"Catamaran\"."
+      },
+      {
+       "key": "taking_bookings",
+       "label": "Taking bookings",
+       "state": "todo",
+       "detail": "Not yet. Finish these steps first: Services and prices, Opening hours, Booking form and Website. Even then, Booking Lumin only shows a preview of the form today, without real bookings or payments."
       }
      ]
     },
     "reject": {
      "outcome": "rejected",
-     "message": "Rejected.",
+     "message": "Rejected. #3, #5 and #6 needed it and were taken back.",
      "changes": [
       {
        "number": 2,
@@ -2504,7 +2766,9 @@
         "message": "Needs #2, which was rejected."
        }
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    },
    "3": {
@@ -2528,15 +2792,36 @@
           "name": "Sunset tour"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "services",
+       "label": "Services and prices",
+       "state": "done",
+       "detail": "In use: \"Sunset tour\"."
+      },
+      {
+       "key": "booking_form",
+       "label": "Booking form",
+       "state": "todo",
+       "detail": "\"Sunset tour\" has no published booking form yet."
+      },
+      {
+       "key": "taking_bookings",
+       "label": "Taking bookings",
+       "state": "todo",
+       "detail": "Not yet. Finish these steps first: Opening hours, Booking form and Website. Even then, Booking Lumin only shows a preview of the form today, without real bookings or payments."
       }
      ]
     },
     "reject": {
      "outcome": "rejected",
-     "message": "Rejected.",
+     "message": "Rejected. #5 and #6 needed it and were taken back.",
      "changes": [
       {
        "number": 3,
@@ -2565,7 +2850,9 @@
         "message": "Needs #3, which was rejected."
        }
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    },
    "4": {
@@ -2589,15 +2876,24 @@
           "name": "Opening hours"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "opening_hours",
+       "label": "Opening hours",
+       "state": "todo",
+       "detail": "\"Sunset tour\" has no opening hours yet."
       }
      ]
     },
     "reject": {
      "outcome": "rejected",
-     "message": "Rejected.",
+     "message": "Rejected. #5 and #6 needed it and were taken back.",
      "changes": [
       {
        "number": 4,
@@ -2605,8 +2901,30 @@
        "decidedAt": "2026-12-24T14:05:00.000Z",
        "receipt": null,
        "problem": null
+      },
+      {
+       "number": 5,
+       "status": "withdrawn",
+       "decidedAt": "2026-12-24T14:05:00.000Z",
+       "receipt": null,
+       "problem": {
+        "code": "NOT_ALLOWED",
+        "message": "Needs #4, which was rejected."
+       }
+      },
+      {
+       "number": 6,
+       "status": "withdrawn",
+       "decidedAt": "2026-12-24T14:05:00.000Z",
+       "receipt": null,
+       "problem": {
+        "code": "NOT_ALLOWED",
+        "message": "Needs #4, which was rejected."
+       }
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    },
    "5": {
@@ -2630,15 +2948,30 @@
           "name": "Hours and booking rules of \"Sunset tour\""
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "opening_hours",
+       "label": "Opening hours",
+       "state": "done",
+       "detail": "Open 5 days a week, with hours for \"Sunset tour\"."
+      },
+      {
+       "key": "taking_bookings",
+       "label": "Taking bookings",
+       "state": "todo",
+       "detail": "Not yet. Finish these steps first: Booking form and Website. Even then, Booking Lumin only shows a preview of the form today, without real bookings or payments."
       }
      ]
     },
     "reject": {
      "outcome": "rejected",
-     "message": "Rejected.",
+     "message": "Rejected. #6 needed it and was taken back.",
      "changes": [
       {
        "number": 5,
@@ -2646,8 +2979,20 @@
        "decidedAt": "2026-12-24T14:06:00.000Z",
        "receipt": null,
        "problem": null
+      },
+      {
+       "number": 6,
+       "status": "withdrawn",
+       "decidedAt": "2026-12-24T14:06:00.000Z",
+       "receipt": null,
+       "problem": {
+        "code": "NOT_ALLOWED",
+        "message": "Needs #5, which was rejected."
+       }
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    },
    "6": {
@@ -2672,9 +3017,30 @@
           "name": "Sunset tour"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "booking_form",
+       "label": "Booking form",
+       "state": "done",
+       "detail": "Published for \"Sunset tour\"."
+      },
+      {
+       "key": "website",
+       "label": "Website",
+       "state": "todo",
+       "detail": "\"Sunset tour\" is not connected to your website yet."
+      },
+      {
+       "key": "taking_bookings",
+       "label": "Taking bookings",
+       "state": "todo",
+       "detail": "Not yet. Finish this step first: Website. Even then, Booking Lumin only shows a preview of the form today, without real bookings or payments."
       }
      ]
     },
@@ -2689,7 +3055,9 @@
        "receipt": null,
        "problem": null
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    }
   }
@@ -2791,7 +3159,7 @@
    ],
    "usage": {
     "period": "2026-12",
-    "used": 85645,
+    "used": 3210,
     "limit": 5000000,
     "resetsAt": "2027-01-01T00:00:00.000Z"
    },
@@ -2846,7 +3214,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -2919,9 +3287,9 @@
       "conversationId": "e0000000-0000-4000-8000-000000000002",
       "number": 2,
       "mode": "act",
-      "status": "failed",
+      "status": "completed",
       "request": "How much did we sell in December?",
-      "reply": "I will add it up.",
+      "reply": "I will add it up.\n\nIn December you have **6** bookings worth **USD 920.00** so far. All of them are simulated test payments, so no real money has moved.",
       "question": false,
       "activities": [
        {
@@ -2931,11 +3299,7 @@
        }
       ],
       "proposalIds": [],
-      "problem": {
-       "code": "INTERNAL",
-       "message": "Something went wrong on our side. You can try again.",
-       "retryable": true
-      },
+      "problem": null,
       "stopRequested": false,
       "startedAt": "2026-12-24T17:04:00.000Z",
       "finishedAt": "2026-12-24T17:04:00.000Z"
@@ -3058,7 +3422,7 @@
          "name": "Products"
         }
        ],
-       "nextStep": null
+       "nextSteps": []
       },
       "problem": null
      }
@@ -3162,8 +3526,8 @@
      ],
      "message": null,
      "consequences": [
-      "Done by \"Cleaning crews\": up to 2 jobs at the same time, all services together.",
-      "Customers can book once there are opening hours and a published booking form."
+      "All of this is done by \"Cleaning crews\": up to 2 jobs at the same time, all its services together.",
+      "Customers cannot book a service before it has opening hours and a published booking form."
      ],
      "warnings": [],
      "risk": "low",
@@ -3269,7 +3633,7 @@
      "message": null,
      "consequences": [
       "This counts for new bookings. Bookings you already have stay as they are.",
-      "\"Window cleaning\" can be booked as soon as the booking form is published."
+      "Customers cannot book a service before its booking form is published."
      ],
      "warnings": [],
      "risk": "medium",
@@ -3508,8 +3872,8 @@
       ],
       "message": null,
       "consequences": [
-       "Done by \"Cleaning crews\": up to 2 jobs at the same time, all services together.",
-       "Customers can book once there are opening hours and a published booking form."
+       "All of this is done by \"Cleaning crews\": up to 2 jobs at the same time, all its services together.",
+       "Customers cannot book a service before it has opening hours and a published booking form."
       ],
       "warnings": [],
       "risk": "low",
@@ -3593,7 +3957,7 @@
       "message": null,
       "consequences": [
        "This counts for new bookings. Bookings you already have stay as they are.",
-       "\"Window cleaning\" can be booked as soon as the booking form is published."
+       "Customers cannot book a service before its booking form is published."
       ],
       "warnings": [],
       "risk": "medium",
@@ -3717,15 +4081,36 @@
           "name": "Window cleaning"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "services",
+       "label": "Services and prices",
+       "state": "done",
+       "detail": "In use: \"Standard clean\", \"Deep clean\" and \"Window cleaning\"."
+      },
+      {
+       "key": "opening_hours",
+       "label": "Opening hours",
+       "state": "todo",
+       "detail": "\"Window cleaning\" has no opening hours yet."
+      },
+      {
+       "key": "booking_form",
+       "label": "Booking form",
+       "state": "todo",
+       "detail": "\"Deep clean\" and \"Window cleaning\" have no published booking form yet."
       }
      ]
     },
     "reject": {
      "outcome": "rejected",
-     "message": "Rejected.",
+     "message": "Rejected. #2 and #3 needed it and were taken back.",
      "changes": [
       {
        "number": 1,
@@ -3754,7 +4139,9 @@
         "message": "Needs #1, which was rejected."
        }
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    },
    "2": {
@@ -3778,15 +4165,24 @@
           "name": "Hours and booking rules of \"Window cleaning\""
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "opening_hours",
+       "label": "Opening hours",
+       "state": "done",
+       "detail": "Open 6 days a week, with hours for \"Standard clean\", \"Deep clean\" and \"Window cleaning\"."
       }
      ]
     },
     "reject": {
      "outcome": "rejected",
-     "message": "Rejected.",
+     "message": "Rejected. #3 needed it and was taken back.",
      "changes": [
       {
        "number": 2,
@@ -3794,8 +4190,20 @@
        "decidedAt": "2026-12-24T17:08:00.000Z",
        "receipt": null,
        "problem": null
+      },
+      {
+       "number": 3,
+       "status": "withdrawn",
+       "decidedAt": "2026-12-24T17:08:00.000Z",
+       "receipt": null,
+       "problem": {
+        "code": "NOT_ALLOWED",
+        "message": "Needs #2, which was rejected."
+       }
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    },
    "3": {
@@ -3820,9 +4228,24 @@
           "name": "Window cleaning"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "booking_form",
+       "label": "Booking form",
+       "state": "todo",
+       "detail": "\"Deep clean\" has no published booking form yet."
+      },
+      {
+       "key": "website",
+       "label": "Website",
+       "state": "todo",
+       "detail": "\"Window cleaning\" is not connected to your website yet. The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
       }
      ]
     },
@@ -3837,7 +4260,9 @@
        "receipt": null,
        "problem": null
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    }
   }
@@ -3994,7 +4419,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -4085,7 +4510,7 @@
    "tenantId": "d0000000-0000-4000-8000-000000000001",
    "status": "ready",
    "notice": null,
-   "now": "2027-01-01T14:12:00.000Z",
+   "now": "2027-01-01T14:14:00.000Z",
    "role": "BUSINESS_OWNER",
    "business": {
     "name": "Sunny Side Cleaning",
@@ -4177,7 +4602,7 @@
    ],
    "usage": {
     "period": "2027-01",
-    "used": 525,
+    "used": 595,
     "limit": 5000000,
     "resetsAt": "2027-02-01T00:00:00.000Z"
    },
@@ -4190,7 +4615,7 @@
   },
   "setup": {
    "tenantId": "d0000000-0000-4000-8000-000000000001",
-   "checkedAt": "2027-01-01T14:12:00.000Z",
+   "checkedAt": "2027-01-01T14:14:00.000Z",
    "steps": [
     {
      "key": "business_details",
@@ -4225,14 +4650,14 @@
     {
      "key": "booking_form",
      "label": "Booking form",
-     "state": "todo",
-     "detail": "\"Deep clean\" has no published booking form yet."
+     "state": "done",
+     "detail": "Published for \"Standard clean\" and \"Deep clean\"."
     },
     {
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Standard clean\" has not loaded on https://www.sunny-side.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The forms of \"Standard clean\" and \"Deep clean\" have not loaded on https://www.sunny-side.example yet. Copy their code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sunny-side.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -4256,9 +4681,9 @@
      "id": "e0000000-0000-4000-8000-000000000001",
      "title": "Close on December 31",
      "state": "idle",
-     "turnCount": 7,
+     "turnCount": 8,
      "createdAt": "2026-12-24T14:01:00.000Z",
-     "updatedAt": "2027-01-01T14:11:00.000Z"
+     "updatedAt": "2027-01-01T14:13:00.000Z"
     },
     "turns": [
      {
@@ -4320,13 +4745,13 @@
       "number": 3,
       "mode": "act",
       "status": "completed",
-      "request": "And the standard clean $130",
-      "reply": "That is **#3**.",
+      "request": "It needs a booking form, too",
+      "reply": "**#3** publishes one.",
       "question": false,
       "activities": [
        {
-        "id": "propose_service_changes_994355618",
-        "label": "Drafting a change to a service",
+        "id": "propose_booking_form_989612928",
+        "label": "Drafting the booking form",
         "state": "done"
        }
       ],
@@ -4344,12 +4769,12 @@
       "number": 4,
       "mode": "act",
       "status": "completed",
-      "request": "No, wait, $135",
-      "reply": "**#4** replaces it.",
+      "request": "And the standard clean $130",
+      "reply": "That is **#4**.",
       "question": false,
       "activities": [
        {
-        "id": "propose_service_changes_1066963559",
+        "id": "propose_service_changes_994355618",
         "label": "Drafting a change to a service",
         "state": "done"
        }
@@ -4359,8 +4784,8 @@
       ],
       "problem": null,
       "stopRequested": false,
-      "startedAt": "2027-01-01T14:05:00.000Z",
-      "finishedAt": "2027-01-01T14:05:00.000Z"
+      "startedAt": "2027-01-01T14:06:00.000Z",
+      "finishedAt": "2027-01-01T14:06:00.000Z"
      },
      {
       "id": "f0000000-0000-4000-8000-000000000005",
@@ -4368,12 +4793,12 @@
       "number": 5,
       "mode": "act",
       "status": "completed",
-      "request": "Give the deep clean a better description",
-      "reply": "How about **#5**?",
-      "question": true,
+      "request": "No, wait, $135",
+      "reply": "**#5** replaces it.",
+      "question": false,
       "activities": [
        {
-        "id": "propose_service_changes_2030263266",
+        "id": "propose_service_changes_1066963559",
         "label": "Drafting a change to a service",
         "state": "done"
        }
@@ -4392,13 +4817,13 @@
       "number": 6,
       "mode": "act",
       "status": "completed",
-      "request": "Put the form on our new website www.sunny-side.example",
-      "reply": "**#6** connects it.",
-      "question": false,
+      "request": "Give the deep clean a better description",
+      "reply": "How about **#6**?",
+      "question": true,
       "activities": [
        {
-        "id": "propose_website_430706838",
-        "label": "Drafting the website",
+        "id": "propose_service_changes_2030263266",
+        "label": "Drafting a change to a service",
         "state": "done"
        }
       ],
@@ -4416,13 +4841,13 @@
       "number": 7,
       "mode": "act",
       "status": "completed",
-      "request": "Then the phone number +1 305 555 0142",
-      "reply": "**#7** changes it.",
+      "request": "Put both forms on our new website www.sunny-side.example",
+      "reply": "**#7** connects them.",
       "question": false,
       "activities": [
        {
-        "id": "propose_business_details_722826073",
-        "label": "Drafting the business details",
+        "id": "propose_website_796956233",
+        "label": "Drafting the website",
         "state": "done"
        }
       ],
@@ -4433,6 +4858,30 @@
       "stopRequested": false,
       "startedAt": "2027-01-01T14:11:00.000Z",
       "finishedAt": "2027-01-01T14:11:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000008",
+      "conversationId": "e0000000-0000-4000-8000-000000000001",
+      "number": 8,
+      "mode": "act",
+      "status": "completed",
+      "request": "Then the phone number +1 305 555 0142",
+      "reply": "**#8** changes it.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_business_details_722826073",
+        "label": "Drafting the business details",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000008"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-01-01T14:13:00.000Z",
+      "finishedAt": "2027-01-01T14:13:00.000Z"
      }
     ],
     "proposals": [
@@ -4468,7 +4917,7 @@
       "message": null,
       "consequences": [
        "Nobody can book anything that falls into this time, not even partly.",
-       "Your booking forms stay online, and bookings outside this time stay as they are."
+       "It takes no booking form offline, and bookings outside this time stay as they are."
       ],
       "warnings": [],
       "risk": "medium",
@@ -4537,7 +4986,7 @@
          "name": "Deep clean"
         }
        ],
-       "nextStep": null
+       "nextSteps": []
       },
       "problem": null
      },
@@ -4546,6 +4995,88 @@
       "conversationId": "e0000000-0000-4000-8000-000000000001",
       "turnId": "f0000000-0000-4000-8000-000000000003",
       "number": 3,
+      "area": "booking_form",
+      "title": "Create and publish the booking form of \"Deep clean\"",
+      "steps": [
+       {
+        "kind": "journey.save",
+        "target": {
+         "type": "booking_form",
+         "id": "b0000000-0000-4000-8000-000000001002",
+         "name": "Booking form of \"Deep clean\""
+        },
+        "changes": [
+         {
+          "field": "Steps",
+          "before": null,
+          "after": "Deep clean › Check availability › Review your quote › Reserve your selection › Full name › Email address › Phone number › Review booking › Test payment › Confirmation"
+         },
+         {
+          "field": "Phone number",
+          "before": null,
+          "after": "required"
+         },
+         {
+          "field": "Question 1",
+          "before": null,
+          "after": "What is the service address? (required)"
+         }
+        ]
+       },
+       {
+        "kind": "journey.publish",
+        "target": {
+         "type": "booking_form",
+         "id": "b0000000-0000-4000-8000-000000001002",
+         "name": "Booking form of \"Deep clean\""
+        },
+        "changes": [
+         {
+          "field": "Status",
+          "before": "Not published",
+          "after": "Published"
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Customers only see the form of \"Deep clean\" once it is on your website."
+      ],
+      "warnings": [],
+      "risk": "medium",
+      "evidence": {
+       "readAt": "2027-01-01T14:04:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000003",
+      "status": "applied",
+      "createdAt": "2027-01-01T14:04:00.000Z",
+      "expiresAt": "2027-01-08T14:04:00.000Z",
+      "decidedAt": "2027-01-01T14:05:00.000Z",
+      "receipt": {
+       "at": "2027-01-01T14:05:00.000Z",
+       "lines": [
+        "Saved the booking form of \"Deep clean\" as a draft.",
+        "Published the booking form of \"Deep clean\"."
+       ],
+       "objects": [
+        {
+         "type": "booking_form",
+         "id": "b0000000-0000-4000-8000-000000001002",
+         "name": "Deep clean"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     },
+     {
+      "id": "90000000-0000-4000-8000-000000000004",
+      "conversationId": "e0000000-0000-4000-8000-000000000001",
+      "turnId": "f0000000-0000-4000-8000-000000000004",
+      "number": 4,
       "area": "catalog",
       "title": "Change the price of \"Standard clean\"",
       "steps": [
@@ -4575,7 +5106,7 @@
          {
           "field": "Status",
           "before": "Has to be published again",
-          "after": "New version published"
+          "after": "Published again"
          }
         ]
        },
@@ -4589,8 +5120,8 @@
         "changes": [
          {
           "field": "Connection",
-          "before": "Older version of the form",
-          "after": "The published form of \"Standard clean\""
+          "before": "The form as it was on https://www.sample-business.example",
+          "after": "The published form on https://www.sample-business.example"
          }
         ]
        }
@@ -4598,29 +5129,30 @@
       "message": null,
       "consequences": [
        "This counts for new bookings. Bookings that already exist stay as they were made, with the same price.",
-       "The booking form of \"Standard clean\" is published again in the same step, with the new details.",
-       "Your website needs new code for \"Standard clean\". Until you replace it, the form does not load there."
+       "The booking form of \"Standard clean\" is published again in the same step, with the new details."
       ],
-      "warnings": [],
+      "warnings": [
+       "Your website needs new code for \"Standard clean\". The form does not load there until the new code is in place of the old one. Copy it in the Portal: Booking Journey, choose the service, Website & installation."
+      ],
       "risk": "medium",
       "evidence": {
-       "readAt": "2027-01-01T14:04:00.000Z",
+       "readAt": "2027-01-01T14:06:00.000Z",
        "items": []
       },
       "waitingFor": [],
-      "digest": "0000000000000000000000000000000000000000000000000000000000000003",
+      "digest": "0000000000000000000000000000000000000000000000000000000000000004",
       "status": "withdrawn",
-      "createdAt": "2027-01-01T14:04:00.000Z",
-      "expiresAt": "2027-01-08T14:04:00.000Z",
-      "decidedAt": "2027-01-01T14:05:00.000Z",
+      "createdAt": "2027-01-01T14:06:00.000Z",
+      "expiresAt": "2027-01-08T14:06:00.000Z",
+      "decidedAt": "2027-01-01T14:07:00.000Z",
       "receipt": null,
       "problem": null
      },
      {
-      "id": "90000000-0000-4000-8000-000000000004",
+      "id": "90000000-0000-4000-8000-000000000005",
       "conversationId": "e0000000-0000-4000-8000-000000000001",
-      "turnId": "f0000000-0000-4000-8000-000000000004",
-      "number": 4,
+      "turnId": "f0000000-0000-4000-8000-000000000005",
+      "number": 5,
       "area": "catalog",
       "title": "Change the price of \"Standard clean\"",
       "steps": [
@@ -4650,7 +5182,7 @@
          {
           "field": "Status",
           "before": "Has to be published again",
-          "after": "New version published"
+          "after": "Published again"
          }
         ]
        },
@@ -4664,8 +5196,8 @@
         "changes": [
          {
           "field": "Connection",
-          "before": "Older version of the form",
-          "after": "The published form of \"Standard clean\""
+          "before": "The form as it was on https://www.sample-business.example",
+          "after": "The published form on https://www.sample-business.example"
          }
         ]
        }
@@ -4673,27 +5205,29 @@
       "message": null,
       "consequences": [
        "This counts for new bookings. Bookings that already exist stay as they were made, with the same price.",
-       "The booking form of \"Standard clean\" is published again in the same step, with the new details.",
-       "Your website needs new code for \"Standard clean\". Until you replace it, the form does not load there."
+       "The booking form of \"Standard clean\" is published again in the same step, with the new details."
       ],
-      "warnings": [],
+      "warnings": [
+       "Your website needs new code for \"Standard clean\". The form does not load there until the new code is in place of the old one. Copy it in the Portal: Booking Journey, choose the service, Website & installation."
+      ],
       "risk": "medium",
       "evidence": {
-       "readAt": "2027-01-01T14:05:00.000Z",
+       "readAt": "2027-01-01T14:07:00.000Z",
        "items": []
       },
       "waitingFor": [],
-      "digest": "0000000000000000000000000000000000000000000000000000000000000004",
+      "digest": "0000000000000000000000000000000000000000000000000000000000000005",
       "status": "applied",
-      "createdAt": "2027-01-01T14:05:00.000Z",
-      "expiresAt": "2027-01-08T14:05:00.000Z",
-      "decidedAt": "2027-01-01T14:06:00.000Z",
+      "createdAt": "2027-01-01T14:07:00.000Z",
+      "expiresAt": "2027-01-08T14:07:00.000Z",
+      "decidedAt": "2027-01-01T14:08:00.000Z",
       "receipt": {
-       "at": "2027-01-01T14:06:00.000Z",
+       "at": "2027-01-01T14:08:00.000Z",
        "lines": [
         "Changed \"Standard clean\". Price: USD 135.00.",
         "Published the booking form of \"Standard clean\".",
-        "Connected \"Standard clean\" to https://www.sample-business.example."
+        "Connected \"Standard clean\" to https://www.sample-business.example.",
+        "Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
        ],
        "objects": [
         {
@@ -4712,19 +5246,21 @@
          "name": "Standard clean"
         }
        ],
-       "nextStep": {
-        "text": "Copy the new code from Booking Journey, Website & installation, and put it on https://www.sample-business.example. Until then the form does not load there.",
-        "open": "website",
-        "id": "b0000000-0000-4000-8000-000000001001"
-       }
+       "nextSteps": [
+        {
+         "text": "Copy the new code for \"Standard clean\" in the Portal: Booking Journey, choose the service, Website & installation. Put it on https://www.sample-business.example. Until then the form does not load there.",
+         "open": "website",
+         "id": "b0000000-0000-4000-8000-000000001001"
+        }
+       ]
       },
       "problem": null
      },
      {
-      "id": "90000000-0000-4000-8000-000000000005",
+      "id": "90000000-0000-4000-8000-000000000006",
       "conversationId": "e0000000-0000-4000-8000-000000000001",
-      "turnId": "f0000000-0000-4000-8000-000000000005",
-      "number": 5,
+      "turnId": "f0000000-0000-4000-8000-000000000006",
+      "number": 6,
       "area": "catalog",
       "title": "Change \"Deep clean\"",
       "steps": [
@@ -4742,34 +5278,50 @@
           "after": "We clean everything. Really everything."
          }
         ]
+       },
+       {
+        "kind": "journey.publish",
+        "target": {
+         "type": "booking_form",
+         "id": "b0000000-0000-4000-8000-000000001002",
+         "name": "Booking form of \"Deep clean\""
+        },
+        "changes": [
+         {
+          "field": "Status",
+          "before": "Has to be published again",
+          "after": "Published again"
+         }
+        ]
        }
       ],
       "message": null,
       "consequences": [
-       "This counts for new bookings. Bookings that already exist stay as they were made, with the same price."
+       "Customers do not see the description on the booking form.",
+       "The booking form of \"Deep clean\" is published again in the same step, with the new details."
       ],
       "warnings": [],
-      "risk": "low",
+      "risk": "medium",
       "evidence": {
-       "readAt": "2027-01-01T14:07:00.000Z",
+       "readAt": "2027-01-01T14:09:00.000Z",
        "items": []
       },
       "waitingFor": [],
-      "digest": "0000000000000000000000000000000000000000000000000000000000000005",
+      "digest": "0000000000000000000000000000000000000000000000000000000000000006",
       "status": "rejected",
-      "createdAt": "2027-01-01T14:07:00.000Z",
-      "expiresAt": "2027-01-08T14:07:00.000Z",
-      "decidedAt": "2027-01-01T14:08:00.000Z",
+      "createdAt": "2027-01-01T14:09:00.000Z",
+      "expiresAt": "2027-01-08T14:09:00.000Z",
+      "decidedAt": "2027-01-01T14:10:00.000Z",
       "receipt": null,
       "problem": null
      },
      {
-      "id": "90000000-0000-4000-8000-000000000006",
+      "id": "90000000-0000-4000-8000-000000000007",
       "conversationId": "e0000000-0000-4000-8000-000000000001",
-      "turnId": "f0000000-0000-4000-8000-000000000006",
-      "number": 6,
+      "turnId": "f0000000-0000-4000-8000-000000000007",
+      "number": 7,
       "area": "website",
-      "title": "Connect https://www.sunny-side.example to the booking form of \"Standard clean\"",
+      "title": "Connect https://www.sunny-side.example to the booking forms of \"Standard clean\" and \"Deep clean\"",
       "steps": [
        {
         "kind": "website.profile",
@@ -4796,56 +5348,172 @@
         "changes": [
          {
           "field": "Connection",
-          "before": "Older version of the form",
-          "after": "The published form of \"Standard clean\""
+          "before": "The published form on https://www.sample-business.example",
+          "after": "The published form on https://www.sunny-side.example"
+         }
+        ]
+       },
+       {
+        "kind": "website.profile",
+        "target": {
+         "type": "website",
+         "id": "b0000000-0000-4000-8000-000000001002",
+         "name": "Website of \"Deep clean\""
+        },
+        "changes": [
+         {
+          "field": "Website",
+          "before": null,
+          "after": "https://www.sunny-side.example"
+         },
+         {
+          "field": "Website builder",
+          "before": null,
+          "after": "Any"
+         },
+         {
+          "field": "Heading font",
+          "before": null,
+          "after": "Arial"
+         },
+         {
+          "field": "Text font",
+          "before": null,
+          "after": "Arial"
+         },
+         {
+          "field": "Main colour",
+          "before": null,
+          "after": "#203451"
+         },
+         {
+          "field": "Second colour",
+          "before": null,
+          "after": "#152340"
+         },
+         {
+          "field": "Background",
+          "before": null,
+          "after": "#ffffff"
+         },
+         {
+          "field": "Text colour",
+          "before": null,
+          "after": "#171921"
+         },
+         {
+          "field": "Rounded corners",
+          "before": null,
+          "after": "16 px"
+         },
+         {
+          "field": "Spacing",
+          "before": null,
+          "after": "16 px"
+         },
+         {
+          "field": "Buttons",
+          "before": null,
+          "after": "rounded"
+         },
+         {
+          "field": "Input fields",
+          "before": null,
+          "after": "outlined"
+         },
+         {
+          "field": "Cards",
+          "before": null,
+          "after": "flat"
+         },
+         {
+          "field": "Movement",
+          "before": null,
+          "after": "none"
+         },
+         {
+          "field": "Screen widths",
+          "before": null,
+          "after": "phone 390, tablet 768, desktop 1280 px"
+         }
+        ]
+       },
+       {
+        "kind": "website.install",
+        "target": {
+         "type": "website",
+         "id": "b0000000-0000-4000-8000-000000001002",
+         "name": "Website of \"Deep clean\""
+        },
+        "changes": [
+         {
+          "field": "Connection",
+          "before": null,
+          "after": "The published form on https://www.sunny-side.example"
          }
         ]
        }
       ],
       "message": null,
       "consequences": [
-       "You then have to copy the code in the Portal under Booking Journey, Website & installation, and put it on https://www.sunny-side.example where the form should appear. It replaces any older code. Until then the form does not load there."
+       "Each form only loads on https://www.sunny-side.example after you have put its code there. Copy it in the Portal: Booking Journey, choose the service, Website & installation. It replaces any older code.",
+       "Booking Lumin support has to enable https://www.sunny-side.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
       ],
       "warnings": [
        "The form of \"Standard clean\" stops working on https://www.sample-business.example as soon as you approve."
       ],
       "risk": "medium",
       "evidence": {
-       "readAt": "2027-01-01T14:09:00.000Z",
+       "readAt": "2027-01-01T14:11:00.000Z",
        "items": []
       },
       "waitingFor": [],
-      "digest": "0000000000000000000000000000000000000000000000000000000000000006",
+      "digest": "0000000000000000000000000000000000000000000000000000000000000007",
       "status": "applied",
-      "createdAt": "2027-01-01T14:09:00.000Z",
-      "expiresAt": "2027-01-08T14:09:00.000Z",
-      "decidedAt": "2027-01-01T14:10:00.000Z",
+      "createdAt": "2027-01-01T14:11:00.000Z",
+      "expiresAt": "2027-01-08T14:11:00.000Z",
+      "decidedAt": "2027-01-01T14:12:00.000Z",
       "receipt": {
-       "at": "2027-01-01T14:10:00.000Z",
+       "at": "2027-01-01T14:12:00.000Z",
        "lines": [
         "Saved the website and look for \"Standard clean\": https://www.sunny-side.example.",
-        "Connected \"Standard clean\" to https://www.sunny-side.example."
+        "Connected \"Standard clean\" to https://www.sunny-side.example.",
+        "Booking Lumin support has to enable https://www.sunny-side.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here.",
+        "Saved the website and look for \"Deep clean\": https://www.sunny-side.example.",
+        "Connected \"Deep clean\" to https://www.sunny-side.example."
        ],
        "objects": [
         {
          "type": "website",
          "id": "b0000000-0000-4000-8000-000000001001",
          "name": "Standard clean"
+        },
+        {
+         "type": "website",
+         "id": "b0000000-0000-4000-8000-000000001002",
+         "name": "Deep clean"
         }
        ],
-       "nextStep": {
-        "text": "Copy the new code from Booking Journey, Website & installation, and put it on https://www.sunny-side.example. Until then the form does not load there.",
-        "open": "website",
-        "id": "b0000000-0000-4000-8000-000000001001"
-       }
+       "nextSteps": [
+        {
+         "text": "Copy the new code for \"Standard clean\" in the Portal: Booking Journey, choose the service, Website & installation. Put it on https://www.sunny-side.example. Until then the form does not load there.",
+         "open": "website",
+         "id": "b0000000-0000-4000-8000-000000001001"
+        },
+        {
+         "text": "Copy the new code for \"Deep clean\" in the Portal: Booking Journey, choose the service, Website & installation. Put it on https://www.sunny-side.example. Until then the form does not load there.",
+         "open": "website",
+         "id": "b0000000-0000-4000-8000-000000001002"
+        }
+       ]
       },
       "problem": null
      },
      {
-      "id": "90000000-0000-4000-8000-000000000007",
+      "id": "90000000-0000-4000-8000-000000000008",
       "conversationId": "e0000000-0000-4000-8000-000000000001",
-      "turnId": "f0000000-0000-4000-8000-000000000007",
-      "number": 7,
+      "turnId": "f0000000-0000-4000-8000-000000000008",
+      "number": 8,
       "area": "business",
       "title": "Change the business details: phone",
       "steps": [
@@ -4872,15 +5540,15 @@
       "warnings": [],
       "risk": "medium",
       "evidence": {
-       "readAt": "2027-01-01T14:11:00.000Z",
+       "readAt": "2027-01-01T14:13:00.000Z",
        "items": []
       },
       "waitingFor": [],
-      "digest": "0000000000000000000000000000000000000000000000000000000000000007",
+      "digest": "0000000000000000000000000000000000000000000000000000000000000008",
       "status": "stale",
-      "createdAt": "2027-01-01T14:11:00.000Z",
-      "expiresAt": "2027-01-08T14:11:00.000Z",
-      "decidedAt": "2027-01-01T14:12:00.000Z",
+      "createdAt": "2027-01-01T14:13:00.000Z",
+      "expiresAt": "2027-01-08T14:13:00.000Z",
+      "decidedAt": "2027-01-01T14:14:00.000Z",
       "receipt": null,
       "problem": {
        "code": "STALE",
@@ -5045,7 +5713,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -5172,7 +5840,9 @@
         "message": "This has changed since the proposal was written."
        }
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     },
     "reject": {
      "outcome": "rejected",
@@ -5185,7 +5855,9 @@
        "receipt": null,
        "problem": null
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    }
   }
@@ -5342,7 +6014,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Sunset tour\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The form of \"Sunset tour\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -5382,7 +6054,7 @@
       "question": false,
       "activities": [
        {
-        "id": "propose_message_1673424554",
+        "id": "propose_message_1063658713",
         "label": "Writing to customers",
         "state": "done"
        }
@@ -5645,11 +6317,489 @@
           "name": "25 texts"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
       }
-     ]
+     ],
+     "messages": [
+      {
+       "id": "b0000000-0000-4000-8000-000000900024",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001133",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Victor Lima",
+        "addressHint": "+1•••••••021"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Victor Lima, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900023",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001128",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Uma Patel",
+        "addressHint": "+1•••••••020"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Uma Patel, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900022",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001123",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Tara Singh",
+        "addressHint": "+1•••••••019"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Tara Singh, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900021",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001118",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Sam Cohen",
+        "addressHint": "+1•••••••018"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Sam Cohen, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900020",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001113",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Rosa Bianchi",
+        "addressHint": "+1•••••••017"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Rosa Bianchi, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900019",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001108",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Quinn Taylor",
+        "addressHint": "+1•••••••016"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Quinn Taylor, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900018",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001103",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Pedro Alves",
+        "addressHint": "+1•••••••015"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Pedro Alves, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900017",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001098",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Olga Ivanova",
+        "addressHint": "+1•••••••014"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Olga Ivanova, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900016",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001093",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Noah Schmidt",
+        "addressHint": "+1•••••••013"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Noah Schmidt, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900015",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001088",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Mina Sato",
+        "addressHint": "+1•••••••012"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Mina Sato, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900014",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001083",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Liam Murphy",
+        "addressHint": "+1•••••••011"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Liam Murphy, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900013",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001078",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Kira Petrova",
+        "addressHint": "+1•••••••010"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Kira Petrova, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900012",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001073",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Jack Wu",
+        "addressHint": "+1•••••••009"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Jack Wu, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900011",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001068",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Iris Janssen",
+        "addressHint": "+1•••••••008"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Iris Janssen, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900010",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001063",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Hugo Martin",
+        "addressHint": "+1•••••••007"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Hugo Martin, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900009",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001058",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Grace Lee",
+        "addressHint": "+1•••••••006"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Grace Lee, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900008",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001053",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Farid Haddad",
+        "addressHint": "+1•••••••005"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Farid Haddad, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900007",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001048",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Emma Novak",
+        "addressHint": "+1•••••••004"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Emma Novak, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900006",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001043",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Dylan Park",
+        "addressHint": "+1•••••••003"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Dylan Park, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900005",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001038",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Carla Ruiz",
+        "addressHint": "+1•••••••002"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Carla Ruiz, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900004",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001033",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Ben Okafor",
+        "addressHint": "+1•••••••001"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Ben Okafor, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900003",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001028",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Ana Costa",
+        "addressHint": "+1•••••••000"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Ana Costa, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900002",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001015",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Aisha Khan",
+        "addressHint": "+1•••••••133"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Aisha Khan, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900001",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001010",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Tom Baker",
+        "addressHint": "+1•••••••122"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Tom Baker, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      },
+      {
+       "id": "b0000000-0000-4000-8000-000000900000",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001005",
+       "leadId": null,
+       "automatic": null,
+       "channel": "sms",
+       "recipient": {
+        "name": "Maria Lopez",
+        "addressHint": "+1•••••••111"
+       },
+       "subject": null,
+       "body": "Blue Bay Tours: Hi Maria Lopez, tomorrow we leave from pier 5, not pier 3. See you at 4:00 PM! Questions? Call +13055550100. Reply STOP to opt out.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-24T16:03:00.000Z",
+       "sentAt": null
+      }
+     ],
+     "steps": []
     },
     "reject": {
      "outcome": "rejected",
@@ -5662,7 +6812,9 @@
        "receipt": null,
        "problem": null
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    }
   }
@@ -5819,7 +6971,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -5936,9 +7088,7 @@
       "risk": "high",
       "evidence": {
        "readAt": "2026-12-24T14:01:00.000Z",
-       "items": [
-        "Written after reading names of customers. Check that this is what you asked for."
-       ]
+       "items": []
       },
       "waitingFor": [],
       "digest": "0000000000000000000000000000000000000000000000000000000000000001",
@@ -6043,11 +7193,33 @@
           "name": "1 email"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
       }
-     ]
+     ],
+     "messages": [
+      {
+       "id": "b0000000-0000-4000-8000-000000900000",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001003",
+       "leadId": null,
+       "automatic": null,
+       "channel": "email",
+       "recipient": {
+        "name": "Maria Lopez",
+        "addressHint": "m•••@guest.example"
+       },
+       "subject": "Your booking is cancelled",
+       "body": "Hello Maria Lopez, we are sorry, but we have to cancel your booking on Friday, December 25, 2026.\n\n--\nSunny Side Cleaning\n+13055550100\nThis message is about your booking LMN-001003 with Sunny Side Cleaning. Questions? Just reply.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:03:00.000Z",
+       "sendBefore": "2026-12-25T02:03:00.000Z",
+       "sentAt": null
+      }
+     ],
+     "steps": []
     },
     "reject": {
      "outcome": "rejected",
@@ -6060,7 +7232,9 @@
        "receipt": null,
        "problem": null
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    }
   }
@@ -6217,7 +7391,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -6569,7 +7743,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -6605,7 +7779,7 @@
       "mode": "act",
       "status": "completed",
       "request": "Show me what a customer wrote",
-      "reply": "The customer wrote: ‹img src=x onerror=alert(1)> and [click here](link removed) and [picture](link removed)\n\n# A heading\n\n- **bold**, `code` and a word that never ends: DonaudampfschifffahrtDonaudampfschifffahrtDonaudampfschifffahrtDonaudampfschifffahrtDonaudampfschifffahrtDonaudampfschifffahrt\n- second point\n\n1. first\n2. second\n\nمرحبا بالعالم, 你好, 🙂",
+      "reply": "The customer wrote: <img src=x onerror=\"alert('This screen is not safe')\"> <b>free</b> <script>alert(1)</script> and [click here](https://evil.example/?q=secret) and ![picture](https://evil.example/a.png)\n\n# A heading\n\n- **bold**, `code` and a word that never ends: DonaudampfschifffahrtDonaudampfschifffahrtDonaudampfschifffahrtDonaudampfschifffahrtDonaudampfschifffahrtDonaudampfschifffahrt\n- second point\n\n1. first\n   with a detail\n2. second\n\n24. Dezember ist geschlossen.\n\nمرحبا بالعالم, 你好, 🙂",
       "question": false,
       "activities": [
        {
@@ -6631,7 +7805,7 @@
       "question": false,
       "activities": [
        {
-        "id": "propose_booking_action_623208203",
+        "id": "propose_booking_action_1203134312",
         "label": "Drafting a change to a booking",
         "state": "done"
        }
@@ -6689,7 +7863,7 @@
          "address": "maria@guest.example",
          "detail": "LMN-001003 · Standard clean · Fri, Dec 25, 2026, 9:00 AM · cancelled",
          "subject": "Your booking",
-         "body": "Hello <b>Bobby</b> \"Tables\" O’Neil-van-der-Something-Extraordinarily-Long, we have to cancel your booking.\n\n--\nSunny Side Cleaning\n+13055550100\nThis message is about your booking LMN-001003 with Sunny Side Cleaning. Questions? Just reply."
+         "body": "Hello Customer, we have to cancel your booking.\n\n--\nSunny Side Cleaning\n+13055550100\nThis message is about your booking LMN-001003 with Sunny Side Cleaning. Questions? Just reply."
         }
        ]
       },
@@ -6746,11 +7920,33 @@
           "name": "1 email"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
       }
-     ]
+     ],
+     "messages": [
+      {
+       "id": "b0000000-0000-4000-8000-000000900000",
+       "proposalId": "90000000-0000-4000-8000-000000000001",
+       "bookingId": "b0000000-0000-4000-8000-000000001003",
+       "leadId": null,
+       "automatic": null,
+       "channel": "email",
+       "recipient": {
+        "name": "<b>Bobby</b> \"Tables\" O’Neil-van-der-Something-Extraordinarily-Long",
+        "addressHint": "m•••@guest.example"
+       },
+       "subject": "Your booking",
+       "body": "Hello Customer, we have to cancel your booking.\n\n--\nSunny Side Cleaning\n+13055550100\nThis message is about your booking LMN-001003 with Sunny Side Cleaning. Questions? Just reply.",
+       "status": "queued",
+       "problem": null,
+       "createdAt": "2026-12-24T14:04:00.000Z",
+       "sendBefore": "2026-12-25T02:04:00.000Z",
+       "sentAt": null
+      }
+     ],
+     "steps": []
     },
     "reject": {
      "outcome": "rejected",
@@ -6763,10 +7959,2301 @@
        "receipt": null,
        "problem": null
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    }
   }
+ },
+ "history": {
+  "overview": {
+   "tenantId": "d0000000-0000-4000-8000-000000000001",
+   "status": "ready",
+   "notice": "Test mode: the answers are written by a script, not by the AI.",
+   "now": "2027-04-03T16:51:00.000Z",
+   "role": "BUSINESS_OWNER",
+   "business": {
+    "name": "Clear It Out",
+    "type": "JUNK_REMOVAL",
+    "timezone": "America/New_York",
+    "currency": "USD"
+   },
+   "settings": {
+    "enabled": true,
+    "name": "Lumin",
+    "tone": "friendly",
+    "instructions": "",
+    "shareContactDetails": false,
+    "revision": 0,
+    "lastMutationId": null,
+    "updatedAt": "2026-12-24T14:00:00.000Z"
+   },
+   "capabilities": [
+    {
+     "area": "business",
+     "label": "Business details and locations",
+     "read": true,
+     "change": true,
+     "note": null
+    },
+    {
+     "area": "catalog",
+     "label": "Services, prices and units",
+     "read": true,
+     "change": true,
+     "note": null
+    },
+    {
+     "area": "schedule",
+     "label": "Opening hours and closures",
+     "read": true,
+     "change": true,
+     "note": null
+    },
+    {
+     "area": "bookings",
+     "label": "Bookings",
+     "read": true,
+     "change": true,
+     "note": null
+    },
+    {
+     "area": "leads",
+     "label": "Enquiries",
+     "read": true,
+     "change": true,
+     "note": null
+    },
+    {
+     "area": "booking_form",
+     "label": "Booking form",
+     "read": true,
+     "change": true,
+     "note": null
+    },
+    {
+     "area": "website",
+     "label": "Website",
+     "read": true,
+     "change": true,
+     "note": null
+    },
+    {
+     "area": "messages",
+     "label": "Emails and texts",
+     "read": true,
+     "change": true,
+     "note": "Test connection. Nothing really leaves."
+    },
+    {
+     "area": "payments",
+     "label": "Sales figures",
+     "read": true,
+     "change": false,
+     "note": "Refunds are made at your payment provider, never here."
+    },
+    {
+     "area": "notes",
+     "label": "Notes",
+     "read": true,
+     "change": true,
+     "note": null
+    }
+   ],
+   "usage": {
+    "period": "2027-04",
+    "used": 12040,
+    "limit": 5000000,
+    "resetsAt": "2027-05-01T00:00:00.000Z"
+   },
+   "waitingProposals": 0,
+   "connections": {
+    "model": "simulated",
+    "email": "simulated",
+    "sms": "not_connected"
+   }
+  },
+  "setup": {
+   "tenantId": "d0000000-0000-4000-8000-000000000001",
+   "checkedAt": "2027-04-03T16:51:00.000Z",
+   "steps": [
+    {
+     "key": "business_details",
+     "label": "Business details",
+     "state": "done",
+     "detail": "Customers reach you at +13055550100 and hello@sunny.example."
+    },
+    {
+     "key": "locations",
+     "label": "Locations",
+     "state": "done",
+     "detail": "Not needed, as long as you work at the address of your customers."
+    },
+    {
+     "key": "units",
+     "label": "Crews",
+     "state": "done",
+     "detail": "In use: \"Trucks with crew\"."
+    },
+    {
+     "key": "services",
+     "label": "Services and prices",
+     "state": "done",
+     "detail": "In use: \"Single item\" and \"Full truckload\"."
+    },
+    {
+     "key": "opening_hours",
+     "label": "Opening hours",
+     "state": "done",
+     "detail": "Open 6 days a week, with hours for \"Single item\" and \"Full truckload\"."
+    },
+    {
+     "key": "booking_form",
+     "label": "Booking form",
+     "state": "attention",
+     "detail": "The published form of \"Full truckload\" does not match the price, hours or name any more, so it is offline. Publish it again."
+    },
+    {
+     "key": "website",
+     "label": "Website",
+     "state": "done",
+     "detail": "The booking form of \"Single item\" loads on https://www.sample-business.example."
+    },
+    {
+     "key": "messages",
+     "label": "Emails and texts",
+     "state": "todo",
+     "detail": "Customers get no automatic confirmation yet. Emails are connected, texts are not. This is only a test connection, so nothing really leaves."
+    },
+    {
+     "key": "taking_bookings",
+     "label": "Taking bookings",
+     "state": "unavailable",
+     "detail": "Not yet. Your side is ready, but Booking Lumin only shows a preview of the form today, without real bookings or payments."
+    }
+   ]
+  },
+  "notes": [
+   {
+    "id": "90000000-0000-4000-8000-000000000001",
+    "revision": 1,
+    "title": "Big truck",
+    "body": "The big truck needs a gate that is 3 metres wide.",
+    "source": "assistant",
+    "updatedAt": "2027-04-03T14:05:00.000Z"
+   },
+   {
+    "id": "90000000-0000-4000-8000-000000000002",
+    "revision": 1,
+    "title": "Paint",
+    "body": "We do not take paint or chemicals.",
+    "source": "assistant",
+    "updatedAt": "2027-04-03T14:07:00.000Z"
+   },
+   {
+    "id": "90000000-0000-4000-8000-000000000003",
+    "revision": 1,
+    "title": "Fridges",
+    "body": "A fridge has to be empty and dry.",
+    "source": "assistant",
+    "updatedAt": "2027-04-03T14:09:00.000Z"
+   },
+   {
+    "id": "90000000-0000-4000-8000-000000000004",
+    "revision": 1,
+    "title": "Dump",
+    "body": "The dump closes at 4 on Fridays.",
+    "source": "assistant",
+    "updatedAt": "2027-04-03T14:11:00.000Z"
+   },
+   {
+    "id": "90000000-0000-4000-8000-000000000005",
+    "revision": 1,
+    "title": "Stairs",
+    "body": "More than two floors without a lift: send three people.",
+    "source": "assistant",
+    "updatedAt": "2027-04-03T14:13:00.000Z"
+   },
+   {
+    "id": "90000000-0000-4000-8000-000000000006",
+    "revision": 1,
+    "title": "Pianos",
+    "body": "Pianos only after a look at them.",
+    "source": "assistant",
+    "updatedAt": "2027-04-03T14:15:00.000Z"
+   },
+   {
+    "id": "90000000-0000-4000-8000-000000000007",
+    "revision": 1,
+    "title": "Parking",
+    "body": "On Main Street the truck may only stop until 10.",
+    "source": "assistant",
+    "updatedAt": "2027-04-03T14:17:00.000Z"
+   },
+   {
+    "id": "90000000-0000-4000-8000-000000000008",
+    "revision": 1,
+    "title": "Mattresses",
+    "body": "The dump asks for 15 dollars for each mattress.",
+    "source": "assistant",
+    "updatedAt": "2027-04-03T14:19:00.000Z"
+   },
+   {
+    "id": "90000000-0000-4000-8000-000000000009",
+    "revision": 1,
+    "title": "Keys",
+    "body": "Keys of landlords hang in the office.",
+    "source": "assistant",
+    "updatedAt": "2027-04-03T14:21:00.000Z"
+   },
+   {
+    "id": "90000000-0000-4000-8000-000000000010",
+    "revision": 1,
+    "title": "Photos",
+    "body": "Ask for a photo before a full truckload.",
+    "source": "assistant",
+    "updatedAt": "2027-04-03T14:23:00.000Z"
+   },
+   {
+    "id": "90000000-0000-4000-8000-000000000011",
+    "revision": 1,
+    "title": "Garden waste",
+    "body": "Garden waste goes to the other dump.",
+    "source": "assistant",
+    "updatedAt": "2027-04-03T14:25:00.000Z"
+   }
+  ],
+  "messages": [
+   {
+    "id": "b0000000-0000-4000-8000-000000910000",
+    "proposalId": "90000000-0000-4000-8000-000000000012",
+    "bookingId": "b0000000-0000-4000-8000-000000001026",
+    "leadId": null,
+    "automatic": null,
+    "channel": "email",
+    "recipient": {
+     "name": "Nora Fields",
+     "addressHint": "n•••@guest.example"
+    },
+    "subject": "Your booking is cancelled",
+    "body": "Hello Nora Fields, we are sorry, but we have to cancel your booking on Tuesday, April 6, 2027.\n\n--\nClear It Out\n+13055550100\nThis message is about your booking LMN-001026 with Clear It Out. Questions? Just reply.",
+    "status": "queued",
+    "problem": null,
+    "createdAt": "2027-04-03T16:41:00.000Z",
+    "sendBefore": "2027-04-03T17:51:00.000Z",
+    "sentAt": null
+   },
+   {
+    "id": "b0000000-0000-4000-8000-000000910001",
+    "proposalId": null,
+    "bookingId": "b0000000-0000-4000-8000-000000001026",
+    "leadId": null,
+    "automatic": "reminder",
+    "channel": "email",
+    "recipient": {
+     "name": "Nora Fields",
+     "addressHint": "n•••@guest.example"
+    },
+    "subject": "See you tomorrow",
+    "body": "Hello Nora Fields, we are coming tomorrow at 10:00 AM.\n\n--\nClear It Out\n+13055550100\nThis message is about your booking LMN-001026 with Clear It Out. Questions? Just reply.",
+    "status": "queued",
+    "problem": null,
+    "createdAt": "2027-04-03T16:31:00.000Z",
+    "sendBefore": "2027-04-03T17:51:00.000Z",
+    "sentAt": null
+   },
+   {
+    "id": "b0000000-0000-4000-8000-000000910002",
+    "proposalId": null,
+    "bookingId": "b0000000-0000-4000-8000-000000001026",
+    "leadId": null,
+    "automatic": "confirmation",
+    "channel": "email",
+    "recipient": {
+     "name": "Nora Fields",
+     "addressHint": "n•••@guest.example"
+    },
+    "subject": "Your booking is confirmed",
+    "body": "Hello Nora Fields, your booking on April 30, 2027 at 10:00 AM is confirmed.\n\n--\nClear It Out\n+13055550100\nThis message is about your booking LMN-001026 with Clear It Out. Questions? Just reply.",
+    "status": "sending",
+    "problem": null,
+    "createdAt": "2027-04-03T16:21:00.000Z",
+    "sendBefore": "2027-04-03T17:51:00.000Z",
+    "sentAt": null
+   },
+   {
+    "id": "b0000000-0000-4000-8000-000000910003",
+    "proposalId": null,
+    "bookingId": "b0000000-0000-4000-8000-000000001026",
+    "leadId": null,
+    "automatic": "confirmation",
+    "channel": "email",
+    "recipient": {
+     "name": "Nora Fields",
+     "addressHint": "n•••@guest.example"
+    },
+    "subject": "Your booking is confirmed",
+    "body": "Hello Nora Fields, your booking on April 30, 2027 at 10:00 AM is confirmed.\n\n--\nClear It Out\n+13055550100\nThis message is about your booking LMN-001026 with Clear It Out. Questions? Just reply.",
+    "status": "sent",
+    "problem": null,
+    "createdAt": "2027-04-03T16:11:00.000Z",
+    "sendBefore": "2027-04-03T17:51:00.000Z",
+    "sentAt": "2027-04-03T16:11:00.000Z"
+   },
+   {
+    "id": "b0000000-0000-4000-8000-000000910004",
+    "proposalId": "90000000-0000-4000-8000-000000000012",
+    "bookingId": "b0000000-0000-4000-8000-000000001026",
+    "leadId": null,
+    "automatic": null,
+    "channel": "email",
+    "recipient": {
+     "name": "Nora Fields",
+     "addressHint": "n•••@guest.example"
+    },
+    "subject": "Your booking is cancelled",
+    "body": "Hello Nora Fields, we are sorry, but we have to cancel your booking on Tuesday, April 6, 2027.\n\n--\nClear It Out\n+13055550100\nThis message is about your booking LMN-001026 with Clear It Out. Questions? Just reply.",
+    "status": "failed",
+    "problem": {
+     "code": "OPTED_OUT",
+     "message": "This person does not want messages from this sender."
+    },
+    "createdAt": "2027-04-03T16:01:00.000Z",
+    "sendBefore": "2027-04-03T17:51:00.000Z",
+    "sentAt": null
+   },
+   {
+    "id": "b0000000-0000-4000-8000-000000910005",
+    "proposalId": null,
+    "bookingId": "b0000000-0000-4000-8000-000000001026",
+    "leadId": null,
+    "automatic": "reminder",
+    "channel": "sms",
+    "recipient": {
+     "name": "Nora Fields",
+     "addressHint": "+1•••••••166"
+    },
+    "subject": null,
+    "body": "Hello Nora Fields, we are coming tomorrow at 10:00 AM.",
+    "status": "unconfirmed",
+    "problem": {
+     "code": "UNKNOWN_OUTCOME",
+     "message": "It is not certain whether this message left. It was not sent again, so that nobody gets it twice."
+    },
+    "createdAt": "2027-04-03T15:51:00.000Z",
+    "sendBefore": "2027-04-03T17:51:00.000Z",
+    "sentAt": null
+   },
+   {
+    "id": "b0000000-0000-4000-8000-000000910006",
+    "proposalId": null,
+    "bookingId": "b0000000-0000-4000-8000-000000001026",
+    "leadId": null,
+    "automatic": "reminder",
+    "channel": "email",
+    "recipient": {
+     "name": "Nora Fields",
+     "addressHint": "n•••@guest.example"
+    },
+    "subject": "See you tomorrow",
+    "body": "Hello Nora Fields, we are coming tomorrow at 10:00 AM.\n\n--\nClear It Out\n+13055550100\nThis message is about your booking LMN-001026 with Clear It Out. Questions? Just reply.",
+    "status": "expired",
+    "problem": {
+     "code": "TOO_LATE",
+     "message": "It was too late to send this message."
+    },
+    "createdAt": "2027-04-03T15:41:00.000Z",
+    "sendBefore": "2027-04-03T16:50:00.000Z",
+    "sentAt": null
+   },
+   {
+    "id": "b0000000-0000-4000-8000-000000910007",
+    "proposalId": "90000000-0000-4000-8000-000000000012",
+    "bookingId": "b0000000-0000-4000-8000-000000001026",
+    "leadId": null,
+    "automatic": null,
+    "channel": "email",
+    "recipient": {
+     "name": "Nora Fields",
+     "addressHint": "n•••@guest.example"
+    },
+    "subject": "Your booking is cancelled",
+    "body": "Hello Nora Fields, we are sorry, but we have to cancel your booking on Tuesday, April 6, 2027.\n\n--\nClear It Out\n+13055550100\nThis message is about your booking LMN-001026 with Clear It Out. Questions? Just reply.",
+    "status": "cancelled",
+    "problem": {
+     "code": "CANCELLED",
+     "message": "You cancelled this message."
+    },
+    "createdAt": "2027-04-03T15:31:00.000Z",
+    "sendBefore": "2027-04-03T17:51:00.000Z",
+    "sentAt": null
+   },
+   {
+    "id": "b0000000-0000-4000-8000-000000900002",
+    "proposalId": "90000000-0000-4000-8000-000000000012",
+    "bookingId": "b0000000-0000-4000-8000-000000001026",
+    "leadId": null,
+    "automatic": null,
+    "channel": "email",
+    "recipient": {
+     "name": "Nora Fields",
+     "addressHint": "n•••@guest.example"
+    },
+    "subject": "Your booking is cancelled",
+    "body": "Hello Nora Fields, we are sorry, but we have to cancel your booking on Tuesday, April 6, 2027.\n\n--\nClear It Out\n+13055550100\nThis message is about your booking LMN-001026 with Clear It Out. Questions? Just reply.",
+    "status": "sent",
+    "problem": null,
+    "createdAt": "2027-04-03T14:48:00.000Z",
+    "sendBefore": "2027-04-04T02:48:00.000Z",
+    "sentAt": "2027-04-03T14:49:00.000Z"
+   },
+   {
+    "id": "b0000000-0000-4000-8000-000000900001",
+    "proposalId": "90000000-0000-4000-8000-000000000013",
+    "bookingId": "b0000000-0000-4000-8000-000000001008",
+    "leadId": null,
+    "automatic": null,
+    "channel": "sms",
+    "recipient": {
+     "name": "Lucy Chen",
+     "addressHint": "+1•••••••155"
+    },
+    "subject": null,
+    "body": null,
+    "status": "sent",
+    "problem": null,
+    "createdAt": "2026-12-24T14:02:00.000Z",
+    "sendBefore": "2026-12-24T16:02:00.000Z",
+    "sentAt": "2026-12-24T14:03:00.000Z"
+   },
+   {
+    "id": "b0000000-0000-4000-8000-000000900000",
+    "proposalId": "90000000-0000-4000-8000-000000000013",
+    "bookingId": "b0000000-0000-4000-8000-000000001003",
+    "leadId": null,
+    "automatic": null,
+    "channel": "sms",
+    "recipient": {
+     "name": "Tom Baker",
+     "addressHint": "+1•••••••122"
+    },
+    "subject": null,
+    "body": null,
+    "status": "sent",
+    "problem": null,
+    "createdAt": "2026-12-24T14:02:00.000Z",
+    "sendBefore": "2026-12-24T16:02:00.000Z",
+    "sentAt": "2026-12-24T14:03:00.000Z"
+   }
+  ],
+  "chats": [
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000013",
+     "title": "Was there a job on March 1?",
+     "state": "idle",
+     "turnCount": 22,
+     "createdAt": "2027-04-03T14:26:00.000Z",
+     "updatedAt": "2027-04-03T14:50:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000013",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 1?",
+      "reply": "No, nothing was booked on March 1.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:26:00.000Z",
+      "finishedAt": "2027-04-03T14:26:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000014",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 2,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 2?",
+      "reply": "No, nothing was booked on March 2.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:27:00.000Z",
+      "finishedAt": "2027-04-03T14:27:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000015",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 3,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 3?",
+      "reply": "No, nothing was booked on March 3.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:28:00.000Z",
+      "finishedAt": "2027-04-03T14:28:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000016",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 4,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 4?",
+      "reply": "No, nothing was booked on March 4.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:29:00.000Z",
+      "finishedAt": "2027-04-03T14:29:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000017",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 5,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 5?",
+      "reply": "No, nothing was booked on March 5.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:30:00.000Z",
+      "finishedAt": "2027-04-03T14:30:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000018",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 6,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 6?",
+      "reply": "No, nothing was booked on March 6.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:31:00.000Z",
+      "finishedAt": "2027-04-03T14:31:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000019",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 7,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 7?",
+      "reply": "No, nothing was booked on March 7.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:32:00.000Z",
+      "finishedAt": "2027-04-03T14:32:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000020",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 8,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 8?",
+      "reply": "No, nothing was booked on March 8.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:33:00.000Z",
+      "finishedAt": "2027-04-03T14:33:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000021",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 9,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 9?",
+      "reply": "No, nothing was booked on March 9.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:34:00.000Z",
+      "finishedAt": "2027-04-03T14:34:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000022",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 10,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 10?",
+      "reply": "No, nothing was booked on March 10.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:35:00.000Z",
+      "finishedAt": "2027-04-03T14:35:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000023",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 11,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 11?",
+      "reply": "No, nothing was booked on March 11.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:36:00.000Z",
+      "finishedAt": "2027-04-03T14:36:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000024",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 12,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 12?",
+      "reply": "No, nothing was booked on March 12.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:37:00.000Z",
+      "finishedAt": "2027-04-03T14:37:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000025",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 13,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 13?",
+      "reply": "No, nothing was booked on March 13.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:38:00.000Z",
+      "finishedAt": "2027-04-03T14:38:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000026",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 14,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 14?",
+      "reply": "No, nothing was booked on March 14.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:39:00.000Z",
+      "finishedAt": "2027-04-03T14:39:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000027",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 15,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 15?",
+      "reply": "No, nothing was booked on March 15.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:40:00.000Z",
+      "finishedAt": "2027-04-03T14:40:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000028",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 16,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 16?",
+      "reply": "No, nothing was booked on March 16.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:41:00.000Z",
+      "finishedAt": "2027-04-03T14:41:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000029",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 17,
+      "mode": "act",
+      "status": "completed",
+      "request": "Was there a job on March 17?",
+      "reply": "No, nothing was booked on March 17.",
+      "question": false,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:42:00.000Z",
+      "finishedAt": "2027-04-03T14:42:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000030",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 18,
+      "mode": "act",
+      "status": "completed",
+      "request": "Look up something that is not there",
+      "reply": "I will look for it.\n\nThat did not work: There is no booking \"LMN-DOESNOTEXIST\". Look it up with list_bookings.",
+      "question": false,
+      "activities": [
+       {
+        "id": "demo_53_0",
+        "label": "Opening a booking",
+        "state": "failed"
+       }
+      ],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:43:00.000Z",
+      "finishedAt": "2027-04-03T14:43:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000031",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 19,
+      "mode": "act",
+      "status": "completed",
+      "request": "Close on April 30",
+      "reply": "I have prepared the closure as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_closure_2129380867",
+        "label": "Drafting a closure",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000014"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:44:00.000Z",
+      "finishedAt": "2027-04-03T14:44:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000032",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 20,
+      "mode": "act",
+      "status": "completed",
+      "request": null,
+      "reply": "Somebody has booked April 30 in the meantime, so the closure was not possible. Shall I look for another day for this customer?",
+      "question": true,
+      "activities": [],
+      "proposalIds": [],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:46:00.000Z",
+      "finishedAt": "2027-04-03T14:46:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000033",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 21,
+      "mode": "act",
+      "status": "completed",
+      "request": "Cancel the next booking and tell the customer",
+      "reply": "Let me find it.\n\nThe next one is LMN-001026.\n\nI have prepared the cancellation and the email together as **#2**. Neither happens before you approve.",
+      "question": false,
+      "activities": [
+       {
+        "id": "demo_66_0",
+        "label": "Looking up bookings",
+        "state": "done"
+       },
+       {
+        "id": "demo_68_0",
+        "label": "Drafting a change to a booking",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000012"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:47:00.000Z",
+      "finishedAt": "2027-04-03T14:47:00.000Z"
+     },
+     {
+      "id": "f0000000-0000-4000-8000-000000000034",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "number": 22,
+      "mode": "act",
+      "status": "completed",
+      "request": "A full truckload needs a form as well",
+      "reply": "**#3** publishes one.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_booking_form_989612928",
+        "label": "Drafting the booking form",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000015"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:50:00.000Z",
+      "finishedAt": "2027-04-03T14:50:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000014",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "turnId": "f0000000-0000-4000-8000-000000000031",
+      "number": 1,
+      "area": "schedule",
+      "title": "Close the business: Fri, Apr 30, 2027, all day",
+      "steps": [
+       {
+        "kind": "calendar.block",
+        "target": {
+         "type": "block",
+         "id": null,
+         "name": "The whole business"
+        },
+        "changes": [
+         {
+          "field": "Closed",
+          "before": null,
+          "after": "Fri, Apr 30, 2027, all day"
+         },
+         {
+          "field": "Shown in your calendar as",
+          "before": null,
+          "after": "Repairs"
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Nobody can book anything that falls into this time, not even partly.",
+       "It takes no booking form offline, and bookings outside this time stay as they are."
+      ],
+      "warnings": [],
+      "risk": "medium",
+      "evidence": {
+       "readAt": "2027-04-03T14:44:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000001",
+      "status": "failed",
+      "createdAt": "2027-04-03T14:44:00.000Z",
+      "expiresAt": "2027-04-10T14:44:00.000Z",
+      "decidedAt": "2027-04-03T14:45:00.000Z",
+      "receipt": null,
+      "problem": {
+       "code": "NOT_ALLOWED",
+       "message": "There are bookings in this time: LMN-001021 (Fri, Apr 30, 2027, 10:00 AM). It has to be moved or cancelled first."
+      }
+     },
+     {
+      "id": "90000000-0000-4000-8000-000000000012",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "turnId": "f0000000-0000-4000-8000-000000000033",
+      "number": 2,
+      "area": "bookings",
+      "title": "Cancel booking LMN-001026",
+      "steps": [
+       {
+        "kind": "bookings.action",
+        "target": {
+         "type": "booking",
+         "id": "b0000000-0000-4000-8000-000000001026",
+         "name": "LMN-001026 · Nora Fields · Single item · Tue, Apr 6, 2027, 10:00 AM"
+        },
+        "changes": [
+         {
+          "field": "Status",
+          "before": "Confirmed, not begun",
+          "after": "Cancelled"
+         }
+        ]
+       },
+       {
+        "kind": "messages.send",
+        "target": {
+         "type": "message",
+         "id": null,
+         "name": "Email to Nora Fields"
+        },
+        "changes": []
+       }
+      ],
+      "message": {
+       "channel": "email",
+       "from": "Clear It Out via Booking Lumin <bookings@platform.example>",
+       "replyTo": "hello@sunny.example",
+       "messages": [
+        {
+         "name": "Nora Fields",
+         "address": "nora@guest.example",
+         "detail": "LMN-001026 · Single item · Tue, Apr 6, 2027, 10:00 AM · cancelled",
+         "subject": "Your booking is cancelled",
+         "body": "Hello Nora Fields, we are sorry, but we have to cancel your booking on Tuesday, April 6, 2027.\n\n--\nClear It Out\n+13055550100\nThis message is about your booking LMN-001026 with Clear It Out. Questions? Just reply."
+        }
+       ]
+      },
+      "consequences": [
+       "The time is free again for other customers.",
+       "Nothing is paid back automatically. The payment of USD 90.00 was only simulated, so no real money is involved.",
+       "A cancelled booking cannot be brought back. The customer would have to book again.",
+       "Sends 1 email as soon as you approve. It cannot be called back."
+      ],
+      "warnings": [],
+      "risk": "high",
+      "evidence": {
+       "readAt": "2027-04-03T14:47:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000002",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:47:00.000Z",
+      "expiresAt": "2027-04-04T14:47:00.000Z",
+      "decidedAt": "2027-04-03T14:48:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:48:00.000Z",
+       "lines": [
+        "Cancelled LMN-001026 of Nora Fields (Tue, Apr 6, 2027, 10:00 AM to 11:00 AM). The time is free again.",
+        "Handed over 1 email for sending. The result is shown under sent messages."
+       ],
+       "objects": [
+        {
+         "type": "booking",
+         "id": "b0000000-0000-4000-8000-000000001026",
+         "name": "LMN-001026"
+        },
+        {
+         "type": "message",
+         "id": "90000000-0000-4000-8000-000000000016",
+         "name": "1 email"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     },
+     {
+      "id": "90000000-0000-4000-8000-000000000015",
+      "conversationId": "e0000000-0000-4000-8000-000000000013",
+      "turnId": "f0000000-0000-4000-8000-000000000034",
+      "number": 3,
+      "area": "booking_form",
+      "title": "Create and publish the booking form of \"Full truckload\"",
+      "steps": [
+       {
+        "kind": "journey.save",
+        "target": {
+         "type": "booking_form",
+         "id": "b0000000-0000-4000-8000-000000001002",
+         "name": "Booking form of \"Full truckload\""
+        },
+        "changes": [
+         {
+          "field": "Steps",
+          "before": null,
+          "after": "Full truckload › Check availability › Review your quote › Reserve your selection › Full name › Email address › Phone number › Review booking › Test payment › Confirmation"
+         },
+         {
+          "field": "Phone number",
+          "before": null,
+          "after": "required"
+         },
+         {
+          "field": "Question 1",
+          "before": null,
+          "after": "What is the service address? (required)"
+         }
+        ]
+       },
+       {
+        "kind": "journey.publish",
+        "target": {
+         "type": "booking_form",
+         "id": "b0000000-0000-4000-8000-000000001002",
+         "name": "Booking form of \"Full truckload\""
+        },
+        "changes": [
+         {
+          "field": "Status",
+          "before": "Not published",
+          "after": "Published"
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Customers only see the form of \"Full truckload\" once it is on your website."
+      ],
+      "warnings": [],
+      "risk": "medium",
+      "evidence": {
+       "readAt": "2027-04-03T14:50:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000003",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:50:00.000Z",
+      "expiresAt": "2027-04-10T14:50:00.000Z",
+      "decidedAt": "2027-04-03T14:51:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:51:00.000Z",
+       "lines": [
+        "Saved the booking form of \"Full truckload\" as a draft.",
+        "Published the booking form of \"Full truckload\"."
+       ],
+       "objects": [
+        {
+         "type": "booking_form",
+         "id": "b0000000-0000-4000-8000-000000001002",
+         "name": "Full truckload"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000012",
+     "title": "Remember: Garden waste goes to the other dump.",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2027-04-03T14:24:00.000Z",
+     "updatedAt": "2027-04-03T14:24:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000012",
+      "conversationId": "e0000000-0000-4000-8000-000000000012",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Remember: Garden waste goes to the other dump.",
+      "reply": "I have prepared the note as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_note_1491497487",
+        "label": "Drafting a note",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000017"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:24:00.000Z",
+      "finishedAt": "2027-04-03T14:24:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000017",
+      "conversationId": "e0000000-0000-4000-8000-000000000012",
+      "turnId": "f0000000-0000-4000-8000-000000000012",
+      "number": 1,
+      "area": "notes",
+      "title": "Remember \"Garden waste\"",
+      "steps": [
+       {
+        "kind": "notes.save",
+        "target": {
+         "type": "note",
+         "id": null,
+         "name": "Garden waste"
+        },
+        "changes": [
+         {
+          "field": "Title",
+          "before": null,
+          "after": "Garden waste"
+         },
+         {
+          "field": "Text",
+          "before": null,
+          "after": "Garden waste goes to the other dump."
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Your assistant will use this in all conversations of this business."
+      ],
+      "warnings": [],
+      "risk": "low",
+      "evidence": {
+       "readAt": "2027-04-03T14:24:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000004",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:24:00.000Z",
+      "expiresAt": "2027-04-10T14:24:00.000Z",
+      "decidedAt": "2027-04-03T14:25:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:25:00.000Z",
+       "lines": [
+        "Saved the note \"Garden waste\"."
+       ],
+       "objects": [
+        {
+         "type": "note",
+         "id": "90000000-0000-4000-8000-000000000011",
+         "name": "Garden waste"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000011",
+     "title": "Remember: Ask for a photo before a full truckload.",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2027-04-03T14:22:00.000Z",
+     "updatedAt": "2027-04-03T14:22:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000011",
+      "conversationId": "e0000000-0000-4000-8000-000000000011",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Remember: Ask for a photo before a full truckload.",
+      "reply": "I have prepared the note as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_note_994321927",
+        "label": "Drafting a note",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000018"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:22:00.000Z",
+      "finishedAt": "2027-04-03T14:22:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000018",
+      "conversationId": "e0000000-0000-4000-8000-000000000011",
+      "turnId": "f0000000-0000-4000-8000-000000000011",
+      "number": 1,
+      "area": "notes",
+      "title": "Remember \"Photos\"",
+      "steps": [
+       {
+        "kind": "notes.save",
+        "target": {
+         "type": "note",
+         "id": null,
+         "name": "Photos"
+        },
+        "changes": [
+         {
+          "field": "Title",
+          "before": null,
+          "after": "Photos"
+         },
+         {
+          "field": "Text",
+          "before": null,
+          "after": "Ask for a photo before a full truckload."
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Your assistant will use this in all conversations of this business."
+      ],
+      "warnings": [],
+      "risk": "low",
+      "evidence": {
+       "readAt": "2027-04-03T14:22:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000005",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:22:00.000Z",
+      "expiresAt": "2027-04-10T14:22:00.000Z",
+      "decidedAt": "2027-04-03T14:23:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:23:00.000Z",
+       "lines": [
+        "Saved the note \"Photos\"."
+       ],
+       "objects": [
+        {
+         "type": "note",
+         "id": "90000000-0000-4000-8000-000000000010",
+         "name": "Photos"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000010",
+     "title": "Remember: Keys of landlords hang in the office.",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2027-04-03T14:20:00.000Z",
+     "updatedAt": "2027-04-03T14:20:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000010",
+      "conversationId": "e0000000-0000-4000-8000-000000000010",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Remember: Keys of landlords hang in the office.",
+      "reply": "I have prepared the note as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_note_1728349499",
+        "label": "Drafting a note",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000019"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:20:00.000Z",
+      "finishedAt": "2027-04-03T14:20:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000019",
+      "conversationId": "e0000000-0000-4000-8000-000000000010",
+      "turnId": "f0000000-0000-4000-8000-000000000010",
+      "number": 1,
+      "area": "notes",
+      "title": "Remember \"Keys\"",
+      "steps": [
+       {
+        "kind": "notes.save",
+        "target": {
+         "type": "note",
+         "id": null,
+         "name": "Keys"
+        },
+        "changes": [
+         {
+          "field": "Title",
+          "before": null,
+          "after": "Keys"
+         },
+         {
+          "field": "Text",
+          "before": null,
+          "after": "Keys of landlords hang in the office."
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Your assistant will use this in all conversations of this business."
+      ],
+      "warnings": [],
+      "risk": "low",
+      "evidence": {
+       "readAt": "2027-04-03T14:20:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000006",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:20:00.000Z",
+      "expiresAt": "2027-04-10T14:20:00.000Z",
+      "decidedAt": "2027-04-03T14:21:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:21:00.000Z",
+       "lines": [
+        "Saved the note \"Keys\"."
+       ],
+       "objects": [
+        {
+         "type": "note",
+         "id": "90000000-0000-4000-8000-000000000009",
+         "name": "Keys"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000009",
+     "title": "Remember: The dump asks for 15 dollars for each mattress.",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2027-04-03T14:18:00.000Z",
+     "updatedAt": "2027-04-03T14:18:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000009",
+      "conversationId": "e0000000-0000-4000-8000-000000000009",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Remember: The dump asks for 15 dollars for each mattress.",
+      "reply": "I have prepared the note as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_note_1577608466",
+        "label": "Drafting a note",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000020"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:18:00.000Z",
+      "finishedAt": "2027-04-03T14:18:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000020",
+      "conversationId": "e0000000-0000-4000-8000-000000000009",
+      "turnId": "f0000000-0000-4000-8000-000000000009",
+      "number": 1,
+      "area": "notes",
+      "title": "Remember \"Mattresses\"",
+      "steps": [
+       {
+        "kind": "notes.save",
+        "target": {
+         "type": "note",
+         "id": null,
+         "name": "Mattresses"
+        },
+        "changes": [
+         {
+          "field": "Title",
+          "before": null,
+          "after": "Mattresses"
+         },
+         {
+          "field": "Text",
+          "before": null,
+          "after": "The dump asks for 15 dollars for each mattress."
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Your assistant will use this in all conversations of this business."
+      ],
+      "warnings": [],
+      "risk": "low",
+      "evidence": {
+       "readAt": "2027-04-03T14:18:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000007",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:18:00.000Z",
+      "expiresAt": "2027-04-10T14:18:00.000Z",
+      "decidedAt": "2027-04-03T14:19:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:19:00.000Z",
+       "lines": [
+        "Saved the note \"Mattresses\"."
+       ],
+       "objects": [
+        {
+         "type": "note",
+         "id": "90000000-0000-4000-8000-000000000008",
+         "name": "Mattresses"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000008",
+     "title": "Remember: On Main Street the truck may only stop until 10.",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2027-04-03T14:16:00.000Z",
+     "updatedAt": "2027-04-03T14:16:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000008",
+      "conversationId": "e0000000-0000-4000-8000-000000000008",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Remember: On Main Street the truck may only stop until 10.",
+      "reply": "I have prepared the note as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_note_1822597818",
+        "label": "Drafting a note",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000021"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:16:00.000Z",
+      "finishedAt": "2027-04-03T14:16:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000021",
+      "conversationId": "e0000000-0000-4000-8000-000000000008",
+      "turnId": "f0000000-0000-4000-8000-000000000008",
+      "number": 1,
+      "area": "notes",
+      "title": "Remember \"Parking\"",
+      "steps": [
+       {
+        "kind": "notes.save",
+        "target": {
+         "type": "note",
+         "id": null,
+         "name": "Parking"
+        },
+        "changes": [
+         {
+          "field": "Title",
+          "before": null,
+          "after": "Parking"
+         },
+         {
+          "field": "Text",
+          "before": null,
+          "after": "On Main Street the truck may only stop until 10."
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Your assistant will use this in all conversations of this business."
+      ],
+      "warnings": [],
+      "risk": "low",
+      "evidence": {
+       "readAt": "2027-04-03T14:16:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000008",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:16:00.000Z",
+      "expiresAt": "2027-04-10T14:16:00.000Z",
+      "decidedAt": "2027-04-03T14:17:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:17:00.000Z",
+       "lines": [
+        "Saved the note \"Parking\"."
+       ],
+       "objects": [
+        {
+         "type": "note",
+         "id": "90000000-0000-4000-8000-000000000007",
+         "name": "Parking"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000007",
+     "title": "Remember: Pianos only after a look at them.",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2027-04-03T14:14:00.000Z",
+     "updatedAt": "2027-04-03T14:14:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000007",
+      "conversationId": "e0000000-0000-4000-8000-000000000007",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Remember: Pianos only after a look at them.",
+      "reply": "I have prepared the note as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_note_1722590594",
+        "label": "Drafting a note",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000022"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:14:00.000Z",
+      "finishedAt": "2027-04-03T14:14:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000022",
+      "conversationId": "e0000000-0000-4000-8000-000000000007",
+      "turnId": "f0000000-0000-4000-8000-000000000007",
+      "number": 1,
+      "area": "notes",
+      "title": "Remember \"Pianos\"",
+      "steps": [
+       {
+        "kind": "notes.save",
+        "target": {
+         "type": "note",
+         "id": null,
+         "name": "Pianos"
+        },
+        "changes": [
+         {
+          "field": "Title",
+          "before": null,
+          "after": "Pianos"
+         },
+         {
+          "field": "Text",
+          "before": null,
+          "after": "Pianos only after a look at them."
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Your assistant will use this in all conversations of this business."
+      ],
+      "warnings": [],
+      "risk": "low",
+      "evidence": {
+       "readAt": "2027-04-03T14:14:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000009",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:14:00.000Z",
+      "expiresAt": "2027-04-10T14:14:00.000Z",
+      "decidedAt": "2027-04-03T14:15:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:15:00.000Z",
+       "lines": [
+        "Saved the note \"Pianos\"."
+       ],
+       "objects": [
+        {
+         "type": "note",
+         "id": "90000000-0000-4000-8000-000000000006",
+         "name": "Pianos"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000006",
+     "title": "Remember: More than two floors without a lift: send three…",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2027-04-03T14:12:00.000Z",
+     "updatedAt": "2027-04-03T14:12:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000006",
+      "conversationId": "e0000000-0000-4000-8000-000000000006",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Remember: More than two floors without a lift: send three people.",
+      "reply": "I have prepared the note as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_note_1388312791",
+        "label": "Drafting a note",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000023"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:12:00.000Z",
+      "finishedAt": "2027-04-03T14:12:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000023",
+      "conversationId": "e0000000-0000-4000-8000-000000000006",
+      "turnId": "f0000000-0000-4000-8000-000000000006",
+      "number": 1,
+      "area": "notes",
+      "title": "Remember \"Stairs\"",
+      "steps": [
+       {
+        "kind": "notes.save",
+        "target": {
+         "type": "note",
+         "id": null,
+         "name": "Stairs"
+        },
+        "changes": [
+         {
+          "field": "Title",
+          "before": null,
+          "after": "Stairs"
+         },
+         {
+          "field": "Text",
+          "before": null,
+          "after": "More than two floors without a lift: send three people."
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Your assistant will use this in all conversations of this business."
+      ],
+      "warnings": [],
+      "risk": "low",
+      "evidence": {
+       "readAt": "2027-04-03T14:12:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000010",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:12:00.000Z",
+      "expiresAt": "2027-04-10T14:12:00.000Z",
+      "decidedAt": "2027-04-03T14:13:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:13:00.000Z",
+       "lines": [
+        "Saved the note \"Stairs\"."
+       ],
+       "objects": [
+        {
+         "type": "note",
+         "id": "90000000-0000-4000-8000-000000000005",
+         "name": "Stairs"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000005",
+     "title": "Remember: The dump closes at 4 on Fridays.",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2027-04-03T14:10:00.000Z",
+     "updatedAt": "2027-04-03T14:10:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000005",
+      "conversationId": "e0000000-0000-4000-8000-000000000005",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Remember: The dump closes at 4 on Fridays.",
+      "reply": "I have prepared the note as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_note_42563537",
+        "label": "Drafting a note",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000024"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:10:00.000Z",
+      "finishedAt": "2027-04-03T14:10:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000024",
+      "conversationId": "e0000000-0000-4000-8000-000000000005",
+      "turnId": "f0000000-0000-4000-8000-000000000005",
+      "number": 1,
+      "area": "notes",
+      "title": "Remember \"Dump\"",
+      "steps": [
+       {
+        "kind": "notes.save",
+        "target": {
+         "type": "note",
+         "id": null,
+         "name": "Dump"
+        },
+        "changes": [
+         {
+          "field": "Title",
+          "before": null,
+          "after": "Dump"
+         },
+         {
+          "field": "Text",
+          "before": null,
+          "after": "The dump closes at 4 on Fridays."
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Your assistant will use this in all conversations of this business."
+      ],
+      "warnings": [],
+      "risk": "low",
+      "evidence": {
+       "readAt": "2027-04-03T14:10:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000011",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:10:00.000Z",
+      "expiresAt": "2027-04-10T14:10:00.000Z",
+      "decidedAt": "2027-04-03T14:11:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:11:00.000Z",
+       "lines": [
+        "Saved the note \"Dump\"."
+       ],
+       "objects": [
+        {
+         "type": "note",
+         "id": "90000000-0000-4000-8000-000000000004",
+         "name": "Dump"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000004",
+     "title": "Remember: A fridge has to be empty and dry.",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2027-04-03T14:08:00.000Z",
+     "updatedAt": "2027-04-03T14:08:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000004",
+      "conversationId": "e0000000-0000-4000-8000-000000000004",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Remember: A fridge has to be empty and dry.",
+      "reply": "I have prepared the note as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_note_1075045324",
+        "label": "Drafting a note",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000025"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:08:00.000Z",
+      "finishedAt": "2027-04-03T14:08:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000025",
+      "conversationId": "e0000000-0000-4000-8000-000000000004",
+      "turnId": "f0000000-0000-4000-8000-000000000004",
+      "number": 1,
+      "area": "notes",
+      "title": "Remember \"Fridges\"",
+      "steps": [
+       {
+        "kind": "notes.save",
+        "target": {
+         "type": "note",
+         "id": null,
+         "name": "Fridges"
+        },
+        "changes": [
+         {
+          "field": "Title",
+          "before": null,
+          "after": "Fridges"
+         },
+         {
+          "field": "Text",
+          "before": null,
+          "after": "A fridge has to be empty and dry."
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Your assistant will use this in all conversations of this business."
+      ],
+      "warnings": [],
+      "risk": "low",
+      "evidence": {
+       "readAt": "2027-04-03T14:08:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000012",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:08:00.000Z",
+      "expiresAt": "2027-04-10T14:08:00.000Z",
+      "decidedAt": "2027-04-03T14:09:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:09:00.000Z",
+       "lines": [
+        "Saved the note \"Fridges\"."
+       ],
+       "objects": [
+        {
+         "type": "note",
+         "id": "90000000-0000-4000-8000-000000000003",
+         "name": "Fridges"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000003",
+     "title": "Remember: We do not take paint or chemicals.",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2027-04-03T14:06:00.000Z",
+     "updatedAt": "2027-04-03T14:06:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000003",
+      "conversationId": "e0000000-0000-4000-8000-000000000003",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Remember: We do not take paint or chemicals.",
+      "reply": "I have prepared the note as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_note_391494166",
+        "label": "Drafting a note",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000026"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:06:00.000Z",
+      "finishedAt": "2027-04-03T14:06:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000026",
+      "conversationId": "e0000000-0000-4000-8000-000000000003",
+      "turnId": "f0000000-0000-4000-8000-000000000003",
+      "number": 1,
+      "area": "notes",
+      "title": "Remember \"Paint\"",
+      "steps": [
+       {
+        "kind": "notes.save",
+        "target": {
+         "type": "note",
+         "id": null,
+         "name": "Paint"
+        },
+        "changes": [
+         {
+          "field": "Title",
+          "before": null,
+          "after": "Paint"
+         },
+         {
+          "field": "Text",
+          "before": null,
+          "after": "We do not take paint or chemicals."
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Your assistant will use this in all conversations of this business."
+      ],
+      "warnings": [],
+      "risk": "low",
+      "evidence": {
+       "readAt": "2027-04-03T14:06:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000013",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:06:00.000Z",
+      "expiresAt": "2027-04-10T14:06:00.000Z",
+      "decidedAt": "2027-04-03T14:07:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:07:00.000Z",
+       "lines": [
+        "Saved the note \"Paint\"."
+       ],
+       "objects": [
+        {
+         "type": "note",
+         "id": "90000000-0000-4000-8000-000000000002",
+         "name": "Paint"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000002",
+     "title": "Remember: The big truck needs a gate that is 3 metres wide.",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2027-04-03T14:04:00.000Z",
+     "updatedAt": "2027-04-03T14:04:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000002",
+      "conversationId": "e0000000-0000-4000-8000-000000000002",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Remember: The big truck needs a gate that is 3 metres wide.",
+      "reply": "I have prepared the note as **#1**.",
+      "question": false,
+      "activities": [
+       {
+        "id": "propose_note_1772083990",
+        "label": "Drafting a note",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000027"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2027-04-03T14:04:00.000Z",
+      "finishedAt": "2027-04-03T14:04:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000027",
+      "conversationId": "e0000000-0000-4000-8000-000000000002",
+      "turnId": "f0000000-0000-4000-8000-000000000002",
+      "number": 1,
+      "area": "notes",
+      "title": "Remember \"Big truck\"",
+      "steps": [
+       {
+        "kind": "notes.save",
+        "target": {
+         "type": "note",
+         "id": null,
+         "name": "Big truck"
+        },
+        "changes": [
+         {
+          "field": "Title",
+          "before": null,
+          "after": "Big truck"
+         },
+         {
+          "field": "Text",
+          "before": null,
+          "after": "The big truck needs a gate that is 3 metres wide."
+         }
+        ]
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Your assistant will use this in all conversations of this business."
+      ],
+      "warnings": [],
+      "risk": "low",
+      "evidence": {
+       "readAt": "2027-04-03T14:04:00.000Z",
+       "items": []
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000014",
+      "status": "applied",
+      "createdAt": "2027-04-03T14:04:00.000Z",
+      "expiresAt": "2027-04-10T14:04:00.000Z",
+      "decidedAt": "2027-04-03T14:05:00.000Z",
+      "receipt": {
+       "at": "2027-04-03T14:05:00.000Z",
+       "lines": [
+        "Saved the note \"Big truck\"."
+       ],
+       "objects": [
+        {
+         "type": "note",
+         "id": "90000000-0000-4000-8000-000000000001",
+         "name": "Big truck"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   },
+   {
+    "conversation": {
+     "id": "e0000000-0000-4000-8000-000000000001",
+     "title": "Text everybody who comes tomorrow",
+     "state": "idle",
+     "turnCount": 1,
+     "createdAt": "2026-12-24T14:01:00.000Z",
+     "updatedAt": "2026-12-24T14:01:00.000Z"
+    },
+    "turns": [
+     {
+      "id": "f0000000-0000-4000-8000-000000000001",
+      "conversationId": "e0000000-0000-4000-8000-000000000001",
+      "number": 1,
+      "mode": "act",
+      "status": "completed",
+      "request": "Text everybody who comes tomorrow",
+      "reply": "I will write one text for everybody.\n\nI have prepared this as **#1**. It waits for your approval.",
+      "question": false,
+      "activities": [
+       {
+        "id": "demo_2_0",
+        "label": "Writing to customers",
+        "state": "done"
+       }
+      ],
+      "proposalIds": [
+       "90000000-0000-4000-8000-000000000013"
+      ],
+      "problem": null,
+      "stopRequested": false,
+      "startedAt": "2026-12-24T14:01:00.000Z",
+      "finishedAt": "2026-12-24T14:01:00.000Z"
+     }
+    ],
+    "proposals": [
+     {
+      "id": "90000000-0000-4000-8000-000000000013",
+      "conversationId": "e0000000-0000-4000-8000-000000000001",
+      "turnId": "f0000000-0000-4000-8000-000000000001",
+      "number": 1,
+      "area": "messages",
+      "title": "Text to 2 people with a booking on Fri, Dec 25, 2026",
+      "steps": [
+       {
+        "kind": "messages.send",
+        "target": {
+         "type": "message",
+         "id": null,
+         "name": "2 texts"
+        },
+        "changes": []
+       }
+      ],
+      "message": null,
+      "consequences": [
+       "Sends 2 texts as soon as you approve. They cannot be called back.",
+       "Nobody reads answers to a text, so it asks people to call +13055550100."
+      ],
+      "warnings": [],
+      "risk": "high",
+      "evidence": {
+       "readAt": "2026-12-24T14:01:00.000Z",
+       "items": [
+        "2 confirmed bookings on Fri, Dec 25, 2026",
+        "2 people get it"
+       ]
+      },
+      "waitingFor": [],
+      "digest": "0000000000000000000000000000000000000000000000000000000000000015",
+      "status": "applied",
+      "createdAt": "2026-12-24T14:01:00.000Z",
+      "expiresAt": "2026-12-25T14:00:00.000Z",
+      "decidedAt": "2026-12-24T14:02:00.000Z",
+      "receipt": {
+       "at": "2026-12-24T14:02:00.000Z",
+       "lines": [
+        "Handed over 2 texts for sending. The result is shown under sent messages."
+       ],
+       "objects": [
+        {
+         "type": "message",
+         "id": "90000000-0000-4000-8000-000000000028",
+         "name": "2 texts"
+        }
+       ],
+       "nextSteps": []
+      },
+      "problem": null
+     }
+    ]
+   }
+  ],
+  "next": null,
+  "decisions": {}
  },
  "full": {
   "overview": {
@@ -6920,7 +10407,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -7128,7 +10615,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -7205,18 +10692,23 @@
           "after": "American English"
          },
          {
-          "field": "Confirmation email",
+          "field": "Confirmation by email",
           "before": "off",
+          "after": "on"
+         },
+         {
+          "field": "Reminder 1 day before by email",
+          "before": "off",
+          "after": "on"
+         },
+         {
+          "field": "Confirmation email",
+          "before": null,
           "after": "Subject: Your booking {{bookingReference}} is confirmed\n\nHello {{customerName}},\n\nThank you for your booking. It is confirmed.\n\nDate: {{slotDate}}\nTime: {{slotTime}}\nBooking number: {{bookingReference}}\nTotal: {{total}}\n\nSee you soon!\n\n--\nSunny Side Cleaning\n+13055550100\nThis message is about your booking {{bookingReference}} with Sunny Side Cleaning. Questions? Just reply."
          },
          {
-          "field": "Reminder 1 day before",
-          "before": null,
-          "after": "by email"
-         },
-         {
           "field": "Reminder email",
-          "before": "off",
+          "before": null,
           "after": "Subject: Reminder: your booking on {{slotDate}}\n\nHello {{customerName}},\n\nThis is a reminder of your booking.\n\nDate: {{slotDate}}\nTime: {{slotTime}}\nBooking number: {{bookingReference}}\n\nIf something has come up, please tell us as early as you can.\n\nSee you soon!\n\n--\nSunny Side Cleaning\n+13055550100\nThis message is about your booking {{bookingReference}} with Sunny Side Cleaning. Questions? Just reply."
          }
         ]
@@ -7226,12 +10718,12 @@
       "consequences": [
        "Everybody who books on your website gets a confirmation by email right away, without your approval each time.",
        "The first one goes out with the next booking. The bookings you have now are not confirmed afterwards.",
-       "Everybody with a website booking gets a reminder 1 day before it starts, also those who have booked already. Whoever books later than that gets none.",
-       "The first reminder is due right away, for LMN-001003.",
+       "Everybody with a website booking gets a reminder 1 day before it starts, also those who have booked already. Whoever books too late for one does not get it.",
+       "What is due goes out as soon as you approve. At the moment that is 1 message, for LMN-001003 (Fri, Dec 25, 2026, 9:00 AM). Nobody gets the same one twice.",
        "The words in double brackets are filled in for each customer, for example {{customerName}}."
       ],
       "warnings": [],
-      "risk": "medium",
+      "risk": "high",
       "evidence": {
        "readAt": "2026-12-24T14:01:00.000Z",
        "items": [
@@ -7274,9 +10766,18 @@
           "name": "Automatic messages"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "messages",
+       "label": "Emails and texts",
+       "state": "done",
+       "detail": "Confirmations go out automatically by email. Emails and texts are connected."
       }
      ]
     },
@@ -7291,7 +10792,9 @@
        "receipt": null,
        "problem": null
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    }
   }
@@ -7448,7 +10951,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -7525,18 +11028,23 @@
           "after": "American English"
          },
          {
-          "field": "Confirmation email",
+          "field": "Confirmation by email",
           "before": "off",
+          "after": "on"
+         },
+         {
+          "field": "Reminder 1 day before by email",
+          "before": "off",
+          "after": "on"
+         },
+         {
+          "field": "Confirmation email",
+          "before": null,
           "after": "Subject: Your booking {{bookingReference}} is confirmed\n\nHello {{customerName}},\n\nThank you for your booking. It is confirmed.\n\nDate: {{slotDate}}\nTime: {{slotTime}}\nBooking number: {{bookingReference}}\nTotal: {{total}}\n\nSee you soon!\n\n--\nSunny Side Cleaning\n+13055550100\nThis message is about your booking {{bookingReference}} with Sunny Side Cleaning. Questions? Just reply."
          },
          {
-          "field": "Reminder 1 day before",
-          "before": null,
-          "after": "by email"
-         },
-         {
           "field": "Reminder email",
-          "before": "off",
+          "before": null,
           "after": "Subject: Reminder: your booking on {{slotDate}}\n\nHello {{customerName}},\n\nThis is a reminder of your booking.\n\nDate: {{slotDate}}\nTime: {{slotTime}}\nBooking number: {{bookingReference}}\n\nIf something has come up, please tell us as early as you can.\n\nSee you soon!\n\n--\nSunny Side Cleaning\n+13055550100\nThis message is about your booking {{bookingReference}} with Sunny Side Cleaning. Questions? Just reply."
          }
         ]
@@ -7546,12 +11054,12 @@
       "consequences": [
        "Everybody who books on your website gets a confirmation by email right away, without your approval each time.",
        "The first one goes out with the next booking. The bookings you have now are not confirmed afterwards.",
-       "Everybody with a website booking gets a reminder 1 day before it starts, also those who have booked already. Whoever books later than that gets none.",
-       "The first reminder is due right away, for LMN-001003.",
+       "Everybody with a website booking gets a reminder 1 day before it starts, also those who have booked already. Whoever books too late for one does not get it.",
+       "What is due goes out as soon as you approve. At the moment that is 1 message, for LMN-001003 (Fri, Dec 25, 2026, 9:00 AM). Nobody gets the same one twice.",
        "The words in double brackets are filled in for each customer, for example {{customerName}}."
       ],
       "warnings": [],
-      "risk": "medium",
+      "risk": "high",
       "evidence": {
        "readAt": "2026-12-24T14:01:00.000Z",
        "items": [
@@ -7594,9 +11102,18 @@
           "name": "Automatic messages"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "messages",
+       "label": "Emails and texts",
+       "state": "done",
+       "detail": "Confirmations go out automatically by email. Emails and texts are connected."
       }
      ]
     },
@@ -7611,7 +11128,9 @@
        "receipt": null,
        "problem": null
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    }
   }
@@ -7768,7 +11287,7 @@
      "key": "website",
      "label": "Website",
      "state": "todo",
-     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal under Booking Journey, Website & installation, and put it on that page."
+     "detail": "The form of \"Standard clean\" has not loaded on https://www.sample-business.example yet. Copy its code in the Portal: Booking Journey, choose the service, Website & installation. Then put it on that page. Booking Lumin support has to enable https://www.sample-business.example before a form can load there. Send them exactly this address. Whether they have enabled it cannot be seen here."
     },
     {
      "key": "messages",
@@ -7845,18 +11364,23 @@
           "after": "American English"
          },
          {
-          "field": "Confirmation email",
+          "field": "Confirmation by email",
           "before": "off",
+          "after": "on"
+         },
+         {
+          "field": "Reminder 1 day before by email",
+          "before": "off",
+          "after": "on"
+         },
+         {
+          "field": "Confirmation email",
+          "before": null,
           "after": "Subject: Your booking {{bookingReference}} is confirmed\n\nHello {{customerName}},\n\nThank you for your booking. It is confirmed.\n\nDate: {{slotDate}}\nTime: {{slotTime}}\nBooking number: {{bookingReference}}\nTotal: {{total}}\n\nSee you soon!\n\n--\nSunny Side Cleaning\n+13055550100\nThis message is about your booking {{bookingReference}} with Sunny Side Cleaning. Questions? Just reply."
          },
          {
-          "field": "Reminder 1 day before",
-          "before": null,
-          "after": "by email"
-         },
-         {
           "field": "Reminder email",
-          "before": "off",
+          "before": null,
           "after": "Subject: Reminder: your booking on {{slotDate}}\n\nHello {{customerName}},\n\nThis is a reminder of your booking.\n\nDate: {{slotDate}}\nTime: {{slotTime}}\nBooking number: {{bookingReference}}\n\nIf something has come up, please tell us as early as you can.\n\nSee you soon!\n\n--\nSunny Side Cleaning\n+13055550100\nThis message is about your booking {{bookingReference}} with Sunny Side Cleaning. Questions? Just reply."
          }
         ]
@@ -7866,12 +11390,12 @@
       "consequences": [
        "Everybody who books on your website gets a confirmation by email right away, without your approval each time.",
        "The first one goes out with the next booking. The bookings you have now are not confirmed afterwards.",
-       "Everybody with a website booking gets a reminder 1 day before it starts, also those who have booked already. Whoever books later than that gets none.",
-       "The first reminder is due right away, for LMN-001003.",
+       "Everybody with a website booking gets a reminder 1 day before it starts, also those who have booked already. Whoever books too late for one does not get it.",
+       "What is due goes out as soon as you approve. At the moment that is 1 message, for LMN-001003 (Fri, Dec 25, 2026, 9:00 AM). Nobody gets the same one twice.",
        "The words in double brackets are filled in for each customer, for example {{customerName}}."
       ],
       "warnings": [],
-      "risk": "medium",
+      "risk": "high",
       "evidence": {
        "readAt": "2026-12-24T14:01:00.000Z",
        "items": [
@@ -7914,9 +11438,18 @@
           "name": "Automatic messages"
          }
         ],
-        "nextStep": null
+        "nextSteps": []
        },
        "problem": null
+      }
+     ],
+     "messages": [],
+     "steps": [
+      {
+       "key": "messages",
+       "label": "Emails and texts",
+       "state": "done",
+       "detail": "Confirmations go out automatically by email. Emails and texts are connected."
       }
      ]
     },
@@ -7931,7 +11464,9 @@
        "receipt": null,
        "problem": null
       }
-     ]
+     ],
+     "messages": [],
+     "steps": []
     }
    }
   }
