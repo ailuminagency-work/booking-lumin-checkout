@@ -27,7 +27,8 @@ function fixture(rental=false){
       lastObjectId:service.id,locations:[{id:locationId,active:true,name:'Base'}],services:[service],resources:[resource],categories:[]},
   });
   const query:CalendarCheck={serviceId:service.id,periods:1,resourceId:null,quantity:1,start};
-  const options=(change:Partial<CalendarCheck>={})=>checkCalendarAllocation(calendar,{...query,...change}).options;
+  // A new look at the calendar every time, because the tests change it in between.
+  const options=(change:Partial<CalendarCheck>={})=>checkCalendarAllocation({...calendar},{...query,...change}).options;
   const why=(change:Partial<CalendarCheck>={})=>calendarObstacle(calendar,{...query,...change});
   const event=(from:number,to:number,kind:CalendarEvent['kind']='confirmed'):CalendarEvent=>({
     id:randomUUID(),label:'Busy',quantity:1,bookingId:randomUUID(),serviceId:service.id,resourceId:resource.id,
@@ -402,5 +403,31 @@ describe('the time a booking really takes',()=>{
     expect(withOccupancy(f.calendar).events[0]!.end).toBe(at(150));
     f.calendar.events=[booking,taken];
     expect(withOccupancy(f.calendar).events).toEqual([{...booking,end:at(80)},taken]);
+  });
+});
+
+describe('many units and bookings',()=>{
+  /** A fleet with ten bookings for each car, from two days later on. Counts how often anything about a booking is looked up. */
+  function busy(cars:number){
+    const f=fixture(true);
+    let looks=0;
+    fleet(f,...Array.from({length:cars-1},(_,car)=>({name:'Car '+car,turnaroundMinutes:30})));
+    f.calendar.events=f.calendar.inventory.resources.flatMap(({id})=>Array.from({length:10}).flatMap((_,n)=>{
+      const booking={...f.event((n+2)*day,(n+3)*day),resourceId:null};
+      return [booking,{...booking,id:randomUUID(),kind:'assignment' as const,resourceId:id}];
+    })).map(event=>new Proxy(event,{get(target,key){looks++;return Reflect.get(target,key);}}));
+    return {...f,each(work:()=>unknown){looks=0;work();return looks/f.calendar.events.length;}};
+  }
+  it.each<[string,(f:Fixture)=>unknown]>([['a free time',f=>expect(f.why()).toBeNull()],['the time around them',f=>expect(withOccupancy(f.calendar).events[2]!.end).toBe(at(4*day))]])(
+    'take no more work each when there are more of them: %s',(_,work)=>{
+      const [few,many]=[busy(10),busy(40)].map(f=>f.each(()=>work(f)));
+      expect(many).toBeLessThan(few!*1.2);
+    });
+  it('are checked as a whole once for all questions about one calendar, and again for another one',()=>{
+    const f=busy(4),ask=(calendar:OwnerCalendar,minutes:number)=>checkCalendarAllocation(calendar,{serviceId:f.service.id,periods:1,resourceId:null,quantity:1,start:at(minutes)}).options.length;
+    expect(ask(f.calendar,0)).toBe(4);
+    expect(f.each(()=>expect([15,30,45].map(minutes=>ask(f.calendar,minutes))).toEqual([4,4,4]))).toBe(0);
+    const {events}=f.calendar,taken={...events[1]!,start:at(0),end:at(60)};
+    expect([ask({...f.calendar,events:[...events,taken]},0),ask(f.calendar,0)]).toEqual([3,4]);
   });
 });

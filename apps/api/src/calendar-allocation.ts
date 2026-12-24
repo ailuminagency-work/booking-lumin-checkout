@@ -89,7 +89,9 @@ function matchesResource(s:InventoryService,r:InventoryResource){
   return (s.resourceId===r.id||!!s.categoryId&&s.categoryId===r.categoryId)&&(!s.locationId||r.locationId===s.locationId);
 }
 
-function availableUnits(calendar:OwnerCalendar,s:InventoryService,policy:Policy,r:InventoryResource|null,start:string,end:string){
+/** `bound` are the bookings that have a unit. It is the same for every unit that is asked about. */
+function availableUnits(calendar:OwnerCalendar,s:InventoryService,policy:Policy,r:InventoryResource|null,start:string,end:string,
+  bound:ReadonlySet<string>){
   const hit=(e:CalendarEvent)=>counted(e)&&overlaps(e.start,e.end,start,end);
   const shared=s.mode==='SCHEDULED_CAPACITY',rental=s.mode==='DATE_RANGE_RESOURCE';
   const max=shared?Math.min(policy.capacity,s.capacity):policy.capacity;
@@ -101,13 +103,11 @@ function availableUnits(calendar:OwnerCalendar,s:InventoryService,policy:Policy,
     if(remaining<=0)return 0;
   }
   if(!r)return remaining;
-  const bound=new Set(calendar.events.filter(e=>e.resourceId&&counted(e)&&e.bookingId).map(e=>e.bookingId));
   const rows=calendar.events.filter(e=>{
-    if(!hit(e))return false;
-    if(e.resourceId)return e.resourceId===r.id;
+    if(e.resourceId)return e.resourceId===r.id&&hit(e);
     // Existing bookings without an allocation must not silently free a
     // mandatory resource. A missing category allocation cannot prove a unit.
-    if(e.bookingId&&bound.has(e.bookingId))return false;
+    if(e.bookingId&&bound.has(e.bookingId)||!hit(e))return false;
     const owner=calendar.inventory.services.find(item=>item.id===e.serviceId);
     return !!owner&&matchesResource(owner,r);
   });
@@ -157,8 +157,12 @@ function period(from:Wall,to:Wall):string{
   return first+', '+timeLabel(from.clock)+' to '+(end&&end+', ')+timeLabel(until);
 }
 
+/** What is on a calendar, with the times as numbers. Reading them again for every start time and unit takes longer than all the rest. */
+const timed=(calendar:OwnerCalendar)=>calendar.events.map(event=>
+  ({event,booking:event.bookingId??event.id,from:Date.parse(event.start),to:Date.parse(event.end)}));
+
 /** One walk through every rule. It says whether a request fits, and why not if it does not. */
-function prove(calendar:OwnerCalendar,q:CalendarCheck,service:InventoryService):{proof:CalendarProof;why:Why|null}{
+function prove(calendar:OwnerCalendar,q:CalendarCheck,service:InventoryService,events=timed(calendar)):{proof:CalendarProof;why:Why|null}{
   const asked=interval(q,service),{start,end}=asked,rental=service.rental,{inventory}=calendar;
   const proof:CalendarProof={tenantId:calendar.tenantId,serviceId:service.id,start:q.start,end:iso(end),quantity:q.quantity,
     periods:q.periods,revision:calendar.revision,inventoryRevision:calendar.inventory.revision,timezone:calendar.timezone,options:[]};
@@ -214,6 +218,12 @@ function prove(calendar:OwnerCalendar,q:CalendarCheck,service:InventoryService):
   const candidates:(InventoryResource|null)[]=resourceBound?
     inventory.resources.filter(r=>matchesResource(service,r)&&(!q.resourceId||q.resourceId===r.id)):
     q.resourceId?[]:[null];
+  // Only what touches this time can be in the way. A booking and the unit it has are two events that belong together.
+  const turnaroundMinutes=Math.max(service.turnaroundMinutes,...candidates.map(r=>r?.turnaroundMinutes??0));
+  const widest=occupancy(asked,policy,{...service,turnaroundMinutes},null),first=Date.parse(widest.occupiedStart),last=Date.parse(widest.occupiedEnd);
+  const touching=new Set(events.flatMap(({booking,from,to})=>from>last||to<first?[]:[booking]));
+  calendar={...calendar,events:events.flatMap(({event,booking})=>touching.has(booking)?[event]:[])};
+  const bound=new Set(calendar.events.flatMap(e=>e.resourceId&&counted(e)&&e.bookingId?[e.bookingId]:[]));
   // The higher the rule, the further a unit came. `own` reasons say nothing about the other units.
   const refused:{rule:number;own:boolean;unit:InventoryResource|null;why:Why}[]=[];
   for(const r of candidates){
@@ -251,12 +261,12 @@ function prove(calendar:OwnerCalendar,q:CalendarCheck,service:InventoryService):
         block.label+', '+period(clock.wall(Date.parse(block.start)),clock.wall(Date.parse(block.end)))+'.');
       continue;
     }
-    const remaining=availableUnits(calendar,service,policy,r,from,to);
+    const remaining=availableUnits(calendar,service,policy,r,from,to,bound);
     if(remaining>=units(service,q)){proof.options.push({...span,remaining});continue;}
     if(service.mode==='SCHEDULED_CAPACITY')refuse(6,false,()=>!remaining?'No places are left.':
       'Only '+remaining+(remaining===1?' place is':' places are')+' left.');
     // A unit that is free itself does not help when the offering takes no more bookings at once.
-    else if(!r||availableUnits(calendar,service,{...policy,capacity:Number.MAX_SAFE_INTEGER},r,from,to))
+    else if(!r||availableUnits(calendar,service,{...policy,capacity:Number.MAX_SAFE_INTEGER},r,from,to,bound))
       refuse(7,false,()=>name+' is fully booked then: '+policy.capacity+' of '+policy.capacity+' at the same time.');
     else refuse(6,true,()=>{
       const count=(list:(InventoryResource|null)[])=>list.reduce((sum,unit)=>sum+unit!.capacity,0),all=count(candidates);
@@ -288,12 +298,15 @@ export function calendarObstacle(calendar:OwnerCalendar,request:CalendarCheck):s
  * preparation, travel, cleaning and turnaround. The database adds that time only for its own check. This adds it to
  * a calendar that was read for the owner, so that both say the same about what is free. */
 export function withOccupancy(calendar:OwnerCalendar):OwnerCalendar{
+  const unitsOf=new Map<string,Set<string>>();
+  for(const {bookingId,resourceId} of calendar.events)
+    if(bookingId&&resourceId)unitsOf.set(bookingId,(unitsOf.get(bookingId)??new Set()).add(resourceId));
   return {...calendar,events:calendar.events.map(event=>{
     const service=calendar.inventory.services.find(s=>s.id===event.serviceId),policy=service&&calendarServicePolicy(calendar,service);
     // The row of an assigned unit has all of its time already.
     if(!policy||!event.bookingId||event.resourceId||!['held','pending','confirmed','completed'].includes(event.kind))return event;
-    const assigned=new Set(calendar.events.flatMap(e=>e.resourceId&&e.bookingId===event.bookingId?[e.resourceId]:[]));
-    const slowest=calendar.inventory.resources.filter(r=>assigned.size?assigned.has(r.id):matchesResource(service,r))
+    const assigned=unitsOf.get(event.bookingId);
+    const slowest=calendar.inventory.resources.filter(r=>assigned?assigned.has(r.id):matchesResource(service,r))
       .sort((a,b)=>b.turnaroundMinutes-a.turnaroundMinutes)[0]??null;
     const {occupiedStart,occupiedEnd}=occupancy({start:Date.parse(event.start),end:Date.parse(event.end)},policy,service,slowest);
     return {...event,start:occupiedStart,end:occupiedEnd};
@@ -312,24 +325,32 @@ export function calendarDepartures(calendar:OwnerCalendar,service:InventoryServi
   const d=new Date(date+'T00:00:00Z');
   const window=grid.special.find(w=>w.date===date)??grid.windows.find(w=>w.weekday===d.getUTCDay());
   if(!window)return [];
-  const result:CalendarProof[]=[],clock=localClock(calendar.timezone);
+  const result:CalendarProof[]=[],clock=localClock(calendar.timezone),events=timed(calendar);
   for(let m=window.startMinute;m<window.endMinute;m+=policy.slotIntervalMinutes){
     const time=localMinuteToUtcMs(calendar.timezone,d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),m);
     if(!Number.isFinite(time)||clock.wall(time).value!==d.getTime()+m*minute)continue;
     const q=CalendarCheck.parse({serviceId:service.id,start:iso(time),periods,quantity,resourceId:null});
-    const {proof}=prove(calendar,q,service);
+    const {proof}=prove(calendar,q,service,events);
     if(proof.options.length)result.push(CalendarProof.parse(proof));
   }
   return result;
 }
 
+/** What was found out about a calendar, null when it is not a valid one. Every start time and unit asks for the same one, and checking it takes long. */
+const checked=new WeakMap<OwnerCalendar,{calendar:OwnerCalendar;events:ReturnType<typeof timed>}|null>();
+/** A calendar that was asked about once must not be changed afterwards. Whoever needs another one makes a copy. */
 export function checkCalendarAllocation(input:OwnerCalendar,request:CalendarCheck):CalendarProof{
-  const current=OwnerCalendar.safeParse(input),query=CalendarCheck.safeParse(request);
+  const query=CalendarCheck.safeParse(request);
+  if(!checked.has(input)){
+    const {data}=OwnerCalendar.safeParse(input);
+    checked.set(input,data?{calendar:data,events:timed(data)}:null);
+  }
+  const current=checked.get(input);
   if(!query.success)throw new FlowError('INVALID_REQUEST');
-  if(!current.success)throw new FlowError('INTERNAL_ERROR');
-  const service=current.data.inventory.services.find(s=>s.id===query.data.serviceId);
+  if(!current)throw new FlowError('INTERNAL_ERROR');
+  const service=current.calendar.inventory.services.find(s=>s.id===query.data.serviceId);
   if(!service||service.mode==='RESERVATION_GROUP')throw new FlowError('NOT_AVAILABLE');
-  return CalendarProof.parse(prove(current.data,query.data,service).proof);
+  return CalendarProof.parse(prove(current.calendar,query.data,service,current.events).proof);
 }
 
 export type CalendarHold={

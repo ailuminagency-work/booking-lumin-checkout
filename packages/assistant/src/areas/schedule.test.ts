@@ -12,7 +12,7 @@ import {business as details} from './business';
 import {catalog} from './catalog';
 import {forms as formTools} from './forms';
 import {connectWebsite,firstForm,FIRST_PROFILE,publishForm,restoreForm,saveForm,serviceIn,styleWebsite} from './forms-core';
-import {canBeReturned,schedule} from './schedule';
+import {canBeReturned,fitsItsHours,schedule} from './schedule';
 
 // It is Thursday, December 24, 2026, 9:00 AM in New York.
 const TODAY='2026-12-24',FRIDAY='2026-12-25',SATURDAY='2026-12-26',MONDAY='2026-12-28',TUESDAY='2026-12-29';
@@ -56,6 +56,11 @@ function running(type:BusinessType):string{
   return service;
 }
 
+/** Gives a service or unit hours of its own, from Monday to Friday like those of the business unless others are given. */
+function keepsHours(targetId:string,startMinute=540,endMinute=1020,days=[1,2,3,4,5]){
+  const windows=days.map(weekday=>({weekday,startMinute,endMinute})),old=business.state.calendar.schedules.find(item=>item.targetId===targetId);
+  if(old)old.windows=windows;else business.state.calendar.schedules.push({scope:'resource',targetId,windows,special:[],policy:null});
+}
 const at=(local:string)=>toInstant(local,business.state.settings.timezone)!;
 const hours=(input:object)=>talk.use('propose_hours',input),close=(input:object)=>talk.use('propose_closure',input);
 const last=()=>talk.proposals.at(-1)!,card=()=>last().card;
@@ -91,16 +96,17 @@ describe('opening hours',()=>{
     const clean=OFFER.HOUSEKEEPING(),deep=business.addService({name:'Deep clean',durationMinutes:240});
     business.addService({name:'Old',active:false});
     const drafted=await hours({for:'business',days:WEEKDAYS,service_ids:['all']});
-    expect(drafted).toMatchObject({failed:false,next:'The booking form comes next: propose_booking_form.'});
+    expect(drafted).toMatchObject({failed:false,next:'Ask the owner how long the drive between two customers takes. It belongs in cleanup_minutes. '+
+      'The booking form comes next: propose_booking_form.'});
     expect(card()).toMatchObject({risk:'medium',warnings:[],title:'Opening hours: Monday to Friday 9:00 AM - 5:00 PM, Saturday and Sunday closed, '+
       'and booking rules of "Standard clean" and "Deep clean"'});
     expect(rows()).toEqual([...['Monday','Tuesday','Wednesday','Thursday','Friday'].map(day=>day+': - -> 9:00 AM - 5:00 PM'),'Saturday: - -> closed','Sunday: - -> closed']);
     expect(rows(1)).toEqual(['Opening hours: - -> the same as the business','Notice before a booking: - -> 2 hours','Can be booked ahead: - -> 60 days',
       'Start times: - -> every 30 minutes','Bookings at the same time: - -> 2','Preparation before: - -> none','Cleanup after: - -> none','Travel before and after: - -> none',
-      'Start times on Fri, Dec 25, 2026: - -> 9:00 AM to 3:00 PM, every 30 minutes']);
+      'Start times on Fri, Dec 25, 2026, as long as nothing is booked: - -> 9:00 AM to 3:00 PM, every 30 minutes']);
     expect(card().steps).toHaveLength(3);
     expect(card().consequences).toEqual(['New bookings then have to fit into these hours. Bookings you already have stay as they are.',
-      'Customers cannot book a service before its booking form is published.']);
+      'No time is kept free between two jobs, for example for the drive from one customer to the next.','Customers cannot book a service before its booking form is published.']);
     expect(await approve()).toMatchObject({outcome:'applied',message:expect.stringContaining('Opening hours: Monday to Friday 9:00 AM - 5:00 PM, Saturday and Sunday closed.')});
     expect(await offered(deep,FRIDAY)).toBe('09:00 09:30 10:00 10:30 11:00 11:30 12:00 12:30 13:00');
     expect(await offered(clean,SATURDAY)).toBe('');
@@ -110,7 +116,7 @@ describe('opening hours',()=>{
     await done(hours({for:'business',days:{saturday:'10:00-14:00'}}));
     expect(card().title).toBe('Opening hours: Saturday 10:00 AM - 2:00 PM');
     expect(rows()).toEqual(['Saturday: closed -> 10:00 AM - 2:00 PM',
-      'Start times on Sat, Dec 26, 2026: "Standard clean" none -> "Standard clean" 10:00 AM, 11:00 AM, 12:00 PM']);
+      'Start times on Sat, Dec 26, 2026, as long as nothing is booked: "Standard clean" none -> "Standard clean" 10:00 AM, 11:00 AM, 12:00 PM']);
     expect(saved('business')!.windows).toEqual([...before,{weekday:6,startMinute:600,endMinute:840}]);
     // A service without a week of its own opens with the business.
     expect(await offered(service,SATURDAY)).toBe('10:00 11:00 12:00');
@@ -129,7 +135,7 @@ describe('opening hours',()=>{
     expect([await offered(service,FRIDAY),await offered(service,MONDAY)]).toEqual(['09:00 10:00','09:00 10:00 11:00 12:00 13:00 14:00 15:00']);
     // Now it stays closed when the business opens on one more day, and the owner is told.
     await done(hours({for:'business',days:{saturday:'10:00-14:00'},special_dates:{'2026-12-27':'10:00-12:00'}}));
-    expect(card().consequences).toContain('"Standard clean" has its own hours and stays closed on Saturday and Sun, Dec 27, 2026.');
+    expect(card().consequences).toContain('The new hours add no start times for "Standard clean" on Saturday and Sun, Dec 27, 2026, because it has its own hours.');
     await done(hours({for:'services',service_ids:[service],days:Object.fromEntries(Object.keys(EVERY_DAY).map(day=>[day,'business hours']))}));
     expect(card().title).toBe('"Standard clean" follows the business hours again');
     expect(rows()).toContain('Friday: 9:00 AM - 12:00 PM -> business hours (9:00 AM - 5:00 PM)');
@@ -150,8 +156,47 @@ describe('opening hours',()=>{
     await done(hours({for:'units',unit_ids:[resourceId],days:{monday:'13:00-17:00'}}));
     expect(card().title).toBe('Hours of "Crew A": Monday 1:00 PM - 5:00 PM, Tuesday to Friday 9:00 AM - 5:00 PM, Saturday and Sunday closed');
     expect(rows()[0]).toBe('Monday: business hours (9:00 AM - 5:00 PM) -> 1:00 PM - 5:00 PM');
-    expect(rows().at(-1)).toBe('Start times on Mon, Dec 28, 2026: "Standard clean" 9:00 AM to 3:00 PM, every hour -> "Standard clean" 1:00 PM, 2:00 PM, 3:00 PM');
+    expect(rows().at(-1)).toBe('Start times on Mon, Dec 28, 2026, as long as nothing is booked: "Standard clean" 9:00 AM to 3:00 PM, every hour -> "Standard clean" 1:00 PM, 2:00 PM, 3:00 PM');
     expect([await offered(service,MONDAY),await offered(other,MONDAY)]).toEqual(['13:00 14:00 15:00','09:00 10:00 11:00 12:00 13:00 14:00 15:00']);
+  });
+  it('that bring nothing because a service or its units keep hours of their own say so, and whose they are',async()=>{
+    open();
+    const crew=business.addUnit({name:'Our team'}),ids=['Standard clean','Deep clean','Windows'].map(name=>business.addService({name,resourceId:crew}));
+    business.openWeekdays(...ids);
+    const said=async(input:object)=>{expect(await hours(input)).toMatchObject({failed:false});talk.reject(talk.proposals.length);return card().consequences.filter(line=>line.startsWith('The new hours add no'));};
+    const longer={for:'business',days:{monday:'09:00-20:00',saturday:'10:00-14:00'}},none=(who:string,why:string,days='Monday and Saturday')=>'The new hours add no start times for '+who+' on '+days+', because '+why+' own hours.';
+    expect(await said(longer)).toEqual([]);
+    keepsHours(ids[1]!);keepsHours(ids[2]!);
+    expect(await said(longer)).toEqual([none('"Deep clean" and "Windows"','they have their')]);
+    keepsHours(ids[2]!,540,1020,[]);
+    keepsHours(crew);
+    const team='"Our team" has its';
+    expect(await said(longer)).toEqual([none('"Standard clean" and "Windows"',team),none('"Deep clean"','it and "Our team" have their')]);
+    expect(await said({for:'business',special_dates:{'2026-12-27':'10:00-14:00'}})).toEqual([none('"Standard clean" and "Windows"',team,'Sun, Dec 27, 2026'),none('"Deep clean"','it and "Our team" have their','Sun, Dec 27, 2026')]);
+    // New rules bring new start times, but the hours still do not.
+    expect(await said({...longer,service_ids:[ids[0]],start_every_minutes:30})).toContain(none('"Standard clean" and "Windows"',team));
+    // The service opens on a day on which only its crew is off.
+    await done(hours({for:'business',days:{saturday:'10:00-14:00'}}));
+    expect(await said({for:'services',service_ids:[ids[1]],days:{saturday:'10:00-14:00'}})).toEqual([none('"Deep clean"',team,'Saturday')]);
+    // The crew would be there, but half an hour more is too short for another start. And a second crew without hours of its own could come.
+    keepsHours(crew,480,1200,[1,2,3,4,5,6]);
+    expect(await said({for:'business',days:{monday:'09:00-17:30'}})).toEqual([]);
+    keepsHours(crew);
+    const categoryId=business.addCategory('Crews');
+    business.state.inventory.resources[0]!.categoryId=categoryId;
+    business.addUnit({name:'Second team',categoryId});
+    Object.assign(business.state.inventory.services[0]!,{resourceId:null,categoryId});
+    expect(await said({for:'business',days:{monday:'09:00-20:00'}})).toEqual([none('"Deep clean"','it and "Our team" have their','Monday'),none('"Windows"',team,'Monday')]);
+  });
+  it('of a new business are never only the days on which it is closed',async()=>{
+    open();
+    for(const days of [{sunday:'closed'},{saturday:'closed',sunday:'closed'}])
+      expect(await hours({for:'business',days})).toMatchObject(refusal('The business has no opening hours yet, so this alone would close it on every day. Ask the owner when it is open'));
+    // It may open on single dates alone, and once it has hours all of its days can close.
+    await done(hours({for:'business',special_dates:{'2026-12-31':'09:00-13:00'}}));
+    expect(await hours({for:'business',days:{sunday:'closed'}})).toMatchObject(refusal('no opening hours yet'));
+    running('HOUSEKEEPING');
+    expect(await hours({for:'business',days:Object.fromEntries(Object.keys(WEEKDAYS).map(day=>[day,'closed']))})).toMatchObject({failed:false});
   });
   it.each<[BusinessType,string,string|null,string]>([
     ['HOUSEKEEPING','Start times: - -> every 30 minutes','Bookings at the same time: - -> 2','09:00 09:30 10:00 10:30 11:00 11:30 12:00 12:30 13:00 13:30 14:00 14:30 15:00'],
@@ -169,6 +214,9 @@ describe('opening hours',()=>{
     expect(rows(1).filter(row=>/at the same time/.test(row))).toEqual(atOnce?[atOnce]:[]);
     expect(card().consequences.some(line=>line.startsWith('For rentals these are the hours for pickup and return.'))).toBe(!atOnce);
     expect(await offered(service,MONDAY)).toBe(starts);
+    // The model leaves out what the owner did not say, because it knows these.
+    const {description}=schedule.tools.find(tool=>tool.name==='propose_hours')!;
+    expect(description).toContain('2 hours notice, 60 days ahead, a start every 30 minutes (rentals and tours every hour) and no time around it');
   });
   it('start with the values the owner has saved, and with what the owner says now',async()=>{
     open('HOUSEKEEPING',{defaults:{leadTimeMinutes:1440,horizonDays:30,slotIntervalMinutes:15}});
@@ -178,18 +226,18 @@ describe('opening hours',()=>{
     // A rule that is changed later leaves the others alone.
     await done(hours({for:'services',service_ids:['all'],notice:'none',cleanup_minutes:10}));
     expect(rows()).toEqual(['Notice before a booking: 1 day -> none','Cleanup after: none -> 10 minutes',
-      'Start times on Fri, Dec 25, 2026: 9:15 AM to 3:00 PM, every 15 minutes -> 9:15 AM to 2:45 PM, every 15 minutes']);
+      'Start times on Fri, Dec 25, 2026, as long as nothing is booked: 9:15 AM to 3:00 PM, every 15 minutes -> 9:15 AM to 2:45 PM, every 15 minutes']);
     expect(card().consequences).toEqual(['This counts for new bookings. Bookings you already have stay as they are.']);
     expect(saved('service',service)!.policy).toMatchObject({leadTimeMinutes:0,horizonDays:90,prepMinutes:15,cleanupMinutes:10});
   });
   it('show start times on a day that can still be booked',async()=>{
     running('HOUSEKEEPING');
     await hours({for:'services',service_ids:['all'],notice:'3 days',start_every_minutes:120});
-    expect(rows().at(-1)).toBe('Start times on Mon, Dec 28, 2026: 9:00 AM to 3:00 PM, every hour -> 9:00 AM, 11:00 AM, 1:00 PM, 3:00 PM');
+    expect(rows().at(-1)).toBe('Start times on Mon, Dec 28, 2026, as long as nothing is booked: 9:00 AM to 3:00 PM, every hour -> 9:00 AM, 11:00 AM, 1:00 PM, 3:00 PM');
     talk.reject(1);
     await done(close({what:'business',from:FRIDAY,to:MONDAY}));
     await hours({for:'services',service_ids:['all'],start_every_minutes:120});
-    expect(rows().at(-1)).toMatch(/^Start times on Tue, Dec 29, 2026: /);
+    expect(rows().at(-1)).toMatch(/^Start times on Tue, Dec 29, 2026, as long as nothing is booked: /);
   });
   it.each([['90 minutes',90],['2 hours',120],['1 day and 12 hours',2160],['3 days',4320],['1 week',10080],['none',0],['0',0]])('understand the notice "%s"',async(notice,minutes)=>{
     const service=running('HOUSEKEEPING');
@@ -200,9 +248,63 @@ describe('opening hours',()=>{
     const service=running('VEHICLE_RENTAL');
     await done(hours({for:'business',days:{wednesday:'closed'}}));
     expect(card().consequences[1]).toBe('For rentals these are the hours for pickup and return. On a closed day nothing is picked up or returned, but a rental can run over it.');
-    expect(rows()[1]).toBe('Pickup times on Wed, Dec 30, 2026: "Compact car" 9:00 AM to 4:00 PM, every hour -> "Compact car" none');
+    expect(rows()[1]).toBe('Pickup times on Wed, Dec 30, 2026, as long as nothing is booked: "Compact car" 9:00 AM to 4:00 PM, every hour -> "Compact car" none');
     expect([await offered(service,TUESDAY,1),await offered(service,TUESDAY,2)]).toEqual(['','09:00 10:00 11:00 12:00 13:00 14:00 15:00 16:00']);
   });
+  it('say from which days on a rental has to stay out longer, once and only when that is new',async()=>{
+    open('EVENT_RENTAL');
+    const tent=rental('Tent',{kind:'equipment'}),stage=rental('Stage',{kind:'equipment'},{minPeriods:2}),week={...WEEKDAYS,saturday:'09:00-17:00'};
+    const {locationId,categoryId}=business.state.inventory.services[0]!;
+    const hourly=business.addService({name:'Grill',mode:'DATE_RANGE_RESOURCE',durationMinutes:60,locationId,categoryId,rental:{periodMinutes:60,minPeriods:2,maxPeriods:8,depositAmount:0}});
+    const said=async(input:object)=>{await done(hours(input));return card().consequences.filter(line=>line.includes('picked up on'));};
+    expect(await said({for:'business',days:week,service_ids:['all']})).toEqual(['"Tent" cannot be picked up on Saturday for less than 2 days, because Sunday is closed.',
+      '"Stage" cannot be picked up on Friday for less than 3 days, because Sunday is closed.']);
+    expect([await offered(tent,SATURDAY,1),await offered(tent,SATURDAY,2)]).toEqual(['','09:00 10:00 11:00 12:00 13:00 14:00 15:00 16:00']);
+    expect([await offered(stage,FRIDAY,2),await offered(stage,FRIDAY,3)]).toEqual(['','09:00 10:00 11:00 12:00 13:00 14:00 15:00 16:00']);
+    expect(await offered(hourly,SATURDAY,2)).not.toBe('');
+    // Nothing about it changes with other hours on Tuesday or for one date. With a day less it does.
+    expect(await said({for:'business',days:{tuesday:'10:00-17:00'},special_dates:{'2026-12-31':'09:00-12:00'}})).toEqual([]);
+    expect(await said({for:'business',days:{saturday:'closed'}})).toEqual(['"Tent" cannot be picked up on Friday for less than 3 days, because Saturday and Sunday are closed.',
+      '"Stage" cannot be picked up on Thursday for less than 4 days and on Friday for less than 3 days, because Saturday and Sunday are closed.']);
+    // What is never rented for that long cannot be picked up on that day at all.
+    const chairs=rental('Chairs',{kind:'equipment'}),arch=rental('Arch',{kind:'equipment'},{maxPeriods:2});
+    expect(await said({for:'services',service_ids:[arch]})).toEqual(['"Arch" cannot be picked up on Friday, because Saturday and Sunday are closed.']);
+    // A new rental learns it with its rules, and one that is closed itself on a day as well.
+    expect(await said({for:'services',service_ids:[chairs]})).toEqual(['"Chairs" cannot be picked up on Friday for less than 3 days, because Saturday and Sunday are closed.']);
+    expect(await said({for:'services',service_ids:[chairs],days:{wednesday:'closed'}})).toEqual([
+      '"Chairs" cannot be picked up on Tuesday for less than 2 days and on Friday for less than 3 days, because Wednesday, Saturday and Sunday are closed.']);
+  });
+});
+
+it('goes with the hours of a crew that would have made it useless, and names both when only together they are in the way',async()=>{
+  open();
+  const crew=business.addUnit({name:'Our team'}),service=business.addService({name:'Standard clean',resourceId:crew});
+  business.openWeekdays(service);
+  await hours({for:'units',unit_ids:[crew],days:{...WEEKDAYS,monday:'10:00-17:00'}});
+  await hours({for:'business',days:{friday:'09:00-20:00'}});
+  expect(card().consequences.join(' ')).toContain('The new hours add no start times for "Standard clean" on Friday, because "Our team" has its own hours.');
+  await talk.reject(1);
+  expect(talk.proposal(2).status).toBe('withdrawn');
+  // The service would be there in the evening and its team in the morning, but never both.
+  keepsHours(service,540,1200);
+  keepsHours(crew,420,1020);
+  await hours({for:'business',days:{friday:'07:00-20:00'}});
+  expect(card().consequences.join(' ')).toContain('because it and "Our team" have their own hours.');
+});
+it('goes with the days that another card would have opened, when it says how long a rental has to stay out',async()=>{
+  open('EVENT_RENTAL');
+  rental('Tent',{kind:'equipment'});
+  await done(hours({for:'business',days:{...WEEKDAYS,friday:'closed'},service_ids:['all']}));
+  await hours({for:'business',days:{saturday:'09:00-17:00'}});
+  await hours({for:'business',days:{friday:'09:00-12:00'}});
+  expect(card().consequences.join(' ')).toContain('"Tent" cannot be picked up on Saturday for less than 2 days, because Sunday is closed.');
+  await talk.reject(2);
+  expect(talk.proposal(3).status).toBe('withdrawn');
+  // Other hours on a day that is open anyway make no difference.
+  await hours({for:'business',days:{monday:'10:00-17:00'}});
+  await hours({for:'business',days:{friday:'09:00-12:00'}});
+  await talk.reject(4);
+  expect(talk.proposal(5).status).toBe('waiting');
 });
 
 describe('the rules of a new service',()=>{
@@ -221,6 +323,25 @@ describe('the rules of a new service',()=>{
     await done(hours({for:'services',service_ids:[other],cleanup_minutes:0,notice:'3 hours'}));
     expect(saved('service',other)!.policy).toMatchObject({leadTimeMinutes:180,cleanupMinutes:0,slotIntervalMinutes:60});
   });
+  it('take how many at once from those that use the same units, and otherwise from the units',async()=>{
+    open();
+    const categoryId=business.addCategory('Crews'),van=business.addUnit({name:'Van',mode:'pooled',capacity:4}),add=(name:string,over:object={categoryId})=>business.addService({name,...over});
+    for(const name of ['Crew 1','Crew 2','Crew 3'])business.addUnit({name,categoryId});
+    const atOnce=async(id:string)=>{await done(hours({for:'services',service_ids:[id]}));return saved('service',id)!.policy!.capacity;};
+    const [first,second,move]=[add('Standard clean'),add('Deep clean'),add('Move',{resourceId:van})];
+    business.openWeekdays(first,second,move);
+    rules(move,{capacity:3});
+    expect(await atOnce(add('Windows'))).toBe(1);
+    // The others of the same crews differ.
+    rules(second,{capacity:2});
+    expect(await atOnce(add('Ovens'))).toBe(3);
+    expect(await atOnce(add('Piano',{resourceId:van}))).toBe(3);
+    // Never more than its own limit, and a crew that is switched off does no work.
+    business.state.calendar.schedules.splice(1);
+    business.state.inventory.resources.find(({name})=>name==='Crew 3')!.active=false;
+    expect(await atOnce(add('Garage'))).toBe(2);
+    expect(await hours({for:'services',service_ids:[add('Roof')],at_the_same_time:3})).toMatchObject(refusal('"Roof" can take at most 2 at the same time because of the units it uses'));
+  });
   it('come neither from another sort of offer nor from the timetable of another tour',async()=>{
     const tour=running('TOURS_EXPERIENCES'),scooter=rental('Scooter',{kind:'atv'});
     rules(tour,{leadTimeMinutes:2880,slotIntervalMinutes:240,cleanupMinutes:15});
@@ -237,7 +358,7 @@ describe('single dates',()=>{
     await done(hours({for:'business',special_dates:{'2026-12-31':'09:00-13:00','2027-01-02':'10:00-12:00'}}));
     expect(card().title).toBe('Special hours on Thu, Dec 31, 2026 and Sat, Jan 2, 2027');
     expect(rows()).toEqual(['Special hours on Thu, Dec 31, 2026: - -> 9:00 AM - 1:00 PM','Special hours on Sat, Jan 2, 2027: - -> 10:00 AM - 12:00 PM',
-      'Start times on Thu, Dec 31, 2026: "Standard clean" 9:00 AM to 3:00 PM, every hour -> "Standard clean" 9:00 AM, 10:00 AM, 11:00 AM']);
+      'Start times on Thu, Dec 31, 2026, as long as nothing is booked: "Standard clean" 9:00 AM to 3:00 PM, every hour -> "Standard clean" 9:00 AM, 10:00 AM, 11:00 AM']);
     expect([await offered(service,'2026-12-31'),await offered(service,'2027-01-02')]).toEqual(['09:00 10:00 11:00','10:00']);
     expect(saved('business')!.windows).toHaveLength(5);
     await done(hours({for:'business',special_dates:{'2026-12-31':'remove'}}));
@@ -296,7 +417,7 @@ describe('departures',()=>{
     await done(hours({for:'services',service_ids:[service],departures,...rules}));
     const exact=[...departures].sort();
     for(const date of [FRIDAY,SATURDAY,MONDAY])expect(await offered(service,date)).toBe(exact.join(' '));
-    expect(rows().at(-1)).toMatch(/^Start times on Fri, Dec 25, 2026: 8:00 AM to \d:00 PM, every hour -> /);
+    expect(rows().at(-1)).toMatch(/^Start times on Fri, Dec 25, 2026, as long as nothing is booked: 8:00 AM to \d:00 PM, every hour -> /);
     expect(rows().at(-1)!.endsWith(' -> '+exact.map(time=>timeLabel(toMinute(time))).join(', '))).toBe(true);
   });
   it('can be at midnight when the business is open then',async()=>{
@@ -314,6 +435,37 @@ describe('departures',()=>{
     expect(rows()).not.toContain('Opening hours: - -> the same as the business');
     expect([await offered(service,FRIDAY),await offered(service,SATURDAY)]).toEqual(['','10:00 14:00']);
   });
+  it('of a tour that leaves once a day read like that, and stay when the business opens longer',async()=>{
+    open('TOURS_EXPERIENCES');
+    const service=OFFER.TOURS_EXPERIENCES(),days=Object.fromEntries(Object.keys(EVERY_DAY).map(day=>[day,'16:00-19:00']));
+    await done(hours({for:'business',days,service_ids:['all'],departures:['16:00']}));
+    expect(rows(1)).toEqual(expect.arrayContaining(['Monday: - -> 4:00 PM - 7:00 PM','Start times: - -> once a day','Start times on Fri, Dec 25, 2026, as long as nothing is booked: - -> 4:00 PM']));
+    expect(rows(1).join()).not.toMatch(/every hour|the same as the business/);
+    await done(hours({for:'business',days:{monday:'10:00-20:00'}}));
+    expect(await offered(service,MONDAY)).toBe('16:00');
+    // With time before the trip the server needs a distance, which says nothing to anybody.
+    business.state.calendar.schedules=business.state.calendar.schedules.filter(({scope})=>scope==='business');
+    await done(hours({for:'services',service_ids:[service],departures:['16:30'],departure_days:['monday'],prep_minutes:30}));
+    expect(rows()).toEqual(expect.arrayContaining(['Monday: - -> 4:00 PM - 7:30 PM','Start times: - -> once a day, at 4:30 PM']));
+    expect(last().receipt!.lines[0]).toContain('Start times: once a day, at 4:30 PM.');
+    expect(await offered(service,MONDAY)).toBe('16:30');
+  });
+  it('of a single departure end when the service opens for whole days, and other services do not take them over',async()=>{
+    open('TOURS_EXPERIENCES');
+    const cruise=OFFER.TOURS_EXPERIENCES(),boat=business.state.inventory.resources[0]!.id,seats=()=>saved('service',late)!.policy!.capacity;
+    Object.assign(business.state.inventory.services[0]!,{capacity:8});
+    await done(hours({for:'business',days:EVERY_DAY,service_ids:[cruise],departures:['10:00']}));
+    const charter=business.addService({name:'Charter',mode:'EXCLUSIVE_RESOURCE_SLOT',capacity:6,resourceId:business.addUnit({name:'Swift',kind:'vessel'})});
+    const late=business.addService({name:'Snorkel tour',mode:'SCHEDULED_CAPACITY',capacity:12,resourceId:boat});
+    await done(hours({for:'services',service_ids:[charter]}));
+    expect(rows()).toContain('Start times: - -> every hour');
+    // The places of a tour come from its own guest limit and the boat, not from another tour.
+    await done(hours({for:'services',service_ids:[late],departures:['14:00']}));
+    expect(seats()).toBe(12);
+    await done(hours({for:'services',service_ids:[cruise],days:Object.fromEntries(Object.keys(EVERY_DAY).map(day=>[day,'business hours']))}));
+    expect(rows()).toEqual(expect.arrayContaining(['Start times: once a day -> every hour','Start times on Fri, Dec 25, 2026, as long as nothing is booked: 10:00 AM -> 9:00 AM, 10:00 AM, 11:00 AM, 12:00 PM, 1:00 PM, 2:00 PM']));
+    expect(await offered(cruise,MONDAY)).toBe('09:00 10:00 11:00 12:00 13:00 14:00');
+  });
   it('can be set in the same call as the opening hours of a new business',async()=>{
     open('TOURS_EXPERIENCES');
     const service=OFFER.TOURS_EXPERIENCES(),call={for:'business',service_ids:['all'],departures:['10:00','14:00']};
@@ -328,7 +480,7 @@ describe('departures',()=>{
     await done(hours({for:'business',days:{monday:'09:00-17:00'},service_ids:[service],departures:['10:00','14:00']}));
     expect(rows(0)).toEqual(['Monday: closed -> 9:00 AM - 5:00 PM']);
     expect(card().steps).toHaveLength(1);
-    expect(card().consequences).toContain('"Sunset tour" has its own hours and stays closed on Monday.');
+    expect(card().consequences).toContain('The new hours add no start times for "Sunset tour" on Monday, because it has its own hours.');
   });
   it('are asked for when guests could book trips that overlap on the same boat',async()=>{
     open('TOURS_EXPERIENCES');
@@ -422,7 +574,7 @@ describe('departures',()=>{
     // The two only meet on Saturdays, although the card shows the start times of Friday.
     expect(await leave(snorkel,['08:00'],{departure_days:['saturday']})).toEqual([]);
     expect(await leave(round,['09:00'])).toEqual([other]);
-    expect(rows().at(-1)).toBe('Start times on Fri, Dec 25, 2026: 1:00 PM -> 9:00 AM');
+    expect(rows().at(-1)).toBe('Start times on Fri, Dec 25, 2026, as long as nothing is booked: 1:00 PM -> 9:00 AM');
     // Another boat, or one of them switched off.
     business.state.inventory.services[1]!.active=false;
     expect(await leave(snorkel,['09:00'],{departure_days:['saturday']})).toEqual([]);
@@ -445,7 +597,7 @@ describe('departures',()=>{
     const service=tour();
     await done(hours({for:'services',service_ids:[service],departures:['10:00','14:00']}));
     const drafted=await hours({for:'services',service_ids:[service],cleanup_minutes:30,ref:'clean'});
-    expect(rows()).toEqual(['Cleanup after: none -> 30 minutes','Start times on Fri, Dec 25, 2026: 10:00 AM, 2:00 PM -> 10:00 AM']);
+    expect(rows()).toEqual(['Cleanup after: none -> 30 minutes','Start times on Fri, Dec 25, 2026, as long as nothing is booked: 10:00 AM, 2:00 PM -> 10:00 AM']);
     expect(drafted.next).toContain('replace this proposal by one that also has departures ["10:00","14:00"]');
     await done(hours({for:'services',service_ids:[service],cleanup_minutes:30,departures:['10:00','14:00'],ref:'clean'}));
     expect(await offered(service,FRIDAY)).toBe('10:00 14:00');
@@ -453,6 +605,9 @@ describe('departures',()=>{
   it.each<[string,object,string]>([
     ['after closing time',{departures:['10:00','18:00']},'These departures need 10:00 AM - 9:00 PM. On Monday the business is only open 8:00 AM - 8:00 PM.'],
     ['past midnight',{departures:['22:00']},'Trips that run past midnight cannot be offered this way.'],
+    ['before anybody can prepare them',{departures:['00:15'],prep_minutes:30},'do not fit into one day together with 3 hours for the trip and the time around it'],
+    ['with time before them when they are further apart than the first is from midnight',{departures:['08:00','17:00'],prep_minutes:30},
+      'Departures this far apart cannot have time before the trip, because start times are counted from opening. Put that time into cleanup_minutes, or make a second service for one of the departures.'],
     ['in the wrong format',{departures:['10am']},'Write departures like 09:30, not "10am".'],
     ['together with hours',{departures:['10:00'],days:{monday:'09:00-17:00'}},'Give Monday either hours in days or departures, not both.'],
     ['together with a distance',{departures:['10:00'],start_every_minutes:60},'Leave out start_every_minutes.'],
@@ -588,6 +743,99 @@ describe('bookings that are in the way',()=>{
   });
 });
 
+describe('a business that is closed for months',()=>{
+  const season=(from=FRIDAY,to='2027-03-31')=>done(close({what:'business',from,to,label:'Winter break',vehicles_may_stay_out:false}));
+  it('is still told that trips overlap for one boat, by the card for hours and by the one for a longer tour',async()=>{
+    open('TOURS_EXPERIENCES');
+    const service=OFFER.TOURS_EXPERIENCES(),setup={for:'business',days:EVERY_DAY,service_ids:['all'],book_ahead_days:180};
+    talk=new PracticeConversation(business,[schedule,catalog]);
+    await season();
+    const drafted=await hours({...setup,start_every_minutes:60});
+    expect(card().warnings).toEqual([expect.stringMatching(/^"Sunset tour" can start every hour, but takes 3 hours\. While seats are free, guests can book start times that overlap/)]);
+    expect(drafted.next).toContain('Ask the owner when "Sunset tour" leaves');
+    // The start times on the card are those of the first day that is open.
+    expect(rows(1).at(-1)).toBe('Start times on Thu, Apr 1, 2027, as long as nothing is booked: - -> 9:00 AM, 10:00 AM, 11:00 AM, 12:00 PM, 1:00 PM, 2:00 PM');
+    talk.reject(talk.proposals.length);
+    await done(hours({...setup,start_every_minutes:180}));
+    expect(card().warnings).toEqual([]);
+    const result=await talk.use('propose_service_changes',{changes:[{service_id:service,duration_minutes:240}]});
+    expect(card().warnings).toEqual(['Trips of "Sunset tour" then overlap, for the same boat or guide. While seats are free, guests can still book them.']);
+    expect(result.next).toContain('Until now it could start at ["09:00","12:00"].');
+  });
+  it('is not told that something can never be booked, and neither is one that only opens on single dates',async()=>{
+    const service=running('HOUSEKEEPING');
+    await season();
+    await hours({for:'services',service_ids:[service],notice:'1 day',book_ahead_days:180});
+    expect(card().warnings).toEqual([]);
+    open('EVENT_RENTAL');
+    const tent=rental('Tent',{kind:'equipment'}),dates={'2027-07-03':'10:00-18:00','2027-07-04':'10:00-18:00'};
+    await done(hours({for:'business',special_dates:dates,service_ids:[tent],book_ahead_days:300}));
+    expect(card().warnings).toEqual([]);
+    const fits=async()=>{const calendar=await business.port().calendar!.read(null,1);return fitsItsHours(calendar,calendar.inventory.services[0]!);};
+    expect(await fits()).toBe(true);
+    // Nobody can bring it back when only one of the dates is left, and no closure is to blame.
+    await season('2027-07-01','2027-07-31');
+    await hours({for:'business',special_dates:{'2027-07-04':'remove'}});
+    expect(card().warnings).toEqual([expect.stringMatching(/^With these hours "Tent" cannot be booked at all\. (?!.*Winter)/)]);
+    business.state.calendar.schedules[0]!.special.pop();
+    expect(await fits()).toBe(false);
+  });
+});
+
+describe('a change of services or units',()=>{
+  /** What the card says about start times, whatever else is on it. */
+  async function warned(tool:string,change:object){
+    expect(await talk.use(tool,{changes:[change]})).toMatchObject({failed:false});
+    talk.reject(talk.proposals.length);
+    return card().warnings.filter(line=>/ then /.test(line));
+  }
+  const never=(name:string,why='no longer fits into its hours')=>'"'+name+'" then '+why+', so nobody can book it.';
+  function start(type:BusinessType){open(type);talk=new PracticeConversation(business,[schedule,catalog]);}
+  it('names a rental that nobody could bring back any more, and none that nobody could before',async()=>{
+    start('EVENT_RENTAL');
+    const service_id=rental('Tent',{kind:'equipment'},{maxPeriods:7});
+    business.openWeekdays(service_id);
+    business.state.calendar.schedules[0]!.windows=[1,5].map(weekday=>({weekday,startMinute:540,endMinute:1020}));
+    const terms=(rent:object)=>warned('propose_service_changes',{service_id,rental:rent});
+    expect([await terms({maximum:2}),await terms({maximum:3}),await terms({deposit:'50'})]).toEqual([[never('Tent')],[],[]]);
+    business.state.inventory.services[0]!.rental!.maxPeriods=1;
+    expect(await terms({maximum:2})).toEqual([]);
+    // Switched on again it is worth a word.
+    business.state.inventory.services[0]!.active=false;
+    expect(await warned('propose_service_changes',{service_id,active:true})).toEqual([never('Tent','does not fit into its hours')]);
+  });
+  it('names the start times that are lost with a crew, and who is left',async()=>{
+    start('HOUSEKEEPING');
+    const categoryId=business.addCategory('Crews'),[team,morning]=['Our team','Morning team'].map(name=>business.addUnit({name,categoryId})),service=business.addService({categoryId});
+    business.openWeekdays(service);
+    keepsHours(morning!,540,720);
+    const lost='"Standard clean" can then no longer start at 11:00 AM, 12:00 PM, 1:00 PM, 2:00 PM and 3:00 PM, because "Morning team" has its own hours.';
+    expect([await warned('propose_unit_changes',{unit_id:team,active:false}),await warned('propose_unit_changes',{unit_id:team,maintenance:true}),
+      await warned('propose_unit_changes',{unit_id:morning,active:false}),await warned('propose_unit_changes',{unit_id:team,name:'Red team'})]).toEqual([[lost],[lost],[],[]]);
+    business.state.inventory.services[0]!.durationMinutes=240;
+    expect(await warned('propose_unit_changes',{unit_id:team,active:false})).toEqual([never('Standard clean','no longer fits into the hours of "Morning team"')]);
+    // Nobody can book it while the only crew is away, so nothing is lost when that one comes back with its short hours.
+    Object.assign(business.state.inventory.services[0]!,{durationMinutes:120,categoryId:null,resourceId:morning});
+    business.state.inventory.resources[1]!.maintenance=true;
+    expect(await warned('propose_unit_changes',{unit_id:morning,maintenance:false})).toEqual([]);
+  });
+  it('names what does not fit into the hours when it is switched on, or lost its boat to another one on some days',async()=>{
+    start('HOUSEKEEPING');
+    const service_id=business.addService({name:'Move-out clean',durationMinutes:480,active:false});
+    business.openWeekdays(service_id);
+    expect(await warned('propose_service_changes',{service_id,active:true})).toEqual([]);
+    business.state.calendar.schedules[0]!.windows.forEach(window=>{window.endMinute=780;});
+    expect(await warned('propose_service_changes',{service_id,active:true})).toEqual([never('Move-out clean','does not fit into its hours')]);
+    start('TOURS_EXPERIENCES');
+    const tour=OFFER.TOURS_EXPERIENCES(),old=business.addUnit({name:'Old boat',kind:'vessel',mode:'pooled',capacity:12});
+    business.openWeekdays(tour);
+    keepsHours(old,540,720,[1,2]);
+    business.state.calendar.schedules[1]!.policy!.slotIntervalMinutes=240;
+    expect(await warned('propose_service_changes',{service_id:tour,unit_id:old})).toEqual(
+      ['"Sunset tour" can then no longer start at 9:00 AM on Wednesdays, Thursdays and Fridays and 1:00 PM, because "Old boat" has its own hours.']);
+  });
+});
+
 describe('a proposal for hours',()=>{
   it('is outdated when somebody has changed the same day in the meantime, and only then',async()=>{
     running('HOUSEKEEPING');
@@ -624,7 +872,7 @@ describe('a proposal for hours',()=>{
     const every=(id:string,start_every_minutes:number)=>hours({for:'services',service_ids:[id],start_every_minutes});
     expect(await hours({for:'units',unit_ids:[crew],days:{friday:'12:00-17:00'}})).not.toHaveProperty('decidedAfter');
     expect(await every(service,30)).toMatchObject({decidedAfter:[1]});
-    expect(rows().at(-1)).toBe('Start times on Fri, Dec 25, 2026: 12:00 PM, 1:00 PM, 2:00 PM, 3:00 PM -> 12:00 PM to 3:00 PM, every 30 minutes');
+    expect(rows().at(-1)).toBe('Start times on Fri, Dec 25, 2026, as long as nothing is booked: 12:00 PM, 1:00 PM, 2:00 PM, 3:00 PM -> 12:00 PM to 3:00 PM, every 30 minutes');
     // The rules of one service have nothing to do with another one. The hours of the business show both.
     expect(await every(other,30)).toMatchObject({decidedAfter:[1]});
     expect(await hours({for:'business',days:{friday:'09:00-14:00'}})).toMatchObject({decidedAfter:[1,2,3]});
@@ -639,7 +887,7 @@ describe('a proposal for hours',()=>{
   it('with start times on its card is outdated when the business opens differently on that day, and only then',async()=>{
     const service=running('HOUSEKEEPING'),shop=saved('business')!;
     await hours({for:'services',service_ids:[service],start_every_minutes:120});
-    expect(rows()[1]).toBe('Start times on Fri, Dec 25, 2026: 9:00 AM to 3:00 PM, every hour -> 9:00 AM, 11:00 AM, 1:00 PM, 3:00 PM');
+    expect(rows()[1]).toBe('Start times on Fri, Dec 25, 2026, as long as nothing is booked: 9:00 AM to 3:00 PM, every hour -> 9:00 AM, 11:00 AM, 1:00 PM, 3:00 PM');
     shop.windows[0]!.endMinute=900;
     expect(await approve()).toMatchObject({outcome:'applied'});
     await hours({for:'services',service_ids:[service],start_every_minutes:60});
@@ -648,7 +896,7 @@ describe('a proposal for hours',()=>{
     // Other hours that wait are decided first, because its start times count on them.
     await hours({for:'business',days:{friday:'09:00-13:00'}});
     await hours({for:'services',service_ids:[service],start_every_minutes:60});
-    expect(rows()[1]).toBe('Start times on Fri, Dec 25, 2026: 9:00 AM, 11:00 AM -> 9:00 AM, 10:00 AM, 11:00 AM');
+    expect(rows()[1]).toBe('Start times on Fri, Dec 25, 2026, as long as nothing is booked: 9:00 AM, 11:00 AM -> 9:00 AM, 10:00 AM, 11:00 AM');
     expect(await talk.approve(4)).toMatchObject({outcome:'blocked'});
   });
   it('waits while a customer is in the middle of a checkout',async()=>{
@@ -724,11 +972,11 @@ describe('a proposal for hours',()=>{
     expect(await offer({price:'120'})).toMatchObject({alsoTakenBack:[3]});
     await rules();
     expect(rows()).toContain('Bookings at the same time: - -> 3');
-    expect(rows().at(-1)).toBe('Start times on Fri, Dec 25, 2026: - -> 9:00 AM to 3:00 PM, every 30 minutes');
+    expect(rows().at(-1)).toBe('Start times on Fri, Dec 25, 2026, as long as nothing is booked: - -> 9:00 AM to 3:00 PM, every 30 minutes');
     expect(await offer({price:'130'})).not.toHaveProperty('alsoTakenBack');
     expect(await offer({price:'130',duration_minutes:240})).toMatchObject({alsoTakenBack:[5]});
     await rules();
-    expect(rows().at(-1)).toBe('Start times on Fri, Dec 25, 2026: - -> 9:00 AM to 1:00 PM, every 30 minutes');
+    expect(rows().at(-1)).toBe('Start times on Fri, Dec 25, 2026, as long as nothing is booked: - -> 9:00 AM to 1:00 PM, every 30 minutes');
     await talk.approveAll();
     expect(await offered(business.state.inventory.services[0]!.id,FRIDAY)).toMatch(/^09:00 .* 13:00$/);
   });
@@ -749,10 +997,27 @@ describe('a proposal for hours',()=>{
     expect(await talk.approve(3)).toMatchObject({outcome:'stale'});
     expect(await talk.approve(4)).toMatchObject({outcome:'applied'});
   });
+  it('asks once for the drive between two customers, where somebody goes to them',async()=>{
+    const drive='No time is kept free between two jobs, for example for the drive from one customer to the next.',
+      mobile={mode:'CONFIGURABLE_PACKAGE' as const,detailing:{serviceMode:'Mobile' as const,serviceArea:'Miami, FL',mobileSurcharge:0,vehicles:[{id:'car',label:'Car',multiplierBp:10000}]}};
+    const says=async(input={})=>{const {next=''}=await hours({for:'business',days:WEEKDAYS,service_ids:['all'],...input});return [card().consequences.includes(drive),/drive between two customers/.test(next)];};
+    open('AUTO_DETAILING');
+    const service=OFFER.AUTO_DETAILING();
+    expect(await says()).toEqual([false,false]);
+    talk.reject(1);
+    Object.assign(business.state.inventory.services[0]!,mobile);
+    expect(await says()).toEqual([true,true]);
+    talk.reject(2);
+    expect(await says({cleanup_minutes:0})).toEqual([false,false]);
+    await approve();
+    // The owner has decided by then, and a new service takes over the rules of the others.
+    business.addService({name:'Wash',...mobile});
+    expect(await says({service_ids:[business.state.inventory.services.find(({id})=>id!==service)!.id],days:undefined})).toEqual([false,false]);
+  });
   it('leads to the booking form, unless one waits already or could never be used',async()=>{
     open();
     talk=new PracticeConversation(business,[schedule,catalog,formTools]);
-    const hint='The booking form comes next: propose_booking_form.',week={for:'business',days:WEEKDAYS,service_ids:['ref:clean'],ref:'week'};
+    const hint='The booking form comes next: propose_booking_form.',week={for:'business',days:WEEKDAYS,service_ids:['ref:clean'],cleanup_minutes:30,ref:'week'};
     await talk.use('propose_new_services',{services:[{name:'Standard clean',price:'120',duration_minutes:120}],jobs_at_the_same_time:1,ref:'clean'});
     expect(await hours(week)).toMatchObject({next:hint});
     expect(await talk.use('propose_booking_form',{service_ids:['ref:clean']})).toMatchObject({failed:false,proposal:3});
@@ -797,29 +1062,33 @@ describe('a proposal for hours',()=>{
   it('warns when no rental fits into the hours, neither the shortest nor a longer one',async()=>{
     open('EQUIPMENT_RENTAL');
     const service=rental('Excavator',{kind:'equipment'},{minPeriods:3,maxPeriods:6}),warnings=async(days:object)=>{await hours({for:'business',days,service_ids:[service]});talk.reject(talk.proposals.length);return card().warnings;};
-    expect(await warnings({monday:'09:00-17:00'})).toEqual(['With these hours "Excavator" cannot be booked at all. With the time around it, it does not fit into the opening hours.']);
+    expect(await warnings({monday:'09:00-17:00'})).toEqual(['With these hours "Excavator" cannot be booked at all. It would come back on Thu, Dec 31, 2026, 9:00 AM. It is closed then.']);
     business.state.inventory.services[0]!.rental!.maxPeriods=7;
     expect(await warnings({monday:'09:00-17:00'})).toEqual([]);
     await hours({for:'business',days:{monday:'09:00-17:00',thursday:'09:00-17:00'},service_ids:[service]});
     expect(card().warnings).toEqual([]);
-    expect(rows(1).at(-1)).toBe('Pickup times on Mon, Dec 28, 2026: - -> 9:00 AM to 4:00 PM, every hour');
+    expect(rows(1).at(-1)).toBe('Pickup times on Mon, Dec 28, 2026, as long as nothing is booked: - -> 9:00 AM to 4:00 PM, every hour');
   });
   it('shows start times on a day on which something changes for customers, or none at all',async()=>{
     const service=running('HOUSEKEEPING'),fresh=business.addService({name:'Windows'});
     await done(close({what:'services',service_ids:[service,fresh],from:FRIDAY,to:SATURDAY}));
     await done(hours({for:'services',service_ids:[fresh]}));
-    expect(rows().at(-1)).toMatch(/^Start times on Mon, Dec 28, 2026: - -> /);
-    // It is closed on this Saturday whatever the hours are.
+    expect(rows().at(-1)).toMatch(/^Start times on Mon, Dec 28, 2026, as long as nothing is booked: - -> /);
+    // It is closed on this Saturday, and the business on a part of this Monday.
     business.state.calendar.schedules.pop();
-    await done(hours({for:'business',days:{saturday:'10:00-14:00'}}));
-    expect(rows()).toEqual(['Saturday: closed -> 10:00 AM - 2:00 PM']);
+    await done(close({what:'business',from:MONDAY+'T15:00',to:MONDAY+'T17:00'}));
+    const shown=async(days:object)=>{await hours({for:'business',days});talk.reject(talk.proposals.length);return rows().slice(1);};
+    expect(await shown({saturday:'10:00-12:00'})).toEqual(['Start times on Sat, Jan 2, 2027, as long as nothing is booked: "Standard clean" none -> "Standard clean" 10:00 AM']);
+    expect(await shown({monday:'14:00-17:00'})).toEqual(['Start times on Mon, Jan 4, 2027, as long as nothing is booked: "Standard clean" 9:00 AM to 3:00 PM, every hour -> "Standard clean" 2:00 PM, 3:00 PM']);
+    await done(close({what:'services',service_ids:[service],from:FRIDAY,to:'2027-12-31'}));
+    expect(await shown({saturday:'10:00-12:00'})).toEqual([]);
     expect(last().steps[0]!.command).not.toHaveProperty('starts');
   });
   it('shows no start times of something that cannot be booked anyway',async()=>{
     const service=running('HOUSEKEEPING'),broken=business.addService({name:'Windows',resourceId:business.addUnit({name:'Lift',kind:'equipment',maintenance:true})});
     business.openWeekdays(service,broken);
     await hours({for:'business',days:{saturday:'10:00-12:00'}});
-    expect(rows()[1]).toBe('Start times on Sat, Dec 26, 2026: "Standard clean" none -> "Standard clean" 10:00 AM');
+    expect(rows()[1]).toBe('Start times on Sat, Dec 26, 2026, as long as nothing is booked: "Standard clean" none -> "Standard clean" 10:00 AM');
   });
   it('works where bookings and forms are not switched on',async()=>{
     const service=running('HOUSEKEEPING'),{calendar,settings,notes}=business.port();
@@ -973,6 +1242,7 @@ describe('closures',()=>{
     book(service,MONDAY+'T10:00',{days:2,resourceId:second!.id});
     await done(close({what:'units',unit_ids:[first!.id],from:MONDAY+'T09:00',to:MONDAY+'T12:00',kind:'maintenance',label:'New tyres'}));
     expect(card()).toMatchObject({risk:'low',title:'Maintenance for "Compact car 1": Mon, Dec 28, 2026, 9:00 AM to 12:00 PM'});
+    expect(card().consequences[0]).toBe('Nothing new is booked on "Compact car 1" in this time, not even a rental that only passes through it.');
     expect(rows()).toEqual(['Maintenance: - -> Mon, Dec 28, 2026, 9:00 AM to 12:00 PM','Shown in your calendar as: - -> New tyres']);
     expect([await offered(service,MONDAY),await offered(service,TUESDAY)]).toEqual(['12:00 13:00 14:00 15:00 16:00','09:00 10:00 11:00 12:00 13:00 14:00 15:00 16:00']);
     expect(await close({what:'units',unit_ids:[second!.id],from:TUESDAY})).toMatchObject(refusal('It has to be moved or cancelled first.'));
@@ -1012,6 +1282,7 @@ describe('closures',()=>{
     running('JUNK_REMOVAL');
     await done(close({what:'units',unit_ids:[business.state.inventory.resources[0]!.id],from:MONDAY,to:TUESDAY}));
     expect(card().title).toBe('Block "Truck": Mon, Dec 28, 2026 to Tue, Dec 29, 2026, all day');
+    expect(card().consequences[0]).toBe('Nothing new is booked on "Truck" in this time.');
     expect(card().consequences).toContain('"Truckload" cannot be booked then, because it has no other unit.');
     expect(card().consequences.join(' ')).not.toContain('at the same time');
     expect(business.state.calendar.blocks[0]).toMatchObject({kind:'unavailable',label:'Not available'});
@@ -1056,6 +1327,22 @@ describe('closures',()=>{
     expect(await close({what:'business',from:MONDAY+'T12:44',to:MONDAY+'T14:00'})).toMatchObject(refusal('There are bookings in this time'));
     expect(await close({what:'business',from:MONDAY+'T08:00',to:MONDAY+'T09:46'})).toMatchObject(refusal('There are bookings in this time'));
     expect(await close({what:'business',from:MONDAY+'T12:45',to:MONDAY+'T14:00'})).toMatchObject({failed:false});
+  });
+  it('can be told apart by their titles when a card has many of them',async()=>{
+    const lunch=(label?:string)=>close({what:'business',from:MONDAY+'T12:00',to:MONDAY+'T13:00',more_periods:[TUESDAY,FRIDAY].map(day=>({from:day+'T12:00',to:day+'T13:00'})),...(label?{label}:{})});
+    await lunch('Lunch break');
+    expect(card().title).toBe('Close the business: "Lunch break", 3 periods from Fri, Dec 25, 2026 to Tue, Dec 29, 2026');
+    talk.reject(1);
+    await lunch();
+    expect(card().title).toBe('Close the business: 3 periods from Fri, Dec 25, 2026 to Tue, Dec 29, 2026');
+  });
+  it('let others have their turn while each of them is compared with the bookings',async()=>{
+    const booking=book(running('HOUSEKEEPING'),MONDAY+'T10:00');
+    let turns=0,spin=setImmediate(function next(){turns++;spin=setImmediate(next);});
+    const result=await close({what:'business',from:'2027-02-01',more_periods:[...Array.from({length:18},(_,day)=>({from:addDays('2027-02-02',day)})),{from:MONDAY}]});
+    clearImmediate(spin);
+    expect(result).toMatchObject(refusal(booking.reference));
+    expect(turns).toBeGreaterThanOrEqual(20);
   });
   it('are outdated when the time zone has changed, because their times mean something else then',async()=>{
     open();
@@ -1138,8 +1425,47 @@ describe('closures',()=>{
   it('are not written down twice',async()=>{
     running('HOUSEKEEPING');
     await done(close({what:'business',from:FRIDAY,to:MONDAY,label:'Christmas'}));
-    expect(await close({what:'business',from:SATURDAY})).toMatchObject(refusal('There already is an entry for the whole business in this time: "Christmas", Fri, Dec 25, 2026 to Mon, Dec 28, 2026, all day.'));
+    expect(await close({what:'business',from:FRIDAY,to:MONDAY})).toMatchObject(refusal('There already is an entry for the whole business in this time: "Christmas", Fri, Dec 25, 2026 to Mon, Dec 28, 2026, all day.'));
     expect(await close({what:'business',from:MONDAY,to:TUESDAY})).toMatchObject({failed:false});
+  });
+  it('can keep most of a longer one closed while one day of it opens, and no day is open in between',async()=>{
+    const service=running('HOUSEKEEPING'),open=async()=>Object.fromEntries(await Promise.all([MONDAY,TUESDAY,'2026-12-30'].map(async date=>[date,!!await offered(service,date)])));
+    await done(close({what:'business',from:MONDAY,to:'2026-12-30',label:'Renovation'}));
+    const long=business.state.calendar.blocks[0]!.id;
+    expect(await close({what:'business',from:MONDAY,more_periods:[{from:'2026-12-30'}],label:'Rest'})).toMatchObject({failed:false});
+    expect(card().consequences).toContain('This time is closed already because of "Renovation" (Mon, Dec 28, 2026 to Wed, Dec 30, 2026, all day). With this it stays closed when that is removed.');
+    expect(await talk.use('propose_reopening',{closure_ids:[long]})).toMatchObject({failed:false,decidedAfter:[2]});
+    // Whatever the owner presses first, nobody can book a day that stays closed.
+    expect(await talk.approve(3)).toMatchObject({outcome:'blocked'});
+    await approve(2);
+    expect(await open()).toEqual({[MONDAY]:false,[TUESDAY]:false,'2026-12-30':false});
+    await approve(3);
+    expect(await open()).toEqual({[MONDAY]:false,[TUESDAY]:true,'2026-12-30':false});
+    // Two new closures have nothing to do with each other.
+    await close({what:'business',from:'2027-02-01'});
+    expect(await close({what:'business',from:'2027-02-02'})).not.toHaveProperty('decidedAfter');
+  });
+  it('are not opened as a whole when the owner rejects or corrects what should have stayed closed',async()=>{
+    const service=running('HOUSEKEEPING'),rest={what:'business',from:MONDAY,more_periods:[{from:'2026-12-30'}],label:'Rest',ref:'rest'};
+    await done(close({what:'business',from:MONDAY,to:'2026-12-30',label:'Renovation'}));
+    const reopen=()=>talk.use('propose_reopening',{closure_ids:[business.state.calendar.blocks[0]!.id]});
+    await close(rest);
+    await reopen();
+    expect(card().consequences.join(' ')).toContain('except for what stays closed because of "Rest" (Mon, Dec 28, 2026, all day) and "Rest" (Wed, Dec 30, 2026, all day)');
+    await talk.reject(2);
+    expect(talk.proposal(3).status).toBe('withdrawn');
+    await close(rest);
+    await reopen();
+    // Only Monday stays closed now, so the card about opening has to be written again.
+    await close({what:'business',from:MONDAY,label:'Rest',ref:'rest'});
+    expect(talk.proposal(5).status).toBe('withdrawn');
+    talk.reject(6);
+    // What is closed at another time does not hold it up, and one more closure at this time does no harm.
+    await close({what:'business',from:'2027-02-14'});
+    expect(await reopen()).not.toHaveProperty('decidedAfter');
+    business.state.calendar.blocks.push({...business.state.calendar.blocks[0]!,id:business.id(),label:'Audit'});
+    expect(await talk.approve(8)).toMatchObject({outcome:'applied'});
+    expect(await offered(service,TUESDAY)).toBe('');
   });
 });
 
@@ -1211,12 +1537,13 @@ describe('closing a business with rentals',()=>{
     expect(await close({what:'services',service_ids:[scooter],from:MONDAY})).toMatchObject(refusal('Ask the owner first'));
     expect(await close({what:'business',from:MONDAY})).toMatchObject(refusal('Ask the owner first'));
     await hours({for:'business',days:{saturday:'10:00-14:00'}});
-    expect(rows()[1]).toBe('Start times on Sat, Dec 26, 2026: "Sunset tour" none; "Scooter" none -> "Sunset tour" 10:00 AM, 11:00 AM; "Scooter" none');
+    expect(rows()[1]).toBe('Start times on Sat, Dec 26, 2026, as long as nothing is booked: "Sunset tour" none; "Scooter" none -> "Sunset tour" 10:00 AM, 11:00 AM; "Scooter" none');
   });
 });
 
 describe('opening again',()=>{
   const reopen=(...closure_ids:string[])=>talk.use('propose_reopening',{closure_ids});
+  const free='This time can be booked again, inside the opening hours',except=free+', except for what stays closed because of ';
   it('removes a closure as a whole, and says what still closes a part of it',async()=>{
     const service=running('HOUSEKEEPING');
     await done(close({what:'business',from:MONDAY,to:TUESDAY,label:'Stocktaking'}));
@@ -1224,13 +1551,14 @@ describe('opening again',()=>{
     const [all,training]=business.state.calendar.blocks;
     expect(await reopen(all!.id)).toMatchObject({failed:false});
     expect(card()).toMatchObject({title:'Open again: "Stocktaking", Mon, Dec 28, 2026 to Tue, Dec 29, 2026, all day',risk:'medium',
-      consequences:['This time can be booked again, inside the opening hours.']});
+      consequences:[except+'"Training" for "Standard clean" (Tue, Dec 29, 2026, all day).']});
     expect(rows()).toEqual(['Closed: Mon, Dec 28, 2026 to Tue, Dec 29, 2026, all day -> -','Shown in your calendar as: Stocktaking -> -']);
     talk.reject(3);
     expect(await reopen(training!.id)).toMatchObject({failed:false});
     talk.reject(4);
-    expect(card().consequences[1]).toBe('Part of it stays closed because of "Stocktaking" (Mon, Dec 28, 2026 to Tue, Dec 29, 2026, all day).');
+    expect(card().consequences).toEqual([except+'"Stocktaking" (Mon, Dec 28, 2026 to Tue, Dec 29, 2026, all day).']);
     await done(reopen(all!.id,training!.id));
+    expect(card().consequences).toEqual([free+'.']);
     expect(business.state.calendar.blocks).toEqual([]);
     expect(await offered(service,TUESDAY)).toBe('09:00 10:00 11:00 12:00 13:00 14:00 15:00');
   });
@@ -1240,11 +1568,21 @@ describe('opening again',()=>{
     for(const input of [{what:'services',service_ids:[service],from:MONDAY},{what:'services',service_ids:[other],from:MONDAY},{what:'business',from:TUESDAY},{what:'business',from:'2026-12-27'}])
       await done(close(input));
     await reopen(business.state.calendar.blocks[0]!.id);
-    expect(card().consequences).toEqual(['This time can be booked again, inside the opening hours.']);
+    expect(card().consequences).toEqual([free+'.']);
     talk.reject(5);
     await done(close({what:'services',service_ids:[service],from:MONDAY,to:TUESDAY,label:'Training'}));
     await reopen(business.state.calendar.blocks[0]!.id);
-    expect(card().consequences[1]).toBe('Part of it stays closed because of "Training" (Mon, Dec 28, 2026 to Tue, Dec 29, 2026, all day).');
+    expect(card().consequences).toEqual([except+'"Training" for "Standard clean" (Mon, Dec 28, 2026 to Tue, Dec 29, 2026, all day).']);
+  });
+  it('says what a crew and its services close for each other, whichever of them comes back',async()=>{
+    const clean=running('HOUSEKEEPING'),crew=business.state.inventory.resources[0]!.id,others=['Deep clean','Windows','Ovens'].map(name=>business.addService({name,resourceId:crew}));
+    business.openWeekdays(clean,...others);
+    const [team,...closed]=[{what:'units',unit_ids:[crew],label:'Team trip'},...[clean,...others].map((id,n)=>({what:'services',service_ids:[id],label:'Reason '+n}))],ids:string[]=[];
+    for(const input of [team!,...closed]){await done(close({...input,from:MONDAY}));ids.push(business.state.calendar.blocks.at(-1)!.id);}
+    const day=' (Mon, Dec 28, 2026, all day)',told=async(...wanted:string[])=>{await reopen(...wanted);talk.reject(talk.proposals.length);return card().consequences;};
+    expect(await told(ids[1]!)).toEqual([except+'"Team trip" for "Crews"'+day+'.']);
+    expect(await told(ids[0]!)).toEqual([except+['"Reason 0" for "Standard clean"','"Reason 1" for "Deep clean"','"Reason 2" for "Windows"'].map(text=>text+day).join(', ')+' and 1 more.']);
+    expect(await told(...ids)).toEqual([free+'.']);
   });
   it('is outdated when the closure is gone or different, and refused when there is none',async()=>{
     running('HOUSEKEEPING');
@@ -1356,12 +1694,19 @@ describe('get_schedule',()=>{
     expect((await look({date:TUESDAY})).calendar).toHaveLength(1);
     expect((await look({date:'2026-12-30'})).calendar).toEqual([]);
   });
-  it('says when a car should be back and is not',async()=>{
+  it('says since when a car should be back, and no end that nobody knows',async()=>{
     const service=running('VEHICLE_RENTAL'),[car]=business.state.inventory.resources,port=business.port.bind(business),bookingId=business.id();
-    // As the database reports it: the unit stays taken, and nobody knows until when.
-    const event={id:'overdue:'+bookingId,kind:'assignment' as const,start:at('2026-12-23T10:00'),end:at(FRIDAY+'T00:00'),serviceId:service,resourceId:car!.id,bookingId,quantity:1,label:'Return overdue'};
-    business.port=()=>{const {calendar,...rest}=port();return {...rest,calendar:{...calendar!,read:async(date,days)=>({...await calendar!.read(date,days),events:[event]})}};};
-    expect((await look({date:TODAY})).calendar).toEqual([{from:'2026-12-23T10:00',to:FRIDAY+'T00:00',what:'return is overdue',service:'Compact car',unit:'Compact car 1',booking_id:bookingId}]);
+    business.state.inventory.services[0]!.turnaroundMinutes=60;
+    // As the database reports it: the unit stays taken from when it would have been ready again until the end of the days that are asked for.
+    const shared={serviceId:service,bookingId,quantity:1},event={...shared,id:'overdue:'+bookingId,kind:'assignment' as const,resourceId:car!.id,start:at('2026-12-23T11:00'),end:at(FRIDAY+'T00:00'),label:'Return overdue'};
+    let events:OwnerCalendar['events']=[event];
+    business.port=()=>{const {calendar,...rest}=port();return {...rest,calendar:{...calendar!,read:async(date,days)=>({...await calendar!.read(date,days),events})}};};
+    const late={due_back:'2026-12-23T10:00',what:'return is overdue',service:'Compact car',unit:'Compact car 1',booking_id:bookingId};
+    expect((await look({date:TODAY})).calendar).toEqual([late]);
+    // On the day it was due there is the booking itself as well.
+    const taken={...event,id:'allocation:'+bookingId,start:at('2026-12-21T10:00'),end:event.start};
+    events=[{...shared,id:'booking:'+bookingId,kind:'confirmed',resourceId:null,start:taken.start,end:at('2026-12-23T10:00'),label:'Compact car'},taken,event];
+    expect((await look({date:'2026-12-23',days:7})).calendar).toEqual([late]);
   });
   it('shows the calendar of one service or unit alone',async()=>{
     const service=running('HOUSEKEEPING'),crew=business.state.inventory.resources[0]!.id,van=business.addUnit({name:'Van'}),other=business.addService({name:'Windows',resourceId:van});
@@ -1417,6 +1762,55 @@ describe('check_availability',()=>{
       {date:'2026-12-27',day:'Sunday',starts:[],why:['The business or this service is not open then.']},
       {date:MONDAY,day:'Monday',starts:['09:00','10:00','11:00','12:00','13:00','14:00','15:00']}]);
     expect(result).toMatchObject({service:'Standard clean',time_zone:'America/New_York',note:'Its booking form is not online, so customers cannot book these times yet.'});
+  });
+  it('names what is really in the way of a whole day, and not that a visit would end too late',async()=>{
+    const service=running('HOUSEKEEPING');
+    await done(close({what:'business',from:MONDAY,label:'Stocktaking'}));
+    expect((await check(service)).days[0]).toMatchObject({starts:[],why:['Closed: Stocktaking.']});
+    // When nothing fits into the day at all, that is the reason.
+    business.state.inventory.services[0]!.durationMinutes=600;
+    expect((await check(service,{date:TUESDAY})).days[0]).toMatchObject({starts:[],why:['With the time around it, it does not fit into the opening hours.']});
+  });
+  it('says which of two cars with one name is in the way',async()=>{
+    const service=running('VEHICLE_RENTAL'),cars=business.state.inventory.resources;
+    for(const [index,car] of cars.entries())Object.assign(car,{name:'Toyota Corolla',active:index===0,vehicle:{...car.vehicle!,plate:'COR-'+(index+1)}});
+    await done(close({what:'units',unit_ids:[cars[0]!.id],from:MONDAY,label:'New brakes'}));
+    expect((await check(service)).days[0].why).toEqual(['"Toyota Corolla (COR-2)" is switched off.']);
+  });
+  it('says that the clocks change when they skip the only start of the day',async()=>{
+    const service=running('HOUSEKEEPING'),early=(weekday:number)=>({weekday,startMinute:150,endMinute:360});
+    saved('business')!.windows=[0,6].map(early);
+    Object.assign(saved('service',service)!.policy!,{slotIntervalMinutes:240,horizonDays:365});
+    expect((await check(service,{date:'2027-03-13',days:2})).days).toEqual([{date:'2027-03-13',day:'Saturday',starts:['02:30']},
+      {date:'2027-03-14',day:'Sunday',starts:[],why:['On Sun, Mar 14, 2027 the clocks change, so 2:30 AM does not exist that day. Choose a time at least an hour earlier or later.']}]);
+  });
+  it('leaves out pickup times that the website does not offer, because the rental would end on another date',async()=>{
+    const service=running('VEHICLE_RENTAL'),times=async(date:string)=>(await check(service,{date})).days[0].starts.map((start:{at:string})=>start.at);
+    saved('business')!.windows=[0,1,2,3,4,5,6].map(weekday=>({weekday,startMinute:0,endMinute:1440}));
+    saved('service',service)!.policy!.horizonDays=365;
+    const [usual,shorter,longer]=[await times('2027-03-12'),await times('2027-03-13'),await times('2027-11-07')];
+    // Over a day of 23 hours one that begins late ends a day later, and over one of 25 hours one that begins early ends on the same day.
+    expect([usual[0],usual.at(-1),shorter[0],shorter.at(-1),longer[0],longer.at(-1)]).toEqual(['00:00','23:00','00:00','22:00','02:00','23:00']);
+    expect(await check(service,{date:'2027-03-13',time:'23:00'})).toMatchObject({free:false,
+      why:'The clocks change during this rental, so it would end on another date than the one the customer chooses.'});
+    expect(await check(service,{date:'2027-03-13',time:'22:00'})).toMatchObject({free:true,end:'2027-03-14T23:00'});
+    // A rental by the hour is asked for with a time, not with two dates.
+    Object.assign(business.state.inventory.services[0]!,{durationMinutes:60,rental:{periodMinutes:60,minPeriods:1,maxPeriods:48,depositAmount:0}});
+    expect(await check(service,{date:'2027-03-13',time:'23:00',periods:24})).toMatchObject({free:true,end:'2027-03-15T00:00'});
+  });
+  it('finds out why nothing is free with the bookings that matter alone',async()=>{
+    const service=running('VEHICLE_RENTAL'),cars=business.state.inventory.resources.map(({id})=>id),van=rental('Van',{kind:'vehicle',vehicle:CAR});
+    const taken=cars.map(resourceId=>book(service,MONDAY+'T09:00',{days:3,resourceId}).id);
+    // Another car at the same time, and one of these at another time.
+    book(van,MONDAY+'T09:00',{days:3,resourceId:business.state.inventory.resources[2]!.id});
+    book(service,'2027-01-01T09:00',{days:1,resourceId:cars[0]!});
+    const port=business.port.bind(business),seen=new Set<string|null>();
+    business.port=()=>{const {calendar,...rest}=port();return {...rest,calendar:{...calendar!,obstacle:(state,input)=>{
+      state.events.forEach(event=>seen.add(event.bookingId));
+      return calendar!.obstacle(state,input);
+    }}};};
+    expect((await check(service,{date:TUESDAY})).days[0]).toMatchObject({starts:[],why:['It is fully booked then.']});
+    expect([...seen].sort()).toEqual(taken.sort());
   });
   it('gives reasons that only differ in the time of day once',async()=>{
     const service=running('VEHICLE_RENTAL'),port=business.port.bind(business);
@@ -1535,8 +1929,18 @@ describe('check_availability',()=>{
   });
   it('mentions a booking form that is offline, and nothing when it is online',async()=>{
     business=await sampleBusiness('TOURS_EXPERIENCES');talk=new PracticeConversation(business,[schedule,bookings,forms]);
-    const [sunset,charter]=business.state.inventory.services;
+    const [sunset,charter]=business.state.inventory.services,site=business.state.sites[sunset!.id]!.site!,unseen={note:expect.stringMatching(/^Its booking form has not loaded on a website since it was last published.* get_website says what is missing\.$/)};
+    expect(await check(sunset!.id)).toMatchObject(unseen);
+    site.loaded=business.now;
     expect(await check(sunset!.id)).not.toHaveProperty('note');
+    // Published again, and the website still has the code of the version before.
+    site.versionId=charter!.id;
+    expect(await check(sunset!.id,{time:'16:00'})).toMatchObject({free:true,...unseen});
+    // Without websites there is nothing to look up.
+    const port=business.port.bind(business);
+    business.port=()=>{const {website:_,...rest}=port();return rest;};
+    expect(await check(sunset!.id)).not.toHaveProperty('note');
+    business.port=port;
     expect(await check(charter!.id)).toMatchObject({note:'Its booking form is not online, so customers cannot book these times yet.'});
     // A private boat has no places to count.
     expect((await check(charter!.id)).days[0].starts[0]).toBe('08:00');
