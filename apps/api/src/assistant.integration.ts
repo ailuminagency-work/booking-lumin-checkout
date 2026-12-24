@@ -24,6 +24,7 @@ const env:Record<string,string>={BOOKING_LUMIN_ENV:'staging'};
 for(const name of ['OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_CALENDAR','OWNER_OPERATIONS','OWNER_JOURNEY','WEBSITE_ADAPTATION','NOTIFICATION_AUTHORING',
   'ASSISTANT','ASSISTANT_SIMULATED','MESSAGING','MESSAGING_SIMULATED'])env['BOOKING_LUMIN_'+name]='1';
 const scripted=createSimulatedModel({pace:0});
+const row=async(text:string,values:unknown[])=>(await pool.query(text,values)).rows[0];
 
 /** Runs exactly one tool, or answers from the script of the demo. */
 let next:{name:string;input:unknown}|null=null,seen:any;
@@ -39,9 +40,23 @@ const model:AssistantModel={kind:'simulated',version:'integration',async reply(r
   return {content:[{type:'text',text:'Done.'}],stop:'done',usage:{input:1,output:1,cacheRead:0,cacheWrite:0,units:6},contextTokens:100};
 }};
 const reports:object[]=[];
-const {PGUSER='postgres',PGPORT='5432',PGDATABASE}=process.env;
-const runtime=composeAssistant(env,{connectionString:'postgres://'+PGUSER+'@127.0.0.1:'+PGPORT+'/'+PGDATABASE,ownerOrigins:['https://portal.example'],customerOrigins:[CHECKOUT_ORIGIN],
-  testBookingSiteIds:siteIds,serving:()=>true,log:event=>reports.push(event),model})!,service=runtime.service!;
+const {PGPORT='5432',PGDATABASE,PGPASSWORD='unused'}=process.env;
+/** A login like the one of the API in production: no administrator, only somebody who may act as service_role. */
+async function login(name:string,allowed:boolean){
+  const {text}=await row("select format('do $$ begin create role %I login password %L in role service_role; exception when duplicate_object then null; end $$',$1::text,$2::text) as text",[name,PGPASSWORD]);
+  await pool.query(text);
+  await pool.query((allowed?'grant lumin_assistant to ':'revoke lumin_assistant from ')+name);
+  return 'postgres://'+name+'@127.0.0.1:'+PGPORT+'/'+PGDATABASE;
+}
+const compose=(connectionString:string,log:(event:object)=>void)=>composeAssistant(env,{connectionString,ownerOrigins:['https://portal.example'],customerOrigins:[CHECKOUT_ORIGIN],
+  testBookingSiteIds:siteIds,serving:()=>true,log,model})!;
+// A login that lacks the role of the assistant is named at the start, not by the first question that fails.
+const problem=await new Promise<any>(resolve=>void login('lumin_harness_stranger',false).then(address=>{
+  const stranger=compose(address,event=>void stranger.stop().then(()=>resolve(event)));
+  stranger.start();
+}));
+assert.equal(problem.event,'assistant_database_not_ready');assert.match(problem.problem,/grant lumin_assistant/);
+const runtime=compose(await login('lumin_harness_api',true),event=>reports.push(event)),service=runtime.service!;
 
 interface Owner {actor:string;tenant:string;type:BusinessType;chat:string}
 async function newBusiness(type:BusinessType):Promise<Owner>{
@@ -79,7 +94,6 @@ const approve=async(owner:Owner,proposal:AssistantProposal)=>{
   return decision.proposal;
 };
 const change=async(owner:Owner,name:string,input:unknown)=>approve(owner,(await use(owner,name,input)).card);
-const row=async(text:string,values:unknown[])=>(await pool.query(text,values)).rows[0];
 
 /** Books like a customer on the business's website. */
 async function book(owner:Owner,serviceId:string,answers:(date:string)=>Record<string,unknown>,customer:Record<string,string>,days=3){

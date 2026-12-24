@@ -68,7 +68,7 @@ One unit costs as much as one word piece of input at the AI provider. An answer 
 
 The assistant can do as much as the owner areas that are switched on in the same service (`BOOKING_LUMIN_OPERATING_SETTINGS`, `_OWNER_INVENTORY`, `_OWNER_CALENDAR`, `_OWNER_OPERATIONS`, `_OWNER_JOURNEY`, `_WEBSITE_ADAPTATION`, `_NOTIFICATION_AUTHORING`). They are staging only today, so in production the assistant can do very little until that changes. Reading an owner's website needs `BOOKING_LUMIN_WEBSITE_DISCOVERY`.
 
-**Order for the first time:** apply migrations 0177 to 0179, set the assistant's variables, run `npm run assistant:check`, open the assistant with a test business, then decide about messaging separately. Rolling back means removing `BOOKING_LUMIN_ASSISTANT`; nothing else depends on the new tables.
+**Order for the first time:** apply migrations 0177 to 0179 (they let every login that may act as `service_role` use the role `lumin_assistant`; a login that is created later needs `grant lumin_assistant to …`), set the assistant's variables, run `npm run assistant:check`, open the assistant with a test business, then decide about messaging separately. Rolling back means removing `BOOKING_LUMIN_ASSISTANT`; nothing else depends on the new tables.
 
 ## Limits
 
@@ -86,6 +86,7 @@ What the assistant looked up and the text of sent messages are erased after 90 d
 ## Running it
 
 - `assistant_turn_finished` in the log has the outcome, the number of model calls, the units and the time of every answer. Alert on `assistant_turn_broken`, `assistant_approval_failed` and `assistant_model_failed`.
+- `assistant_database_not_ready` and `assistant_part_not_configured` appear once at the start and say what is missing.
 - A restart ends running answers as interrupted. Nothing is lost, and the owner sees Continue.
 - `update lumin.assistant_profiles set sending_blocked=true where tenant_id=…` stops all messages of one business at once, also the ones that are queued.
 - `outbound_message` in the log has the outcome of every message. `sent` means that the provider accepted it. There are no delivery reports yet, so later bounces are not known.

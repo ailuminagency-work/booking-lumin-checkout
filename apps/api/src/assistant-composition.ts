@@ -60,9 +60,26 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
     });
   }
   const worker=createOutboundMessageWorker(pool,messaging,{serving:options.serving,log});
+  /** Says once what is missing. Without it every question would fail, and nobody would know why. */
+  async function checkDatabase(){
+    const client=await pool.connect().catch(()=>null);
+    // A database that is away is reported by the health check, and may be back for the next question.
+    if(!client)return;
+    try{
+      const {rows}=await client.query("select to_regrole('lumin_assistant') is not null and to_regclass('lumin.outbound_messages') is not null as ready");
+      if(rows[0].ready)await client.query('begin').then(()=>client.query('set local role lumin_assistant'));
+      else log({event:'assistant_database_not_ready',problem:'The migrations 0177 to 0179 are missing.'});
+      await client.query('rollback');
+      client.release();
+    }catch(error){
+      client.release(true);
+      log({event:'assistant_database_not_ready',problem:(error as {code?:unknown}).code==='42501'
+        ?'The login of DATABASE_URL may not use the role lumin_assistant. Grant it: grant lumin_assistant to that login.':describe(error)});
+    }
+  }
   return {
     service,
-    start(){worker.start();},
+    start(){void checkDatabase();worker.start();},
     async stop(){
       const results=await Promise.allSettled([service?.close(),worker.stop()]);
       for(const result of results)if(result.status==='rejected')log({event:'assistant_stop_failed',error:describe(result.reason)});

@@ -45,6 +45,8 @@ do $$ declare r text; tab text; begin
  perform pg_temp.assert(not has_table_privilege('lumin_assistant','lumin.message_suppressions','SELECT'),'opt-outs are not listable');
  perform pg_temp.assert((select not rolbypassrls and not rolsuper and not rolcanlogin from pg_roles where rolname='lumin_assistant'),
    'the assistant role obeys row level security');
+ perform pg_temp.assert(not exists(select from pg_auth_members where member in ('anon'::regrole,'authenticated'::regrole,'service_role'::regrole)),
+   'the API roles belong to no other role, or 0024 stops the next database on this server');
  perform pg_temp.assert(not has_table_privilege('lumin_assistant','public.bookings','SELECT') and not has_table_privilege('lumin_assistant','public.tenants','UPDATE'),
    'the assistant role cannot touch business tables');
  foreach r in array array['anon','authenticated'] loop

@@ -10,20 +10,21 @@ begin;
 -- assistant's own tables are therefore reached only through this role, which
 -- sees nothing until assistant_scope() has checked the owner.
 do $role$
+declare login text;
 begin
   begin
     create role lumin_assistant nologin noinherit;
   exception when duplicate_object then null;
   end;
-  -- The API may switch to this role. It must not inherit its rights, or it
-  -- would reach the tables while still bypassing row level security.
-  if current_setting('server_version_num')::integer>=160000 then
-    execute 'grant lumin_assistant to service_role with inherit false, set true';
-  elsif (select rolinherit from pg_roles where rolname='service_role') then
-    raise exception 'SERVICE_ROLE_MUST_NOT_INHERIT' using errcode='0A000';
-  else
-    grant lumin_assistant to service_role;
-  end if;
+  -- Whoever applies migrations and every login that can already act as
+  -- service_role may switch to it, so the API needs no extra step. The API roles
+  -- themselves belong to no other role (0024 refuses that on the next database
+  -- of the same server), and authenticator, the login of browsers, stays out.
+  for login in select r.rolname from pg_roles r where not r.rolsuper and r.rolname<>'authenticator' and (r.rolname=current_user
+      or r.rolcanlogin and exists(select from pg_auth_members m where m.member=r.oid and m.roleid='service_role'::regrole)) loop
+    execute format('grant lumin_assistant to %I',login)||
+      case when current_setting('server_version_num')::integer>=160000 then ' with inherit false, set true' else '' end;
+  end loop;
 end $role$;
 grant usage on schema lumin to lumin_assistant;
 
