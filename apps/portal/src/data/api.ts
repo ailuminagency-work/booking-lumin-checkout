@@ -36,7 +36,8 @@ import type { CheckoutSettings, CustomerRecord, PortalStore, TenantMember } from
 import { DAY_MS, appStore } from "./mockTenant";
 import { publishDemoDailyLimit, readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking } from "../demo-onboarding/dailyAvailabilityShare";
 import { journeyBookingCountedInShare, journeyBookingsOnDay, rememberDemoBookingEvents, syncJourneyBooking } from "../demo-onboarding/demoJourney";
-import { rememberDemoPanelBooking } from "../demo-onboarding/demoPanelBookings";
+import { rememberDemoPanelBooking, syncDemoPanelBooking } from "../demo-onboarding/demoPanelBookings";
+import { embedBookingReferences, embedBookingsHoldingDay, getEmbedBooking, syncEmbedBookingState } from "../demo-embed/catalog";
 
 interface TenantScoped {
   tenantId: string;
@@ -248,11 +249,16 @@ export function journeyDayIsFull(
   if (limit == null) return false;
   const journey = journeyBookingsOnDay(serviceId, day);
   const journeyIds = new Set(journey.map((row) => row.bookingId));
-  const portalOnly = serviceBookingsOnDay(ctx, serviceId, day, store).filter((booking) => !journeyIds.has(booking.id)).length;
+  const embedRefs = embedBookingReferences();
+  // Restored customer bookings are already in the checkout cookie. Count them once.
+  const portalOnly = serviceBookingsOnDay(ctx, serviceId, day, store).filter(
+    (booking) => !journeyIds.has(booking.id) && !embedRefs.has(booking.reference),
+  ).length;
+  const embedHeld = embedBookingsHoldingDay(serviceId, day);
   const shared = readDemoDailyShare().booked[`${serviceId}:${day}`] ?? 0;
   const countedInShare = journey.filter((row) => row.dailyCounted).length;
-  const checkoutOnly = Math.max(0, shared - countedInShare);
-  return portalOnly + checkoutOnly + journey.length >= limit;
+  const checkoutOnly = Math.max(0, shared - countedInShare - embedHeld);
+  return portalOnly + checkoutOnly + journey.length + embedHeld >= limit;
 }
 
 /** Round an integer amount at a basis-point rate, resolving halves away from zero. */
@@ -1087,9 +1093,18 @@ export function transitionBooking(
   history.push(change);
   store.history.set(bookingId, history);
   syncJourneyBooking(booking, history);
-  if (to === "cancelled" && journeyBookingCountedInShare(booking.id)) {
+  syncDemoPanelBooking(booking, history);
+  const embed = getEmbedBooking(booking.reference);
+  const embedHeld = Boolean(embed && (embed.state == null || embed.state === "pending_payment" || embed.state === "confirmed" || embed.state === "completed"));
+  if (embed && (to === "cancelled" || to === "completed")) syncEmbedBookingState(booking.reference, to);
+  if (to === "cancelled") {
     const tenant = getTenant(ctx, store);
-    releaseDemoDailyBooking(booking.selection.serviceId, localDay(booking.slotStart, tenant.timezone), booking.id);
+    const day = localDay(booking.slotStart, tenant.timezone);
+    if (journeyBookingCountedInShare(booking.id)) {
+      releaseDemoDailyBooking(booking.selection.serviceId, day, booking.id);
+    } else if (embedHeld) {
+      releaseDemoDailyBooking(booking.selection.serviceId, day, booking.reference);
+    }
   }
   store.events.push({
     id: `evt-${store.getVersion()}-${store.events.length}`,

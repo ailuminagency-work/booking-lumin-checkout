@@ -24,16 +24,29 @@ function readPanelBookings(): PanelBookingRecord[] {
   }
 }
 
-/** Keep a Book this day reservation in this browser after the owner reloads. */
-export function rememberDemoPanelBooking(store: PortalStore, booking: BookingRecord): void {
-  const history = store.history.get(booking.id) ?? [];
-  const rows = readPanelBookings().filter((row) => row.booking.id !== booking.id);
-  rows.push({ booking, history });
+function writePanelBookings(rows: PanelBookingRecord[]): void {
   try {
     localStorage.setItem(PANEL_KEY, JSON.stringify(rows));
   } catch {
     // Demo storage can fill. The in-memory booking should still stay on screen.
   }
+}
+
+/** Keep a Book this day reservation in this browser after the owner reloads. */
+export function rememberDemoPanelBooking(store: PortalStore, booking: BookingRecord): void {
+  const history = store.history.get(booking.id) ?? [];
+  const rows = readPanelBookings().filter((row) => row.booking.id !== booking.id);
+  rows.push({ booking, history });
+  writePanelBookings(rows);
+}
+
+/** Keep a later cancel or completion on a Book this day reservation. */
+export function syncDemoPanelBooking(booking: BookingRecord, history: BookingStateChange[]): void {
+  const rows = readPanelBookings();
+  const index = rows.findIndex((row) => row.booking.id === booking.id);
+  if (index < 0) return;
+  rows[index] = { booking, history };
+  writePanelBookings(rows);
 }
 
 /** Put Book this day reservations back after the demo store is rebuilt. */

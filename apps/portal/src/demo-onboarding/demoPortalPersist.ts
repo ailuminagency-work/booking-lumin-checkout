@@ -109,11 +109,12 @@ export function restoreDemoPortalServices(store: PortalStore): void {
       tenant.timezone = snapshot.tenant.timezone;
       tenant.currency = snapshot.tenant.currency;
     }
-    if (snapshot.checkout?.businessName && snapshot.checkout.logoText && snapshot.checkout.accentColor) {
+    if (snapshot.checkout) {
       const checkout = getCheckoutSettings(demoContext, store);
-      checkout.businessName = snapshot.checkout.businessName;
-      checkout.logoText = snapshot.checkout.logoText;
-      checkout.accentColor = snapshot.checkout.accentColor;
+      // Each branding field can be cleared on its own. A blank value is still a saved choice.
+      if (typeof snapshot.checkout.businessName === "string") checkout.businessName = snapshot.checkout.businessName;
+      if (typeof snapshot.checkout.logoText === "string") checkout.logoText = snapshot.checkout.logoText;
+      if (typeof snapshot.checkout.accentColor === "string") checkout.accentColor = snapshot.checkout.accentColor;
     }
   } finally {
     restoring = false;

@@ -103,7 +103,7 @@ export interface EmbedBooking {
   totalLabel: string;
   customerName: string;
   email: string;
-  state?: "pending_payment" | "confirmed" | "failed";
+  state?: "pending_payment" | "confirmed" | "failed" | "cancelled" | "completed";
 }
 
 const CATALOG_KEY = "lumin.demo.embed-catalog.v1";
@@ -333,10 +333,30 @@ export function listEmbedBookings(): EmbedBooking[] {
   return Array.isArray(rows) ? rows : [];
 }
 
-const DAY_HOLDING_STATES = new Set(["pending_payment", "confirmed"]);
+const DAY_HOLDING_STATES = new Set(["pending_payment", "confirmed", "completed"]);
 
 function bookingHoldsDay(booking: EmbedBooking): boolean {
   return booking.state == null || DAY_HOLDING_STATES.has(booking.state);
+}
+
+/** References the owner portal restored from customer checkout. */
+export function embedBookingReferences(): Set<string> {
+  return new Set(listEmbedBookings().map((row) => row.id));
+}
+
+/** Customer checkout bookings that still occupy this service day. */
+export function embedBookingsHoldingDay(serviceId: string, date: string): number {
+  return bookingsOnDay(serviceId, date).length;
+}
+
+/** Write an owner cancel or completion back onto the customer checkout record. */
+export function syncEmbedBookingState(bookingId: string, state: "cancelled" | "completed"): EmbedBooking | null {
+  const current = getEmbedBooking(bookingId);
+  if (!current) return null;
+  if (current.state === state) return current;
+  const next = { ...current, state };
+  writeEmbedBookings(listEmbedBookings().map((row) => (row.id === bookingId ? next : row)));
+  return next;
 }
 
 export function bookingsOnDay(serviceId: string, date: string): EmbedBooking[] {
@@ -404,7 +424,7 @@ export function confirmEmbedBooking(bookingId: string): EmbedBooking | null {
 export function failEmbedBooking(bookingId: string): EmbedBooking | null {
   const current = getEmbedBooking(bookingId);
   if (!current) return null;
-  if (current.state === "confirmed") return current;
+  if (current.state === "confirmed" || current.state === "completed" || current.state === "cancelled") return current;
   const failed = { ...current, state: "failed" as const };
   writeEmbedBookings(listEmbedBookings().map((row) => (row.id === bookingId ? failed : row)));
   if (current.state !== "failed") releaseDemoDailyBooking(failed.serviceId, failed.date, failed.id);

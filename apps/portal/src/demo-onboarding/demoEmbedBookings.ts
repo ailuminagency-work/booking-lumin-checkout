@@ -47,7 +47,10 @@ function bookingFromEmbed(store: PortalStore, row: EmbedBooking): BookingRecord 
   const slotStart = zonedUtc(row.date, tenant.timezone, minute);
   const duration = Math.max(5, Math.round(row.durationMinutes) || service.durationMinutes);
   const amount = minorFromLabel(row.totalLabel, tenant.currency);
-  const state = row.state === "failed" ? "failed" : row.state === "pending_payment" ? "pending_payment" : "confirmed";
+  const state =
+    row.state === "failed" || row.state === "cancelled" || row.state === "completed" || row.state === "pending_payment"
+      ? row.state
+      : "confirmed";
   const createdAt = store.now;
   return {
     id: guidFrom(row.id),
@@ -94,12 +97,16 @@ export function restoreEmbedBookings(store: PortalStore): void {
         createdAt: booking.createdAt,
       });
     }
-    store.history.set(booking.id, [
-      { bookingId: booking.id, from: "draft", to: "pending_payment", at: booking.createdAt },
-      ...(booking.state === "pending_payment"
-        ? []
-        : [{ bookingId: booking.id, from: "pending_payment" as const, to: booking.state, at: booking.updatedAt }]),
-    ]);
+    const history = [{ bookingId: booking.id, from: "draft" as const, to: "pending_payment" as const, at: booking.createdAt }];
+    if (booking.state === "failed") {
+      history.push({ bookingId: booking.id, from: "pending_payment", to: "failed", at: booking.updatedAt });
+    } else if (booking.state !== "pending_payment") {
+      history.push({ bookingId: booking.id, from: "pending_payment", to: "confirmed", at: booking.updatedAt });
+      if (booking.state === "cancelled" || booking.state === "completed") {
+        history.push({ bookingId: booking.id, from: "confirmed", to: booking.state, at: booking.updatedAt });
+      }
+    }
+    store.history.set(booking.id, history);
     rememberDemoBookingEvents(store, booking);
     added = true;
   }
