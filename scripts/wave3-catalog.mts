@@ -77,10 +77,36 @@ export function catalog(actions){
     if(kind==='vehicle')assert.deepEqual(stored.inventory.vehicle,vehicle);
     return item;
   };
-  const begin=async({name,mode,price,duration,resourceId,categoryId,capacity=1,turnaround=0,keyboard=false}:any)=>{
+  const press=async(name,keyboard=false)=>{if(keyboard)await keys(button(name));else await button(name).click();};
+  const creating=()=>new URL(page.url()).pathname==='/services/new';
+  // A new and a saved offering go through the same three steps. Only their titles differ.
+  const start=async(action,title,keyboard)=>{
     writesAtSetup=writes.length;
-    if(keyboard)await keys(button(createName));else await button(createName).click();
-    await wizardStep('Service setup');
+    await press(action,keyboard);
+    await wizardStep(title);
+  };
+  const edit=(keyboard=false)=>start('Edit','Setup',keyboard);
+  const toDetails=async(keyboard=false)=>{
+    await press('Continue to details',keyboard);
+    await wizardStep('Fill in details');
+  };
+  const toReview=async(name,keyboard=false)=>{
+    const title=creating()?'Review service':'Review',priced=await field('Price').count()>0;
+    const typed=priced&&await field('Price').inputValue();
+    await press(title,keyboard);
+    await wizardStep(title);
+    const summary=page.getByRole('region',{name:'Review details'});
+    await summary.getByText(name,{exact:true}).waitFor();
+    if(priced)assert.equal(await summary.getByText('$'+Number(typed).toFixed(2)+' USD',{exact:true}).count(),1,'Review must show the price that was typed');
+    assert.equal(writes.length,writesAtSetup,'Setup, details and review must not save');
+  };
+  // What the owner sees in the open step, never the value of a hidden one.
+  const shown=async name=>{
+    await field(name).waitFor();
+    return field(name).inputValue();
+  };
+  const begin=async({name,mode,price,duration,resourceId,categoryId,capacity=1,turnaround=0,keyboard=false}:any)=>{
+    await start(createName,'Service setup',keyboard);
     assert.equal(new URL(page.url()).pathname,'/services/new');
     const modeField=page.getByRole('combobox',{name:'Booking mode'});
     if(await modeField.isVisible())await modeField.selectOption(mode);
@@ -93,8 +119,7 @@ export function catalog(actions){
       await field('Customer questions').check();
       await inspect('detail-setup');
     }
-    if(keyboard)await keys(button('Continue to details'));else await button('Continue to details').click();
-    await wizardStep('Fill in details');
+    await toDetails(keyboard);
     await fill('Name',name);
     await fill('Description',name+' for island guests');
     if(mode==='RESERVATION_GROUP')return;
@@ -112,23 +137,19 @@ export function catalog(actions){
     await page.getByRole('heading',{level:1,name,exact:true}).waitFor();
     await button('Edit').waitFor();
   };
-  const open=async name=>{
+  // The list has two ways to an offering, its button and its name.
+  const open=async(name,byName=false)=>{
     const row=card(name);
     await row.waitFor();
-    if(await link(name,row).isVisible())await link(name,row).click();
-    else await button('Open details',row).click();
+    await (byName?link(name,row):button('Open details',row)).click();
     await detail(name);
   };
   const save=async({name,mode,price,duration,resourceId=null,categoryId=null,capacity=1,turnaround=0}:any,keyboard=false)=>{
-    if(new URL(page.url()).pathname==='/services/new'){
-      if(keyboard)await keys(button('Review service'));else await button('Review service').click();
-      await wizardStep('Review service');
-      await page.getByRole('region',{name:'Review details'}).getByText(name,{exact:true}).waitFor();
-      assert.equal(writes.length,writesAtSetup,'Setup, details and review must not save');
-      if(mode==='CONFIGURABLE_PACKAGE')await inspect('detail-review');
-    }
-    if(keyboard)await keys(button('Save service'));else await button('Save service').click();
+    await toReview(name,keyboard);
+    if(creating()&&mode==='CONFIGURABLE_PACKAGE')await inspect('detail-review');
+    await press('Save service',keyboard);
     await detail(name);
+    assert.equal(writes.length,writesAtSetup+1,'One save must send one change');
     const state=await read(),item=one(state.services,name);
     receipt(state,item);
     const group=mode==='RESERVATION_GROUP',rental=mode==='DATE_RANGE_RESOURCE';
@@ -165,5 +186,5 @@ export function catalog(actions){
     }
     return {item,questions};
   };
-  return {resource,createName,read,receipt,sql,one,visit,begin,save,detail,open,saved};
+  return {resource,createName,read,receipt,sql,one,visit,begin,edit,toDetails,toReview,shown,save,detail,open,saved};
 }

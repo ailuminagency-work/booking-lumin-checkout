@@ -212,6 +212,15 @@ describe('offering readiness checklist',()=>{
       [['Required details','ready'],['Catalog activation','pending']]);
     expect(row('Catalog activation')).toHaveTextContent('Package outlines cannot be activated');
   });
+  it('says the same about a saved offering while it is edited',async()=>{
+    await open({...detailing,services:[wash],resources:[bay]});
+    const rows=()=>checklist().getAllByRole('listitem').map(item=>[item.getAttribute('data-state'),item.querySelector('span')?.textContent]);
+    const saved=rows();
+    fireEvent.click(button('Edit'));
+    expect(screen.getByRole('heading',{name:'Setup'})).toBeVisible();
+    expect(rows()).toEqual(saved);
+    expect(row('Catalog activation')).toHaveTextContent('Active in your catalog');
+  });
   it('claims nothing for an offering that has not been saved',async()=>{
     start({...empty,businessType:'TOURS_EXPERIENCES'});
     await screen.findByRole('heading',{name:'Service setup'});

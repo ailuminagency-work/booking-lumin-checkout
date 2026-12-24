@@ -34,7 +34,7 @@ export function ConnectedNotificationSettings({client,tenantId,role}:Props){
  function edit(){if(!current?.loaded||!current.context||current.busy||current.blocked||current.review||current.auth!==client.authContextRevision())return;
   const draft=current.receipt?copy(current.receipt.config):{tenantId:tenantId.toLowerCase(),locale:'',timezone:current.context.timezone,sender:{},events:[],reminders:[],templates:[]};
   if(!draft.events.some(row=>row.event==='booking.confirmed'))draft.events.push({event:'booking.confirmed',channels:[]});
-  setState({...current,draft,error:undefined,message:'Unsaved draft. Saving stores planner settings only; it does not send a notification.'});
+  setState({...current,draft,error:undefined,message:'Unsaved draft. Saving sends nothing by itself.'});
  }
  async function save(){
   if(!allowed||!current?.draft||flight.current||current.blocked||current.review||current.auth!==client.authContextRevision())return;
@@ -45,7 +45,8 @@ export function ConnectedNotificationSettings({client,tenantId,role}:Props){
    const value=await client.saveNotificationPlannerConfig(tenantId,frozen);if(!live(at,revision))throw new NotificationPlannerError('unknown','changed');
    const parsed=NotificationPlannerReceipt.safeParse(value);
    if(!parsed.success||parsed.data.tenantId!==tenantId.toLowerCase()||parsed.data.revision!==frozen.expectedRevision+1||JSON.stringify(parsed.data.config)!==JSON.stringify(frozen.config))throw new NotificationPlannerError('unknown','unverified');
-   setState({...current,busy:false,receipt:parsed.data,draft:undefined,message:'Planner settings saved. No notification was sent, and provider readiness has not been verified.'});
+   const on=parsed.data.config.events.some(row=>row.event==='booking.confirmed'&&row.channels.length>0);
+   setState({...current,busy:false,receipt:parsed.data,draft:undefined,message:'Planner settings saved. Nothing was sent now. '+(on?'Customers get the confirmation after a booking as soon as email or texts are connected.':'Customers get no confirmation.')});
   }catch(error){if(at===generation.current){const uncertain=!(error instanceof NotificationPlannerError)||error.delivery==='unknown'||error.delivery==='conflict';setState({...current,busy:false,loaded:uncertain||error instanceof NotificationPlannerError&&error.delivery==='unavailable'?false:current.loaded,blocked:uncertain||error instanceof NotificationPlannerError&&error.delivery==='unavailable',review:uncertain,error:uncertain?'Save outcome or revision is unverified. Do not repeat this save. Refresh current settings, then explicitly review them before editing.':error.delivery==='unavailable'?'Notification settings are unavailable in this workspace.':'The save was not accepted. Check the draft and refresh current settings before trying again.'});}}
   finally{if(at===generation.current)flight.current=false;}
  }
@@ -54,7 +55,7 @@ export function ConnectedNotificationSettings({client,tenantId,role}:Props){
  function templateChange(channel:NotificationChannel,field:'subject'|'body',text:string){mutate(value=>{const template=value.templates.find(row=>row.trigger==='booking.confirmed'&&row.channel===channel&&row.locale===value.locale);if(template){if(field==='subject'&&!text)delete template.subject;else template[field]=text;}});}
  const locked=!!current?.busy||!!current?.blocked||!!current?.review;
  return <section aria-label="Booking confirmation notification settings" style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}>
- <p>Configure saved booking-confirmation rules for this business. Saving does not send email or SMS or connect a provider.</p>
+ <p>Choose what customers get after a booking. Saving sends nothing by itself. As soon as email or texts are connected, these messages go out automatically. They leave from the address and the number of Booking Lumin, with the name of your business. Answers to emails go to the email address in your business details.</p>
  {!allowed?<p role="alert">An authenticated business owner and the notification settings capability are required.</p>:<>
  <button type="button" disabled={current?.busy} onClick={()=>void refresh()}>Refresh notification settings</button>
  {current?.busy&&<p role="status">Checking or saving current business settings…</p>}{current?.error&&<p role="alert">{current.error}</p>}{current?.message&&<p role="status">{current.message}</p>}
@@ -66,7 +67,7 @@ export function ConnectedNotificationSettings({client,tenantId,role}:Props){
  <fieldset disabled={locked} style={{minWidth:0,maxWidth:'100%'}}><legend>Unsaved booking-confirmation draft</legend>
  <label>Planner locale <input style={{boxSizing:'border-box',maxWidth:'100%'}} aria-label="Planner locale" maxLength={35} value={draft.locale} readOnly={!!current.receipt} onChange={event=>mutate(value=>{value.locale=event.target.value;for(const template of value.templates)if(template.trigger==='booking.confirmed')template.locale=value.locale;})}/></label>
  <p>Timezone: {draft.timezone} (verified business timezone). Existing saved locale and timezone are preserved.</p>
- <p>Sender changes apply to other saved notification rules too. Other events, reminders and templates are preserved.</p>
+ <p>The next three fields do not change the sender your customers see. Only simulated confirmations in a test workspace use them. Other events, reminders and templates are preserved.</p>
  <label>Email sender <input style={{boxSizing:'border-box',maxWidth:'100%'}} aria-label="Email sender" type="email" maxLength={254} value={draft.sender.emailFrom??''} onChange={event=>mutate(value=>{if(event.target.value)value.sender.emailFrom=event.target.value;else delete value.sender.emailFrom;})}/></label>
  <label>Email sender name <input style={{boxSizing:'border-box',maxWidth:'100%'}} aria-label="Email sender name" maxLength={100} value={draft.sender.emailFromName??''} onChange={event=>mutate(value=>{if(event.target.value)value.sender.emailFromName=event.target.value;else delete value.sender.emailFromName;})}/></label>
  <label>SMS sender <input style={{boxSizing:'border-box',maxWidth:'100%'}} aria-label="SMS sender" type="tel" maxLength={16} value={draft.sender.smsFrom??''} onChange={event=>mutate(value=>{if(event.target.value)value.sender.smsFrom=event.target.value;else delete value.sender.smsFrom;})}/></label>

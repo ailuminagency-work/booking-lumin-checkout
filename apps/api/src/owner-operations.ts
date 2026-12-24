@@ -104,7 +104,7 @@ function project(row:RecordRow,calendar:OwnerCalendar):OperationBooking{
   const periods=periodMinutes?(Date.parse(end)-Date.parse(start))/60000/periodMinutes:1;
   const address=row.answers_snapshot.mobile_address;
   const pickup=contract.steps.find(s=>s.kind==='pickup_location')?.choices.find(c=>c.id===row.answers_snapshot.pickup_location);
-  const location=typeof address==='string'?address:pickup?.label??inventory.locations.find(l=>l.id===service?.locationId)?.name??'';
+  const location=typeof address==='string'?address:inventory.locations.find(l=>l.id===row.answers_snapshot.pickup_location)?.name??pickup?.label??inventory.locations.find(l=>l.id===service?.locationId)?.name??'';
   const quantity=row.answers_snapshot.guests;
   const assignment=(value:Assignment)=>({start:timestamp(value.start),end:timestamp(value.end),
     resource:inventory.resources.find(r=>r.id===value.resourceId)?.name??null});
@@ -186,14 +186,16 @@ async function preview(c:PoolClient,actor:string,current:Snapshot,input:PreviewO
   if(!service||service.mode!==b.mode||service.rental?.periodMinutes!==(b.periodMinutes??undefined)||
     calendar.timezone!==row.contract.timezone||b.paymentState!=='succeeded')return {...base,issue:'CONFLICT'};
   try{
-    const config=configure(calendar,row.contract,answers);
-    const options=config.options().flatMap(o=>{
+    const config=configure(calendar,row.contract,answers),options:MovePreview['options']=[];
+    for(const o of config.options()){
       if(extending?(o.start!==b.start||o.resourceId!==b.resourceId):
-        (o.start===b.start&&o.resourceId===b.resourceId||Date.parse(o.end)-Date.parse(o.start)!==Date.parse(b.end)-Date.parse(b.start)))return [];
+        (o.start===b.start&&o.resourceId===b.resourceId||Date.parse(o.end)-Date.parse(o.start)!==Date.parse(b.end)-Date.parse(b.start)))continue;
       const {match}=config.prove(o);
-      return [{start:o.start,end:o.end,resourceName:o.resourceName||null,resourceId:o.resourceId,
-        occupiedStart:match.occupiedStart,occupiedEnd:match.occupiedEnd}];
-    });
+      options.push({start:o.start,end:o.end,resourceName:o.resourceName||null,resourceId:o.resourceId,
+        occupiedStart:match.occupiedStart,occupiedEnd:match.occupiedEnd});
+      // Every proof looks at the whole calendar. For a large fleet that is a second in all, in which customers would wait.
+      if(options.length%50===0)await new Promise(resolve=>setImmediate(resolve));
+    }
     if(!options.length)return {...base,issue:'CONFLICT'};
     if(config.amounts.currency!==base.currency)return {...base,issue:'PRICE_CHANGED'};
     if(extending&&config.amounts.due>b.paid)return {...base,issue:'PAYMENT_REQUIRED',due:config.amounts.due-b.paid};

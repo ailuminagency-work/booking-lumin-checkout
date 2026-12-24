@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {Pool} from 'pg';
+import {createSimulatedModel,type AssistantModel,type StoredMessage} from '@lumin/assistant';
+import {ownerSetupQuestions,type AssistantEvent,type AssistantProposal,type BusinessType,type OwnerSetupDocument} from '@lumin/contracts';
+import {BookingRequest,BookingState} from '@lumin/workflow';
+import {composeAssistant} from './assistant-composition';
+import {createRuntimeApi} from './customer-runtime';
+import {CHECKOUT_ORIGIN} from './owner-areas';
+import {createOwnerSetupApi} from './owner-setup';
+
+/**
+ * The whole assistant on a real database with the real owner functions: every
+ * kind of business is set up by proposals only, customers book on its website,
+ * and the assistant moves, cancels, closes and writes to them. The answers come
+ * from a script and nobody gets the messages; everything else, from the start of
+ * the server to the queue of messages, is what production runs.
+ */
+assert.equal(process.env.FLOW_TEST_DISPOSABLE,'1');assert.equal(process.env.LOCAL_HARNESS,'1');
+assert.equal(process.env.PGHOST,'127.0.0.1');assert.match(process.env.PGDATABASE??'',/^lumin_/);
+const pool=new Pool({max:8}),SITE='https://www.sample-business.example',siteIds:string[]=[];
+await pool.query("insert into public.confirmable_payment_providers(provider,note) values('staging_mock','assistant integration') on conflict do nothing");
+const env:Record<string,string>={BOOKING_LUMIN_ENV:'staging'};
+for(const name of ['OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_CALENDAR','OWNER_OPERATIONS','OWNER_JOURNEY','WEBSITE_ADAPTATION','NOTIFICATION_AUTHORING',
+  'ASSISTANT','ASSISTANT_SIMULATED','MESSAGING','MESSAGING_SIMULATED'])env['BOOKING_LUMIN_'+name]='1';
+const scripted=createSimulatedModel({pace:0});
+const row=async(text:string,values:unknown[])=>(await pool.query(text,values)).rows[0];
+
+/** Runs exactly one tool, or answers from the script of the demo. */
+let next:{name:string;input:unknown}|null=null,seen:any;
+const model:AssistantModel={kind:'simulated',version:'integration',async reply(request,listener,signal){
+  if(!next&&seen!=='tool')return scripted.reply(request,listener,signal);
+  const last=request.messages.filter(message=>message.role==='user').at(-1) as StoredMessage,result=last.content.find(block=>block.type==='tool_result');
+  if(next){
+    const call={type:'tool_use',id:'call_'+randomUUID(),name:next.name,input:next.input as never};
+    next=null;seen='tool';
+    return {content:[call],stop:'tools',usage:{input:1,output:1,cacheRead:0,cacheWrite:0,units:6},contextTokens:100};
+  }
+  seen={...JSON.parse(String(result!.content)),failed:result!.is_error===true};
+  return {content:[{type:'text',text:'Done.'}],stop:'done',usage:{input:1,output:1,cacheRead:0,cacheWrite:0,units:6},contextTokens:100};
+}};
+const reports:object[]=[];
+const {PGPORT='5432',PGDATABASE,PGPASSWORD='unused'}=process.env;
+/** A login like the one of the API in production: no administrator, only somebody who may act as service_role and has no right of its own. */
+async function login(name:string,allowed:boolean){
+  const {text}=await row("select format('do $$ begin create role %I login noinherit password %L in role service_role; exception when duplicate_object then null; end $$',$1::text,$2::text) as text",[name,PGPASSWORD]);
+  await pool.query(text);
+  await pool.query((allowed?'grant lumin_assistant to ':'revoke lumin_assistant from ')+name);
+  return 'postgres://'+name+'@127.0.0.1:'+PGPORT+'/'+PGDATABASE;
+}
+const compose=(connectionString:string,log:(event:object)=>void)=>composeAssistant(env,{connectionString,ownerOrigins:['https://portal.example'],customerOrigins:[CHECKOUT_ORIGIN],
+  testBookingSiteIds:siteIds,serving:()=>true,log,model})!;
+// A login that lacks the role of the assistant is named at the start, not by the first question that fails.
+const problem=await new Promise<any>(resolve=>void login('lumin_harness_stranger',false).then(address=>{
+  const stranger=compose(address,event=>void stranger.stop().then(()=>resolve(event)));
+  stranger.start();
+}));
+assert.equal(problem.event,'assistant_database_not_ready');assert.match(problem.problem,/grant lumin_assistant/);
+const runtime=compose(await login('lumin_harness_api',true),event=>reports.push(event)),service=runtime.service!;
+
+interface Owner {actor:string;tenant:string;type:BusinessType;chat:string}
+async function newBusiness(type:BusinessType):Promise<Owner>{
+  const actor=randomUUID(),setup=createOwnerSetupApi(pool),answers:Record<string,string>={allocation:'Both',schedule:'Scheduled departures',maxGuests:'12',paymentPolicy:'Full payment',ageRule:'No',
+    serviceMode:'Shop',crewCapacity:'2',durationMinutes:'120'};
+  const wanted=():Record<string,string>=>Object.fromEntries(ownerSetupQuestions(type,answers).map(q=>[q.key,answers[q.key]??=q.options?.[0]??(q.range?String(Math.max(q.range[0],60)):'Miami')]));
+  await pool.query("insert into auth.users(id,email) values($1::uuid,$1::text||'@example.test')",[actor]);
+  const document:OwnerSetupDocument={step:'review',source:'manual',websiteUrl:'',businessType:type,timezone:'America/New_York',name:'Sample '+type.toLowerCase().replace('_',' '),slug:'sample-'+actor,currency:'USD',facts:[],answers:wanted()};
+  await setup.write(actor,{revision:0,action:'save',document});
+  return {actor,type,chat:randomUUID(),tenant:(await setup.write(actor,{revision:1,action:'create',document})).profile!.tenantId};
+}
+async function ask({actor,tenant,chat}:Owner,words:string){
+  // The harness asks faster than any person.
+  await pool.query(`update lumin.assistant_turns set started_at=started_at-interval '2 minutes' where tenant_id=$1`,[tenant]);
+  const {turn}=await service.start(actor,tenant,{conversationId:chat,turnId:randomUUID(),mode:'act',input:{kind:'message',text:words}});
+  let end:AssistantEvent&{type:'done'}|undefined;
+  await service.follow(actor,tenant,turn.id,event=>{if(event.type==='done')end=event;},new AbortController().signal);
+  assert.ok(end,'the answer did not finish: '+JSON.stringify(reports.at(-1)));
+  assert.equal(end.turn.status,'completed',end.turn.problem?.message);
+  return end;
+}
+/** What the model gets back from one tool. Fails when the tool refuses, unless a refusal is expected. */
+async function use(owner:Owner,name:string,input:unknown,expected?:RegExp):Promise<any>{
+  next={name,input};seen=null;
+  const {proposals}=await ask(owner,'(integration) please');
+  const result=seen as {failed:boolean;error?:string;proposal?:number};
+  seen=null;
+  if(expected)assert.match(result.error??'(no refusal)',expected,name);
+  else assert.equal(result.failed,false,name+': '+result.error);
+  return {...result,card:proposals.find(item=>item.number===result.proposal)};
+}
+const approve=async(owner:Owner,proposal:AssistantProposal)=>{
+  const decision=await service.decide(owner.actor,owner.tenant,{decision:'approve',proposalId:proposal.id,digest:proposal.digest});
+  assert.equal(decision.outcome,'applied',owner.type+' #'+proposal.number+' '+proposal.title+': '+decision.message+' '+JSON.stringify(reports.at(-1)??''));
+  return decision.proposal;
+};
+const change=async(owner:Owner,name:string,input:unknown)=>approve(owner,(await use(owner,name,input)).card);
+
+/** Books like a customer on the business's website. */
+async function book(owner:Owner,serviceId:string,answers:(date:string)=>Record<string,unknown>,customer:Record<string,string>,days=3){
+  const site=(await row('select id from public.website_installations where tenant_id=$1 and service_id=$2 and active',[owner.tenant,serviceId])).id as string;
+  siteIds.push(site);
+  const api=createRuntimeApi(pool,CHECKOUT_ORIGIN,{siteIds}),sessionKey=randomUUID();
+  const send=async(command:unknown)=>BookingState.parse(await api.execute(SITE,BookingRequest.parse({siteId:site,sessionKey,command})));
+  // The next days are tried until one is open.
+  for(let day=days;day<days+7;day++){
+    const date=(await row("select ((now() at time zone 'America/New_York')::date+$1::integer)::text as d",[day])).d as string;
+    const {options}=await send({action:'availability',answers:answers(date)});
+    if(!options.length)continue;
+    const {quote}=await send({action:'quote',answers:answers(date),option:options[0],idempotencyKey:randomUUID()});
+    const issue=(action:string,more={})=>send({action,quoteId:quote!.id,idempotencyKey:randomUUID(),...more});
+    await issue('hold');await issue('customer',{customer});
+    const paid=await issue('pay');
+    assert.equal(paid.phase,'CONFIRMED');
+    return {reference:paid.reference!,start:options[0]!.start,date,day};
+  }
+  throw new Error('NOTHING_FREE '+owner.type);
+}
+
+const TYPES:BusinessType[]=['HOUSEKEEPING','JUNK_REMOVAL','AUTO_DETAILING','VEHICLE_RENTAL','TOURS_EXPERIENCES','EQUIPMENT_RENTAL','EVENT_RENTAL'];
+const only=process.env.ONLY?.split(','),done:{owner:Owner;serviceId:string;reference:string|null}[]=[];
+assert.deepEqual(only?.filter(name=>!TYPES.includes(name as BusinessType))??[],[],'every name in ONLY is a kind of business');
+/** A time the server offers for this booking on another day. */
+async function freeTime(owner:Owner,booking:string,day:string){
+  const times=await use(owner,'find_new_times',{booking,dates:[day]}),start=JSON.stringify(times).match(new RegExp(day+'T\\d{2}:\\d{2}'))?.[0];
+  assert.ok(start,owner.type+' offers another day: '+JSON.stringify(times).slice(0,600));
+  return start;
+}
+for(const type of TYPES.filter(item=>!only||only.includes(item))){
+  const owner=await newBusiness(type);
+  assert.equal((await service.setup(owner.actor,owner.tenant)).steps.find(step=>step.key==='services')!.state,'todo');
+  await change(owner,'propose_business_details',{email:'hello@sample-business.example',phone:'+1 305 555 0100',website:SITE});
+  // The message settings keep the time zone as well. A new one must not lock them.
+  await change(owner,'propose_automatic_messages',{confirmation_email:'on'});
+  for(const zone of ['America/Chicago','America/New_York'])await change(owner,'propose_business_details',{time_zone:zone});
+  // Nobody can book equipment or an event on a website yet, so nobody would get a confirmation. The checklist says so.
+  const onWebsite=!['EQUIPMENT_RENTAL','EVENT_RENTAL'].includes(type);
+  assert.equal((await service.setup(owner.actor,owner.tenant)).steps.find(step=>step.key==='messages')!.state,onWebsite?'done':'unavailable');
+  // Everything from an empty account to a published form, prepared in one answer and approved from top to bottom.
+  const {turn,proposals}=await ask(owner,'Set up my business');
+  assert.ok(proposals.length>=4,type+': '+turn.reply);
+  for(const proposal of proposals)await approve(owner,proposal);
+  const list=await use(owner,'get_catalog',{}),serviceId=String(list.services[0].id);
+  await change(owner,'propose_website',{service_ids:[serviceId],address:SITE});
+  const steps=Object.fromEntries((await service.setup(owner.actor,owner.tenant)).steps.map(step=>[step.key,step.state]));
+  for(const key of ['business_details','locations','units','services','opening_hours','booking_form'])assert.equal(steps[key],'done',type+' '+key+' '+JSON.stringify((await service.setup(owner.actor,owner.tenant)).steps));
+
+  // A new price takes the form offline and puts it back in the same approval.
+  const priced=await change(owner,'propose_service_changes',{changes:[{service_id:serviceId,price:'99'}]});
+  assert.deepEqual(priced.steps.map(step=>step.kind),['inventory.service','journey.publish','website.install'],type);
+  assert.deepEqual((await use(owner,'get_booking_form',{})).services.filter((item:{id:string})=>item.id===serviceId).map((item:{form:string;website:string})=>[item.form,item.website]),[['published',SITE]]);
+  await change(owner,'propose_automatic_messages',{confirmation_email:'on',reminders:[{before:'1 day',email:'on'}]});
+  // Out of service and back again. Its service, its form and its website come back with it.
+  const online=async()=>(await use(owner,'get_booking_form',{})).services.map((item:{form:string;website:string})=>[item.form,item.website]),before=await online();
+  const unit={unit_id:String((await use(owner,'get_catalog',{})).units[0].id)};
+  await change(owner,'propose_unit_changes',{changes:[{...unit,maintenance:true}]});
+  await change(owner,'propose_unit_changes',{changes:[{...unit,maintenance:false}]});
+  assert.deepEqual(await online(),before,type);
+
+  // Customers, except where the product itself cannot take a booking on a website.
+  if(!onWebsite){done.push({owner,serviceId,reference:null});console.log('PASS '+type+' set up');continue;}
+  const extra=(await row(`select key from public.website_adaptations a,lateral(select s->>'id' as key from public.owner_journeys j,jsonb_array_elements(j.draft->'steps') s
+    where j.tenant_id=a.tenant_id and j.service_id=a.service_id and s->>'kind'='question') q where a.tenant_id=$1 and a.service_id=$2 limit 1`,[owner.tenant,serviceId]))?.key as string|undefined;
+  const [location,category]=await Promise.all(['locations','inventory_categories'].map(async table=>(await row('select id from public.'+table+' where tenant_id=$1 limit 1',[owner.tenant]))?.id as string|undefined));
+  const answers=(date:string)=>type==='VEHICLE_RENTAL'?{date,return_date:new Date(Date.parse(date)+2*86400000).toISOString().slice(0,10),pickup_location:location,category}
+    :type==='TOURS_EXPERIENCES'?{date,guests:2}:{date};
+  const customer=(name:string)=>({name,email:name.toLowerCase().replace(' ','.')+'.'+type.toLowerCase()+'@guest.example',phone:'+1305555011'+TYPES.indexOf(type),...(extra?{[extra]:'18 Palm Avenue'}:{}),...(type==='VEHICLE_RENTAL'?{driver:name}:{})});
+  // The second one comes later, on whatever day this runs: a car that is not brought back at a weekend leaves few days to begin.
+  const first=await book(owner,serviceId,answers,customer('Maria Lopez')),second=await book(owner,serviceId,answers,customer('Tom Baker'),Math.max(6,first.day+3));
+  const found=await use(owner,'get_booking',{booking:first.reference});
+  assert.match(JSON.stringify(found),/Maria Lopez/);
+  assert.doesNotMatch(JSON.stringify(found),/maria\.lopez|305555011/,'contacts are masked');
+  // Closing that day is refused because of the booking, and the booking is named.
+  const closing={what:'business',from:first.date,...(type==='VEHICLE_RENTAL'?{vehicles_may_stay_out:false}:{})};
+  await use(owner,'propose_closure',closing,new RegExp(first.reference));
+  // Cancel and tell the customer in one step.
+  await change(owner,'propose_booking_action',{booking:first.reference,action:'cancel',tell_customer:{channel:'email',language:'en',subject:'Cancelled',text:'Hello {{customerName}}, we have to cancel {{bookingReference}}.'}});
+  const mail=await row(`select o.booking_state,o.body,b.state,b.reference from lumin.outbound_messages o join public.bookings b on b.id=o.booking_id where o.tenant_id=$1 and o.approved_by is not null`,[owner.tenant]);
+  assert.deepEqual([mail.booking_state,mail.state,mail.reference],['cancelled','cancelled',first.reference]);
+  assert.match(mail.body,/^Hello Maria Lopez, we have to cancel LMN-/);
+  await change(owner,'propose_closure',closing);
+  // Move the other one to a time the server offers.
+  const day=new Date(Date.parse(second.date)+7*86400000).toISOString().slice(0,10),start=await freeTime(owner,second.reference,day);
+  await change(owner,'propose_booking_action',{booking:second.reference,action:'move',new_start:start,tell_customer:{channel:'sms',language:'en',text:'New time: {{slotDate}}, {{slotTime}}.'}});
+  assert.match((await row(`select body from lumin.outbound_messages where tenant_id=$1 and channel='sms'`,[owner.tenant])).body,/^Sample .*: New time: .*Call \+13055550100/);
+  // A place of the business that gets another name has it in bookings and messages as well, also in those that were made before.
+  const placeOf=async()=>(await use(owner,'get_booking',{booking:second.reference})).place as string|undefined,named=location&&(await row('select name from public.locations where id=$1',[location])).name===await placeOf();
+  if(named){
+    await change(owner,'propose_location',{location_id:location,name:'Harbour garage'});
+    assert.equal(await placeOf(),'Harbour garage');
+  }
+  assert.equal(!!named,['AUTO_DETAILING','VEHICLE_RENTAL','TOURS_EXPERIENCES'].includes(type));
+  await change(owner,'propose_message',{channel:'email',language:'en',subject:'See you',text:'See you on {{slotDate}}'+(named?' at {{location}}':'')+'.',bookings_on:{date:day}});
+  if(named)assert.match((await row(`select body from lumin.outbound_messages where tenant_id=$1 and subject='See you'`,[owner.tenant])).body,/ at Harbour garage\./);
+  const sales=await use(owner,'get_sales',{from:'2026-01-01',to:'2027-12-31'});
+  assert.match(JSON.stringify(sales),/simulated/i);
+  done.push({owner,serviceId,reference:second.reference});
+  console.log('PASS '+type+' set up, booked, moved, cancelled, closed and written to');
+}
+// All of them live in one database. Nobody gets into another business, neither by its address nor by an id or a reference from there.
+if(done.length>1){
+  const [mine,other]=[done.at(-1)!,done.find(item=>item.reference)!],[proposal]=(await service.proposals(other.owner.actor,other.owner.tenant,{waiting:false,cursor:null})).proposals;
+  for(const attempt of [()=>service.overview(mine.owner.actor,other.owner.tenant),()=>service.setup(mine.owner.actor,other.owner.tenant),
+    ()=>service.start(mine.owner.actor,other.owner.tenant,{conversationId:randomUUID(),turnId:randomUUID(),mode:'act',input:{kind:'message',text:'Hi'}}),
+    ()=>service.messages(mine.owner.actor,other.owner.tenant,{cursor:null})])await assert.rejects(attempt,{code:'FORBIDDEN'});
+  await assert.rejects(service.proposal(mine.owner.actor,mine.owner.tenant,proposal!.id),{reason:'NOT_FOUND'});
+  await assert.rejects(service.decide(mine.owner.actor,mine.owner.tenant,{decision:'approve',proposalId:proposal!.id,digest:proposal!.digest}),{reason:'NOT_FOUND'});
+  await use(mine.owner,'propose_service_changes',{changes:[{service_id:other.serviceId,price:'1'}]},/There is no service/);
+  await use(mine.owner,'get_booking',{booking:other.reference},/no booking|not found|cannot find/i);
+  console.log('PASS '+done.length+' businesses side by side, nobody reaches another one');
+}
+// The sender starts, and everything that was approved or is due leaves: the cancellation, the new time, the note to all of one day, and one confirmation each.
+const outbox=async()=>(await pool.query("select coalesce(automatic,'approved')||' '||channel||' '||state||coalesce(' '||problem,'') as line,count(*)::integer as n from lumin.outbound_messages group by 1 order by 1")).rows.map(({line,n})=>line+' '+n);
+const booked=done.filter(item=>item.reference).length;
+runtime.start();
+for(let wait=0;wait<150&&!(await outbox()).some(line=>line.startsWith('confirmation'))||(await outbox()).some(line=>/queued|sending/.test(line));wait++)await new Promise(resolve=>setTimeout(resolve,200));
+const sent=booked?['approved email sent '+booked*2,'approved sms sent '+booked,'confirmation email sent '+booked]:[];
+assert.deepEqual(await outbox(),sent);
+// Moving a booking after its confirmation has left does not confirm it a second time.
+for(const {owner,reference} of done)if(reference){
+  const read=async()=>(await row('select slot_start from public.bookings where tenant_id=$1 and reference=$2',[owner.tenant,reference])).slot_start as Date,before=await read();
+  await change(owner,'propose_booking_action',{booking:reference,action:'move',new_start:await freeTime(owner,reference,new Date(before.getTime()+7*86400000).toISOString().slice(0,10))});
+  assert.ok((await read()).getTime()>before.getTime(),owner.type+' was moved');
+}
+assert.deepEqual((await row('select lumin.due_automatic_messages(100) as due',[])).due.filter((item:{automatic:string})=>item.automatic==='confirmation'),[]);
+await runtime.stop();
+assert.deepEqual(await outbox(),sent);
+console.log('PASS '+booked*4+' emails and texts left once, as they were approved');
+assert.deepEqual(reports.filter(event=>!['assistant_turn_finished','outbound_message'].includes((event as {event:string}).event)),[]);
+if(!only)console.log('PASS the assistant runs all seven kinds of business on a real database');
+await pool.end();

@@ -95,7 +95,10 @@ reset role;
 -- direct call added to apps/api must be added to this list with its grant, or the
 -- route it serves will 403 exactly as these did.
 create temp table app_direct_lumin_calls(signature text primary key);
-insert into app_direct_lumin_calls values ('lumin.flow_actor(uuid,uuid,boolean)');
+insert into app_direct_lumin_calls values ('lumin.flow_actor(uuid,uuid,boolean)'),
+ -- The sender of approved and automatic messages. The assistant's own records are reached as lumin_assistant instead, see assistant_tests.sql.
+ ('lumin.next_outbound_message(text,uuid,integer,integer,integer,integer)'),('lumin.settle_outbound_message(uuid,uuid,text,text,text,text,integer)'),
+ ('lumin.due_automatic_messages(integer)'),('lumin.queue_automatic_message(jsonb,text)'),('lumin.erase_old_assistant_data(integer)');
 select pg_temp.assert(bool_and(has_function_privilege('service_role',signature,'execute')),
   'service_role can execute every lumin.* function apps/api calls directly')
  from app_direct_lumin_calls;

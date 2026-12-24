@@ -38,6 +38,9 @@ it('requires explicit resolution of each proposal and owner-controlled informati
   expect(valid({timezone:'america/aruba'})).toBe(false);
   expect(normalizedSetupZone('america/aruba')).toBe('America/Aruba');
   expect(normalizedSetupZone('us/pacific')).toBe('America/Los_Angeles');
+  // A database server may only know the names of today, whichever one the browser prefers.
+  expect(['Asia/Calcutta','Asia/Kolkata','europe/kiev','Europe/Kyiv','America/Buenos_Aires','Asia/Saigon'].map(normalizedSetupZone))
+    .toEqual(['Asia/Kolkata','Asia/Kolkata','Europe/Kyiv','Europe/Kyiv','America/Argentina/Buenos_Aires','Asia/Ho_Chi_Minh']);
   expect(valid({timezone:normalizedSetupZone('us/pacific')})).toBe(true);
 });
 it('refuses unsafe website URLs, owner decisions in discovery and conflicting readback',()=>{

@@ -164,7 +164,11 @@ for harness in \
   src/confirmation.integration.ts \
   src/mock-payment.integration.ts \
   src/owner-payment-reviews.integration.ts \
-  src/owner-payment-connections.integration.ts
+  src/owner-payment-connections.integration.ts \
+  src/assistant-store.integration.ts \
+  src/assistant-port.integration.ts \
+  src/assistant.integration.ts \
+  src/outbound-message-worker.integration.ts
 do
   n=$((n + 1))
   DB="lumin_r2a_$$_${n}"
@@ -191,7 +195,7 @@ do
   # harness still reports the others.
   runner=("${TSX}")
   case "$harness" in
-    src/owner-booking-service-reschedule-discovery.integration.ts|src/owner-booking-service-reschedule.integration.ts|src/confirmation-queue-recovery.integration.ts)
+    src/owner-booking-service-reschedule-discovery.integration.ts|src/owner-booking-service-reschedule.integration.ts|src/confirmation-queue-recovery.integration.ts|src/assistant*.integration.ts|src/outbound-message-worker.integration.ts)
       runner=(node --import "${ROOT}/apps/api/scripts/deny-external-network.mjs" --import tsx) ;;
     src/phase-a-http-golden.integration.ts|src/housekeeping-persisted.integration.ts|src/housekeeping-cancellation.integration.ts|src/owner-booking-test-receipt.integration.ts|src/owner-booking-period-counts.integration.ts|src/detailing-fulfillment-reservation.integration.ts|src/detailing-fulfillment-hold.integration.ts|src/paid-journey-customer-field-payment-recovery.integration.ts)
       # Guard fresh-process journeys. Authentication and payment remain synthetic.
