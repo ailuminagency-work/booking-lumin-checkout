@@ -1,0 +1,212 @@
+import type {AssistantArea,AssistantMessagePreview,AssistantProposalKind,AssistantProposalStep,AssistantReceipt,AssistantRisk} from '@lumin/contracts';
+import {ASSISTANT_LIMITS,AssistantProposalStep as StepSchema} from '@lumin/contracts';
+import {mentions,replaceIds,same} from './changes';
+import {kindOf,type Kinds} from './kinds';
+import {plannedView,realView,type BusinessView} from './state';
+import {cleanResult} from './text';
+import {CannotPropose,RefusedProposal,StaleProposal,type Json,type PlannedStep,type ProposalDraft,type WaitingProposal,type WritePort} from './types';
+
+/** A stored step: what is executed and the facts the owner's decision relies on. */
+export interface StoredStep extends PlannedStep {facts:Json}
+/** Everything the owner is shown. Covered by the digest together with the steps. */
+export interface ProposalCard {
+  area:AssistantArea;title:string;steps:AssistantProposalStep[];message:AssistantMessagePreview|null;
+  consequences:string[];warnings:string[];risk:AssistantRisk;evidence:{readAt:string;items:string[]};
+}
+export interface PreparedProposal {
+  card:ProposalCard;steps:StoredStep[];
+  /** Temporary ids of what it will create. */
+  creates:string[];
+  /** Temporary ids it uses itself. Whatever creates them must be applied first. */
+  needs:string[];
+  /** Waiting proposals that only have to be decided first. */
+  after:string[];
+  expiresAt:string;
+}
+
+const DAY=86400000;
+/** Never offer a decision about something that has passed. */
+const latest=(draft:ProposalDraft,now:Date)=>{
+  const limit=now.getTime()+7*DAY,asked=draft.expiresAt?Date.parse(draft.expiresAt):limit;
+  return new Date(Math.min(limit,asked)).toISOString();
+};
+
+/**
+ * Turns a tool's draft into a proposal: reads the facts each step relies on,
+ * asks whether the server would refuse it, and generates the card from the
+ * commands. Each step is checked against the business as the steps before it
+ * will leave it. Throws CannotPropose with a reason the model can act on.
+ */
+export async function prepareProposal(draft:ProposalDraft,input:{
+  real:BusinessView;waiting:readonly WaitingProposal[];kinds:Kinds;now:Date;newId:()=>string;
+}):Promise<PreparedProposal>{
+  const {kinds}=input,before=input.waiting.flatMap(proposal=>proposal.steps);
+  if(!draft.steps.length||draft.steps.length>ASSISTANT_LIMITS.stepsPerProposal)
+    throw new CannotPropose('One proposal can have 1 to '+ASSISTANT_LIMITS.stepsPerProposal+' steps. Split it.');
+  if(!draft.consequences.length)throw new Error('PROPOSAL_WITHOUT_CONSEQUENCES');
+  const steps:StoredStep[]=[],shown:AssistantProposalStep[]=[],creates:string[]=[];
+  let message:AssistantMessagePreview|null=null;
+  for(const step of draft.steps){
+    const kind=kindOf(kinds,step.kind),parsed=kind.command.safeParse(step.command);
+    if(!parsed.success)throw new CannotPropose('Check these values: '+parsed.error.issues.slice(0,6).map(issue=>
+      (issue.path.length?issue.path.map(String).join('.')+': ':'')+issue.message).join('; '));
+    const command=cleanResult(parsed.data),view=plannedView(input.real,[...before,...steps],kinds);
+    const refusal=await kind.refusal?.(view,command);
+    if(refusal)throw new CannotPropose(refusal);
+    const facts=await kind.facts(view,command),card=await kind.show(command,facts,view);
+    if(new Set(card.changes.map(change=>change.field)).size!==card.changes.length)throw new Error('AMBIGUOUS_CARD '+step.kind);
+    const id=step.id??input.newId();
+    steps.push({id,kind:step.kind,command,facts});
+    if(kind.creates?.(command))creates.push(id);
+    shown.push(StepSchema.parse({kind:step.kind,target:{type:kind.object,...card.target},changes:card.changes}));
+    if(card.message){
+      if(message)throw new Error('TWO_MESSAGES_IN_ONE_PROPOSAL');
+      message=card.message;
+    }
+  }
+  return {
+    card:{area:draft.area,title:draft.title,steps:shown,message,consequences:[...draft.consequences],warnings:[...draft.warnings??[]],
+      risk:draft.risk,evidence:{readAt:input.now.toISOString(),items:[...draft.evidence??[]]}},
+    steps,creates,...relations(steps,creates,input.waiting,kinds),expiresAt:latest(draft,input.now),
+  };
+}
+
+function relations(steps:readonly StoredStep[],own:readonly string[],waiting:readonly WaitingProposal[],kinds:Kinds){
+  const names=(list:readonly PlannedStep[],part:'writes'|'touches'|'reads')=>
+    new Set(list.flatMap(step=>kindOf(kinds,step.kind)[part]?.(step.command)??[]));
+  const meets=(a:ReadonlySet<string>,b:ReadonlySet<string>)=>[...a].some(name=>b.has(name));
+  const promised=new Set(waiting.flatMap(proposal=>proposal.creates));
+  const needs=mentions(steps.map(step=>[step.command,step.facts]),promised);
+  own.forEach(id=>needs.delete(id));
+  const writes=names(steps,'writes'),reads=names(steps,'reads');
+  const after=waiting.filter(proposal=>{
+    const earlier=names(proposal.steps,'writes');
+    return proposal.creates.some(id=>needs.has(id))||meets(earlier,writes)||meets(earlier,reads)||
+      meets(names(proposal.steps,'touches'),reads);
+  }).map(proposal=>proposal.id);
+  return {needs:[...needs],after};
+}
+
+/** A proposal of one conversation as the server stores it. */
+export interface ProposalState {
+  id:string;number:number;title:string;ref:string|null;createdAt:string;
+  status:'waiting'|'applied'|'rejected'|'withdrawn'|'stale'|'failed'|'expired';
+  steps:readonly StoredStep[];creates:readonly string[];needs:readonly string[];
+  /** Real ids of what it created, by temporary id. */
+  objects:Readonly<Record<string,string>>;
+  problem:string|null;
+}
+export type Waiting=WaitingProposal&{steps:readonly StoredStep[]};
+
+/** Real ids of everything this conversation has created, by temporary id. */
+export const createdObjects=(proposals:readonly ProposalState[])=>
+  new Map(proposals.flatMap(proposal=>proposal.status==='applied'?Object.entries(proposal.objects):[]));
+
+/**
+ * The waiting proposals that can still be applied, with the ids of things that
+ * exist by now filled in, and whatever creates something before whatever uses
+ * it. One that needs a rejected or outdated proposal is left out.
+ */
+export function waitingOf(proposals:readonly ProposalState[]):Waiting[]{
+  const ids=createdObjects(proposals),known=new Set(ids.keys()),ready:Waiting[]=[];
+  let open=proposals.filter(proposal=>proposal.status==='waiting').sort((a,b)=>a.number-b.number);
+  for(let found=true;found;){
+    found=false;
+    open=open.filter(proposal=>{
+      if(proposal.needs.some(id=>!known.has(id)))return true;
+      found=true;
+      proposal.creates.forEach(id=>known.add(id));
+      ready.push({id:proposal.id,number:proposal.number,title:proposal.title,ref:proposal.ref,createdAt:proposal.createdAt,creates:proposal.creates,
+        steps:proposal.steps.map(step=>({...step,command:replaceIds(step.command,ids),facts:replaceIds(step.facts,ids)}))});
+      return false;
+    });
+  }
+  return ready;
+}
+/** Every waiting proposal that cannot be applied once `lost` will never exist. */
+export function dependentsOf(lost:Iterable<string>,proposals:readonly Pick<ProposalState,'id'|'status'|'creates'|'needs'>[]):Set<string>{
+  const gone=new Set(lost),result=new Set<string>();
+  for(let found=true;found;){
+    found=false;
+    for(const proposal of proposals){
+      if(proposal.status!=='waiting'||result.has(proposal.id)||!proposal.needs.some(id=>gone.has(id)))continue;
+      found=true;
+      result.add(proposal.id);
+      proposal.creates.forEach(id=>gone.add(id));
+    }
+  }
+  return result;
+}
+/**
+ * What the assistant's own names stand for: `ref:catamaran` is what the proposal
+ * with that name creates, `ref:cars.3` the third thing it creates.
+ */
+export function references(proposals:readonly ProposalState[]):Map<string,string>{
+  const ids=createdObjects(proposals),names=new Map<string,string>();
+  for(const proposal of [...proposals].sort((a,b)=>a.number-b.number)){
+    if(!proposal.ref||proposal.status!=='waiting'&&proposal.status!=='applied')continue;
+    proposal.creates.forEach((id,index)=>{
+      if(!index)names.set('ref:'+proposal.ref,ids.get(id)??id);
+      names.set('ref:'+proposal.ref+'.'+(index+1),ids.get(id)??id);
+    });
+  }
+  return names;
+}
+
+/** Whether a new draft says exactly the same as one that already waits. "Yes, do it" must not create the boat twice. */
+export function alreadyWaiting(prepared:PreparedProposal,waiting:readonly Waiting[]):number|null{
+  const words=(steps:readonly StoredStep[])=>{
+    // Temporary ids differ every time, so they are replaced by their position.
+    const ids=new Map(steps.map((step,index)=>[step.id,'step '+index]));
+    return steps.map(step=>[step.kind,replaceIds(step.command,ids),replaceIds(step.facts,ids)]);
+  };
+  return waiting.find(proposal=>same(words(proposal.steps),words(prepared.steps)))?.number??null;
+}
+
+export interface AppliedProposal {
+  receipt:Omit<AssistantReceipt,'at'>;
+  /** Real ids by temporary id. */
+  objects:Record<string,string>;
+}
+/** A checkout holds what this step needs. Nothing is wrong with the proposal. */
+export class BusyBusiness extends Error {
+  constructor(){super('CHECKOUT_RUNNING');this.name='BusyBusiness';}
+}
+/**
+ * Applies an approved proposal, step by step, inside one transaction that the
+ * caller owns. Before each step the facts are read again and must be exactly
+ * what the owner was shown. Any throw means that nothing may be kept.
+ */
+export async function applyProposal(port:WritePort,steps:readonly StoredStep[],created:ReadonlyMap<string,string>,kinds:Kinds,
+  checkoutRunning:(serviceId:string|null,resourceId:string|null)=>Promise<boolean>):Promise<AppliedProposal>{
+  const ids=new Map(created),objects:Record<string,string>={};
+  const receipt:Omit<AssistantReceipt,'at'>={lines:[],objects:[],nextStep:null};
+  for(const step of steps){
+    const kind=kindOf(kinds,step.kind),command=kind.command.parse(replaceIds(step.command,ids)),facts=replaceIds(step.facts,ids);
+    const view=realView(port);
+    if(!same(await kind.facts(view,command),facts))throw new StaleProposal(OUTDATED[step.kind]??'This has changed since the proposal was written.');
+    const refusal=await kind.refusal?.(view,command);
+    if(refusal)throw new RefusedProposal(refusal);
+    let applied;
+    try{applied=await kind.apply({port,view,command,key:step.id});}
+    catch(error){
+      const held=kind.contended?.(command);
+      if(held&&(error as {code?:string})?.code==='CONFLICT'&&await checkoutRunning(held.serviceId,held.resourceId))throw new BusyBusiness();
+      throw error;
+    }
+    if(!applied.lines.length)throw new Error('EMPTY_RECEIPT '+step.kind);
+    if(applied.object){
+      if(kind.creates?.(command)){ids.set(step.id,applied.object.id);objects[step.id]=applied.object.id;}
+      receipt.objects.push(applied.object);
+    }
+    receipt.lines.push(...applied.lines);
+    if(applied.nextStep)receipt.nextStep=applied.nextStep;
+  }
+  return {receipt,objects};
+}
+const OUTDATED:Partial<Record<AssistantProposalKind,string>>={
+  'bookings.action':'This booking has changed since the proposal was written.',
+  'leads.action':'This enquiry has changed since the proposal was written.',
+  'journey.publish':'The booking form was edited after the proposal was written. Review it again before publishing.',
+  'messages.send':'The booking or enquiry this message is about has changed since it was written.',
+};
