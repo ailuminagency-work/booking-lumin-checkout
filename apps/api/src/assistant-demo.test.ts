@@ -1,0 +1,139 @@
+import type {AddressInfo} from 'node:net';
+import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
+import {createSimulatedModel,DEMO_QUESTIONS} from '@lumin/assistant';
+import type {AssistantProposal} from '@lumin/contracts';
+import {createAssistantClient,type LiveTurn} from '@lumin/runtime-client/src/assistant';
+import {createAssistantDemo,DEMO_ORIGINS,DEMO_TOKEN} from './assistant-demo-server';
+
+/** What a front-end developer gets with `npm run assistant:demo`, through the browser client. Every tool and card is the real one. */
+let demo:Awaited<ReturnType<typeof createAssistantDemo>>,assistant:ReturnType<typeof createAssistantClient>,clock=Date.now();
+async function open(){
+  // Asks faster than any person, so a minute passes between two questions.
+  const demo=await createAssistantDemo({model:createSimulatedModel({pace:0}),clock:()=>clock+=61000});
+  await new Promise<void>(resolve=>demo.server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+(demo.server.address() as AddressInfo).port;
+  const assistant=createAssistantClient(origin,(async(url:string,init:RequestInit)=>fetch(url,{...init,headers:{...init.headers as object,Origin:DEMO_ORIGINS[0]!}})) as unknown as typeof fetch,
+    ()=>({token:DEMO_TOKEN,generation:0}),()=>undefined,async()=>undefined);
+  return {demo,assistant,ask:(tenant:string,text:string,conversationId?:string):Promise<LiveTurn>=>assistant.send(tenant,{mode:'act',input:{kind:'message',text},...(conversationId?{conversationId}:{})})};
+}
+let ask:Awaited<ReturnType<typeof open>>['ask'];
+beforeAll(async()=>{({demo,assistant,ask}=await open());});
+afterAll(()=>demo.close());
+const everything=async(tenant:string)=>[(await assistant.conversations(tenant)).conversations,(await assistant.proposals(tenant)).proposals,(await assistant.notes(tenant)).notes];
+const tenants=(state:string)=>demo.businesses.filter(item=>item.state===state);
+
+// Seven whole businesses in one test take a while on a busy machine.
+vi.setConfig({testTimeout:30000});
+describe('the demo for front-end developers',()=>{
+  it('sets up a new business of every kind, and everything can be approved',async()=>{
+    for(const {tenantId,type} of tenants('just signed up')){
+      const answer=await ask(tenantId,'Set up my business');
+      expect(answer.turn.reply,type).toMatch(/Your business is ready to be set up/);
+      const decided=await assistant.approveAll(tenantId,answer.proposals);
+      expect(decided.map(item=>item.outcome),type+' '+decided.at(-1)?.message).toEqual(answer.proposals.map(()=>'applied'));
+      const steps=Object.fromEntries((await assistant.setup(tenantId)).steps.map(step=>[step.key,step.state]));
+      expect(steps,type).toMatchObject({services:'done',opening_hours:'done',booking_form:'done'});
+    }
+  });
+  it.each(DEMO_QUESTIONS)('knows what to do with "%s"',async question=>{
+    for(const {tenantId,type} of tenants('in business')){
+      const {turn,proposals}=await ask(tenantId,question),expected=/Decline|busy|Fill up/.test(question)?'failed':'completed';
+      expect(turn.status,type+': '+JSON.stringify(turn.problem)).toBe(expected);
+      // Some of it is impossible for some of them, for example closing while a car is out. The answer says so.
+      if(/^(What|Turn|Remember)/.test(question))expect(turn.reply,type).not.toMatch(/That did not work/);
+      for(const proposal of proposals)expect(proposal.status,type).toBe('waiting');
+    }
+  });
+  it('shows a conversation that is full',async()=>{
+    const {tenantId}=tenants('in business')[0]!,{turn,conversation}=await ask(tenantId,'Fill up the conversation');
+    expect([turn.problem,conversation.state]).toMatchObject([{code:'CONVERSATION_FULL',retryable:false},'full']);
+    await expect(ask(tenantId,'Hello?',conversation.id)).rejects.toMatchObject({kind:'refused',reason:'CONVERSATION_FULL'});
+  });
+  it('says what went with a rejected card, and keeps what was decided when a conversation is deleted',async()=>{
+    const {tenantId}=tenants('just signed up')[0]!,{turn,proposals}=await ask(tenantId,'Set up my business'),[first,...later]=proposals as [AssistantProposal,...AssistantProposal[]];
+    const {outcome,message,others}=await assistant.decide(tenantId,first,'reject'),taken=others.filter(card=>card.status==='withdrawn');
+    expect([outcome,message]).toEqual(['rejected',taken.length?expect.stringMatching(/^Rejected\. #.+ needed it and (was|were) taken back\.$/):'Rejected.']);
+    for(const card of taken)expect(message).toContain('#'+card.number);
+    await assistant.deleteConversation(tenantId,turn.conversationId);
+    const kept=(await assistant.proposals(tenantId)).proposals.filter(card=>[first,...later].some(item=>item.id===card.id));
+    expect(kept.map(card=>[card.conversationId,card.turnId,card.status]).sort()).toEqual([first,...later].map(card=>[null,null,card===first?'rejected':'withdrawn']).sort());
+    expect(await assistant.decide(tenantId,kept[0]!,'approve')).toMatchObject({outcome:'already_decided',message:'The conversation of this proposal was deleted.'});
+  });
+  it('says why a card is gone after its conversation was deleted, also when somebody writes on there',async()=>{
+    const {tenantId}=tenants('in business')[1]!,{turn:{conversationId},proposals:[card]}=await ask(tenantId,'Remember that parking is behind the shop');
+    await assistant.deleteConversation(tenantId,conversationId);
+    const next=await ask(tenantId,'Turn on confirmations',conversationId),old=(await assistant.proposals(tenantId)).proposals.find(({id})=>id===card!.id);
+    expect(old).toMatchObject({status:'withdrawn',conversationId:null,turnId:null,problem:{code:'NOT_AVAILABLE',message:'The conversation was deleted before this was decided.'}});
+    expect([next.turn.number,next.proposals.map(({number,conversationId})=>[number,conversationId])]).toEqual([1,[[1,conversationId]]]);
+  });
+  it('offers to try a declined question again, but only once in a conversation',async()=>{
+    const {tenantId}=tenants('in business')[0]!,first=await ask(tenantId,'Decline the question'),second=await ask(tenantId,'Decline the question',first.conversation.id);
+    expect([first,second].map(({turn})=>[turn.problem?.code,turn.problem?.retryable,assistant.mayContinue([turn],[])])).toEqual([['DECLINED',true,true],['DECLINED',false,false]]);
+  });
+  it('says so when everything is prepared already',async()=>{
+    const {demo,ask}=await open();
+    for(const {tenantId,type,state} of demo.businesses)if(state==='just signed up'){
+      const {conversation:{id}}=await ask(tenantId,'Set up my business'),{turn}=await ask(tenantId,'Set up my business',id);
+      expect([turn.status,turn.reply],type).toEqual(['completed',expect.stringMatching(/already waits as #/)]);
+    }
+    await demo.close();
+  });
+  it('sets up a business that has a service of that name already',async()=>{
+    // A Friday. On a Wednesday or Thursday a booking is in the way of the new hours, and the script ends before it needs the new service.
+    vi.useFakeTimers({toFake:['Date'],now:Date.parse('2026-12-25T06:30:00Z')});
+    const {demo,ask}=await open();
+    try{
+      const {tenantId}=demo.businesses.find(({type,state})=>type==='VEHICLE_RENTAL'&&state==='in business')!,{turn,proposals}=await ask(tenantId,'Set up my business');
+      expect([turn.status,turn.reply,proposals.length]).toEqual(['completed',expect.stringMatching(/Your business is ready to be set up/),7]);
+    }finally{vi.useRealTimers();await demo.close();}
+  });
+  it('frees what waited for a card that has run out',async()=>{
+    // A Tuesday morning. On a Friday there would be nothing to close, because nobody works on Sundays anyway.
+    vi.useFakeTimers({toFake:['Date'],now:Date.parse('2026-12-01T15:00:00Z')});
+    const {demo,assistant,ask}=await open();
+    try{
+      const {tenantId}=demo.businesses.find(({type,state})=>type==='JUNK_REMOVAL'&&state==='in business')!;
+      const {conversation:{id},proposals:[cancellation]}=await ask(tenantId,'Cancel the next booking and tell the customer'),{proposals:[closure]}=await ask(tenantId,'Close the day after tomorrow',id);
+      expect(closure!.waitingFor.map(({number})=>number)).toEqual([1]);
+      expect(await assistant.decide(tenantId,closure!,'approve')).toMatchObject({outcome:'blocked',message:'Decide on #1 first.'});
+      // The booking begins, so nobody can cancel it any more.
+      vi.setSystemTime(Date.parse(cancellation!.expiresAt)+1000);
+      expect((await assistant.conversation(tenantId,id)).proposals.map(({number,status,waitingFor})=>[number,status,waitingFor])).toEqual([[1,'expired',[]],[2,'waiting',[]]]);
+      const {outcome,others}=await assistant.decide(tenantId,closure!,'approve');
+      expect([outcome,others.map(({number,status})=>[number,status])]).toEqual(['applied',[[1,'expired']]]);
+    }finally{vi.useRealTimers();await demo.close();}
+  });
+  it('names a conversation, keeps the author of a note and takes a repeated request like the server',async()=>{
+    const {tenantId}=tenants('in business')[0]!,note={id:crypto.randomUUID(),revision:0,title:'Pier',body:'We leave from pier 5.'},stored=({notes}:{notes:{id:string}[]})=>notes.filter(({id})=>id===note.id);
+    for(let time=0;time<2;time++)expect(stored(await assistant.saveNote(tenantId,note))).toMatchObject([{revision:1,source:'owner'}]);
+    await expect(assistant.saveNote(tenantId,{...note,body:'We leave from pier 6.'})).rejects.toMatchObject({reason:'STALE'});
+    expect(stored(await assistant.saveNote(tenantId,{...note,revision:1,body:'We leave from pier 6.'}))).toMatchObject([{revision:2,source:'owner'}]);
+    for(let time=0;time<2;time++)expect(stored(await assistant.deleteNote(tenantId,{id:note.id,revision:2}))).toEqual([]);
+    // The browser shows the title before the server has given it, and it does not change then.
+    const titles=new Set<string>(),{conversation}=await assistant.send(tenantId,{mode:'act',input:{kind:'message',text:'What is the weather tomorrow afternoon at the pier  where our boats leave?\nAnd on Friday?'}},{onChange:live=>titles.add(live.conversation.title)});
+    expect([...titles]).toEqual(['What is the weather tomorrow afternoon at the pier where…']);
+    for(let time=0;time<2;time++)await assistant.deleteConversation(tenantId,conversation.id);
+    expect((await assistant.conversations(tenantId)).conversations.some(({id})=>id===conversation.id)).toBe(false);
+  });
+  it('refuses a business that is not in its list, like the server',async()=>{
+    const {tenantId}=tenants('in business')[0]!,wrong='d0000000-0000-4000-8000-000000000099';
+    const {turn:{id:turnId,conversationId},proposals:[card]}=await ask(tenantId,'Remember that parking is behind the shop'),note={id:crypto.randomUUID(),revision:0,title:'Keys',body:'In the office.'};
+    await assistant.saveNote(tenantId,note);
+    const settings=(await assistant.overview(tenantId)).settings,before=await everything(tenantId);
+    for(const [name,attempt] of Object.entries({
+      overview:()=>assistant.overview(wrong),setup:()=>assistant.setup(wrong),settings:()=>assistant.saveSettings(wrong,settings),
+      conversations:()=>assistant.conversations(wrong),conversation:()=>assistant.conversation(wrong,conversationId),rename:()=>assistant.renameConversation(wrong,conversationId,'Mine'),
+      delete:()=>assistant.deleteConversation(wrong,conversationId),send:()=>ask(wrong,'Hi'),watch:()=>assistant.watch(wrong,turnId),stop:()=>assistant.stop(wrong,turnId),
+      proposals:()=>assistant.proposals(wrong),proposal:()=>assistant.proposal(wrong,card!.id),decide:()=>assistant.decide(wrong,card!,'approve'),
+      notes:()=>assistant.notes(wrong),saveNote:()=>assistant.saveNote(wrong,{...note,revision:1}),deleteNote:()=>assistant.deleteNote(wrong,{...note,revision:1}),messages:()=>assistant.outboundMessages(wrong),cancel:()=>assistant.cancelMessage(wrong,card!.id),
+    }))await expect(attempt(),name).rejects.toMatchObject({kind:'forbidden'});
+    expect(await everything(tenantId)).toEqual(before);
+  });
+  it('explains itself when it is asked something else, and at its own address',async()=>{
+    const {tenantId}=tenants('in business')[0]!;
+    expect((await ask(tenantId,'What is the weather?')).turn.reply).toMatch(/I am a test script/);
+    const about=await (await fetch('http://127.0.0.1:'+(demo.server.address() as AddressInfo).port+'/')).json() as {token:string;businesses:unknown[];questions:string[]};
+    expect(about).toMatchObject({token:DEMO_TOKEN,questions:DEMO_QUESTIONS});
+    expect(about.businesses).toHaveLength(14);
+  });
+});

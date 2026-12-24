@@ -31,7 +31,7 @@ async function freeLoopbackPort(): Promise<number> {
   return port;
 }
 
-async function startHostRuntime(): Promise<{ child: HostChild; base: string; output: () => string }> {
+async function startHostRuntime(extra: Record<string, string> = {}): Promise<{ child: HostChild; base: string; output: () => string }> {
   const port = await freeLoopbackPort();
   const lines: string[] = [];
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
@@ -49,6 +49,7 @@ async function startHostRuntime(): Promise<{ child: HostChild; base: string; out
       OWNER_ORIGINS: 'https://portal.example.test',
       CUSTOMER_ORIGINS: 'https://booking.example.test',
       PORT: String(port),
+      ...extra,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -109,4 +110,27 @@ describe('production host runtime', () => {
     expect(runtime.output()).toContain('(STAGING; real Supabase-JWT auth)');
     expect(runtime.output()).not.toContain(secretSentinel);
   }, 20000);
+
+  const assistantStatus = async (base: string) =>
+    (await fetch(`${base}/api/assistant?tenantId=b0000000-0000-4000-8000-000000000001`, { headers: { Origin: 'https://portal.example.test' } })).status;
+
+  it('keeps running without the assistant when its settings are wrong, and says which one', async () => {
+    const runtime = await startHostRuntime({ BOOKING_LUMIN_ASSISTANT: '1', ANTHROPIC_API_KEY: secretSentinel, BOOKING_LUMIN_MESSAGING: '1', RESEND_API_KEY: secretSentinel });
+    expect((await fetch(`${runtime.base}/health`)).status).toBe(200);
+    expect(runtime.output()).toContain('BOOKING_LUMIN_ASSISTANT_MODEL is missing.');
+    expect(runtime.output()).toContain('BOOKING_LUMIN_EMAIL_FROM');
+    expect(runtime.output()).not.toContain(secretSentinel);
+  }, 20000);
+
+  it('serves the assistant to signed-in owners only and stops in time although the database is gone', async () => {
+    const runtime = await startHostRuntime({ BOOKING_LUMIN_ASSISTANT: '1', BOOKING_LUMIN_ASSISTANT_SIMULATED: '1', BOOKING_LUMIN_MESSAGING: '1', BOOKING_LUMIN_MESSAGING_SIMULATED: '1' });
+    expect(await assistantStatus(runtime.base)).toBe(401);
+    const began = Date.now();
+    runtime.child.kill('SIGTERM');
+    const [code] = await once(runtime.child, 'close') as [number | null];
+    if (process.platform !== 'win32') expect(code).toBe(0);
+    expect(Date.now() - began).toBeLessThan(9000);
+    expect(runtime.output()).not.toContain('not_configured');
+    expect(runtime.output()).not.toContain(secretSentinel);
+  }, 30000);
 });

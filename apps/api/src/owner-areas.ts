@@ -1,0 +1,31 @@
+import type {Pool} from 'pg';
+import {createNotificationPlannerConfigApi} from './notification-planner-config';
+import {createOperatingSettingsApi} from './operating-settings';
+import {createOwnerCalendarApi} from './owner-calendar';
+import {createOwnerInventoryApi} from './owner-inventory';
+import {createOwnerJourneyApi} from './owner-journey';
+import {createOwnerOperationsApi} from './owner-operations';
+import {createWebsiteApi} from './website-adaptation';
+
+/** The one host that serves published booking forms today. */
+export const CHECKOUT_ORIGIN='https://booking-lumin-checkout-staging-staging.up.railway.app';
+
+/**
+ * The owner areas this deployment has switched on, working on the given
+ * connections. The Portal's routes and the assistant are built from this one
+ * list, so the assistant can never do more than the Portal can.
+ */
+export function ownerAreas(env:Readonly<Record<string,string|undefined>>,db:Pool,options:{customerOrigins:readonly string[];testBookingSiteIds:readonly string[]}){
+  const on=(flag:string)=>env.BOOKING_LUMIN_ENV==='staging'&&env['BOOKING_LUMIN_'+flag]==='1';
+  const inventory=on('OWNER_INVENTORY'),calendar=inventory&&on('OWNER_CALENDAR'),journey=calendar&&on('OWNER_JOURNEY')&&options.customerOrigins.includes(CHECKOUT_ORIGIN);
+  return {
+    ...(on('OPERATING_SETTINGS')?{settings:createOperatingSettingsApi(db)}:{}),
+    ...(inventory?{inventory:createOwnerInventoryApi(db)}:{}),
+    ...(calendar?{calendar:createOwnerCalendarApi(db)}:{}),
+    ...(calendar&&on('OWNER_OPERATIONS')?{operations:createOwnerOperationsApi(db)}:{}),
+    ...(journey?{journey:createOwnerJourneyApi(db,CHECKOUT_ORIGIN)}:{}),
+    ...(journey&&on('WEBSITE_ADAPTATION')?{website:createWebsiteApi(db,CHECKOUT_ORIGIN,{testBookingSiteIds:[...options.testBookingSiteIds]})}:{}),
+    ...(on('NOTIFICATION_AUTHORING')?{notifications:createNotificationPlannerConfigApi(db)}:{}),
+  };
+}
+export type OwnerAreas=ReturnType<typeof ownerAreas>;

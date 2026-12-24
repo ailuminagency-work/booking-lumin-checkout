@@ -199,7 +199,7 @@ export async function exerciseJourneys(fixture){
     assert.equal(await field('Business',failurePage).inputValue(),rental.tenant);
     await failurePage.getByRole('tab',{name:'Journey Builder',exact:true}).waitFor();
     await field('Offering',failurePage).selectOption(catalog.vehicle.id);
-    await failurePage.waitForURL(url=>url.pathname==='/embed'&&url.searchParams.get('service')===catalog.vehicle.id);
+    await failurePage.waitForURL(url=>url.pathname==='/booking-journey'&&url.searchParams.get('service')===catalog.vehicle.id);
     await failurePage.getByRole('region',{name:'Journey canvas'}).waitFor();
     await failurePage.getByRole('button',{name:'Test Journey',exact:true}).waitFor();
     assert.equal(await field('Offering',failurePage).inputValue(),catalog.vehicle.id);

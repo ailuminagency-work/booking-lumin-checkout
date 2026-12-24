@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import type {Server} from 'node:http';
-import type {OwnerSetupDocument} from '@lumin/contracts';
+import {ownerSetupCapabilities,type OwnerSetupDocument} from '@lumin/contracts';
 import {createFlowHttpServer} from './http';
 import {createOwnerSetupApi,type OwnerSetupApi,verifyOwnerSetup} from './owner-setup';
 import {createOwnerSetupDiscovery,extractOwnerSetupDiscovery} from './website-discovery';
@@ -58,6 +58,13 @@ it('rejects mismatched row revisions, documents and capability receipts',()=>{
   for(const alteration of [{revision:2},{document:{...document,name:'Wrong'}},{capabilities:['EXTRA']},{profile:{}}]){
     expect(()=>verifyOwnerSetup({...saved,...alteration},request,false)).toThrow('INTERNAL_ERROR');
   }
+});
+
+it('opens a draft with a time zone name that has been replaced since, and has its review done once more',()=>{
+  const draft:OwnerSetupDocument={...document,step:'review',businessType:'HOUSEKEEPING',name:'Sunny Side',slug:'sunny-side',timezone:'Asia/Calcutta',currency:'INR',
+    answers:{serviceArea:'Kolkata',durationMinutes:'120',crewCapacity:'2'}},capabilities=ownerSetupCapabilities('HOUSEKEEPING');
+  const opened=(step:OwnerSetupDocument['step'])=>{const {timezone,...rest}=verifyOwnerSetup({...empty,revision:3,document:{...draft,step},capabilities},null,false).document!;return [timezone,rest.step];};
+  expect((['facts','questions','review'] as const).map(opened)).toEqual([['Asia/Kolkata','facts'],['Asia/Kolkata','questions'],['Asia/Kolkata','questions']]);
 });
 
 it.each(['55P03','40P01'])('retries the exact owner request once after a proven lock rollback %s',async code=>{

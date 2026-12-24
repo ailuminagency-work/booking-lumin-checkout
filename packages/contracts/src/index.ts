@@ -98,3 +98,4 @@ export * from './provider-settings';
 export * from './owner-inventory';
 export * from './owner-calendar';
 export * from './owner-operations';
+export * from './assistant';

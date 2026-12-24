@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import type {Pool} from 'pg';
 import {z} from 'zod';
-import {OwnerSetupRequest,OwnerSetupState,ownerSetupCapabilities} from '@lumin/contracts';
+import {normalizedSetupZone,OwnerSetupRequest,OwnerSetupState,ownerSetupCapabilities} from '@lumin/contracts';
 import {FlowError} from './repository';
 
 type StoredSetup=Omit<OwnerSetupState,'discoveryEnabled'>;
@@ -10,11 +10,18 @@ export type OwnerSetupApi={
   write:(actor:string,request:OwnerSetupRequest)=>Promise<StoredSetup>;
 };
 
+/** A draft can hold a time zone name that has been replaced since. It opens with the new one, and a finished review goes
+ * back one step, so that continuing stores the new name before the business is created. */
+function renewed(raw:{document?:{timezone?:unknown;step?:unknown}|null;profile?:unknown}):object{
+  const {document,profile}=raw,timezone=typeof document?.timezone==='string'?normalizedSetupZone(document.timezone):undefined;
+  return !document||timezone===undefined||timezone===document.timezone?raw
+    :{...raw,document:{...document,timezone,step:document.step==='review'&&!profile?'questions':document.step}};
+}
 /** Check the returned row before commit. A malformed/partial reply must never
  * become a successful create or allow a later read to use guessed defaults. */
 export function verifyOwnerSetup(raw:unknown,request:OwnerSetupRequest|null,discoveryEnabled:boolean):OwnerSetupState{
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new FlowError('INTERNAL_ERROR');
-  const parsed=OwnerSetupState.safeParse({...raw,discoveryEnabled});
+  const parsed=OwnerSetupState.safeParse({...renewed(raw),discoveryEnabled});
   if(!parsed.success)throw new FlowError('INTERNAL_ERROR');
   const state=parsed.data;
   const {revision,document,profile}=state;
