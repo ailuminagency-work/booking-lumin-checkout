@@ -232,7 +232,7 @@ export const AssistantRisk=z.enum(['low','medium','high']);
 export type AssistantRisk=z.infer<typeof AssistantRisk>;
 /** `confirm`: ask a second time before approving, and leave it out of "approve all". */
 export const ASSISTANT_RISK=Object.freeze({
-  low:{label:'Easy to change back',confirm:false},
+  low:{label:'Low risk',confirm:false},
   medium:{label:'Customers can notice this',confirm:false},
   high:{label:'Cannot be undone',confirm:true},
 } satisfies Record<AssistantRisk,{label:string;confirm:boolean}>);
@@ -268,10 +268,13 @@ export const AssistantReceipt=z.strictObject({
   at:instant,lines:z.array(words).min(1),
   /** What was created or changed, for a link to its screen. */
   objects:z.array(z.strictObject({type:AssistantObjectType,id,name:words})),
-  /** Something only the owner can do now, for example copying new code to their website. */
-  nextStep:z.strictObject({text:words,open:AssistantObjectType,id:id.nullable()}).nullable(),
+  /** What only the owner can do now, for example copying new code to their website. Most often there is nothing. */
+  nextSteps:z.array(z.strictObject({text:words,open:AssistantObjectType,id:id.nullable()})),
 });
 export type AssistantReceipt=z.infer<typeof AssistantReceipt>;
+/** What to say right after Approve. */
+export const receiptMessage=({nextSteps}:Pick<AssistantReceipt,'nextSteps'>):string=>
+  nextSteps.length>1?'Done. '+nextSteps.length+' things are left that only you can do. The card lists them.':nextSteps[0]?.text??'Done.';
 export const AssistantProposal=z.strictObject({
   id,
   /** Null once the conversation has been deleted. */
@@ -377,7 +380,7 @@ export const OutboundMessageStatus=z.enum(['queued','sending','sent','failed','u
 export type OutboundMessageStatus=z.infer<typeof OutboundMessageStatus>;
 export const OutboundMessageProblem=z.strictObject({
   code:z.enum(['OPTED_OUT','INVALID_ADDRESS','REFUSED','SENDER_REJECTED','RETRIES_EXHAUSTED','NOT_CONNECTED','UNKNOWN_OUTCOME',
-    'TOO_LATE','BOOKING_CHANGED','LIMIT_REACHED','CANCELLED','NOT_ALLOWED']),message:words,
+    'TOO_LATE','TOO_LONG','BOOKING_CHANGED','LIMIT_REACHED','CANCELLED','NOT_ALLOWED']),message:words,
 });
 export type OutboundMessageProblem=z.infer<typeof OutboundMessageProblem>;
 export const OutboundMessage=z.strictObject({
