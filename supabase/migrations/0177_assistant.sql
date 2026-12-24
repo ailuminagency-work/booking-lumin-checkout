@@ -45,7 +45,7 @@ create table lumin.assistant_profiles (
   -- Written by the owner in the settings only. The assistant cannot propose a change to it.
   instructions text not null default '' check(length(instructions)<=2000),
   share_contact_details boolean not null default false,
-  -- Random label sent to the AI provider instead of anything that identifies the business.
+  -- Random label for the abuse checks of the AI provider, instead of an id or an address.
   model_label uuid not null default gen_random_uuid() unique,
   -- For the platform operator, who can stop a business from using the shared sender.
   sending_blocked boolean not null default false,
@@ -132,18 +132,25 @@ create table lumin.assistant_turns (
   stop_requested boolean not null default false,
   model_calls integer not null default 0 check(model_calls>=0),
   units bigint not null default 0 check(units>=0),
+  -- What is booked for the request that is running, and the day it is booked on.
+  reserved bigint not null default 0 check(reserved>=0),
+  reserved_on date,
   started_at timestamptz not null default clock_timestamp(),
   finished_at timestamptz,
+  -- What was looked up for it has been erased. The model knows nothing of it any more, the owner can still read it.
+  forgotten boolean not null default false,
   primary key(tenant_id,id),
   unique(tenant_id,conversation_id,id),
   unique(tenant_id,conversation_id,number),
   foreign key(tenant_id,actor_id,conversation_id) references lumin.assistant_conversations(tenant_id,actor_id,id) on delete cascade,
   check((status='running')=(finished_at is null)),
   check((status='running')=(lease_token is not null and lease_until is not null)),
+  check(status='running' or reserved=0),
   check(case when status in ('failed','interrupted') then problem is not null when status='completed' then true else problem is null end)
 );
 create unique index assistant_turns_one_running on lumin.assistant_turns(tenant_id,conversation_id) where status='running';
 create index assistant_turns_recent on lumin.assistant_turns(tenant_id,started_at desc);
+create index assistant_turns_to_forget on lumin.assistant_turns(finished_at) where not forgotten and finished_at is not null;
 
 -- Exactly what the model was sent and what it answered, in order. `json`, not
 -- `jsonb`: the text must come back byte for byte, because a reordered key
@@ -316,7 +323,10 @@ begin
         left join public.owner_journey_versions v on v.tenant_id=j.tenant_id and v.flow_id=j.flow_id and v.version_id=f.published_version_id
         left join public.website_adaptations a on a.tenant_id=j.tenant_id and a.service_id=j.service_id
         left join public.website_installations w on w.tenant_id=j.tenant_id and w.service_id=j.service_id and w.active
-      where j.tenant_id=t),'[]'::jsonb));
+      where j.tenant_id=t),'[]'::jsonb),
+    -- Every address on which a form has ever loaded, also with a connection that has been replaced since.
+    'loadedOrigins',coalesce((select jsonb_agg(distinct w.origin) from public.website_installations w
+      where w.tenant_id=t and w.last_loaded_at is not null),'[]'::jsonb));
 end $$;
 
 -- An owner function answers only CONFLICT when a customer is in the middle of
@@ -394,7 +404,7 @@ grant select,insert,update(revision,title,body,updated_at),delete on lumin.assis
 grant select,insert,update(title,turn_count,message_count,proposal_count,context_tokens,is_full,trimmed_through,
   unreasoned_through,prompt_version,withhold_guest_text,updated_at),delete on lumin.assistant_conversations to lumin_assistant;
 grant select,insert,update(status,reply,question,activities,problem,declined,lease_token,lease_until,stop_requested,
-  sources,model_calls,units,finished_at) on lumin.assistant_turns to lumin_assistant;
+  sources,model_calls,units,reserved,reserved_on,finished_at) on lumin.assistant_turns to lumin_assistant;
 grant select,insert on lumin.assistant_messages to lumin_assistant;
 grant select,insert,update(status,decided_at,decided_by,objects,receipt,problem) on lumin.assistant_proposals to lumin_assistant;
 grant select,insert,update on lumin.assistant_usage,lumin.assistant_platform_usage to lumin_assistant;

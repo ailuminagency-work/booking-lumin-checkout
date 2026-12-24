@@ -51,7 +51,7 @@ do $$ declare r text; tab text; begin
    'the assistant role cannot touch business tables');
  foreach r in array array['anon','authenticated'] loop
   perform pg_temp.assert(not exists(select from pg_proc p where p.pronamespace='lumin'::regnamespace
-    and (p.proname like 'assistant\_%' or p.proname like '%outbound%' or p.proname like '%automatic\_message%' or p.proname like 'erase\_old%')
+    and (p.proname like 'assistant\_%' or p.proname like '%outbound%' or p.proname like '%automatic\_%' or p.proname like '%suppressed%' or p.proname like 'erase\_old%')
     and has_function_privilege(r,p.oid,'EXECUTE')),r||' cannot call assistant functions');
  end loop;
 end $$;
@@ -174,7 +174,12 @@ set local session_replication_role=replica;
 update public.bookings set slot_start=now()+interval '2 days',slot_end=now()+interval '3 days' where id=pg_temp.id(70);
 set local session_replication_role=origin;
 select pg_temp.queue(87,'email','one@example.test'),pg_temp.queue(88,'sms','+12025550102');
-select pg_temp.assert(pg_temp.next('email',1) is null and pg_temp.state(87)='failed LIMIT_REACHED','one person is not written to without end');
+select pg_temp.assert(pg_temp.next('email',1) is null,'one person is not written to without end');
+select pg_temp.assert((select state='queued' and available_at>clock_timestamp()+interval '14 minutes' from lumin.outbound_messages where id=pg_temp.id(87)),'so the next one waits');
+set local session_replication_role=replica;
+update lumin.outbound_messages set available_at=now(),send_before=clock_timestamp()+interval '10 minutes' where id=pg_temp.id(87);
+set local session_replication_role=origin;
+select pg_temp.assert(pg_temp.next('email',1) is null and pg_temp.state(87)='failed LIMIT_REACHED','until its time runs out');
 -- What another business wrote to the same person does not count, or five of its messages would silence everybody else.
 select lumin.assistant_scope(pg_temp.id(4),pg_temp.id(11));
 select pg_temp.queue(92,'email','one@example.test',71);
@@ -199,8 +204,74 @@ select pg_temp.assert(lumin.settle_outbound_message(pg_temp.id(94),pg_temp.id(98
 select pg_temp.assert(pg_temp.next('email') is null,'not before its time');
 update lumin.outbound_messages set available_at=clock_timestamp()-interval '1 second' where id=pg_temp.id(89);
 update lumin.assistant_profiles set sending_blocked=true where tenant_id=pg_temp.id(10);
-select pg_temp.assert(pg_temp.next('email') is null and pg_temp.state(89)='failed NOT_ALLOWED','the operator can block a business');
+select pg_temp.queue(95,'email','blocked@example.test');
+select pg_temp.assert(pg_temp.next('email') is null and pg_temp.state(95)='failed NOT_ALLOWED','the operator can block a business');
+select pg_temp.assert(pg_temp.state(89)='unconfirmed UNKNOWN_OUTCOME','an email whose answer got lost is never called unsent');
 update lumin.assistant_profiles set sending_blocked=false where tenant_id=pg_temp.id(10);
+-- The provider did not answer at all, which is told apart from an answer that says no.
+select pg_temp.queue(96,'email','silent@example.test'),pg_temp.queue(97,'email','busy@example.test');
+select pg_temp.assert(pg_temp.next('email')->>'address'='silent@example.test' and lumin.settle_outbound_message(pg_temp.id(96),pg_temp.id(98),'retry','UNKNOWN_OUTCOME','resend',null,1)
+  and pg_temp.next('email')->>'address'='busy@example.test' and lumin.settle_outbound_message(pg_temp.id(97),pg_temp.id(98),'retry',null,'resend',null,1),'both are tried again');
+update lumin.outbound_messages set attempts=4,available_at=clock_timestamp()-interval '1 second' where id in (pg_temp.id(96),pg_temp.id(97));
+select pg_temp.assert(lumin.settle_outbound_message((pg_temp.next('email')->>'id')::uuid,pg_temp.id(98),'retry',null,'resend',null,1),'the last attempt of the one')
+ from generate_series(1,2);
+select pg_temp.assert(pg_temp.state(96)='unconfirmed UNKNOWN_OUTCOME' and pg_temp.state(97)='failed RETRIES_EXHAUSTED','only what was answered counts as not sent');
+-- An opt-out lasts a month here. The provider goes on refusing the number for as long as it holds, and that renews it.
+update lumin.message_suppressions set created_at=now()-interval '29 days' where channel='sms';
+select pg_temp.queue(101,'sms','+12025550101');
+select pg_temp.assert(pg_temp.next('sms') is null and pg_temp.state(101)='failed OPTED_OUT','it holds for a month');
+update lumin.message_suppressions set created_at=now()-interval '31 days' where channel='sms';
+select pg_temp.queue(102,'sms','+12025550101');
+select pg_temp.assert(pg_temp.next('sms')->>'address'='+12025550101','then the provider is asked again');
+select pg_temp.assert(lumin.settle_outbound_message(pg_temp.id(102),pg_temp.id(98),'failed','OPTED_OUT','twilio',null,null),'it still refuses');
+select pg_temp.assert((select bool_and(created_at>now()-interval '1 minute') from lumin.message_suppressions where channel='sms'),'which renews the opt-out');
+-- What is just being sent counts too, or two servers together would pass every limit.
+select pg_temp.queue(103,'email','twice@example.test'),pg_temp.queue(104,'email','twice@example.test');
+select pg_temp.assert(pg_temp.next('email',1)->>'address'='twice@example.test' and pg_temp.next('email',1) is null,'the second one is not handed out');
+select pg_temp.assert((select array_agg(pg_temp.state(n) order by pg_temp.state(n))=array['queued','sending'] from unnest(array[103,104]) n),'it waits for a free place');
+update lumin.outbound_messages set state='cancelled',problem='CANCELLED',finished_at=clock_timestamp(),address=null where state='queued' and id in (pg_temp.id(103),pg_temp.id(104));
+select pg_temp.assert(lumin.settle_outbound_message(id,pg_temp.id(98),'sent',null,'resend','m11',null),'the first one has left') from lumin.outbound_messages where state='sending';
+-- Paying the money back does not change that a visit is cancelled.
+set local session_replication_role=replica;
+update public.bookings set state='refunded' where id=pg_temp.id(70);
+set local session_replication_role=origin;
+insert into lumin.outbound_messages(id,tenant_id,approved_by,channel,booking_id,booking_state,booking_start,recipient_name,address,address_hint,address_hash,sender_name,subject,body,send_before)
+ select pg_temp.id(105),tenant_id,pg_temp.id(1),'email',id,'cancelled',slot_start,'Ana','cancelled@example.test','a***',pg_temp.hash('cancelled@example.test'),'Assistant A','Cancelled','Sorry',now()+interval '1 hour'
+ from public.bookings where id=pg_temp.id(70);
+select pg_temp.assert(pg_temp.next('email')->>'subject'='Cancelled','the message about the cancellation still leaves');
+select pg_temp.assert(lumin.settle_outbound_message(pg_temp.id(105),pg_temp.id(98),'sent',null,'resend','m12',null),'sent');
+set local session_replication_role=replica;
+update public.bookings set state='confirmed' where id=pg_temp.id(70);
+set local session_replication_role=origin;
+-- Automatic messages follow the rules of the owner until they leave.
+create function pg_temp.rules(reminders jsonb) returns void language sql as $$
+ insert into public.tenant_notification_planner_configs(tenant_id,revision,config)
+ values(pg_temp.id(10),1,jsonb_build_object('events',jsonb_build_array(jsonb_build_object('event','booking.confirmed','channels','["email"]'::jsonb)),'reminders',reminders))
+ on conflict(tenant_id) do update set revision=tenant_notification_planner_configs.revision+1,config=excluded.config $$;
+create function pg_temp.automatic(n integer,kind text) returns boolean language sql as $$
+ select lumin.queue_automatic_message(jsonb_build_object('id',pg_temp.id(n),'tenantId',b.tenant_id,'automatic',kind,'channel','email','bookingId',b.id,'start',b.slot_start,
+  'recipientName','Ana','address','auto@example.test','addressHint','a***','addressHash',pg_temp.hash('auto@example.test'||n),'senderName','Assistant A','subject','Hello','body','See you'),null)
+ from public.bookings b where b.id=pg_temp.id(70) $$;
+select pg_temp.rules('[{"id":"day","offsetMinutes":1440,"channels":["email"]},{"id":"hour","offsetMinutes":60,"channels":["email"]}]');
+select pg_temp.assert(pg_temp.automatic(106,'confirmation') and pg_temp.automatic(107,'reminder:day') and pg_temp.automatic(108,'reminder:hour'),'three are queued');
+select pg_temp.assert(not pg_temp.automatic(109,'confirmation'),'each of them once');
+select pg_temp.assert((select array_agg(round(extract(epoch from send_before-created_at)/3600)::integer order by id)=array[12,2,2] from lumin.outbound_messages where automatic is not null),'they do not wait until they are wrong');
+-- One was tried without an answer and one with an answer. Nothing happened to the third.
+update lumin.outbound_messages set attempts=1,first_attempt_at=now(),maybe_sent=id=pg_temp.id(106),available_at=now()+interval '1 hour' where id in (pg_temp.id(106),pg_temp.id(107));
+select pg_temp.rules('[{"id":"day","offsetMinutes":1440,"channels":["email"]},{"id":"hour","offsetMinutes":60,"channels":["email"]}]');
+select pg_temp.assert(pg_temp.state(108)='queued','saving the same settings again changes nothing');
+select pg_temp.rules('[{"id":"hour","offsetMinutes":60,"channels":["sms"]}]');
+select pg_temp.assert(pg_temp.state(106)='queued' and pg_temp.state(107)='cancelled CANCELLED' and pg_temp.state(108) is null,'what is switched off does not leave any more');
+-- One that has waited longer than the planner looks back would never be written again, so it stays until its rule goes.
+select pg_temp.assert(pg_temp.automatic(109,'reminder:hour'),'one more');
+set local session_replication_role=replica;
+update lumin.outbound_messages set created_at=now()-interval '115 minutes' where id=pg_temp.id(109);
+set local session_replication_role=origin;
+select pg_temp.rules('[{"id":"hour","offsetMinutes":60,"channels":["sms","email"]}]');
+select pg_temp.assert(pg_temp.state(109)='queued','another change does not lose it');
+update public.tenant_notification_planner_configs set config='{"events":[],"reminders":[]}' where tenant_id=pg_temp.id(10);
+select pg_temp.assert(pg_temp.state(106)='unconfirmed UNKNOWN_OUTCOME','and what may have left already is not called cancelled');
+select pg_temp.assert(pg_temp.state(109)='cancelled CANCELLED','it ends with its rule');
 select pg_temp.queue(90,'email','demoted@example.test');
 delete from public.tenant_members where tenant_id=pg_temp.id(10) and user_id=pg_temp.id(1);
 select pg_temp.assert(pg_temp.next('email') is null and pg_temp.state(90)='failed NOT_ALLOWED','approval ends with ownership');
@@ -225,11 +296,12 @@ reset role;
 
 -- 11. Old data is erased, the record of what happened stays.
 insert into lumin.assistant_conversations(tenant_id,id,actor_id,title,message_count,turn_count,updated_at)
- values(pg_temp.id(10),pg_temp.id(31),pg_temp.id(2),'Old',1,1,now()-interval '91 days'),(pg_temp.id(10),pg_temp.id(32),pg_temp.id(2),'Ancient',0,0,now()-interval '13 months');
+ values(pg_temp.id(10),pg_temp.id(31),pg_temp.id(2),'In use since long ago',3,2,now()),(pg_temp.id(10),pg_temp.id(32),pg_temp.id(2),'Ancient',0,0,now()-interval '13 months');
 insert into lumin.assistant_turns(tenant_id,id,actor_id,conversation_id,number,mode,request,reply,status,finished_at)
- values(pg_temp.id(10),pg_temp.id(42),pg_temp.id(2),pg_temp.id(31),1,'act','Old question','Old answer','completed',now());
+ values(pg_temp.id(10),pg_temp.id(42),pg_temp.id(2),pg_temp.id(31),1,'act','Old question','Old answer','completed',now()-interval '91 days'),
+  (pg_temp.id(10),pg_temp.id(43),pg_temp.id(2),pg_temp.id(31),2,'act','New question','New answer','completed',now()-interval '89 days');
 insert into lumin.assistant_messages(tenant_id,actor_id,conversation_id,sequence,turn_id,role,content)
- values(pg_temp.id(10),pg_temp.id(2),pg_temp.id(31),1,pg_temp.id(42),'user','[]');
+ select pg_temp.id(10),pg_temp.id(2),pg_temp.id(31),n,pg_temp.id(case when n<3 then 42 else 43 end),'user','[]' from generate_series(1,3) n;
 set local session_replication_role=replica;
 update lumin.outbound_messages set finished_at=now()-interval '91 days' where id=pg_temp.id(80);
 -- An approved and an undecided card with a message, both old, and a new one.
@@ -245,9 +317,10 @@ select pg_temp.assert((select bool_and(view='{"title":"Text","message":null}'::j
 select pg_temp.assert((select view::text||steps::text like '%4711%ana@example.test%4711%' from lumin.assistant_proposals where id=pg_temp.id(63)),'a new card keeps them');
 select pg_temp.reject(format('update lumin.assistant_proposals set view=jsonb_set(view,''{title}'',''"x"'') where id=%L',pg_temp.id(63)),'55000');
 select pg_temp.reject(format('update lumin.assistant_proposals set steps=''[{"kind":"notes.save"}]'' where id=%L',pg_temp.id(61)),'55000');
-select pg_temp.assert((select count(*)=0 from lumin.assistant_messages where conversation_id=pg_temp.id(31))
-  and (select is_full from lumin.assistant_conversations where id=pg_temp.id(31)) and (select reply='Old answer' from lumin.assistant_turns where id=pg_temp.id(42))
-  and not exists(select from lumin.assistant_conversations where id=pg_temp.id(32)),'look-ups go after 90 days, conversations after a year');
+select pg_temp.assert((select array_agg(sequence)=array[3] from lumin.assistant_messages where conversation_id=pg_temp.id(31))
+  and (select array_agg(forgotten order by number)=array[true,false] and min(reply)='New answer' and max(reply)='Old answer' from lumin.assistant_turns where conversation_id=pg_temp.id(31))
+  and (select not is_full and unreasoned_through=3 from lumin.assistant_conversations where id=pg_temp.id(31))
+  and not exists(select from lumin.assistant_conversations where id=pg_temp.id(32)),'look-ups go answer by answer after 90 days, conversations after a year');
 select pg_temp.assert((select state='sent' and body is null and recipient_name is null and address_hint='a***' and address_hash=repeat('0',64) from lumin.outbound_messages where id=pg_temp.id(80))
   and (select body is not null from lumin.outbound_messages where id=pg_temp.id(81)),'old messages lose their text, not their outcome');
 
