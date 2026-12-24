@@ -67,6 +67,8 @@ const SCRIPTS:Record<string,Script>={
     if(step===0)return {say:'I will prepare everything with example values. You can change each of them.',calls:[['get_business',{}]]};
     const failed=results.find(result=>result.error),first=SETUPS[String(results[0]?.kind)]??SETUPS['house cleaning']!,offers=first.length-1,next=[...first,...LAST][step-1];
     if(failed)return {say:problem(failed)};
+    const waits=results.find(result=>result.waiting);
+    if(waits)return {say:waits.note};
     if(!next)return {say:'Your business is ready to be set up: proposals **#'+results[1].proposal+'** to **#'+last.proposal+'**. Approve them from top to bottom, or all at once.'};
     // A crew or a category can be created along with the services.
     const {services}=first[offers]![2] as {services:{name:string}[]},created=(results[offers+1]?.temporaryIds??[]) as {id:string;name:string}[];

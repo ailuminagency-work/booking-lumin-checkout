@@ -7,16 +7,18 @@ import {createAssistantDemo,DEMO_ORIGINS,DEMO_TOKEN} from './assistant-demo-serv
 
 /** What a front-end developer gets with `npm run assistant:demo`, through the browser client. Every tool and card is the real one. */
 let demo:Awaited<ReturnType<typeof createAssistantDemo>>,assistant:ReturnType<typeof createAssistantClient>,clock=Date.now();
-beforeAll(async()=>{
+async function open(){
   // Asks faster than any person, so a minute passes between two questions.
-  demo=await createAssistantDemo({model:createSimulatedModel({pace:0}),clock:()=>clock+=61000});
+  const demo=await createAssistantDemo({model:createSimulatedModel({pace:0}),clock:()=>clock+=61000});
   await new Promise<void>(resolve=>demo.server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+(demo.server.address() as AddressInfo).port;
-  assistant=createAssistantClient(origin,(async(url:string,init:RequestInit)=>fetch(url,{...init,headers:{...init.headers as object,Origin:DEMO_ORIGINS[0]!}})) as unknown as typeof fetch,
+  const assistant=createAssistantClient(origin,(async(url:string,init:RequestInit)=>fetch(url,{...init,headers:{...init.headers as object,Origin:DEMO_ORIGINS[0]!}})) as unknown as typeof fetch,
     ()=>({token:DEMO_TOKEN,generation:0}),()=>undefined,async()=>undefined);
-});
+  return {demo,assistant,ask:(tenant:string,text:string,conversationId?:string):Promise<LiveTurn>=>assistant.send(tenant,{mode:'act',input:{kind:'message',text},...(conversationId?{conversationId}:{})})};
+}
+let ask:Awaited<ReturnType<typeof open>>['ask'];
+beforeAll(async()=>{({demo,assistant,ask}=await open());});
 afterAll(()=>demo.close());
-const ask=(tenant:string,text:string,conversationId?:string):Promise<LiveTurn>=>assistant.send(tenant,{mode:'act',input:{kind:'message',text},...(conversationId?{conversationId}:{})});
 const everything=async(tenant:string)=>[(await assistant.conversations(tenant)).conversations,(await assistant.proposals(tenant)).proposals,(await assistant.notes(tenant)).notes];
 const tenants=(state:string)=>demo.businesses.filter(item=>item.state===state);
 
@@ -56,6 +58,38 @@ describe('the demo for front-end developers',()=>{
     const kept=(await assistant.proposals(tenantId)).proposals.filter(card=>[first,...later].some(item=>item.id===card.id));
     expect(kept.map(card=>[card.conversationId,card.turnId,card.status]).sort()).toEqual([first,...later].map(card=>[null,null,card===first?'rejected':'withdrawn']).sort());
     expect(await assistant.decide(tenantId,kept[0]!,'approve')).toMatchObject({outcome:'already_decided',message:'The conversation of this proposal was deleted.'});
+  });
+  it('says why a card is gone after its conversation was deleted, also when somebody writes on there',async()=>{
+    const {tenantId}=tenants('in business')[1]!,{turn:{conversationId},proposals:[card]}=await ask(tenantId,'Remember that parking is behind the shop');
+    await assistant.deleteConversation(tenantId,conversationId);
+    const next=await ask(tenantId,'Turn on confirmations',conversationId),old=(await assistant.proposals(tenantId)).proposals.find(({id})=>id===card!.id);
+    expect(old).toMatchObject({status:'withdrawn',conversationId:null,turnId:null,problem:{code:'NOT_AVAILABLE',message:'The conversation was deleted before this was decided.'}});
+    expect([next.turn.number,next.proposals.map(({number,conversationId})=>[number,conversationId])]).toEqual([1,[[1,conversationId]]]);
+  });
+  it('offers to try a declined question again, but only once in a conversation',async()=>{
+    const {tenantId}=tenants('in business')[0]!,first=await ask(tenantId,'Decline the question'),second=await ask(tenantId,'Decline the question',first.conversation.id);
+    expect([first,second].map(({turn})=>[turn.problem?.code,turn.problem?.retryable,assistant.mayContinue([turn],[])])).toEqual([['DECLINED',true,true],['DECLINED',false,false]]);
+  });
+  it('says so when everything is prepared already',async()=>{
+    const {demo,ask}=await open();
+    for(const {tenantId,type,state} of demo.businesses)if(state==='just signed up'){
+      const {conversation:{id}}=await ask(tenantId,'Set up my business'),{turn}=await ask(tenantId,'Set up my business',id);
+      expect([turn.status,turn.reply],type).toEqual(['completed',expect.stringMatching(/already waits as #/)]);
+    }
+    await demo.close();
+  });
+  it('frees what waited for a card that has run out',async()=>{
+    const {demo,assistant,ask}=await open();
+    try{
+      const {tenantId}=demo.businesses.find(({type,state})=>type==='JUNK_REMOVAL'&&state==='in business')!;
+      const {conversation:{id}}=await ask(tenantId,'Cancel the next booking and tell the customer'),{proposals:[closure]}=await ask(tenantId,'Close the day after tomorrow',id);
+      expect(closure!.waitingFor.map(({number})=>number)).toEqual([1]);
+      expect(await assistant.decide(tenantId,closure!,'approve')).toMatchObject({outcome:'blocked',message:'Decide on #1 first.'});
+      vi.useFakeTimers({toFake:['Date'],now:Date.now()+24*3600000});
+      expect((await assistant.conversation(tenantId,id)).proposals.map(({number,status,waitingFor})=>[number,status,waitingFor])).toEqual([[1,'expired',[]],[2,'waiting',[]]]);
+      const {outcome,others}=await assistant.decide(tenantId,closure!,'approve');
+      expect([outcome,others.map(({number,status})=>[number,status])]).toEqual(['applied',[[1,'expired']]]);
+    }finally{vi.useRealTimers();await demo.close();}
   });
   it('names a conversation, keeps the author of a note and takes a repeated request like the server',async()=>{
     const {tenantId}=tenants('in business')[0]!,note={id:crypto.randomUUID(),revision:0,title:'Pier',body:'We leave from pier 5.'},stored=({notes}:{notes:{id:string}[]})=>notes.filter(({id})=>id===note.id);

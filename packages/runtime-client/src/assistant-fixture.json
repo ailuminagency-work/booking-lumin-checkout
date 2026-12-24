@@ -1542,8 +1542,8 @@
        "decidedAt": "2026-12-24T14:02:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #1, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #1, which was rejected."
        }
       },
       {
@@ -1552,8 +1552,8 @@
        "decidedAt": "2026-12-24T14:02:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #1, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #1, which was rejected."
        }
       }
      ],
@@ -1614,8 +1614,8 @@
        "decidedAt": "2026-12-24T14:03:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #2, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It no longer fits without #2, which was rejected."
        }
       },
       {
@@ -1624,8 +1624,8 @@
        "decidedAt": "2026-12-24T14:03:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #2, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It no longer fits without #2, which was rejected."
        }
       }
      ],
@@ -1698,8 +1698,8 @@
        "decidedAt": "2026-12-24T14:04:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #3, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It no longer fits without #3, which was rejected."
        }
       }
      ],
@@ -2640,8 +2640,8 @@
        "decidedAt": "2026-12-24T14:02:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #1, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #1, which was rejected."
        }
       },
       {
@@ -2650,8 +2650,8 @@
        "decidedAt": "2026-12-24T14:02:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #1, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #1, which was rejected."
        }
       },
       {
@@ -2660,8 +2660,8 @@
        "decidedAt": "2026-12-24T14:02:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #1, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #1, which was rejected."
        }
       },
       {
@@ -2670,8 +2670,8 @@
        "decidedAt": "2026-12-24T14:02:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #1, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #1, which was rejected."
        }
       }
      ],
@@ -2744,8 +2744,8 @@
        "decidedAt": "2026-12-24T14:03:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #2, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #2, which was rejected."
        }
       },
       {
@@ -2754,8 +2754,8 @@
        "decidedAt": "2026-12-24T14:03:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #2, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #2, which was rejected."
        }
       },
       {
@@ -2764,8 +2764,8 @@
        "decidedAt": "2026-12-24T14:03:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #2, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #2, which was rejected."
        }
       }
      ],
@@ -2838,8 +2838,8 @@
        "decidedAt": "2026-12-24T14:04:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #3, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #3, which was rejected."
        }
       },
       {
@@ -2848,8 +2848,8 @@
        "decidedAt": "2026-12-24T14:04:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #3, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #3, which was rejected."
        }
       }
      ],
@@ -2910,8 +2910,8 @@
        "decidedAt": "2026-12-24T14:05:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #4, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It no longer fits without #4, which was rejected."
        }
       },
       {
@@ -2920,8 +2920,8 @@
        "decidedAt": "2026-12-24T14:05:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #4, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It no longer fits without #4, which was rejected."
        }
       }
      ],
@@ -2988,8 +2988,8 @@
        "decidedAt": "2026-12-24T14:06:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #5, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It no longer fits without #5, which was rejected."
        }
       }
      ],
@@ -4127,8 +4127,8 @@
        "decidedAt": "2026-12-24T17:07:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #1, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #1, which was rejected."
        }
       },
       {
@@ -4137,8 +4137,8 @@
        "decidedAt": "2026-12-24T17:07:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #1, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It needs #1, which was rejected."
        }
       }
      ],
@@ -4199,8 +4199,8 @@
        "decidedAt": "2026-12-24T17:08:00.000Z",
        "receipt": null,
        "problem": {
-        "code": "NOT_ALLOWED",
-        "message": "Needs #2, which was rejected."
+        "code": "NOT_AVAILABLE",
+        "message": "It no longer fits without #2, which was rejected."
        }
       }
      ],
@@ -5148,7 +5148,10 @@
       "expiresAt": "2027-01-08T14:06:00.000Z",
       "decidedAt": "2027-01-01T14:07:00.000Z",
       "receipt": null,
-      "problem": null
+      "problem": {
+       "code": "NOT_AVAILABLE",
+       "message": "Replaced by #5."
+      }
      },
      {
       "id": "90000000-0000-4000-8000-000000000005",
@@ -7478,7 +7481,7 @@
       "problem": {
        "code": "DECLINED",
        "message": "The assistant could not answer this. An automatic safety check stopped it.",
-       "retryable": false
+       "retryable": true
       },
       "stopRequested": false,
       "startedAt": "2026-12-24T14:03:00.000Z",

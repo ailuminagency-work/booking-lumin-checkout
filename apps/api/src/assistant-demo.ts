@@ -2,11 +2,11 @@ import {randomUUID} from 'node:crypto';
 import {
   ASSISTANT_LIMITS,assistantSettingsMatch,receiptMessage,type AssistantConversation,type AssistantNote,type AssistantSettings,type AssistantTurn,type OutboundMessage,
 } from '@lumin/contracts';
-import {closing,recall,text,CARRY_ON,type AreaModule,type StoredMessage} from '@lumin/assistant';
+import {blockersOf,closing,dependentsOf,recall,text,CARRY_ON,type AreaModule,type StoredMessage} from '@lumin/assistant';
 import type {PracticeBusiness} from '@lumin/assistant/src/testing/business';
 import {PracticeConversation} from '@lumin/assistant/src/testing/conversation';
 import type {OwnerRecords} from './assistant-records';
-import {AssistantRefused,changedBy,digestOf,fromServerContext,isExpired,PROBLEMS,proposalOf,rejectedMessage,RETRY,stateOf,titleOf,type ProposalRow,type TurnRun,type TurnView} from './assistant-store';
+import {AssistantRefused,changedBy,digestOf,fromServerContext,isExpired,numbers,PROBLEMS,proposalOf,rejectedMessage,RETRY,RUN_LIMITS,stateOf,titleOf,type ProposalRow,type TurnRun,type TurnView} from './assistant-store';
 import {FlowError} from './repository';
 
 /**
@@ -16,6 +16,8 @@ import {FlowError} from './repository';
  */
 interface Chat {
   id:string;title:string;createdAt:string;updatedAt:string;talk:PracticeConversation;turns:AssistantTurn[];running:string|null;full:boolean;
+  /** Something a customer wrote may be why an answer was declined. It is left out from then on. */
+  withhold:boolean;
   /** What the practice conversation does not keep about a proposal. */
   about:Map<string,{turnId:string;decidedAt:string|null;withdrawnDuring:string|null}>;
 }
@@ -37,11 +39,18 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
     const rows=(chat:Chat):ProposalRow[]=>chat.talk.proposals.map(p=>{
       const about=chat.about.get(p.id)!,decided=p.status!=='waiting'&&p.status!=='expired';
       if(decided&&!about.decidedAt)Object.assign(about,{decidedAt:now(),withdrawnDuring:p.status==='withdrawn'?chat.running:null});
-      return {id:p.id,conversation_id:chats.has(chat.id)?chat.id:null,turn_id:about.turnId,number:p.number,tool_use_id:p.id,ref:p.ref,view:p.card,steps:[...p.steps],creates:[...p.creates],needs:[...p.needs],
+      return {id:p.id,conversation_id:demo.deleted.includes(chat)?null:chat.id,turn_id:about.turnId,number:p.number,tool_use_id:p.id,ref:p.ref,view:p.card,steps:[...p.steps],creates:[...p.creates],needs:[...p.needs],
         after:[...p.after],digest:digestOf({id:p.id,view:p.card,steps:p.steps,expiresAt:new Date(p.expiresAt).toISOString()}),status:p.status,created_at:new Date(p.createdAt),
         expires_at:new Date(p.expiresAt),decided_at:about.decidedAt?new Date(about.decidedAt):null,objects:p.objects,withdrawn_during:about.withdrawnDuring,
-        receipt:p.receipt&&{at:about.decidedAt,...p.receipt},problem:p.problem?{code:p.status==='stale'?'STALE':'NOT_ALLOWED',message:p.problem}:null};
+        receipt:p.receipt&&{at:about.decidedAt,...p.receipt},problem:p.problem?{code:p.status==='stale'?'STALE':p.status==='withdrawn'?'NOT_AVAILABLE':'NOT_ALLOWED',message:p.problem}:null};
     });
+    /** Like the server, before a question and before a decision: what has run out is over, and so is what needs it. */
+    const expire=(chat:Chat)=>{
+      const all=rows(chat),over=all.filter(row=>isExpired(row,clock().getTime())),lost=dependentsOf(over.flatMap(row=>row.creates),all.filter(row=>!over.includes(row)));
+      chat.talk.proposals=chat.talk.proposals.map(p=>over.some(({id})=>id===p.id)?{...p,status:'expired'}
+        :lost.has(p.id)?{...p,status:'withdrawn',problem:'It needs a proposal that was not decided in time.'}:p);
+      rows(chat);
+    };
     const find=(turnId:string)=>{
       for(const chat of chats.values()){const turn=chat.turns.find(item=>item.id===turnId);if(turn)return {chat,turn};}
       throw new AssistantRefused('NOT_FOUND');
@@ -87,7 +96,7 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
         const chat=chatOf(input.conversationId);
         if(input.action==='rename'){chat.title=input.title;return conversationOf(chat);}
         if(chat.running)throw new AssistantRefused('CONVERSATION_BUSY');
-        for(const {status,number} of chat.talk.proposals)if(status==='waiting')await chat.talk.host.withdraw(number);
+        chat.talk.proposals=chat.talk.proposals.map(p=>p.status==='waiting'?{...p,status:'withdrawn',problem:'The conversation was deleted before this was decided.'}:p);
         rows(chat);
         chats.delete(chat.id);demo.deleted.push(chat);
         return null;
@@ -102,14 +111,17 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
         let chat=chats.get(input.conversationId);
         if(chat?.running)throw new AssistantRefused('CONVERSATION_BUSY');
         if(chat?.full)throw new AssistantRefused('CONVERSATION_FULL');
+        if([...chats.values()].filter(item=>item.running).length>=RUN_LIMITS.running)throw new AssistantRefused('BUSINESS_BUSY');
+        if(chat)expire(chat);
         const previous=chat?.turns.at(-1),all=chat?rows(chat):[],states=all.map(stateOf);
         // Like the server: a decision during the previous answer counts, what the assistant took back itself does not.
-        const decided=all.filter(row=>row.decided_at&&row.decided_at.toISOString()>(row.status==='withdrawn'?previous?.finishedAt:previous?.startedAt)!).map(stateOf);
+        const decided=all.filter(row=>row.status==='expired'?row.expires_at.toISOString()>previous!.finishedAt!
+          :row.decided_at&&row.decided_at.toISOString()>(row.status==='withdrawn'?previous?.finishedAt:previous?.startedAt)!).map(stateOf);
         if(words===null&&(!previous||previous.status==='completed'&&!previous.problem&&!decided.length))throw new AssistantRefused('NOTHING_TO_CONTINUE');
         if(!chat){
           const talk=new PracticeConversation(business,areas);
           talk.newId=randomUUID;
-          chats.set(input.conversationId,chat={id:input.conversationId,title:titleOf(words!),createdAt:now(),updatedAt:now(),talk,turns:[],running:null,full:false,about:new Map()});
+          chats.set(input.conversationId,chat={id:input.conversationId,title:titleOf(words!),createdAt:now(),updatedAt:now(),talk,turns:[],running:null,full:false,withhold:false,about:new Map()});
         }
         const waiting=states.filter(state=>state.status==='waiting'),carryOn=words===null,messages:StoredMessage[]=chat.talk.messages;
         messages.push({role:'user',content:[text(words??CARRY_ON)]},fromServerContext({...options.context(own(),demo.settings),decided,waiting,carryOn,forgotten:false,notes:demo.business.state.notes.length,
@@ -118,7 +130,7 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
         chat.running=input.turnId;chat.updatedAt=now();
         chat.turns.push({id:input.turnId,conversationId:chat.id,number:chat.turns.length+1,mode:input.mode,status:'running',request:words,reply:'',question:false,activities:[],proposalIds:[],
           problem:null,stopRequested:false,startedAt:now(),finishedAt:null});
-        return {business:own(),view:view(input.turnId),run:{turnId:input.turnId,conversationId:chat.id,lease:'memory',trimmed:false,contextTokens:0,withholdGuestText:false,sources:[],
+        return {business:own(),view:view(input.turnId),run:{turnId:input.turnId,conversationId:chat.id,lease:'memory',trimmed:false,contextTokens:0,withholdGuestText:chat.withhold,sources:[],
           history:recall(messages.map((message,sequence)=>({...message,sequence:sequence+1})),{trimmedThrough:0,unreasonedThrough:0,share:true}),
           ownerText:chat.talk.ownerText,profile:{settings:demo.settings,label:tenant}}};
       },
@@ -134,12 +146,13 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
       },
       async renew(run,progress){const {turn}=find(run.turnId);Object.assign(turn,{reply:progress.reply,activities:[...progress.activities]});return {stop:turn.stopRequested};},
       async finish(run,outcome){
-        const {chat}=find(run.turnId);
+        const {chat}=find(run.turnId),withheld=outcome.declined&&!run.withholdGuestText;
         if(outcome.declined)chat.talk.messages.splice(chat.talk.messages.map(message=>message.role).lastIndexOf('user'));
         chat.full||=outcome.overflow;
+        chat.withhold||=withheld;
         const code=outcome.overflow?'CONVERSATION_FULL' as const:outcome.problem;
         return finish(run,{status:outcome.overflow?'failed':outcome.status,reply:outcome.reply,question:outcome.question,activities:[...outcome.activities],
-          problem:code&&{code,message:PROBLEMS[code],retryable:RETRY[code]}});
+          problem:code&&{code,message:PROBLEMS[code],retryable:outcome.declined?withheld:RETRY[code]}});
       },
       async fail(run){
         const {chat,turn}=find(run.turnId);
@@ -166,19 +179,22 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
       async decide({proposalId,decision,digest}){
         const found=proposalsOf().find(({row})=>row.id===proposalId);
         if(!found)throw new AssistantRefused('NOT_FOUND');
-        const {chat,row}=found,waited=new Set(rows(chat).filter(item=>item.status==='waiting').map(item=>item.id)),done=(outcome:Awaited<ReturnType<OwnerRecords['decide']>>['outcome'],message:string)=>{
+        const {chat}=found,waited=new Set(rows(chat).filter(item=>item.status==='waiting').map(item=>item.id)),done=(outcome:Awaited<ReturnType<OwnerRecords['decide']>>['outcome'],message:string)=>{
           const all=rows(chat);
           return {outcome,message,proposal:proposalOf(all.find(item=>item.id===proposalId)!,all),
             others:all.filter(item=>item.id!==proposalId&&waited.has(item.id)).map(item=>proposalOf(item,all))};
         };
-        if(!row.conversation_id)return done('already_decided','The conversation of this proposal was deleted.');
-        if(isExpired(row,clock().getTime()))return done('expired','This proposal was not decided in time. Ask your assistant to prepare it again.');
+        if(!found.row.conversation_id)return done('already_decided','The conversation of this proposal was deleted.');
+        expire(chat);
+        const all=rows(chat),row=all.find(item=>item.id===proposalId)!,blockers=blockersOf(row,all);
+        if(row.status==='expired')return done('expired','This proposal was not decided in time. Ask your assistant to prepare it again.');
         if(row.status!=='waiting')return done('already_decided','This was decided before. Nothing was done now.');
         if(digest!==row.digest)throw new AssistantRefused('STALE');
         if(decision==='reject'){
           await chat.talk.reject(row.number);
           return done('rejected',rejectedMessage(chat.talk.proposals.filter(item=>item.id!==proposalId&&item.status==='withdrawn'&&waited.has(item.id))));
         }
+        if(blockers.length)return done('blocked','Decide on '+numbers(blockers)+' first.');
         const {outcome,message}=await chat.talk.approve(row.number);
         return done(outcome,outcome==='applied'?receiptMessage(chat.talk.proposal(row.number).receipt!):message);
       },
@@ -189,6 +205,7 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
         // Like the server: repeating a request whose answer was lost changes nothing.
         if(input.action==='delete'?current:current?.revision!==input.revision+1||current.title!==input.title||current.body!==input.body){
           if((current?.revision??0)!==input.revision)throw new AssistantRefused(current?'STALE':'NOT_FOUND');
+          if(!current&&business.state.notes.length>=ASSISTANT_LIMITS.notes)throw new AssistantRefused('NOTES_FULL');
           if(input.action==='delete')await port().notes.remove({id:input.noteId,revision:input.revision});
           else{
             await port().notes.save({id:input.noteId,revision:input.revision,title:input.title,body:input.body});

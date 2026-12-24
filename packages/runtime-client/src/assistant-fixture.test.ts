@@ -93,6 +93,9 @@ describe('the sample data',()=>{
     const all=await assistant.proposals(T),more=await assistant.proposals(T,{cursor:all.nextCursor});
     // The words of an old message are erased, the card stays.
     expect([...all.proposals,...more.proposals].some(({message,steps})=>!message&&steps.some(({kind})=>kind==='messages.send'))).toBe(true);
+    // The next page goes on where this one ended, also when its last row has been deleted since.
+    await assistant.deleteConversation(T,list.conversations.at(-1)!.id);
+    expect((await assistant.conversations(T,list.nextCursor)).conversations).toEqual(rest.conversations);
   });
   it('contains an answer that harms a screen which does not render it as text',async()=>{
     const {turns}=await open('strange-text').conversation(T,(await open('strange-text').conversations(T)).conversations[0]!.id);

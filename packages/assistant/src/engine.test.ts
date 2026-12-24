@@ -220,7 +220,7 @@ describe('proposals',()=>{
     expect(await talk.use('withdraw_proposal',{number:1})).toMatchObject({failed:true});
     await propose('Boat 2',{ref:'boat2'});await propose('Tour 2',{uses:'ref:boat2'});
     talk.reject(5);
-    expect(talk.proposal(6)).toMatchObject({status:'withdrawn',problem:'Needs #5, which was rejected.'});
+    expect(talk.proposal(6)).toMatchObject({status:'withdrawn',problem:'It needs #5, which was rejected.'});
   });
   it('tells the owner when a proposal was written after reading text of customers',async()=>{
     await ask({content:[call('a','guests'),call('b','propose_thing',{name:'Boat'})]},say('Ok.'));

@@ -1,5 +1,6 @@
 import type {AddressInfo} from 'node:net';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {ASSISTANT_LIMITS} from '@lumin/contracts';
 import {AREAS,general,kindsOf,notes,type AreaModule,type AssistantModel} from '@lumin/assistant';
 import {call,scriptedModel,type Scripted} from '@lumin/assistant/src/testing/conversation';
 import {sampleBusiness} from '@lumin/assistant/src/testing/samples';
@@ -88,10 +89,10 @@ describe('one question',()=>{
   it('ends also for somebody who looks it up at the very moment it ends',async()=>{
     // The look-up still finds the answer running, and its result arrives a tiny step later each time.
     const late=async(steps:number)=>{
-      const own=memoryRecords(new Map([[T,demo]]),small,1000000)(OWNER,T),ids={conversationId:crypto.randomUUID(),turnId:crypto.randomUUID()},events:string[]=[];
+      const own=memoryRecords(new Map([[T,demoBusiness(demo.business)]]),small,1000000)(OWNER,T),ids={conversationId:crypto.randomUUID(),turnId:crypto.randomUUID()},events:string[]=[];
       let arrive!:()=>void;
       const running=new Promise<void>(resolve=>{arrive=resolve;}),looked:Promise<TurnView>[]=[],target=serve({
-        turn:async id=>{if(looked.length)return own.turn(id);looked.push(own.turn(id));const [view]=await Promise.all(looked);await running;return view!;},
+        ...own,turn:async id=>{if(looked.length)return own.turn(id);looked.push(own.turn(id));const [view]=await Promise.all(looked);await running;return view!;},
         finish:async(run,outcome)=>{const view=await own.finish(run,outcome);void (async()=>{for(let step=0;step<steps;step++)await null;arrive();})();return view;},
       });
       await target.start(OWNER,T,{...ids,mode:'act',input:{kind:'message',text:'Hi'}});
@@ -179,14 +180,25 @@ describe('one question',()=>{
       expect([events,lost.running]).toEqual([['turn'],0]);
     }finally{vi.useRealTimers();}
   });
-  it('is one of at most twenty at a time, also when they all come at the same moment',async()=>{
-    replies=Array(40).fill(untilStopped);
-    const slow=serve({start:async()=>{throw new FlowError('INTERNAL_ERROR');}}),asked=(target:AssistantService)=>Promise.allSettled(Array.from({length:40},()=>
-      target.start(OWNER,T,{conversationId:crypto.randomUUID(),turnId:crypto.randomUUID(),mode:'act',input:{kind:'message',text:'Hi'}})));
-    const reasons=(await asked(service)).map(result=>result.status==='fulfilled'?'started':result.reason.reason);
-    expect([service.running,reasons.filter(reason=>reason==='started').length,reasons.filter(reason=>reason==='BUSINESS_BUSY').length]).toEqual([20,20,20]);
+  it('is one of three at a time in one business, and one of twenty at a time for all of them',async()=>{
+    replies=Array(43).fill(untilStopped);
+    const tenants=Array.from({length:20},(_,n)=>T.slice(0,-2)+(n+10)),records=memoryRecords(new Map(tenants.map(tenant=>[tenant,demoBusiness(demo.business)])),small,1000000);
+    const many=createAssistantService({records,model,messaging:null,areas:small,kinds:kindsOf(small),limits:{month:1000000,day:1000000}}),slow=serve({start:async()=>{throw new FlowError('INTERNAL_ERROR');}});
+    const asked=(target:AssistantService,all=Array<string>(40).fill(T))=>Promise.allSettled(all.map(tenant=>
+      target.start(OWNER,tenant,{conversationId:crypto.randomUUID(),turnId:crypto.randomUUID(),mode:'act',input:{kind:'message',text:'Hi'}})));
+    const reasons=async(answers:ReturnType<typeof asked>)=>(await answers).map(result=>result.status==='fulfilled'?'started':result.reason.reason as string);
+    expect(await reasons(asked(service,[T,T,T,T]))).toEqual(['started','started','started','BUSINESS_BUSY']);
+    const all=await reasons(asked(many,[...tenants,...tenants]));
+    expect([many.running,all.filter(reason=>reason==='started').length,all.filter(reason=>reason==='BUSINESS_BUSY').length]).toEqual([20,20,20]);
+    await many.close();
     // Those that fail to start give their place back.
     for(let round=0;round<2;round++)expect((await asked(slow)).filter(result=>result.status==='rejected'&&result.reason.code==='INTERNAL_ERROR')).toHaveLength(20);
+  });
+  it('has room for so many notes and not for one more',async()=>{
+    const note=(n:number)=>({id:'d0000000-0000-4000-8000-'+String(n).padStart(12,'0'),revision:0,title:'Note '+n,body:'Text'});
+    demo.business.state.notes=Array.from({length:ASSISTANT_LIMITS.notes},(_,n)=>({...note(n),revision:1,source:'owner',updatedAt:new Date().toISOString()}));
+    await expect(clientFor().saveNote(T,note(ASSISTANT_LIMITS.notes))).rejects.toMatchObject({reason:'NOTES_FULL'});
+    expect((await clientFor().saveNote(T,{...note(0),revision:1,title:'Changed'})).notes).toHaveLength(ASSISTANT_LIMITS.notes);
   });
   it('fails in a way the owner can understand',async()=>{
     replies=[async()=>{throw new Error('Customer Maria crashed it');}];

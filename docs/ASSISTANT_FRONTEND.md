@@ -210,7 +210,7 @@ declare function ProposalCard(props:{card:AssistantProposal;busy:boolean;decide:
 
 **Pages.** Conversations, cards and sent messages come 30 at a time (10 in the samples). While `nextCursor` is not null, show "More" and pass it as `cursor`.
 
-**Limits.** An owner has 90 requests and 12 questions a minute, which is plenty for a screen that does not poll. Load the overview and the list of conversations when the page opens, after every answer and decision, and when an answer is left, but only once after "Approve all". Load the checklist, notes and sent messages when their part is opened, and an open checklist again after an applied card. `ASSISTANT_LIMITS` from `@lumin/contracts` has the most characters for every field. Say at the field when a text is too long, because the error leaves open what is wrong.
+**Limits.** An owner has 90 requests and 12 questions a minute, which is plenty for a screen that does not poll. Three answers of one business can be written at the same time, the next question is refused with `BUSINESS_BUSY`. Load the overview and the list of conversations when the page opens, after every answer and decision, and when an answer is left, but only once after "Approve all". Load the checklist, notes and sent messages when their part is opened, and an open checklist again after an applied card. `ASSISTANT_LIMITS` from `@lumin/contracts` has the most characters for every field. Say at the field when a text is too long, because the error leaves open what is wrong.
 
 ## Before you call it finished
 

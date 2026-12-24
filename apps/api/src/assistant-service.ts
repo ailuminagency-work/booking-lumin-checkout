@@ -87,8 +87,8 @@ export function createAssistantService(options:AssistantServiceOptions){
   const promptVersion=createHash('sha256').update(SYSTEM_PROMPT+JSON.stringify(schemas)+(model?.version??'')).digest('hex').slice(0,16);
   const hasBusiness=!!(probe.settings||probe.inventory||probe.calendar||probe.operations),limits:UsageLimits={...options.limits,question:leastUnits(SYSTEM_PROMPT,schemas)};
   /** Ends every stream before a restart. The browser connects again, to another process. */
-  const leaving=new AbortController();
-  let open=true,starting=0;
+  const following=new Set<()=>void>();
+  let open=true,starting=0,leaving=false;
 
   const capabilities=():AssistantCapability[]=>(Object.keys(AREAS) as AssistantArea[]).map(area=>{
     const own=tools.filter(tool=>tool.area===area),read=own.some(tool=>tool.access==='read'),change=own.some(tool=>tool.access==='propose');
@@ -163,6 +163,39 @@ export function createAssistantService(options:AssistantServiceOptions){
     }finally{clearTimeout(deadline);clearInterval(heartbeat);}
   }
 
+  async function listen(own:OwnerRecords,tenant:string,turnId:string,listener:(event:AssistantEvent)=>void,signal:AbortSignal):Promise<void>{
+    let last=await own.turn(turnId);
+    const here=live.get(tenant+turnId);
+    if(here&&last.turn.status==='running'){
+      await new Promise<void>(resolve=>{
+        const leave=here.feed.watch(event=>{
+          if(event)listener(event);
+          if(!event||event.type==='done')resolve();
+        }),go=()=>{leave();resolve();};
+        // Who left while the answer was looked up is gone already. That is not announced again.
+        if(signal.aborted)go();else signal.addEventListener('abort',go,{once:true});
+      });
+      return;
+    }
+    listener({type:'turn',...last});
+    // Another process writes this answer. It stores its progress, so looking there every two seconds is enough.
+    while(last.turn.status==='running'&&!signal.aborted){
+      await new Promise<void>(resolve=>{
+        const go=()=>{clearTimeout(timer);signal.removeEventListener('abort',go);resolve();},timer=setTimeout(go,OTHER_PROCESS);
+        signal.addEventListener('abort',go,{once:true});
+      });
+      if(signal.aborted)return;
+      const next=await own.turn(turnId);
+      if(next.turn.stopRequested!==last.turn.stopRequested&&next.turn.status==='running'){listener({type:'turn',...next});last=next;continue;}
+      if(next.turn.reply!==last.turn.reply)listener(next.turn.reply.startsWith(last.turn.reply)
+        ?{type:'text',turnId,delta:next.turn.reply.slice(last.turn.reply.length)}:{type:'reply',turnId,reply:next.turn.reply});
+      for(const activity of next.turn.activities)if(!last.turn.activities.some(item=>item.id===activity.id&&item.state===activity.state))listener({type:'activity',turnId,activity});
+      for(const proposal of next.proposals)if(!last.proposals.some(item=>JSON.stringify(item)===JSON.stringify(proposal)))listener({type:'proposal',turnId,proposal});
+      last=next;
+    }
+    if(last.turn.status!=='running')listener({type:'done',...last});
+  }
+
   return {
     /** A request that failed although nobody did anything wrong. The browser only hears that something went wrong. */
     failed:(route:string,error:unknown)=>report({event:'assistant_request_failed',route,error:describe(error)}),
@@ -214,34 +247,13 @@ export function createAssistantService(options:AssistantServiceOptions){
     turn:async(actor:string,tenant:string,turnId:string):Promise<AssistantTurnState>=>({tenantId:tenant,...await records(actor,tenant).turn(turnId)}),
     /** Follows a turn until it ends, wherever it runs. Checks the owner before the first word. */
     async follow(actor:string,tenant:string,turnId:string,listener:(event:AssistantEvent)=>void,gone:AbortSignal):Promise<void>{
-      const own=records(actor,tenant),signal=AbortSignal.any([gone,leaving.signal]);
-      let last=await own.turn(turnId);
-      const here=live.get(tenant+turnId);
-      if(here&&last.turn.status==='running'){
-        await new Promise<void>(resolve=>{
-          const leave=here.feed.watch(event=>{
-            if(event)listener(event);
-            if(!event||event.type==='done')resolve();
-          }),go=()=>{leave();resolve();};
-          // Who left while the answer was looked up is gone already. That is not announced again.
-          if(signal.aborted)go();else signal.addEventListener('abort',go,{once:true});
-        });
-        return;
-      }
-      listener({type:'turn',...last});
-      // Another process writes this answer. It stores its progress, so looking there every two seconds is enough.
-      while(last.turn.status==='running'&&!signal.aborted){
-        await new Promise<void>(resolve=>{const timer=setTimeout(resolve,OTHER_PROCESS);signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
-        if(signal.aborted)return;
-        const next=await own.turn(turnId);
-        if(next.turn.stopRequested!==last.turn.stopRequested&&next.turn.status==='running'){listener({type:'turn',...next});last=next;continue;}
-        if(next.turn.reply!==last.turn.reply)listener(next.turn.reply.startsWith(last.turn.reply)
-          ?{type:'text',turnId,delta:next.turn.reply.slice(last.turn.reply.length)}:{type:'reply',turnId,reply:next.turn.reply});
-        for(const activity of next.turn.activities)if(!last.turn.activities.some(item=>item.id===activity.id&&item.state===activity.state))listener({type:'activity',turnId,activity});
-        for(const proposal of next.proposals)if(!last.proposals.some(item=>JSON.stringify(item)===JSON.stringify(proposal)))listener({type:'proposal',turnId,proposal});
-        last=next;
-      }
-      if(last.turn.status!=='running')listener({type:'done',...last});
+      // Not AbortSignal.any: Node 20 keeps something of every connection for as long as the other signal lives, here the whole process.
+      const end=new AbortController(),leave=()=>end.abort();
+      if(gone.aborted||leaving)leave();
+      gone.addEventListener('abort',leave,{once:true});
+      following.add(leave);
+      try{await listen(records(actor,tenant),tenant,turnId,listener,end.signal);}
+      finally{following.delete(leave);gone.removeEventListener('abort',leave);}
     },
     async stop(actor:string,tenant:string,turnId:string):Promise<AssistantTurnState>{
       const view=await records(actor,tenant).requestStop(turnId),here=live.get(tenant+turnId);
@@ -273,7 +285,8 @@ export function createAssistantService(options:AssistantServiceOptions){
       const running=[...live.values()];
       running.forEach(({controller})=>{if(!controller.signal.aborted)controller.abort('shutdown' satisfies TurnInterruption);});
       await Promise.race([Promise.allSettled(running.map(({finished})=>finished)),new Promise(resolve=>setTimeout(resolve,7000).unref())]);
-      leaving.abort();
+      leaving=true;
+      for(const leave of following)leave();
     },
     get running(){return live.size;},
   };

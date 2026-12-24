@@ -56,15 +56,17 @@ export class PracticeConversation {
       if([...basis,...(replaces?[replaces]:[])].some(needed=>this.proposals.find(p=>p.id===needed)?.status!=='waiting'))return null;
       const old=replaces?this.proposals.find(p=>p.id===replaces):undefined,number=this.proposals.length+1,id=this.newId();
       const lost=this.proposals.flatMap(p=>p===old?p.creates.filter(created=>!prepared.creates.includes(created)):outdated.includes(p.id)?p.creates:[]);
-      const withdrawn=this.end([...outdated,...dependentsOf(lost,this.proposals.filter(p=>p!==old))],'withdrawn');
-      if(old)this.end([old.id],'withdrawn');
+      const withdrawn=this.end([...outdated,...dependentsOf(lost,this.proposals.filter(p=>p!==old))],'withdrawn','It was written for the version before #'+number+'.');
+      if(old)this.end([old.id],'withdrawn','Replaced by #'+number+'.');
       this.proposals=[...this.proposals,{id,number,title:prepared.card.title,ref,createdAt:this.business.now,status:'waiting',steps:prepared.steps,shown:prepared.card.steps,
         creates:prepared.creates,needs:prepared.needs,after:prepared.after,objects:{},problem:null,card:prepared.card,expiresAt:prepared.expiresAt,receipt:null}];
       return {id,number,withdrawn};
     },
     withdraw:async number=>{
       const chosen=this.proposals.find(p=>p.number===number&&p.status==='waiting');
-      return chosen?this.end([chosen.id,...dependentsOf(chosen.creates,this.proposals)],'withdrawn'):null;
+      if(!chosen)return null;
+      const dependents=dependentsOf(chosen.creates,this.proposals);
+      return [...this.end([chosen.id],'withdrawn'),...this.end(dependents,'withdrawn','It needs #'+number+', which was taken back.')].sort((a,b)=>a-b);
     },
     show:update=>{this.updates.push(update);},
   };
@@ -106,20 +108,20 @@ export class PracticeConversation {
       if(!stale&&!(error instanceof RefusedProposal)&&!(error as {code?:string}).code)throw error;
       const message=(error as Error).message,before=this.proposals;
       set({status:stale?'stale':'failed',problem:message});
-      await this.takeBack(proposal,before,'Needs #'+number+'.');
+      await this.takeBack(proposal,before,'#'+number+', which could not be applied.');
       return {outcome:stale?'stale':'failed',message};
     }
   }
   async reject(number:number){
     const proposal=this.proposal(number),before=this.proposals;
     this.end([proposal.id],'rejected');
-    await this.takeBack(proposal,before,'Needs #'+number+', which was rejected.');
+    await this.takeBack(proposal,before,'#'+number+', which was rejected.');
   }
   /** What needs a proposal that is not applied, and what was written while it counted and says something else without it. */
-  private async takeBack(proposal:StoredProposal,before:readonly StoredProposal[],why:string){
-    this.end(dependentsOf(proposal.creates,this.proposals),'withdrawn',why);
+  private async takeBack(proposal:StoredProposal,before:readonly StoredProposal[],what:string){
+    this.end(dependentsOf(proposal.creates,this.proposals),'withdrawn','It needs '+what);
     const unfit=await unfitWithout(proposal.id,before,realView(this.business.port()),this.kinds);
-    this.end([...unfit,...dependentsOf(before.filter(other=>unfit.includes(other.id)).flatMap(other=>other.creates),before)],'withdrawn',why);
+    this.end([...unfit,...dependentsOf(before.filter(other=>unfit.includes(other.id)).flatMap(other=>other.creates),before)],'withdrawn','It no longer fits without '+what);
   }
   /** Approves everything that waits, whatever has to come first first. Throws at the first one that is not applied. */
   async approveAll(){
