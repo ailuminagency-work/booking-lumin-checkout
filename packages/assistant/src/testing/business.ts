@@ -8,6 +8,7 @@ import {
   ChangeWebsite,compileJourney,inspectJourney,inspectJourneyStructure,OwnerJourney,SaveJourney,WebsiteWorkspace,
   type JourneyDocument,type JourneyVersion,type SiteProfile,
 } from '@lumin/workflow';
+import {bindingOf} from '../binding';
 import {canonical} from '../changes';
 import {addDays,localDate,toInstant,toLocal,toMinute,fromMinute} from '../time';
 import type {BusinessSnapshot,OutgoingMessage,WebsiteFacts,WritePort} from '../types';
@@ -59,13 +60,7 @@ export class PracticeBusiness {
     try{return await work(this.port());}catch(error){this.state=before;throw error;}
   }
 
-  private binding(serviceId:string):string{
-    const {inventory,calendar,settings}=this.state,service=inventory.services.find(s=>s.id===serviceId);
-    const units=inventory.resources.filter(r=>service&&(r.id===service.resourceId||r.categoryId!==null&&r.categoryId===service.categoryId));
-    return canonical([service,units.map(({vehicle:_,...unit})=>unit),inventory.categories.find(c=>c.id===service?.categoryId)?.name,
-      inventory.locations.filter(l=>l.id===service?.locationId||units.some(u=>u.locationId===l.id)),settings.timezone,settings.currency,
-      calendar.schedules.filter(s=>s.scope==='business'||s.targetId===serviceId||units.some(u=>u.id===s.targetId))]);
-  }
+  private binding(serviceId:string):string{return bindingOf(this.calendarAt(null,1),serviceId);}
   private calendarAt(date:string|null,days:1|7):OwnerCalendar{
     const {inventory,calendar,settings,bookings}=this.state,day=date??localDate(this.now,settings.timezone);
     CalendarDate.parse(day);

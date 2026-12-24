@@ -195,9 +195,11 @@ export async function applyProposal(port:WritePort,steps:readonly StoredStep[],c
       throw error;
     }
     if(!applied.lines.length)throw new Error('EMPTY_RECEIPT '+step.kind);
-    if(applied.object){
-      if(kind.creates?.(command)){ids.set(step.id,applied.object.id);objects[step.id]=applied.object.id;}
-      receipt.objects.push(applied.object);
+    if(applied.object&&!receipt.objects.some(object=>object.type===applied.object!.type&&object.id===applied.object!.id))receipt.objects.push(applied.object);
+    if(kind.creates?.(command)){
+      const real=applied.created??applied.object?.id;
+      if(!real)throw new Error('NOTHING_CREATED '+step.kind);
+      ids.set(step.id,real);objects[step.id]=real;
     }
     receipt.lines.push(...applied.lines);
     if(applied.nextStep)receipt.nextStep=applied.nextStep;

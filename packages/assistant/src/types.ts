@@ -140,6 +140,8 @@ export interface ToolContext {
   business:import('./state').BusinessView;
   /** The business as it will be once the waiting proposals are approved. New proposals are drafted against this. */
   planned:import('./state').BusinessView;
+  /** The business after some more steps, on top of everything that waits. For checking what a draft would cause. */
+  after(steps:readonly StepDraft[]):import('./state').BusinessView;
   now:Date;mode:AssistantMode;
   /** Those that can still be applied, whatever creates something first. */
   waiting:readonly WaitingProposal[];

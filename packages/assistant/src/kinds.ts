@@ -21,8 +21,10 @@ export interface Shown {
   target:{id:string|null;name:string};changes:AssistantChange[];message?:AssistantMessagePreview;
 }
 export interface Applied {
-  /** What was created or changed. Later proposals that used the temporary id of this step get this id instead. */
+  /** What was created or changed, for the receipt. */
   object:{type:AssistantObjectType;id:string;name:string}|null;
+  /** Later steps that used the temporary id of this one get this id instead. Without it: the id of `object`. */
+  created?:string;
   /** Read back from the server after the change, in the owner's words. At least one. */
   lines:string[];
   /** Something only the owner can do now. */

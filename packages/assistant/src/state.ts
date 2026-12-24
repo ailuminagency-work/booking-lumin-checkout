@@ -1,12 +1,16 @@
 import type {
   AssistantNote,NotificationPlannerReceipt,OperatingSettings,OwnerCalendar,OwnerInventory,OwnerOperations,
 } from '@lumin/contracts';
-import type {OwnerJourney,WebsiteWorkspace} from '@lumin/workflow';
+import type {JourneyDocument,OwnerJourney,WebsiteWorkspace} from '@lumin/workflow';
+import {bindingOf} from './binding';
 import {kindOf,type Kinds,type Projection} from './kinds';
 import type {BusinessSnapshot,FormStatus,PlannedStep,ReadPort} from './types';
 
 /** The parts of a booking form that can be known before anybody has opened its editor. */
-export type JourneyView=Pick<OwnerJourney,'serviceId'|'draft'|'versions'|'activeVersionId'|'publishedIssues'>;
+export type JourneyView=Pick<OwnerJourney,'serviceId'|'draft'|'activeVersionId'|'publishedIssues'>&{
+  /** Newest first. A version that is only proposed has no date yet. */
+  versions:readonly {versionId:string;publishedAt:string|null;document:JourneyDocument}[];
+};
 export type WebsiteView=Pick<WebsiteWorkspace,'serviceId'|'profile'|'installation'|'health'|'issues'>;
 
 /**
@@ -80,20 +84,47 @@ export function plannedView(real:BusinessView,steps:readonly PlannedStep[],kinds
     }
     return value;
   }
+  const calendar=async(date?:string|null,days?:1|7)=>{
+    const value=await real.calendar(date,days);
+    return fold(Promise.resolve({...value,inventory:await fold(Promise.resolve(value.inventory),'inventory')}),'calendar');
+  };
+  const about=(step:PlannedStep,serviceId:string)=>(step.command as {serviceId?:string}).serviceId===serviceId;
+  /** Whether the version that would be live then still fits the offering, its units and its hours. */
+  async function stillCurrent(serviceId:string):Promise<boolean>{
+    const last=steps.map(step=>(step.kind==='journey.publish'||step.kind==='journey.rollback')&&about(step,serviceId)).lastIndexOf(true);
+    if(!steps.slice(last+1).some(step=>/^(settings|inventory|calendar)\./.test(step.kind)))return true;
+    const base=last<0?real:plannedView(real,steps.slice(0,last+1),kinds);
+    return bindingOf(await base.calendar(),serviceId)===bindingOf(await calendar(),serviceId);
+  }
   return {
     settings:()=>fold(real.settings(),'settings'),
     inventory:()=>fold(real.inventory(),'inventory'),
-    calendar:async(date,days)=>{
-      const value=await real.calendar(date,days);
-      return fold(Promise.resolve({...value,inventory:await fold(Promise.resolve(value.inventory),'inventory')}),'calendar');
-    },
+    calendar,
     // Nothing about a booking or an enquiry is assumed before it has happened.
     operations:()=>real.operations(),
     snapshot:()=>real.snapshot(),
-    form:serviceId=>created.has(serviceId)?Promise.resolve(null):real.form(serviceId),
+    async form(serviceId){
+      let form=created.has(serviceId)?null:await real.form(serviceId);
+      for(const step of steps.filter(item=>about(item,serviceId))){
+        const now=form??{serviceId,versionId:null,draftIsLive:false,current:false,origin:null,site:null};
+        const reconnect=now.site&&{...now.site,current:false};
+        if(step.kind==='journey.save')form={...now,draftIsLive:false};
+        else if(step.kind==='journey.publish')form={...now,versionId:step.id,draftIsLive:true,current:true,site:reconnect};
+        else if(step.kind==='journey.rollback')form={...now,versionId:(step.command as {versionId:string}).versionId,draftIsLive:false,current:true,site:reconnect};
+        else if(step.kind==='website.profile'){
+          const {value,patch}=step.command as {value?:{origin:string};patch?:{origin?:string}},origin=value?.origin??patch?.origin;
+          if(origin)form={...now,origin};
+        }else if(step.kind==='website.install')form={...now,site:{id:step.id,origin:now.origin??'',current:true,lastLoadedAt:null}};
+      }
+      return form?.versionId&&form.current&&!await stillCurrent(serviceId)?{...form,current:false}:form;
+    },
     // An offering that only exists as a proposal has nothing to read yet.
-    journey:serviceId=>fold<JourneyView>(created.has(serviceId)
-      ?Promise.resolve({serviceId,draft:null,versions:[],activeVersionId:null,publishedIssues:[]}):real.journey(serviceId),'journey'),
+    async journey(serviceId){
+      const form=await fold<JourneyView>(created.has(serviceId)
+        ?Promise.resolve({serviceId,draft:null,versions:[],activeVersionId:null,publishedIssues:[]}):real.journey(serviceId),'journey');
+      return form.activeVersionId&&!form.publishedIssues.length&&!await stillCurrent(serviceId)
+        ?{...form,publishedIssues:['The published form no longer matches the offering or its hours.']}:form;
+    },
     website:serviceId=>fold<WebsiteView>(created.has(serviceId)
       ?Promise.resolve({serviceId,profile:null,installation:null,health:'UNKNOWN',issues:[]}):real.website(serviceId),'website'),
     notifications:()=>fold(real.notifications(),'notifications'),

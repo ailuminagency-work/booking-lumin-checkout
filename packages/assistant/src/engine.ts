@@ -209,9 +209,10 @@ export async function runTurn(input:{
         :toolResult(call.id,clean,failed);
     };
     try{
-      const waiting=waitingOf(proposals),business=realView(input.port);
+      const waiting=waitingOf(proposals),business=realView(input.port),planned=waiting.flatMap(proposal=>proposal.steps);
       const context:ToolContext={
-        port:input.port,business,planned:plannedView(business,waiting.flatMap(proposal=>proposal.steps),kinds),
+        port:input.port,business,planned:plannedView(business,planned,kinds),
+        after:steps=>plannedView(business,[...planned,...steps.map(step=>({...step,id:step.id??input.newId()}))],kinds),
         now:input.now(),mode:input.mode,waiting,proposals,ownerText:input.ownerText,newId:input.newId,
         guest:(value,max)=>input.withholdGuestText&&value?.trim()?'(withheld)':untrusted(value,{share:input.shareContactDetails,...(max?{max}:{})}),
         contact:value=>value?input.shareContactDetails?value:maskContact(value):null,
