@@ -1,5 +1,6 @@
 import {createOwnerSetupClient} from './owner-setup';
 import {createSettingsClient} from './settings';
+import type {AssistantClient,createAssistantClient} from './assistant';
 export {SettingsError} from './settings';
 import {rememberPortal,restorePortal} from './portal-resume';
 export {OwnerSetupError} from './owner-setup';
@@ -238,7 +239,9 @@ function publicKey(key:string) {
 export type AuthenticatedSessionInvalidation = Readonly<{expiredRevision:number; revision:number}>;
 type AuthenticatedSessionInvalidationListener = (event:AuthenticatedSessionInvalidation)=>void;
 
-export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch=fetch) {
+/** Only the Portal hands the assistant's client in, so that nobody who books something downloads it. */
+type WithAssistant={assistant:typeof createAssistantClient};
+export function createRuntimeClient<Config extends RuntimeConfig&Partial<WithAssistant>>(config:Config, transport:typeof fetch=fetch) {
  let base:URL;
  try{base=new URL(config.url)}catch{return fail('Connected mode configuration is missing or invalid.')}
  if(base.protocol!=='https:'||base.username||base.password||base.search||base.hash||base.pathname!=='/'||!publicKey(config.publishableKey)||(!uuid(config.tenantId)&&!(config.allowMembershipDiscovery===true&&config.tenantId==='')))return fail('Connected mode configuration is missing or invalid.');
@@ -2583,6 +2586,7 @@ export function createRuntimeClient(config:RuntimeConfig, transport:typeof fetch
  return {
   ownerSetup:createOwnerSetupClient(bookingApiOrigin,transport,()=>({token,generation}),invalidateAuthenticatedSession),
   settings:createSettingsClient(bookingApiOrigin,transport,()=>({token,generation}),invalidateAuthenticatedSession),
+  ...(config.assistant&&{assistant:config.assistant(bookingApiOrigin,transport,()=>({token,generation}),invalidateAuthenticatedSession)}) as Config extends WithAssistant?{assistant:AssistantClient}:{},
   async rememberPortalSession(){
    const at=generation;
    if(!token||!userId||!config.allowMembershipDiscovery)return;
@@ -2722,3 +2726,4 @@ export * from './journey-session';
 export * from './booking-runtime';
 export * from './detailing-fulfillment-customer';
 export {DetailingBookingFormError} from './detailing-booking-form';
+export {AssistantError,createAssistantClient,mergeById,type AssistantClient,type AssistantErrorKind,type AssistantQuestion,type FollowOptions,type LiveTurn} from './assistant';

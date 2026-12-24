@@ -1,5 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Link,useSearchParams} from 'react-router-dom';
+import {Link,useNavigate,useSearchParams} from 'react-router-dom';
 import type {InventoryService,OwnerInventory} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {defaultJourney,JourneyDocument,type JourneyContract,type OwnerJourney,type SaveJourney} from '@lumin/workflow';
@@ -21,7 +21,7 @@ import './owner-journey.css';
 // Ephemeral, scoped to a single Portal authentication generation. This never
 // changes the saved revision or the document approved by the backend.
 export type PendingJourney={revision:number;inventoryRevision:number;calendarRevision:number;document:JourneyDocument};
-type Props={client:RuntimeClient['settings'];tenantId:string;role?:string;edits:Map<string,PendingJourney>};
+type Props={client:RuntimeClient['settings'];tenantId:string;role?:string;edits:Map<string,PendingJourney>;serviceId?:string};
 type Loaded={inventory:OwnerInventory;service:InventoryService;workspace:OwnerJourney;initial:JourneyDocument};
 const messages={
   stale:'The draft, catalog or schedule changed. Reload and review the current version before editing.',
@@ -47,11 +47,12 @@ function readJourneyFile(file:File):Promise<string>{
 
 export function OwnerJourneyPage(props:Props){
   const [params,select]=useSearchParams();
+  const navigate=useNavigate();
   const [attempt,setAttempt]=useState(0);
   const [website,openWebsite]=useState(false);
   // True only while the composer's Settings tab is showing its own "Earlier forms" link.
   const [settingsLink,showSettingsLink]=useState(false);
-  const selected=params.get('service');
+  const selected=props.serviceId??params.get('service');
   const [result,setResult]=useState<Loaded|'empty'>();
   const [error,setError]=useState('');
   const {client,tenantId,role}=props;
@@ -88,12 +89,15 @@ export function OwnerJourneyPage(props:Props){
     {(error||!result||result==='empty'||result.service.id!==selected||result.inventory.tenantId!==tenantId.toLowerCase())&&<JourneyHeading/>}
     <div className="jc-workspace">
       {error?<div className="catalog-message"><p role="alert">{error}</p>
-        <button onClick={reload}>Retry</button> <Link to="/embed">All offerings</Link></div>:
+        <button onClick={reload}>Retry</button> <Link to="/services">All offerings</Link></div>:
        result==='empty'?<div className="catalog-message">Add an individual offering to start a journey. Group packages are not supported yet.
-         {' '}<Link to="/services">Services &amp; Pricing</Link></div>:
+         {' '}<Link to="/services">Services</Link></div>:
        !result||result.service.id!==selected||result.inventory.tenantId!==tenantId.toLowerCase()?<p className="catalog-message" role="status">Loading your offering and form…</p>:
        <Composer key={tenantId+'/'+result.service.id} {...props} {...result} reload={reload}
-         website={website} openWebsite={openWebsite} settingsLink={showSettingsLink} choose={service=>select({service})}/>}
+         website={website} openWebsite={openWebsite} settingsLink={showSettingsLink} choose={service=>{
+           if(props.serviceId){navigate('/services/'+encodeURIComponent(service)+'?tab=journey&service='+encodeURIComponent(service));return;}
+           select({service});
+         }}/>}
     </div>
     {/* Earlier published forms stay reachable from every state: loading, a failed read, no offering,
         an expired session and every composer view. The Settings tab carries the same link while it is
@@ -168,7 +172,9 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
   const [query,setQuery]=useSearchParams();
   const consumedNotes=useRef(false);
   useEffect(()=>{
-    if(consumedNotes.current||query.get('notes')!=='1'||query.get('service')!==service.id)return;
+    if(consumedNotes.current||query.get('notes')!=='1')return;
+    const requested=query.get('service');
+    if(requested!==null&&requested!==service.id)return;
     consumedNotes.current=true;
     const clean=new URLSearchParams(query);clean.delete('notes');
     setQuery(clean,{replace:true});
@@ -331,7 +337,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       {unit&&<div><dt>Resource</dt><dd>{unit}</dd></div>}
       {pickup&&<div><dt>Pickup</dt><dd>{pickup.name}</dd></div>}
     </dl>
-    <p>Manage authoritative pricing and resources in <Link to="/services">Services &amp; Pricing</Link> and hours in <Link to="/settings/availability">Availability</Link>.</p>
+    <p>Manage authoritative pricing and resources in <Link to="/services">Services</Link> and hours in <Link to="/settings/availability">Availability</Link>.</p>
     <div className="journey-actions"><button type="button" disabled={!dirty} onClick={()=>change(saved)}>Discard changes</button>
       <button type="button" disabled={same(initial,draft)} onClick={()=>change(initial)}>Use profile defaults</button>
       <SettingsLegacyLink shown={settingsLink}/></div>
@@ -384,7 +390,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       {busy||message?<p role="status">{busy||message}</p>:null}
       {error&&<p role="alert">{error}</p>}
       {!fatal&&!!issues.length&&<div role="alert"><strong>Before publishing</strong><ul>{issues.map(v=><li key={v}>{v}</li>)}</ul>
-        <Link to="/services">Services &amp; Pricing</Link> · <Link to="/settings/availability">Availability</Link></div>}
+        <Link to="/services">Services</Link> · <Link to="/settings/availability">Availability</Link></div>}
       {!fatal&&snapshot.publishedIssues.map(v=><p role="alert" key={v}>{v}</p>)}
       {locked&&!fatal&&<><p>Reloading replaces any unsaved changes with the latest saved draft.</p>
         <button type="button" onClick={()=>{edits.delete(key);reload();}}>Reload journey</button></>}

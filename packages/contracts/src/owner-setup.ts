@@ -74,9 +74,18 @@ const BaseDocument=z.object({
 export type OwnerSetupDocument=z.infer<typeof BaseDocument>;
 const businessFields=CreateBusiness.omit({idempotencyKey:true});
 const setupZones = new Set(['UTC',...(typeof Intl.supportedValuesOf==='function'?Intl.supportedValuesOf('timeZone'):[])]);
+/** Names that Intl still prefers, although the time zone database has replaced them. A database server may only know the new ones. */
+const RENAMED:Readonly<Record<string,string>>={
+  'America/Buenos_Aires':'America/Argentina/Buenos_Aires','America/Catamarca':'America/Argentina/Catamarca','America/Cordoba':'America/Argentina/Cordoba',
+  'America/Jujuy':'America/Argentina/Jujuy','America/Mendoza':'America/Argentina/Mendoza','America/Coral_Harbour':'America/Atikokan','America/Godthab':'America/Nuuk',
+  'America/Indianapolis':'America/Indiana/Indianapolis','America/Louisville':'America/Kentucky/Louisville','Asia/Calcutta':'Asia/Kolkata','Asia/Katmandu':'Asia/Kathmandu',
+  'Asia/Rangoon':'Asia/Yangon','Asia/Saigon':'Asia/Ho_Chi_Minh','Atlantic/Faeroe':'Atlantic/Faroe','Europe/Kiev':'Europe/Kyiv','Pacific/Enderbury':'Pacific/Kanton',
+  'Pacific/Ponape':'Pacific/Pohnpei','Pacific/Truk':'Pacific/Chuuk',
+};
 export function normalizedSetupZone(zone:string):string{
-  if(setupZones.has(zone)||!businessFields.shape.timezone.safeParse(zone).success)return zone;
-  return new Intl.DateTimeFormat('en',{timeZone:zone}).resolvedOptions().timeZone;
+  if(!businessFields.shape.timezone.safeParse(zone).success)return zone;
+  const known=setupZones.has(zone)?zone:new Intl.DateTimeFormat('en',{timeZone:zone}).resolvedOptions().timeZone;
+  return RENAMED[known]??known;
 }
 export function ownerSetupErrors(d:OwnerSetupDocument, through:'type'|'facts'|'questions'):string[]{
   if(!d.businessType)return ['Choose a business type.'];

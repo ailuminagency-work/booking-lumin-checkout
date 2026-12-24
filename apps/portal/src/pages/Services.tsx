@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { minorUnitFactor } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
@@ -7,6 +7,8 @@ import { createDemoBooking, getService, getTenant, listServices, serviceAvailabl
 import { fmtMoney } from "../data/i18n";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import { syncEmbedCatalogFromStore } from "../demo-embed/catalog";
+import { DemoBookingJourneyPage } from "./platform/DemoBookingJourneyPage";
+import { AvailabilitySchedule } from "./Availability";
 import "./platform/platform.css";
 
 function priceIsStartingAmount(service: { archetype: string; items: unknown[]; questions: { choices: unknown[] }[] }): boolean {
@@ -52,6 +54,7 @@ export function ServicesPage() {
   const tenant = getTenant(ctx, store);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
+  const [quickAccessId, setQuickAccessId] = useState<string | null>(null);
   const services = listServices(ctx, store);
   syncEmbedCatalogFromStore(ctx, store);
 
@@ -69,7 +72,7 @@ export function ServicesPage() {
   return (
     <div className="services-pricing">
       <LxHeader
-        title="Services & Pricing"
+        title="Services"
         subtitle="Services and prices customers can book. New services stay in this workspace and are not saved to a server."
       >
         <Link className="btn btn-primary" to="/services/new">
@@ -134,36 +137,15 @@ export function ServicesPage() {
           ) : (
             <LxTable columns={["Service", "Price", "Duration", "Availability", "Pricing model", "Status", ""]}>
               {rows.map((s) => (
-                <tr key={s.id} className={s.active ? "" : "service-inactive"}>
-                  <td>
-                    <ServiceTitle ctx={ctx} store={store} service={s} />
-                  </td>
-                  <td className="num">
-                    <ServicePriceField ctx={ctx} store={store} tenant={tenant} service={s} />
-                  </td>
-                  <td className="num">
-                    <ServiceDurationField ctx={ctx} store={store} service={s} />
-                  </td>
-                  <td>
-                    <ServiceAvailabilityField ctx={ctx} store={store} service={s} />
-                  </td>
-                  <td>{ARCHETYPE_LABELS[s.archetype]}</td>
-                  <td>
-                    <LxPill tone={s.active ? "green" : "grey"}>{s.active ? "Active" : "Inactive"}</LxPill>
-                  </td>
-                  <td>
-                    <label className="toggle">
-                      <input
-                        type="checkbox"
-                        checked={s.active}
-                        onChange={(e) => setServiceActive(ctx, s.id, e.target.checked, store)}
-                        aria-label={`${s.name} active`}
-                      />
-                      <span className="toggle-track" aria-hidden="true" />
-                      <span className="toggle-label">{s.active ? "Active" : "Inactive"}</span>
-                    </label>
-                  </td>
-                </tr>
+                <ServiceListRows
+                  key={s.id}
+                  ctx={ctx}
+                  store={store}
+                  tenant={tenant}
+                  service={s}
+                  open={quickAccessId === s.id}
+                  onToggle={() => setQuickAccessId((current) => (current === s.id ? null : s.id))}
+                />
               ))}
             </LxTable>
           )}
@@ -175,6 +157,84 @@ export function ServicesPage() {
         </>
       )}
     </div>
+  );
+}
+
+function ServiceListRows({
+  ctx,
+  store,
+  tenant,
+  service,
+  open,
+  onToggle,
+}: {
+  ctx: ReturnType<typeof usePortal>["ctx"];
+  store: ReturnType<typeof usePortal>["store"];
+  tenant: ReturnType<typeof getTenant>;
+  service: ReturnType<typeof listServices>[number];
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <>
+      <tr className={service.active ? "" : "service-inactive"}>
+        <td data-label="Service">
+          <ServiceTitle ctx={ctx} store={store} service={service} />
+        </td>
+        <td className="num" data-label="Price">
+          <ServicePriceField ctx={ctx} store={store} tenant={tenant} service={service} />
+        </td>
+        <td className="num" data-label="Duration">
+          <ServiceDurationField ctx={ctx} store={store} service={service} />
+        </td>
+        <td data-label="Availability">
+          <ServiceAvailabilityField ctx={ctx} store={store} service={service} />
+        </td>
+        <td data-label="Pricing model">{ARCHETYPE_LABELS[service.archetype]}</td>
+        <td data-label="Status">
+          <LxPill tone={service.active ? "green" : "grey"}>{service.active ? "Active" : "Inactive"}</LxPill>
+        </td>
+        <td>
+          <div className="lx-row-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              aria-expanded={open}
+              onClick={(event) => {
+                const table = event.currentTarget.closest(".table-wrap");
+                if (table) table.scrollLeft = 0;
+                onToggle();
+              }}
+            >
+              Quick access
+            </button>
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={service.active}
+                onChange={(e) => setServiceActive(ctx, service.id, e.target.checked, store)}
+                aria-label={`${service.name} active`}
+              />
+              <span className="toggle-track" aria-hidden="true" />
+              <span className="toggle-label">{service.active ? "Active" : "Inactive"}</span>
+            </label>
+          </div>
+        </td>
+      </tr>
+      {open ? (
+        <tr className="lx-quick-access">
+          <td colSpan={7}>
+            <nav aria-label={`${service.name} quick access`}>
+              <Link to={`/services/${service.id}/edit?section=details`}>Details</Link>
+              <Link to={`/services/${service.id}/edit?section=pricing`}>Pricing & options</Link>
+              <Link to={`/services/${service.id}?section=scheduling`}>Scheduling</Link>
+              <Link to={`/services/${service.id}?tab=journey`}>Booking Journey</Link>
+              <Link to={`/services/${service.id}?preview=1`}>Preview</Link>
+            </nav>
+          </td>
+        </tr>
+      ) : null}
+    </>
   );
 }
 
@@ -410,7 +470,11 @@ export function ServiceDetailPage() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
   const { serviceId } = useParams();
+  const [params] = useSearchParams();
   const service = serviceId ? getService(ctx, serviceId, store) : null;
+  const tab = params.get("tab") === "journey" ? "journey" : "setup";
+  const preview = params.get("preview") === "1";
+  const section = params.get("section");
 
   if (!service) {
     return (
@@ -424,18 +488,81 @@ export function ServiceDetailPage() {
   }
 
   return (
-    <div>
+    <div className="service-setup">
       <PageHeader title={service.name} subtitle={service.description || undefined}>
         <Link className="btn btn-secondary" to="/services">
           ← All services
         </Link>
+        <Link className="btn btn-secondary" to={`/services/${service.id}?preview=1`}>
+          Preview
+        </Link>
+        <Link className="btn btn-primary" to={`/services/${service.id}/edit`}>
+          Edit service
+        </Link>
       </PageHeader>
 
-      <p className="note-banner" role="note">
-        Read-only preview — service editing ships with the backend.
-      </p>
+      <nav className="service-setup-tabs" aria-label="Selected service">
+        <Link to={`/services/${service.id}`} aria-current={tab === "setup" ? "page" : undefined}>Setup</Link>
+        <Link to={`/services/${service.id}?tab=journey`} aria-current={tab === "journey" ? "page" : undefined}>Booking Journey</Link>
+      </nav>
+
+      {preview ? (
+        <section className="panel" aria-label="Read-only preview">
+          <div className="panel-header"><h2>Preview</h2></div>
+          <p className="note-banner" role="note">
+            Read-only preview. This does not create a booking, hold a time, or take a payment.
+          </p>
+          <p>{service.name}</p>
+          <p>
+            {serviceCustomerSetsPrice(service.id)
+              ? "Customer sets price"
+              : fmtMoney(tenant, { amount: serviceListPriceAmount(service), currency: service.currency })}
+          </p>
+          {serviceImage(ctx, service.id, store) ? (
+            <img className="lx-service-thumb" src={serviceImage(ctx, service.id, store)!} alt="" />
+          ) : null}
+          <p><Link to={`/book/${service.id}`}>Open customer card</Link></p>
+        </section>
+      ) : null}
+
+      {tab === "journey" ? <DemoBookingJourneyPage serviceId={service.id} /> : null}
+
+      {tab === "setup" ? <>
+      <section className="panel" aria-label="Service details" id="service-details">
+        <div className="panel-header"><h2>Service details</h2></div>
+        <p>{service.description || "No description."}</p>
+        <p><Link to={`/services/${service.id}/edit?section=details`}>Edit details</Link></p>
+      </section>
+      <section className="panel" aria-label="Packages and add-ons" id="service-pricing">
+        <div className="panel-header"><h2>Packages & add-ons</h2></div>
+        <p>
+          {serviceCustomerSetsPrice(service.id)
+            ? "Customer sets price"
+            : fmtMoney(tenant, { amount: serviceListPriceAmount(service), currency: service.currency })}
+          {" · "}
+          {service.durationMinutes} minutes
+        </p>
+        <p><Link to={`/services/${service.id}/edit?section=pricing`}>Edit pricing and options</Link></p>
+      </section>
+      <section className="panel" aria-label="Scheduling" id="service-scheduling">
+        <div className="panel-header"><h2>Scheduling</h2></div>
+        <ServiceAvailabilityField ctx={ctx} store={store} service={service} />
+        <p>Business hours stay on Calendar. Weekly windows and date exceptions below are the same controls as Availability.</p>
+        <AvailabilitySchedule serviceId={service.id} />
+        <p>
+          <Link to="/calendar/availability">Open Availability</Link>
+          {" · "}
+          <Link to="/calendar">Open Calendar</Link>
+        </p>
+        {section === "scheduling" ? <p role="status">Scheduling for this service uses the weekly windows and daily availability shown here.</p> : null}
+      </section>
+      <section className="panel" aria-label="Additional settings">
+        <div className="panel-header"><h2>Additional settings</h2></div>
+        <p>Promo codes, jurisdiction tax, and fee pass-through stay hidden until a writer can save them.</p>
+      </section>
 
       <DemoBookingPanel ctx={ctx} store={store} service={service} />
+      </> : null}
 
       <dl className="drawer-meta detail-meta">
         <div>

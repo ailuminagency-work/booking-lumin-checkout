@@ -11,6 +11,9 @@
     "readiness:phase-a": "node scripts/phase-a-hosted-readiness.mjs",
     "readiness:phase-a:self-test": "node scripts/phase-a-hosted-readiness.mjs --self-test",
     "migrate:phase-a": "node scripts/phase-a-local-migrate.mjs",
+    "assistant:demo": "node --import tsx scripts/assistant-demo.mts",
+    "assistant:check": "node --import tsx scripts/assistant-eval.mts --check",
+    "assistant:eval": "node --import tsx scripts/assistant-eval.mts",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"

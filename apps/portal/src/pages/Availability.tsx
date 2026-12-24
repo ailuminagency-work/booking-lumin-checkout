@@ -12,18 +12,36 @@ const GRID_START = 420;
 const GRID_END = 1200;
 const GRID_SPAN = GRID_END - GRID_START;
 
-export function AvailabilityPage() {
+export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
   const { ctx, store } = usePortal();
-  const rules = listAvailabilityRules(ctx, store);
-  const overrides = listAvailabilityOverrides(ctx, store);
+  const listedRules = listAvailabilityRules(ctx, store);
+  const serviceWeekdays = new Set(
+    listedRules.filter((rule) => serviceId && rule.serviceId === serviceId).map((rule) => rule.weekday),
+  );
+  const rules = listedRules.filter((rule) => {
+    if (!serviceId) return true;
+    if (rule.serviceId === serviceId) return true;
+    return !rule.serviceId && !serviceWeekdays.has(rule.weekday);
+  });
+  const listedOverrides = listAvailabilityOverrides(ctx, store);
+  const serviceDates = new Set(
+    listedOverrides.filter((override) => serviceId && override.serviceId === serviceId).map((override) => override.date),
+  );
+  const overrides = listedOverrides.filter((override) => {
+    if (!serviceId) return true;
+    if (override.serviceId === serviceId) return true;
+    return !override.serviceId && !serviceDates.has(override.date);
+  });
   const policy = getSchedulingPolicy(ctx, store);
 
   return (
     <div>
+      {serviceId ? null : (
       <PageHeader
         title="Availability"
         subtitle="Weekly booking windows in the business timezone. When no window matches, no slots are offered."
       />
+      )}
 
       <section className="panel" aria-label="Scheduling policy">
         <div className="panel-header">
@@ -109,13 +127,14 @@ export function AvailabilityPage() {
         {overrides.length === 0 ? (
           <EmptyState title="No overrides" hint="Closed days and special hours appear here." />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap availability-overrides">
             <table className="data-table">
               <thead>
                 <tr>
                   <th scope="col">Date</th>
                   <th scope="col">Kind</th>
                   <th scope="col">Window</th>
+                  <th scope="col">Service</th>
                   <th scope="col" className="num">
                     Capacity
                   </th>
@@ -124,16 +143,17 @@ export function AvailabilityPage() {
               <tbody>
                 {overrides.map((o) => (
                   <tr key={o.id}>
-                    <td>{o.date}</td>
-                    <td>
+                    <td data-label="Date">{o.date}</td>
+                    <td data-label="Kind">
                       <span className={`badge override-${o.kind}`}>{o.kind === "closed" ? "Closed" : "Special hours"}</span>
                     </td>
-                    <td>
+                    <td data-label="Window">
                       {o.kind === "open" && o.startMinute !== undefined && o.endMinute !== undefined
                         ? `${minuteLabel(o.startMinute)}–${minuteLabel(o.endMinute)}`
                         : "—"}
                     </td>
-                    <td className="num">{o.capacity ?? "—"}</td>
+                    <td data-label="Service">{o.serviceId ? getService(ctx, o.serviceId, store)?.name ?? "This service" : "Business"}</td>
+                    <td className="num" data-label="Capacity">{o.capacity ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -143,4 +163,8 @@ export function AvailabilityPage() {
       </section>
     </div>
   );
+}
+
+export function AvailabilityPage() {
+  return <AvailabilitySchedule />;
 }

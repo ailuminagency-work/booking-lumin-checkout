@@ -19,6 +19,14 @@ it('normalizes owner input and binds every saved identity field',()=>{
     expect(operatingSettingsMatch(OperatingSettings.parse({...state,...changed}),parsed)).toBe(false);
   }
 });
+it.each([['+31 (0)6 12345678','+31612345678'],['+44 (0)20 7946 0958','+442079460958'],['+1 (202) 555-0101','+12025550101']])('stores %s as %s',(phone,stored)=>{
+  expect(SaveOperatingSettings.parse({...identity,phone})).toMatchObject({phone:stored});
+});
+it('accepts a website with an accent on a server that has run for a while',()=>{
+  // Once it has been used a few thousand times, `URL.canParse` says no to all of them.
+  for(let n=0;n<20000;n++)URL.canParse('https://example.test/'+n);
+  expect(SaveOperatingSettings.parse({...identity,websiteUrl:'https://www.café-rosa.example/'})).toMatchObject({websiteUrl:'https://www.xn--caf-rosa-d1a.example/'});
+});
 it.each([
   {name:''},{name:'   '},{name:'Invalid\ntext'},{name:'x'.repeat(201)},
   {phone:''},{phone:'297 594 2323'},{phone:'+000000000'},{phone:'+12025550101 ext. 11'},{phone:'+1234567'},

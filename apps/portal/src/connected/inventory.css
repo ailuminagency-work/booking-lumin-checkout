@@ -1,4 +1,5 @@
 .owner-inventory .catalog-body{margin-bottom:1.25rem}
+.owner-inventory .inventory-quick-access{display:flex;gap:12px;flex-wrap:wrap;padding:8px 0 0}
 .owner-inventory .is-maintenance{background:#ffefba;color:#66420a}
 .owner-inventory .inventory-existing>section:not(.owner-catalog) :is(h2,h3,label){color:var(--ops-text)}
 .owner-inventory .catalog-heading [aria-disabled=true]{opacity:.65;cursor:wait}

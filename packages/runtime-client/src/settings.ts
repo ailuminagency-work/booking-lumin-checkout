@@ -13,7 +13,7 @@ export class SettingsError extends Error {
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 type Actor={token?:string; generation:number};
-type Endpoint='payment-connections'|'operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate'|'website-adaptation'|'website-adaptation/discover'|'owner-operations'|'owner-operations/preview';
+type Endpoint='payment-connections'|'operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate'|'website-adaptation'|'website-adaptation/discover'|'owner-operations'|'owner-operations/preview'|'owner-media'|'owner-media/content';
 
 // One authentication generation covers the entire operation, including the
 // independent read after a lost response. Never resume with a different token.
@@ -65,6 +65,23 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     if(!result.success||result.data.days!==days||(date&&result.data.date!==date))throw new SettingsError('dependency');
     return result.data;
   }
+  async function media(tenant:string,actor=auth()){
+    const data=await call(actor,'owner-media',tenant) as {tenantId?:string;assets?:unknown};
+    if(data?.tenantId!==tenant.toLowerCase()||!Array.isArray(data.assets))throw new SettingsError('dependency');
+    return data as {tenantId:string;assets:Array<{id:string;mimeType:string;bytes:number;altText:string|null;createdAt:string}>};
+  }
+  async function mediaContent(tenant:string,assetId:string,actor=auth()){
+    if(!uuid.test(assetId))throw new SettingsError('invalid');
+    const data=await call(actor,'owner-media/content',tenant,undefined,'&assetId='+assetId.toLowerCase()) as {tenantId?:string;assetId?:string;contentBase64?:string;mimeType?:string};
+    if(data?.tenantId!==tenant.toLowerCase()||data.assetId!==assetId.toLowerCase()||typeof data.contentBase64!=='string')throw new SettingsError('dependency');
+    return data as {tenantId:string;assetId:string;mimeType:string;contentBase64:string};
+  }
+  async function saveMedia(tenant:string,body:unknown){
+    const actor=auth();
+    const data=await call(actor,'owner-media',tenant,body) as {tenantId?:string;assets?:unknown};
+    if(data?.tenantId!==tenant.toLowerCase()||!Array.isArray(data.assets))throw new SettingsError('dependency');
+    return data as {tenantId:string;assets:Array<{id:string;mimeType:string;bytes:number;altText:string|null}>};
+  }
   async function inventory(tenant:string,actor=auth()){
     const result=OwnerInventory.safeParse(await call(actor,'owner-inventory',tenant));
     if(!result.success)throw new SettingsError('dependency');
@@ -107,6 +124,9 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
       return connections.map(({provider,health,blockedReason,onboardingComplete,lastObservedAt})=>
         ({provider,health,blockedReason,onboardingComplete,lastObservedAt}));
     },
+    media:(tenant:string)=>media(tenant),
+    mediaContent:(tenant:string,assetId:string)=>mediaContent(tenant,assetId),
+    saveMedia:(tenant:string,body:unknown)=>saveMedia(tenant,body),
     inventory:(tenant:string)=>inventory(tenant),
     async readOwnerOperations(tenant:string){
       const result=OwnerOperations.safeParse(await call(auth(),'owner-operations',tenant));

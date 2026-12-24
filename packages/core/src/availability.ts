@@ -74,13 +74,30 @@ function tzOffsetMs(timeZone: string, utcMs: number): number {
   return wall - utcMs;
 }
 
+/**
+ * Conversions that were made before, by zone and wall clock. Whoever goes through the start times of a day asks for
+ * the same ones again for every start, which took seconds of the only thread when there is one every five minutes.
+ */
+const converted = new Map<string, Map<number, number>>();
+/** Enough for some weeks of start times. Then it begins again. */
+const MOST_CONVERTED = 20_000;
+let conversions = 0;
+
 /** Convert a tenant-local calendar date + minute-of-day to a UTC epoch ms. */
 export function localMinuteToUtcMs(timeZone: string, y: number, m: number, d: number, minuteOfDay: number): number {
   const wall = Date.UTC(y, m - 1, d, 0, 0, 0) + minuteOfDay * 60_000;
+  const before = converted.get(timeZone)?.get(wall);
+  if (before !== undefined) return before;
   // First guess assumes offset at the wall instant, then re-derive at the guess
   // so DST transition days resolve to the correct offset.
   let utc = wall - tzOffsetMs(timeZone, wall);
   utc = wall - tzOffsetMs(timeZone, utc);
+  if (++conversions > MOST_CONVERTED) {
+    converted.clear();
+    conversions = 1;
+  }
+  const known = converted.get(timeZone) ?? new Map<number, number>();
+  converted.set(timeZone, known.set(wall, utc));
   return utc;
 }
 

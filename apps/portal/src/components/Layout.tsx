@@ -25,7 +25,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/customers", label: "Customers", glyph: "customers", demo: true, group: "Workspace" },
   { to: "/leads", label: "Leads", glyph: "leads", demo: true, group: "Workspace" },
   { to: "/embed", label: "Booking Form", glyph: "form", group: "Business" },
-  { to: "/services", label: "Services & Pricing", glyph: "services", group: "Business" },
+  { to: "/services", label: "Services", glyph: "services", group: "Business" },
   { to: "/services/resources", label: "Resources", glyph: "resources", demo: true, group: "Business" },
   { to: "/workers", label: "Workforce", glyph: "workforce", demo: true, group: "Business" },
   { to: "/booking-journey", label: "Booking Journey", glyph: "journey", demo: true, group: "Business" },
@@ -56,9 +56,9 @@ function visibleNavigation(mode: "demo"|"connected", capabilities: ConnectedNavi
     (item.to === "/services/resources" && capabilities.inventory) ||
     (["/calendar", "/calendar/availability"].includes(item.to) && capabilities.calendar) ||
     (["/customers", "/leads"].includes(item.to) && capabilities.operations) ||
-    (item.to === "/integrations" && capabilities.integrations)
-  ).map(item => item.to === "/embed" && capabilities.journey
-    ? {...item, label:"Booking Journey", glyph:"journey"} : item);
+    (item.to === "/integrations" && capabilities.integrations) ||
+    (item.to === "/booking-journey" && capabilities.journey)
+  );
 }
 
 /** Where a sidebar item leads in the connected workspace when its screen lives under another path there. */
@@ -103,8 +103,7 @@ export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=t
       || connectedDestinations.includes(item.to) || gated.has(item.to))
     .map(item => {
       const viaGate = gated.has(item.to);
-      const shown = viaGate && item.to === "/embed" && connectedCapabilities.journey
-        ? {...item, label: "Booking Journey", glyph: "journey"} : item;
+      const shown = item;
       const target = mode !== "connected" ? item.to : viaGate ? item.to : CONNECTED_TARGETS[item.to] ?? item.to;
       return { ...shown, end: shown.end ?? false, target };
     });

@@ -95,6 +95,37 @@ services:
       # secret that never leaves the server runtime.
       - key: BOOKING_LUMIN_PAYMENT_CONNECTION_VISIBILITY
         sync: false
+      # The assistant of every business (docs/ASSISTANT.md). Without the AI key and
+      # the name of a model it only says that it is not connected. It reaches no more
+      # than the owner areas that are switched on in this service. The limits are
+      # optional.
+      - key: BOOKING_LUMIN_ASSISTANT
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: BOOKING_LUMIN_ASSISTANT_MODEL
+        sync: false
+      - key: BOOKING_LUMIN_ASSISTANT_UNITS_PER_MONTH
+        sync: false
+      - key: BOOKING_LUMIN_ASSISTANT_UNITS_PER_DAY
+        sync: false
+      # Emails and texts to REAL customers, through the platform's own accounts.
+      # Needs the human approval of docs/GOVERNANCE.md. Email and texts can be
+      # connected one without the other.
+      - key: BOOKING_LUMIN_MESSAGING
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: BOOKING_LUMIN_EMAIL_FROM
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: BOOKING_LUMIN_SMS_FROM
+        sync: false
+      - key: BOOKING_LUMIN_SMS_COUNTRIES
+        sync: false
       - key: BOOKING_LUMIN_JOURNEY_AUTHORING
         sync: false
       - key: BOOKING_LUMIN_JOURNEY_PUBLICATION

@@ -28,7 +28,7 @@ export function UnavailablePage({ title, children }: { title: string; children?:
   return <section><h1>{title}</h1><p role="status">This section is not available yet.</p><p>No changes can be made here. Existing bookings and settings are unchanged.</p>{children}</section>;
 }
 
-export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, analytics, services, inventory, embed, workers, settings, dashboard, connectedIntegrations }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; analytics?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean }) {
+export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, analytics, services, inventory, embed, workers, settings, dashboard, connectedIntegrations, media }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; analytics?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean; media?: ReactNode }) {
   const demo = mode === "demo";
   const location=useLocation();
   const page = (title: string, content: ReactNode) => demo ? content : <UnavailablePage title={title} />;
@@ -51,8 +51,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="policies" element={page("Policies & Agreements", <PoliciesPage />)} />
     <Route path="operator" element={page("Booking Lumin Operator AI", <OperatorPage />)} />
     <Route path="analytics" element={analytics ?? page("Analytics", <AnalyticsPage />)} />
-    {/* The connected composer answers at /embed; the demo composer's path leads there instead of a dead end. */}
-    <Route path="booking-journey" element={!demo&&journey?<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}}/>:demo?<DemoBookingJourneyPage/>:<UnavailablePage title="Booking Journey"><p>The connected journey editor requires an enabled owner journey service, inventory and calendar. The local example cannot save to this business.</p>{embed&&<Link to="/embed">Open existing booking forms</Link>}</UnavailablePage>} />
+    <Route path="booking-journey" element={demo?<DemoBookingJourneyPage/>:journey??<UnavailablePage title="Booking Journey"><p>The connected journey editor requires an enabled owner journey service, inventory and calendar. The local example cannot save to this business.</p>{embed&&<Link to="/embed">Open existing booking forms</Link>}</UnavailablePage>} />
     <Route path="customers" element={operations ?? page("Customers", <CustomersPage />)} />
     <Route path="customers/:customerId" element={operations ?? <UnavailablePage title="Customer detail" />} />
     <Route path="leads/:leadId" element={operations ?? <UnavailablePage title="Lead detail" />} />
@@ -62,14 +61,15 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="services/resources" element={page("Resources", <ResourcesPage />)} />
     <Route path="services/templates" element={page("Templates", <TemplatesPage />)} />
     <Route path="services/new" element={demo ? <ServiceBuilderPage /> : <UnavailablePage title="Create service" />} />
+    <Route path="services/:serviceId/edit" element={demo ? <ServiceBuilderPage /> : <UnavailablePage title="Edit service" />} />
     <Route path="services/:serviceId" element={page("Service detail", <ServiceDetailPage />)} />
     </>}
     <Route path="pricing/*" element={demo ? <Navigate replace to="/services/new" /> : <UnavailablePage title="Pricing" />} />
     <Route path="invoices/*" element={<UnavailablePage title="Invoices" />} />
-    <Route path="embed" element={demo ? <CheckoutConfigPage /> : journey ?? embed ?? <UnavailablePage title="Embed Builder" />} />
-    {journey&&<Route path="embed/legacy" element={embed??<UnavailablePage title="Booking Form" />}/>}
+    <Route path="embed" element={demo ? <CheckoutConfigPage /> : embed ?? <UnavailablePage title="Embed Builder" />} />
+    <Route path="embed/legacy" element={<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}} />} />
     <Route path="embed/*" element={<UnavailablePage title="Embed Builder" />} />
-    <Route path="media" element={demo?<MediaLibraryPage/>:<UnavailablePage title="Media library"><p>Connected file storage, uploads and asset usage are not supported by the current runtime contract.</p></UnavailablePage>} />
+    <Route path="media" element={demo?<MediaLibraryPage/>:media??<UnavailablePage title="Media library"><p>Connected file storage, uploads and asset usage are not supported by the current runtime contract.</p></UnavailablePage>} />
     <Route path="integrations" element={!demo&&connectedIntegrations?<Navigate replace to="/settings/integrations"/>:page("Integrations", <IntegrationsPage />)} />
     <Route path="integrations/*" element={<UnavailablePage title="Integrations" />} />
     <Route path="settings" element={demo?<SettingsPage />:settings??<UnavailablePage title="Settings" />} />

@@ -293,7 +293,7 @@ async function journeyInstallation(test,harness,site,allowlisted){
   const {page,context,inspect,posts,guestReplies}=test;
   const {ownerOrigin,checkoutOrigin,installSnippet,check}=harness;
   const baseline=posts.length;
-  await page.goto(ownerOrigin+'/embed?service='+site.service.id);
+  await page.goto(ownerOrigin+'/booking-journey?service='+site.service.id);
   await heading(page,'Booking Journey Composer');
   if(allowlisted){
     const schedule=page.locator('.jc-availability');

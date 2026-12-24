@@ -40,19 +40,22 @@ describe('offering editor and its sticky save bar',()=>{
       await screen.findByRole('heading',{name:'Service setup'});
       for(const name of ['Add-ons','Customer questions'])fireEvent.click(screen.getByRole('checkbox',{name}));
       fireEvent.click(screen.getByRole('button',{name:'Continue to details'}));
-    }else fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
+    }else{
+      fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
+      fireEvent.click(await screen.findByRole('button',{name:'Continue to details'}));
+    }
     expect(screen.getByLabelText('Name')).toBeVisible();
     // The longest editor: mobile service area and surcharge, a second vehicle type, an add-on and a question.
     fireEvent.change(screen.getByLabelText('Service mode'),{target:{value:'Both'}});
     for(const name of ['Add vehicle type','Add add-on','Add question'])fireEvent.click(screen.getByRole('button',{name}));
-    const form=screen.getByRole('button',{name:flow==='create'?'Review service':'Save service'}).closest('form')!;
+    const form=screen.getByRole('button',{name:flow==='create'?'Review service':'Review'}).closest('form')!;
     const bar=form.querySelector<HTMLElement>('.inventory-actions')!;
     expect(getComputedStyle(bar).position).toBe('sticky');
     expect(getComputedStyle(form).getPropertyValue('--inventory-bar-height')).not.toBe('');
     const controls=[...form.querySelectorAll<HTMLElement>('a,button,input:not([type=hidden]),select,textarea,[tabindex]')];
     const inBar=controls.filter(control=>bar.contains(control));
     const editor=controls.filter(control=>!bar.contains(control));
-    expect(inBar.map(control=>control.textContent)).toEqual(flow==='create'?['Back','Review service','Cancel']:['Save service','Cancel']);
+    expect(inBar.map(control=>control.textContent)).toEqual(flow==='create'?['Back','Review service','Cancel']:['Back','Review','Cancel']);
     expect(editor.length).toBeGreaterThan(30);
     for(const control of editor){
       expect([control.getAttribute('aria-label')??control.textContent,getComputedStyle(control).scrollMarginBottom])

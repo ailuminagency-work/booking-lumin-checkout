@@ -53,7 +53,7 @@ export function CheckoutConfigPage() {
     <div>
       <PageHeader
         title="Embed Builder"
-        subtitle="Preview the customer embed for the service on Services & Pricing, including daily availability. Demo bookings stay in this browser."
+        subtitle="Preview the customer embed for the service on Services, including daily availability. Demo bookings stay in this browser."
       />
 
       <div className="checkout-config-grid">
@@ -106,7 +106,7 @@ export function CheckoutConfigPage() {
                 </BookingEmbedFrame>
               </div>
             ) : (
-              <p className="muted">Create a service in Services & Pricing to preview the customer embed.</p>
+              <p className="muted">Create a service in Services to preview the customer embed.</p>
             )}
           </div>
         </section>

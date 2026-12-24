@@ -3,7 +3,7 @@ import {Link} from 'react-router-dom';
 import {CalendarSchedule,SchedulingPolicy,type OwnerCalendar,type SaveOwnerCalendar} from '@lumin/contracts';
 import {instantLabel,toInstant} from './calendar-time';
 
-type Props={data:OwnerCalendar;save:(v:SaveOwnerCalendar)=>void;disabled:boolean;onEdit:()=>void};
+type Props={data:OwnerCalendar;save:(v:SaveOwnerCalendar)=>void;disabled:boolean;onEdit:()=>void;serviceId?:string};
 const dayNames=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const blankHours={startMinute:540,endMinute:1020};
 const hhmm=(v:number)=>Number.isFinite(v)?String(Math.floor(v/60)%24).padStart(2,'0')+':'+String(v%60).padStart(2,'0'):'';
@@ -41,23 +41,25 @@ function Hours({span,onChange,start,end,disabled}:{span:Span;onChange:(s:Span)=>
 }
 
 export function CalendarScheduleEditor(props:Props){
-  const [target,setTarget]=useState('business');
+  const [target,setTarget]=useState(props.serviceId??'business');
   const [draft,setDraft]=useState<{revision:number;type:'hours'|'block'}>();
-  const {data,disabled,onEdit}=props;
+  const {data,disabled,onEdit,serviceId}=props;
   const editing=draft?.revision===data.revision?draft.type:undefined;
+  const locked=serviceId??target;
   function begin(type:'hours'|'block'){onEdit();setDraft({revision:data.revision,type});}
   function cancel(){onEdit();setDraft(undefined);}
   return <>
     <section className="catalog-body">
       <div className="catalog-heading"><h2>Hours and limits</h2>
+        {serviceId?<p>Schedule for {targetName(data,serviceId)}</p>:
         <label>Schedule for<select aria-label="Schedule for" value={target} disabled={disabled||!!editing}
-          onChange={e=>{onEdit();setTarget(e.target.value);}}><Options data={data}/></select></label>
+          onChange={e=>{onEdit();setTarget(e.target.value);}}><Options data={data}/></select></label>}
       </div>
       {editing&&<p className="catalog-message">Save or cancel your {editing==='block'?'block':'schedule'} changes before switching.</p>}
-      <HoursForm key={data.revision+target} {...props} target={target} onEdit={()=>begin('hours')} cancel={cancel}
+      <HoursForm key={data.revision+locked} {...props} target={locked} onEdit={()=>begin('hours')} cancel={cancel}
         disabled={disabled||editing==='block'}/>
     </section>
-    <Blocks {...props} onEdit={()=>begin('block')} cancel={cancel} editing={editing==='block'} disabled={disabled||editing==='hours'}/>
+    <Blocks {...props} serviceId={serviceId} onEdit={()=>begin('block')} cancel={cancel} editing={editing==='block'} disabled={disabled||editing==='hours'}/>
   </>;
 }
 
@@ -142,10 +144,11 @@ function HoursForm({data,save,target,disabled,onEdit,cancel}:Props&{target:strin
   </fieldset></form>;
 }
 
-function Blocks({data,disabled,save,onEdit,cancel,editing}:Props&{cancel:()=>void;editing:boolean}){
-  const [target,setTarget]=useState('business');
+function Blocks({data,disabled,save,onEdit,cancel,editing,serviceId}:Props&{cancel:()=>void;editing:boolean}){
+  const [target,setTarget]=useState(serviceId??'business');
   const [error,setError]=useState('');
-  const scope=scopeOf(data,target);
+  const scope=scopeOf(data,serviceId??target);
+  const blocks=serviceId?data.blocks.filter(block=>block.scope==='service'&&block.targetId===serviceId):data.blocks;
   function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     const values=new FormData(e.currentTarget);
@@ -161,7 +164,8 @@ function Blocks({data,disabled,save,onEdit,cancel,editing}:Props&{cancel:()=>voi
     <form key={data.revision} onSubmit={submit} onChange={()=>{setError('');onEdit();}}>
       <fieldset className="calendar-fields" disabled={disabled}>
         <div className="calendar-grid">
-          <label>Block for<select aria-label="Block for" value={target} onChange={e=>setTarget(e.target.value)}><Options data={data}/></select></label>
+          {serviceId?<p>Block for {targetName(data,serviceId)}</p>:
+          <label>Block for<select aria-label="Block for" value={target} onChange={e=>setTarget(e.target.value)}><Options data={data}/></select></label>}
           <label>Block type<select key={scope.scope} name="kind" aria-label="Block type">
             {scope.scope==='resource'?<><option value="maintenance">Maintenance</option>
               <option value="unavailable">Unavailable</option></>:<option value="closure">Closure</option>}
@@ -177,8 +181,8 @@ function Blocks({data,disabled,save,onEdit,cancel,editing}:Props&{cancel:()=>voi
         </div>
       </fieldset>
     </form>
-    {!data.blocks.length&&<p className="catalog-message">No scheduled blocks.</p>}
-    {data.blocks.map(b=><article key={b.id} className="catalog-heading">
+    {!blocks.length&&<p className="catalog-message">No scheduled blocks.</p>}
+    {blocks.map(b=><article key={b.id} className="catalog-heading">
       <div><h3>{b.label}</h3><p>{targetName(data,b.targetId)} · {b.kind}</p>
         <p>{instantLabel(b.start,data.timezone)} – {instantLabel(b.end,data.timezone)}</p></div>
       <button disabled={disabled||editing} onClick={()=>save({...receipt(data),action:'remove',blockId:b.id})}>Remove block</button>

@@ -36,7 +36,7 @@ describe("Services template catalog", () => {
         </MemoryRouter>
       </PortalProvider>,
     );
-    expect(screen.getByRole("heading", { name: "Services & Pricing" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Templates" })).toBeNull();
     expect(screen.queryByTestId("template-catalog")).toBeNull();
     expect(screen.queryByRole("button", { name: "Adopt template" })).toBeNull();

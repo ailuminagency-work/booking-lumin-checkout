@@ -10,7 +10,10 @@ const CleanText=(max:number)=>z.string().min(1).max(max).refine(
   'Invalid extracted text',
 );
 const FactKey=z.string().min(1).max(100).regex(/^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/);
-const WebsiteUrl=z.string().max(2048).url().transform(value=>{
+// Not `.url()`: it asks `URL.canParse`, and once a server has used that a few thousand
+// times, it refuses every address with a letter such as é in it.
+const isUrl=(value:string)=>{try{new URL(value);return true;}catch{return false;}};
+const WebsiteUrl=z.string().max(2048).refine(isUrl,'Invalid URL').transform(value=>{
   const url=new URL(value);
   // Persist one canonical origin representation for JS, the API, and SQL.
   // URL handles IDN punycode and scheme case; a terminal DNS dot is equivalent.
