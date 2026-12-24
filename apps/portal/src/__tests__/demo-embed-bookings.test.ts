@@ -188,6 +188,8 @@ describe("demo embed booking restore", () => {
     holdEmbedBooking(booking);
     confirmEmbedBooking("LMN-RETRY");
     expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+    expect(failEmbedBooking("LMN-RETRY")?.state).toBe("confirmed");
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
     releaseDemoDailyBooking(serviceId, "2026-12-29", "LMN-RETRY");
     expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(0);
   });
