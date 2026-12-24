@@ -15,7 +15,7 @@ export function websiteControls(actions,page,site){
   };
   const message=label=>root.getByText(label,{exact:false}).first().waitFor();
   const read=()=>reconcile(actions,site);
-  const path=ownerOrigin+'/embed?service='+site.service.id;
+  const path=ownerOrigin+'/booking-journey?service='+site.service.id;
   async function open({reload=false,keyboard=false}={}){
     if(reload)await page.reload();
     else await page.goto(path);
