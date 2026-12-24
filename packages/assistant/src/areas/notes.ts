@@ -5,7 +5,7 @@ import {defineKind,type AreaModule} from '../kinds';
 import {CURSOR,pageOf} from '../results';
 import {cut} from '../text';
 import {localDate} from '../time';
-import {CannotPropose,defineTool} from '../types';
+import {CannotPropose,defineTool,type ToolContext} from '../types';
 
 const {title,body}=AssistantNote.shape;
 const id=z.guid();
@@ -58,6 +58,13 @@ const remove=defineKind<z.output<typeof DeleteCommand>,NoteText|null>({
   },
 });
 
+/** Why there is no note with this id. One whose removal only waits is still there for the owner, and `read_notes` shows it. */
+function noNote(wanted:string,waiting:ToolContext['waiting']):CannotPropose{
+  const gone=waiting.find(({steps})=>steps.some(({kind,command})=>kind==='notes.delete'&&(command as z.output<typeof DeleteCommand>).id===wanted));
+  return new CannotPropose(gone?'#'+gone.number+' removes this note and waits for the owner. If they want to keep it, take #'+gone.number+' back with withdraw_proposal first.'
+    :'There is no note with this id. Read the notes first.');
+}
+
 export const notes:AreaModule={
   kinds:[save,remove],
   tools:[
@@ -77,20 +84,20 @@ export const notes:AreaModule={
     }),
     defineTool({
       name:'propose_note',area:'notes',access:'propose',available:()=>true,
-      description:'Proposes to remember something about the business, or to change a note. Use it when the owner says "remember" or tells you a lasting fact '+
-        'that has no field of its own. Not for prices, hours, services or bookings, which belong in their own place, and never for passwords or card numbers.',
+      description:'Proposes to remember something about the business, or to change a note. Use it when the owner says "remember", for a lasting fact '+
+        'that has no field of its own, or for a caller who left no email address. Not for prices, hours, services or bookings, and never for passwords or card numbers.',
       input:z.strictObject({
         note_id:id.optional().describe('The note to change. Leave out for a new one.'),
         title:z.string().describe('A short title.'),text:z.string().describe('The whole text, also when only a part of it changes.'),
       }),
       label:()=>'Drafting a note',
-      async run(input,{planned,business}){
+      async run(input,{planned,business,waiting}){
         const text=NoteCommand.omit({id:true}).safeParse({title:input.title,body:input.text}),issue=text.error?.issues[0];
         if(!text.success)return {kind:'refused',message:issue?.code!=='custom'
           ?'A note needs a title of up to '+ASSISTANT_LIMITS.noteTitle+' and a text of up to '+ASSISTANT_LIMITS.noteBody+' characters.'
           :issue.path[0]==='title'?'The title has to stand on one line, without line breaks or special characters.':'The text has special characters that cannot be saved. Leave them out.'};
         const all=await planned.notes(),current=all.find(note=>note.id===input.note_id);
-        if(input.note_id&&!current)throw new CannotPropose('There is no note with this id. Read the notes first.');
+        if(input.note_id&&!current)throw noNote(input.note_id,waiting);
         if(current&&same({title:current.title,body:current.body},text.data))return {kind:'refused',message:'The note already says exactly this.'};
         const alike=all.filter(note=>note!==current&&note.title.toLowerCase()===text.data.title.toLowerCase()),other=alike.find(note=>note.body===text.data.body)??alike[0];
         // One that only waits is no reason to refuse. The owner still has to approve it.
@@ -98,7 +105,7 @@ export const notes:AreaModule={
         return {kind:'proposal',draft:{
           area:'notes',title:(current?'Change the note "':'Remember "')+text.data.title+'"',risk:'low',
           steps:[{kind:'notes.save',command:{id:current?.id??null,...text.data}}],
-          consequences:['Your assistant will use this in all conversations of this business.'],
+          consequences:['Your assistant will use this in all conversations of this business. Every owner of the business can read it, customers cannot.'],
           ...(other?{warnings:['Another note has the same title and stays as well: '+cut(other.body,300)+(other.body.length>300?' …':'')]}:{}),
         },...(other?{next:'The other note with this title has the id '+other.id+'. If this one should take its place, take this proposal back and propose the change with note_id.'}:{})};
       },
@@ -108,9 +115,9 @@ export const notes:AreaModule={
       description:'Proposes to delete a note that is wrong or no longer needed.',
       input:z.strictObject({note_id:id.describe('The note to delete, from read_notes.')}),
       label:()=>'Drafting the removal of a note',
-      async run(input,{planned}){
+      async run(input,{planned,waiting}){
         const note=(await planned.notes()).find(item=>item.id===input.note_id);
-        if(!note)throw new CannotPropose('There is no note with this id. Read the notes first.');
+        if(!note)throw noNote(input.note_id,waiting);
         return {kind:'proposal',draft:{
           area:'notes',title:'Forget the note "'+note.title+'"',risk:'high',steps:[{kind:'notes.delete',command:{id:note.id}}],
           consequences:['Your assistant will no longer know this. The text cannot be brought back.'],

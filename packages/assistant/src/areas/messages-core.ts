@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {ASSISTANT_LIMITS,formatMoney,visibleText,type AssistantChange,type Money,type PriceBreakdown,type OperatingSettings,type OperationBooking,type OwnerOperations} from '@lumin/contracts';
+import {ASSISTANT_LIMITS,formatMoney,visibleText,type AssistantChange,type Money,type PriceBreakdown,type OperatingSettings,type OperationBooking,type OwnerInventory,type OwnerOperations} from '@lumin/contracts';
 import {defineKind} from '../kinds';
 import type {BusinessView} from '../state';
 import {contactsIn,cut,digitsOf} from '../text';
@@ -66,8 +66,8 @@ export const oneLine=(value:string)=>visibleText(value).replace(/\s+/g,' ').trim
  */
 export function salutation(name:string,language:Language):string{
   // "J.Smith" is a name and not an address.
-  const plain=oneLine(name).replace(/(?<![\p{L}\p{N}])(\p{Lu}\p{L}{0,3})\.(?=\p{Lu}\p{Ll})/gu,'$1. '),{links,emails,phones}=contactsIn(plain);
-  return !plain||plain.length>60||links.length||emails.length||phones.length||/[!?:;/\\<>]/.test(plain)?PHRASES[language].customer:plain;
+  const plain=oneLine(name).replace(/(?<![\p{L}\p{N}])(\p{Lu}\p{L}{0,3})\.(?=\p{Lu}\p{Ll})/gu,'$1. ');
+  return !plain||plain.length>60||Object.values(contactsIn(plain)).some(list=>list.length)||/[!?:;/\\<>]/.test(plain)?PHRASES[language].customer:plain;
 }
 /**
  * The name customers see as the sender. It cannot look like an address or carry
@@ -105,10 +105,13 @@ export const canReplyTo=(sender:string|null)=>/^\+?\d{5,15}$/.test(sender??'');
 /** Words for money, and a gap without a sentence mark, except in an amount. A full "depósito" is the tank of a car. */
 const MONEY='(?:(?<!\\p{L})(?:dinero|importe|pago|fianza|dep[oó]sito(?! (?:lleno|cheio|de ))|dinheiro|valor|pagamento|caução|garant[ií]a|argent|montant|caution|denaro|importo|cauzione|'+
   'kaution|betrag|borg|bedrag|(?:geld|usd|gbp|cad|aud|mxn|chf|eur|euros?)(?!\\p{L}))|\\p{Sc})',CLOSE='(?:(?![:;!?]|[.,]\\D).){0,30}';
+/** The same in English, or an amount. It ends with a digit: "The tour is $75. Come back soon." gives nothing back. */
+const SUM='(?:(?:\\p{Sc} ?|(?<!\\p{L})(?:usd|eur|gbp|cad|aud|mxn) )\\d(?:[\\d.,]*\\d)?|(?<!\\p{L})(?:amount|price|money|deposit|payment)(?!\\p{L}))';
 /** Money that goes back to a customer, in all of these languages. In most of them a car goes back with the same word, so there the money has to be named. */
 const PAID_BACK=new RegExp('(?<!\\p{L})(?:'+[
-  '(?<!non-|not |no )refund|reimburs|(?:money|deposit|pa(?:y|id)(?: (?:you|it|all|the|full|amount|[a-z]{3}(?= \\d)|[^\\s\\d]*\\d\\S*(?<![.,])))*) back(?!\\p{L})',
-  '(?:back|return(?:ed|ing)?) (?:your|the) (?:money|deposit|payment)|(?:money|deposit|payment) (?:\\S+ ){0,3}returned',
+  '(?<!non-|not |no )refund|reimburs|repaid|(?:money|deposit|pa(?:y(?:ing)?|id)(?: (?:you|it|all|the|full|amount|[a-z]{3}(?= \\d)|[^\\s\\d]*\\d\\S*(?<![.,])))*) back(?!\\p{L})',
+  '(?:back|return(?:ed|ing)?) (?:(?:you|the|your|full) ){0,3}'+SUM+'|'+SUM+'(?: (?:will|be|is|are|has|have|been|goes|going|sent|paid|on|its|way)){0,4} (?:back|returned)(?!\\p{L})',
+  '(?:money|deposit|payment) (?:\\S+ ){0,3}returned',
   '(?:reembols|rembours|rimbors)(?![aá][bv])|reintegr|estorn[oa]',
   '(?:devol|devuel|restitu|rend(?:ons|re|u))'+CLOSE+MONEY+'|'+MONEY+CLOSE+'(?:devuelt|devolvid|restituit|restitué|rendu|se dev(?:uel|olv))',
   '(?:rück)?erstatt(?!ungsf|bar)|rückzahl|zurück(?:zahl|gezahlt|bezahlt|erstatt|überw)|terugbeta(?!alb)|terugstort|teruggestort',
@@ -134,7 +137,7 @@ export interface Person {
   email:string;phone:string|null;
   booking:{state:OperationBooking['state'];start:string}|null;
   /** `LMN-000123 · Standard clean`, for the card. */
-  about:string;reference:string|null;values(language:Language):Values;
+  about:string;reference:string|null;place:string|null;values(language:Language):Values;
 }
 /** The business's own form of the language, e.g. es-MX, so that dates and amounts look familiar. */
 export const localeFor=(language:Language,settings:OperatingSettings)=>
@@ -142,17 +145,35 @@ export const localeFor=(language:Language,settings:OperatingSettings)=>
 const format=(instant:string,zone:string,locale:string,options:Intl.DateTimeFormatOptions)=>
   new Intl.DateTimeFormat(locale,{timeZone:zone,...options}).format(new Date(instant)).replace(/[\u00a0\u202f]/g,' ');
 
-export function bookingPerson(booking:OperationBooking,settings:OperatingSettings):Person{
-  const name=oneLine(booking.customer.name)||'Customer';
+/**
+ * Whether an address that somebody typed holds more than an address. A missing space after a full stop and a long number
+ * are nothing special in one: "12 St.James Street", "1100-053 Lisboa".
+ */
+function isOdd(place:string):boolean{
+  const {links,emails,accounts}=contactsIn(place);
+  return emails.length+accounts.length>0||links.some(link=>/^www\.|\//i.test(link));
+}
+/**
+ * Where a booking takes place. While a new name of the place waits, the booking still has the old one, which no location
+ * of this view has any more. An address that the customer typed stays as it is.
+ */
+function placeOf({location,mode,answers,serviceId}:OperationBooking,inventory:OwnerInventory|null):string{
+  const places=inventory?.locations??[],isTyped=mode!=='DATE_RANGE_RESOURCE'&&answers.some(({value})=>value===location);
+  if(!location||isTyped||places.some(({name})=>name===location))return location;
+  const at=inventory?.services.find(({id})=>id===serviceId)?.locationId;
+  return places.find(({id})=>id===at)?.name??location;
+}
+export function bookingPerson(booking:OperationBooking,settings:OperatingSettings,inventory:OwnerInventory|null):Person{
+  const name=oneLine(booking.customer.name)||'Customer',place=oneLine(placeOf(booking,inventory))||null;
   return {
     bookingId:booking.id,leadId:null,name,email:booking.customer.email,phone:booking.customer.phone,
-    booking:{state:booking.state,start:new Date(booking.start).toISOString()},about:booking.reference+' · '+booking.serviceName,reference:booking.reference,
+    booking:{state:booking.state,start:new Date(booking.start).toISOString()},about:booking.reference+' · '+booking.serviceName,reference:booking.reference,place,
     values(language){
       const locale=localeFor(language,settings);
       return {customerName:salutation(name,language),bookingReference:booking.reference,serviceName:booking.serviceName,
         slotDate:format(booking.start,settings.timezone,locale,{weekday:'long',year:'numeric',month:'long',day:'numeric'}),
         slotTime:format(booking.start,settings.timezone,locale,{hour:'numeric',minute:'2-digit'}),
-        ...(booking.location?{location:booking.location}:{}),
+        ...(place?{location:place}:{}),
         total:totalWords(booking.pricing,language,amount=>formatMoney(amount,locale,'code'))};
     },
   };
@@ -161,7 +182,7 @@ export function leadPerson(lead:OwnerOperations['leads'][number],operations:Owne
   const service=operations.services.find(item=>item.id===lead.serviceId)?.name,name=oneLine(lead.name)||'Customer';
   return {
     bookingId:null,leadId:lead.id,name,email:lead.email,phone:lead.phone,booking:null,
-    about:'Enquiry'+(service?' · '+service:''),reference:null,
+    about:'Enquiry'+(service?' · '+service:''),reference:null,place:null,
     values:language=>({customerName:salutation(name,language),...(service?{serviceName:service}:{}),
       ...(lead.requestedDate?{slotDate:format(lead.requestedDate+'T12:00:00Z','UTC',localeFor(language,settings),
         {weekday:'long',year:'numeric',month:'long',day:'numeric'})}:{})}),
@@ -169,9 +190,10 @@ export function leadPerson(lead:OwnerOperations['leads'][number],operations:Owne
 }
 export const addressOf=(person:Pick<Person,'email'|'phone'>,channel:Channel)=>channel==='email'
   ?z.email().max(254).safeParse(person.email.trim()).data??null:textNumber(person.phone);
-function personIn(operations:OwnerOperations,settings:OperatingSettings,target:{bookingId:string|null;leadId:string|null}):Person|null{
+export const placesIn=async(view:BusinessView)=>view.has('inventory')?view.inventory():null;
+function personIn(operations:OwnerOperations,settings:OperatingSettings,inventory:OwnerInventory|null,target:{bookingId:string|null;leadId:string|null}):Person|null{
   const booking=operations.bookings.find(item=>item.id===target.bookingId),lead=operations.leads.find(item=>item.id===target.leadId);
-  return booking?bookingPerson(booking,settings):lead?leadPerson(lead,operations,settings):null;
+  return booking?bookingPerson(booking,settings,inventory):lead?leadPerson(lead,operations,settings):null;
 }
 
 // ---- The command --------------------------------------------------------------
@@ -189,7 +211,10 @@ const SendMessages=z.strictObject({
   typed:z.array(z.string()).max(20),
 });
 type SendMessages=z.output<typeof SendMessages>;
-type Facts={business:{name:string;email:string;phone:string};sender:string|null;people:({name:string;address:string|null;about:string;state:string|null;start:string|null}|null)[]};
+type Facts={business:{name:string;email:string;phone:string};
+  /** Names and addresses of the business's own locations that the words mention. A new name makes them wrong. */
+  places:string[];sender:string|null;
+  people:({name:string;address:string|null;about:string;state:string|null;start:string|null;place:string|null}|null)[]};
 const counted=(count:number,channel:Channel)=>count+' '+(channel==='email'?'email':'text')+(count===1?'':'s');
 
 /** Why this channel cannot be used at all, in words for the owner. */
@@ -201,20 +226,22 @@ export function channelProblem(view:BusinessView,settings:OperatingSettings,chan
   return null;
 }
 
+/** Whether the words name a place. One that is called like the business says nothing, because that name stands in every message. */
+const names=(messages:SendMessages['messages'],business:string)=>(place:string)=>place!==business&&messages.some(({subject,body})=>subject?.includes(place)||body.includes(place));
 async function peopleIn(view:BusinessView,command:SendMessages):Promise<Facts['people']>{
-  const [settings,operations]=[await view.settings(),await view.operations()];
+  const settings=await view.settings(),operations=await view.operations(),inventory=await placesIn(view);
   return command.messages.map(message=>{
-    const person=personIn(operations,settings,message);
+    const person=personIn(operations,settings,inventory,message);
     return person&&{name:person.name,address:addressOf(person,command.channel),about:person.about,
-      state:person.booking?.state??null,start:person.booking?.start??null};
+      state:person.booking?.state??null,start:person.booking?.start??null,place:person.place&&names([message],settings.name)(person.place)?person.place:null};
   });
 }
 export const sendMessages=defineKind<SendMessages,Facts>({
   kind:'messages.send',area:'messages',object:'message',command:SendMessages,
-  reads:command=>['contact',...command.messages.map(message=>message.bookingId?'booking:'+message.bookingId:'lead:'+message.leadId)],
+  reads:command=>['contact','place',...command.messages.map(message=>message.bookingId?'booking:'+message.bookingId:'lead:'+message.leadId)],
   async facts(view,command){
-    const {name,email,phone}=await view.settings();
-    return {business:{name,email,phone},sender:view.messaging()?.sender()[command.channel]??null,people:await peopleIn(view,command)};
+    const {name,email,phone,locations}=await view.settings(),places=locations.flatMap(place=>[place.name,place.address]).filter(place=>place&&names(command.messages,name)(place));
+    return {business:{name,email,phone},places,sender:view.messaging()?.sender()[command.channel]??null,people:await peopleIn(view,command)};
   },
   async show(command,facts,view){
     const zone=(await view.settings()).timezone,{channel}=command,count=command.messages.length,only=command.messages[0]!.name;
@@ -288,11 +315,27 @@ function fill(template:string,values:Values):string{
 
 /** One word after the other, whatever stands between them. "Maria Lopez's" names Maria Lopez, "Don't" does not name Don. */
 const spoken=(value:string)=>' '+value.replace(/’/g,'\'').split(/[^\p{L}\p{M}\p{N}'-]+/u).map(word=>word.replace(/'s?$/,'')).filter(Boolean).join(' ')+' ';
-/** Tells whether a text names somebody by the whole name. */
-export function namesIn(words:string):(name:string)=>boolean{
-  const said=spoken(words);
-  return name=>name.includes(' ')&&said.includes(spoken(name));
+/** Tells whether a text names somebody by the whole name, also one that was typed in small or in capital letters. "To an early start" does not name To An. */
+function namesIn(words:string):(name:string)=>boolean{
+  const said=spoken(words),small=said.toLowerCase(),all=said.trim().split(' '),isName=(word='a')=>!/^\p{Ll}/u.test(word);
+  return name=>{
+    const full=spoken(name),own=full.trim().toLowerCase().split(' ');
+    return own.length>1&&small.includes(full.toLowerCase())&&(said.includes(full)||
+      all.some((word,at)=>isName(word)&&isName(all[at+own.length-1])&&own.every((part,n)=>all[at+n]?.toLowerCase()===part)));
+  };
 }
+/**
+ * Tells whether words for several people name one of them. The business can be called the same, and so can an owner who has
+ * tried the own form: a last line that is a name the owner typed is a signature.
+ */
+export function namesCustomer(texts:readonly string[],business:string,ownerText:string):(name:string)=>boolean{
+  const typed=namesIn(ownerText),words=texts.map(value=>{
+    const text=value.trim(),end=text.lastIndexOf('\n');
+    return end>0&&typed(text.slice(end))?text.slice(0,end):text;
+  }).join('\n').replace(FILL,' '),inText=namesIn(words),inBusiness=namesIn(business),besides=namesIn(words.replaceAll(business,' '));
+  return name=>(inBusiness(name)?besides:inText)(name);
+}
+export const SIGNATURE='A signature that the owner typed has to stand alone in the last line.';
 /** Will, Hope and May are also words, so a first name counts only at the end of a greeting: "Hi Will," or "Hola, Will." but not "Will somebody be at home?" */
 function greets(text:string,name:string):boolean{
   const [first='',second='']=text.split(/[,:;!?.\n]|\s\p{Pd}\s/u);
@@ -302,23 +345,24 @@ function greets(text:string,name:string):boolean{
   });
 }
 
-/**
- * Refuses more than may still leave within a day. What is too much would wait for a few hours and then never be sent.
- * Cards that wait for the owner count as well, because their messages can leave first.
- */
-async function checkRoom(context:ToolContext,channel:Channel,messages:SendMessages['messages']):Promise<void>{
+const countTo=(list:readonly {address:string}[],address:string)=>list.filter(other=>other.address.toLowerCase()===address.toLowerCase()).length;
+/** How many more messages may leave within a day. Cards that wait for the owner count as well, because their messages can leave first. */
+async function roomLeft(context:ToolContext,channel:Channel,addresses:readonly string[]):Promise<{business:number;people:number[];also:string}>{
   const waiting=context.waiting.flatMap(({steps})=>steps.flatMap(step=>step.kind==='messages.send'?[step.command as unknown as SendMessages]:[]));
-  const prepared=waiting.flatMap(other=>other.channel===channel?other.messages:[]),also=waiting.length?' What waits for approval counts as well.':'';
-  const to=(list:readonly {address:string}[],address:string)=>list.filter(other=>other.address.toLowerCase()===address.toLowerCase()).length;
-  const people=messages.filter(({address},index)=>!to(messages.slice(0,index),address)),room=await context.port.messages!.left(channel,people.map(({address})=>address));
+  const prepared=waiting.flatMap(other=>other.channel===channel?other.messages:[]),room=await context.port.messages!.left(channel,addresses);
+  return {people:addresses.map((address,index)=>Math.max(0,room.people[index]!-countTo(prepared,address))),
+    business:Math.max(0,room.business-waiting.reduce((sum,other)=>sum+other.messages.length,0)),also:waiting.length?' What waits for approval counts as well.':''};
+}
+/** Refuses more than that. What is too much would wait for a few hours and then never be sent. */
+async function checkRoom(context:ToolContext,channel:Channel,messages:SendMessages['messages']):Promise<void>{
+  const people=messages.filter(({address},index)=>!countTo(messages.slice(0,index),address)),left=await roomLeft(context,channel,people.map(({address})=>address));
   const full=people.flatMap(({name,address},index)=>{
-    const left=Math.max(0,room.people[index]!-to(prepared,address)),needed=to(messages,address);
-    return needed>left?[name+': '+left+' left, '+needed+' needed']:[];
+    const needed=countTo(messages,address);
+    return needed>left.people[index]!?[name+': '+left.people[index]+' left, '+needed+' needed']:[];
   });
-  if(full.length)throw new CannotPropose('Only so many messages can go to one person within 24 hours. At the moment this is too much for '+full.join('; ')+'.'+also+
+  if(full.length)throw new CannotPropose('Only so many messages can go to one person within 24 hours. At the moment this is too much for '+full.join('; ')+'.'+left.also+
     ' Say it in fewer messages, or send the rest a day later.');
-  const left=Math.max(0,room.business-waiting.reduce((sum,other)=>sum+other.messages.length,0));
-  if(messages.length>left)throw new CannotPropose('Only so many messages can leave one business within 24 hours. At the moment this is too much: '+left+' left, '+messages.length+' needed.'+also+
+  if(messages.length>left.business)throw new CannotPropose('Only so many messages can leave one business within 24 hours. At the moment this is too much: '+left.business+' left, '+messages.length+' needed.'+left.also+
     ' Choose fewer people, or send the rest a day later.');
 }
 
@@ -327,7 +371,7 @@ export async function composeMessages(context:ToolContext,request:MessageRequest
   const {channel}=request,view=request.view??context.planned,settings=await view.settings(),port=context.port.messages;
   const problem=channelProblem(view,settings,channel);
   if(problem||!port)throw new CannotPropose(problem??'Messages are not switched on.');
-  const language=request.language??languageOf(settings.locale),operations=await view.operations(),text=visibleText(request.text).trim(),subject=visibleText(request.subject??'').trim()||null;
+  const language=request.language??languageOf(settings.locale),operations=await view.operations(),inventory=await placesIn(view),text=visibleText(request.text).trim(),subject=visibleText(request.subject??'').trim()||null;
   if(!text)throw new CannotPropose('Write the text of the message.');
   if(channel==='email'&&!subject)throw new CannotPropose('An email needs a subject.');
   if(channel==='sms'&&subject)throw new CannotPropose('A text message has no subject. Leave it out.');
@@ -338,31 +382,40 @@ export async function composeMessages(context:ToolContext,request:MessageRequest
     ...[...new Set(request.bookingIds??[])].map(bookingId=>({bookingId,leadId:null})),
     ...[...new Set(request.leadIds??[])].map(leadId=>({bookingId:null,leadId})),
   ];
-  const found=targets.map(target=>personIn(operations,settings,target)??(()=>{throw new CannotPropose('Not found: a booking or enquiry with the id '+(target.bookingId??target.leadId)+'. Look it up first.');})());
+  const found=targets.map(target=>personIn(operations,settings,inventory,target)??(()=>{throw new CannotPropose('Not found: a booking or enquiry with the id '+(target.bookingId??target.leadId)+'. Look it up first.');})());
   if(!found.length)throw new CannotPropose('Nobody is chosen for this message.');
 
-  // Who can be reached.
-  const left:string[]=[],reached:{person:Person;address:string}[]=[];
+  // Who can be reached. Two people with one name are told apart by their bookings.
+  const called=(person:Person)=>person.name+(found.some(({name,email})=>name===person.name&&email.toLowerCase()!==person.email.toLowerCase())?' of '+(person.reference??'an enquiry'):'');
+  const left=new Map<string,string>(),leave=(person:Person,why:string)=>{left.set(person.email.toLowerCase()+why,called(person)+' ('+why+')');return false;};
+  const reached:{person:Person;address:string}[]=[];
   for(const person of found){
     const address=addressOf(person,channel);
-    if(!address)left.push(person.name+' ('+(channel==='email'?'no usable email address':person.phone?'phone number without a country code':'no phone number')+')');
-    else if(channel==='sms'&&!port.smsAllowed(address))left.push(person.name+' (texts to this country are not possible)');
+    if(!address)leave(person,channel==='email'?'no usable email address':person.phone?'phone number without a country code':'no phone number');
+    else if(channel==='sms'&&!port.smsAllowed(address))leave(person,'texts to this country are not possible');
     else reached.push({person,address});
   }
   const stopped=new Set((reached.length?await port.suppressed(channel,[...new Set(reached.map(item=>item.address))]):[]).map(address=>address.toLowerCase()));
-  const people=reached.filter(({person,address})=>!stopped.has(address.toLowerCase())||(left.push(person.name+' (does not want messages, or the address does not work)'),false));
-  const unreached=[...new Set(left)].join('; ')+'.';
+  let people=reached.filter(({person,address})=>!stopped.has(address.toLowerCase())||leave(person,'does not want messages, or the address does not work'));
+  // One customer who gets no more messages today must not hold up the others.
+  if(people.some(({address})=>address.toLowerCase()!==people[0]!.address.toLowerCase())){
+    const room=(await roomLeft(context,channel,people.map(({address})=>address))).people;
+    people=people.filter(({person},index)=>room[index]||leave(person,'the limit of messages to one person within 24 hours is reached'));
+  }
+  const unreached=[...left.values()].join('; ')+'.';
   if(!people.length)throw new CannotPropose('Nobody can be reached this way. '+unreached);
 
-  const words=[subject,text].join('\n').replace(FILL,' '),recipients=new Set(people.map(({address})=>address.toLowerCase())).size,first=people[0]!.person;
+  const words=[subject,text].join('\n').replace(FILL,' '),to=new Set(people.map(({address})=>address.toLowerCase())),recipients=to.size,first=people[0]!.person;
   const typed=await ownContactsOnly(context,words,{view,person:recipients===1?first:null});
-  // Words that belong to somebody else.
-  const mine=new Set(people.map(({person})=>person.reference)),foreign=operations.bookings.find(booking=>words.includes(booking.reference)&&!mine.has(booking.reference));
+  // Words that belong to somebody else. One person may hear about another booking of their own.
+  const mine=new Set(people.map(({person})=>person.reference)),foreign=operations.bookings.find(({reference,customer})=>
+    words.includes(reference)&&!mine.has(reference)&&(recipients>1||!to.has(addressOf(customer,channel)?.toLowerCase()??'')));
   if(foreign)throw new CannotPropose('The text names '+foreign.reference+', which is the booking of somebody else.');
-  const isNamed=namesIn(words);
+  const texts=[subject??'',text],isNamed=namesCustomer(texts,settings.name,context.ownerText);
   if(people.length>1){
-    const [named]=people.flatMap(({person:{name,reference}})=>reference&&words.includes(reference)?[reference]:recipients>1&&(isNamed(name)||greets(text,name))?[name]:[]);
-    if(named)throw new CannotPropose('This text goes out '+people.length+' times but names '+named+'. Write {{customerName}}, {{bookingReference}}, {{slotDate}} and {{slotTime}} instead of the details of one person.');
+    const [named]=people.flatMap(({person:{name,reference}})=>reference&&words.includes(reference)?[reference]:recipients>1&&(isNamed(name)||texts.some(part=>greets(part,name)))?[name]:[]);
+    if(named)throw new CannotPropose('This text goes out '+people.length+' times but names '+named+'. Write {{customerName}}, {{bookingReference}}, {{slotDate}} and {{slotTime}} instead of the details of one person.'+
+      (mine.has(named)?'':' '+SIGNATURE));
   }
   const others=[...new Set(operations.bookings.map(booking=>booking.customer.name))].filter(name=>isNamed(name)&&!people.some(({person})=>person.name===name));
 
@@ -382,11 +435,13 @@ export async function composeMessages(context:ToolContext,request:MessageRequest
   if(messages.length>ASSISTANT_LIMITS.recipientsPerMessage)
     throw new CannotPropose('One proposal holds at most '+ASSISTANT_LIMITS.recipientsPerMessage+' messages, and these are '+messages.length+'. Split them.');
   await checkRoom(context,channel,messages);
-  // Whoever writes about one cancelled booking knows it. Among others it would go unnoticed.
-  const over=new Set(people.map(({person})=>person.booking?.state)).size<2?[]:[...new Set(people.flatMap(({person:{name,booking}})=>
-    booking&&booking.state!=='confirmed'?[name+' ('+(booking.state==='refunded'?'paid back':booking.state)+')']:[]))];
+  // Whoever writes about one cancelled booking knows it. Among others it would go unnoticed, and so would a rental or a tour that is under way.
+  const now=context.now.getTime(),stand=({booking}:Person)=>!booking||booking.state==='confirmed'&&Date.parse(booking.start)>now?null
+    :booking.state==='confirmed'?'its time has begun':booking.state==='refunded'?'paid back':booking.state;
+  const over=new Set(people.map(({person})=>stand(person))).size<2?[]:[...new Set(people.flatMap(({person})=>stand(person)?[called(person)+' ('+stand(person)+')']:[]))];
+  const odd=people.flatMap(({person:{place,reference}})=>place&&isOdd(place)&&names(messages,settings.name)(place)&&!settings.locations.some(({name})=>name===place)?['"'+place+'" ('+reference+')']:[]);
   // Words about a visit are wrong once it has begun, and words during a visit are only right for a moment.
-  const now=context.now.getTime(),last=Math.min(now+24*HOUR,...people.flatMap(({person:{booking}})=>
+  const last=Math.min(now+24*HOUR,...people.flatMap(({person:{booking}})=>
     booking?.state!=='confirmed'?[]:Date.parse(booking.start)>now?[Date.parse(booking.start)]:[now+2*HOUR]));
   const command:SendMessages={channel,from,replyTo:channel==='email'?settings.email:null,messages,typed};
   const simulated=port.status()[channel]==='simulated';
@@ -394,9 +449,10 @@ export async function composeMessages(context:ToolContext,request:MessageRequest
     step:{kind:'messages.send',command:command as unknown as Json},count:messages.length,people:recipients,first,
     consequences:[simulated?'This is a test connection: the '+(channel==='email'?'email':'text')+' is recorded, but nothing really leaves.'
       :'Sends '+counted(messages.length,channel)+' as soon as you approve. '+(messages.length===1?'It':'They')+' cannot be called back.'],
-    warnings:[...(left.length?['Not included: '+unreached]:[]),
+    warnings:[...(left.size?['Not included: '+unreached]:[]),
       ...(again.size?['Nobody gets the same words twice, so there is no extra message about '+[...again].map(([name,about])=>about.join(', ')+' ('+name+')').join('; ')+'.']:[]),
       ...(over.length?['Not all of these bookings are still to come: '+over.join(', ')+'. They get the same words.']:[]),
+      ...(odd.length?['An address in this message has a link, an email address or an account number in it: '+odd.join(', ')+'. Check that this is meant.']:[]),
       ...paidBackWarning([subject,text].join('\n')),
       ...(others.length?['The text names '+others.join(', ')+', who is another customer. Check that this is meant.']:[])],
     expiresAt:new Date(last).toISOString(),

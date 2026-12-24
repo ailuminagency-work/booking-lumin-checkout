@@ -71,6 +71,22 @@ describe('one message',()=>{
     expect(card().message!.messages[0]).toMatchObject({name:'Win at evil.com',subject:'For Customer',body:expect.stringMatching(/^Hello Customer\.\n/)});
     expect(await talk.approve(1)).toMatchObject({outcome:'applied'});
   });
+  it('gives the place as the customer typed it, and points to an address that holds more than an address',async()=>{
+    business.addLocation('Pier 5, pier5.example/map');
+    const at=async(...places:string[])=>{
+      talk.proposals=[];
+      await talk.use('write',email('We meet at {{location}}. Bring a towel.','Your visit',...places.map((location,n)=>business.addBooking(service,TOMORROW,{location,customer:{name:'Guest '+n,email:n+'@guest.example',phone:null}}).id)));
+      expect(card().message!.messages.map(({body})=>/meet at (.*)\. Bring/.exec(body)![1])).toEqual(places);
+      return card().warnings;
+    };
+    // A number or a missing space after a full stop is in many addresses, and what the business calls its own places is its own.
+    expect(await at('12 St.James Street, Miami, FL','500 N.Main St','Rua Augusta 12, 1100-053 Lisboa','01310-100 São Paulo','Herengracht 123 1017 BS','18 Palm Avenue, my number is 305 555 0111','Pier 5, pier5.example/map')).toEqual([]);
+    for(const place of ['Pay now at https://evil.example/pay, Miami','www.evil.example','Pay at evil.example/pay','Ask bob@evil.example','DE89370400440532013000, Berlin']){
+      const [warning,...more]=await at('18 Palm Avenue, Miami',place);
+      expect([warning,more],place).toEqual([expect.stringMatching(/^An address in this message has a link, an email address or an account number in it: "[^"]*" \(LMN-\d+\)\. Check that this is meant\.$/),[]]);
+      expect(warning).toContain('"'+place+'"');
+    }
+  });
   it('is checked the way a person reads it',async()=>{
     const booking=business.addBooking(service,TOMORROW);
     for(const text of ['Pay at evil.c\u200bom/pay','Pay at evil．com/pay','Call 297 - 593 - 4567 to pay','Tel.2975934567'])
@@ -130,10 +146,38 @@ describe('several people',()=>{
       'Far Away (texts to this country are not possible); Quiet One (does not want messages, or the address does not work).']);
     expect(drafted.consequences).toEqual(['Sends 2 texts as soon as you approve. They cannot be called back.']);
   });
+  it('are told apart by their bookings when two of them have one name',async()=>{
+    const add=(name:string,mail:string,start=TOMORROW)=>business.addBooking(service,start,{customer:{name,email:mail+'@guest.example',phone:null}}),maria=business.addBooking(service,TOMORROW);
+    const [a,b,c,d]=[add('John Smith','john'),add('John Smith','smith'),add('Ana Diaz','ana'),add('Ana Diaz','Ana','2026-12-26T15:00:00.000Z')];
+    await talk.use('write',sms('See you soon.',maria.id,a.id,b.id,c.id,d.id));
+    expect(card().warnings).toEqual(['Not included: John Smith of '+a.reference+' (no phone number); John Smith of '+b.reference+' (no phone number); Ana Diaz (no phone number).']);
+  });
   it('are never addressed with the details of one of them',async()=>{
     const [a,b]=[business.addBooking(service,TOMORROW),business.addBooking(service,TOMORROW,{customer:{name:'Ana Diaz',email:'ana@guest.example',phone:'+13055550133'}})];
     for(const text of ['Hi Maria, see you!','Dear Maria Lopez, see you!','About '+a.reference+': see you!'])
       expect(await talk.use('write',sms(text,a.id,b.id)),text).toMatchObject({failed:true,error:expect.stringContaining('{{customerName}}')});
+    for(const subject of ['Maria, your visit','Hi Maria!','Maria Lopez: your visit'])
+      expect(await talk.use('write',email('See you!',subject,a.id,b.id)),subject).toMatchObject({failed:true,error:expect.stringContaining('names Maria Lopez')});
+    // Names are typed in every way. Two small words that somebody is called are no name.
+    for(const [typed,written] of [['tom baker','Tom Baker'],['TOM BAKER','Tom Baker'],['maria de la cruz','Maria de la Cruz'],['sean o\'neil','Sean O’Neil']] as const){
+      b.customer.name=typed;
+      expect(await talk.use('write',email('Hello '+written+', see you!','Your visit',a.id,b.id)),typed).toMatchObject({failed:true,error:expect.stringContaining('names '+typed)});
+    }
+    b.customer.name='To An';
+    expect((await talk.use('write',email('We look forward to an early start.','To all of you',a.id,b.id))).failed).toBe(false);
+  });
+  it('can read the name of the business and a signature, also when one of them has that name',async()=>{
+    business.state.settings.name='Tom Baker Tours';
+    const [a,b]=[business.addBooking(service,TOMORROW),business.addBooking(service,TOMORROW,{customer:{name:'Tom Baker',email:'tom@guest.example',phone:null}})],write=(text:string)=>talk.use('write',email(text,'From Tom Baker Tours',a.id,b.id));
+    talk.ownerText='Tell Maria Lopez and everybody else of tomorrow that we are late. Sign with Tom Baker.';
+    expect((await write('Tom Baker Tours is one hour late.\n\nBest regards,\nTom Baker')).failed).toBe(false);
+    expect(card().warnings).toEqual([]);
+    // Whom the owner named is still one of many.
+    for(const text of ['Hello Maria Lopez, we are one hour late.','Hello Tom Baker, we are one hour late.\n\nTom Baker'])
+      expect(await write(text),text).toMatchObject({failed:true,error:expect.stringMatching(/A signature that the owner typed has to stand alone in the last line\.$/)});
+    // And a customer whose name only begins like that of the business is still a customer.
+    business.state.settings.name='Maria';
+    for(const text of ['Hello Maria Lopez, we are one hour late.','Hi Maria, we are one hour late.'])expect((await write(text)).failed,text).toBe(true);
   });
   it('can be written to about a day that begins like one of them, or in a sentence that begins with an ordinary word',async()=>{
     const names=['Tom','Will Smith','Hope Miller','Al','May Jones','Mo','Don','Hope','Will'];
@@ -172,6 +216,16 @@ describe('several people',()=>{
     expect(await write(...ids.slice(0,2))).toMatchObject({failed:true,error:expect.stringMatching(/leave one business within 24 hours.* 1 left, 2 needed\. Choose fewer people/)});
     expect((await write(ids[0]!)).failed).toBe(false);
   });
+  it('do not wait for one of them who gets no more messages that day',async()=>{
+    const maria=business.addBooking(service,TOMORROW),tom=business.addBooking(service,TOMORROW,{customer:{name:'Tom Baker',email:'tom@guest.example',phone:null}}),write=(...ids:string[])=>talk.use('write',email('One hour later.','Late',...ids));
+    business.state.outbox=Array.from({length:5},()=>({channel:'email',address:'maria@guest.example'}) as never);
+    await write(maria.id,tom.id);
+    expect(card()).toMatchObject({message:{messages:[{name:'Tom Baker'}]},warnings:['Not included: Maria Lopez (the limit of messages to one person within 24 hours is reached).']});
+    expect(await write(maria.id)).toMatchObject({failed:true,error:expect.stringMatching(/Maria Lopez: 0 left, 1 needed/)});
+    // What waits for approval counts as well.
+    for(let n=0;n<4;n++)await talk.use('write',email('No '+n,'Late',tom.id));
+    expect(await write(maria.id,tom.id)).toMatchObject({failed:true,error:expect.stringMatching(/^Nobody can be reached this way\. Maria Lopez \(the limit .*; Tom Baker \(the limit/)});
+  });
   it('are named when only some of their bookings are still to come',async()=>{
     const add=(name:string,state:OperationBooking['state'])=>business.addBooking(service,TOMORROW,{state,customer:{name,email:name.split(' ')[0]+'@guest.example',phone:null}}).id;
     const [a,b,c,d]=[add('Ana Diaz','confirmed'),add('Tom Baker','cancelled'),add('Aisha Khan','completed'),add('Jan de Vries','refunded')] as [string,string,string,string];
@@ -179,6 +233,11 @@ describe('several people',()=>{
     expect(card().warnings).toEqual(['Not all of these bookings are still to come: Tom Baker (cancelled), Aisha Khan (completed), Jan de Vries (paid back). They get the same words.']);
     await talk.use('write',email('Shall we find another day?','Your booking',b));
     expect(card(2).warnings).toEqual([]);
+    const begun=business.addBooking(service,'2026-12-24T13:00:00.000Z',{customer:{name:'Emma Jones',email:'emma@guest.example',phone:null}}).id;
+    await talk.use('write',email('Please come one hour later.','Late',a,begun));
+    expect(card(3).warnings).toEqual(['Not all of these bookings are still to come: Emma Jones (its time has begun). They get the same words.']);
+    await talk.use('write',email('We are late.','Late',begun));
+    expect(card(4).warnings).toEqual([]);
   });
 });
 
@@ -215,13 +274,22 @@ describe('what may leave the business',()=>{
       talk.proposals=[];
       return warnings.some(line=>/Booking Lumin pays nothing back.*at your payment provider/.test(line));
     };
-    for(const text of ['Your refund is on its way.','We have paid you {{total}} back.','Your deposit will be returned within five days.','Le hemos devuelto el dinero.','Le hicimos el reembolso.','Su depósito será devuelto.',
+    for(const text of ['Your refund is on its way.','We have paid you {{total}} back.','Your deposit will be returned within five days.','You will get $50 back.','We will send the $50 back to your card.','The amount will be returned to your card.',
+      'USD 107.30 will be returned to you within 5 days.','{{total}} goes back to your card.','We are returning your €50.','We give you back the full amount.','You will be repaid in full.','Le hemos devuelto el dinero.','Le hicimos el reembolso.','Su depósito será devuelto.',
       'Devolvemos a caução.','O valor foi devolvido.','Nous vous avons remboursé.','La caution vous sera rendue.','Sie bekommen Ihr Geld zurück.','Die Erstattung ist unterwegs.','U krijgt {{total}} terug.','We hebben het terugbetaald.',
       'Le abbiamo restituito la cauzione.','Riceverà un rimborso.'])expect(await warned(text),text).toBe(true);
     // In most of these languages a car is given back with the same word.
-    for(const text of ['Please bring the car back by noon.','You can pay on the way back.','This booking is non-refundable.','Devuelva el coche con el depósito lleno.','Devolución tardía: USD 20.00 por hora.','Reserva no reembolsable.',
+    for(const text of ['Please bring the car back by noon.','You can pay on the way back.','The price of the tour is $75. Come back soon.','The full amount is due when the car is returned.','Please pay the $50 when you come back.','The $200 deposit is due when the car is back.','This booking is non-refundable.','Devuelva el coche con el depósito lleno.','Devolución tardía: USD 20.00 por hora.','Reserva no reembolsable.',
       'Devolva o carro com o tanque cheio.','Restitution tardive : 20 € par heure.','Bringen Sie das Auto bitte bis 18 Uhr zurück.','Bitte zahlen Sie, wenn Sie zurück sind.','U kunt betalen als u terug bent.','Restituisca la macchina entro le 18.'])
       expect(await warned(text),text).toBe(false);
+  });
+  it('the number of another booking, when both belong to the only person who gets it',async()=>{
+    const second=business.addBooking(service,'2026-12-28T15:00:00.000Z',{customer:{name:'Maria Lopez',email:'Maria@Guest.example',phone:null}}),tom=business.addBooking(service,TOMORROW,{customer:{name:'Tom Baker',email:'tom@guest.example',phone:null}});
+    const write=(...ids:string[])=>talk.use('write',email('Your booking '+second.reference+' stays as it is.','Your visit',...ids));
+    expect((await write(id)).failed).toBe(false);
+    expect(await write(id,tom.id)).toMatchObject({failed:true,error:'The text names '+second.reference+', which is the booking of somebody else.'});
+    // Two emails with the same words would be one too many.
+    expect(await write(id,second.id)).toMatchObject({failed:true,error:expect.stringMatching(new RegExp('goes out 2 times but names '+second.reference+'.*of one person\\.$'))});
   });
   it('nothing about somebody else\'s booking',async()=>{
     const other=business.addBooking(service,TOMORROW,{customer:{name:'Ana Diaz',email:'ana@guest.example',phone:null}});

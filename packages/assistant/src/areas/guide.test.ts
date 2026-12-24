@@ -3,6 +3,7 @@ import {expect,it} from 'vitest';
 import {ASSISTANT_LIMITS as LIMIT,CalendarSchedule,InventoryService,ownerSetupQuestions,type BusinessType} from '@lumin/contracts';
 import {JourneyDocument} from '@lumin/workflow';
 import {modelTools} from '../engine';
+import {SYSTEM_PROMPT} from '../prompt';
 import {PracticeBusiness} from '../testing/business';
 import {PracticeConversation} from '../testing/conversation';
 import {addDays} from '../time';
@@ -62,7 +63,7 @@ it('has every topic that another tool sends the model to',()=>{
 });
 it('mentions every tool that can change something, so that the model knows what it can offer',()=>{
   const everything=topics.map(item=>item.text).join('\n');
-  for(const tool of TOOLS.filter(name=>name.startsWith('propose_')&&name!=='propose_note_removal'))expect(everything).toContain(tool);
+  for(const tool of TOOLS.filter(name=>name.startsWith('propose_')))expect(everything).toContain(tool);
 });
 
 /** Everything the owner of a connected business can see. `&` is written differently in the source. */
@@ -96,6 +97,8 @@ it('never promises that money is paid back',()=>{
   expect(text.indexOf('Cancel the booking here first')).toBeGreaterThan(0);
   expect(text.indexOf('Cancel the booking here first')).toBeLessThan(text.indexOf('the owner refunds the amount at the payment provider'));
   expect(text.split('\n')[0]).toMatch(/^Today no real card can be charged/);
+  // Whoever asks for a refund today has to hear as well what holds for a real payment.
+  expect(text).toContain('always say both: a test payment needs none, and a real one is paid back by the owner, in the account at the payment provider.');
   for(const topic of ['payments_and_refunds','discounts'] as const)expect(GUIDE[topic].text,topic).toContain('there is nothing to pay back, not even in part');
 });
 it('says in the same words everywhere what is left when customers can never book on a website',()=>{
@@ -160,10 +163,39 @@ it('knows the languages of messages, and which businesses are never asked for th
   expect(GUIDE.nobody_can_book.text).toContain('Equipment rental and event rental are never asked for it.');
   expect([asked('EQUIPMENT_RENTAL'),asked('EVENT_RENTAL'),asked('VEHICLE_RENTAL'),asked('TOURS_EXPERIENCES')]).toEqual([false,false,true,true]);
 });
+it('says where the gate code of a customer belongs, in the instructions as well',()=>{
+  for(const text of [SYSTEM_PROMPT,GUIDE.privacy.text])expect(text).toMatch(/(?:gate|door) code [^.]*belongs in a private note on the booking/);
+  expect(GUIDE.discounts.text).toMatch(/already made: the owner agrees it directly with the customer\. Offer to keep it then as a private note/);
+});
+it('is right that new hours and closures leave bookings as they are, and are refused while one of them does not fit',async()=>{
+  const business=new PracticeBusiness('HOUSEKEEPING'),day='2026-12-28';
+  const service_id=business.addService();
+  business.openWeekdays(service_id);
+  // From ten to twelve in New York.
+  business.addBooking(service_id,day+'T15:00:00.000Z');
+  const possible=async(tool:string,input:object)=>!(await new PracticeConversation(business,AREAS).use(tool,input)).failed;
+  expect(GUIDE.hours_and_closures.text).toContain('Existing bookings stay as they are, and while one of them does not fit, the change is refused.');
+  for(const [monday,from,fits] of [['10:00-12:00','T12:00',true],['11:00-17:00','T11:00',false]] as const)
+    expect([await possible('propose_hours',{for:'business',days:{monday}}),await possible('propose_closure',{what:'business',from:day+from,to:day+'T17:00'})]).toEqual([fits,fits]);
+});
+it('is right that a morning and an afternoon service with the same crew leave a break between them',async()=>{
+  const business=new PracticeBusiness('HOUSEKEEPING'),category_id=business.addCategory('Crews'),conversation=new PracticeConversation(business,AREAS),WEEK=['monday','tuesday','wednesday','thursday','friday'];
+  business.addUnit({categoryId:category_id});
+  const morning=business.addService({categoryId:category_id}),hours=(service_id:string,span:string)=>
+    conversation.use('propose_hours',{for:'services',service_ids:[service_id],days:Object.fromEntries(WEEK.map(day=>[day,span]))});
+  business.openWeekdays(morning);
+  expect(GUIDE.hours_and_closures.text).toContain('use two services with the same units, price and duration. The present one gets the morning as its own hours');
+  await hours(morning,'09:00-12:00');
+  await conversation.use('propose_new_services',{services:[{name:'Standard clean, afternoon',price:'120',duration_minutes:120,category_id}],ref:'afternoon'});
+  await hours('ref:afternoon','13:00-17:00');
+  await conversation.approveAll();
+  const starts=async(service_id:string)=>(await conversation.use('check_availability',{service_id,date:'2026-12-28'})).days[0].starts;
+  expect([await starts(morning),await starts(business.state.inventory.services[1]!.id)]).toEqual([['09:00','10:00'],['13:00','14:00','15:00']]);
+});
 it('is right that one card can close twenty lunch breaks',async()=>{
   const business=new PracticeBusiness('HOUSEKEEPING'),[first,...more_periods]=many(LIMIT.stepsPerProposal,n=>addDays('2027-01-04',n)).map(day=>({from:day+'T12:00',to:day+'T13:00'}));
   business.openWeekdays(business.addService());
-  expect(GUIDE.hours_and_closures.text).toContain('up to 20 on one card');
+  expect(GUIDE.hours_and_closures.text).toContain('20 on one card');
   expect((await new PracticeConversation(business,AREAS).use('propose_closure',{what:'business',...first,more_periods})).failed).toBe(false);
 });
 it('is right that a crew can join a category at any time, but not a shared crew that has bookings',async()=>{

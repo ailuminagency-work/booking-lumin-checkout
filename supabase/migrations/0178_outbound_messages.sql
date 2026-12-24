@@ -135,7 +135,7 @@ $$;
 create function lumin.next_outbound_message(p_channel text,p_lease uuid,p_seconds integer,
   p_per_address integer,p_per_business integer,p_platform integer) returns jsonb
 language plpgsql security definer set search_path=pg_catalog as $$
-declare m lumin.outbound_messages; b public.bookings; verdict text; outcome text;
+declare m lumin.outbound_messages; b public.bookings; verdict text; outcome text; whole boolean; ids uuid[]; later timestamptz;
 begin
   if p_channel not in ('email','sms') or p_lease is null or p_seconds not between 5 and 300
     or least(p_per_address,p_per_business,p_platform)<1 then raise exception 'INVALID_REQUEST' using errcode='22023'; end if;
@@ -160,11 +160,16 @@ begin
     elsif lumin.is_suppressed(m.channel,m.address_hash) then verdict:='OPTED_OUT';
     elsif m.state='queued' and (lumin.outbound_count(m.tenant_id,m.address_hash)>=p_per_address or lumin.outbound_count(m.tenant_id,null)>=p_per_business
       or lumin.outbound_count(null,null)>=p_platform) then
-      -- It waits for a free place as long as it may still leave.
-      if m.send_before>clock_timestamp()+interval '15 minutes' then
-        update lumin.outbound_messages set available_at=clock_timestamp()+interval '15 minutes' where id=m.id; continue;
-      end if;
-      verdict:='LIMIT_REACHED';
+      -- It waits for a free place as long as it may still leave, and with it everything else of a business that has
+      -- none left. One after the other, a few thousand messages would hold up all other businesses for minutes.
+      whole:=lumin.outbound_count(m.tenant_id,null)>=p_per_business or lumin.outbound_count(null,null)>=p_platform;
+      later:=clock_timestamp()+interval '15 minutes';
+      select array_agg(id) into ids from (select id from lumin.outbound_messages where channel=p_channel and state='queued' and available_at<=clock_timestamp()
+        and (id=m.id or whole and tenant_id=m.tenant_id and send_before>clock_timestamp()) for update skip locked) q;
+      update lumin.outbound_messages set available_at=later where id=any(ids) and send_before>later;
+      update lumin.outbound_messages set state=case when maybe_sent then 'unconfirmed' else 'failed' end,problem=case when maybe_sent then 'UNKNOWN_OUTCOME' else 'LIMIT_REACHED' end,
+        finished_at=clock_timestamp(),address=null where id=any(ids) and send_before<=later;
+      continue;
     elsif m.booking_id is not null then
       select * into b from public.bookings where tenant_id=m.tenant_id and id=m.booking_id;
       -- Paying the money back does not change that it is cancelled.
@@ -283,14 +288,19 @@ begin
 end $$;
 
 -- What the owner has just switched off must not leave any more, and what is
--- worded differently is written again by the new rules within a minute. Older
--- messages than the planner writes keep their words, and so does what was
--- tried, because an email can only be repeated unchanged. Both end with their rule.
+-- worded differently is written again by the new rules within a minute. What the
+-- planner would not write again, however young the message is, keeps its words,
+-- or nobody would get it. So does what was tried, because an email can only be
+-- repeated unchanged. Both end with their rule.
 create function lumin.automatic_rules_changed() returns trigger
 language plpgsql security definer set search_path=pg_catalog as $$
 begin
-  delete from lumin.outbound_messages where tenant_id=new.tenant_id and automatic is not null and state='queued' and attempts=0
-    and created_at>statement_timestamp()-(case automatic when 'confirmation' then interval '5 hours 50 minutes' else interval '1 hour 50 minutes' end);
+  -- The limits of lumin.due_automatic_messages, ten minutes earlier.
+  delete from lumin.outbound_messages m where m.tenant_id=new.tenant_id and m.automatic is not null and m.state='queued' and m.attempts=0
+    and case m.automatic when 'confirmation' then exists(select from public.booking_state_history h
+        where h.booking_id=m.booking_id and h.to_state='confirmed' and h.at>statement_timestamp()-interval '5 hours 50 minutes')
+      else m.booking_start>statement_timestamp()+(select make_interval(mins=>greatest((r->>'offsetMinutes')::integer-110,10))
+        from jsonb_array_elements(old.config->'reminders') r where 'reminder:'||(r->>'id')=m.automatic limit 1) end;
   update lumin.outbound_messages m set state=case when m.maybe_sent then 'unconfirmed' else 'cancelled' end,
       problem=case when m.maybe_sent then 'UNKNOWN_OUTCOME' else 'CANCELLED' end,finished_at=clock_timestamp(),address=null
     where m.tenant_id=new.tenant_id and m.automatic is not null and m.state='queued'

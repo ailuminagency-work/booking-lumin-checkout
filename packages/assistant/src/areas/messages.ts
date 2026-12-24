@@ -6,7 +6,7 @@ import {
 import {resolveContextLocale} from '@lumin/notifications';
 import {automaticMessage} from '../automatic';
 import {describeChanges,same,type Description} from '../changes';
-import {namedBookings,openBookings} from '../impact';
+import {namedBookings,openBookings,whoseBooking} from '../impact';
 import {defineKind,type AreaModule} from '../kinds';
 import {CURSOR,pageOf,waitingFor} from '../results';
 import type {BusinessView} from '../state';
@@ -16,7 +16,7 @@ import {CannotPropose,defineTool,type Json,type ToolContext,type ToolOutcome} fr
 import {neverOnWebsite} from './business';
 import {ownContactsOnly} from './contacts';
 import {
-  addressOf,bookingPerson,canReplyTo,channelProblem,composeMessages,FILL,finishedText,LANGUAGES,languageOf,localeFor,namesIn,paidBackWarning,PLACEHOLDERS,senderName,sendMessages,
+  addressOf,bookingPerson,canReplyTo,channelProblem,composeMessages,FILL,finishedText,LANGUAGES,languageOf,localeFor,namesCustomer,paidBackWarning,PLACEHOLDERS,placesIn,senderName,sendMessages,SIGNATURE,
   type Channel,type ComposedMessage,type Language,
 } from './messages-core';
 
@@ -281,9 +281,8 @@ function wordsFor(config:Config|null,text:Text,language:Language|undefined):{wor
   const kept=PARTS.filter(part=>saved[part]!==undefined),own=kept.filter(part=>!LANGUAGES.some(other=>readyWords(other,text)[part]===saved[part]));
   return {own,words:{...saved,...Object.fromEntries(kept.filter(part=>!own.includes(part)&&fresh[part]).map(part=>[part,fresh[part]]))}};
 }
-/** What automatic messages can say. They know neither the service nor the place. */
-const AUTOMATIC_PLACEHOLDERS=['customerName','bookingReference','slotDate','slotTime','slotStart','slotEnd','total','customerEmail','customerPhone',
-  'bookingState','tenantName'];
+/** What automatic messages can say. They know neither the service nor the place. The Portal also takes bookingState, which is always the English "confirmed". */
+const AUTOMATIC_PLACEHOLDERS=['customerName','bookingReference','slotDate','slotTime','slotStart','slotEnd','total','customerEmail','customerPhone','tenantName'];
 function wordsFrom(value:string,field:string,line:boolean):string{
   const words=visibleText(value).trim().replace(FILL,'{{$1}}'),max=line?200:4000;
   const unknown=[...words.matchAll(/\{\{([A-Za-z]+)\}\}/g)].map(match=>match[1]!).filter(name=>!AUTOMATIC_PLACEHOLDERS.includes(name));
@@ -303,11 +302,11 @@ const savedContacts=(config:Config|null)=>Object.values(contactsIn(allWords(conf
  * Every customer gets automatic words, so they hold no details of one person. Contacts follow the rule for single
  * messages, and those in the saved words have been approved before. Returns the others that the owner typed.
  */
-async function contactsForAll(context:ToolContext,config:Config|null,words:string):Promise<string[]>{
-  const {bookings}=context.port.operations?await context.planned.operations():{bookings:[]},isNamed=namesIn(words),known=savedContacts(config);
-  const somebody=bookings.find(({reference,customer})=>words.includes(reference)||isNamed(customer.name));
+async function contactsForAll(context:ToolContext,config:Config|null,written:readonly string[]):Promise<string[]>{
+  const {bookings}=context.port.operations?await context.planned.operations():{bookings:[]},{name}=await context.planned.settings(),known=savedContacts(config);
+  const words=written.join('\n'),isNamed=namesCustomer(written,name,context.ownerText),somebody=bookings.find(({reference,customer})=>words.includes(reference)||isNamed(customer.name));
   if(somebody)throw new CannotPropose('Every customer gets these words, so they cannot name the customer or the number of '+somebody.reference+
-    '. Write {{customerName}} and {{bookingReference}} instead.');
+    '. Write {{customerName}} and {{bookingReference}} instead. '+SIGNATURE);
   return (await ownContactsOnly({...context,ownerText:context.ownerText+'\n'+allWords(config)},words.replace(FILL,' '))).filter(contact=>!known.includes(contact));
 }
 
@@ -335,7 +334,7 @@ const AutomaticInput=z.strictObject({
     .describe('The whole email for every reminder. Do not write "tomorrow", because reminders at other times use it as well.'),
   reminder_sms_text:z.string().optional().describe('The whole text message for every reminder.'),
   language:z.enum(LANGUAGES).optional()
-    .describe('Language of all automatic messages, also of dates and added words. Needed when you write words. Left out, it stays, and at first it is that of the business.'),
+    .describe('Language of all automatic messages, also of dates and added words. Needed when you write words. Left out, it stays, at first that of the business.'),
 });
 type AutomaticInput=z.output<typeof AutomaticInput>;
 
@@ -385,8 +384,10 @@ function commandFrom(input:AutomaticInput,config:Config|null,settings:OperatingS
 /** When a booking was confirmed. The database counts from the same moment. */
 const confirmedAt=(booking:OperationBooking)=>
   Date.parse(booking.history.filter(item=>item.action==='confirmed').at(-1)?.at??'1970-01-01T00:00:00Z');
+/** When a booking was to begin at an earlier moment, before it was moved. */
+const startWhen=(booking:OperationBooking,at:string)=>booking.history.find(item=>item.previous&&Date.parse(item.at)>Date.parse(at))?.previous?.start??booking.start;
 /** When a reminder goes out for a booking, by the rule of `lumin.due_automatic_messages`: the booking came before that, and it is at most two hours late. */
-function reminderAt(booking:OperationBooking,minutes:number,now:number):number|null{
+export function reminderAt(booking:OperationBooking,minutes:number,now:number):number|null{
   const at=Date.parse(booking.start)-minutes*60000;
   return confirmedAt(booking)<at&&now<at+Math.min(120,minutes)*60000?at:null;
 }
@@ -412,30 +413,50 @@ async function effectsOf({before,after,on,off,texts,moved}:Change,bookings:reado
   if(never)return {leaves:false,effects:['Nobody gets these messages for now, because they only go out for bookings made on your website. '+never]};
   const zone=(await view.settings()).timezone,now=context.now.getTime(),effects:string[]=[],coming=bookings.filter(booking=>Date.parse(booking.start)>now);
   const confirmations=on.filter(item=>item.rule==='confirmation').map(item=>item.channel),times=[...new Set(on.flatMap(item=>item.minutes??[]))];
-  // The record knows who has had a confirmation, but not which reminder somebody has had.
-  const sent=on.length?await context.port.messages?.list({limit:LATEST})??[]:[];
-  const had=(booking:OperationBooking,rule:Rule,channels:readonly Channel[]=CHANNELS)=>
-    sent.some(message=>message.bookingId===booking.id&&message.automatic===rule&&channels.includes(message.channel)&&OUTCOME[message.status]!=='not_sent');
-  const fresh=confirmations.flatMap(channel=>coming.filter(booking=>confirmedAt(booking)>now-6*HOUR&&addressOf(booking.customer,channel)&&!had(booking,'confirmation',[channel])));
-  const due=on.flatMap(({minutes,channel})=>minutes===null?[]:coming.filter(booking=>(reminderAt(booking,minutes,now)??Infinity)<=now&&addressOf(booking.customer,channel)));
-  const atOnce=(list:readonly OperationBooking[])=>'At the moment that is '+counted(list.length,'message')+', for '+namedBookings([...new Set(list)],zone)+'. Nobody gets the same one twice.';
+  const port=context.port.messages,sent=on.length?await port?.list({limit:LATEST})??[]:[],about=(booking:OperationBooking,rule:Rule)=>sent.filter(message=>message.bookingId===booking.id&&message.automatic===rule);
+  /**
+   * What the database does not write again: a confirmation that left or still can, and anything for the same start, whatever
+   * became of it. The record does not say which reminder somebody has had, so there only what came since this one was due counts.
+   */
+  const isDone=(booking:OperationBooking,{rule,channel}:Text,since=0)=>about(booking,rule).some(({channel:by,status,createdAt})=>by===channel&&Date.parse(createdAt)>=since&&
+    (rule==='confirmation'&&OUTCOME[status]!=='not_sent'||startWhen(booking,createdAt)===booking.start));
+  /** Those who get it, by the same rules as a message to chosen people. */
+  const reached=async(channel:Channel,list:readonly OperationBooking[])=>{
+    const to=({customer}:OperationBooking)=>addressOf(customer,channel)?.toLowerCase()??'',able=list.filter(booking=>to(booking)&&(channel==='email'||port?.smsAllowed(to(booking))));
+    const stopped=new Set((able.length?await port?.suppressed(channel,[...new Set(able.map(to))])??[]:[]).map(address=>address.toLowerCase()));
+    return able.filter(booking=>!stopped.has(to(booking)));
+  };
+  const fresh:OperationBooking[]=[],due:OperationBooking[]=[];
+  for(const item of on){
+    const {minutes,channel}=item;
+    if(minutes===null)fresh.push(...await reached(channel,coming.filter(booking=>confirmedAt(booking)>now-6*HOUR&&!isDone(booking,item))));
+    else due.push(...await reached(channel,coming.filter(booking=>{const at=reminderAt(booking,minutes,now);return at!==null&&at<=now&&!isDone(booking,item,at);})));
+  }
+  /** With their names, because an owner thinks of people. */
+  const whose=whoseBooking(context),named=(list:readonly OperationBooking[])=>namedBookings(list,zone,whose);
+  const atOnce=(list:readonly OperationBooking[])=>'At the moment that is '+counted(list.length,'message')+', for '+named([...new Set(list)])+'. Nobody gets the same one twice.';
   if(confirmations.length)effects.push('Everybody who books on your website gets a confirmation '+byAll(confirmations)+' right away, without your approval each time.',
     fresh.length?'Bookings from the last six hours get it as soon as you approve, older ones do not. '+atOnce(fresh)
       :'The first one goes out with the next booking. The bookings you have now are not confirmed afterwards.');
   if(times.length){
-    const [next]=times.flatMap(minutes=>coming.flatMap(booking=>{const at=reminderAt(booking,minutes,now);return at!==null&&at>now?[{booking,at}]:[];})).sort((a,b)=>a.at-b.at);
+    const ahead=times.flatMap(minutes=>coming.flatMap(booking=>{const at=reminderAt(booking,minutes,now);return at!==null&&at>now?[{booking,at,minutes}]:[];})).sort((a,b)=>a.at-b.at);
+    let next:typeof ahead[number]|undefined;
+    for(const item of due.length?[]:ahead){
+      for(const {minutes,channel} of on)if(minutes===item.minutes&&(await reached(channel,[item.booking])).length)next=item;
+      if(next)break;
+    }
     // Whoever is too late for this one can still get another that stays on.
-    const none=new Set(coming.filter(booking=>!had(booking,'reminder')&&remindersOf(after).every(({minutes})=>reminderAt(booking,minutes,now)===null)));
+    const all=remindersOf(after),none=new Set(coming.filter(booking=>all.every(({minutes})=>reminderAt(booking,minutes,now)===null)&&about(booking,'reminder').every(({status})=>OUTCOME[status]==='not_sent')));
     const late=times.map(minutes=>({minutes,without:coming.filter(booking=>reminderAt(booking,minutes,now)===null&&!none.has(booking))})).filter(({without})=>without.length);
     effects.push('Everybody with a website booking gets '+(times.length>1?'reminders ':'a reminder ')+list(times.map(minutes=>durationLabel(minutes)+' before'))+' it starts'+
-      (none.size||late.length?'':', also those who have booked already')+'. Whoever books too late for one does not get it.');
+      (none.size||late.length||!due.length&&!next?'':', also those who have booked already')+'. Whoever books too late for one does not get it.');
     if(due.length)effects.push('What is due goes out as soon as you approve. '+atOnce(due));
     else if(next){
-      const name=context.guest(next.booking.customer.name,80);
+      const name=whose(next.booking);
       effects.push('The first reminder is due '+instantLabel(next.at,zone)+', for the booking'+(name?' of '+name:'')+' on '+instantLabel(next.booking.start,zone)+' ('+next.booking.reference+').');
-    }else if(!none.size&&!late.length)effects.push('None of the bookings you have now is due for one, so the first reminder goes out for a later booking.');
-    if(none.size)effects.push('Too late for any reminder: '+namedBookings([...none],zone)+'.');
-    effects.push(...late.map(({minutes,without})=>'Too late for the reminder '+durationLabel(minutes)+' before: '+namedBookings(without,zone)+'.'));
+    }else if(!none.size&&!late.length)effects.push('None of the bookings you have now gets one, so the first reminder goes out for a later booking.');
+    if(none.size)effects.push('Too late for any reminder: '+named([...none])+'.');
+    effects.push(...late.map(({minutes,without})=>'Too late for the reminder '+durationLabel(minutes)+' before: '+named(without)+'.'));
   }
   if(off.length)effects.push('Customers no longer get this: '+list(off.map(item=>item.name))+'. The words are kept in case you switch it on again.');
   if(texts.some(text=>inUse(before,text)))
@@ -446,7 +467,7 @@ async function effectsOf({before,after,on,off,texts,moved}:Change,bookings:reado
   if(TEXTS.some(text=>[...on,...texts].some(isFor(text))&&!wordsFor(after,text,undefined).own.includes('body'))&&await isVisited(view))
     effects.push('The words do not say where to go. If all your customers come to the same place, have it written into the text.');
   if(on.some(item=>item.channel==='sms'))
-    effects.push('A text only reaches customers who gave a phone number with its country code, such as +1 305 555 0100.');
+    effects.push('A text only reaches customers who gave a phone number with its country code, such as +1 305 555 0100, and not in every country.');
   if(moved&&!on.length&&!texts.length)effects.push('Dates and the words that are added are in '+languageName(after.locale)+' from now on.');
   if(on.length||texts.length)effects.push('The words in double brackets are filled in for each customer, for example {{customerName}}.');
   const status=view.messaging()?.status();
@@ -458,7 +479,7 @@ async function effectsOf({before,after,on,off,texts,moved}:Change,bookings:reado
 async function proposeAutomatic(input:AutomaticInput,context:ToolContext):Promise<ToolOutcome>{
   const view=context.planned,settings=await view.settings(),config=await savedSettings(view);
   const {command,written,moved}=commandFrom(input,config,settings),after=merged(config,command,settings),{texts=[]}=command;
-  const typed=written.length?await contactsForAll(context,config,written.join('\n')):[];
+  const typed=written.length?await contactsForAll(context,config,written):[];
   const flipped=(on:boolean)=>[...CHANNELS.filter(channel=>command.confirmation?.[channel]===on).map(confirmation),
     ...(command.reminders??[]).flatMap(item=>CHANNELS.filter(channel=>item[channel]===on).map(channel=>reminder(channel,item.minutes)))];
   const on=flipped(true),off=flipped(false),bookings=on.length?await openBookings(view):[];
@@ -478,6 +499,9 @@ async function proposeAutomatic(input:AutomaticInput,context:ToolContext):Promis
       ...(typed.length?['In the words, but not in your business details: '+typed.join(', ')+'. You typed '+(typed.length>1?'them':'it')+' yourself.']:[]),...paidBackWarning(written.join('\n')),
       ...CHANNELS.filter(channel=>texts.some(text=>text.channel===channel)&&!on.some(item=>item.channel===channel))
         .flatMap(channel=>channelProblem(view,settings,channel)??[]),
+      // Without a number no text leaves, but an email does.
+      ...([...on,...texts].some(text=>text.channel==='email'&&Object.values(savedWords(after,text)??{}).some(words=>words.includes('{{customerPhone}}')))
+        ?['Customers who gave no phone number see a gap in the words where {{customerPhone}} stands.']:[]),
       ...((on.length||texts.length)&&codeOf(dates)!==codeOf(after.locale)?['Dates in these messages appear in '+languageName(codeOf(dates))+
         ', because Booking Lumin cannot write them in '+languageName(codeOf(after.locale))+' yet.']:[]),
       ...(!config&&!settings.timezoneLocked?['Check the time zone of the business first. It is '+settings.timezone+
@@ -495,13 +519,13 @@ const MessageInput=z.strictObject({
   channel:z.enum(['email','sms']).describe('sms is a text message to a mobile phone.'),
   subject:z.string().optional().describe('Subject of an email. Not for sms.'),
   text:z.string().optional().describe('The words, written once for everybody. {{customerName}} becomes the full name, e.g. Maria Lopez. '+
-    'Write {{slotDate}} instead of today or tomorrow, because the card can be approved later.'),
+    'Write {{slotDate}} instead of today or tomorrow, because the card can be approved later. It and {{slotTime}} are the start; write the end of a rental yourself.'),
   language:z.enum(LANGUAGES).optional().describe('The language you write in. Dates and added words follow it. Needed with text.'),
   booking_ids:z.array(id).min(1).max(MAX).optional().describe('The customers of these bookings, ids from list_bookings.'),
   enquiry_ids:z.array(id).min(1).max(MAX).optional().describe('The people behind these enquiries, ids from list_enquiries.'),
   bookings_on:z.strictObject({
     date:CalendarDate.describe('The day, e.g. 2026-12-25.'),service_id:id.optional().describe('Only bookings of this service.'),
-  }).optional().describe('Everybody with a confirmed booking that starts on this day. The server finds them, so never list them yourself.'),
+  }).optional().describe('Everybody with a confirmed booking that starts on this day. The server finds them and the result names them, so never list them yourself.'),
   confirmation_for:z.array(id).min(1).max(MAX).optional()
     .describe('Send the confirmation of these bookings again. The server has the words, so leave out subject and text.'),
   group:z.number().int().min(1).max(999).optional().describe('For more than '+MAX+' bookings on that day: 1 for the earliest, then 2 and so on.'),
@@ -552,7 +576,7 @@ async function bookingsOn({channel,group,bookings_on}:MessageInput,view:Business
 
 /** The confirmation once more: in the owner's saved words, or in ready ones when there are none in this language. */
 async function confirmationAgain(input:MessageInput,view:BusinessView,settings:OperatingSettings):Promise<Audience>{
-  const {channel,language}=input,{bookings}=await view.operations(),text={rule:'confirmation' as const,channel};
+  const {channel,language}=input,{bookings}=await view.operations(),inventory=await placesIn(view),text={rule:'confirmation' as const,channel};
   if(input.subject||input.text)
     throw new CannotPropose('The server has the words of the confirmation. Leave out subject and text, or use booking_ids to write something yourself.');
   const wanted=[...new Set(input.confirmation_for)].map(bookingId=>bookings.find(booking=>booking.id===bookingId)??
@@ -567,7 +591,7 @@ async function confirmationAgain(input:MessageInput,view:BusinessView,settings:O
   if(config&&saved&&(!language||language===codeOf(config.locale))){
     // Automatic messages know a few more details than single ones. Some are the same for everybody, the others only fit one person.
     const spoken=languageOf(config.locale),one=wanted.length===1?wanted[0]!:null;
-    const end=one&&bookingPerson({...one,start:one.end},settings).values(spoken);
+    const end=one&&bookingPerson({...one,start:one.end},settings,inventory).values(spoken);
     const details:Record<string,string>={tenantName:settings.name,bookingState:'confirmed',slotStart:'{{slotDate}}, {{slotTime}}',
       ...(one&&end?{slotEnd:end.slotDate+', '+end.slotTime,customerEmail:one.customer.email,customerPhone:one.customer.phone??''}:{})};
     const known=(value:string)=>value.replace(/\{\{([A-Za-z]+)\}\}/g,(whole,name:string)=>details[name]??whole);
@@ -578,7 +602,7 @@ async function confirmationAgain(input:MessageInput,view:BusinessView,settings:O
     return audience(wanted,spoken,words,'Your saved confirmation');
   }
   // Everybody in one proposal gets the same words, so those with a place come first and the others get their own proposal.
-  const placed=wanted.filter(booking=>booking.location.trim()),chosen=placed.length?placed:wanted,rest=wanted.filter(booking=>!chosen.includes(booking));
+  const placed=wanted.filter(booking=>bookingPerson(booking,settings,inventory).place),chosen=placed.length?placed:wanted,rest=wanted.filter(booking=>!chosen.includes(booking));
   const spoken=language??languageOf(config?.locale??settings.locale),words=readyWords(spoken,text,{service:true,place:placed.length>0});
   return {...audience(chosen,spoken,words,'The ready confirmation of Booking Lumin in '+languageName(spoken)),...(rest.length?{
     warnings:['Not included: '+rest.map(booking=>booking.customer.name+' ('+booking.reference+')').join(', ')+'. Without a place the confirmation reads differently, so it needs its own card.'],
@@ -636,9 +660,9 @@ export const messages:AreaModule={
   tools:[
     defineTool({
       name:'list_messages',area:'messages',access:'read',available:port=>!!port.messages&&!!port.operations,
-      description:'Shows the emails and texts to customers, newest first: what was sent, what is on its way, and what was not sent and why. '+
-        'It covers approved messages and automatic confirmations and reminders. Use it when the owner asks whether somebody was told, or before you '+
-        'write the same thing again. "sent" means that the sending service accepted it, not that somebody has read it.',
+      description:'Shows the emails and texts to customers, approved and automatic ones, newest first: what was sent, what is on its way, and what was not sent '+
+        'and why. Use it when the owner asks whether somebody was told, or before you write the same thing again. "sent" means that the sending service '+
+        'accepted it, not that somebody has read it.',
       input:z.strictObject({
         booking:z.string().min(1).optional().describe('Only messages about this booking: its id or its reference, e.g. LMN-W3F8K2Q9A1B4C.'),
         status:z.enum(['sent','on_its_way','not_sent','unclear']).optional().describe('unclear: nobody can tell whether it arrived, so it was not sent again.'),
@@ -654,7 +678,7 @@ export const messages:AreaModule={
         // The words are the owner's own. Only the names in them can be withheld, and an address that is cut off could no longer be hidden.
         const own=(words:string,max:number)=>guest('a')!=='a'?guest(words):words.length>max?cut(words,max).replace(/\S*@\S*$/,'')+' […]':words;
         const {emails,phones}=contactsIn(rows.map(({subject,body})=>(subject??'')+'\n'+(body??'')).join('\n')),theirs=[...bookings.map(item=>item.customer),...customers,...leads];
-        return {kind:'result',readable:[...emails,...phones].filter(contact=>!theirs.some(person=>isContactOf(person,contact))),data:{
+        return {kind:'result',readable:[...new Set([...emails,...phones])].filter(contact=>!theirs.some(person=>isContactOf(person,contact))),data:{
           messages:rows.map(message=>({
             to:guest(message.recipient.name,80),address:message.recipient.addressHint,by:message.channel,
             about:message.leadId?'an enquiry':bookings.find(item=>item.id===message.bookingId)?.reference??'a booking',
@@ -670,17 +694,16 @@ export const messages:AreaModule={
     defineTool({
       name:'propose_message',area:'messages',access:'propose',available:port=>!!port.messages&&!!port.operations&&!!port.settings,
       description:'Proposes an email or a text to customers about their own booking or enquiry. Choose exactly one of booking_ids, enquiry_ids, '+
-        'bookings_on and confirmation_for. Write in the customers\' language and use '+braced(PLACEHOLDERS)+' for their details. The server adds name '+
-        'and phone number of the business, and to texts how to opt out, so never write them. To tell somebody about a cancellation or a new time, use tell_customer of '+
-        'propose_booking_action instead, also when that already waits. Refuse advertising, offers and newsletters, because people gave their contact only for '+
-        'their own booking. Answers go to the email address or the phone of the business, not into Booking Lumin.',
+        'bookings_on and confirmation_for. Write in the customers\' language and use '+braced(PLACEHOLDERS)+' for their details. The server adds name and phone '+
+        'number of the business and "Questions?" with how to answer, to emails also the booking number, and to texts how to opt out, so never write them. '+
+        'For a cancellation or a new time use tell_customer of propose_booking_action instead, also when that already waits. Refuse advertising, offers '+
+        'and newsletters, because people gave their contact only for their own booking.',
       input:MessageInput,label:()=>'Writing to customers',run:proposeMessage,
     }),
     defineTool({
       name:'get_automatic_messages',area:'messages',access:'read',available:port=>!!port.notifications&&!!port.settings,
       description:'Shows what customers get by itself: the confirmation after a website booking and the reminders before it starts, with the whole texts, and '+
-        'whether emails and texts are connected. Use it before you answer questions about confirmations or reminders, before you change them, and before you '+
-        'write a reminder by hand.',
+        'whether emails and texts are connected. Use it before you answer questions about them, change them or write a reminder by hand.',
       input:z.strictObject({}),label:()=>'Looking at the automatic messages',
       async run(_input,context){
         const {business}=context,settings=await business.settings(),config=await savedSettings(business),active=switchedOn(config);
@@ -714,10 +737,10 @@ export const messages:AreaModule={
     defineTool({
       name:'propose_automatic_messages',area:'messages',access:'propose',available:port=>!!port.notifications&&!!port.settings,
       description:'Proposes to switch the confirmation after a website booking and the reminders before it starts on or off, and to change their words, '+
-        'times or language. Whatever you leave out stays as it is, and ready words exist, so one switch is enough. All reminders share one email and one '+
-        'text message. For the details of a customer use '+braced(AUTOMATIC_PLACEHOLDERS)+'. There is none for the service or the place, so write a fixed '+
-        'meeting point into the text. The server adds name and phone number of the business, and to texts how to opt out, so never write them. '+
-        'To write to certain customers once, use propose_message.',
+        'times or language. What is saved stays when you leave it out, and ready words exist, so one switch is enough. A correction with the same ref has to '+
+        'name everything again. All reminders share one email and one text message. For the details of a customer use '+braced(AUTOMATIC_PLACEHOLDERS)+'. There '+
+        'is none for the service or the place, so where all customers come to one place, write its address into the texts from the start. The server adds name and phone number of the business, "Questions?", '+
+        'and to texts how to opt out, so never write them. For certain customers use propose_message.',
       input:AutomaticInput,label:()=>'Drafting automatic messages',run:proposeAutomatic,
     }),
   ],

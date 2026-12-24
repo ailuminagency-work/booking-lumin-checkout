@@ -19,6 +19,8 @@ export const DueMessage=z.object({
 export type DueMessage=z.output<typeof DueMessage>;
 export interface AutomaticMessage {recipientName:string;address:string|null;senderName:string;replyTo:string|null;subject:string|null;body:string}
 
+/** The Portal takes tags that no program knows, such as en-USA. Dates fall back by themselves, an amount would throw. */
+const knownLocale=(locale:string)=>{try{return Intl.getCanonicalLocales(locale)[0]!;}catch{return languageOf(locale);}};
 /** The finished message, and why it cannot be sent if that is already known. */
 export function automaticMessage(due:DueMessage,connection:{sender:{email:string|null;sms:string|null};smsAllowed(number:string):boolean}):
   {message:AutomaticMessage;problem:'INVALID_ADDRESS'|'NOT_ALLOWED'|'TOO_LONG'|null}{
@@ -29,7 +31,7 @@ export function automaticMessage(due:DueMessage,connection:{sender:{email:string
     id:due.bookingId,reference:due.reference,state:due.state,slotStart:due.start,slotEnd:due.end,
     customerName:salutation(customer.name??'',language),customerEmail:customer.email??'',...(customer.phone?{customerPhone:customer.phone}:{}),
   } as Parameters<typeof buildVariables>[0]['booking']},{...config,timezone:business.timezone},config.locale);
-  values.total=totalWords(due.pricing,language,amount=>formatMoney(amount,config.locale));
+  values.total=totalWords(due.pricing,language,amount=>formatMoney(amount,knownLocale(config.locale)));
   const say=(text:string)=>interpolate(text,values).replace(/\{\{[A-Za-z]+\}\}/g,'').replace(/[\u00a0\u202f]/g,' ').trim();
   const address=channel==='email'?z.email().max(254).safeParse(customer.email?.trim()).data??null:textNumber(customer.phone);
   const body=finishedText({channel,business,language,text:say(template.body),reference:due.reference,canReply:canReplyTo(connection.sender.sms)});

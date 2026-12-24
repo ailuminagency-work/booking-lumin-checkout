@@ -37,6 +37,23 @@ async function queue({owner,tenant,service}:Business,channel:'email'|'sms',addre
     [id,tenant,owner,channel,lead,address,settings.hint(address),settings.hash(channel,address),channel==='email'?'hello@sunny.example':null,channel==='email'?'Your request':null,over.body??'Hello Maria',over.minutes??60]);
   return id;
 }
+/** What only a test may do: write rows as if they had come about by themselves, or in the past. */
+const force=(statements:string)=>pool.query('begin;set local session_replication_role=replica;'+statements+';commit');
+/** A booking from the website, confirmed so many hours ago and starting in so many. */
+async function booked({tenant,service}:Business,confirmed:number,start:number){
+  const id=randomUUID(),none={amount:0,currency:'USD'},total={...none,amount:12000},pricing=JSON.stringify({lines:[],subtotal:total,tax:none,deposit:none,total});
+  await force(`insert into public.bookings(id,tenant_id,reference,state,slot_start,slot_end,pricing,idempotency_key)
+      values('${id}','${tenant}','LMN-${id.slice(0,8)}','confirmed',now()+interval '${start} hours',now()+interval '${start+1} hours','${pricing}','queue-${id}');
+    insert into public.booking_state_history(booking_id,to_state,at) values('${id}','confirmed',now()-interval '${confirmed} hours');
+    insert into lumin.website_allocations(booking_id,tenant_id,payment_id,customer_id,customer_snapshot,answers_snapshot,service_id,site_id,version_id,quote_id,hold_id,units,starts_at,ends_at,occupied_start,occupied_end)
+      select id,tenant_id,id,id,'{"name":"Maria","email":"${id}@guest.example"}','{}','${service}',id,id,id,id,1,slot_start,slot_end,slot_start,slot_end from public.bookings where id='${id}'`);
+  return id;
+}
+/** The automatic messages of a business: the confirmation, and a reminder one day before. */
+const rules=({tenant}:Business,words:string)=>sql(`insert into public.tenant_notification_planner_configs(tenant_id,revision,config) values($1,1,$2)
+  on conflict(tenant_id) do update set revision=tenant_notification_planner_configs.revision+1,config=excluded.config`,[tenant,{tenantId:tenant,locale:'en-US',timezone:'America/New_York',sender:{},
+    events:[{event:'booking.confirmed',channels:['email']}],reminders:[{id:'day',offsetMinutes:1440,channels:['email']}],
+    templates:['booking.confirmed','reminder'].map(trigger=>({trigger,channel:'email',locale:'en-US',subject:trigger,body:words}))}]);
 const state=async(id:string)=>(await sql("select state,problem,attempts,address,provider,provider_message_id from lumin.outbound_messages where id=$1",[id]))[0]!;
 const brief=async(id:string)=>{const {state:now,problem}=await state(id);return problem?now+' '+problem:now;};
 
@@ -100,6 +117,29 @@ await check('limits, late messages and stopped businesses are respected at the m
   await worker(post).tick();
   assert.deepEqual((await Promise.all(three.map(brief))).sort(),['queued','sent','sent']);
   assert.deepEqual([await brief(late),await brief(stopped),await brief(former),post.got.length],['expired TOO_LATE','failed NOT_ALLOWED','failed NOT_ALLOWED',2]);
+});
+await check('a business that has reached its limit holds up nobody behind it',async()=>{
+  const [a,b]=[await business(),await business()],many=await Promise.all(Array.from({length:120},()=>queue(a,'email',mail()))),behind=await queue(b,'email',mail()),post=new Post();
+  await worker(post).tick();
+  const states=await Promise.all(many.map(brief));
+  assert.deepEqual([states.filter(now=>now==='sent').length,states.filter(now=>now==='queued').length,await brief(behind)],[60,60,'sent']);
+  await sql("delete from lumin.outbound_messages where tenant_id=$1 and state='queued'",[a.tenant]);
+});
+await check('new words take the place of what waits, and nobody goes without because the planner looks no further back',async()=>{
+  const a=await business(),first=await queue(await business(),'email',mail()),post=new Post();
+  await rules(a,'Old words');
+  const [late,early]=[await booked(a,5,22.5),await booked(a,2,23.9)];
+  // The sender is refused at the first message, so everything behind it waits. After an hour and a half one of the two bookings is too old for both messages.
+  await worker(new Post(()=>({outcome:'account',reason:'suspended'}))).tick();
+  assert.deepEqual(await sql("select state,attempts,count(*)::integer as n from lumin.outbound_messages where tenant_id=$1 group by 1,2",[a.tenant]),[{state:'queued',attempts:0,n:4}]);
+  await force(`update public.bookings set slot_start=slot_start-interval '90 minutes' where tenant_id='${a.tenant}';
+    update lumin.outbound_messages set booking_start=booking_start-interval '90 minutes' where tenant_id='${a.tenant}';
+    update public.booking_state_history set at=at-interval '90 minutes' where booking_id in ('${late}','${early}')`);
+  await rules(a,'New words');
+  await sql('update lumin.outbound_messages set available_at=clock_timestamp() where id=$1',[first]);
+  await worker(post).tick();
+  assert.deepEqual(post.got.filter(({id})=>id!==first).map(({address,subject,body})=>[address.startsWith(late)?'late':'early',subject,body.split('\n')[0]]).sort(),
+    [['early','booking.confirmed','New words'],['early','reminder','New words'],['late','booking.confirmed','Old words'],['late','reminder','Old words']]);
 });
 await check('a refused account keeps the queue',async()=>{
   const a=await business(),ids=[await queue(a,'email',mail()),await queue(a,'email',mail())],post=new Post(()=>({outcome:'account',reason:'invalid_api_key'})),run=worker(post);

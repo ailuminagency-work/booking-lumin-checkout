@@ -234,26 +234,26 @@ describe('automatic messages',()=>{
       return [card().risk,card().consequences.join(' ')];
     };
     const confirmation={confirmation_email:'on'},reminder={reminders:[{before:'1 day',email:'on'}]};
-    expect(await says(reminder)).toEqual(['medium',expect.stringMatching(/also those who have booked already.*None of the bookings you have now is due for one/)]);
+    expect(await says(reminder)).toEqual(['medium',expect.stringMatching(/before it starts\. Whoever .*None of the bookings you have now gets one, so the first/)]);
     // Confirmed four hours ago is recent enough for a confirmation, seven hours is not.
     const fresh=business.addBooking(service,'2026-12-26T15:00:00.000Z',{...guest(1),...confirmedAt('2026-12-24T10:00:00.000Z')});
     business.addBooking(service,'2026-12-27T15:00:00.000Z',confirmedAt('2026-12-24T07:00:00.000Z'));
     expect(await says(confirmation)).toEqual(['high',expect.stringContaining('Bookings from the last six hours get it as soon as you approve, older ones do not. '+
-      'At the moment that is 1 message, for '+fresh.reference+' (Sat, Dec 26, 2026, 10:00 AM). Nobody gets the same one twice.')]);
+      'At the moment that is 1 message, for '+fresh.reference+' of Guest 1 (Sat, Dec 26, 2026, 10:00 AM). Nobody gets the same one twice.')]);
     expect(await says(reminder)).toEqual(['medium',expect.stringContaining('also those who have booked already. Whoever books too late for one does not get it. '+
       'The first reminder is due Fri, Dec 25, 2026, 10:00 AM, for the booking of Guest 1 on Sat, Dec 26, 2026, 10:00 AM ('+fresh.reference+').')]);
     // Three hours late is too late, and whoever booked after the reminder was due gets none. One hour late is still fine.
     const late=business.addBooking(service,'2026-12-25T11:00:00.000Z',confirmedAt('2026-12-20T07:00:00.000Z'));
     const hasty=business.addBooking(service,'2026-12-25T13:30:00.000Z',confirmedAt('2026-12-24T13:45:00.000Z'));
-    const missed='Too late for any reminder: '+late.reference+' (Fri, Dec 25, 2026, 6:00 AM), '+hasty.reference+' (Fri, Dec 25, 2026, 8:30 AM).',[risk,words]=await says(reminder);
+    const missed='Too late for any reminder: '+late.reference+' of Maria Lopez (Fri, Dec 25, 2026, 6:00 AM), '+hasty.reference+' of Maria Lopez (Fri, Dec 25, 2026, 8:30 AM).',[risk,words]=await says(reminder);
     expect([risk,words]).toEqual(['medium',expect.stringMatching(/before it starts\. Whoever .*\(LMN-\d+\)\. Too late for any reminder/)]);
     expect(words).toContain(missed);
     const due=business.addBooking(service,'2026-12-25T13:00:00.000Z',{...guest(2),...confirmedAt('2026-12-20T07:00:00.000Z')});
     expect(await says(reminder)).toEqual(['high',expect.stringContaining('What is due goes out as soon as you approve. At the moment that is 1 message, for '+
-      due.reference+' (Fri, Dec 25, 2026, 8:00 AM). Nobody gets the same one twice. '+missed)]);
+      due.reference+' of Guest 2 (Fri, Dec 25, 2026, 8:00 AM). Nobody gets the same one twice. '+missed)]);
   });
   it('do not say that somebody gets no reminder while another one still reaches them',async()=>{
-    const soon=business.addBooking(service,'2026-12-26T15:00:00.000Z',confirmedAt('2026-12-20T07:00:00.000Z')),named=soon.reference+' (Sat, Dec 26, 2026, 10:00 AM).';
+    const soon=business.addBooking(service,'2026-12-26T15:00:00.000Z',confirmedAt('2026-12-20T07:00:00.000Z')),named=soon.reference+' of Maria Lopez (Sat, Dec 26, 2026, 10:00 AM).';
     await automatic({reminders:[{before:'1 day',email:'on'}]});
     await talk.approveAll();
     const missed=async(input:unknown)=>{
@@ -266,14 +266,41 @@ describe('automatic messages',()=>{
     expect(await missed({reminders:[{before:'3 days',email:'on'},{before:'2 hours',email:'on'}]})).toEqual(['Too late for the reminder 3 days before: '+named]);
     expect(card().consequences[0]).toMatch(/^Everybody with a website booking gets reminders 3 days before and 2 hours before it starts\./);
   });
-  it('do not count anybody again who has had the confirmation already',async()=>{
-    const booking=business.addBooking(service,'2026-12-26T15:00:00.000Z',confirmedAt('2026-12-24T13:00:00.000Z'));
-    for(const [had,again] of [[{status:'sent'},false],[{status:'queued'},false],[{status:'failed'},true],[{status:'sent',channel:'sms'},true],[{status:'sent',automatic:'reminder'},true]] as [Partial<OutboundMessage>,boolean][]){
+  it('do not count anybody the database writes to only once: whoever has had it, and whoever could not get it, until the booking is moved',async()=>{
+    const start='2026-12-26T15:00:00.000Z',place=(at:string)=>({start:at,end:at,resource:null});
+    const booking=business.addBooking(service,start,confirmedAt('2026-12-24T13:00:00.000Z')),[made]=booking.history,moved=(from:string)=>({at:'2026-12-24T13:30:00.000Z',action:'reschedule',note:null,previous:place(from),next:place(start)});
+    const counts=async(had:Partial<OutboundMessage>,history:OperationBooking['history'],input:unknown)=>{
       business.state.sent=[recorded({bookingId:booking.id,automatic:'confirmation',channel:'email',...had})];
+      booking.history=[made!,...history];
       talk=new PracticeConversation(business,[messages]);
-      await automatic({confirmation_email:'on'});
-      expect([card().risk,card().consequences.join(' ').includes(booking.reference)],JSON.stringify(had)).toEqual([again?'high':'medium',again]);
-    }
+      await automatic(input);
+      return [card().risk,card().consequences.join(' ').includes('At the moment that is 1 message, for '+booking.reference)];
+    };
+    const later=[moved('2026-12-27T15:00:00.000Z')],unit=[moved(start)];
+    for(const [had,history,again] of [[{status:'sent'},[],false],[{status:'queued'},[],false],[{status:'failed'},[],false],[{status:'cancelled'},[],false],[{status:'sent'},later,false],
+      [{status:'failed'},later,true],[{status:'failed'},unit,false],[{status:'sent',channel:'sms'},[],true],[{status:'sent',automatic:'reminder'},[],true]] as [Partial<OutboundMessage>,OperationBooking['history'],boolean][])
+      expect(await counts(had,history,{confirmation_email:'on'}),JSON.stringify([had,history])).toEqual([again?'high':'medium',again]);
+    // A reminder that was switched off for a moment. One that came before this one was due is another one.
+    business.now='2026-12-25T16:00:00.000Z';
+    for(const [createdAt,again] of [['2026-12-25T15:01:00.000Z',false],['2026-12-25T14:59:00.000Z',true]] as const)
+      expect(await counts({automatic:'reminder',createdAt},[],{reminders:[{before:'1 day',email:'on'}]}),createdAt).toEqual([again?'high':'medium',again]);
+  });
+  it('count and name only customers who really get one, and no more than a few of them',async()=>{
+    const said=async(...bookings:[start:string,who:ReturnType<typeof guest>][])=>{
+      business.state.bookings=[];
+      for(const [start,who] of bookings)business.addBooking(service,start,{...who,...confirmedAt('2026-12-20T07:00:00.000Z')});
+      talk=new PracticeConversation(business,[messages]);
+      await automatic({reminders:[{before:'1 day',sms:'on'}]});
+      return card().consequences.join(' ');
+    };
+    const quiet=guest(2),far=guest(3,{phone:'+447700900123'}),silent=guest(4,{phone:null}),due=(minute:number)=>'2026-12-25T13:0'+minute+':00.000Z';
+    business.suppressed.add(quiet.customer.phone!);
+    expect(await said([due(1),guest(1)],[due(2),quiet],[due(3),far],[due(4),silent])).toMatch(/At the moment that is 1 message, for LMN-\d+ of Guest 1 \(Fri, Dec 25, 2026, 8:01 AM\)\. Nobody/);
+    // The same for the first one that is still to come.
+    expect(await said(['2026-12-26T15:00:00.000Z',silent],['2026-12-27T15:00:00.000Z',quiet],['2026-12-28T15:00:00.000Z',far],['2026-12-29T15:00:00.000Z',guest(1)]))
+      .toContain('The first reminder is due Mon, Dec 28, 2026, 10:00 AM, for the booking of Guest 1 on Tue');
+    expect(await said(['2026-12-26T15:00:00.000Z',silent])).toMatch(/1 day before it starts\. Whoever .*None of the bookings you have now gets one/);
+    expect(await said(...[1,2,3,4,5,6,7].map(n=>[due(n),guest(n)] as [string,ReturnType<typeof guest>]))).toMatch(/that is 6 messages, for LMN-\d+ of Guest 1 \([^)]*\), .* of Guest 6 \([^)]*\) and 1 more\./);
   });
   it('promise nothing to a business that nobody can ever book on a website',async()=>{
     for(const [type,answers] of [['EQUIPMENT_RENTAL',{}],['EVENT_RENTAL',{}],['VEHICLE_RENTAL',{}],['TOURS_EXPERIENCES',{paymentPolicy:'Deposit'}]] as const){
@@ -411,17 +438,20 @@ describe('a proposal for automatic messages',()=>{
   });
   it('knows all placeholders of the settings, and names them when another one is used',async()=>{
     const values={tenantName:'Sunny Side',customerName:'Maria Lopez',customerEmail:'maria@guest.example',bookingReference:REFERENCE,
-      bookingState:'confirmed',slotStart:'Dec 25, 2026, 10:00 AM',slotEnd:'Dec 25, 2026, 12:00 PM',slotDate:'Dec 25, 2026',slotTime:'10:00 AM',
+      slotStart:'Dec 25, 2026, 10:00 AM',slotEnd:'Dec 25, 2026, 12:00 PM',slotDate:'Dec 25, 2026',slotTime:'10:00 AM',
       customerPhone:'+1 305 555 0111',total:'$120.00'};
     const names=Object.keys(values);
     await automatic({confirmation_email:'on',confirmation_email_text:names.map(name=>name+' {{'+name+'}}').join('\n')});
     await talk.approveAll();
-    expect(leaves('confirmation','email').message.body.split('\n').slice(0,11)).toEqual(Object.entries(values).map(([name,value])=>name+' '+value));
-    for(const other of ['serviceName','location']){
+    expect(leaves('confirmation','email').message.body.split('\n').slice(0,10)).toEqual(Object.entries(values).map(([name,value])=>name+' '+value));
+    // The state of the booking would always be the English word "confirmed". Words from the Portal that have it still work.
+    for(const other of ['serviceName','location','bookingState']){
       const {error}=await automatic({confirmation_email_text:'For {{'+other+'}}'});
       expect(error).toContain('contains {{'+other+'}}, which automatic messages do not know. They have no name of the service and no place.');
       for(const name of names)expect(error).toContain('{{'+name+'}}');
     }
+    save({...fromPortal(),templates:fromPortal().templates.map(item=>({...item,body:'It is {{bookingState}}.'}))});
+    expect(leaves('confirmation','email').message.body).toMatch(/^It is confirmed\./);
   });
   it('is refused with the reason and a way out',async()=>{
     const booking=business.addBooking(service,'2026-12-26T15:00:00.000Z');
@@ -465,6 +495,28 @@ describe('a proposal for automatic messages',()=>{
     talk.ownerText='Put the map into the confirmation: maps.example/lot-7';
     await automatic({confirmation_email:'on',confirmation_email_text:'Map: https://maps.example/lot-7 or https://sunny.example/parking. Call 305 555 0100.'});
     expect(card().warnings).toEqual(['In the words, but not in your business details: https://maps.example/lot-7. You typed it yourself.']);
+  });
+  it('warns of the gap that customers without a phone number would read in an email, also in words that are switched on again',async()=>{
+    const gap=[expect.stringMatching(/^Customers who gave no phone number see a gap .*\{\{customerPhone\}\}/)],body='We call you on {{customerPhone}}.';
+    await automatic({confirmation_email:'on',confirmation_email_text:body});
+    expect(card().warnings).toEqual(gap);
+    save({...fromPortal(),events:[],templates:fromPortal().templates.map(item=>({...item,body}))});
+    await automatic({confirmation_email:'on'});
+    expect(card().warnings).toEqual(gap);
+    // Without a number no text leaves, and these words are not about to go out.
+    for(const input of [{confirmation_sms:'on',confirmation_sms_text:body},{confirmation_sms:'on'}]){
+      await automatic(input);
+      expect(card().warnings).toEqual([]);
+    }
+  });
+  it('lets the name of the business and a signature of the owner pass, also when a customer has that name',async()=>{
+    open({name:'Maria Lopez Cleaning'});
+    business.addBooking(service,'2026-12-26T15:00:00.000Z');
+    const write=(text:string)=>automatic({confirmation_email:'on',confirmation_email_text:text}),signed='Hello {{customerName}}, thank you for booking with Maria Lopez Cleaning!\n\nBest regards,\nMaria Lopez';
+    await refused(write(signed),/^Every customer gets these words.* A signature that the owner typed has to stand alone in the last line\.$/);
+    talk.ownerText='Sign it with Maria Lopez.';
+    expect((await write(signed)).failed).toBe(false);
+    await refused(write('Hello Maria Lopez, you are booked.\n\nBest regards,\nMaria Lopez'),/^Every customer gets these words/);
   });
   it('reminds the owner that money only goes back when they pay it',async()=>{
     await automatic({confirmation_email:'on',confirmation_email_text:'You are booked. If it rains, you get your money back.'});
@@ -513,8 +565,10 @@ describe('looking up automatic messages',()=>{
     expect(await look()).toMatchObject({confirmation:{sms:{on:true,problem:expect.stringMatching(/never sent/)}},
       waitingForApproval:[{number:1,title:'New words for the confirmation text message'}]});
     // The Portal takes any tag of the right shape as a language.
-    save({...fromPortal(),locale:'en-12',templates:fromPortal().templates.map(item=>({...item,locale:'en-12'}))});
-    expect((await look()).language).toBe('en-12');
+    save({...fromPortal(),locale:'en-12',events:[{event:'booking.confirmed',channels:['sms']}],
+      templates:[...fromPortal().templates,{trigger:'booking.confirmed' as const,channel:'sms' as const,locale:'',body:'Total: {{total}}'}].map(item=>({...item,locale:'en-12'}))});
+    expect(await look()).toMatchObject({language:'en-12',goesOutNow:['confirmation by text','reminder 1 hour before by email'],confirmation:{sms:{on:true,text:'Total: {{total}}'}}});
+    expect(leaves('confirmation','sms')).toMatchObject({problem:null,message:{body:expect.stringContaining('Total: $120.00')}});
   });
 });
 
@@ -538,6 +592,10 @@ describe('a message',()=>{
     await send({channel:'sms',confirmation_for:[maria.id,other.id]});
     expect([card(1).title,card(2).title]).toEqual(['Text to Guest 1 about '+other.reference,'Send the confirmation of '+other.reference+' again by text']);
     expect(card(2).warnings).toEqual(['Not included: Maria Lopez (no phone number).']);
+    // By email she can be reached, but not more often than one person may be within a day.
+    business.state.outbox=Array.from({length:5},()=>({channel:'email',address:maria.customer.email}) as never);
+    await send({channel:'email',subject:'Late',text:'On our way.',booking_ids:[maria.id,other.id]});
+    expect([card().title,receivers(),card().warnings]).toEqual(['Email to Guest 1 about '+other.reference,['Guest 1'],['Not included: Maria Lopez (the limit of messages to one person within 24 hours is reached).']]);
   });
   it('counts people and not messages in its title',async()=>{
     const second=business.addBooking(service,'2026-12-28T15:00:00.000Z',{customer:{...maria.customer,email:'Maria@Guest.example'}}),other=business.addBooking(service,'2026-12-25T17:00:00.000Z',guest(1));
@@ -560,6 +618,48 @@ describe('a message',()=>{
     await talk.use('propose_location',{name:'Office',address:'1 Main Street, Miami',type:'office'});
     await send({channel:'sms',text:'On our way.',booking_ids:[maria.id]});
     expect(await talk.approve(2)).toMatchObject({outcome:'applied'});
+  });
+  it('that names a place is outdated once the place is called something else, and the card with the new name says so',async()=>{
+    const id=business.addLocation('Sunny Side'),rename=(name:string)=>talk.use('propose_location',{location_id:id,name});
+    // Every message has the name of the business in it, and here the place is called like the business.
+    maria.location='Sunny Side';
+    await send({channel:'sms',text:'On our way.',booking_ids:[maria.id]});
+    await rename('Main shop');
+    expect(card().warnings).toEqual([]);
+    expect(await talk.approve(2)).toMatchObject({outcome:'applied'});
+    // The server reads the place of a booking from the settings of the moment.
+    maria.location='Main shop';
+    for(const text of ['We meet at {{location}}.','Come to Main shop.'])await send({channel:'sms',text,booking_ids:[maria.id]});
+    await rename('Harbour garage');
+    expect(card().warnings).toEqual(['What #3 and #4 would tell the customer is no longer true after this. Reject them, or have them written again.']);
+    // Written with the old name, although the new one already waits.
+    await send({channel:'sms',text:'See you soon at {{location}}.',booking_ids:[maria.id]});
+    expect(await talk.approve(5)).toMatchObject({outcome:'applied'});
+    maria.location='Harbour garage';
+    expect(await talk.approve(3)).toMatchObject({outcome:'stale'});
+    // The others say the same and go with it.
+    expect([4,6].map(n=>talk.proposal(n).status)).toEqual(['withdrawn','withdrawn']);
+    expect(await talk.approve(1)).toMatchObject({outcome:'applied'});
+    expect(business.state.outbox.map(({body})=>body)).toEqual([expect.stringContaining('On our way.')]);
+  });
+  it('waits for the new name of a place, and says the new one, but leaves other places and what customers typed alone',async()=>{
+    const id=business.addLocation('Main shop'),other=business.addLocation('Airport office'),rename=(name:string)=>talk.use('propose_location',{location_id:id,name});
+    const said=async(over:Partial<OperationBooking>)=>{
+      Object.assign(maria,over);
+      await send({channel:'sms',text:'We meet at {{location}}.',booking_ids:[maria.id]});
+      return card().message!.messages[0]!.body.split('.')[0]!.replace('Sunny Side: ','');
+    };
+    Object.assign(business.state.inventory.services.find(item=>item.id===maria.serviceId)!,{locationId:id});
+    await rename('Harbour garage');
+    expect(await said({location:'Main shop'})).toBe('We meet at Harbour garage');
+    expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
+    await talk.approve(1);
+    maria.location='Harbour garage';
+    expect(await talk.approve(2)).toMatchObject({outcome:'applied'});
+    // Booked there before the service moved to another place.
+    expect(await said({location:'Airport office'})).toBe('We meet at Airport office');
+    expect(business.state.settings.locations.some(item=>item.id===other)).toBe(true);
+    expect(await said({location:'18 Palm Avenue',answers:[{label:'Where?',value:'18 Palm Avenue'}]})).toBe('We meet at 18 Palm Avenue');
   });
   it('to an enquiry reminds the assistant that it is still open',async()=>{
     const lead={id:business.id(),revision:0,name:'Tom Baker',email:'tom@guest.example',phone:null,serviceId:service,requestedDate:null,notes:null,
@@ -589,7 +689,9 @@ describe('a message',()=>{
     business.addBooking(service,'2026-12-24T13:00:00.000Z',guest(2));
     business.addBooking(service,'2026-12-24T19:00:00.000Z',guest(3));
     await send({channel:'sms',text:'We are running late.',bookings_on:{date:'2026-12-24'}});
-    expect([receivers(),card().warnings]).toEqual([['Guest 2','Guest 3'],['Not included, because they are already over: 1 booking.']]);
+    // It is right for a visit that has begun, but whoever reads the card should know.
+    expect([receivers(),card().warnings]).toEqual([['Guest 2','Guest 3'],['Not included, because they are already over: 1 booking.',
+      'Not all of these bookings are still to come: Guest 2 (its time has begun). They get the same words.']]);
     business.addBooking(service,'2026-12-23T15:00:00.000Z',guest(4));
     await send({channel:'sms',text:'Did you leave an umbrella?',bookings_on:{date:'2026-12-23'}});
     expect([receivers(),card().warnings]).toEqual([['Guest 4'],[]]);
@@ -754,6 +856,11 @@ describe('the record of messages',()=>{
     business.state.sent=[recorded({bookingId:maria.id,body:'x'.repeat(145)+' maria@guest.example'})];
     expect((await look()).messages[0].text).toBe('x'.repeat(145)+'  […]');
   });
+  it('looks at every contact once, however many messages have it',async()=>{
+    business.state.sent=Array.from({length:20},()=>recorded({bookingId:maria.id,body:'Bob is on +1 305 555 0177.\n\n--\nSunny Side\n+13055550100'}));
+    const view=realView(business.port()),{readable}=await messages.tools[0]!.run({},{port:business.port(),business:view,guest:(words:string)=>words,waiting:[]} as never) as {readable:string[]};
+    expect(readable).toEqual(['+1 305 555 0177','+13055550100']);
+  });
   it('can be asked for one booking or one result, and says how far it looked',async()=>{
     for(const booking of [maria.id,maria.reference.toLowerCase()])expect((await look({booking})).total,booking).toBe(4);
     expect((await look({booking:maria.reference,status:'not_sent'})).messages.map((message:any)=>message.text)).toEqual(['Text 3']);
@@ -785,5 +892,8 @@ it('the tools are offered only where they can work',()=>{
   // Nobody can opt out of an email, and what is right today can be wrong when the card is approved.
   const [,write,,automatically]=messages.tools as [never,any,never,any];
   for(const tool of [write,automatically])expect(tool.description).toContain('to texts how to opt out');
-  expect(write.input.shape.text.description).toContain('Write {{slotDate}} instead of today or tomorrow');
+  expect(write.input.shape.text.description).toMatch(/Write \{\{slotDate\}\} instead of today or tomorrow.* It and \{\{slotTime\}\} are the start; write the end of a rental yourself/);
+  // What is added is not written twice, and a new version of a card is a whole one.
+  expect(write.description).toMatch(/adds name and phone number of the business and "Questions\?".* to emails also the booking number/);
+  expect(automatically.description).toContain('A correction with the same ref has to name everything again');
 });

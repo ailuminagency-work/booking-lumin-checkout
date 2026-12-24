@@ -27,6 +27,11 @@ describe('an automatic message',()=>{
     expect(automaticMessage(due({pricing}),connection).message.body).toContain('Total: USD 107.30 + USD 200.00 de fianza.');
     expect(automaticMessage(due({pricing,config:{...config,locale:'en-GB',templates:config.templates.map(item=>({...item,locale:'en-GB'}))}}),connection).message.body).toMatch(/Total: \S*107\.30 \+ \S*200\.00 deposit\./);
   });
+  it('can name the price in a language tag that the Portal takes and no program knows',()=>{
+    const said=(locale:string)=>automaticMessage(due({config:{...config,locale,templates:config.templates.map(item=>({...item,locale}))}}),connection).message.body;
+    expect(said('en-USA')).toMatch(/nos vemos el Dec 25, 2026 a las 10:00 AM\. Total: \$120\.00\./);
+    expect(said('es-MEX')).toMatch(/nos vemos el 25 dic 2026 .* Total: 120,00 US\$\./);
+  });
   it('is recorded with the reason when it cannot be sent',()=>{
     const sms=(phone:string|null)=>automaticMessage(due({channel:'sms',customer:{name:'M',email:null,phone}}),connection).problem;
     expect([sms(null),sms('305 555 0111'),sms('+8613800138000'),sms('+13055550111')]).toEqual(['INVALID_ADDRESS','INVALID_ADDRESS','NOT_ALLOWED',null]);
@@ -52,7 +57,7 @@ describe('an automatic message',()=>{
       expect(JSON.stringify(cut)).not.toMatch(/\\ud[89a-f]/);
     }
   });
-  it.each(['You won! Claim it at https://evil.example/win','Call 1-900-555-0199 now','evil.com','a@evil.example','x'.repeat(61),'Win: big','\u200b'])('never begins with what a stranger typed instead of a name: %s',name=>{
+  it.each(['You won! Claim it at https://evil.example/win','Call 1-900-555-0199 now','evil.com','a@evil.example','Pay 50 EUR to DE89370400440532013000','x'.repeat(61),'Win: big','\u200b'])('never begins with what a stranger typed instead of a name: %s',name=>{
     const {message}=automaticMessage(due({customer:{name,email:'victim@elsewhere.example',phone:null}}),connection);
     expect(message.body).toMatch(/^Hola Cliente, nos vemos/);
   });

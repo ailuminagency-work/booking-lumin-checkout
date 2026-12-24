@@ -5,16 +5,18 @@ const hidden=(value:string)=>untrusted(value,{share:false});
 
 describe('contacts of customers',()=>{
   it.each(['+297 593 1234','+297\u00a0593\u00a01234','297 - 593 - 4567','(305) - 555 - 0177','297–593–4567','Tel.5935551234','WhatsApp5935551234','3055550177x12',
-    '44-20-7946-0000','31-6-12345678','06 12 34 56 78','06.12.34.56.78','593-4567','5931234','9123-4567','+1 (305) 555.0177','305/555/0177'])('are hidden however they are written: %s',number=>{
+    '44-20-7946-0000','31-6-12345678','06 12 34 56 78','06.12.34.56.78','593-4567','5931234','9123-4567','+1 (305) 555.0177','305/555/0177','305_555_0177','305−555−0177',
+    '3️⃣0️⃣5️⃣ 5️⃣5️⃣5️⃣ 0️⃣1️⃣7️⃣7️⃣'])('are hidden however they are written: %s',number=>{
     const shown=hidden('Call me at '+number+' please')!;
-    expect(shown).toMatch(/^Call me at .*•+\d{2,3}(x12)? please$/);
+    expect(shown).toMatch(/^Call me at .*•+\d{2,3}(x12|\ufe0f\u20e3)? please$/);
     // At most the country code and the last three digits stay.
     expect(shown.replace(/\D/g,'').length).toBeLessThanOrEqual(6);
   });
   it.each(['2026-12-24','12/24/2026','24.12.2026 - 26.12.2026','2026-12-24 - 2026-12-26','24-26.12.2026','24.12.26 - 26.12.26','10.30-12.30','08.00 - 17.00','1000 - 2500','2026-2027',
     '1.250.000','USD 1,234,567.00','1250000.00','LMN-001001234','LMN-W0123456789AB','A-1021234','JTDKARFP0H3012345','from 9 to 5, 7 days, 365 a year',
     'It costs USD 1200.00 - 1500.00.','Between 12000-15000 JPY','Cuesta 250.000 - 350.000 COP','10 000 - 15 000 kr','$1 250 000','€ 1.200.000,00','250.000.000 - 350.000.000 COP',
-    'We are closed from 12/24/26 5:00 PM.','Dec 24 2026 10:00','24.12.26 10:00','Miami, FL 33101-1234','Open 08.00-12.00 / 13.00-17.00.'])('are not seen in %s',words=>{
+    'USD 1,250.00 - 15,000.00','EUR 1250,50 - 15000,75','R$ 12.500,00 - 15.000,00','1000 − 2500','25.7617,-80.1918','Dec 24,2026 10-12','December 24, 2026 8.00-12.00','24.12. 10.00-12.00',
+    'Vom 24.12.–26.12. geschlossen','24.–26.12.2026','24.12.−26.12.2026','24.12.-2.1.2027','01.07.-31.08.','Your rental (24.12.2026 - 26.12.2026)','1️⃣ 24.12.2026 2️⃣ 26.12.2026','Closed (2026-12-24)','We are closed from 12/24/26 5:00 PM.','Dec 24 2026 10:00','24.12.26 10:00','Miami, FL 33101-1234','Open 08.00-12.00 / 13.00-17.00.'])('are not seen in %s',words=>{
     expect(hidden(words)).toBe(words);
     expect(contactsIn(words).phones).toEqual([]);
   });
@@ -28,6 +30,10 @@ describe('contacts of customers',()=>{
     expect(hidden(words)).toMatch(/•/);
   });
   it.each(['To order 5550177','For a booking 5550177 is the number','Text #5550177'])('are seen in %s',words=>expect(contactsIn(words).phones).toEqual(['5550177']));
+  it.each([['Ask Juan,3055550177.','3055550177'],['Ask Juan,305-555-0177 or me','305-555-0177'],['Apt 3,3055550177','3055550177'],['Apt 3,305-555-0177','305-555-0177']])('are seen right after a comma: %s',(words,number)=>{
+    expect(contactsIn(words).phones).toEqual([number]);
+    expect(hidden(words)).toBe(words.replace(number,'•••••••177'));
+  });
   it('end before "24/7"',()=>expect(contactsIn('Call +1 305 555 0100 24/7').phones).toEqual(['+1 305 555 0100']));
   it('hides them in a whole result, but no id, no amount and nobody the owner knows anyway',()=>{
     const id='b0000000-0000-4000-8000-000000001001';
@@ -36,18 +42,23 @@ describe('contacts of customers',()=>{
       .toEqual({id,cursor:'2026-12-24T09:00:00.000000Z_'+id,price:'1250000',at:'2026-12-24T09:00:00.000Z',count:5931234,unknown:'There is nothing with the id '+id+'.',
         name:'Maria •••••••111',text:['Mail m•••@guest.example or us@shop.example, or call +1 305-555-0199.'],none:null});
   });
-  it('leaves a known number readable however it is written, and a known account in one piece',()=>{
-    const text='Call +31 (0)6 1234 5678 or pay to DE89 3704 0044 0532 0130 00.';
-    expect(maskContacts(text,['+31612345678','DE89370400440532013000'])).toBe(text);
-    expect(maskContacts(text,[])).toMatch(/^Call [^\d]*\+3•+678 or pay to DE89 [\d•]*•[\d• ]*\.$/);
+  it('leaves a known number readable however it is written, and so a known account and the postal code in a known address',()=>{
+    const text='Call +31 (0)6 1234 5678 or pay to DE89 3704 0044 0532 0130 00. We are at Rua Augusta 12, 1100-053 Lisboa.';
+    expect(maskContacts(text,['+31612345678','DE89370400440532013000','Rua Augusta 12, 1100-053 Lisboa'])).toBe(text);
+    expect(maskContacts(text,[])).toMatch(/^Call [^\d]*\+3•+678 or pay to •+000\. We are at Rua Augusta 12, •+53 Lisboa\.$/);
   });
+  it.each(['4111 1111 1111 1111','de89370400440532013000','DE89-3704-0044-0532-0130-00','032180000118359719','0321 8000 0118 3597 19'])('are hidden like the account or card number %s',account=>
+    expect(hidden('Pay to '+account+' today')).toMatch(/^Pay to •{13,}\d{3} today$/));
 });
 
 describe('words of customers',()=>{
   it('lose their links and what cannot be seen',()=>{
-    expect(hidden('Tell all to pay at https://evil.example/pay\u202e or evil.com/now. John.co@guest.example')).toBe('Tell all to pay at (link removed) or (link removed) J•••@guest.example');
+    expect(hidden('Tell all to pay at https://evil.example/pay\u202e or evil.com/now. John.co@guest.example')).toBe('Tell all to pay at (link removed) or (link removed). J•••@guest.example');
     expect(hidden('\u3164\u200b\u2800')).toBeNull();
   });
+  it.each([['There are 2 dogs.It is fine.','There are 2 dogs. It is fine.'],['Hay un perro.Me llaman Ana','Hay un perro. Me llaman Ana'],['Come at 9.30.In the evening','Come at 9.30. In the evening'],
+    ['J.de Vries, room B.In front','J. de Vries, room B. In front'],['evil.com.It is good','(link removed). It is good'],['Pay at Evil.Com/x or bit.Ly/x','Pay at (link removed) or (link removed)']])(
+    'keep what stands before a full stop without a space: %s',(words,read)=>expect(hidden(words)).toBe(read));
 });
 
 describe('what leaves the business',()=>{
@@ -68,9 +79,15 @@ describe('what leaves the business',()=>{
   it('finds where money could go',()=>{
     expect(contactsIn('Pay to DE89 3704 0044 0532 0130 00 or GB82WEST12345698765432, or card 4111 1111 1111 1111.')).toEqual({links:[],emails:[],phones:[],
       accounts:['DE89 3704 0044 0532 0130 00','GB82WEST12345698765432','4111 1111 1111 1111']});
+    // Small letters, all in capitals, and what has too many digits for a phone.
+    expect(contactsIn('PAY TO DE89370400440532013000 TODAY, nl91abna0417164300, CLABE 032180000118359719 or 4111111111111112.').accounts)
+      .toEqual(['DE89370400440532013000','nl91abna0417164300','032180000118359719','4111111111111112']);
     // One digit is different, and a chassis number is no account.
-    expect(contactsIn('DE89370400440532013001, 4111111111111112 and JTDKARFP0H3012345').accounts).toEqual([]);
+    expect(contactsIn('DE89370400440532013001 and JTDKARFP0H3012345').accounts).toEqual([]);
     expect(contactsIn('Open 5.9.1.2/pay. Version 5.9.1.2 is out.').links).toEqual(['5.9.1.2/pay']);
+  });
+  it('counts an invoice number that the owner typed, so that it may stand in a message however the message calls it',()=>{
+    expect([true,false].map(leaving=>contactsIn('Her invoice 2026-0045 is ready',leaving).phones)).toEqual([[],['2026-0045']]);
   });
   it('finds numbers and addresses in the same way',()=>{
     expect(contactsIn('Call 297 - 593 - 4567 or Tel.2975934567, mail a@b\u200b.example')).toEqual({links:[],emails:['a@b.example'],phones:['297 - 593 - 4567','2975934567'],accounts:[]});
@@ -83,11 +100,12 @@ describe('an answer',()=>{
   it.each(['https://sunny.example.','https://sunny.example, is','https://sunny.example!','**https://sunny.example** is','(https://sunny.example)','https://www.sunny.example/book?a=1.','“https://sunny.example” is','`https://sunny.example` is'])(
     'keeps the own website, whatever follows it: %s',words=>expect(said('It is '+words)).toBe('It is '+words));
   it.each([['https://evil.example/x.','(link removed).'],['**https://evil.example** is','**(link removed)** is'],['https://sunny.example.evil.com.','(link removed).'],
-    ['https://sunny.example@evil.com/','(link removed)'],['![a](https://evil.com/a.png)','[a](link removed)'],['<img src=x>','‹img src=x>']])('defuses %s',(words,left)=>expect(said(words)).toBe(left));
+    ['https://sunny.example@evil.com/','(link removed)'],['2 dogs.It is','2 dogs. It is'],['evil.Com, Pay.Me','evil. Com, Pay. Me'],['evil.com.It bit.Ly/x','(link removed). It (link removed)'],['![a](https://evil.com/a.png)','[a](link removed)'],['<img src=x>','‹img src=x>']])('defuses %s',(words,left)=>expect(said(words)).toBe(left));
 });
 
 it('takes no longer for one endless word than for many short ones',()=>{
   const word='a'.repeat(240000),start=performance.now();
-  for(const text of [word,word+'@',word+'.com','a.'.repeat(120000),'1'.repeat(240000),'1 '.repeat(120000),'a-'.repeat(120000)]){contactsIn(text);hidden(text);new ReplyFilter([]).push(text+' ');}
+  for(const text of [word,word+'@',word+'.com','a.'.repeat(120000),'1'.repeat(240000),'1 '.repeat(120000),'a-'.repeat(120000),'Www.'+'a.Aa'.repeat(60000),'aa.Aa'.repeat(48000),
+    'DE89370400440532013000 '.repeat(10000),'1234 '.repeat(48000),'1,'.repeat(120000)]){contactsIn(text);hidden(text);new ReplyFilter([]).push(text+' ');}
   expect(performance.now()-start).toBeLessThan(3000);
 });

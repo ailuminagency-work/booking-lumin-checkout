@@ -243,15 +243,24 @@ select pg_temp.assert(lumin.settle_outbound_message(pg_temp.id(105),pg_temp.id(9
 set local session_replication_role=replica;
 update public.bookings set state='confirmed' where id=pg_temp.id(70);
 set local session_replication_role=origin;
+-- A business that has reached its limit holds up nobody behind it, however much it wants to send.
+select pg_temp.queue(n,'email','many'||n||'@example.test') from generate_series(201,260) n;
+select pg_temp.queue(261,'email','short@example.test',70,interval '10 minutes');
+select lumin.assistant_scope(pg_temp.id(4),pg_temp.id(11));
+select pg_temp.queue(262,'email','behind@example.test',71);
+select pg_temp.assert(pg_temp.next('email',100,3)->>'address'='behind@example.test','the next business gets its turn at once');
+select pg_temp.assert((select count(*)=60 and bool_and(state='queued' and available_at>clock_timestamp()+interval '14 minutes') from lumin.outbound_messages where id between pg_temp.id(201) and pg_temp.id(260))
+  and pg_temp.state(261)='failed LIMIT_REACHED','all of them wait for a free place, as long as they may still leave');
+select lumin.assistant_scope(pg_temp.id(1),pg_temp.id(10));
 -- Automatic messages follow the rules of the owner until they leave.
 create function pg_temp.rules(reminders jsonb) returns void language sql as $$
  insert into public.tenant_notification_planner_configs(tenant_id,revision,config)
  values(pg_temp.id(10),1,jsonb_build_object('events',jsonb_build_array(jsonb_build_object('event','booking.confirmed','channels','["email"]'::jsonb)),'reminders',reminders))
  on conflict(tenant_id) do update set revision=tenant_notification_planner_configs.revision+1,config=excluded.config $$;
-create function pg_temp.automatic(n integer,kind text) returns boolean language sql as $$
+create function pg_temp.automatic(n integer,kind text,booking integer default 70) returns boolean language sql as $$
  select lumin.queue_automatic_message(jsonb_build_object('id',pg_temp.id(n),'tenantId',b.tenant_id,'automatic',kind,'channel','email','bookingId',b.id,'start',b.slot_start,
   'recipientName','Ana','address','auto@example.test','addressHint','a***','addressHash',pg_temp.hash('auto@example.test'||n),'senderName','Assistant A','subject','Hello','body','See you'),null)
- from public.bookings b where b.id=pg_temp.id(70) $$;
+ from public.bookings b where b.id=pg_temp.id(booking) $$;
 select pg_temp.rules('[{"id":"day","offsetMinutes":1440,"channels":["email"]},{"id":"hour","offsetMinutes":60,"channels":["email"]}]');
 select pg_temp.assert(pg_temp.automatic(106,'confirmation') and pg_temp.automatic(107,'reminder:day') and pg_temp.automatic(108,'reminder:hour'),'three are queued');
 select pg_temp.assert(not pg_temp.automatic(109,'confirmation'),'each of them once');
@@ -262,16 +271,25 @@ select pg_temp.rules('[{"id":"day","offsetMinutes":1440,"channels":["email"]},{"
 select pg_temp.assert(pg_temp.state(108)='queued','saving the same settings again changes nothing');
 select pg_temp.rules('[{"id":"hour","offsetMinutes":60,"channels":["sms"]}]');
 select pg_temp.assert(pg_temp.state(106)='queued' and pg_temp.state(107)='cancelled CANCELLED' and pg_temp.state(108) is null,'what is switched off does not leave any more');
--- One that has waited longer than the planner looks back would never be written again, so it stays until its rule goes.
-select pg_temp.assert(pg_temp.automatic(109,'reminder:hour'),'one more');
+-- New words: what the planner writes again comes back with them. What it would not, because the booking was made too long ago
+-- or the reminder was due too long ago, keeps its words, although the message itself is young.
 set local session_replication_role=replica;
-update lumin.outbound_messages set created_at=now()-interval '115 minutes' where id=pg_temp.id(109);
+insert into public.services(id,tenant_id,archetype,name,currency) values(pg_temp.id(79),pg_temp.id(10),'simple','Clean','USD');
+insert into public.bookings(id,tenant_id,reference,state,slot_start,slot_end,idempotency_key)
+ select pg_temp.id(n),pg_temp.id(10),'ASSIST-'||n,'confirmed',now()+ahead,now()+ahead+interval '1 hour','assistant-fixture-'||n from (values(73,interval '21 hours'),(74,interval '23 hours')) v(n,ahead);
+insert into public.booking_state_history(booking_id,to_state,at) values(pg_temp.id(73),'confirmed',now()-interval '7 hours'),(pg_temp.id(74),'confirmed',now()-interval '5 hours');
+insert into lumin.website_allocations(booking_id,tenant_id,payment_id,customer_id,customer_snapshot,answers_snapshot,service_id,site_id,version_id,quote_id,hold_id,units,starts_at,ends_at,occupied_start,occupied_end)
+ select id,tenant_id,id,id,'{"name":"Ana","email":"auto@example.test"}','{}',pg_temp.id(79),id,id,id,id,1,slot_start,slot_end,slot_start,slot_end from public.bookings where id in (pg_temp.id(73),pg_temp.id(74));
 set local session_replication_role=origin;
-select pg_temp.rules('[{"id":"hour","offsetMinutes":60,"channels":["sms","email"]}]');
-select pg_temp.assert(pg_temp.state(109)='queued','another change does not lose it');
+select pg_temp.rules('[{"id":"day","offsetMinutes":1440,"channels":["email"]}]');
+select pg_temp.assert(bool_and(pg_temp.automatic(n,kind,booking)),'all four are queued') from (values(110,'confirmation',73),(111,'reminder:day',73),(112,'confirmation',74),(113,'reminder:day',74)) v(n,kind,booking);
+select pg_temp.rules('[{"id":"day","offsetMinutes":1440,"channels":["email","sms"]}]');
+select pg_temp.assert(pg_temp.state(110)='queued' and pg_temp.state(111)='queued','nobody loses a message because the words change');
+select pg_temp.assert(pg_temp.state(112) is null and pg_temp.state(113) is null and (select array_agg(d->>'automatic' order by d->>'automatic')=array['confirmation','reminder:day'] and bool_and(d->>'bookingId'=pg_temp.id(74)::text)
+  from jsonb_array_elements(lumin.due_automatic_messages(100)) d where d->>'channel'='email'),'what goes is written again');
 update public.tenant_notification_planner_configs set config='{"events":[],"reminders":[]}' where tenant_id=pg_temp.id(10);
 select pg_temp.assert(pg_temp.state(106)='unconfirmed UNKNOWN_OUTCOME','and what may have left already is not called cancelled');
-select pg_temp.assert(pg_temp.state(109)='cancelled CANCELLED','it ends with its rule');
+select pg_temp.assert(pg_temp.state(110)='cancelled CANCELLED' and pg_temp.state(111)='cancelled CANCELLED','all of it ends with its rule');
 select pg_temp.queue(90,'email','demoted@example.test');
 delete from public.tenant_members where tenant_id=pg_temp.id(10) and user_id=pg_temp.id(1);
 select pg_temp.assert(pg_temp.next('email') is null and pg_temp.state(90)='failed NOT_ALLOWED','approval ends with ownership');

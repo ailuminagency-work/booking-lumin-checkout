@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {ASSISTANT_LIMITS as LIMIT} from '@lumin/contracts';
+import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS as LIMIT} from '@lumin/contracts';
 import type {AreaModule} from '../kinds';
 import {defineTool} from '../types';
 import {WAY_OUT} from './business';
@@ -34,6 +34,7 @@ export const GUIDE={
 - "Analytics": booked value by period and service.
 - "Integrations": the state of the test connections.
 - "Settings": business details, locations, and the connections for payments, calendar and messages.
+Your own settings, your notes and the sent messages are not in this menu. They are on the page of this chat.
 A page that says "This section is not available yet." is not finished. Nothing can be done there.
 The owner can do nearly everything in the Portal that you can prepare. Writing to customers and reminders are possible only with you.`,
   },
@@ -89,7 +90,7 @@ On the form and in messages customers see the name of a location, never its addr
 If they have to find the place, put what they need into the name, such as the street, or into a note on the form.
 Locations cannot be deleted, only switched off ("Deactivate"). That is refused while a service or unit that is switched on uses it.
 Address and role cannot change while bookings are still to come there. The name can.
-A new name takes the published forms that use the location offline. You add publishing them again to the same proposal. A new address does not.
+A new name takes the published forms that use the location offline, a new address does not. The same proposal publishes them again by itself.
 The role, such as "Pickup location" or "Departure point", is only a label.
 A location has no opening hours of its own. Set them for the business, the services or the units.`,
   },
@@ -111,7 +112,7 @@ While bookings are still to come:
 - Duration, unit, location, guest limit, vehicle types and switching off are refused until those bookings are over or cancelled.
   Or create a new service with the new values, and switch the old one off later.
 While a customer is in the middle of booking a service, changes to it are refused for about ten minutes. Try again after that.
-A change takes the published form offline. You add publishing it again to the same proposal.
+A change takes the published form offline. The same proposal publishes it again by itself.
 Not possible: other prices for a season, a weekday or a longer stay. Create a second service for that.`,
   },
   extras_and_questions:{
@@ -128,7 +129,7 @@ In the Portal: "Services", "Open details", "Edit", then "Add add-on" or "Add que
 Things that are counted, such as 3 chairs, 4 rooms or 80 square metres: use a question with a number.
 Questions never change the duration. If more rooms take more time, create a service for each size.
 Questions that only collect information, such as a gate code or a flight number, belong on the booking form, see the topic booking_form.
-A change takes the published form offline. You add publishing it again to the same proposal.`,
+A change takes the published form offline. The same proposal publishes it again by itself.`,
   },
   cleaning_and_junk_removal:{
     title:'House cleaning and junk removal: sizes, address, crews, travel, regular visits',
@@ -245,21 +246,22 @@ about a minimum driver age was answered. ${WAY_OUT}`,
     portal:['Availability','Hours and limits','Add special date','Save schedule','Closures and maintenance','Add block','Remove block'],
     text:`Opening hours repeat every week: one time span for each weekday, for the business, for each service and, if needed, for a unit.
 A booking has to fit into all of them. A service without hours of its own follows the business, but it must be saved once, with its booking limits.
-A special date replaces the hours on one date, for example open on a Sunday. If the service has hours of its own, it needs the special date too.
-A closure blocks a time on certain dates, for the business or for one service. A unit gets maintenance or unavailable instead.
-What repeats every week belongs into the opening hours. Holidays and days off are closures. A car in the workshop is maintenance of that unit.
-You can prepare all this (propose_hours, propose_closure, propose_reopening).
+A special date replaces the hours on one date, for example open on a Sunday. A service with hours of its own needs one too.
+A closure blocks a time on certain dates, such as a holiday or day off, for the business or for one service.
+A unit gets maintenance or unavailable instead, such as a car in the workshop.
+You can prepare this (propose_hours, propose_closure, propose_reopening).
 In the Portal: "Availability". "Hours and limits" has "Add special date" and "Save schedule". "Closures and maintenance" has "Add block" and "Remove block".
-Closures and shorter hours cancel nothing. They are refused while bookings are in that time. Prepare moving or cancelling those first, then the closure.
-New opening hours take published forms offline. You add publishing them again to the same proposal. Closures do not take them offline.
+New hours and closures count for new bookings. Existing bookings stay as they are, and while one of them does not fit, the change is refused.
+Prepare moving or cancelling it first.
+New hours take published forms offline, closures do not. The same card publishes them again by itself, and a website then needs new code.
 Not possible:
-- A daily lunch break or two time spans on one day. For a short time enter a closure for each day, up to ${LIMIT.stepsPerProposal} on one card.
-  For good make a morning and an afternoon service that use the same units.
+- A daily lunch break or two time spans on one day. For a short time close it day by day, ${LIMIT.stepsPerProposal} on one card, up to the last day that can be booked.
+  For good use two services with the same units, price and duration. The present one gets the morning as its own hours (propose_hours),
+  a new one the afternoon and a form of its own.
 - Hours past midnight. They end at midnight at the latest. Only a business open around the clock can work through the night.
-- Closures that repeat, or public holidays by themselves. Several dates fit into one proposal.
+- Closures that repeat, or public holidays by themselves.
 - New hours from a later date on. Change them on that day.
-- Closing only a rental counter. A closure blocks whole rentals.
-- Hours for a location.`,
+- Closing only a rental counter. A closure blocks whole rentals.`,
   },
   booking_limits:{
     title:'Notice, how far ahead customers can book, start times, time between jobs, jobs at the same time',
@@ -279,7 +281,7 @@ In the Portal: "Availability", choose the service, "Booking limits".
 There is no limit for a whole day. Choose the hours, the duration and the start times so that no more jobs fit.
 While bookings are still to come, notice, window and start times can change.
 The time before, after and on the road cannot, and the jobs at the same time can only go up.
-A change takes the published form offline. You add publishing it again to the same proposal.
+A change takes the published form offline. The same proposal publishes it again by itself.
 Why is a time not offered? check_availability says it. In the Portal: "Check a time".`,
   },
   booking_form:{
@@ -295,7 +297,7 @@ In the Portal: "Booking Journey", choose the service under "Offering", then "Sav
 Publishing needs a service that is switched on, and saved opening hours for the business and the service.
 A published form goes offline by itself when the service, its units, its hours or the name of its location change,
 so that customers never see old prices or times.
-You add publishing it again to the proposal that causes it. After a change in the Portal it has to be published again, there or by you with propose_booking_form.
+The proposal that causes it publishes it again by itself. After a change in the Portal it has to be published again, there or by you with propose_booking_form.
 Closures and bookings never take a form offline.
 You can bring back the questions and texts of an earlier version at any time. Prices, hours and units stay as they are today.
 In the Portal ("Version History", "Rollback") this works only while service, units and hours are the same as when it was published.
@@ -407,8 +409,9 @@ Moving: to another date, time or free unit. Length and price stay the same. The 
 A move is not possible if the service is switched off, if its price, tax or name changed, or if part of the payment was paid back.
 Longer rental: only if the extra time costs nothing, because no second payment can be taken. Otherwise the customer books the extra time separately.
 Shorter, fewer guests, other extras or another address: this cannot be changed. Cancel it and let the customer book again.
-Cancelling frees the time and the unit at once and cannot be undone. It moves no money, see the topic payments_and_refunds.
-Customers are not told about a move or a cancellation by themselves. Offer a message to them in the same proposal (propose_booking_action).
+A cancelled booking no longer takes up its time, its places or its unit. This cannot be undone and moves no money, see the topic payments_and_refunds.
+Customers are not told about a move or a cancellation. After a move they get the automatic reminder with the new time, if reminders are on and it is not too late for one.
+Offer a message to them in the same proposal (propose_booking_action).
 Customers cannot move or cancel by themselves. They have to contact the business.
 A booking is confirmed as soon as it is paid. The owner cannot approve or refuse it first, only cancel it.
 There is no setting for cancellation rules or fees. Write the rules as a note on the form.
@@ -441,9 +444,10 @@ and there is nothing to pay back, not even in part.
 Customers pay the full price when they book, and the deposit of a rental with it. There is no part payment, no paying on site and no invoice.
 Only the owner connects a payment account, never you and never in this chat: "Settings", "Payments", "Connect".
 Today only a test account can be connected there ("Test merchant"). Never ask for card numbers, keys or passwords.
-Booking Lumin never refunds. Neither you nor a button in the Portal can do it. Only the owner can, in the account at the payment provider.
+Booking Lumin never refunds. Neither you nor a button in the Portal can do it.
+When the owner asks for a refund, always say both: a test payment needs none, and a real one is paid back by the owner, in the account at the payment provider.
 Once customers really pay, this is the right order when the owner wants to give money back at the payment provider:
-1. Cancel the booking here first (propose_booking_action). That frees the time and the unit. It moves no money.
+1. Cancel the booking here first (propose_booking_action). That gives up its time and its unit. It moves no money.
 2. Then the owner refunds the amount at the payment provider.
 The other way round is a trap. After a full refund at the payment provider only notes are possible here, and the unit stays blocked for that time.
 If a part was refunded at the payment provider, the booking goes on, but it cannot be moved any more.
@@ -468,7 +472,8 @@ There is no export of bookings, customers or figures to a file, and no connectio
     text:`An enquiry is somebody who is interested but has not booked. The Portal calls enquiries "Leads".
 It holds the name, the email address and the service, and if known the phone number, a date and notes.
 The website does not create enquiries. The owner or you enter them, for example after a call (propose_enquiry). In the Portal: "Leads", "Add lead".
-It needs an email address. If a caller left only a number, keep the name, the number and the wish as a note (propose_note).
+It needs an email address. If a caller left only a number, keep the name, the number and the wish as a note (propose_note),
+and remove that note once the enquiry is entered (propose_note_removal).
 An enquiry reserves nothing.
 Afterwards it can be marked as contacted, linked to a booking or closed (propose_enquiry_action).
 Marking it sends nothing. To write to the person, use propose_message.
@@ -492,8 +497,10 @@ What works instead:
 - A bundle: one service that contains everything, for one price.
 - Cheaper for longer rentals: a second rental with a lower price and a longer shortest length.
 - Cheaper for children: see the topic tours.
-- Something for one customer afterwards: today no money moves, so there is nothing to pay back, not even in part.
-  Once customers really pay, the owner can do it at the payment provider, see the topic payments_and_refunds.`,
+- A lower price for a booking that is already made: the owner agrees it directly with the customer. Offer to keep it then as a private note
+  on the booking (propose_booking_action). Its price here stays the same. Today no money moves, so there is nothing to pay back, not even in part.
+  Once customers really pay, the owner can give a part back at the payment provider, see the topic payments_and_refunds.
+To tell customers about an offer, see the topic messages.`,
   },
   outside_calendars:{
     title:'Google Calendar, Outlook, Apple and calendars of other booking sites',
@@ -571,7 +578,8 @@ All times are in the time zone of the business, for customers too, even if they 
     title:'Privacy: what you see of customers, who can read conversations, how long things are kept',
     portal:['Bookings','Customers','Leads'],
     text:`You see the data of this business: services, bookings, names of customers, their answers and the notes.
-Email addresses and phone numbers of customers are masked for you, unless the owner allows sharing in the settings of the assistant.
+Email addresses and phone numbers of customers are masked for you, unless the owner allows sharing in the settings of the assistant,
+which are on the page of this chat.
 The owner always sees them in full in the Portal: under "Customers" and "Leads", and under "Bookings" after opening the booking.
 Messages reach the right person either way.
 What you look up and what the owner writes is processed by the AI provider that runs you.
@@ -582,22 +590,24 @@ How long things are kept:
 - Questions and answers are erased 12 months after the last use of the conversation.
 - The text of an email or text message is erased 90 days after sending, the full address as soon as it was sent.
 - What was approved or rejected stays on record.
-Deleting a conversation erases its questions, answers and look-ups at once. The decisions stay on record.
+Deleting a conversation erases its questions, answers and look-ups at once and takes back its waiting cards. The decisions stay on record.
 Customers and bookings cannot be deleted in the Portal. If a customer asks for that, Booking Lumin support has to help.
-Do not keep passwords, card numbers, door codes or health details in notes.`,
+Do not keep passwords, card numbers or health details in notes. The door code of a customer belongs in a private note on the booking
+(propose_booking_action), because notes are shared by all owners and read in every conversation.`,
   },
   assistant:{
     title:'How you work: proposals, approval, limits, notes, and what you never do',
-    portal:[],
+    portal:['Settings'],
     text:`You prepare, the owner decides. Every change and every message is a card, and only its Approve button makes it happen. A typed yes does nothing.
 A card can hold up to ${LIMIT.stepsPerProposal} steps. They are done together or not at all. Up to ${LIMIT.waitingProposals} cards can wait.
-One button approves all waiting cards in the right order, except those that cannot be undone.
+One button approves all waiting cards in the right order, except those that ask the owner to look twice:
+for example a cancellation, a message, or a phone number the owner did not type.
 A card expires after seven days at the latest, some sooner, such as messages about a visit.
 If something it relies on has changed since, it is not applied. Look again and prepare it again.
-Cards that cannot be undone, such as a cancellation or a message, are asked twice.
-With a switch next to the text field the owner can choose explanations only. Then you can look things up but propose nothing.
+Next to the text field the owner can choose ${ASSISTANT_CONTROLS.explain} instead of ${ASSISTANT_CONTROLS.act}. Then you can look things up but propose nothing.
 You remember nothing from other conversations except the notes, up to ${LIMIT.notes} (propose_note).
-Only the owner can change your name, your tone, the standing wishes and whether you see contact details, in the settings of the assistant.
+Only the owner can change your name, your tone, the standing wishes and whether you see contact details (${ASSISTANT_CONTROLS.shareContactDetails}), in the settings of the assistant.
+These are on the page of this chat, not under "Settings" in the menu. The notes and the sent messages are there too.
 Every business has an amount of use for each month. When it is used up, new questions have to wait for the next month. Waiting cards can still be decided.
 What you never do: approve your own cards, refund, touch payment accounts, change your own settings, delete services or bookings.
 What you cannot do: read files or pictures, make phone calls, answer customers, watch something, or act later by yourself.

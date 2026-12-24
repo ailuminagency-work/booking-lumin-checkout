@@ -4,6 +4,7 @@ import {realView} from '../state';
 import {PracticeBusiness} from '../testing/business';
 import {hiddenValues} from '../testing/cards';
 import {PracticeConversation} from '../testing/conversation';
+import {general} from './general';
 import {notes} from './notes';
 
 let business:PracticeBusiness,talk:PracticeConversation;
@@ -23,14 +24,14 @@ describe('reading the notes',()=>{
     await talk.approveAll();
     // Three hours after midnight in London it is still the day before in New York.
     business.state.notes[1]!.updatedAt='2026-12-21T03:00:00.000Z';
-    expect((await read()).notes).toEqual([{id:expect.any(String),title:'Parking',changed:'2026-12-24',text:'Behind the shop.'},
-      {id:expect.any(String),title:'Keys',changed:'2026-12-20',text:'In the office.'}]);
+    expect((await read()).notes).toEqual([{id:expect.any(String),title:'Keys',changed:'2026-12-24',text:'In the office.'},
+      {id:expect.any(String),title:'Parking',changed:'2026-12-20',text:'Behind the shop.'}]);
   });
   it('begins with the titles when there is a lot to read',async()=>{
     for(const title of ['One','Two','Three'])await remember(title,title.repeat(500));
     await talk.approveAll();
     const {notes:titles}=await read(),gone='d0000000-0000-4000-8000-000000000009';
-    expect(titles).toEqual(['One','Two','Three'].map(title=>({id:expect.any(String),title,changed:'2026-12-24'})));
+    expect(titles).toEqual(['Three','Two','One'].map(title=>({id:expect.any(String),title,changed:'2026-12-24'})));
     expect(await read([titles[1].id,gone])).toEqual({failed:false,notes:[{...titles[1],text:'Two'.repeat(500)}],shown:1,total:1,missing:[gone]});
   });
 });
@@ -61,7 +62,9 @@ describe('a note',()=>{
       [{field:'Title',before:'Parking',after:null},{field:'Text',before:'In front of the shop.',after:null}]]);
     for(const n of [1,2])for(const step of talk.proposal(n).steps)expect(await hiddenValues(step,realView(business.port()),talk.kinds)).toEqual([]);
     business.state.notes=[{...note!,body:'Edited by the owner.'}];
-    for(const n of [2,3])expect(await talk.approve(n)).toMatchObject({outcome:'stale'});
+    expect(await talk.approve(2)).toMatchObject({outcome:'stale'});
+    // The card about forgetting it shows a text that never came to be.
+    expect(talk.proposal(3).status).toBe('withdrawn');
     expect(business.state.notes[0]!.body).toBe('Edited by the owner.');
     await talk.use('propose_note_removal',{note_id:id});
     await talk.approveAll();
@@ -72,6 +75,17 @@ describe('a note',()=>{
     await talk.approveAll();
     await talk.use('propose_note_removal',{note_id:business.state.notes[0]!.id});
     expect([talk.proposal(1),talk.proposal(2)].map(({card})=>card.risk)).toEqual(['low','high']);
+  });
+  it('whose removal waits is not said to be gone: the refusal names that card and how to keep the note',async()=>{
+    talk=new PracticeConversation(business,[notes,general]);
+    await remember('Parking','Behind the shop.');
+    await talk.approveAll();
+    const {id}=business.state.notes[0]!,forget=()=>talk.use('propose_note_removal',{note_id:id}),change=()=>remember('Parking','In front of the shop.',id);
+    await forget();
+    for(const answer of [await change(),await forget()])expect(answer).toMatchObject({failed:true,
+      error:'#2 removes this note and waits for the owner. If they want to keep it, take #2 back with withdraw_proposal first.'});
+    await talk.use('withdraw_proposal',{number:2});
+    expect((await change()).failed).toBe(false);
   });
   it('with the title of another one says so, and an exact copy is refused',async()=>{
     await remember('Parking','Behind the shop.');
