@@ -7,9 +7,9 @@ import {namedBookings} from '../impact';
 import {defineKind} from '../kinds';
 import {priceLabel} from '../money';
 import type {BusinessView} from '../state';
-import {cleanResult} from '../text';
 import {dateLabel,instantLabel,localDate,timeLabel,toLocal,toMinute} from '../time';
 import {RefusedProposal,StaleProposal} from '../types';
+import {nameOnCard} from './catalog-core';
 
 /** Bookings and enquiries: where one stands, what can be done with it now, and the commands that do it. */
 
@@ -22,6 +22,21 @@ export const bookingBy=(operations:OwnerOperations,value:string):OperationBookin
 };
 /** Payments of these providers never moved any money. */
 export const isSimulated=(booking:Pick<OperationBooking,'provider'>)=>booking.provider==='staging_mock'||booking.provider==='mock';
+/** For all the others. 0175_journey_stripe_attempts.sql refuses every payment that is not a test. Change this together with it. */
+export const TEST_MODE='Today payments through a provider work only in its test mode, so no real money has moved.';
+/** What a unit is called today, with its plate or whatever else tells it from another one of the same name. */
+export async function unitNames(view:BusinessView):Promise<(id:string|null)=>string|null>{
+  const inventory=await view.inventory(),names=new Map<string|null,string|null>([[null,null]]);
+  return id=>{
+    if(!names.has(id)){
+      const unit=inventory.resources.find(item=>item.id===id);
+      names.set(id,unit?visibleText(nameOnCard(inventory,unit)):'Unknown');
+    }
+    return names.get(id)??null;
+  };
+}
+/** A booking with the name of its unit as it is shown. Commands and facts hold only the id, because it stays the same unit under a new name. */
+export const withUnit=async(view:BusinessView,booking:OperationBooking):Promise<OperationBooking>=>({...booking,resourceName:(await unitNames(view))(booking.resourceId)});
 
 // ---- In words -----------------------------------------------------------------
 
@@ -132,14 +147,17 @@ export function whyNot(booking:OperationBooking,action:OperationAction,{now,time
 // ---- Bookings: the command ---------------------------------------------------------
 
 const instant=z.iso.datetime(),reading=z.number().int().min(0).max(10000000);
+/** A free time and unit that the server offers. */
+const Place=MoveOption.omit({resourceName:true});
+export type Place=z.output<typeof Place>;
 export const BookingCommand=z.discriminatedUnion('action',[
   z.strictObject({bookingId:id,action:z.enum(['cancel','dispatch','arrive','start','checkIn','complete']),note:note.nullable()}),
   z.strictObject({bookingId:id,action:z.literal('note'),note}),
   z.strictObject({bookingId:id,action:z.literal('pickup'),at:instant,odometer:reading,maintenanceAt:reading.nullable(),note:note.nullable()}),
   z.strictObject({bookingId:id,action:z.literal('return'),at:instant,odometer:reading,note:note.nullable()}),
   // The day is not part of it: it is the day of the option, and the card shows that one.
-  z.strictObject({bookingId:id,action:z.literal('reschedule'),option:MoveOption}),
-  z.strictObject({bookingId:id,action:z.literal('extend'),periods:z.number().int().min(1).max(10000),option:MoveOption}),
+  z.strictObject({bookingId:id,action:z.literal('reschedule'),option:Place}),
+  z.strictObject({bookingId:id,action:z.literal('extend'),periods:z.number().int().min(1).max(10000),option:Place}),
 ]);
 export type BookingCommand=z.output<typeof BookingCommand>;
 
@@ -157,8 +175,8 @@ export function outcomeOf(command:BookingCommand):Partial<OperationBooking>{
       ...(command.maintenanceAt===null?{}:{maintenanceAt:command.maintenanceAt})};
     case 'return':return {state:'completed',phase:'RETURNED',actions:['note'],returnAt:command.at,endOdometer:command.odometer,odometer:command.odometer};
     case 'reschedule':case 'extend':{
-      const {start,end,resourceId,resourceName}=command.option;
-      return {start,end,resourceId,resourceName,blockedBy:undefined,...(command.action==='extend'?{periods:command.periods}:{})};
+      const {start,end,resourceId}=command.option;
+      return {start,end,resourceId,resourceName:null,blockedBy:undefined,...(command.action==='extend'?{periods:command.periods}:{})};
     }
   }
 }
@@ -181,10 +199,10 @@ export function stepsTo(booking:OperationBooking,action:OperationAction):Operati
 }
 
 /** What the card shows of the booking as it is. */
-type Stand=Pick<OperationBooking,'reference'|'state'|'phase'|'mode'|'start'|'end'|'resourceName'|'periods'|'pickupAt'|'startOdometer'|'returnAt'|
+type Stand=Pick<OperationBooking,'reference'|'state'|'phase'|'mode'|'start'|'end'|'resourceId'|'periods'|'pickupAt'|'startOdometer'|'returnAt'|
   'endOdometer'|'maintenanceAt'>&{customer:string;service:string};
-const described=(stand:Stand,zone:string):Description=>[
-  ['Status',stageOf(stand)],['Time',spanLabel(stand.start,stand.end,zone)],['Unit',stand.resourceName],['Rental periods',String(stand.periods)],
+const described=(stand:Stand,zone:string,called:(id:string|null)=>string|null):Description=>[
+  ['Status',stageOf(stand)],['Time',spanLabel(stand.start,stand.end,zone)],['Unit',called(stand.resourceId)],['Rental periods',String(stand.periods)],
   ['Picked up',stand.pickupAt&&instantLabel(stand.pickupAt,zone)],['Odometer at pickup',stand.startOdometer===null?null:km(stand.startOdometer)],
   ['Returned',stand.returnAt&&instantLabel(stand.returnAt,zone)],['Odometer at return',stand.endOdometer===null?null:km(stand.endOdometer)],
   ['Maintenance due at',stand.maintenanceAt===null?null:km(stand.maintenanceAt)],
@@ -253,25 +271,25 @@ export const bookingAction=defineKind<BookingCommand,Stand|null>({
     const operations=await view.operations(),booking=operations.bookings.find(item=>item.id===command.bookingId);
     if(!booking)return null;
     // That it is still allowed is part of what was decided. Approval compares the facts first, so this is the place to say why not.
-    const reason=whyNot(booking,command.action,operations);
+    const reason=whyNot(await withUnit(view,booking),command.action,operations);
     if(reason)throw new StaleProposal(booking.reference+': '+reason);
-    const {state,phase,mode,start,end,resourceName,periods,pickupAt,startOdometer,returnAt,endOdometer,maintenanceAt}=booking;
-    return {reference:booking.reference,customer:visibleText(booking.customer.name),service:booking.serviceName,state,phase,mode,start,end,resourceName,periods,
+    const {state,phase,mode,start,end,resourceId,periods,pickupAt,startOdometer,returnAt,endOdometer,maintenanceAt}=booking;
+    return {reference:booking.reference,customer:visibleText(booking.customer.name),service:booking.serviceName,state,phase,mode,start,end,resourceId,periods,
       pickupAt,startOdometer,returnAt,endOdometer,maintenanceAt:command.action==='pickup'||command.action==='return'?maintenanceAt:null};
   },
   async show(command,facts,view){
-    const zone=(await view.operations()).timezone,stand=facts!,move='option' in command?command.option:null;
+    const zone=(await view.operations()).timezone,called=await unitNames(view),stand=facts!,move='option' in command?command.option:null;
     const reserved=move&&(move.occupiedStart!==move.start||move.occupiedEnd!==move.end)?spanLabel(move.occupiedStart,move.occupiedEnd,zone):null;
     return {
       target:{id:command.bookingId,name:[stand.reference,stand.customer,stand.service,instantLabel(stand.start,zone)].join(' · ')},
-      changes:describeChanges(described(stand,zone),[...described({...stand,...outcomeOf(command)} as Stand,zone),
+      changes:describeChanges(described(stand,zone,called),[...described({...stand,...outcomeOf(command)} as Stand,zone,called),
         ['Kept free in the calendar',reserved],['Private note','note' in command?command.note:null]]),
     };
   },
   async refusal(view,command){
-    const operations=await view.operations(),booking=operations.bookings.find(item=>item.id===command.bookingId);
-    if(!booking)return 'There is no booking with this id. Look it up with list_bookings.';
-    const reason=whyNot(booking,command.action,operations)??await (async()=>{
+    const operations=await view.operations(),found=operations.bookings.find(item=>item.id===command.bookingId);
+    if(!found)return 'There is no booking with this id. Look it up with list_bookings.';
+    const booking=await withUnit(view,found),reason=whyNot(booking,command.action,operations)??await (async()=>{
       switch(command.action){
         case 'pickup':case 'return':return handoverProblem(view,booking,command);
         case 'complete':return isRental(booking)?inTheWay(view,booking,operations.now,false):null;
@@ -291,8 +309,8 @@ export const bookingAction=defineKind<BookingCommand,Stand|null>({
     if(command.action==='reschedule'||command.action==='extend'){
       const move=command.action==='extend'?{...target,action:command.action,periods:command.periods}
         :{...target,action:command.action,date:localDate(command.option.start,timezone)};
-      // A command holds only what can be seen, and the server wants the name of the unit back with every character.
-      const preview=await port.operations!.preview(move),option=preview.options.find(item=>same(cleanResult(item),command.option));
+      // The server wants its option back as it is, with the name of the unit in it.
+      const preview=await port.operations!.preview(move),option=preview.options.find(({start,end,resourceId})=>same([start,end,resourceId],[command.option.start,command.option.end,command.option.resourceId]));
       if(!option){
         const gone=preview.issue==='PRICE_CHANGED'||preview.issue==='PAYMENT_REQUIRED';
         // A customer in the middle of a checkout holds a time for ten minutes. The code lets the server ask for that before it gives up.
@@ -304,11 +322,11 @@ export const bookingAction=defineKind<BookingCommand,Stand|null>({
     // The product wants a field without a value to be missing, not empty.
     }else request=SaveOwnerOperation.parse(Object.fromEntries(Object.entries({...command,...target,idempotencyKey:key}).filter(([,value])=>value!==null)));
     const saved=(await port.operations!.write(request)).bookings.find(item=>item.id===booking.id)!;
-    const name=named(saved),when=spanLabel(saved.start,saved.end,timezone),unit=saved.resourceName;
+    const name=named(saved),when=spanLabel(saved.start,saved.end,timezone),{resourceName:unit}=await withUnit(view,saved);
     return {
       object:{type:'booking',id:saved.id,name:saved.reference},
       lines:[command.action==='note'?'Added a private note to '+name+'.'
-        :command.action==='cancel'?'Cancelled '+name+' ('+when+'). The time is free again.'
+        :command.action==='cancel'?'Cancelled '+name+' ('+when+').'
         :command.action==='reschedule'?'Moved '+name+' to '+when+(unit?', '+unit:'')+'.'
         :command.action==='extend'?name+' is now a rental of '+saved.periods+' periods: '+when+'.'
         :name+' is now marked as: '+stageOf(saved).toLowerCase()+'.',
@@ -316,7 +334,7 @@ export const bookingAction=defineKind<BookingCommand,Stand|null>({
       ...(command.action==='return'&&saved.maintenanceDue
         ?[(unit??'The vehicle')+' is due for maintenance and is switched off until you switch it on again.']:[])],
       ...(command.action==='cancel'&&!isSimulated(booking)?{nextStep:{open:'booking' as const,id:saved.id,
-        text:'Booking Lumin has not paid anything back. If the customer should get money back, do that at your payment provider.'}}:{}),
+        text:'Booking Lumin has not paid anything back. If the customer should get money back, do that at your payment provider. '+TEST_MODE}}:{}),
     };
   },
 });

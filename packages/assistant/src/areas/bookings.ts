@@ -5,23 +5,30 @@ import type {AreaModule} from '../kinds';
 import {fromMinor,priceLabel} from '../money';
 import {CURSOR,pageOf,waitingFor} from '../results';
 import {contactsIn,digitsOf} from '../text';
-import {addDays,dateLabel,durationLabel,instantLabel,LOCAL_DATE_TIME,localDate,toInstant,toLocal} from '../time';
+import {addDays,dateLabel,durationLabel,instantLabel,LOCAL_DATE_TIME,localDate,pause,toInstant,toLocal} from '../time';
 import {CannotPropose,defineTool,type Json,type ReadPort,type StepDraft,type ToolContext} from '../types';
 import {
   ACTION_NAMES,ACTIONS,bookingAction,bookingBy,hasGuests,isOpen,isOut,isRental,isSimulated,km,leadAction,LEAD_WORDS,linkProblem,moveProblem,
-  needsMaintenance,outcomeOf,stageOf,statusWords,stepsTo,suits,whyNot,type ActionName,type BookingCommand,type LeadCommand,
+  needsMaintenance,outcomeOf,stageOf,statusWords,stepsTo,suits,TEST_MODE,unitNames,whyNot,withUnit,
+  type ActionName,type BookingCommand,type LeadCommand,type Place,
 } from './bookings-core';
-import {composeMessages,LANGUAGES,PLACEHOLDERS,textNumber} from './messages-core';
+import {fold,frozenBookings} from './catalog-core';
+import {reminderAt} from './messages';
+import {addressOf,composeMessages,LANGUAGES,PLACEHOLDERS,textNumber} from './messages-core';
 
 /** Running the day: looking up bookings, moving and cancelling them, enquiries and sales totals. */
 
 const DAY=86400000;
-const available=(port:ReadPort)=>!!port.operations;
+const available=(port:ReadPort)=>!!port.operations&&!!port.calendar&&!!port.inventory;
 const refused=(message:string)=>({kind:'refused' as const,message});
 const BOOKING=z.string().min(1).max(200).describe('The booking: its reference, e.g. LMN-W3F8A2B1C4D5, or its id.');
+/** Without the pattern of a date, which would be longer than everything else about the field. */
+const Day=z.string().refine(value=>CalendarDate.safeParse(value).success,'Write it as YYYY-MM-DD.');
 const weekday=(date:string)=>dateLabel(date).slice(0,3);
 const quoted=(name:string)=>'"'+name+'"';
 const oneLine=(text:string|undefined)=>text?.replace(/\s+/g,' ').trim()||null;
+/** `#3, #4 and #5`. */
+const numbersOf=(proposals:readonly {number:number}[])=>proposals.map(({number})=>'#'+number).join(', ').replace(/, ([^,]*)$/,' and $1');
 /** The first moment of a day in the clock of the business. In some countries the clock change skips midnight. */
 const dayStart=(date:string,zone:string)=>Date.parse(toInstant(date+'T00:00',zone)??toInstant(date+'T01:00',zone)??date+'T00:00:00Z');
 /** Tells whether a moment lies in these days. They are worked out once, because finding the day of thousands of bookings takes long. */
@@ -50,19 +57,29 @@ function waitingOn(context:ToolContext,id:string,kind=''){
 }
 /** A waiting proposal has already changed the same thing. "It is already cancelled" would be wrong: nothing has happened yet. */
 function waitsAlready(context:ToolContext,id:string,what:string,kind:'bookings.'|'leads.'):CannotPropose{
-  const found=waitingOn(context,id,kind).waitingForApproval??[],numbers=found.map(({number})=>'#'+number).join(' and ');
+  const found=waitingOn(context,id,kind).waitingForApproval??[],numbers=numbersOf(found);
   const ref=found.length===1&&context.waiting.find(proposal=>proposal.number===found[0]!.number)?.ref;
   return new CannotPropose('Nothing has happened to '+what+' yet, but a change to it already waits for the owner: '+numbers+'. '+
     'The owner approves it with the button on the card. If something else is wanted instead, '+
     (ref?'propose that with the ref '+ref+', which replaces it.':'take '+numbers+' back with withdraw_proposal first.'));
 }
 
+/** Letters that are no other letter with an accent. */
+const LETTERS:Partial<Record<string,string>>={ß:'ss',ø:'o',ł:'l',đ:'d',æ:'ae',œ:'oe',ı:'i'};
+/** A name the way somebody types it in a hurry: small, without accents and apostrophes, with single spaces. */
+const typed=(text:string)=>visibleText(text).normalize('NFKD').replace(/[\p{M}'’]/gu,'').toLowerCase().replace(/[ßøłđæœı]/g,letter=>LETTERS[letter]!).replace(/\s+/g,' ').trim();
+const wordsOf=(text:string)=>text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** Finds people by name, and by their contact details only when the owner lets the assistant see them. */
-function searchFor(context:ToolContext,search:string|undefined){
-  const words=search?.trim().toLowerCase()??'',digits=/[a-z@]/.test(words)?'':digitsOf(words).replace(/^0+/,'');
+function searchFor(context:ToolContext,search=''){
+  const wanted=typed(search),words=wordsOf(wanted),digits=/[a-z@]/.test(wanted)?'':digitsOf(wanted).replace(/^0+/,'');
   const visible=(value:string|null)=>value!==null&&context.contact(value)===value?value:null;
-  return (names:readonly (string|null)[],person:{email:string;phone:string|null})=>!words||
-    [...names,visible(person.email)].some(name=>name&&visibleText(name).toLowerCase().includes(words))||
+  // Either all of it as it stands, or each word at the beginning of one: "Lopez, Maria" is Maria Lopez, and "Crew 1" is not a reference with a 1 in it.
+  const fits=(name:string)=>{
+    const own=wordsOf(name);
+    return name.includes(wanted)||words.length>0&&words.every(word=>own.some(item=>item.startsWith(word)));
+  };
+  return (names:readonly (string|null)[],person:{email:string;phone:string|null})=>!wanted||
+    [...names,visible(person.email)].some(name=>name&&fits(typed(name)))||
     digits.length>=5&&digitsOf(visible(person.phone)??'').includes(digits);
 }
 /** Says why somebody may not be found although they exist. */
@@ -89,15 +106,15 @@ function statusOf(booking:OperationBooking,now:string):Exclude<(typeof STATUSES)
 }
 const listBookings=defineTool({
   name:'list_bookings',area:'bookings',access:'read',available,
-  description:'Lists bookings with counts by status: what is on today, who comes in a period, or the bookings of one person, service or unit. '+
-    'Without a status it shows the upcoming ones, the next one first, and `counts` tells whether there are others. '+
-    'Use get_booking for everything about one booking and get_sales for totals, never add up this list yourself.',
+  description:'Lists bookings with counts by status, and for tours the guests by status: what is on today, who comes in a period, or the bookings of one '+
+    'person, service or unit. Without a status it shows the upcoming ones, the next one first, and `counts` tells whether there are others. '+
+    'A `unit` can be one name for several crews. Use get_booking for everything about one booking and get_sales for money, never add up this list yourself.',
   input:z.strictObject({
     search:z.string().min(1).max(200).optional()
       .describe('Part of a customer\'s name, a reference, or the name of a unit such as "Crew 1".'+SEARCH_HELP),
-    from:CalendarDate.optional().describe('First day, by the start of the booking, e.g. 2026-12-24.'),
-    to:CalendarDate.optional().describe('Last day, included, e.g. 2026-12-31.'),
-    status:z.enum(STATUSES).optional().describe('upcoming (default): not begun yet. today: everything that takes place today. '+
+    from:Day.optional().describe('First day, by the start of the booking, e.g. 2026-12-24.'),
+    to:Day.optional().describe('Last day, included, e.g. 2026-12-31.'),
+    status:z.enum(STATUSES).optional().describe('upcoming (default): not begun yet, right for tomorrow or any later day. today: everything that takes place today. '+
       'in_progress: begun and not finished. left_open: its time is over, but nobody marked it as begun or finished. completed, cancelled, refunded, or all.'),
     service_id:z.guid().optional().describe('Only this service, with its id from get_catalog.'),
     cursor:CURSOR,
@@ -107,28 +124,34 @@ const listBookings=defineTool({
     if(input.from&&input.to&&input.from>input.to)return refused('`from` has to be on or before `to`.');
     const operations=await context.business.operations(),{timezone:zone,now}=operations,today=localDate(now,zone);
     const status=input.status??'upcoming',found=searchFor(context,input.search),within=inDays(input.from,input.to,zone);
-    const morning=dayStart(today,zone),midnight=dayStart(addDays(today,1),zone);
+    const called=await unitNames(context.business),morning=dayStart(today,zone),midnight=dayStart(addDays(today,1),zone);
     const isToday=(booking:OperationBooking)=>Date.parse(booking.start)<midnight&&(isOut(booking)||Date.parse(booking.end)>morning);
     const chosen=operations.bookings.filter(booking=>(!input.service_id||booking.serviceId===input.service_id)&&within(booking.start)&&
-      found([booking.customer.name,booking.reference,booking.resourceName],booking.customer)&&(status!=='today'||isToday(booking)))
+      (!input.search||found([booking.customer.name,booking.reference,called(booking.resourceId)],booking.customer))&&(status!=='today'||isToday(booking)))
       .map(booking=>({booking,is:statusOf(booking,now),start:Date.parse(booking.start)}));
-    const counts:Record<string,number>={};
-    for(const {is} of chosen)counts[is]=(counts[is]??0)+1;
+    const counts:Record<string,number>={},guests:Record<string,number>={};
+    for(const {booking,is} of chosen){
+      counts[is]=(counts[is]??0)+1;
+      if(hasGuests(booking))guests[is]=(guests[is]??0)+booking.quantity;
+    }
     // What is still to come begins with the next one, what is over with the latest one. A day is read from morning to evening.
     const isOver=({is}:(typeof chosen)[number])=>status!=='today'&&is!=='upcoming'&&is!=='in_progress';
     const rows=chosen.filter(({booking,is})=>status==='all'||(status==='today'?booking.state==='confirmed'||booking.state==='completed':is===status))
       .sort((a,b)=>Number(isOver(a))-Number(isOver(b))||(a.start-b.start)*(isOver(a)?-1:1)||a.booking.reference.localeCompare(b.booking.reference));
-    const {page,position}=pageInWords(rows,input.cursor,({booking})=>({
-      id:booking.id,reference:booking.reference,customer:context.guest(booking.customer.name,80),service:booking.serviceName,
-      day:weekday(localDate(booking.start,zone)),start:toLocal(booking.start,zone),end:toLocal(booking.end,zone),status:statusWords(booking,now),
-      ...(booking.resourceName?{unit:booking.resourceName}:{}),...(hasGuests(booking)?{guests:booking.quantity}:{}),
-      price:fromMinor(booking.pricing.total.amount,booking.pricing.total.currency),...(isSimulated(booking)?{simulatedPayment:true}:{}),
-    }));
+    const {page,position}=pageInWords(rows,input.cursor,({booking})=>{
+      const unit=called(booking.resourceId);
+      return {id:booking.id,reference:booking.reference,customer:context.guest(booking.customer.name,80),service:booking.serviceName,
+        day:weekday(localDate(booking.start,zone)),start:toLocal(booking.start,zone),end:toLocal(booking.end,zone),status:statusWords({...booking,resourceName:unit},now),
+        ...(unit?{unit}:{}),...(hasGuests(booking)?{guests:booking.quantity}:{}),
+        // Where a crew has to go. A tour or a rental begins at a place of the business.
+        ...(booking.location&&!hasGuests(booking)&&!isRental(booking)?{place:context.guest(booking.location,120)}:{}),
+        price:fromMinor(booking.pricing.total.amount,booking.pricing.total.currency),...(isSimulated(booking)?{simulatedPayment:true}:{})};
+    });
     const older=input.service_id||!input.search&&!input.from&&!input.to?[]:olderBookings(operations)
       .filter(booking=>within(booking.start)&&found([booking.customer.name,booking.reference],booking.customer))
       .sort((a,b)=>Date.parse(b.start)-Date.parse(a.start));
     return {kind:'result',data:{
-      status,counts,...(rows[0]?{currency:rows[0].booking.pricing.total.currency}:{}),bookings:page,...position,...hiddenContacts(context,input.search),
+      status,counts,...(Object.keys(guests).length?{guests}:{}),...(rows[0]?{currency:rows[0].booking.pricing.total.currency}:{}),bookings:page,...position,...hiddenContacts(context,input.search),
       ...(older.length?{olderBookings:{total:older.length,
         note:'Not made on the website. More about them is only on the Bookings screen, under Earlier bookings.',
         latest:older.slice(0,5).map(booking=>({reference:booking.reference,customer:context.guest(booking.customer.name,80),
@@ -178,12 +201,14 @@ const getBooking=defineTool({
   input:z.strictObject({booking:BOOKING}),
   label:()=>'Opening a booking',
   async run(input,context){
-    const operations=await context.business.operations(),booking=oneBooking(operations,input.booking),{timezone:zone,now}=operations;
+    const operations=await context.business.operations(),booking=await withUnit(context.business,oneBooking(operations,input.booking)),{timezone:zone,now}=operations;
     const {pricing,customer,resourceName:unit,paymentState}=booking,deposit=pricing.deposit.amount;
     const money=(amount:number)=>fromMinor(amount,pricing.total.currency),local=(value:string)=>toLocal(value,zone);
     const slot=(value:{start:string;resource:string|null})=>[local(value.start),value.resource].filter(Boolean).join(', ');
-    const events=booking.history.filter(event=>EVENTS[event.action]).reverse().map(event=>({at:local(event.at),what:EVENTS[event.action]!,
-      ...(event.previous&&event.next?{from:slot(event.previous),to:slot(event.next)}:{}),...(event.note?{privateNote:context.guest(event.note,300)}:{})}));
+    const events=booking.history.filter(event=>EVENTS[event.action]).reverse().map(({at,action,previous,next,note})=>({at:local(at),what:EVENTS[action]!,
+      // A longer rental begins when it did, so only its end tells what has changed.
+      ...(previous&&next?action==='extend'?{from:local(previous.end),to:local(next.end)}:{from:slot(previous),to:slot(next)}:{}),
+      ...(note?{privateNote:context.guest(note,300)}:{})}));
     // The latest ones, told in their order.
     const {rows:latest}=pageOf(events,{size:20,characters:6000});
     return {kind:'result',data:{
@@ -202,7 +227,7 @@ const getBooking=defineTool({
       },
       payment:{
         paid:money(booking.paid),...(deposit?{includesDeposit:true}:{}),state:PAYMENTS[paymentState]??paymentState,
-        ...(isSimulated(booking)?{simulated:'A test payment. No real money moved.'}:{}),
+        ...(isSimulated(booking)?{simulated:'A test payment. No real money moved.'}:{testMode:TEST_MODE}),
         ...(paymentState==='succeeded'?{}:{note:'`paid` is what was paid at first. It does not go down when money is given back.'}),
       },
       ...handoverOf(booking,local),...(booking.blockedBy?{unitStillOutOn:booking.blockedBy}:{}),
@@ -216,24 +241,42 @@ const getBooking=defineTool({
 
 // ---- Moving and changing ----------------------------------------------------------------
 
-/** Why this start is not offered to a booking, or null when that cannot be said. */
-async function whyClosed(context:ToolContext,booking:OperationBooking,start:string|null):Promise<string|null>{
-  const {calendar}=context.port,{timezone}=await context.business.operations();
-  if(!calendar||!start)return null;
-  const shown=await context.business.calendar(localDate(start,timezone),isRental(booking)?7:1);
-  // The booking itself is not in its way.
-  return calendar.obstacle({...shown,events:shown.events.filter(event=>event.bookingId!==booking.id)},
-    {serviceId:booking.serviceId,start,periods:booking.periods,quantity:booking.quantity,resourceId:null});
+/** What can open or take a time before the owner has decided on it. */
+const waitingForTimes=(context:ToolContext)=>waitingFor(context,'calendar.','inventory.','bookings.');
+/**
+ * Why a booking cannot begin at this time, or null when nothing in the calendar is in the way. The booking itself never is.
+ * `later` asks about the time after everything that waits is approved. The planned calendar has the hours, closures and units
+ * of then, and the bookings that move are put into it here, because a calendar has no bookings of other days.
+ */
+async function obstacleTo(context:ToolContext,booking:OperationBooking,start:string,{later=false,resourceId=null}:{later?:boolean;resourceId?:string|null}={}):Promise<string|null>{
+  const view=later?context.planned:context.business,{bookings,timezone}=await view.operations(),called=await unitNames(view);
+  const {events,inventory,...rest}=await view.calendar(localDate(start,timezone),isRental(booking)?7:1);
+  // The reason can name a unit, and another one can have the same name.
+  const resources=inventory.resources.map(unit=>resourceId&&unit.id!==resourceId?unit:{...unit,name:called(unit.id)!});
+  const gone=new Set([booking.id]),moves=new Map<string,Place>();
+  if(later)for(const {kind,command} of context.waiting.flatMap(({steps})=>steps))if(kind==='bookings.action'){
+    const {bookingId,action,option}=command as {bookingId:string;action:string;option?:Place};
+    if(option||action==='cancel')gone.add(bookingId);
+    if(option)moves.set(bookingId,option);
+  }
+  const moved=bookings.filter(({id,state})=>id!==booking.id&&state==='confirmed'&&moves.has(id)).flatMap(({id,serviceId,serviceName,mode,quantity})=>{
+    const to=moves.get(id)!,event={bookingId:id,serviceId,label:serviceName,quantity:mode==='SCHEDULED_CAPACITY'?quantity:1};
+    return [{...event,id:'booking:'+id,kind:'confirmed' as const,resourceId:null,start:to.start,end:to.end},
+      ...(to.resourceId?[{...event,id:'allocation:'+id,kind:'assignment' as const,resourceId:to.resourceId,start:to.occupiedStart,end:to.occupiedEnd}]:[])];
+  });
+  await pause();
+  return context.port.calendar!.obstacle({...rest,inventory:{...inventory,resources},events:[...events.filter(({bookingId})=>!bookingId||!gone.has(bookingId)),...moved]},
+    {serviceId:booking.serviceId,start,periods:booking.periods,quantity:booking.quantity,resourceId});
 }
 const periodsProblem=(booking:OperationBooking,periods:number)=>periods>booking.periods&&periods<=booking.maxPeriods?null
   :'This rental has '+booking.periods+' periods now. `periods` is the new total, so it has to be more than that and at most '+booking.maxPeriods+'.';
 const TIMES_SHOWN=50;
 /** The free start times of one day. Units are named only where it would be another one than now. */
-function dayOf(options:readonly MoveOption[],booking:OperationBooking,date:string,zone:string){
+function dayOf(options:readonly MoveOption[],booking:OperationBooking,date:string,zone:string,called:(id:string|null)=>string|null){
   const free=new Map<string,MoveOption[]>(),times:string[]=[],others=new Map<string,{units:string[];times:string[]}>();
   for(const option of options)free.set(option.start,[...free.get(option.start)??[],option]);
   for(const [start,choices] of [...free].slice(0,TIMES_SHOWN)){
-    const local=toLocal(start,zone),units=choices.flatMap(option=>option.resourceName??[]).slice(0,12),key=units.join('\n');
+    const local=toLocal(start,zone),units=choices.slice(0,12).flatMap(option=>called(option.resourceId)??[]),key=units.join('\n');
     if(choices.some(option=>option.resourceId===booking.resourceId))times.push(local);
     else others.set(key,{units,times:[...others.get(key)?.times??[],local]});
   }
@@ -243,36 +286,37 @@ function dayOf(options:readonly MoveOption[],booking:OperationBooking,date:strin
 }
 const findNewTimes=defineTool({
   name:'find_new_times',area:'bookings',access:'read',available,
-  description:'Shows when one booking could take place instead, or whether a rental can be made longer. '+
-    'It takes the length, the guests, breaks, opening hours and all other bookings into account. '+
-    'Use it before propose_booking_action with move or extend, because only free times are accepted. '+
+  description:'Shows when one booking could take place instead, or whether a rental can be made longer, with its length and guests, breaks, opening hours '+
+    'and all other bookings taken into account. Every call looks at one booking alone and at the business as it is now, so give each of several bookings '+
+    'a time of its own. Use it before propose_booking_action with move or extend, because only free times are accepted. '+
     'To look for a time for a new customer use check_availability.',
   input:z.strictObject({
     booking:BOOKING,
-    dates:z.array(CalendarDate).min(1).max(5).optional()
+    dates:z.array(Day).min(1).max(5).optional()
       .describe('For a move: the days to look at, e.g. ["2026-12-28","2026-12-29"]. The present day works too, for another time or unit.'),
     periods:z.number().int().min(1).max(10000).optional().describe('For a longer rental: the new total number of periods, e.g. 5 when 3 days become 5.'),
   }),
   label:()=>'Looking for free times',
   async run(input,context){
     if(!input.dates===!input.periods)return refused('Give either `dates` to move the booking or `periods` to make a rental longer.');
-    const operations=await context.business.operations(),booking=oneBooking(operations,input.booking),{reference}=booking,zone=operations.timezone;
+    const operations=await context.business.operations(),booking=await withUnit(context.business,oneBooking(operations,input.booking)),{reference}=booking,zone=operations.timezone;
     const action=input.periods?'extend':'reschedule',target={bookingId:booking.id,revision:booking.revision},local=(value:string)=>toLocal(value,zone);
     const problem=whyNot(booking,action,operations)??(input.periods?periodsProblem(booking,input.periods):null);
     if(problem)return refused(reference+': '+problem);
     const about={booking:reference,now:{start:local(booking.start),end:local(booking.end),...(booking.resourceName?{unit:booking.resourceName}:{})}};
-    const waiting=waitingOn(context,booking.id),impossible=(why:string)=>({kind:'result' as const,data:{...about,possible:false,why,...waiting}});
+    const waiting=waitingForTimes(context),impossible=(why:string)=>({kind:'result' as const,data:{...about,possible:false,why,...waiting}});
     if(input.periods){
       const preview=await context.port.operations!.preview({...target,action:'extend',periods:input.periods}),[option]=preview.options;
       return option?{kind:'result',data:{...about,possible:true,newEnd:local(option.end),...waiting}}:impossible(moveProblem(action,preview));
     }
-    const days:Json[]=[];
+    const days:Json[]=[],called=await unitNames(context.business);
     for(const date of new Set(input.dates)){
       const preview=await context.port.operations!.preview({...target,action:'reschedule',date});
       // The same for every day, so there is no need to look any further.
       if(preview.issue==='PRICE_CHANGED')return impossible(moveProblem(action,preview));
-      days.push(preview.options.length?dayOf(preview.options,booking,date,zone):{date,day:weekday(date),nothingFree:
-        await whyClosed(context,booking,toInstant(date+local(booking.start).slice(10),zone))??moveProblem(action,preview)});
+      const same=toInstant(date+local(booking.start).slice(10),zone);
+      days.push(preview.options.length?dayOf(preview.options,booking,date,zone,called):{date,day:weekday(date),nothingFree:
+        same&&await obstacleTo(context,booking,same)||moveProblem(action,preview)});
     }
     return {kind:'result',data:{...about,days,...waiting}};
   },
@@ -280,11 +324,11 @@ const findNewTimes=defineTool({
 
 const LOCAL_TIME_HELP='Write it like 2026-12-28T10:00.';
 const TellCustomer=z.strictObject({
-  channel:z.enum(['email','sms']).describe('email or sms.'),
+  channel:z.enum(['email','sms']),
   subject:z.string().max(200).optional().describe('Subject of an email. A text has none.'),
   text:z.string().max(5000).describe('The message in the language of the customer, about the booking as it will be afterwards. '+
-    'Use '+PLACEHOLDERS.map(name=>'{{'+name+'}}').join(', ')+' for the details. '+
-    'Write {{slotDate}} instead of today or tomorrow, because the card can be approved later. Name and phone number of the business are added.'),
+    'Use '+PLACEHOLDERS.map(name=>'{{'+name+'}}').join(', ')+' for the details. Date and time are the start, so write the end of a rental yourself. '+
+    'Write {{slotDate}} instead of today or tomorrow, because the card can be approved later. The server adds the same as in propose_message.'),
   language:z.enum(LANGUAGES).describe('The language you write in. Dates and added words follow it.'),
 });
 const ActionInput=z.strictObject({
@@ -293,18 +337,19 @@ const ActionInput=z.strictObject({
     'on_the_way, arrived, start and complete for visits and jobs; check_in and complete for guests and for rented units without an odometer; '+
     'pickup and return for vehicles (odometer).'),
   new_start:z.string().regex(LOCAL_DATE_TIME,LOCAL_TIME_HELP).optional().describe('For move: one of the times from find_new_times, e.g. 2026-12-28T10:00.'),
-  unit:z.string().min(1).max(200).optional().describe('For move: the name of the unit when several are free then. '+
+  unit:z.string().min(1).max(200).optional().describe('For move: the unit when several are free then, by its name as in find_new_times, its plate or its id. '+
     'Leave out to keep the present one if it is free. With the present time as new_start only the unit changes.'),
   periods:z.number().int().min(1).max(10000).optional().describe('For extend: the new total number of rental periods, e.g. 5 when 3 days become 5.'),
   note:z.string().max(2000).optional().describe('The text for note. For all other actions except move and extend an optional private note, '+
-    'e.g. the reason. Customers never see it.'),
+    'e.g. the reason. Customers never see it, and it cannot be changed or deleted later.'),
   time:z.string().regex(LOCAL_DATE_TIME,LOCAL_TIME_HELP).optional()
     .describe('For pickup and return: when it happened, e.g. 2026-12-28T10:05. Leave out for right now.'),
-  odometer:z.number().int().min(0).max(10000000).optional().describe('For pickup and return: the reading in whole kilometres, e.g. 45230.'),
+  odometer:z.number().int().min(0).max(10000000).optional().describe('For pickup and return: the reading in whole kilometres, e.g. 45230. '+
+    'In the United States owners mostly mean miles: multiply by 1.609, or ask.'),
   maintenance_at:z.number().int().min(0).max(10000000).optional().describe('For pickup, optional: the reading at which the vehicle needs maintenance, '+
     'e.g. 50000. The return that reaches it takes the vehicle out of service.'),
-  tell_customer:TellCustomer.optional().describe('A message to the customer about this change. It is part of the same proposal, '+
-    'so it is sent only if the change happens. Leave it out when the owner has not asked for one.'),
+  tell_customer:TellCustomer.optional().describe('A message to the customer about this change, sent only if the change happens. '+
+    'Leave it out when the owner has not asked for one.'),
 });
 type ActionInput=z.output<typeof ActionInput>;
 /** Which fields go with which actions. Anything else in a call is a mistake that must not go unnoticed. */
@@ -322,45 +367,70 @@ function fieldsProblem(input:ActionInput):string|null{
   return need&&input[need]===undefined?'`'+need+'` is missing. '+action+' needs it.':null;
 }
 
-const nameOf=({resourceName}:{resourceName:string|null})=>visibleText(resourceName??'').trim().toLowerCase();
 const isSamePlace=(a:OperationBooking,b:OperationBooking)=>a.start===b.start&&a.resourceId===b.resourceId;
+/** Waiting changes of its service after which the server no longer moves this booking, because the bill that was paid would come out differently. */
+async function frozenBy(context:ToolContext,booking:OperationBooking):Promise<string>{
+  const found=context.waiting.filter(({steps})=>steps.some(({kind,command})=>kind==='inventory.service'&&(command as {id?:string|null}).id===booking.serviceId));
+  if(!found.length)return '';
+  const [before,after]=[await context.business.inventory(),await context.planned.inventory()].map(({services})=>services.find(item=>item.id===booking.serviceId)!);
+  return (await frozenBookings(context.business,before!,after!)).some(({id})=>id===booking.id)?numbersOf(found):'';
+}
 /**
- * The one option of the server for the wished time and unit. Refuses with the
- * reason when there is none. The server knows the booking only as it is now
- * (`present`), `booking` is what it will be once everything that waits is approved.
+ * The free time and unit that was asked for. Refuses with the reason when there
+ * is none, now or once everything that waits is approved. The server knows the
+ * booking only as it is now (`present`), `booking` is what it will be then.
  */
-async function optionFor(context:ToolContext,input:ActionInput,present:OperationBooking,booking:OperationBooking,zone:string):Promise<MoveOption>{
+async function optionFor(context:ToolContext,input:ActionInput,present:OperationBooking,booking:OperationBooking,zone:string):Promise<Place>{
   const operations=context.port.operations!,target={bookingId:present.id,revision:present.revision},moved=!isSamePlace(present,booking);
   const refuse=(reason:string):never=>{throw new CannotPropose(present.reference+': '+reason);};
+  const waits=numbersOf(waitingForTimes(context).waitingForApproval??[]),frozen=await frozenBy(context,present);
+  if(frozen)refuse('Once the owner has approved '+frozen+', it can no longer be moved or made longer, because its service then differs from what the customer '+
+    'has paid for. Take '+frozen+' back with withdraw_proposal, propose this first, and then the same change again.');
+  /** Of these units, all free now at the same time, the first one that is still free then. */
+  async function lasting(options:readonly MoveOption[],periods:number):Promise<Place>{
+    const reasons=new Set<string>();
+    for(const {resourceName:_,...place} of options){
+      const why=waits?await obstacleTo(context,{...present,periods},place.start,{later:true,resourceId:place.resourceId}):null;
+      if(!why)return place;
+      reasons.add(why);
+    }
+    return refuse('This is possible now, but not after what already waits for the owner ('+waits+'): '+
+      (reasons.size>1?'None of the units that are free now is free then.':[...reasons][0])+
+      ' Choose something else, or take what is in the way back with withdraw_proposal first.');
+  }
   // Its times would be wrong for a booking that a waiting proposal makes longer or moves first.
   if(booking.periods!==present.periods||input.action==='extend'&&moved)throw waitsAlready(context,present.id,present.reference,'bookings.');
   if(input.action==='extend'){
     const problem=periodsProblem(booking,input.periods!);
     if(problem)refuse(problem);
     const preview=await operations.preview({...target,action:'extend',periods:input.periods});
-    return preview.options[0]??refuse(moveProblem('extend',preview));
+    return preview.options.length?lasting(preview.options,input.periods!):refuse(moveProblem('extend',preview));
   }
   const start=toInstant(input.new_start!,zone)??
     refuse('The clock is changed at '+input.new_start+', so this time does not exist or exists twice. Choose another one.');
   const preview=await operations.preview({...target,action:'reschedule',date:input.new_start!.slice(0,10)});
   if(preview.issue==='PRICE_CHANGED')refuse(moveProblem('reschedule',preview));
-  const free=preview.options.filter(option=>option.start===start),wanted=input.unit?.trim().toLowerCase();
-  const units=free.flatMap(option=>option.resourceName??[]).slice(0,12).join(', ')||'no other unit';
-  const isThere=(item:OperationBooking)=>start===item.start&&(!wanted||nameOf(item)===wanted);
+  const wanted=fold(input.unit??''),called=await unitNames(context.business),soon=await unitNames(context.planned),{resources}=await context.business.inventory();
+  /** A unit answers to its id, to its plate and to its name, with or without the plate, also to one that waits for approval. */
+  const isWanted=(id:string|null)=>{
+    const unit=wanted?resources.find(item=>item.id===id):undefined;
+    return !wanted||id===wanted||!!unit&&[unit.name,unit.vehicle?.plate??'',called(id)!,soon(id)!].some(name=>fold(visibleText(name))===wanted);
+  };
+  const options=preview.options.filter(option=>option.start===start),units=options.slice(0,12).flatMap(option=>called(option.resourceId)??[]).join(', ')||'no other unit';
+  const isThere=(item:OperationBooking)=>start===item.start&&isWanted(item.resourceId);
   if(moved&&(isThere(booking)||isThere(present)))throw waitsAlready(context,present.id,present.reference,'bookings.');
   if(isThere(booking))refuse('It already begins then. Choose another time, or give `unit` to change only the unit. Free then: '+units+'.');
-  if(!free.length){
-    const others=[...new Set(preview.options.map(option=>toLocal(option.start,zone).slice(11)))].slice(0,30).join(', ');
-    const why=others?'Possible on that day: '+others+'.'
-      :(await whyClosed(context,present,start)??moveProblem('reschedule',preview))+' Try other days with find_new_times.';
-    refuse(instantLabel(start,zone)+' is not possible. '+why+(waitingFor(context,'bookings.').waitingForApproval
-      ?' What a waiting proposal will free can be used once the owner has approved it.':''));
-  }
-  const chosen=wanted?free.find(option=>nameOf(option)===wanted||option.resourceId===wanted)
-    :free.find(option=>option.resourceId===booking.resourceId)??free[0];
-  return chosen??refuse(quoted(input.unit!)+' is not free then. Free at that time: '+units+'.');
+  const chosen=options.filter(option=>isWanted(option.resourceId)).sort((a,b)=>Number(b.resourceId===booking.resourceId)-Number(a.resourceId===booking.resourceId));
+  if(chosen.length)return lasting(chosen,present.periods);
+  // Of the unit that was asked for, if there is one. That another one is free then does not explain it.
+  const resourceId=wanted&&resources.find(({id})=>isWanted(id))?.id||null,why=await obstacleTo(context,present,start,{resourceId});
+  const opens=why&&waits&&!await obstacleTo(context,present,start,{later:true,resourceId})?' yet, but will be once the owner has approved '+waits:'';
+  if(options.length||resourceId&&start===booking.start)refuse(quoted(input.unit!)+' is not free then'+opens+'. '+(resourceId&&why?why+' ':'')+'Free at that time: '+units+'.');
+  const others=[...new Set(preview.options.map(option=>toLocal(option.start,zone).slice(11)))].slice(0,30).join(', ');
+  return refuse(instantLabel(start,zone)+' is not possible'+opens+'. '+
+    (others?'Possible on that day: '+others+'.':(why??moveProblem('reschedule',preview))+(opens?'':' Try other days with find_new_times.')));
 }
-function commandFor(input:ActionInput,bookingId:string,at:string,note:string|null,option:MoveOption|null):BookingCommand{
+function commandFor(input:ActionInput,bookingId:string,at:string,note:string|null,option:Place|null):BookingCommand{
   const [action]=ACTIONS[input.action];
   switch(action){
     case 'reschedule':return {bookingId,action,option:option!};
@@ -374,7 +444,7 @@ function commandFor(input:ActionInput,bookingId:string,at:string,note:string|nul
 /** Published forms that stop working when this unit is taken out of service, by whether they can be published without it. */
 async function formsWithout(context:ToolContext,unitId:string|null):Promise<{again:string[];waiting:string[]}>{
   const forms={again:[] as string[],waiting:[] as string[]};
-  if(!context.port.snapshot||!context.port.inventory)return forms;
+  if(!context.port.snapshot)return forms;
   const {services,resources}=await context.planned.inventory(),unit=resources.find(item=>item.id===unitId);
   for(const service of services){
     const uses=unit&&(service.resourceId===unit.id||service.categoryId!==null&&service.categoryId===unit.categoryId);
@@ -387,25 +457,25 @@ async function formsWithout(context:ToolContext,unitId:string|null):Promise<{aga
 interface Effects {title:string;consequences:string[];warnings:string[];next?:string}
 /** What the changes on the card do not say. */
 async function effectsOf(context:ToolContext,input:ActionInput,booking:OperationBooking,command:BookingCommand,zone:string):Promise<Effects>{
-  const {reference}=booking,unit=booking.resourceName??'the unit',stage=stageOf({...booking,...outcomeOf(command)} as OperationBooking);
+  const {reference,resourceName}=booking,unit=resourceName??'the unit',stage=stageOf({...booking,...outcomeOf(command)} as OperationBooking);
   const paidAsIs='Price and payment stay as they are.';
   switch(input.action){
     case 'cancel':{
       const paid=priceLabel(booking.paid,booking.pricing.total.currency);
       return {title:'Cancel booking '+reference,warnings:[],consequences:[
-        'The time'+(booking.resourceName?' and the unit are':' is')+' free again for other customers.',
+        // Whether anybody else can have it now is another question: a car can still be out, and a tour leaves with the others.
+        'The booking no longer takes up '+(booking.mode==='SCHEDULED_CAPACITY'?'its places':'its time'+(resourceName?' or '+quoted(resourceName):''))+'.',
         'Nothing is paid back automatically. '+(isSimulated(booking)?'The payment of '+paid+' was only simulated, so no real money is involved.'
-          :isPartlyPaidBack(booking)?'The customer paid '+paid+', and part of it was already paid back. Only your payment provider shows how much. If they should get more, do that there after cancelling here.'
-          :'The customer paid '+paid+'. If they should get money back, do that at your payment provider after cancelling here.'),
+          :(isPartlyPaidBack(booking)?'The customer paid '+paid+', and part of it was already paid back. Only your payment provider shows how much. If they should get more, do that there after cancelling here.'
+          :'The customer paid '+paid+'. If they should get money back, do that at your payment provider after cancelling here.')+' '+TEST_MODE),
         'A cancelled booking cannot be brought back. The customer would have to book again.']};
     }
     case 'move':{
-      const {start,resourceId,resourceName}=(command as Extract<BookingCommand,{option:MoveOption}>).option,to=instantLabel(start,zone);
+      const {start,resourceId}=(command as Extract<BookingCommand,{option:Place}>).option,to=instantLabel(start,zone),next=(await unitNames(context.planned))(resourceId);
       const sameTime=start===booking.start;
-      return {title:'Move booking '+reference+' to '+(sameTime?resourceName:to),warnings:[],consequences:[
-        sameTime?'The time stays '+to+'. '+unit+' is free again then.'
-          :'It moves from '+instantLabel(booking.start,zone)+' to '+to+'. The old time is free again for other customers.',
-        ...(!input.unit&&resourceId!==booking.resourceId?[unit+' is not free then, so '+resourceName+' takes over.']:[]),paidAsIs]};
+      return {title:'Move booking '+reference+' to '+(sameTime?next:to),warnings:[],consequences:[
+        sameTime?'The time stays '+to+'. The booking no longer takes up '+quoted(unit)+'.':'It moves from '+instantLabel(booking.start,zone)+' to '+to+' and gives up the old time.',
+        ...(!input.unit&&resourceId!==booking.resourceId?[unit+' is not free then, so '+next+' takes over.']:[]),paidAsIs]};
     }
     case 'extend':return {title:'Make rental '+reference+' longer, until '+instantLabel(outcomeOf(command).end!,zone),warnings:[],
       consequences:[unit+' is kept for this customer until then. '+paidAsIs]};
@@ -429,6 +499,25 @@ async function effectsOf(context:ToolContext,input:ActionInput,booking:Operation
     default:return {title:'Mark booking '+reference+' as '+stage.toLowerCase(),warnings:[],consequences:['The booking shows as '+quoted(stage)+'.']};
   }
 }
+/** When the reminders that are switched on go out for this booking and until when they still can, the first one first. Null when that cannot be seen. */
+async function remindersFor(context:ToolContext,booking:OperationBooking,now:number):Promise<{at:number;until:number}[]|null>{
+  const port=context.port.messages,times:{at:number;until:number}[]=[];
+  if(!port||!context.port.notifications)return times;
+  // Whether that card is approved, and whether before this one, is open.
+  if(waitingFor(context,'messages.automatic').waitingForApproval)return null;
+  // The database does not open settings that were saved for another time zone, but goes on using them.
+  const saved=await context.planned.notifications().catch(error=>{if((error as {code?:unknown}).code==='NOT_AVAILABLE')return undefined;throw error;});
+  if(!saved)return saved===undefined?null:times;
+  for(const channel of ['email','sms'] as const){
+    const address=addressOf(booking.customer,channel);
+    if(!address||port.status()[channel]!=='connected'||channel==='sms'&&!port.smsAllowed(address)||(await port.suppressed(channel,[address])).length)continue;
+    times.push(...saved.config.reminders.flatMap(({offsetMinutes,channels})=>{
+      const at=channels.includes(channel)?reminderAt(booking,offsetMinutes,now):null;
+      return at===null?[]:[{at,until:at+Math.min(120,offsetMinutes)*60000}];
+    }));
+  }
+  return times.sort((a,b)=>a.at-b.at);
+}
 const proposeBookingAction=defineTool({
   name:'propose_booking_action',area:'bookings',access:'propose',available,
   description:'Proposes one action on one booking: cancel it, move it, make a rental longer, add a private note, or mark what happens on the day. '+
@@ -442,10 +531,12 @@ const proposeBookingAction=defineTool({
     if(wrong)return refused(wrong);
     if(input.action==='note'&&!note)return refused('Write the note.');
     if(note&&note.length>1000)return refused('A note can have up to 1000 characters.');
-    const real=await context.business.operations(),present=oneBooking(real,input.booking),{id,reference}=present,{timezone:zone,now}=real;
+    const real=await context.business.operations(),present=await withUnit(context.business,oneBooking(real,input.booking)),{id,reference}=present,{timezone:zone,now}=real;
     // The booking as it will be once everything that waits is approved: "and now it is done" may follow an arrival that still waits.
-    const [action]=ACTIONS[input.action],booking=(await context.planned.operations()).bookings.find(item=>item.id===id)!,way=stepsTo(booking,action);
+    const [action]=ACTIONS[input.action],booking=await withUnit(context.planned,(await context.planned.operations()).bookings.find(item=>item.id===id)!),way=stepsTo(booking,action);
     if(!way)throw stepsTo(present,action)?waitsAlready(context,id,reference,'bookings.'):new CannotPropose(reference+': '+whyNot(present,action,real));
+    // Whoever cancels a booking whose move still waits has changed their mind. In an order the customer would first hear of the move.
+    if(input.action==='cancel'&&(!isSamePlace(present,booking)||present.periods!==booking.periods))throw waitsAlready(context,id,reference,'bookings.');
     const at=input.time?toInstant(input.time,zone):new Date(Math.floor(Date.parse(now)/60000)*60000).toISOString();
     if(!at)return refused('The clock is changed at '+input.time+', so this time does not exist or exists twice. Choose a time shortly before or after.');
 
@@ -456,13 +547,19 @@ const proposeBookingAction=defineTool({
     const message=input.tell_customer?await composeMessages(context,{...input.tell_customer,bookingIds:[id],view:context.after(steps)}):null;
     const {title,consequences,warnings,next}=await effectsOf(context,input,booking,command,zone);
     if(missing.length)consequences.push('The steps before it were never marked, so they are recorded at the same moment.');
+    // A booking with another start gets its reminders again, for the new time.
+    const reminders=action==='reschedule'&&option!.start!==booking.start?await remindersFor(context,{...booking,start:option!.start},Date.parse(now)):[];
+    const reminder=reminders?.[0]?.at,soon=reminder!==undefined&&reminder<=Date.parse(now);
     if(message){
       steps.push(message.step);
       consequences.push(...message.consequences);
       warnings.push(...message.warnings);
-    }else if(input.action!=='note')consequences.push('The customer is not told automatically.');
+    }else if(input.action!=='note')consequences.push(reminders&&!reminders.length?'The customer is not told automatically.':'The customer is not told about the move itself.');
+    if(soon)consequences.push('The automatic reminder with the new time goes out as soon as you approve, but only until '+instantLabel(reminders![0]!.until,zone)+'.');
+    else if(reminder&&!message)consequences.push('An automatic reminder with the new time goes out on '+instantLabel(reminder,zone)+'.');
     const ways=context.business.messaging()?.status(),connected=ways&&(ways.email!=='not_connected'||ways.sms!=='not_connected');
-    const offer=message||input.action!=='cancel'&&input.action!=='move'?undefined:'The customer does not hear about this by itself. '+(connected
+    const offer=message||input.action!=='cancel'&&input.action!=='move'?undefined:(soon?'The customer gets only a reminder with the new time. '
+      :'The customer does not hear about this by itself. ')+(connected
       ?'Offer to tell them. If the owner wants that, propose this again with the same ref and tell_customer.'
       :'Emails and texts are not connected, so remind the owner to tell them.');
     // A booking is cancelled or moved before it begins or not at all. What happens on the day is recorded with the moment of the approval.
@@ -518,21 +615,21 @@ const listEnquiries=defineTool({
  * owner typed counts. The country code of a number may be missing there.
  */
 function typedByOwner(ownerText:string,contact:string):boolean{
-  const {emails,phones}=contactsIn(ownerText),digits=digitsOf(contact);
+  const {emails,phones}=contactsIn(ownerText,false),digits=digitsOf(contact);
   return contact.includes('@')?emails.some(email=>email.toLowerCase()===contact)
     :phones.map(phone=>digitsOf(phone).replace(/^0+/,'')).some(typed=>typed.length>=6&&digits.endsWith(typed)&&digits.length-typed.length<=3);
 }
 const proposeEnquiry=defineTool({
   name:'propose_enquiry',area:'leads',access:'propose',available,
-  description:'Proposes to record an enquiry that the owner received by phone or in person. It reserves nothing, and nobody can book for a customer. '+
-    'It needs an email address: if the owner has only a phone number, keep name, number and wish with propose_note for now, and ask for the address '+
-    'in the same message. The owner must have typed both in this conversation, they are never taken from a customer\'s text.',
+  description:'Proposes to record an enquiry that the owner received by phone or in person. It reserves nothing, and nobody can book for a customer, so for an agreed date also propose a closure. '+
+    'It needs an email address: if the owner has only a phone number, keep name, number and wish with propose_note until the enquiry is entered, and ask for '+
+    'the address in the same message. The owner must have typed both in this conversation, they are never taken from a customer\'s text.',
   input:z.strictObject({
     name:z.string().min(1).max(200).describe('Name of the person, e.g. Tom Baker.'),
     email:z.string().min(3).max(254).describe('Their email address, e.g. tom@example.com.'),
     phone:z.string().min(5).max(40).optional().describe('Their phone number with the country code, e.g. +1 305 555 0100.'),
     service_id:z.guid().describe('The service they ask about, with its id from get_catalog.'),
-    requested_date:CalendarDate.optional().describe('The day they would like, e.g. 2027-01-05.'),
+    requested_date:Day.optional().describe('The day they would like, e.g. 2027-01-05. For a week or a range leave it out and write it in the notes.'),
     notes:z.string().max(1000).optional().describe('What they want, in a few words. Only the owner sees it.'),
   }),
   label:()=>'Drafting an enquiry',
@@ -609,20 +706,19 @@ function groupsOf(bookings:readonly OperationBooking[],key:(booking:OperationBoo
 }
 /** Counts and sums of all given bookings. Cancelled ones and those that were paid back are never part of the sales. */
 function totalsOf(bookings:readonly OperationBooking[],currency:string){
-  const valid=bookings.filter(stands),cancelled=bookings.filter(booking=>booking.state==='cancelled');
-  const back=bookings.filter(booking=>booking.state==='refunded'),partly=bookings.filter(isPartlyPaidBack).length;
+  const valid=bookings.filter(stands),cancelled=bookings.filter(booking=>booking.state==='cancelled'),unpaid=cancelled.filter(booking=>!isPartlyPaidBack(booking));
+  const back=bookings.filter(booking=>booking.state==='refunded'),partly=valid.filter(isPartlyPaidBack).length;
   const deposits=sumOf(valid,booking=>booking.pricing.deposit.amount),money=(amount:number)=>fromMinor(amount,currency);
   return {
     bookings:valid.length,sales:money(sumOf(valid,booking=>booking.pricing.total.amount)),taxInSales:money(sumOf(valid,booking=>booking.pricing.tax.amount)),
     ...(deposits?{depositsNotInSales:money(deposits)}:{}),
-    ...(cancelled.length?{cancelled:{bookings:cancelled.length,paidAndNotRecordedAsPaidBack:money(sumOf(cancelled,booking=>booking.paid))}}:{}),
+    ...(cancelled.length?{cancelled:{bookings:cancelled.length,paidAndNotRecordedAsPaidBack:money(sumOf(unpaid,booking=>booking.paid)),
+      ...(unpaid.length<cancelled.length?{partlyPaidBack:cancelled.length-unpaid.length}:{})}}:{}),
     ...(back.length?{paidBackInFull:{bookings:back.length,amount:money(sumOf(back,booking=>booking.paid))}}:{}),
     ...(partly?{partlyPaidBack:{bookings:partly}}:{}),
   };
 }
 const SERVICES_SHOWN=25;
-/** 0175_journey_stripe_attempts.sql refuses every other payment. Change this together with it. */
-const TEST_MODE='Today payments through a provider work only in its test mode. No real money has moved, so this is not income either.';
 const getSales=defineTool({
   name:'get_sales',area:'payments',access:'read',available,
   description:'Totals of website bookings for a period, calculated from all of them: number, sales, tax, deposits, cancelled and paid back, '+
@@ -630,10 +726,10 @@ const getSales=defineTool({
     'Simulated test payments are always a group of their own and are not income. '+
     'Tell the owner what the notes in the answer say, for example that amounts which were only partly paid back are not known here.',
   input:z.strictObject({
-    from:CalendarDate.describe('First day, e.g. 2026-12-01.'),
-    to:CalendarDate.describe('Last day, included, e.g. 2026-12-31.'),
-    by:z.enum(['day_of_service','day_paid']).optional().describe('day_of_service (default): bookings that begin in the period, also those still to come. '+
-      'day_paid: bookings that were made and paid in the period, whenever they take place.'),
+    from:Day.describe('First day, e.g. 2026-12-01.'),
+    to:Day.describe('Last day, included, e.g. 2026-12-31.'),
+    by:z.enum(['day_of_service','day_paid']).optional().describe('day_of_service (default): bookings that begin in the period, also those still to come: '+
+      '"How does March look?" day_paid: bookings that were made and paid in the period, whenever they take place: "How much did I sell in March?"'),
   }),
   label:()=>'Adding up sales',
   async run(input,context){
@@ -660,9 +756,11 @@ const getSales=defineTool({
     const older=olderBookings(operations).filter(booking=>within(booking.start)).length;
     return {kind:'result',data:{from:input.from,to:input.to,countedBy:byPayment?'the day it was booked and paid':'the day the service begins',totals,notes:[
       ...(totals.length>1?['Simulated and other payments must never be added together.']:[]),
-      ...(chosen.some(booking=>!isSimulated(booking))?[TEST_MODE]:[]),
-      ...(chosen.some(isPartlyPaidBack)
+      ...(chosen.some(booking=>!isSimulated(booking))?[TEST_MODE+' This is not income either.']:[]),
+      ...(chosen.some(booking=>stands(booking)&&isPartlyPaidBack(booking))
         ?['Some payments were partly paid back. How much is only visible at the payment provider, so those sales are shown too high.']:[]),
+      ...(chosen.some(booking=>booking.state==='cancelled'&&isPartlyPaidBack(booking))
+        ?['Some cancelled bookings were partly paid back. How much is only visible at the payment provider, so they are left out of the amount that was not paid back.']:[]),
       ...(chosen.some(booking=>booking.pricing.deposit.amount)?['Deposits are not sales. Whether a deposit was given back is not recorded here.']:[]),
       ...(undated?['Bookings of any date whose day of payment is not recorded, so they are not counted: '+undated+'. Counting by day_of_service has them.']:[]),
       ...(older?['Older bookings that were not made on the website are not counted, because their prices are not known here: '+older+'.']:[]),

@@ -2,15 +2,16 @@ import {z} from 'zod';
 import {
   InventoryAddon,InventoryCategory,InventoryChoice,InventoryDetailing,InventoryQuestion,InventoryRental,InventoryResource,inventoryScopeError,
   InventoryService,InventoryVehicle,SaveOwnerInventory,
-  type InventoryResourceKind,type InventoryServiceMode,type OperationBooking,type OwnerInventory,
+  type AssistantChange,type InventoryResourceKind,type InventoryServiceMode,type OperationBooking,type OwnerInventory,
 } from '@lumin/contracts';
 import {describeChanges,same,type Description} from '../changes';
 import {namedBookings,openBookings} from '../impact';
 import {defineKind,type Kind} from '../kinds';
 import {percentLabel,priceLabel} from '../money';
 import type {BusinessView} from '../state';
-import {durationLabel,instantLabel} from '../time';
-import type {Json} from '../types';
+import {durationLabel,instantLabel,pause} from '../time';
+import {StaleProposal,type Json} from '../types';
+import {fitsItsHours,startsLost} from './schedule';
 
 /** Services, units (cars, boats, crews, bays, equipment) and categories: how they read, what the server allows, and their commands. */
 
@@ -104,6 +105,17 @@ function describeService(service:Service,inventory:OwnerInventory):Description{
     ['Status',status(service.active)],
   ];
 }
+/** Whether things that are in both lists have changed places. */
+const moved=(old:readonly string[],next:readonly string[])=>!same(old.filter(one=>next.includes(one)),next.filter(one=>old.includes(one)));
+/** Every other row carries the name of its thing, so none of them shows that something only has another place. */
+function movedIn(old:Service,next:Service):AssistantChange[]{
+  type Listed=readonly {id:string;name?:string;prompt?:string;label?:string}[];
+  const ids=(list:Listed)=>list.map(item=>item.id),words=(list:Listed)=>list.map(item=>item.name??item.prompt??item.label).join(' › ');
+  const row=(field:string,from:Listed=[],to:Listed=[])=>moved(ids(from),ids(to))?describeChanges([[field,words(from)]],[[field,words(to)]]):[];
+  return [...row('Order of extras',old.addons,next.addons),...row('Order of questions',old.questions,next.questions),
+    ...next.questions.flatMap(question=>row('Order of answers: '+question.prompt,old.questions.find(item=>item.id===question.id)?.choices,question.choices)),
+    ...row('Order of vehicle types',old.detailing?.vehicles,next.detailing?.vehicles)];
+}
 export function bookedAs(unit:Unit):string{
   const what=TEAMS[unit.kind]?'job':'place';
   return {exclusive:'one booking at a time'+(unit.capacity===1?'':' ('+unit.capacity+')'),
@@ -190,8 +202,8 @@ function misfit(inventory:OwnerInventory,service:Service,units:readonly Unit[]):
   }
   return null;
 }
-/** Why the server would not save this service, in words that say what is missing. */
-export function serviceProblem(inventory:OwnerInventory,service:Service):string|null{
+/** Why the server would not save this service, in words that say what is missing. `without`: how a service that is switched off can do without units. */
+export function serviceProblem(inventory:OwnerInventory,service:Service,without='leave the unit and the category out for now: then the service stays switched off.'):string|null{
   const {plain,scope}=objection(inventory,'service',{service});
   if(plain)return plain;
   if(scope==='Choose a resource that matches this service location, allocation mode and capacity.')
@@ -202,7 +214,7 @@ export function serviceProblem(inventory:OwnerInventory,service:Service):string|
       :'There is no unit in the category '+quoted(nameIn(inventory.categories,service.categoryId)!)+' yet.')+
       // Not even a service that is switched off can get units that nobody can book. Work of a crew cannot do without one.
       (service.active?'':' Put that right first'+(service.mode==='TIME_SLOT_SERVICE'||service.detailing?'.'
-        :', or leave the unit out for now: then the service stays switched off.'));
+        :', or '+without));
   }
   return scope;
 }
@@ -274,8 +286,12 @@ export async function frozenBookings(view:BusinessView,before:InventoryService,a
     after.questions.some(question=>question.required&&!before.questions.some(old=>old.id===question.id));
   const codes=[...questions.flatMap(lines=>lines??[]),
     ...before.addons.filter(extra=>!same(extra,after.addons.find(next=>next.id===extra.id)??null)).map(extra=>'addon:'+extra.id)];
-  if(!all&&!codes.length&&same(before.rental,terms))return [];
+  // A bill has the answers in the order in which the service asks for them, and the extras in the order in which they were chosen.
+  const asked=(service:Service)=>service.questions.flatMap(({id,choices})=>choices.length?choices.map(choice=>'question:'+id+':'+choice.id):['question:'+id]);
+  const order=asked(after),swapped=moved(asked(before),order);
+  if(!all&&!swapped&&!codes.length&&same(before.rental,terms))return [];
   return (await openBookings(view,{serviceId:before.id})).filter(booking=>booking.actions.includes('reschedule')&&(all||
+    swapped&&moved(booking.pricing.lines.map(line=>line.code),order)||
     booking.pricing.lines.some(line=>codes.some(code=>line.code===code||line.code.startsWith(code+':')))||
     terms!==null&&(booking.periods<terms.minPeriods||booking.periods>terms.maxPeriods)));
 }
@@ -335,22 +351,27 @@ type Command<T>={id:null;value:Omit<T,'id'>}|{id:string;patch:Change<Omit<T,'id'
 type Entry={id:string;remove?:true};
 export function merged<T>(old:T,patch:Change<T>):T{
   if(Array.isArray(patch)){
-    const list=old as Entry[],changes=patch as Entry[];
-    return [...list.flatMap(item=>{
-      const change=changes.find(entry=>entry.id===item.id);
-      return !change?[item]:change.remove?[]:[merged(item,change)];
-    }),...changes.filter(entry=>!entry.remove&&!list.some(item=>item.id===entry.id))] as T;
+    const changes=patch as Entry[],gone=new Set(changes.flatMap(entry=>entry.remove?[entry.id]:[])),list=(old as Entry[]).filter(item=>!gone.has(item.id));
+    // One that is taken out and also there as a whole comes back at the end.
+    return [...list.map(item=>changes.filter(entry=>entry.id===item.id).reduce((now,entry)=>merged(now,entry),item)),
+      ...changes.filter(entry=>!entry.remove&&!list.some(item=>item.id===entry.id))] as T;
   }
   return old&&patch&&typeof patch==='object'
     ?{...old,...Object.fromEntries(Object.entries(patch).map(([key,value])=>[key,merged(old[key as keyof T],value)]))}:patch as T;
 }
 
 type Links=Partial<Pick<InventoryService,'locationId'|'resourceId'|'categoryId'>>;
-type Fields=Links&{mode?:string;active?:boolean;capacity?:number};
+type Fields=Links&Partial<Pick<InventoryService,'mode'|'active'|'capacity'|'durationMinutes'|'turnaroundMinutes'>>&{rental?:object|null};
+/** What decides at which times a service can start. */
+const TIMING=['durationMinutes','turnaroundMinutes','rental','active','resourceId','categoryId'] as const;
 /** The three kinds differ in their words and rules. How they are shown, compared, foreseen and saved is the same. */
 function catalogKind<T extends Item>(spec:{
   action:'service'|'resource'|'category';object:'service'|'unit'|'category';list:'services'|'resources'|'categories';command:z.ZodType;
+  /** The contract for the thing as a whole. */
+  whole:z.ZodType;
   describe(item:Draft<T>,inventory:OwnerInventory):Description;
+  /** Rows for what only changed places in one of its lists. */
+  moved?(before:T,after:Draft<T>):AssistantChange[];
   /** What has to be settled before these fields can be set. */
   reads(fields:Fields):string[];
   touches?(fields:Fields):string[];
@@ -373,8 +394,10 @@ function catalogKind<T extends Item>(spec:{
     if(!before)throw Object.assign(new Error('NOT_AVAILABLE'),{code:'NOT_AVAILABLE'});
     return {before,after:merged(before,command.patch as Change<T>)};
   }
-  const rows=(inventory:OwnerInventory,before:Draft<T>|null,after:Draft<T>)=>
-    describeChanges(before&&spec.describe(before,inventory),spec.describe(after,inventory));
+  /** Not when an extra, a question, an answer or a vehicle type that it changes has been removed elsewhere since, because only the changed half of it would come back, or when one with the same name was added. */
+  const whole=(item:unknown)=>spec.whole.safeParse(item).success;
+  const rows=(inventory:OwnerInventory,before:T|null,after:Draft<T>)=>
+    [...describeChanges(before&&spec.describe(before,inventory),spec.describe(after,inventory)),...before&&spec.moved?.(before,after)||[]];
   return defineKind<Command<T>,Json>({
     kind:`inventory.${spec.action}`,area:'catalog',object:spec.object,command:spec.command as z.ZodType<Command<T>>,
     creates:command=>command.id===null,
@@ -384,10 +407,13 @@ function catalogKind<T extends Item>(spec:{
     // Of a change exactly what the card says, so whatever somebody else does in between either shows or does not matter.
     async facts(view,command):Promise<Json>{
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command),uses=after as Links;
+      if(before&&!whole(after))throw new StaleProposal('What this proposal changes has been edited since it was written, and the two do not fit together any more.');
       if(before)return {changes:rows(inventory,before,after) as unknown as Json,...(spec.told?{told:await spec.told(view,before,after)}:{})};
       return {location:nameIn(inventory.locations,uses.locationId),unit:nameIn(inventory.resources,uses.resourceId),
         category:nameIn(inventory.categories,uses.categoryId),timezone:fixes(command)&&view.has('settings')?(await view.settings()).timezone:null};
     },
+    // The bookings that a warning was about may be over by now. One that has come in since has to be on the card.
+    holds(then,now){const {told,...rest}=then as {told?:object};return same(then,now)||same({...rest,told:{...told,frozen:false}},now);},
     async show(command,_facts,view){
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command);
       return {target:{id:command.id,name:nameOnCard(inventory,before??after)},changes:rows(inventory,before,after)};
@@ -401,7 +427,11 @@ function catalogKind<T extends Item>(spec:{
     project:{
       settings:(settings,command)=>fixes(command)?{...settings,timezoneLocked:true}:settings,
       inventory:(inventory,command,created)=>({...inventory,[spec.list]:command.id===null?[...items(inventory),{...command.value,id:created}]
-        :items(inventory).map(item=>item.id===command.id?merged(item,command.patch as Change<T>):item)}),
+        :items(inventory).map(item=>{
+          // Only the one that changes is checked. All of them, for every step of every card that waits, would take seconds.
+          const next=item.id===command.id?merged(item,command.patch as Change<T>):item;
+          return next===item||whole(next)?next:item;
+        })}),
     },
     ...(spec.held?{contended:command=>spec.held!(command.id)}:{}),
     async apply({port,view,command,key}){
@@ -430,7 +460,7 @@ export const services=catalogKind<InventoryService>({
   command:commandOf({mode:serviceMode,...serviceFields},{...serviceFields,rental:some(InventoryRental.shape),addons:entries(InventoryAddon.shape),
     questions:entries({...InventoryQuestion.shape,choices:entries(InventoryChoice.shape)}),
     detailing:some({...InventoryDetailing.shape,vehicles:entries(InventoryDetailing.shape.vehicles.element.shape)})}),
-  describe:describeService,blocked:serviceBlocked,held:serviceId=>({serviceId,resourceId:null}),
+  whole:InventoryService,describe:describeService,moved:movedIn,blocked:serviceBlocked,held:serviceId=>({serviceId,resourceId:null}),
   // The server checks an active service as a whole, so even its price is stuck while its only car is out of service.
   problem(inventory,service,before){
     const problem=serviceProblem(inventory,service);
@@ -439,20 +469,29 @@ export const services=catalogKind<InventoryService>({
   },
   // The form and the website stop with it. A card that brings them online and was written before has to be decided first.
   writes:(service,fields)=>fields.active===false?['form:'+service,'website:'+service]:[],
-  // Switching on and a new guest limit depend on units that the command does not name.
-  reads:fields=>[...links(fields),...(!fields.mode&&(fields.active||fields.capacity)?['catalog']:[])],
-  told:async(view,before,after)=>({frozen:(await frozenBookings(view,before,after)).length>0}),
+  // Switching on and a new guest limit depend on units that the command does not name, and what a card says about start times on the hours.
+  reads:fields=>[...links(fields),...(!fields.mode&&(fields.active||fields.capacity)?['catalog']:[]),...(!fields.mode&&TIMING.some(key=>fields[key])?['hours']:[])],
+  async told(view,before,after):Promise<Json>{
+    const frozen=(await frozenBookings(view,before,after)).length>0;
+    if(!after.active||!view.has('calendar')||TIMING.every(key=>same(before[key],after[key])))return {frozen};
+    // The card says which start times are lost, or that nobody can book it any more. Without hours there is nothing to say yet.
+    const calendar=await view.calendar(),opens=[null,before.id].every(target=>calendar.schedules.some(item=>item.targetId===target));
+    if(!opens)return {frozen,fits:true,lost:{}};
+    await pause();
+    const then={...after,id:before.id};
+    return {frozen,fits:fitsItsHours(calendar,then),lost:startsLost(calendar,before,then)};
+  },
 });
 export const units=catalogKind<InventoryResource>({
   action:'resource',object:'unit',list:'resources',
   command:commandOf({kind:unitKind,mode:unitMode,vehicle,...unitFields},{...unitFields,vehicle:some(InventoryVehicle.shape)}),
-  describe:describeUnit,problem:unitProblem,blocked:unitBlocked,held:resourceId=>({serviceId:null,resourceId}),
+  whole:InventoryResource,describe:describeUnit,problem:unitProblem,blocked:unitBlocked,held:resourceId=>({serviceId:null,resourceId}),
   // A service that uses a category waits for the units that are added to it.
   touches:fields=>fields.categoryId?['category:'+fields.categoryId]:[],
   reads:fields=>[...links(fields),...(!fields.mode&&(fields.locationId!==undefined||fields.categoryId!==undefined||fields.capacity)?['catalog']:[])],
 });
 export const categories=catalogKind<InventoryCategory>({
   action:'category',object:'category',list:'categories',command:commandOf(categoryFields,categoryFields),
-  describe:describeCategory,problem:categoryProblem,
+  whole:InventoryCategory,describe:describeCategory,problem:categoryProblem,
   reads:fields=>fields.active===false?['catalog']:[],
 });

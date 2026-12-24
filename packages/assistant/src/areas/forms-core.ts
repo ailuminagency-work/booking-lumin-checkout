@@ -3,11 +3,11 @@ import {InventoryService,type AssistantChange,type BusinessType,type OwnerCalend
 import {
   defaultJourney,inspectJourney,inspectJourneyStructure,JourneyDocument,siteContrast,SiteProfile,type JourneyStep,
 } from '@lumin/workflow';
-import {bindingOf} from '../binding';
+import {sameBinding} from '../binding';
 import {describeChanges,same,touched,type Description} from '../changes';
 import {defineKind} from '../kinds';
 import type {JourneyView} from '../state';
-import {instantLabel} from '../time';
+import {instantLabel,pause} from '../time';
 import type {BusinessSnapshot,FormStatus,Json,ReadPort,StepDraft,ToolContext} from '../types';
 
 /** Booking forms and their websites: the commands, and how a form gets back online after a change. */
@@ -20,7 +20,7 @@ export const named=(names:readonly string[])=>names.length<2?names.join(''):name
 export const CODE='in the Portal: Booking Journey, choose the service, Website & installation';
 /** Every new version makes the code on the website useless, and only the owner can replace it. */
 export const newCode=(names:readonly string[])=>'Your website needs new code for '+named(names)+'. '+(names.length>1?'These forms do':'The form does')+
-  ' not load there until the new code is in place of the old one. Copy it '+CODE+'.';
+  ' not load there until the new code is on the page, in place of any old one. Copy it '+CODE+'.';
 /** Support enables every address by hand. Null: this server cannot see whether they have. */
 export const needsSupport=(origin:string,enabled:false|null)=>'Booking Lumin support has to enable '+origin+' before a form can load there. '+
   'Send them exactly this address.'+(enabled===null?' Whether they have enabled it cannot be seen here.':'');
@@ -165,20 +165,22 @@ export const saveForm=defineKind<z.output<typeof SaveForm>,{draft:Json;name:stri
 });
 
 const PublishForm=z.strictObject({serviceId:id,pickup:z.strictObject({id,name:z.string()}).nullable()});
-export const publishForm=defineKind<z.output<typeof PublishForm>,{draft:Json;live:string|null;timezone:string}>({
+const liveOf=(form:JourneyView)=>form.versions.find(version=>version.versionId===form.activeVersionId);
+export const publishForm=defineKind<z.output<typeof PublishForm>,{draft:Json;live:Json;timezone:string}>({
   kind:'journey.publish',area:'booking_form',object:'booking_form',command:PublishForm,
   // Connecting a website needs the version this creates.
   creates:()=>true,
   writes:command=>['form:'+command.serviceId],reads:command=>['service:'+command.serviceId,'catalog','hours','business'],
   async facts(view,command){
     const [form,calendar]=[await view.journey(command.serviceId),await view.calendar()];
-    return {draft:form.draft as Json,live:form.activeVersionId,timezone:calendar.timezone};
+    // What is published and not which version it is: another waiting card may publish the same once more.
+    return {draft:form.draft as Json,live:(liveOf(form)?.document??null) as Json,timezone:calendar.timezone};
   },
   async show(command,facts,view){
     const [inventory,form]=[await view.inventory(),await view.journey(command.serviceId)],service=serviceIn(inventory,command.serviceId);
-    const live=form.versions.find(version=>version.versionId===facts.live)?.document??null,draft=facts.draft as unknown as JourneyDocument|null;
+    const {draft,live}=facts as unknown as {draft:JourneyDocument|null;live:JourneyDocument|null};
     // One that is offline may come back as the version it was, which only turns out on approval, see `already`.
-    const [before,after]=!facts.live?['Not published','Published']:form.publishedIssues.length?['Has to be published again','Published again']:['Published','New version published'];
+    const [before,after]=!live?['Not published','Published']:form.publishedIssues.length?['Has to be published again','Published again']:['Published','New version published'];
     return {target:{id:command.serviceId,name:'Booking form of '+quoted(service.name)},changes:[
       {field:'Status',before,after},
       ...(command.pickup?[{field:'Pickup location',before:null,after:command.pickup.name}]:[]),
@@ -192,12 +194,12 @@ export const publishForm=defineKind<z.output<typeof PublishForm>,{draft:Json;liv
     const missing=missingFor(calendar,service,form.draft);
     if(missing.length)return 'The booking form cannot be published yet. '+missing.join(' ');
     if(!same(command.pickup,pickupOf(calendar.inventory,service)))return 'The pickup location of this rental has changed.';
-    const live=form.versions.find(version=>version.versionId===form.activeVersionId);
+    const live=liveOf(form);
     return live&&!form.publishedIssues.length&&same(live.document,form.draft)?'This form is already published exactly like this.':null;
   },
   // It went offline because a unit, the service or the hours were switched off, and fits again now that they are back.
   async already(view,command){
-    const form=await view.journey(command.serviceId),live=form.versions.find(version=>version.versionId===form.activeVersionId);
+    const form=await view.journey(command.serviceId),live=liveOf(form);
     if(!live||form.publishedIssues.length||!same(live.document,form.draft))return null;
     const {name}=serviceIn(await view.inventory(),command.serviceId);
     return {created:live.versionId,object:{type:'booking_form',id:command.serviceId,name},lines:['The booking form of '+quoted(name)+' is online again as it was.']};
@@ -351,7 +353,7 @@ export async function backOnline(context:ToolContext,changes:readonly StepDraft[
   const published:string[]=[],back:string[]=[],websites:string[]=[],kept:string[]=[];
   for(const service of after.inventory.services){
     const form=await context.planned.form(service.id),previous=before.inventory.services.find(item=>item.id===service.id);
-    if(!form?.versionId||!previous||bindingOf(before,service.id)===bindingOf(after,service.id))continue;
+    if(!form?.versionId||!previous||sameBinding(before,after,service.id))continue;
     // The change itself will be refused, with the reason.
     if(!InventoryService.safeParse(service).success)continue;
     const name=quoted(service.name),journey=await context.planned.journey(service.id);
@@ -361,6 +363,7 @@ export async function backOnline(context:ToolContext,changes:readonly StepDraft[
       offline('. It also has edits that were never published, so look at them and publish it separately.');
       continue;
     }
+    await pause();
     const {document,review}=fittedForm(service,journey.draft,previous),missing=missingFor(after,service,document);
     if(missing.length){
       offline(' and cannot be published again yet. '+missing.join(' '));

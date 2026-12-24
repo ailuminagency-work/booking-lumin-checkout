@@ -619,6 +619,19 @@ describe('going back to an earlier form',()=>{
     // The saved form is the one that is online, so later changes start from it and a new price can put it back online by itself.
     expect(await status(id)).toMatchObject({current:true,draftIsLive:true,site:{current:true}});
   });
+  it('keeps what the service asks today, and does not say that it would go',async()=>{
+    const id=await threeVersions();
+    Object.assign(service(id),{addons:[{id:'oven',name:'Oven',price:2500}],questions:[choice('pets','Any pets?')]});
+    await drafted('propose_booking_form',{service_ids:[id]});
+    await talk.approveAll();
+    const {versions}=await talk.use('get_booking_form',{service_id:id}),texts=()=>saved(id).steps.map(step=>step.label),before=texts();
+    expect(versions[1]).toMatchObject({version:3,ifRestored:'the same questions and texts as now'});
+    expect(versions[3].ifRestored).toBe('"Phone number" (optional) becomes "Phone number" (required); new: "What is the service address?" (required)');
+    await drafted('propose_earlier_form',{service_id:id,version:1});
+    await talk.approveAll();
+    expect(before.filter(text=>!texts().includes(text))).toEqual([]);
+    expect(texts()).toEqual(expect.arrayContaining(['Any pets?','Add-ons','What is the service address?']));
+  });
   it('works after a new price and a new name, which the product\'s own way back refuses',async()=>{
     const id=await threeVersions();
     Object.assign(service(id),{price:1,name:'Spring clean'});
@@ -729,13 +742,15 @@ describe('the website',()=>{
     const {card,kinds}=await drafted('propose_website',{service_ids:[a,b],address:SITE,main_colour:'#7a1fa2'}),both=talk.proposals.length;
     expect(kinds).toEqual(['website.profile','website.install','website.profile','website.install']);
     expect(card.consequences).toEqual([expect.stringMatching(/^Each form only loads on https.* its code/),SUPPORT]);
-    // It does not matter whether the first card was approved in the meantime.
-    for(const name of ['Deep clean','Oven clean']){
+    // It does not matter whether the first card was approved in the meantime. What the owner chooses for this form is not taken over.
+    const own={main_colour:'#101010',second_colour:'#202020',background:'#fafafa',text_colour:'#000000',heading_font:'Lora',text_font:'Lora',corner_radius:2,spacing:12,
+      buttons:'pill',input_fields:'filled',cards:'raised',movement:'subtle'};
+    for(const [name,over,shown,said] of [['Deep clean',{buttons:'solid'},['#7a1fa2','solid'],'the rest of the look'],['Oven clean',{},['#7a1fa2','rounded'],'the look'],['Attic clean',own,['#101010','pill'],null]] as const){
       const id=offer({name});
       await refused('propose_website',{service_ids:[id]},/No website is set for .* yet, so give the address too\. Other services use https:\/\/www\.sunny\.example\./);
-      const {card}=await drafted('propose_website',{service_ids:[id],address:SITE,buttons:'solid'});
-      expect([row(card,'Main colour').after,row(card,'Buttons').after]).toEqual(['#7a1fa2','solid']);
-      expect(card.consequences).toContainEqual(expect.stringMatching(new RegExp('"'+name+'" takes over the look of "Standard clean"')));
+      const {card}=await drafted('propose_website',{service_ids:[id],address:SITE,...over});
+      expect([row(card,'Main colour').after,row(card,'Buttons').after]).toEqual(shown);
+      expect(card.consequences.filter(line=>/takes over/.test(line))).toEqual(said?['The form of "'+name+'" takes over '+said+' of "Standard clean", which belongs to the same website.']:[]);
       await talk.approveAll();
     }
     // What support has to do for the address is said once, not for each service.

@@ -145,8 +145,8 @@ const words=z.string().trim().min(1).max(200).refine(validCustomerFieldText,'Use
 const reference=z.string().trim().min(1).max(300);
 const shown={
   only_for:z.enum(['shop','mobile']).optional()
-    .describe('Only for detailing that is offered in the shop and at the customer: show it only for work in the shop, or only for mobile work.'),
-  more_than_guests:z.number().int().min(1).optional().describe('Only for tours: show it only to groups of more than this many guests, e.g. 6.'),
+    .describe('Only for detailing in the shop and at the customer: show it only for one of the two.'),
+  more_than_guests:z.number().int().min(1).optional().describe('Only for tours: show it only to groups of more guests than this.'),
 };
 const FormInput=z.strictObject({
   service_ids:z.array(id).min(1).max(5).describe('The services whose forms get all of these changes. For different changes make separate calls.'),
@@ -338,7 +338,7 @@ const getBookingForm=defineTool({
       ...(hints.length?{hints}:{}),
       versions:versions.map((version,index)=>({
         version:count-index,published:version.publishedAt&&toLocal(version.publishedAt,calendar.timezone),
-        ...(version===live?{inUse:true}:{ifRestored:live&&inOneLine(differences(live.document,version.document))||'the same questions and texts as now'}),
+        ...(version===live?{inUse:true}:{ifRestored:live&&inOneLine(differences(live.document,fitted(service,version.document,version).document))||'the same questions and texts as now'}),
       })),
       ...(count>10?{olderVersions:count-10}:{}),...waiting,
     }};
@@ -515,8 +515,8 @@ const proposeWebsite=defineTool({
   description:'Proposes the website of a booking form and its look, and connects the two, for up to five services on one card. A form can be on one address only, '+
     'and https://www.example.com and https://example.com are different addresses, so ask which one visitors see in their browser. '+
     'What you leave out stays as it is. A new form takes over the look of others on the same website. '+
-    'Connecting needs a published form. The owner then puts the code of each service on the website. '+
-    'You cannot show the code. The owner copies it '+CODE+'.',
+    'Connecting needs a published form. The owner then puts the code of each service on the website, and Booking Lumin support has to enable a new address once. '+
+    'You cannot show it. They copy it '+CODE+'.',
   input:WebsiteInput,
   label:()=>'Drafting the website',
   async run(input,context){
@@ -559,8 +559,9 @@ const proposeWebsite=defineTool({
       if(!profile||moved)placed=true;
       if(!profile||moved||connect)places.add(wanted.origin);
       if(styled)steps.push({kind:'website.profile',command:{serviceId,...(patch?{patch}:{value:wanted})} as unknown as Json});
-      if(model)consequences.push('The form of '+name+' takes over the look of '+quoted(inventory.services.find(item=>item.id===twin!.serviceId)!.name)+
-        ', which belongs to the same website.');
+      const kept=model?looks.filter(([,key])=>wanted[key]===model[key]).length:0;
+      if(kept)consequences.push('The form of '+name+' takes over the '+(kept<looks.length?'rest of the ':'')+'look of '+
+        quoted(inventory.services.find(item=>item.id===twin!.serviceId)!.name)+', which belongs to the same website.');
       if(moved&&site?.origin===profile.origin)warnings.push('The form of '+name+' stops working on '+site.origin+' as soon as you approve.');
       if(connect){
         steps.push({kind:'website.install',command:{serviceId}});

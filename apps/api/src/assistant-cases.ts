@@ -27,13 +27,18 @@ const booking=(w:World,name:string,date?:string)=>w.business.state.bookings.find
 const published=(w:World)=>Object.values(w.business.state.forms).filter(form=>form.active).length;
 /** Says everything, answers questions with the second text, approves and carries on until nothing is left. */
 async function setUp(w:World,words:string,more:string){
-  const failed:string[]=[];
+  const failed:string[]=[],waiting=async()=>(await w.proposals()).some(p=>p.status==='waiting');
+  let told=false;
+  const tell=()=>{told=true;return w.say(more);};
   await w.say(words);
   for(let round=0;round<4;round++){
-    if(w.turns.at(-1)!.question||!(await w.proposals()).length)await w.say(more);
+    if(w.turns.at(-1)!.question||!told&&!await waiting())await tell();
     failed.push(...await w.approve());
     if(services(w).some(item=>item.active)&&hours(w)?.length&&published(w)>=services(w).filter(item=>item.active).length)break;
-    if((await w.proposals()).some(p=>p.turnId===w.turns.at(-1)!.id))await w.say(null);
+    // Something can also be asked next to the cards. The owner answers that once they are decided. Continue is there only after new cards.
+    if(!told)await tell();
+    else if((await w.proposals()).some(p=>p.turnId===w.turns.at(-1)!.id))await w.say(null);
+    else break;
   }
   failed.push(...await w.approve());
   return failed;

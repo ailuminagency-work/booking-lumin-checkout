@@ -181,7 +181,15 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   const day=new Date(Date.parse(second.date)+7*86400000).toISOString().slice(0,10),start=await freeTime(owner,second.reference,day);
   await change(owner,'propose_booking_action',{booking:second.reference,action:'move',new_start:start,tell_customer:{channel:'sms',language:'en',text:'New time: {{slotDate}}, {{slotTime}}.'}});
   assert.match((await row(`select body from lumin.outbound_messages where tenant_id=$1 and channel='sms'`,[owner.tenant])).body,/^Sample .*: New time: .*Call \+13055550100/);
-  await change(owner,'propose_message',{channel:'email',language:'en',subject:'See you',text:'See you on {{slotDate}}.',bookings_on:{date:day}});
+  // A place of the business that gets another name has it in bookings and messages as well, also in those that were made before.
+  const placeOf=async()=>(await use(owner,'get_booking',{booking:second.reference})).place as string|undefined,named=location&&(await row('select name from public.locations where id=$1',[location])).name===await placeOf();
+  if(named){
+    await change(owner,'propose_location',{location_id:location,name:'Harbour garage'});
+    assert.equal(await placeOf(),'Harbour garage');
+  }
+  assert.equal(!!named,['AUTO_DETAILING','VEHICLE_RENTAL','TOURS_EXPERIENCES'].includes(type));
+  await change(owner,'propose_message',{channel:'email',language:'en',subject:'See you',text:'See you on {{slotDate}}'+(named?' at {{location}}':'')+'.',bookings_on:{date:day}});
+  if(named)assert.match((await row(`select body from lumin.outbound_messages where tenant_id=$1 and subject='See you'`,[owner.tenant])).body,/ at Harbour garage\./);
   const sales=await use(owner,'get_sales',{from:'2026-01-01',to:'2027-12-31'});
   assert.match(JSON.stringify(sales),/simulated/i);
   done.push({owner,serviceId,reference:second.reference});

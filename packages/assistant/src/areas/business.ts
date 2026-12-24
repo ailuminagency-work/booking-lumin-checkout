@@ -9,7 +9,7 @@ import {namedBookings,openBookings} from '../impact';
 import {defineKind,type AreaModule} from '../kinds';
 import {CURSOR,pageOf,waitingFor} from '../results';
 import type {BusinessView} from '../state';
-import {contactsIn,digitsOf,parsedUrl} from '../text';
+import {contactsIn,digitsOf,leadsTo,parsedUrl} from '../text';
 import {localDate,pause} from '../time';
 import {CannotPropose,defineTool,type Json,type StepDraft,type ToolContext} from '../types';
 import {costsNothing} from './catalog-core';
@@ -69,6 +69,23 @@ async function messageSettings(view:BusinessView){
   if(!view.has('notifications'))return null;
   try{return await view.notifications();}
   catch(error){if((error as {code?:unknown}|null)?.code==='NOT_AVAILABLE')return 'closed' as const;throw error;}
+}
+/** `12 Harbour Road` of `Harbour dock, 12 Harbour Road, Miami, FL`: the part of an address that people write into a message. */
+const streetOf=(address:string)=>address.split(',').map(part=>part.trim()).find(part=>/\d/.test(part)&&/\p{L}/u.test(part))??null;
+/** Automatic messages go on with the words the owner has saved, also when a name, address or number in them has changed since. */
+async function stillSaid(view:BusinessView,old:readonly (string|null)[]):Promise<string[]>{
+  const saved=await messageSettings(view);
+  if(!saved||saved==='closed')return [];
+  const words=saved.config.templates.map(({subject,body})=>(subject??'')+'\n'+body).join('\n'),plain=words.toLowerCase(),{phones,links}=contactsIn(words,false);
+  const isSaid=(text:string)=>{
+    for(let at=plain.indexOf(text);at>=0;at=plain.indexOf(text,at+1))
+      if(!/[\p{L}\p{N}]$/u.test(plain.slice(0,at))&&!/^[\p{L}\p{N}]/u.test(plain.slice(at+text.length)))return true;
+    return false;
+  };
+  // A number can stand there with the zero that is only dialled inside the country, and a website without its https://.
+  const found=old.filter(value=>value&&(isSaid(value.toLowerCase())||links.some(link=>leadsTo(link,[value]))||
+    value.startsWith('+')&&phones.some(phone=>digitsOf(value).endsWith(digitsOf(phone).replace(/^0+/,'')))));
+  return found.length?['The words of your automatic messages still say '+joined(found.map(value=>'"'+value+'"'))+' then. Have them written again if that should change as well.']:[];
 }
 const saveDetails=defineKind<Details,Json>({
   kind:'settings.identity',area:'business',object:'business',command:Details,
@@ -152,7 +169,9 @@ async function bookingsAt(view:BusinessView,id:string):Promise<OperationBooking[
 const savePlace=defineKind<z.output<typeof PlaceCommand>,Json>({
   kind:'settings.location',area:'business',object:'location',command:PlaceCommand,
   creates:command=>command.id===null,
-  writes:command=>command.id===null?[]:['location:'+command.id],touches:()=>['business'],
+  writes:command=>command.id===null?[]:['location:'+command.id],
+  // A message can name the place, and then it says the new name.
+  touches:command=>['business',...(command.id!==null&&command.patch.name!==undefined?['place']:[])],
   // Switching it off waits for whatever stops using it, a new address or type for whatever becomes of the bookings there.
   reads:command=>command.id===null?[]:[...(command.patch.active===false?['catalog']:[]),
     ...(command.patch.address!==undefined||command.patch.type!==undefined?['bookings']:[])],
@@ -267,6 +286,9 @@ const OFF='is not switched on here yet.';
 /** A part that this deployment does not have, or that comes later, says so instead of looking unfinished. */
 const part=({chosen}:Look,available:boolean,issues:readonly Issue[]):readonly Issue[]=>
   !chosen?[todo('Comes after the kind of business is chosen.')]:available?issues:[unavailable('This part of Booking Lumin '+OFF)];
+/** Where customers can never book, what the website still needs is no work that waits for the owner. What was done and stopped working is still said. */
+const later=(look:Look,issues:readonly Issue[]):readonly Issue[]=>!neverBooked(look)||!issues.some(issue=>issue.state==='todo')?issues
+  :[...issues.filter(issue=>issue.state!=='todo'),unavailable('Nobody can book on your website for now, so this can wait.')];
 const rents=(type:BusinessType|null)=>type==='VEHICLE_RENTAL'||type==='EQUIPMENT_RENTAL'||type==='EVENT_RENTAL';
 
 function detailsStep({settings,chosen}:Look):CheckedStep{
@@ -280,6 +302,8 @@ function detailsStep({settings,chosen}:Look):CheckedStep{
 function locationsStep(look:Look):CheckedStep{
   const {settings,type,answers,services,offered}=look,used=(settings?.locations??look.locations.map(item=>({...item,address:null}))).filter(item=>item.active);
   const tours=type==='TOURS_EXPERIENCES';
+  // A shop or departure point is there for customers, but as long as nothing uses it, none of them sees it.
+  const unseen=settings?.locations.some(({id,active,type:kind})=>active&&(kind==='shop'||kind==='departure')&&![...offered,...look.resources].some(user=>user.locationId===id));
   // Where the work is done is part of every detailing package. Before the first one only the sign-up can tell.
   const packages=services.flatMap(service=>service.detailing?[service.detailing.serviceMode]:[]),where=packages.length?packages:[answers?.serviceMode];
   return step('locations','Locations',used.length?'In use: '+named(used)+'.':tours?'Not needed. Add the departure point if customers should see where a tour starts.'
@@ -287,7 +311,7 @@ function locationsStep(look:Look):CheckedStep{
     ?[...about(used.filter(item=>item.address===''),'attention',(names,many)=>names+(many?' have':' has')+' no address yet.',[]),
       // Cleaners and movers come to the customer, and a rental always has one.
       ...about(offered.filter(service=>!service.locationId&&(service.detailing?service.detailing.serviceMode!=='Mobile'
-        :(type==='AUTO_DETAILING'||tours)&&look.resources.some(unit=>unit.locationId&&uses(service,unit)))),'attention',
+        :(type==='AUTO_DETAILING'||tours)&&(unseen||look.resources.some(unit=>unit.locationId&&uses(service,unit))))),'attention',
         (names,many)=>names+(many?' have':' has')+' no location, so customers do not see where to come.')]
     :rents(type)||tours&&services.some(service=>service.rental)?[todo('Add the place where customers pick up and return what they rent.')]
       :type!=='AUTO_DETAILING'||where.every(mode=>mode==='Mobile')?[]
@@ -339,7 +363,7 @@ function hoursStep(look:Look):CheckedStep{
 }
 function formStep(look:Look):CheckedStep{
   const {offered,published,live,offline,stuck,form}=look;
-  return step('booking_form','Booking form','Published for '+named(published)+'.',part(look,look.hasForms,[
+  return step('booking_form','Booking form','Published for '+named(published)+'.',part(look,look.hasForms,later(look,[
     ...(offered.length?[]:[todo('Comes after the first service.')]),
     ...about(offline.filter(service=>stuck.includes(service)),'attention',(names,many)=>'The published '+(many?'forms':'form')+' of '+names+(many?' are':' is')+
       ' offline as long as '+(many?'they have':'it has')+' no unit that can be booked. If nothing else has changed by then, '+(many?'they come':'it comes')+' back by '+(many?'themselves':'itself')+'.'),
@@ -347,19 +371,19 @@ function formStep(look:Look):CheckedStep{
       ' not match the price, hours or name any more, so '+(many?'they are':'it is')+' offline. Publish '+(many?'them':'it')+' again.'),
     ...about(offered.filter(service=>!published.includes(service)),'todo',(names,many)=>names+(many?' have':' has')+' no published booking form yet.'),
     ...about(live.filter(service=>!form(service)!.draftIsLive),'attention',(names,many)=>(many?'The forms of ':'The form of ')+names+(many?' have':' has')+
-      ' changes that customers do not see, because they are not published yet.')]));
+      ' changes that customers do not see, because they are not published yet.')])));
 }
 function websiteStep(look:Look,connections:SiteConnections):CheckedStep{
   const {published,live,offline,site,origins}=look,silent=live.filter(service=>site(service)?.fits&&!site(service)!.lastLoadedAt);
-  return step('website','Website','The booking form of '+named(live)+' loads on '+joined(origins(live))+'.',part(look,look.hasWebsites,[
-    ...(published.length?[]:[todo('Comes after the booking form is published.')]),
+  return step('website','Website','The booking form of '+named(live)+' loads on '+joined(origins(live))+'.',part(look,look.hasWebsites,later(look,[
+    ...(published.length?[]:[todo('Comes after the booking form is published.'+(look.loadedOrigins.length?'':' Booking Lumin support then has to enable the address.'))]),
     ...about(offline.filter(site),'attention',(names,many)=>'Your website shows no form for '+names+' until '+(many?'their forms are':'its form is')+' online again.'),
     ...about(live.filter(service=>site(service)?.fits===false),'attention',(names,many)=>'Your website still has the older version of '+names+', so '+
       (many?'they do':'it does')+' not load there. Connect it again and replace the code.'),
     ...about(live.filter(service=>!site(service)),'todo',(names,many)=>names+(many?' are':' is')+' not connected to your website yet.'),
     ...about(silent,'todo',(names,many)=>(many?'The forms of ':'The form of ')+names+(many?' have':' has')+' not loaded on '+joined(origins(silent))+' yet. '+
       'Copy '+(many?'their':'its')+' code '+CODE+'. Then put it on that page.'),
-    ...origins(silent).flatMap(origin=>{const enabled=enabledAt(origin,connections,look);return enabled?[]:[todo(needsSupport(origin,enabled))];})]));
+    ...origins(silent).flatMap(origin=>{const enabled=enabledAt(origin,connections,look);return enabled?[]:[todo(needsSupport(origin,enabled))];})])));
 }
 async function messagesStep(look:Look,view:BusinessView):Promise<CheckedStep>{
   const word:Record<Channel,string>={email:'email',sms:'text'},status=view.messaging()?.status(),settings=await messageSettings(view);
@@ -373,7 +397,7 @@ async function messagesStep(look:Look,view:BusinessView):Promise<CheckedStep>{
     :!view.has('notifications')?[unavailable('Automatic confirmations are not switched on here yet. '+connection)]
     :settings==='closed'?[{state:'attention',text:'Your settings for automatic messages cannot be opened, because they were saved before the time zone changed. '+
       'Booking Lumin support has to help.'}]
-    :neverBooked(look)?[unavailable('Nobody gets a confirmation for now, because they only go out for bookings on your website. '+connection)]
+    :neverBooked(look)?[unavailable('Nobody gets a confirmation for now, because they only go out for bookings on your website'+(chosen.length?'. ':', so this can wait. ')+connection)]
     :!chosen.length?[todo('Customers get no automatic confirmation yet. '+connection)]
     :chosen.every(channel=>works.includes(channel))?[]
     :[{state:'attention',text:'Confirmations are set to go out by '+by(chosen)+'. '+connection}]);
@@ -547,7 +571,7 @@ export const business:AreaModule={
           ' for approval and would fix the time zone '+planned.timezone+' for good. Take '+(fixing.length>1?'them':'it')+
           ' back with withdraw_proposal, propose the time zone, and propose the rest again after it.');
 
-        const said=contactsIn(context.ownerText),front=patch.phone?missingFront(patch.phone,said.phones):null;
+        const said=contactsIn(context.ownerText,false),front=patch.phone?missingFront(patch.phone,said.phones):null;
         const strange=[
           ...(patch.email&&!said.emails.some(item=>item.toLowerCase()===patch.email!.toLowerCase())?[patch.email]:[]),
           ...(patch.phone&&front===null?[patch.phone]:[]),
@@ -570,8 +594,9 @@ export const business:AreaModule={
               :'Booking Lumin has no fixed words in this language yet, so dates and fixed words in messages to customers stay in English.']),
             ...(patch.timezone?['All times in Booking Lumin are meant in this time zone. The first service, unit or opening hours fix it for good, so check it now.']:[]),
           ],
-          warnings:strange.length?['You did not type '+joined(strange)+' yourself in this conversation. Check every character, because answers and payments '+
-            'of your customers could go to somebody else.']:[],
+          warnings:[...(strange.length?['You did not type '+joined(strange)+' yourself in this conversation. Check every character, because answers and payments '+
+            'of your customers could go to somebody else.']:[]),
+            ...await stillSaid(context.planned,(['name','phone','email','websiteUrl'] as const).map(key=>patch[key]===undefined?null:planned[key]))],
         },...(patch.websiteUrl&&context.port.website?{next:'If the booking form should load on this website, propose that with propose_website.'}:{})};
       },
     }),
@@ -624,7 +649,7 @@ export const business:AreaModule={
             ...(patch.active===false?['No service or unit can use it any more. It stays in the list and can be switched on again.']:[]),
             ...(patch.active?['Services and units can use it now.']:[]),
             ...back.consequences,
-          ],warnings:[...warnings,...back.warnings],
+          ],warnings:[...warnings,...await stillSaid(context.planned,[patch.name?now.name:null,patch.address?streetOf(now.address):null]),...back.warnings],
         }};
       },
     }),

@@ -10,6 +10,7 @@ import {BUSINESS_TYPES,sampleBusiness} from '../testing/samples';
 import {business as details} from './business';
 import {catalog,localId} from './catalog';
 import {connectWebsite,publishForm,restoreForm,saveForm,styleWebsite} from './forms-core';
+import {schedule} from './schedule';
 
 const forms:AreaModule={tools:[],kinds:[saveForm,publishForm,restoreForm,styleWebsite,connectWebsite]};
 /** A Monday, ten in the morning in New York. */
@@ -180,13 +181,19 @@ describe('from nothing to something customers can book',()=>{
       'Nothing is linked that could be booked. It needs a unit that takes one booking at a time, or a category of such units.');
     await refused('propose_new_services',{services:[{...rental,active:true}]},/"SUV" cannot be switched on yet\. A rental needs the location.*Leave out `active`/);
     // Not even a service that is switched off can use units that nobody can book.
-    const locationId=business.addLocation(),category_id=business.addCategory('SUVs'),way=' Put that right first, or leave the unit out for now: then the service stays switched off\\.';
+    const locationId=business.addLocation(),category_id=business.addCategory('SUVs'),way=' Put that right first, or leave out unit_id and category_id for now, so that it is added switched off, and propose it again with the same ref once the units are there\\.';
     await refused('propose_new_services',{services:[{...rental,category_id,location_id:locationId}]},new RegExp('There is no unit in the category "SUVs" yet\\.'+way));
     business.addUnit({name:'Broken SUV',kind:'vehicle',vehicle:car('B-1'),categoryId:category_id,locationId,maintenance:true});
     await refused('propose_new_services',{services:[{...rental,category_id}]},new RegExp('Nothing it uses can be booked: "Broken SUV" is out of service\\.'+way));
-    // The way out is one: it is added switched off, and gets its category when there is something in it.
+    // The way out is one, and it is the same card again once there is something in the category.
     await propose('propose_new_services',{services:[{...rental,location_id:locationId}],ref:'suv'});
     expect(rows()).toContain('Status: switched off');
+    await propose('propose_new_units',{units:[{name:'Kia Sorento',make:'Kia',model:'Sorento',year:2024,plate:'S-1',category_id}]});
+    await propose('propose_new_services',{services:[{...rental,category_id}],ref:'suv'});
+    expect(rows()).toEqual(expect.arrayContaining(['Uses one of: SUVs','Status: switched on']));
+    // Approved without its category, it gets one later.
+    talk.reject(talk.proposals.length);
+    await propose('propose_new_services',{services:[{...rental,location_id:locationId}]});
     await talk.approve(talk.proposals.length);
     unit('Broken SUV').maintenance=false;
     await propose('propose_service_changes',{changes:[{service_id:service('SUV').id,category_id,active:true}]});
@@ -226,7 +233,7 @@ describe('from nothing to something customers can book',()=>{
     business=await sampleBusiness('VEHICLE_RENTAL');
     talk=new PracticeConversation(business,[catalog,forms,details]);
     const category_id=business.state.inventory.categories[0]!.id;
-    await propose('propose_new_services',{services:[{name:'Winter price',price:'45',category_id,rental:{period:'day',maximum:14},active:false}]});
+    await propose('propose_new_services',{services:[{name:'Winter price',price:'45',category_id,rental:{period:'day',maximum:14},turnaround_minutes:60,active:false}]});
     expect(card().consequences).toEqual(['"Winter price" is switched off. Customers neither see it nor book it until it is switched on.']);
   });
   it('asks for everything that is missing at once',async()=>{
@@ -655,6 +662,21 @@ describe('rentals',()=>{
     await propose('propose_service_changes',{changes:[{service_id,rental:{deposit:'50'}}]});
     expect(rows()).toEqual(['Deposit: USD 50.00, paid on top when booking, and you pay it back']);
   });
+  it('have a limit for the number of periods too, which is said as a length of time',async()=>{
+    const service_id=business.addService({name:'Crane',...daily,rental:{...daily.rental,maxPeriods:300},active:false});
+    for(const limit of ['minimum','maximum']){
+      const rental={period:'30 minutes',[limit]:10001},most=new RegExp('With a price for 30 minutes nothing can be rented for more than 208 days 8 hours at once\\. Give "Crane" a lower '+limit);
+      await refused('propose_new_services',{services:[{name:'Crane',price:'10',rental}]},most);
+      await refused('propose_service_changes',{changes:[{service_id,rental}]},most);
+    }
+    await propose('propose_service_changes',{changes:[{service_id,rental:{period:'30 minutes'}}]});
+    expect(rows()).toContain('Longest rental: 300 days -> 208 days 8 hours');
+  });
+  it('say that one can follow right after the other, unless there is a time between two of them',async()=>{
+    const locationId=business.addLocation(),tent=(turnaroundMinutes:number)=>business.addUnit({name:'Tent',kind:'equipment',locationId,turnaroundMinutes}),rental={price:'10',rental:{period:'day',maximum:9}};
+    await propose('propose_new_services',{services:[{...rental,name:'Tight',unit_id:tent(0)},{...rental,name:'With a unit that is cleaned',unit_id:tent(60)},{...rental,name:'With an hour between',unit_id:tent(0),turnaround_minutes:60}]});
+    expect(card().consequences.filter(line=>/between/.test(line))).toEqual(['There is no time between two rentals of "Tight", so the next one can begin as soon as one ends.']);
+  });
   it('move with their units when they get others',async()=>{
     const [a,b]=[business.addLocation('Yard'),business.addLocation('Depot')],first=business.addUnit({name:'Drill 1',kind:'equipment',locationId:a}),second=business.addUnit({name:'Drill 2',kind:'equipment',locationId:b});
     const service_id=business.addService({name:'Drill rental',...daily,locationId:a,resourceId:first});
@@ -765,7 +787,14 @@ describe('a change to a service',()=>{
     [{add_extras:[{name:'Windows',price:'30'}]},['Extra: Windows: USD 30.00']],
     [{remove_extras:['oven']},['Extra: Oven: USD 25.00 -> gone']],
     [{change_extras:[{name:'fridge',price:'20'}]},['Extra: Fridge: USD 15.00 -> USD 20.00']],
-    [{remove_extras:['Oven'],add_extras:[{name:'Oven',price:'30'}]},['Extra: Oven: USD 25.00 -> USD 30.00']],
+    [{remove_extras:['Oven'],add_extras:[{name:'Oven',price:'30'}]},['Extra: Oven: USD 25.00 -> USD 30.00','Order of extras: Oven › Fridge -> Fridge › Oven']],
+    // Nothing but another place in the list.
+    [{remove_extras:['Oven'],add_extras:[{name:'Oven',price:'25'}]},['Order of extras: Oven › Fridge -> Fridge › Oven']],
+    [{remove_questions:['Pets?'],add_questions:[{text:'Pets?',kind:'choose_one',choices:[{label:'Yes',extra_price:'10'},{label:'No'}]}]},['Order of questions: Pets? › Rooms? -> Rooms? › Pets?']],
+    [{change_questions:[{text:'Pets?',remove_choices:['Yes'],add_choices:[{label:'Yes',extra_price:'10'}]}]},['Order of answers: Pets?: Yes › No -> No › Yes']],
+    // What is named twice counts as a whole, and what goes is not changed any more.
+    [{change_extras:[{name:'Oven',price:'30'},{name:'Oven',new_name:'Stove'}]},['Extra: Stove: USD 30.00','Extra: Oven: USD 25.00 -> gone']],
+    [{change_questions:[{text:'Rooms?',required:false}],remove_questions:['Rooms?']},['Question: Rooms?: a number from 1 to 8, USD 15.00 each, required -> gone']],
     [{change_extras:[{name:'Fridge',new_name:'Inside the fridge'}]},['Extra: Inside the fridge: USD 15.00','Extra: Fridge: USD 15.00 -> gone']],
     [{add_questions:[{text:'Parking?',kind:'choose_one',choices:[{label:'Street'}]}]},['Question: Parking?: one answer, required','Answer: Parking? › Street: no extra charge']],
     [{remove_questions:['Rooms?']},['Question: Rooms?: a number from 1 to 8, USD 15.00 each, required -> gone']],
@@ -792,9 +821,17 @@ describe('a change to a service',()=>{
     expect(service('Standard clean')).toMatchObject({addons:[{id:'oven',name:'Inside the oven',price:2500},{id:'fridge'}],
       questions:[{id:'pets',prompt:'Any animals?',choices:[{id:'yes',label:'Yes, some',priceDelta:1000},{id:'no'}]},{id:'rooms'}]});
   });
+  it('that only puts something in another place says so on the receipt too, and it stays the same thing',async()=>{
+    await propose('propose_service_changes',change({remove_extras:['Oven'],add_extras:[{name:'Oven',price:'25'}]}));
+    expect((await talk.approve(1)).message).toBe('Changed "Standard clean". Order of extras: Fridge › Oven.');
+    await propose('propose_service_changes',change({change_questions:[{text:'Pets?',remove_choices:['Yes'],add_choices:[{label:'Yes',extra_price:'10'}]}]}));
+    expect((await talk.approve(2)).message).toBe('Changed "Standard clean". Order of answers: Pets?: No › Yes.');
+    expect(service('Standard clean')).toMatchObject({addons:[{id:'fridge'},{id:'oven'}],questions:[{id:'pets',choices:[{id:'no'},{id:'yes'}]},{id:'rooms'}]});
+  });
   const WRONG:[why:RegExp,over:object][]=[
     [/"Standard clean" already is like this, so nothing would change/,{price:'120.00',name:'Standard clean',active:true}],
     [/nothing would change/,{}],[/nothing would change/,{change_extras:[{name:'Oven',price:'25'}]}],
+    [/nothing would change/,{remove_extras:['Fridge'],add_extras:[{name:'Fridge',price:'15'}]}],
     [/There is no extra "Garage"\. There is: "Oven", "Fridge"\./,{remove_extras:['Garage']}],
     [/There is no question "Floors\?"\. There is: "Pets\?", "Rooms\?"\./,{change_questions:[{text:'Floors?',required:false}]}],
     [/There is no answer "Maybe"\. There is: "Yes", "No"\./,{change_questions:[{text:'Pets?',remove_choices:['Maybe']}]}],
@@ -946,7 +983,20 @@ describe('a change to a service',()=>{
     // Here everybody has to choose an answer that costs something.
     await propose('propose_service_changes',change({price:'0',change_questions:[{text:'Pets?',change_choices:[{label:'No',extra_price:'5'}]}]}));
     expect(card().warnings).toEqual([]);
+    // The same in two steps on one card.
+    const service_id=business.addService({name:'Windows'});
+    await propose('propose_service_changes',{changes:[{service_id,price:'0'},{service_id,add_questions:[{text:'Rooms?',kind:'number',min:1,unit_price:'30'}]}]});
+    expect(card().warnings).toEqual([]);
   });
+  const load=(over:object)=>({change_questions:[{text:'How much?',...over}]}),MAYBE='can cost nothing, depending on what customers choose.';
+  it.each([[load({add_choices:[{label:'Not sure'}]}),MAYBE],[load({required:false}),MAYBE],[load({change_choices:[{label:'Quarter',extra_price:'0'}]}),MAYBE],[{remove_questions:['How much?']},'costs nothing.'],
+    [load({change_choices:[{label:'Quarter',extra_price:'90'}]}),null],[{add_questions:[{text:'Stairs?',kind:'choose_one',choices:[{label:'Yes',extra_price:'10'},{label:'No'}]}]},null]])(
+    'warns when an answer that everybody paid for no longer costs anything: %j',async(over,free)=>{
+      const service_id=business.addService({name:'Junk pickup',price:0,questions:[{id:'load',prompt:'How much?',kind:'single_choice',required:true,
+        choices:[{id:'quarter',label:'Quarter',priceDelta:9900},{id:'half',label:'Half',priceDelta:19900}],unitPrice:0,minQty:0,maxQty:1}]});
+      await propose('propose_service_changes',{changes:[{service_id,...over}]});
+      expect(card().warnings).toEqual(free?['"Junk pickup" '+free+' A booking with a total of 0 cannot be completed online.']:[]);
+    });
 });
 
 // ---- Bookings in the way ------------------------------------------------------------
@@ -1000,11 +1050,12 @@ describe('while bookings are still to come',()=>{
     for(const over of [{price:'130'},{name:'Basic clean'},{tax_percent:'5'},{add_questions:[{text:'Pets?',kind:'choose_one',choices:[{label:'Yes'}]}]}]){
       await propose('propose_service_changes',change(over));
       expect(card().warnings,JSON.stringify(over)).toEqual(['2 upcoming bookings of "Standard clean" can then no longer be moved to another day, only cancelled: '+
-        named()+', '+later.reference+' (Tue, Dec 29, 2026, 10:00 AM). Move a booking that has to change before you approve this.']);
+        booking.reference+' of Maria Lopez (Mon, Dec 28, 2026, 10:00 AM), '+later.reference+' of Maria Lopez (Tue, Dec 29, 2026, 10:00 AM). Move a booking that has to change before you approve this. The same goes for every booking that comes in until then.']);
       expect(card()).toMatchObject({risk:'medium',evidence:{items:['2 upcoming bookings']}});
       talk.reject(talk.proposals.length);
     }
     // The practice server follows the same rule.
+    business.openWeekdays(id);
     await propose('propose_service_changes',change({price:'130'}));
     await talk.approveAll();
     const [first]=business.state.bookings,preview=await business.port().operations!.preview({action:'reschedule',bookingId:first!.id,revision:first!.revision,date:'2026-12-30'});
@@ -1017,6 +1068,9 @@ describe('while bookings are still to come',()=>{
     [dogs({add_choices:[{label:'Small',extra_price:'5'}]}),null],[dogs({required:false}),null],[rooms({max:12}),null],
     [{change_extras:[{name:'Oven',price:'30'}]},'addon:oven'],[{remove_extras:['Oven']},'addon:oven'],[dogs({new_text:'Any dogs?'}),'question:dogs:big'],
     [dogs({change_choices:[{label:'Big',extra_price:'12'}]}),'question:dogs:big'],[rooms({unit_price:'6'}),'question:rooms'],
+    // Taken out and added again it is still the same. Only the answers are on the bill in the order of the questions.
+    [{remove_extras:['Oven'],add_extras:[{name:'Windows',price:'30'},{name:'Oven',price:'25'}]},null],
+    [{remove_questions:['Dogs?'],add_questions:[{text:'Dogs?',kind:'choose_several',choices:[{label:'Big',extra_price:'10'},{label:'None'}]}]},'question:dogs:big'],
   ];
   it.each(BILLS)('nobody is warned about %j, unless it is on their bill: %s',async(over,line)=>{
     await propose('propose_service_changes',change(over));
@@ -1025,6 +1079,11 @@ describe('while bookings are still to come',()=>{
     booking.pricing.lines.push(...['addon:oven','question:dogs:big','question:rooms'].map(code=>({code,label:code,amount:{amount:1000,currency:'USD'},quantity:1})));
     await propose('propose_service_changes',change(over));
     expect(card().warnings).toEqual(line?[expect.stringMatching(/^1 upcoming booking of "Standard clean" can then no longer be moved/)]:[]);
+  });
+  it('names no customer when the provider has refused what customers wrote',async()=>{
+    const {warnings}=await talk.use('propose_service_changes',change({price:'130'}),{withholdGuestText:true});
+    expect(warnings).toEqual([expect.stringContaining('only cancelled: '+named()+'. Move')]);
+    expect(card().warnings).toEqual(warnings);
   });
   // An answer that costs nothing is on no bill, so nobody can tell who has given it.
   it.each([dogs({remove_choices:['None']}),dogs({change_choices:[{label:'None',extra_price:'5'}]}),dogs({kind:'choose_one'}),rooms({required:true}),rooms({min:2}),{remove_questions:['Dogs?']}])(
@@ -1129,6 +1188,26 @@ describe('new units',()=>{
     expect(await room(id)).toBe(0);
     allow(3);
     expect(await room(id)).toBe(2);
+  });
+  it('are told apart when a service can use only some of them, also when they have the same name',async()=>{
+    start('VEHICLE_RENTAL');
+    const locationId=business.addLocation(),category_id=business.addCategory('Compact'),kia=(plate:string)=>({name:'Kia Rio',make:'Kia',model:'Rio',year:2024,plate,odometer:1});
+    business.addUnit({name:'Kia Rio',kind:'vehicle',vehicle:car('A-1'),locationId,categoryId:category_id});
+    const id=business.addService({name:'Compact car',...daily,locationId,categoryId:category_id});
+    const {next}=await propose('propose_new_units',{units:[kia('A-3'),{...kia('A-2'),category_id}]});
+    expect(card().consequences).toEqual(['"Kia Rio (A-3)" cannot be booked yet. A service that is switched on has to use it first.','"Compact car" can use "Kia Rio (A-2)" right away.']);
+    expect(next).toMatch(/^Next a service has to use "Kia Rio \(A-3\)": /);
+    await talk.approveAll();
+    business.openWeekdays(id);
+    expect(await room(id)).toBe(2);
+  });
+  it('get their number behind a "#" when the name already ends in one',async()=>{
+    start('EVENT_RENTAL');
+    business.addLocation();
+    await propose('propose_new_units',{units:[{name:'Party tent 6 x 12 m',count:2},{name:'Tent',count:2}]});
+    expect(names()).toEqual(['Party tent 6 x 12 m #1','Party tent 6 x 12 m #2','Tent 1','Tent 2']);
+    await propose('propose_new_units',{units:[{name:'Party tent 6 x 12 m',count:2}]});
+    expect(names()).toEqual(['Party tent 6 x 12 m #3','Party tent 6 x 12 m #4']);
   });
   it('take the type, the way of booking and the place of the others in their category',async()=>{
     start('TOURS_EXPERIENCES');
@@ -1445,6 +1524,64 @@ describe('the approval',()=>{
     await propose('propose_service_changes',{changes:[{service_id:id,price:'130'}]});
     business.addBooking(id,MONDAY);
     expect(await talk.approve(1)).toMatchObject({outcome:'stale'});
+  });
+  it('still counts when the visits it warned about are over by then',async()=>{
+    business.addBooking(id,MONDAY);
+    for(const over of [{price:'130'},{name:'Basic clean'}])await propose('propose_service_changes',{changes:[{service_id:id,...over}]});
+    expect(card(1).warnings).toEqual([expect.stringMatching(/can then no longer be moved/)]);
+    business.now='2026-12-28T18:00:00.000Z';
+    await talk.approveAll();
+    expect(service('Basic clean').price).toBe(13000);
+  });
+  it('is outdated when the extra, question, answer or vehicle type it changes is gone, and until then nothing else stops working',async()=>{
+    const pets={id:'pets',prompt:'Pets?',kind:'single_choice' as const,required:true,choices:[{id:'yes',label:'Yes',priceDelta:1000},{id:'no',label:'No',priceDelta:0}],unitPrice:0,minQty:0,maxQty:1};
+    const detailing={serviceMode:'Shop' as const,serviceArea:'',mobileSurcharge:0,vehicles:[{id:'sedan',label:'Sedan',multiplierBp:10000},{id:'suv',label:'SUV',multiplierBp:12000}]};
+    start('AUTO_DETAILING');
+    id=business.addService({mode:'CONFIGURABLE_PACKAGE',addons:[{id:'oven',name:'Oven',price:2500}],questions:[pets],detailing});
+    for(const [over,edit] of [[{change_extras:[{name:'Oven',price:'30'}]},item=>{item.addons=[];}],[{change_questions:[{text:'Pets?',new_text:'Dogs?'}]},item=>{item.questions=[];}],
+      [{change_questions:[{text:'Pets?',change_choices:[{label:'Yes',extra_price:'5'}]}]},item=>{item.questions=[{...pets,choices:pets.choices.slice(1)}];}],
+      [{detailing:{change_vehicle_types:[{name:'SUV',price_percent:'130'}]}},item=>{item.detailing={...detailing,vehicles:detailing.vehicles.slice(0,1)};}]] as [object,(item:InventoryService)=>void][]){
+      await propose('propose_service_changes',{changes:[{service_id:id,...over}]});
+      const waiting=talk.proposals.length;
+      meanwhile(({services})=>edit(services[0]!));
+      // The planned business is still one that can be read and changed.
+      await propose('propose_service_changes',{changes:[{service_id:id,price:String(waiting)}],ref:'price'});
+      expect(rows()).toEqual(['Price: USD 120.00 -> USD '+waiting+'.00']);
+      await propose('propose_service_changes',{changes:[{service_id:id,price:String(waiting+1)}],ref:'price'});
+      expect(await talk.approve(waiting),JSON.stringify(over)).toEqual({outcome:'stale',message:'What this proposal changes has been edited since it was written, and the two do not fit together any more.'});
+      talk.reject(talk.proposals.length);
+      Object.assign(business.state.inventory.services[0]!,{addons:[{id:'oven',name:'Oven',price:2500}],questions:[pets],detailing});
+    }
+  });
+  it('is outdated when the owner has added the same thing meanwhile, and does not call it removed',async()=>{
+    await propose('propose_service_changes',{changes:[{service_id:id,add_extras:[{name:'Balcony',price:'15'}]}]});
+    meanwhile(({services})=>{services[0]!.addons.push({id:'mine',name:'Balcony',price:1500});});
+    expect(await talk.approve(1)).toEqual({outcome:'stale',message:'What this proposal changes has been edited since it was written, and the two do not fit together any more.'});
+  });
+  it('comes after hours that still wait, and goes with them when nobody could book it any more',async()=>{
+    talk=new PracticeConversation(business,[catalog,forms,details,schedule]);
+    business.openWeekdays(id);
+    const longer=(until:string)=>propose('propose_hours',{for:'business',days:Object.fromEntries(['monday','tuesday','wednesday','thursday','friday'].map(day=>[day,'09:00-'+until]))});
+    const lasting=(duration_minutes:number)=>propose('propose_service_changes',{changes:[{service_id:id,duration_minutes}]});
+    await longer('20:00');
+    // Nine hours only fit into the new ones.
+    expect((await lasting(540)).decidedAfter).toEqual([1]);
+    expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
+    await talk.reject(1);
+    expect(talk.proposal(2).status).toBe('withdrawn');
+    // Five hours also fit into those of today, but then other start times are lost than the card says.
+    await longer('20:00');
+    await lasting(300);
+    expect(card().warnings.join(' ')).toMatch(/can then no longer start at 4:00 PM/);
+    await talk.reject(3);
+    expect(talk.proposal(4).status).toBe('withdrawn');
+    await longer('20:00');
+    await lasting(540);
+    await talk.approveAll();
+    expect(service('Standard clean').durationMinutes).toBe(540);
+    // Another price has nothing to do with the hours.
+    await longer('21:00');
+    expect((await propose('propose_service_changes',{changes:[{service_id:id,price:'130'}]})).decidedAfter).toBeUndefined();
   });
   it('is refused when a booking has come in that the change would break, and names it',async()=>{
     await propose('propose_service_changes',{changes:[{service_id:id,active:false}]});

@@ -1,11 +1,11 @@
 import {z} from 'zod';
 import {
-  InventoryAddon,inventoryResourceKinds,type BusinessType,type InventoryCategory,type InventoryChoice,type InventoryDetailing,type InventoryQuestion,
-  type InventoryRental,type InventoryResource,type InventoryResourceKind,type InventoryService,type InventoryServiceMode,type InventoryVehicle,
-  type OwnerInventory,
+  InventoryAddon,inventoryResourceKinds,InventoryRental,type BusinessType,type InventoryCategory,type InventoryChoice,type InventoryDetailing,type InventoryQuestion,
+  type InventoryResource,type InventoryResourceKind,type InventoryService,type InventoryServiceMode,type InventoryVehicle,
+  type OperationBooking,type OwnerInventory,
 } from '@lumin/contracts';
 import {same} from '../changes';
-import {namedBookings,openBookings} from '../impact';
+import {namedBookings,openBookings,whoseBooking} from '../impact';
 import type {AreaModule} from '../kinds';
 import {fromMinor,percentLabel,PERCENT_PATTERN,priceLabel,toBasisPoints,toMinor} from '../money';
 import {CURSOR,pageOf,waitingFor} from '../results';
@@ -101,19 +101,19 @@ const NewService=z.strictObject({
   turnaround_minutes:z.number().int().optional().describe('Rentals and private tours: time between two bookings, e.g. for cleaning. '+
     'The unit can have such a time too, and the longer one counts.'),
   location_id:id.optional().describe('Where customers come to. Left out, it is where its unit is.'),
-  unit_id:id.optional().describe('The one boat or car it uses. Leave out for cleaning, junk removal and detailing, which find their crew or bay by themselves.'),
-  category_id:id.optional().describe('Instead of unit_id: any free unit of this category. Not for shared tours.'),
+  unit_id:id.optional().describe('The one boat or car it uses. Leave out for cleaning, junk removal and detailing.'),
+  category_id:id.optional().describe('Instead of unit_id: any free unit of this category. Leave it out until the category has units. Not for shared tours.'),
   rental:z.strictObject({
     period:z.string().describe('What one price is for: "hour", "day", "week", "30 minutes" or "4 hours".'),
     minimum:z.number().int().min(1).optional().describe('Shortest rental, in periods. Leave out for 1.'),
-    maximum:z.number().int().min(1).optional().describe('Longest rental, in periods.'),deposit:z.string().optional().describe('Paid on top, not taxed.'),
+    maximum:z.number().int().min(1).optional().describe('Longest rental, in periods. Left out: 30 days, or one day when rented by the hour.'),deposit:z.string().optional().describe('Paid on top, not taxed.'),
   }).optional().describe('Required for every rental.'),
   detailing:z.strictObject({
     where,service_area,travel_fee,vehicle_types:z.array(NewVehicleType).max(5).optional().describe('Leave out when every vehicle costs the same.'),
   }).optional().describe('Car detailing: only needed for work at the customer or for prices by vehicle type.'),
   extras:z.array(NewExtra).max(20).optional().describe('What customers can add, at most 5 together with `detailing`.'),
   questions:z.array(NewQuestion).max(20).optional()
-    .describe('Questions with a price or with answers to choose from, such as yes or no. A free text belongs to the booking form (propose_booking_form).'),
+    .describe('Only questions whose answer changes the price or has to come from a list. Others, such as pets, belong to the booking form (propose_booking_form).'),
   active:z.boolean().optional().describe('Leave out: it is switched on if everything it needs is there.'),
 });
 type NewService=z.output<typeof NewService>;
@@ -153,7 +153,7 @@ const ServiceChange=z.strictObject({
   }).optional().describe('Only for detailing packages.'),
   add_extras:z.array(NewExtra).max(20).optional().describe('New extras.'),change_extras:z.array(ChangedExtra).max(20).optional().describe('Extras to change.'),
   remove_extras:z.array(z.string()).max(20).optional().describe('Names of the extras that go.'),
-  add_questions:z.array(NewQuestion).max(20).optional().describe('New questions with a price or with answers to choose from. A free text belongs to the booking form.'),
+  add_questions:z.array(NewQuestion).max(20).optional().describe('Only questions whose answer changes the price or has to come from a list. Others belong to the booking form.'),
   change_questions:z.array(ChangedQuestion).max(20).optional().describe('Questions to change.'),
   remove_questions:z.array(z.string()).max(20).optional().describe('Texts of the questions that go.'),
 });
@@ -172,8 +172,9 @@ export function localId(name:string,others:readonly {id:string}[]):string{
     if(!TAKEN.includes(next)&&!others.some(other=>other.id===next))return next;
   }
 }
-const all=<Input,T extends {id:string}>(inputs:readonly Input[]|undefined,name:(input:Input)=>string,make:(input:Input,key:string)=>T)=>
-  (inputs??[]).reduce<T[]>((made,input)=>[...made,make(input,localId(name(input),made))],[]);
+/** `known`: answers that were there until now. One with the same text is still the same answer. */
+const all=<Input,T extends {id:string}>(inputs:readonly Input[]|undefined,name:(input:Input)=>string,make:(input:Input,key:string)=>T,known:readonly InventoryChoice[]=[])=>
+  (inputs??[]).reduce<T[]>((made,input)=>[...made,make(input,known.find(item=>fold(item.label)===fold(name(input)))?.id??localId(name(input),[...known,...made]))],[]);
 type VehicleType=InventoryDetailing['vehicles'][number];
 const vehicleType=(input:z.output<typeof NewVehicleType>,key:string):VehicleType=>
   ({id:key,label:line(input.name),multiplierBp:shareOf(input.price_percent)});
@@ -181,9 +182,9 @@ const extra=(currency:string)=>(input:z.output<typeof NewExtra>,key:string):Inve
   ({id:key,name:line(input.name),price:amount(input.price,currency,'the price of '+quoted(input.name))});
 const choice=(currency:string)=>(input:z.output<typeof NewChoice>,key:string):InventoryChoice=>
   ({id:key,label:line(input.label),priceDelta:amount(input.extra_price??'0',currency,'the extra price of '+quoted(input.label))});
-const question=(currency:string)=>(input:z.output<typeof NewQuestion>,key:string):InventoryQuestion=>({
-  id:key,prompt:line(input.text),required:input.required??true,
-  kind:input.kind==='number'?'quantity':input.kind==='choose_one'?'single_choice':'multi_choice',choices:all(input.choices,item=>item.label,choice(currency)),
+const question=(currency:string)=>(input:z.output<typeof NewQuestion>,key:string,old?:InventoryQuestion):InventoryQuestion=>({
+  id:key,prompt:line(input.text),required:input.required??true,kind:input.kind==='number'?'quantity':input.kind==='choose_one'?'single_choice':'multi_choice',
+  choices:all(input.choices,item=>item.label,choice(currency),old?.choices),
   unitPrice:amount(input.unit_price??'0',currency,'the price for each one of '+quoted(input.text)),
   minQty:input.min??0,maxQty:input.max??(input.kind==='number'?100:1),
 });
@@ -193,17 +194,19 @@ type Entry<T>=Change<T>&{id:string;remove?:true};
 function edited<T extends {id:string},Key extends string,New extends Record<Key,string>,Edit extends Record<Key,string>>(
   what:string,key:Key,nameOf:(item:T)=>string,list:readonly T[],
   input:{add:readonly New[]|undefined;change:readonly Edit[]|undefined;remove:readonly string[]|undefined},
-  make:(input:New,key:string)=>T,alter:(input:Edit,old:T)=>object,
+  make:(input:New,key:string,old?:T)=>T,alter:(input:Edit,old:T)=>object,
 ):Entry<T>[]|undefined{
   const named=(name:string)=>list.find(item=>fold(nameOf(item))===fold(name));
   const find=(name:string)=>named(name)??refuse('There is no '+what+' '+quoted(name)+'. '+
     (list.length?'There is: '+list.map(item=>quoted(nameOf(item))).join(', ')+'.':'There is none at all.'));
-  const entries=[...(input.remove??[]).map(name=>({id:find(name).id,remove:true})),
-    ...(input.change??[]).map(item=>{const old=find(item[key]);return {...alter(item,old),id:old.id};})] as Entry<T>[];
+  const gone=new Set((input.remove??[]).map(name=>find(name).id));
+  const entries=[...[...gone].map(id=>({id,remove:true})),
+    ...(input.change??[]).flatMap(item=>{const old=find(item[key]);return gone.has(old.id)?[]:[{...alter(item,old),id:old.id}];})] as Entry<T>[];
   for(const item of input.add??[]){
-    const twin=named(item[key]);
-    if(twin&&!entries.some(entry=>entry.id===twin.id))refuse(quoted(nameOf(twin))+' is already there. Change this '+what+' instead of adding it.');
-    entries.push(make(item,localId(item[key],[...list,...entries])) as Entry<T>);
+    const twin=named(item[key]),edit=twin&&entries.find(entry=>entry.id===twin.id);
+    if(twin&&!edit)refuse(quoted(nameOf(twin))+' is already there. Change this '+what+' instead of adding it.');
+    // What is taken out and added again stays the same thing, so that bookings and the words on the form still find it.
+    entries.push((edit?.remove?make(item,twin!.id,twin):make(item,localId(item[key],[...list,...entries]))) as Entry<T>);
   }
   return entries.length?entries:undefined;
 }
@@ -249,21 +252,25 @@ const bookable=(inventory:OwnerInventory,uses:Uses)=>unitsOf(inventory,uses).fil
 const roomOf=(units:readonly InventoryResource[])=>units.reduce((sum,unit)=>sum+unit.capacity,0);
 /** Where the units of a service are. Those of one category are always at the same place. */
 const placeOf=(inventory:OwnerInventory,uses:Uses)=>unitsOf(inventory,uses)[0]?.locationId??null;
-/** The checkout refuses anything longer. */
-const YEAR=525600;
-const tooLong=(name:string)=>refuse('Nothing can be rented for more than 365 days at once. Give '+quoted(name)+' a lower maximum.');
+/** The longest rental in minutes: the checkout refuses more than a year, and the contract has a limit for the number of periods. */
+const mostOf=(period:number)=>Math.min(525600,period*InventoryRental.shape.maxPeriods.maxValue!);
+function checkLength(name:string,period:number,periods:number,limit:'minimum'|'maximum'):void{
+  const most=durationLabel(mostOf(period));
+  if(period*periods>mostOf(period))refuse((most==='365 days'?'Nothing':'With a price for '+durationLabel(period)+' nothing')+
+    ' can be rented for more than '+most+' at once. Give '+quoted(name)+' a lower '+limit+'.');
+}
 function rentalOf(input:NonNullable<NewService['rental']>,currency:string,name:string):InventoryRental{
   const periodMinutes=periodOf(input.period),minPeriods=input.minimum??1;
   // A day for short periods, otherwise 30 days. The card says that this was not the owner's number.
   const usual=Math.floor((periodMinutes<1440?1440:43200)/periodMinutes),maxPeriods=input.maximum??Math.max(usual,minPeriods);
-  if(periodMinutes*maxPeriods>YEAR)tooLong(name);
+  checkLength(name,periodMinutes,maxPeriods,input.minimum&&!input.maximum?'minimum':'maximum');
   return {periodMinutes,minPeriods,maxPeriods,depositAmount:amount(input.deposit??'0',currency,'the deposit of '+quoted(name))};
 }
 /** Only what changes. A price for another period leaves the lengths as they are, so 30 days stay 30 days. One period as the shortest stays one period. */
 function newTerms(input:NonNullable<ServiceChange['rental']>,old:InventoryRental,currency:string,name:string):Partial<InventoryRental>{
   const periodMinutes=maybe(input.period,periodOf),period=periodMinutes??old.periodMinutes;
-  const lasting=(periods:number)=>period===old.periodMinutes?undefined:Math.max(1,Math.floor(Math.min(periods*old.periodMinutes,YEAR)/period));
-  if(input.maximum&&input.maximum*period>YEAR)tooLong(name);
+  const lasting=(periods:number)=>period===old.periodMinutes?undefined:Math.max(1,Math.floor(Math.min(periods*old.periodMinutes,mostOf(period))/period));
+  for(const limit of ['minimum','maximum'] as const)if(input[limit])checkLength(name,period,input[limit],limit);
   return given({periodMinutes,minPeriods:input.minimum??(old.minPeriods>1?lasting(old.minPeriods):undefined),maxPeriods:input.maximum??lasting(old.maxPeriods),
     depositAmount:maybe(input.deposit,text=>amount(text,currency,'the deposit of '+quoted(name)))});
 }
@@ -354,8 +361,10 @@ function teamOf(context:ToolContext,inventory:OwnerInventory,kind:InventoryResou
 
 // ---- What the owner should know ---------------------------------------------------------------
 
-const freeOnes=(list:readonly Service[])=>list.filter(costsNothing)
-  .map(service=>quoted(service.name)+' costs nothing. A booking with a total of 0 cannot be completed online.');
+const isPriced=(asked:InventoryQuestion)=>asked.unitPrice>0||asked.choices.some(answer=>answer.priceDelta>0);
+const freeOnes=(list:readonly Service[])=>list.filter(costsNothing).map(service=>quoted(service.name)+
+  (service.questions.some(isPriced)||service.addons.some(item=>item.price)||service.detailing?.mobileSurcharge?' can cost nothing, depending on what customers choose.':' costs nothing.')+
+  ' A booking with a total of 0 cannot be completed online.');
 /** What is still needed before customers can book these, or why they never can on a website. */
 const untilBooked=(list:readonly Service[],never:Awaited<ReturnType<typeof neverOnWebsite>>,online:readonly unknown[]=[])=>[...new Set(list.flatMap(service=>never(service)??
   (online.includes(service.id)?[]:'Customers cannot book a service before it has opening hours and a published booking form.')))];
@@ -511,10 +520,10 @@ const USUAL:Record<BusinessType,TypeName>={HOUSEKEEPING:'crew',JUNK_REMOVAL:'cre
 const car={
   make:z.string().optional().describe('e.g. "Toyota"'),model:z.string().optional().describe('e.g. "Corolla"'),
   year:z.number().int().optional().describe('e.g. 2023'),plate:z.string().optional().describe('e.g. "ABC 1234". Every vehicle needs its own.'),
-  odometer:z.number().int().optional().describe('Last reading in kilometres.'),
+  odometer:z.number().int().optional().describe('Last reading in kilometres. In the United States owners mostly mean miles (x 1.609).'),
   notes:z.string().optional().describe('Only for vehicles: notes about maintenance. Customers do not see them.'),
 };
-const turnaround=z.number().int().optional().describe('Time to get it ready between two bookings. Time for driving between jobs belongs to propose_hours.');
+const turnaround=z.number().int().optional().describe('To get it ready between two bookings. Time for driving between jobs belongs to propose_hours.');
 const NewUnit=z.strictObject({
   name:z.string().describe('Customers see it when they choose a time, so "Toyota Corolla" or "Catamaran", not a plate.'),
   type:z.enum(Object.keys(NAMES) as [TypeName,...TypeName[]]).optional()
@@ -548,11 +557,11 @@ function vehicleOf(input:Car,kind:InventoryResourceKind,name:string):{vehicle:In
   return {vehicle:{odometer:0,maintenanceNote:'',...details} as InventoryVehicle,
     lacks:(['make','model','year','plate'] as const).filter(key=>details[key]===undefined)};
 }
-/** `Tent 4` and `Tent 5` when there are three already. */
+/** `Tent 4` and `Tent 5` when there are three already, and `Tent 6 x 12 m #4`, because one more number behind a size cannot be read. */
 function numbered(name:string,count:number,taken:readonly string[]):string[]{
-  const start=fold(name)+' ',ends=taken.map(fold).filter(other=>other.startsWith(start)).map(other=>other.slice(start.length));
-  const last=Math.max(0,...ends.filter(end=>/^\d{1,6}$/.test(end)).map(Number));
-  return count===1?[name]:Array.from({length:count},(_,index)=>name+' '+(last+index+1));
+  const start=fold(name)+' ',ends=taken.map(fold).filter(other=>other.startsWith(start)).map(other=>other.slice(start.length).replace('#',''));
+  const last=Math.max(0,...ends.filter(end=>/^\d{1,6}$/.test(end)).map(Number)),sign=/\d/.test(name)?' #':' ';
+  return count===1?[name]:Array.from({length:count},(_,index)=>name+sign+(last+index+1));
 }
 
 // ---- Looking things up ---------------------------------------------------------------------------------
@@ -576,7 +585,7 @@ const unitRow=(unit:InventoryResource,inventory:OwnerInventory)=>filled({
 /** The short list says what else there is, so that "everything 10% more" does not forget the extras. */
 const serviceLine=async(service:InventoryService,inventory:OwnerInventory,context:ToolContext)=>filled({
   ...serviceRow(service,inventory),extras:service.addons.length||null,
-  priced_questions:service.questions.filter(asked=>asked.unitPrice||asked.choices.some(answer=>answer.priceDelta)).length||null,
+  priced_questions:service.questions.filter(isPriced).length||null,
   upcoming_bookings:(await openBookings(context.business,{serviceId:service.id})).length||null,
 });
 async function serviceDetails(service:InventoryService,inventory:OwnerInventory,context:ToolContext){
@@ -654,14 +663,15 @@ export const catalog:AreaModule={
 
     defineTool({
       name:'propose_new_services',area:'catalog',access:'propose',available:canPropose,
-      description:'Proposes 1 to 10 new services with prices, extras and questions on one card. Give only what the owner said: how a service is booked follows '+
-        'from the business, and it is switched on if all it needs is there. Rentals and tours need their units first (propose_new_units). '+
-        'Cleaning, junk removal and detailing services share one crew or bay, so that nobody is booked twice for the same time. '+
-        'The first one is created on the same card, and others can join it at any time.',
+      description:'Proposes 1 to 10 new services with prices, extras and questions on one card. Give only what the owner said, and ask first for a price or '+
+        'duration that is missing. How a service is booked follows from the business. Rentals and tours without a unit (propose_new_units) are added switched off. '+
+        'While the cars or items of a rental are not known, wait with the service, its rules and its form, or you write all three twice. '+
+        'Cleaning, junk removal and detailing services share one crew or bay, which is created on the same card if there is none.',
       input:z.strictObject({
-        services:z.array(NewService).min(1).max(10).describe('Everything the owner has said about each of them.'),
+        services:z.array(NewService).min(1).max(10).describe('One entry for each service.'),
         jobs_at_the_same_time:z.number().int().min(1).max(100000).optional().describe('Only with the first services of cleaning, junk removal and detailing: '+
-          'how many jobs can run side by side, usually the number of crews or bays. Left out, the answer from the sign-up counts. Never guess it.'),
+          'how many jobs can run side by side, so 2 for two crews or bays, unless the owner wants to see which one does which job (then propose_new_units first). '+
+          'Left out, the answer from the sign-up counts. Never guess it.'),
         crew_name:z.string().optional().describe('How customers see this first crew or bay next to the times. Left out: "Our team" or "Our shop".'),
       }),
       label:input=>input.services.length===1?'Drafting a new service':'Drafting '+input.services.length+' new services',
@@ -703,7 +713,8 @@ export const catalog:AreaModule={
         drafts.forEach((item,index)=>{
           // Customers read the place on their booking, and the server only accepts the one where the unit is.
           if(visited(item,type))item.locationId??=placeOf(ready,item);
-          const name=quoted(item.name),wish=input.services[index]!,wrong=serviceProblem(ready,item),problem=serviceProblem(ready,{...item,active:true});
+          const name=quoted(item.name),wish=input.services[index]!,problem=serviceProblem(ready,{...item,active:true}),wrong=serviceProblem(ready,item,
+            'leave out unit_id and category_id for now, so that it is added switched off, and propose it again with the same ref once the units are there.');
           if(wrong)refuse(name+': '+wrong);
           if(wish.active&&problem)refuse(name+' cannot be switched on yet. '+problem+' Leave out `active` to add it switched off.');
           item.active=wish.active??!problem;
@@ -713,7 +724,8 @@ export const catalog:AreaModule={
           if(item.rental&&!wish.rental!.maximum)consequences.push('You gave no longest rental for '+name+', so it is '+longest(item)+'.');
           steps.push(creation(context,'inventory.service',item));
         });
-        const on=drafts.filter(item=>item.active);
+        const on=drafts.filter(item=>item.active),tight=drafts.filter(item=>item.rental&&![item,...unitsOf(ready,item)].some(one=>one.turnaroundMinutes));
+        if(tight.length)consequences.push('There is no time between two rentals of '+listed(tight)+', so the next one can begin as soon as one ends.');
         consequences.push(...untilBooked(on,never));
         if(on.length)next.push('Hours come next with propose_hours'+(on.some(item=>!never(item))?', then the booking form with propose_booking_form.':'.'));
         // A crew only counts its own work. When it is new, somebody who works alone may think that it counts all of it.
@@ -740,23 +752,24 @@ export const catalog:AreaModule={
       name:'propose_service_changes',area:'catalog',access:'propose',available:canPropose,
       description:'Proposes changes to 1 to 10 existing services on one card. Give only what changes: every extra, question, answer and vehicle type that you '+
         'do not name stays. The kind of a service cannot change. While it has upcoming bookings, its duration, unit, location, limits and status are fixed. '+
-        'Price, name, extras and questions can change, but some of those bookings can then no longer be moved. '+
-        'A published booking form goes back online in the same proposal.',
+        'Price, name, extras and questions can change, but after a new price or name none of those bookings can be moved any more, only cancelled. '+
+        'A published booking form goes back online in the same proposal, on a website only once the owner has replaced its code.',
       input:z.strictObject({changes:z.array(ServiceChange).min(1).max(10).describe('One entry for each service.')}),
       label:input=>input.changes.length===1?'Drafting a change to a service':'Drafting changes to '+input.changes.length+' services',
       async run(input,context){
         const steps:StepDraft[]=[],done:Done<InventoryService>[]=[],consequences:string[]=[],warnings:string[]=[],frozen=new Set<string>();
-        const never=await neverOnWebsite(context.planned),start=await context.planned.inventory();
+        const start=await context.planned.inventory();
+        // The warnings go back to the provider, which may have refused what customers wrote.
+        const whose=whoseBooking(context);
         let inventory=start;
         for(const change of input.changes){
           const old=byId(inventory.services,change.service_id,'service'),{patch,...made}=news(context,servicePatch(change,old,inventory),old);
           const {before,after,sets}=made,name=quoted(nameOnCard(inventory,after)),stuck=await frozenBookings(context.planned,before,after);
           if(stuck.length)warnings.push(counted(stuck.length,'upcoming booking')+' of '+quoted(nameOnCard(inventory,before))+
-            ' can then no longer be moved to another day, only cancelled: '+namedBookings(stuck,(await context.planned.operations()).timezone)+
-            '. Move a booking that has to change before you approve this.');
+            ' can then no longer be moved to another day, only cancelled: '+namedBookings(stuck,(await context.planned.operations()).timezone,whose)+
+            '. Move a booking that has to change before you approve this. The same goes for every booking that comes in until then.');
           stuck.forEach(booking=>frozen.add(booking.id));
           if(sets.has('name'))warnings.push(...sameNames(context,'service',[after.name],inventory.services.filter(item=>item.id!==before.id)));
-          if(sets.has('price')&&!after.price)warnings.push(...freeOnes([after]));
           if(sets.has('active')&&!after.active)consequences.push('Customers can no longer book '+name+'. Everything about it stays saved, so it can be switched on again.');
           if([...sets].some(key=>key!=='active'&&key!=='description'))
             consequences.push('This counts for new bookings. Bookings that already exist stay as they were made, with the same price.');
@@ -768,6 +781,7 @@ export const catalog:AreaModule={
           done.push(made);
           inventory={...inventory,services:inventory.services.map(item=>item.id===before.id?after:item)};
         }
+        warnings.push(...freeOnes(inventory.services.filter((_,index)=>!costsNothing(start.services[index]!))));
         const relinked=done.filter(({sets,after})=>after.active&&['active','resourceId','categoryId'].some(key=>sets.has(key)));
         warnings.push(...soldTwice(inventory,new Set(relinked.map(({after})=>after.id))));
         // A service that is the only one counts its own bookings, and that is enough.
@@ -829,22 +843,27 @@ export const catalog:AreaModule={
         askFor(missing);
         const names=drafts.map(unit=>unit.name),one=drafts.length===1,them=one?'it':'them',fresh=new Set(steps.map(step=>step.id!)),next:string[]=[];
         const after=await context.after(steps).inventory();
-        const users=after.services.filter(service=>service.active&&unitsOf(after,service).some(unit=>fresh.has(unit.id)));
+        // One card can have units for different services, and some that no service uses yet.
+        const groups=new Map<string,{users:InventoryService[];units:InventoryResource[]}>();
+        for(const unit of after.resources.filter(item=>fresh.has(item.id))){
+          const users=servicesOf(after,unit).filter(service=>service.active),key=users.map(service=>service.id).join();
+          groups.set(key,{users,units:[...groups.get(key)?.units??[],unit]});
+        }
+        const idle=groups.get('')?.units??[],which=(units:readonly InventoryResource[],all=them)=>groups.size>1?listed(units.map(unit=>({name:nameOnCard(after,unit)}))):all;
         // From the Portal: a crew that services use directly, so that no other can take their jobs.
-        const single=users.length?[]:current.resources.filter(unit=>TEAMS[unit.kind]&&!unit.categoryId&&drafts.some(draft=>draft.kind===unit.kind)&&
-          servicesOf(current,unit).length);
+        const single=current.resources.filter(unit=>TEAMS[unit.kind]&&!unit.categoryId&&idle.some(other=>other.kind===unit.kind)&&servicesOf(current,unit).length);
         if(left.length)next.push('Only the first 20 fit on one card. Call this again for the rest, without this ref: '+left.join(', ')+'.');
-        if(single.length)next.push('The services use '+listed(single)+' and not a category, so '+them+' cannot take their jobs yet. Put '+listed(single)+
+        if(single.length)next.push('The services use '+listed(single)+' and not a category, so '+which(idle)+' cannot take their jobs yet. Put '+listed(single)+
           ' into the same category (propose_unit_changes) and let the services use that category (propose_service_changes). '+
           'Both are only possible while no booking of them is to come.');
-        else if(!users.length)next.push(drafts.filter(unit=>unit.mode==='exclusive'&&!unit.categoryId).length>1
-          ?'Without a category each of them needs its own service. If they are equal, put them into one category.'
-          :'Next a service has to use '+them+': propose_new_services, or propose_service_changes for one that is there.');
+        else if(idle.length)next.push(idle.filter(unit=>unit.mode==='exclusive'&&!unit.categoryId).length>1
+          ?'Without a category each of '+which(idle)+' needs its own service. If they are equal, put them into one category.'
+          :'Next a service has to use '+which(idle)+': propose_new_services, or propose_service_changes for one that is there.');
         return changeOf(context,steps,{title:'Add '+quoted(names[0]!)+(one?'':' and '+(drafts.length-1)+' more'),next,
           warnings:[...sameNames(context,'unit',names,current.resources),...soldTwice(after,fresh)],consequences:[
             ...await timeZone(context),
-            users.length?listed(users)+' can use '+them+' right away.'
-              :(one?'It':'They')+' cannot be booked yet. A service that is switched on has to use '+them+' first.',
+            ...[...groups.values()].map(({users,units})=>users.length?listed(users)+' can use '+which(units)+' right away.'
+              :which(units,one?'It':'They')+' cannot be booked yet. A service that is switched on has to use '+(units.length===1?'it':'them')+' first.'),
             ...(unread.length?['No odometer reading was given for '+listed(unread.map(id=>({name:nameOnCard(after,byId(after.resources,id,'unit'))})))+
               ', so it starts at 0 km.']:[]),
           ]});

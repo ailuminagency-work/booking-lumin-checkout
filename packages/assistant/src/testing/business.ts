@@ -11,7 +11,7 @@ import {
 import {bindingOf} from '../binding';
 import {canonical} from '../changes';
 import {maskContact} from '../text';
-import {addDays,durationLabel,localDate,timeLabel,toInstant,toLocal,toMinute,fromMinute} from '../time';
+import {addDays,durationLabel,instantLabel,localDate,timeLabel,toInstant,toLocal,toMinute,fromMinute} from '../time';
 import type {BusinessSnapshot,OutgoingMessage,WebsiteFacts,WritePort} from '../types';
 
 /**
@@ -94,21 +94,15 @@ export class PracticeBusiness {
         end:at(b.end,(policy?.cleanupMinutes??0)+travel+Math.max(service.turnaroundMinutes,unit.turnaroundMinutes))}]:[])];
     });
   }
-  /** Start times by hours and grid alone. The real rules live in the API and are tested there. */
-  private starts(calendar:OwnerCalendar,serviceId:string,date:string):string[]{
-    const service=calendar.inventory.services.find(s=>s.id===serviceId),business=calendar.schedules.find(s=>s.scope==='business');
-    const own=calendar.schedules.find(s=>s.scope==='service'&&s.targetId===serviceId),weekday=new Date(date+'T00:00:00Z').getUTCDay();
-    if(!service?.active||!business||!own?.policy)return [];
-    const hours=(s:typeof business)=>s.special.find(w=>w.date===date)??s.windows.find(w=>w.weekday===weekday);
-    const outer=hours(business),inner=own.windows.length||own.special.some(w=>w.date===date)?hours(own):outer;
-    if(!outer||!inner)return [];
-    const result:string[]=[],end=Math.min(outer.endMinute,inner.endMinute);
-    for(let m=inner.startMinute;m+(service.rental?0:service.durationMinutes)<=end;m+=own.policy.slotIntervalMinutes){
-      const start=m>=outer.startMinute?toInstant(date+'T'+fromMinute(m),calendar.timezone):null;
-      if(!start||calendar.blocks.some(b=>(b.scope==='business'||b.targetId===serviceId)&&b.start<=start&&b.end>start))continue;
-      result.push(start);
-    }
-    return result;
+  /** Start times a customer would be offered on one day: the hours of the service or the business in steps, and `room` for each. */
+  private departures(calendar:OwnerCalendar,{serviceId,date,quantity,periods}:Omit<CalendarCheck,'start'|'resourceId'>&{date:string}):CalendarProof[]{
+    const own=calendar.schedules.find(s=>s.scope==='service'&&s.targetId===serviceId),weekday=new Date(date+'T00:00:00Z').getUTCDay(),every=own?.policy?.slotIntervalMinutes;
+    const grid=own?.windows.length||own?.special.some(w=>w.date===date)?own:calendar.schedules.find(s=>s.scope==='business');
+    const span=grid?.special.find(w=>w.date===date)??grid?.windows.find(w=>w.weekday===weekday);
+    return !span||!every?[]:Array.from({length:Math.ceil((span.endMinute-span.startMinute)/every)},(_,n)=>span.startMinute+n*every).flatMap(minute=>{
+      const start=toInstant(date+'T'+fromMinute(minute),calendar.timezone),proof=start?this.room(calendar,{serviceId,start,quantity,periods,resourceId:null}).proof:null;
+      return proof?.options.length?[proof]:[];
+    });
   }
   /** Bookings whose actions a test has fixed, and what each customer was sold. */
   private fixed=new Set<string>();private sold=new Map<string,string>();
@@ -232,15 +226,7 @@ export class PracticeBusiness {
       calendar:{
         read:async(date,days)=>this.calendarAt(date,days),
         check:async query=>this.room({...this.calendarAt(null,1),events:this.events()},query).proof,
-        departures:(calendar,{serviceId,date,quantity,periods})=>{
-          const own=calendar.schedules.find(s=>s.scope==='service'&&s.targetId===serviceId),weekday=new Date(date+'T00:00:00Z').getUTCDay(),every=own?.policy?.slotIntervalMinutes;
-          const grid=own?.windows.length||own?.special.some(w=>w.date===date)?own:calendar.schedules.find(s=>s.scope==='business');
-          const span=grid?.special.find(w=>w.date===date)??grid?.windows.find(w=>w.weekday===weekday);
-          return !span||!every?[]:Array.from({length:Math.ceil((span.endMinute-span.startMinute)/every)},(_,n)=>span.startMinute+n*every).flatMap(minute=>{
-            const start=toInstant(date+'T'+fromMinute(minute),calendar.timezone),proof=start?this.room(calendar,{serviceId,start,quantity,periods,resourceId:null}).proof:null;
-            return proof?.options.length?[proof]:[];
-          });
-        },
+        departures:(calendar,query)=>this.departures(calendar,query),
         obstacle:(calendar,query)=>this.room(calendar,query).why,
         write:async request=>{
           refuse('calendar');
@@ -266,21 +252,15 @@ export class PracticeBusiness {
       operations:{
         read:async()=>this.operations(),
         preview:async input=>{
-          const b=this.today().find(item=>item.id===input.bookingId),{settings:{timezone,tenantId},inventory,calendar,bookings}=this.state;
+          const b=this.today().find(item=>item.id===input.bookingId),{settings:{timezone,tenantId},inventory}=this.state;
           if(!b||b.revision!==input.revision||!b.actions.includes(input.action))return fail('CONFLICT');
           const service=inventory.services.find(s=>s.id===b.serviceId)!,periods=input.periods??b.periods,extending=input.action==='extend';
           if(extending&&(periods<=b.periods||periods>b.maxPeriods))return fail('INVALID_REQUEST');
-          // Opening hours, breaks and other bookings of the same unit. The other rules live in the API and are tested there.
-          const policy=calendar.schedules.find(s=>s.targetId===service.id)?.policy,length=(Date.parse(b.end)-Date.parse(b.start))/b.periods*periods;
-          const at=(start:string,minutes:number)=>new Date(Date.parse(start)+minutes*60000).toISOString();
-          const starts=extending?[b.start]:policy?this.starts(this.calendarAt(input.date!,1),service.id,input.date!):[toInstant(input.date+toLocal(b.start,timezone).slice(10),timezone)!];
-          const units=extending||!service.categoryId?[inventory.resources.find(r=>r.id===b.resourceId)??null]:inventory.resources.filter(r=>r.categoryId===service.categoryId&&r.active&&!r.maintenance);
-          const options=starts.filter(start=>start>this.now).flatMap(start=>units.flatMap(unit=>{
-            const end=at(start,length/60000),pause=Math.max(service.turnaroundMinutes,unit?.turnaroundMinutes??0);
-            const occupiedStart=at(start,-(policy?.prepMinutes??0)-(policy?.travelMinutes??0)),occupiedEnd=at(end,(policy?.cleanupMinutes??0)+(policy?.travelMinutes??0)+pause);
-            const taken=unit?.mode==='exclusive'&&bookings.some(o=>o.id!==b.id&&o.state==='confirmed'&&o.resourceId===unit.id&&o.start<occupiedEnd&&at(o.end,pause)>occupiedStart);
-            return taken||!extending&&start===b.start&&(unit?.id??null)===b.resourceId?[]:[{start,end,resourceId:unit?.id??null,resourceName:unit?.name??null,occupiedStart,occupiedEnd}];
-          }));
+          // Like the server: what a new customer could book on that day, without this booking. A longer rental keeps its start and its unit.
+          const others={...this.calendarAt(null,1),events:this.events().filter(event=>event.bookingId!==b.id)};
+          const options=this.departures(others,{serviceId:service.id,date:input.date??localDate(b.start,timezone),quantity:b.quantity,periods}).flatMap(({start,end,options:free})=>
+            free.flatMap(({remaining:_,...place})=>(start===b.start&&place.resourceId===b.resourceId)!==extending?[]
+              :[{start,end,...place,resourceName:inventory.resources.find(r=>r.id===place.resourceId)?.name??null}]));
           const due=extending?service.price*(periods-b.periods):0;
           const issue=!options.length||b.paymentState!=='succeeded'?'CONFLICT' as const:due?'PAYMENT_REQUIRED' as const:this.sold.get(b.id)!==this.offer(service.id)?'PRICE_CHANGED' as const:null;
           return {tenantId,bookingId:b.id,revision:b.revision,currency:b.pricing.total.currency,due:issue==='PAYMENT_REQUIRED'?due:0,options:issue?[]:options,issue};
@@ -420,8 +400,8 @@ export class PracticeBusiness {
         save:async note=>{
           const current=this.state.notes.find(n=>n.id===note.id);
           if((current?.revision??0)!==note.revision)fail('CONFLICT');
-          const saved:AssistantNote={...note,revision:note.revision+1,source:'assistant',updatedAt:this.now};
-          this.state.notes=current?this.state.notes.map(n=>n.id===note.id?saved:n):[...this.state.notes,saved];
+          const saved:AssistantNote={...note,revision:note.revision+1,source:current?.source??'assistant',updatedAt:this.now};
+          this.state.notes=[saved,...this.state.notes.filter(n=>n.id!==note.id)];
           return structuredClone(saved);
         },
         remove:async note=>{
@@ -435,7 +415,7 @@ export class PracticeBusiness {
    * Every rule of `prove` in calendar-allocation.ts for one moment, in fewer
    * words: who can still take it, or what is in the way.
    */
-  private room(calendar:OwnerCalendar,{serviceId,start,quantity,periods}:CalendarCheck):{proof:CalendarProof;why:string|null}{
+  private room(calendar:OwnerCalendar,{serviceId,start,quantity,periods,resourceId}:CalendarCheck):{proof:CalendarProof;why:string|null}{
     const {inventory,timezone,schedules,now}=calendar,service=inventory.services.find(s=>s.id===serviceId)??fail('NOT_AVAILABLE'),{rental}=service,name='"'+service.name+'"';
     const at=(time:string,minutes:number)=>new Date(Date.parse(time)+minutes*60000).toISOString(),end=at(start,rental?rental.periodMinutes*periods:service.durationMinutes);
     const proof:CalendarProof={tenantId:calendar.tenantId,serviceId,start,end,quantity,periods,revision:calendar.revision,inventoryRevision:inventory.revision,timezone,options:[]};
@@ -463,24 +443,31 @@ export class PracticeBusiness {
         if((date<until||b>0)&&!within(date,date===first.slice(0,10)?a:0,date===until?b:1440))return false;
       return true;
     };
-    const linked=service.resourceId||service.categoryId,units=linked?inventory.resources.filter(r=>r.id===service.resourceId||!!service.categoryId&&r.categoryId===service.categoryId):[null];
+    const linked=service.resourceId||service.categoryId,units=linked?inventory.resources.filter(r=>(r.id===service.resourceId||!!service.categoryId&&r.categoryId===service.categoryId)&&
+      (!resourceId||r.id===resourceId)):[null];
     let why=name+' has no unit yet.';
     for(const unit of units){
       if(unit&&(!unit.active||unit.maintenance)){why='"'+unit.name+'" is '+(unit.active?'in maintenance.':'switched off.');continue;}
       const from=at(start,-policy.prepMinutes-policy.travelMinutes),to=at(end,policy.cleanupMinutes+policy.travelMinutes+Math.max(service.turnaroundMinutes,unit?.turnaroundMinutes??0));
       if(from<now){why='It is too late for this time. The time before it is needed for preparation and travel.';continue;}
-      if(![shop,own,schedule('resource',unit?.id??'none')].every(s=>!s||open(s,rental?start:from,rental?end:to))){why='With the time around it, it does not fit into the opening hours.';continue;}
+      const shut=[shop,own,schedule('resource',unit?.id??'none')].find(s=>s&&!open(s,rental?start:from,rental?end:to));
+      if(shut){
+        why=!rental?'With the time around it, it does not fit into the opening hours.'
+          :open(shut,start,start)?'It would come back on '+instantLabel(end,timezone)+'. It is closed then.':'The business or this service is not open then.';
+        continue;
+      }
       const block=calendar.blocks.find(b=>(b.scope==='business'||b.targetId===serviceId||b.targetId===unit?.id)&&b.start<to&&b.end>from);
       if(block){why='Closed: '+block.label+'.';continue;}
-      // A booking keeps the time around it. The event of a unit has it already.
+      // A booking keeps the time around it. The event of its unit has it already.
       const busy=(id:string|null)=>calendar.events.filter(event=>{
         if(!['confirmed','held','assignment'].includes(event.kind)||event.resourceId!==id||!id&&event.serviceId!==serviceId)return false;
-        const before=id?0:policy.prepMinutes+policy.travelMinutes,after=id?0:policy.cleanupMinutes+policy.travelMinutes+Math.max(service.turnaroundMinutes,unit?.turnaroundMinutes??0);
-        return at(event.start,-before)<to&&at(event.end,after)>from;
+        const taken=id?event:calendar.events.find(other=>other.resourceId&&other.bookingId===event.bookingId)??{start:at(event.start,-policy.prepMinutes-policy.travelMinutes),
+          end:at(event.end,policy.cleanupMinutes+policy.travelMinutes+Math.max(service.turnaroundMinutes,...units.map(r=>r?.turnaroundMinutes??0)))};
+        return taken.start<to&&taken.end>from;
       }).reduce((sum,event)=>sum+event.quantity,0);
       const shared=service.mode==='SCHEDULED_CAPACITY',most=rental?Infinity:(shared?Math.min(policy.capacity,service.capacity):policy.capacity)-busy(null);
-      const left=Math.min(most,unit?unit.capacity-busy(unit.id):Infinity);
-      if(left<(shared?quantity:1)){why=left>0?'Only '+left+' places are left.':'It is fully booked then.';continue;}
+      const free=unit?unit.capacity-busy(unit.id):Infinity,left=Math.min(most,free);
+      if(left<(shared?quantity:1)){why=left>0?'Only '+left+' places are left.':resourceId&&free<1?'"'+unit!.name+'" is busy then.':'It is fully booked then.';continue;}
       proof.options.push({resourceId:unit?.id??null,remaining:left,occupiedStart:from,occupiedEnd:to});
     }
     return proof.options.length?{proof,why:null}:no(why);

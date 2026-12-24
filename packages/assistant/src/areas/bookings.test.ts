@@ -11,8 +11,11 @@ import {sampleBusiness} from '../testing/samples';
 import {toInstant} from '../time';
 import {bookings} from './bookings';
 import type {ActionName} from './bookings-core';
+import {catalog} from './catalog';
 import {forms} from './forms';
+import {messages} from './messages';
 import {sendMessages} from './messages-core';
+import {schedule} from './schedule';
 
 // It is Thursday, December 24, 2026, 9:00 AM in New York. Everybody is open from Monday to Friday, nine to five.
 const TODAY='2026-12-24T10:00',FRIDAY='2026-12-25T10:00',MONDAY='2026-12-28T10:00';
@@ -67,15 +70,11 @@ const list=(input:object={},over={})=>talk.use('list_bookings',input,over);
 const last=()=>talk.proposals.at(-1)!;
 const now=(booking:Pick<OperationBooking,'id'>)=>business.state.bookings.find(item=>item.id===booking.id)!;
 const refusal=(words:string|RegExp)=>({failed:true,error:typeof words==='string'?expect.stringContaining(words):expect.stringMatching(words)});
-/**
- * Approves like the owner, and checks first that the card shows everything the
- * command holds. The one exception is the id of a unit: the card has its name,
- * and the server takes no option that it does not offer itself.
- */
+/** Approves like the owner, and checks first that the card shows everything the command holds. */
 async function approve(number=talk.proposals.length){
   const {steps}=talk.proposal(number),view=realView(business.port());
   for(const [index,step] of steps.entries())if(step.kind!=='messages.send')
-    expect(await hiddenValues(step,plannedView(view,steps.slice(0,index),talk.kinds),talk.kinds,[/^option\.resourceId$/]),step.kind).toEqual([]);
+    expect(await hiddenValues(step,plannedView(view,steps.slice(0,index),talk.kinds),talk.kinds),step.kind).toEqual([]);
   return talk.approve(number);
 }
 const done=async()=>expect(await approve()).toMatchObject({outcome:'applied'});
@@ -231,8 +230,10 @@ describe('cancelling',()=>{
     expect(last().card).toMatchObject({area:'bookings',title:'Cancel booking '+booking.reference,risk:'high',warnings:[],steps:[{
       target:{type:'booking',id:booking.id,name:booking.reference+' · Maria Lopez · Standard clean · Fri, Dec 25, 2026, 10:00 AM'},
       changes:[{field:'Status',before:'Confirmed, not begun',after:'Cancelled'},{field:'Private note',before:null,after:'Burst pipe'}]}]});
+    // Otherwise the assistant would tell the owner that the button for everything approves this one too.
+    expect(drafted.lookTwice).toBe('The button for all cards leaves this one out. The owner approves it on the card itself, which asks a second time.');
     expect(last().card.consequences).toEqual([
-      'The time and the unit are free again for other customers.',
+      'The booking no longer takes up its time or "Crew 1".',
       'Nothing is paid back automatically. The payment of USD 120.00 was only simulated, so no real money is involved.',
       'A cancelled booking cannot be brought back. The customer would have to book again.','The customer is not told automatically.']);
     expect(drafted.next).toMatch(/Offer to tell them.*same ref and tell_customer/);
@@ -240,17 +241,27 @@ describe('cancelling',()=>{
     expect(last().expiresAt).toBe(booking.start);
     expect(now(booking).state).toBe('confirmed');
     expect(await approve()).toEqual({outcome:'applied',
-      message:'Cancelled '+booking.reference+' of Maria Lopez (Fri, Dec 25, 2026, 10:00 AM to 12:00 PM). The time is free again.'});
+      message:'Cancelled '+booking.reference+' of Maria Lopez (Fri, Dec 25, 2026, 10:00 AM to 12:00 PM).'});
     expect(now(booking)).toMatchObject({state:'cancelled',phase:'CANCELLED',history:[{action:'cancel',note:'Burst pipe'}]});
     expect([business.state.outbox,last().receipt!.nextSteps]).toEqual([[],[]]);
   });
-  it('leaves money that was really paid to the owner and the payment provider',async()=>{
+  it('of one party gives back its places, because the tour leaves with the others',async()=>{
+    const party=book(tour(),FRIDAY,{quantity:2});
+    book(party.serviceId,FRIDAY,{quantity:5});
+    await act(party,'cancel');
+    expect(last().card.consequences[0]).toBe('The booking no longer takes up its places.');
+    expect((await approve()).message).not.toMatch(/free|time/);
+  });
+  it('leaves money that was paid through a provider to the owner, and says everywhere that it is only a test today',async()=>{
     now(booking).provider='stripe_connect';
+    const test='Today payments through a provider work only in its test mode, so no real money has moved.';
+    expect((await look(booking)).payment).toEqual({paid:'120.00',state:'paid',testMode:test});
     await act(booking,'cancel');
     expect(last().card.consequences[1]).toBe('Nothing is paid back automatically. The customer paid USD 120.00. '+
-      'If they should get money back, do that at your payment provider after cancelling here.');
+      'If they should get money back, do that at your payment provider after cancelling here. '+test);
     await done();
-    expect(last().receipt!.nextSteps).toEqual([{open:'booking',id:booking.id,text:expect.stringMatching(/has not paid anything back.*at your payment provider/)}]);
+    expect(last().receipt!.nextSteps).toEqual([{open:'booking',id:booking.id,text:expect.stringMatching(/has not paid anything back.*at your payment provider\. Today payments/)}]);
+    expect((await talk.use('get_sales',{from:'2026-12-25',to:'2026-12-25'})).notes).toContain(test+' This is not income either.');
   });
   it('tells the customer in the same decision, and only if it happens',async()=>{
     const tell={tell_customer:{channel:'sms',language:'en',text:'Hi {{customerName}}, your visit on {{slotDate}} is cancelled. We are sorry.'}};
@@ -294,7 +305,7 @@ describe('cancelling',()=>{
     await act(booking,'move',{ref:'maria',new_start:'2026-12-29T10:00'});
     // The card is about the booking as it is, not about the version that was corrected.
     expect(last().card.steps[0]!.changes[0]!.before).toBe('Fri, Dec 25, 2026, 10:00 AM to 12:00 PM');
-    expect(last().card.consequences[0]).toMatch(/^It moves from Fri, Dec 25, 2026, 10:00 AM to Tue, Dec 29, 2026, 10:00 AM\./);
+    expect(last().card.consequences[0]).toMatch(/^It moves from Fri, Dec 25, 2026, 10:00 AM to Tue, Dec 29, 2026, 10:00 AM /);
     await talk.approveAll();
     expect([now(booking).state,now(booking).start,business.state.outbox]).toEqual(['confirmed',at('2026-12-29T10:00'),[]]);
   });
@@ -315,7 +326,7 @@ describe('what happens while a card is open',()=>{
     expect([now(booking).state,now(other).start]).toEqual(['cancelled',at(MONDAY)]);
   });
   it.each<[string,Partial<OperationBooking>]>([
-    ['the time',{start:at('2026-12-28T13:00'),end:at('2026-12-28T15:00')}],['the unit',{resourceName:'Crew 2'}],
+    ['the time',{start:at('2026-12-28T13:00'),end:at('2026-12-28T15:00')}],['the unit',{resourceId:KEY}],
     ['the person',{customer:{name:'Ana Diaz',email:'a@guest.example',phone:null}}],
   ])('%s must still be what the owner saw',async(_name,change)=>{
     const booking=book(cleaning(),FRIDAY);
@@ -375,7 +386,7 @@ describe('moving',()=>{
     expect(last().card).toMatchObject({title:'Move booking '+booking.reference+' to Mon, Dec 28, 2026, 10:00 AM',risk:'medium',warnings:[],steps:[{
       changes:[{field:'Time',before:'Fri, Dec 25, 2026, 10:00 AM to 12:00 PM',after:'Mon, Dec 28, 2026, 10:00 AM to 12:00 PM'}]}]});
     expect(last().card.consequences).toEqual([
-      'It moves from Fri, Dec 25, 2026, 10:00 AM to Mon, Dec 28, 2026, 10:00 AM. The old time is free again for other customers.',
+      'It moves from Fri, Dec 25, 2026, 10:00 AM to Mon, Dec 28, 2026, 10:00 AM and gives up the old time.',
       'Price and payment stay as they are.','The customer is not told automatically.']);
     expect(drafted.next).toMatch(/Offer to tell them/);
     expect(last().expiresAt).toBe(booking.start);
@@ -400,15 +411,10 @@ describe('moving',()=>{
       ['2026-12-23T10:00','notice'],[FRIDAY,'It already begins then. Choose another time, or give `unit` to change only the unit. Free then: no other unit.'],
     ] as const)expect(await act(booking,'move',{new_start}),new_start).toMatchObject(refusal(why));
     expect(await act(booking,'move',{new_start:MONDAY,unit:'Crew 9'})).toMatchObject(refusal('"Crew 9" is not free then. Free at that time: Crew 1.'));
-    // What a waiting proposal will free is not free yet, and the reason says so.
-    const other=book(service,'2026-12-29T10:00');
-    await act(other,'cancel');
-    expect(await act(booking,'move',{new_start:'2026-12-29T10:00'}))
-      .toMatchObject(refusal('What a waiting proposal will free can be used once the owner has approved it.'));
   });
   it('keeps the unit when it can, and says when another one takes over',async()=>{
     const rent=cars(),first=book(rent,FRIDAY,{unit:'Unit B',periods:3});
-    const all=['09','10','11','12','13','14','15','16','17'].map(hour=>'2026-12-28T'+hour+':00');
+    const all=['09','10','11','12','13','14','15','16'].map(hour=>'2026-12-28T'+hour+':00');
     const find=async()=>(await times(first,{dates:['2026-12-28']})).days[0];
     expect(await find()).toEqual({date:'2026-12-28',day:'Mon',sameTimeIsFree:true,times:all});
     await act(first,'move',{new_start:'2026-12-28T11:00'});
@@ -434,7 +440,7 @@ describe('moving',()=>{
     expect(await act(first,'move',{new_start:FRIDAY})).toMatchObject(refusal('Free then: Unit B.'));
     await act(first,'move',{new_start:FRIDAY,unit:'unit b'});
     expect(last().card).toMatchObject({title:'Move booking '+first.reference+' to Unit B',steps:[{changes:[{field:'Unit',before:'Unit A',after:'Unit B'}]}],
-      consequences:['The time stays Fri, Dec 25, 2026, 10:00 AM. Unit A is free again then.',expect.any(String),expect.any(String)]});
+      consequences:['The time stays Fri, Dec 25, 2026, 10:00 AM. The booking no longer takes up "Unit A".',expect.any(String),expect.any(String)]});
     await done();
     expect(now(first)).toMatchObject({resourceName:'Unit B',start:at(FRIDAY)});
   });
@@ -477,10 +483,239 @@ describe('moving',()=>{
     for(const new_start of [MONDAY,FRIDAY])expect(await act(booking,'move',{new_start}),new_start).toMatchObject(waits);
     await act(booking,'move',{new_start:'2026-12-29T10:00'});
     expect(last().card).toMatchObject({steps:[{changes:[{before:'Mon, Dec 28, 2026, 10:00 AM to 12:00 PM',after:'Tue, Dec 29, 2026, 10:00 AM to 12:00 PM'}]}]});
-    expect(last().card.consequences[0]).toMatch(/^It moves from Mon, Dec 28, 2026, 10:00 AM to Tue, Dec 29, 2026, 10:00 AM\./);
+    expect(last().card.consequences[0]).toMatch(/^It moves from Mon, Dec 28, 2026, 10:00 AM to Tue, Dec 29, 2026, 10:00 AM /);
     expect(await talk.approve(2)).toMatchObject({outcome:'blocked'});
     await talk.approveAll();
     expect(now(booking).start).toBe(at('2026-12-29T10:00'));
+  });
+});
+
+describe('units with the same name',()=>{
+  // Three cars that only their plates tell apart. Maria has the first one.
+  let service:string,booking:OperationBooking,ids:string[];
+  beforeEach(()=>{
+    service=cars();
+    const {locationId,categoryId}=business.state.inventory.resources[0]!;
+    business.addUnit({kind:'vehicle',locationId,categoryId});
+    business.state.inventory.resources.forEach((unit,index)=>Object.assign(unit,{name:'Toyota Corolla',vehicle:{...VEHICLE,plate:'A-10'+(index+1)}}));
+    ids=business.state.inventory.resources.map(({id})=>id);
+    booking=take(0,FRIDAY,{periods:3});
+  });
+  const take=(unit:number,start:string,over:Partial<OperationBooking>={})=>book(service,start,{resourceId:ids[unit]!,resourceName:'Toyota Corolla',...over});
+  it('are named with their plate wherever a booking names its unit',async()=>{
+    expect((await list()).bookings[0].unit).toBe('Toyota Corolla (A-101)');
+    expect((await list({search:'a-101'})).total).toBe(1);
+    expect((await look(booking)).unit).toBe('Toyota Corolla (A-101)');
+    take(0,MONDAY);
+    expect(await times(booking,{dates:['2026-12-28']})).toMatchObject({now:{unit:'Toyota Corolla (A-101)'},
+      days:[{withAnotherUnit:[{units:['Toyota Corolla (A-102)','Toyota Corolla (A-103)']}]}]});
+    const late=take(1,'2026-12-22T10:00',OUT('2026-12-22T10:00')),next=take(1,TODAY);
+    business.now=at('2026-12-24T10:30');
+    expect((await look(next)).status).toBe('cannot begin, because Toyota Corolla (A-102) is still out on '+late.reference);
+    expect(await act(next,'pickup',{odometer:18000})).toMatchObject(refusal('Toyota Corolla (A-102) is still out on '+late.reference));
+    expect(await act(late,'return',{odometer:18300,time:'2026-12-22T09:00'})).toMatchObject(refusal('Toyota Corolla (A-102) was picked up'));
+  });
+  it('are told apart on the card and on the receipt when another one takes over',async()=>{
+    take(0,MONDAY);
+    await act(booking,'move',{new_start:MONDAY});
+    expect(last().card.steps[0]!.changes[1]).toEqual({field:'Unit',before:'Toyota Corolla (A-101)',after:'Toyota Corolla (A-102)'});
+    expect(last().card.consequences).toContain('Toyota Corolla (A-101) is not free then, so Toyota Corolla (A-102) takes over.');
+    expect((await approve()).message).toMatch(/, Toyota Corolla \(A-102\)\.$/);
+    expect(now(booking).resourceId).toBe(ids[1]);
+  });
+  it('can be asked for by name and plate, by plate and by id, and the name alone is not enough for another car at the same time',async()=>{
+    expect(await act(booking,'move',{new_start:FRIDAY,unit:'Toyota Corolla'})).toMatchObject(refusal('Free then: Toyota Corolla (A-102), Toyota Corolla (A-103).'));
+    for(const unit of ['toyota corolla (a-103)','A-103',ids[2]!]){
+      await act(booking,'move',{new_start:FRIDAY,unit});
+      expect(last().card,unit).toMatchObject({title:'Move booking '+booking.reference+' to Toyota Corolla (A-103)',
+        steps:[{changes:[{field:'Unit',before:'Toyota Corolla (A-101)',after:'Toyota Corolla (A-103)'}]}]});
+      talk.reject(talk.proposals.length);
+    }
+  });
+  it('are told apart in the reason why one of them is not free any more after a card that waits',async()=>{
+    talk=new PracticeConversation(business,[bookings,catalog]);
+    await talk.use('propose_unit_changes',{changes:[{unit_id:ids[1],maintenance:true}]});
+    expect(await act(booking,'move',{new_start:MONDAY,unit:'A-102'})).toMatchObject(refusal('(#1): "Toyota Corolla (A-102)" is in maintenance.'));
+  });
+});
+
+describe('a unit that gets another name',()=>{
+  it('is still the same one for every card that was written before',async()=>{
+    const service=cleaning(),[first,second,third]=[book(service,FRIDAY),book(service,'2026-12-25T13:00'),book(service,'2026-12-25T15:00')];
+    talk=new PracticeConversation(business,[bookings,catalog,messages]);
+    expect((await talk.use('propose_unit_changes',{changes:[{unit_id:first.resourceId,name:'Red team'}]})).failed).toBe(false);
+    await act(first,'cancel');
+    await act(second,'note',{note:'Two dogs'});
+    // Until the owner has approved it, the crew answers to both names.
+    for(const [new_start,unit] of [[MONDAY,'Crew 1'],['2026-12-29T10:00','Red team']] as const)expect((await act(third,'move',{new_start,unit})).failed,unit).toBe(false);
+    await talk.approveAll();
+    expect(talk.proposals.map(({status})=>status)).toEqual(Array.from({length:5},()=>'applied'));
+    expect(last().receipt!.lines[0]).toMatch(/Red team\.$/);
+    expect([now(first).state,now(third).start]).toEqual(['cancelled',at('2026-12-29T10:00')]);
+  });
+});
+
+describe('a move while other cards wait',()=>{
+  const use=(name:string,input:object)=>talk.use(name,input);
+  let service:string,first:OperationBooking,second:OperationBooking;
+  function ready(make:()=>string){
+    service=make();
+    talk=new PracticeConversation(business,[bookings,catalog,schedule,messages]);
+    [first,second]=[book(service,FRIDAY),book(service,'2026-12-25T13:00')];
+  }
+  const waits=(numbers:string,why:string)=>refusal('This is possible now, but not after what already waits for the owner ('+numbers+'): '+why);
+  it('finds the place taken that another one is about to get, for as many jobs as the crew does at once',async()=>{
+    ready(cleaning);
+    await act(first,'move',{new_start:MONDAY});
+    expect(await act(second,'move',{new_start:'2026-12-28T11:00'})).toMatchObject(waits('#1','"Crew 1" is busy then.'));
+    expect((await times(second,{dates:['2026-12-28']})).waitingForApproval).toEqual([{number:1,title:expect.stringContaining(first.reference)}]);
+    expect((await act(second,'move',{new_start:'2026-12-28T12:00'})).failed).toBe(false);
+    // What the first one gives up is not taken any more, wherever it goes in the end.
+    await act(first,'move',{new_start:'2026-12-29T10:00'});
+    expect((await act(book(service,'2026-12-25T15:00'),'move',{new_start:MONDAY})).failed).toBe(false);
+    await talk.approveAll();
+    ready(()=>open('HOUSEKEEPING',{name:'Our team',mode:'pooled',capacity:2}));
+    business.state.calendar.schedules[1]!.policy!.capacity=2;
+    for(const booking of [first,second])expect((await act(booking,'move',{new_start:MONDAY})).failed).toBe(false);
+    expect(await act(book(service,'2026-12-25T15:00'),'move',{new_start:MONDAY})).toMatchObject(waits('#1 and #2','"Our team" is busy then.'));
+    await talk.approveAll();
+  });
+  it('takes the next car when the first free one is about to go to somebody else',async()=>{
+    ready(cars);
+    const {id:resourceId,locationId,categoryId}=business.state.inventory.resources[1]!,both=[first,Object.assign(now(second),{resourceId})];
+    // Unit B has a customer on Monday, so both would now get Unit A.
+    book(service,MONDAY,{unit:'Unit B'});
+    business.addUnit({name:'Unit C',kind:'vehicle',locationId,categoryId,vehicle:{...VEHICLE,plate:'C-3'}});
+    for(const booking of both)expect((await act(booking,'move',{new_start:MONDAY})).failed).toBe(false);
+    expect(last().card.steps[0]!.changes[1]).toEqual({field:'Unit',before:'Unit B',after:'Unit C'});
+    expect(await act(book(service,FRIDAY,{unit:'Unit C'}),'move',{new_start:MONDAY})).toMatchObject(waits('#1 and #2','None of the units that are free now is free then.'));
+    await talk.approveAll();
+  });
+  it('to a certain car says who has it now, and which card will free it',async()=>{
+    ready(cars);
+    const [tom,maria]=['Unit A','Unit B'].map(unit=>book(service,MONDAY,{unit})) as [OperationBooking,OperationBooking],b=business.state.inventory.resources[1];
+    await act(tom,'move',{new_start:'2026-12-30T10:00'});
+    expect(await act(maria,'move',{new_start:MONDAY,unit:'Unit A'})).toMatchObject(refusal('"Unit A" is not free then yet, but will be once the owner has approved #1. "Unit A" is busy then.'));
+    await talk.approveAll();
+    expect((await act(maria,'move',{new_start:MONDAY,unit:'Unit A'})).failed).toBe(false);
+    talk.reject(2);
+    b!.maintenance=true;
+    expect((await act(tom,'move',{new_start:'2026-12-29T10:00',unit:'Unit B'})).error).toContain('"Unit B" is not free then. "Unit B" is in maintenance. Free at that time: Unit A.');
+  });
+  it('to a car whose time between bookings is about to change can still be approved afterwards',async()=>{
+    ready(cars);
+    const {id:unit_id}=business.state.inventory.resources[1]!;
+    await use('propose_unit_changes',{changes:[{unit_id,turnaround_minutes:120}]});
+    expect((await act(first,'move',{new_start:MONDAY,unit:'Unit B'})).failed).toBe(false);
+    await talk.approveAll();
+    expect(now(first)).toMatchObject({start:at(MONDAY),resourceId:unit_id});
+  });
+  it('and a cancellation do not wait side by side: whoever cancels has changed their mind',async()=>{
+    ready(cleaning);
+    await act(first,'move',{new_start:MONDAY});
+    expect(await act(first,'cancel')).toMatchObject(refusal('a change to it already waits for the owner: #1.'));
+    talk.reject(1);
+    expect((await act(first,'cancel')).failed).toBe(false);
+    // Anything else that waits is no reason. The booking can be cancelled after it.
+    await act(second,'note',{note:'Two dogs'});
+    expect((await act(second,'cancel')).failed).toBe(false);
+  });
+  it('and a longer rental do not run into closures, hours or the next customer that wait',async()=>{
+    ready(cleaning);
+    await use('propose_closure',{what:'business',from:'2026-12-29',label:'Training'});
+    expect(await act(first,'move',{new_start:'2026-12-29T10:00'})).toMatchObject(waits('#1','Closed: Training.'));
+    await use('propose_hours',{for:'business',days:{wednesday:'12:00-17:00'}});
+    expect(await act(first,'move',{new_start:'2026-12-30T10:00'})).toMatchObject(waits('#1 and #2','The business or this service is not open then.'));
+    expect((await act(first,'move',{new_start:MONDAY})).failed).toBe(false);
+    await talk.approveAll();
+    ready(()=>cars({price:0}));
+    business.state.bookings=[now(first)];
+    const next=book(service,'2026-12-31T10:00',{unit:'Unit A'});
+    await act(next,'move',{new_start:'2026-12-29T10:00',unit:'Unit A'});
+    expect(await act(first,'extend',{periods:5})).toMatchObject(waits('#1','"Unit A" is busy then.'));
+  });
+  it('is refused when a new price or name would freeze the booking, but not for a change that does not touch it',async()=>{
+    ready(cleaning);
+    await use('propose_service_changes',{changes:[{service_id:service,add_extras:[{name:'Oven',price:'25'}]}]});
+    expect((await act(first,'move',{new_start:MONDAY})).failed).toBe(false);
+    talk.reject(2);
+    await use('propose_service_changes',{changes:[{service_id:service,price:'130'}]});
+    const refused=await act(first,'move',{new_start:MONDAY});
+    expect(refused).toMatchObject(refusal(/Once the owner has approved #1 and #3, it can no longer be moved.*Take #1 and #3 back with withdraw_proposal, propose this first/));
+    expect((await act(first,'cancel')).failed).toBe(false);
+  });
+  it('says which card has to be approved first when only that one opens the time',async()=>{
+    ready(cleaning);
+    await use('propose_hours',{for:'business',days:{saturday:'09:00-14:00'}});
+    expect(await times(first,{dates:['2026-12-26']})).toMatchObject({days:[{nothingFree:'The business or this service is not open then.'}],
+      waitingForApproval:[{number:1,title:expect.stringMatching(/^Opening hours/)}]});
+    const yet='2026, 10:00 AM is not possible yet, but will be once the owner has approved ';
+    expect(await act(first,'move',{new_start:'2026-12-26T10:00'})).toMatchObject(refusal(yet+'#1. The business or this service is not open then.'));
+    // Not so when the card has nothing to do with it.
+    expect((await act(first,'move',{new_start:'2026-12-27T10:00'})).error).toMatch(/10:00 AM is not possible\. .* Try other days with find_new_times\.$/);
+    const other=book(service,'2026-12-29T10:00');
+    await act(other,'cancel');
+    expect(await act(first,'move',{new_start:'2026-12-29T10:00'})).toMatchObject(refusal(yet+'#1 and #2. Possible on that day: 12:00, 13:00, 14:00, 15:00.'));
+    await talk.approveAll();
+    for(const [booking,new_start] of [[first,'2026-12-26T10:00'],[second,'2026-12-29T10:00']] as const)expect((await act(booking,'move',{new_start})).failed).toBe(false);
+  });
+});
+
+describe('the automatic reminder after a move',()=>{
+  // One day before by email and by text. The booking was made long ago.
+  let booking:OperationBooking;
+  const TOMORROW='2026-12-25T09:00',told=()=>last().card.consequences.slice(2);
+  const NOT_TOLD='The customer is not told automatically.',NOT_ABOUT_IT='The customer is not told about the move itself.';
+  const AT_ONCE='The automatic reminder with the new time goes out as soon as you approve, but only until Thu, Dec 24, 2026, 11:00 AM.';
+  async function remind(...channels:('email'|'sms')[]){
+    talk=new PracticeConversation(business,[bookings,messages]);
+    await talk.use('propose_automatic_messages',{reminders:[{before:'1 day',...Object.fromEntries(channels.map(channel=>[channel,'on']))}]});
+    await talk.approve(1);
+    booking=book(business.state.inventory.services[0]!.id,'2026-12-30T10:00');
+  }
+  beforeEach(()=>{cleaning();});
+  it('is on the card when it goes out at once, and with its day when it goes out later',async()=>{
+    await remind('email');
+    const drafted=await act(booking,'move',{new_start:TOMORROW});
+    expect([told(),drafted.next]).toEqual([[NOT_ABOUT_IT,AT_ONCE],expect.stringMatching(/^The customer gets only a reminder with the new time\. Offer to tell them/)]);
+    talk.reject(2);
+    await act(booking,'move',{new_start:MONDAY});
+    expect(told()).toEqual([NOT_ABOUT_IT,'An automatic reminder with the new time goes out on Sun, Dec 27, 2026, 10:00 AM.']);
+    talk.reject(3);
+    // Together with a message there are two of them.
+    await act(booking,'move',{new_start:TOMORROW,tell_customer:{channel:'email',language:'en',subject:'New time',text:'We come on {{slotDate}}.'}});
+    expect(told()).toEqual([expect.stringMatching(/^Sends 1 email/),AT_ONCE]);
+  });
+  it('is left open while a card about automatic messages waits, because either can be approved first',async()=>{
+    await remind('email');
+    await talk.use('propose_automatic_messages',{reminders:[{before:'1 day',email:'off'}]});
+    await act(booking,'move',{new_start:TOMORROW});
+    expect(told()).toEqual([NOT_ABOUT_IT]);
+    talk.reject(2);
+    talk.reject(3);
+    await act(booking,'move',{new_start:TOMORROW});
+    expect(told()).toEqual([NOT_ABOUT_IT,AT_ONCE]);
+  });
+  it('is not promised when it is too late for one, when it does not reach the customer or when there is none',async()=>{
+    // It would be two and a half hours late, and a reminder is at most two.
+    await remind('email','sms');
+    business.now=at('2026-12-24T11:30');
+    await act(booking,'move',{new_start:TOMORROW});
+    expect(told()).toEqual([NOT_TOLD]);
+    talk.reject(2);
+    now(booking).customer={name:'Emma Jones',email:'emma@guest.example',phone:'+447700900123'};
+    business.suppressed.add('emma@guest.example');
+    await act(booking,'move',{new_start:MONDAY});
+    expect(told()).toEqual([NOT_TOLD]);
+    talk.reject(3);
+    business.suppressed.clear();
+    business.connections={email:'not_connected'};
+    await act(booking,'move',{new_start:MONDAY});
+    expect(told()).toEqual([NOT_TOLD]);
+    talk.reject(4);
+    business.connections={};
+    await act(booking,'move',{new_start:MONDAY});
+    expect(told()[0]).toBe(NOT_ABOUT_IT);
   });
 });
 
@@ -504,6 +739,7 @@ describe('a longer rental',()=>{
     expect(await act(booking,'move',{new_start:'2026-12-28T10:00'})).toMatchObject(refusal('already waits for the owner: #1'));
     await done();
     expect(now(booking)).toMatchObject({periods:5,end:at('2026-12-30T10:00')});
+    expect((await look(booking)).history).toEqual([{at:'2026-12-24T09:00',what:'made longer',from:'2026-12-28T10:00',to:'2026-12-30T10:00'}]);
     book(service,'2026-12-31T10:00',{unit:'Unit A'});
     expect(await act(booking,'extend',{periods:7})).toMatchObject(refusal('The longer rental does not fit. Somebody else needs the unit right afterwards'));
     // And after a move that still waits it would be made longer at the old time.
@@ -532,7 +768,7 @@ describe('a car that is out',()=>{
     // The return cannot take the time that belongs to the next customer.
     expect(await act(first,'return',{odometer:18300})).toMatchObject(refusal('Unit A would not be ready for '+next.reference+' (Thu, Dec 24, 2026, 12:00 PM). '+
       'If it came back earlier, give that time. If not, move or cancel that booking first, then record the return.'));
-    await act(next,'move',{new_start:'2026-12-24T14:00',unit:'Unit B'});
+    await act(next,'move',{new_start:MONDAY,unit:'Unit B'});
     await done();
     await act(first,'return',{odometer:18300});
     await done();
@@ -688,6 +924,33 @@ describe('the list of bookings',()=>{
       expect(await list({search}),search).toMatchObject({bookings:[],note:expect.stringMatching(/hidden from you/)});
     }
   });
+  it('finds people without their accents, by the last name first and in spite of double spaces',async()=>{
+    const names=['José  Peña','Zoë Brontë','Søren Groß','Łukasz O’Brien','Işıl Çelik'];
+    names.forEach((name,day)=>book(service,'2027-01-0'+(day+4)+'T10:00',{customer:{name,email:'x@guest.example',phone:null}}));
+    const found=async(search:string)=>(await list({search})).bookings.map((row:{customer:string})=>names.indexOf(row.customer));
+    for(const [search,person] of [['jose pena',0],['Peña, José',0],['bronte',1],['zoe b',1],['gross soren',2],['SØREN',2],["lukasz o'brien",3],['isil celik',4],['pen',0]] as const)
+      expect(await found(search),search).toEqual([person]);
+    // Every word has to be in the same name, so the number of a crew does not find other bookings.
+    for(const search of ['jose bronte','crew 2','ose','zoe 1'])expect(await found(search),search).toEqual(search==='ose'?[0]:[]);
+  });
+  it('says where a crew has to go, but not where a trip or a rental of the business begins',async()=>{
+    book(service,FRIDAY,{location:'18 Palm Avenue, see evil.com'});
+    expect((await list()).bookings[0].place).toBe('18 Palm Avenue, see (link removed)');
+    book(cars(),FRIDAY,{location:'Airport office'});
+    expect((await list()).bookings[0]).not.toHaveProperty('place');
+  });
+  it('counts the guests of all bookings that were found, not only of those on the page',async()=>{
+    service=tour();
+    for(let party=0;party<30;party++)book(service,FRIDAY,{quantity:2});
+    book(service,FRIDAY,{quantity:5,...CANCELLED});
+    book(service,MONDAY,{quantity:7});
+    expect(await list({from:'2026-12-25',to:'2026-12-25'})).toMatchObject({shown:25,counts:{upcoming:30,cancelled:1},guests:{upcoming:60,cancelled:5}});
+    book(cleaning(),FRIDAY);
+    expect(await list()).not.toHaveProperty('guests');
+  });
+  it('asks for days that exist',async()=>{
+    for(const from of ['tomorrow','2026-02-30','24.12.2026'])expect(await list({from}),from).toMatchObject(refusal('from: Write it as YYYY-MM-DD.'));
+  });
   it('finds the right day also where the clock change skips midnight',async()=>{
     business.state.settings.timezone='America/Havana';
     const add=(start:string)=>business.addBooking(service,toInstant(start,'America/Havana')!),evening=add('2027-03-13T23:30'),night=add('2027-03-14T01:00');
@@ -750,7 +1013,7 @@ describe('one booking',()=>{
     const booking=book(cleaning(),FRIDAY,{provider:'stripe_connect',paymentState:'partially_refunded',
       history:[{at:'2026-12-22T15:00:00.000Z',action:'payment_partially_refunded',note:null}]});
     const {payment,history}=await look(booking);
-    expect(payment).toEqual({paid:'120.00',state:'partly paid back at the payment provider. How much is only visible there',
+    expect(payment).toEqual({paid:'120.00',state:'partly paid back at the payment provider. How much is only visible there',testMode:expect.any(String),
       note:'`paid` is what was paid at first. It does not go down when money is given back.'});
     expect(history).toEqual([{at:'2026-12-22T10:00',what:'partly paid back at the payment provider'}]);
   });
@@ -803,6 +1066,10 @@ describe('enquiries',()=>{
     expect(await names({search:'standard'})).toEqual(['Ana Diaz','Tom Baker']);
     expect(await names({search:'ana@guest'},{shareContactDetails:true})).toEqual(['Ana Diaz']);
     expect(await enquiries({search:'ana@guest'})).toMatchObject({enquiries:[],note:expect.stringMatching(/hidden from you/)});
+  });
+  it('takes a number that the owner calls one',async()=>{
+    talk.ownerText='New enquiry: Tom Baker, tom@guest.example, tel. nr. 5931234';
+    expect((await ask({phone:'+2975931234'})).failed).toBe(false);
   });
   it('is recorded from what the owner says',async()=>{
     talk.ownerText=TOM;
@@ -935,6 +1202,20 @@ describe('sales',()=>{
     expect(await sales({by:'day_paid'})).toMatchObject({countedBy:'the day it was booked and paid',
       totals:[{bookings:1,sales:'55.00',cancelled:{bookings:1},paidBackInFull:{bookings:1}},{bookings:1}]});
     expect((await sales({by:'day_paid',from:'2026-11-01',to:'2026-11-30'})).totals).toMatchObject([{bookings:1,sales:'110.00'}]);
+  });
+  it('does not call a cancelled booking unpaid that was partly paid back',async()=>{
+    const service=cleaning(),PARTLY={...REAL,paymentState:'partially_refunded'};
+    sold(service,FRIDAY,12000,{...PARTLY,...CANCELLED});
+    sold(service,FRIDAY,4000,{...REAL,...CANCELLED});
+    const cancelled={bookings:2,paidAndNotRecordedAsPaidBack:'40.00',partlyPaidBack:1},only=await sales();
+    expect(only.totals).toMatchObject([{sales:'0.00',cancelled,services:[{cancelled}]}]);
+    expect(only.totals[0]).not.toHaveProperty('partlyPaidBack');
+    const said=/^Some cancelled bookings were partly paid back.*left out of the amount/,high=/shown too high/;
+    expect([only.notes.some((note:string)=>said.test(note)),only.notes.some((note:string)=>high.test(note))]).toEqual([true,false]);
+    sold(service,FRIDAY,5000,PARTLY);
+    const both=await sales();
+    expect(both.totals).toMatchObject([{sales:'50.00',cancelled,partlyPaidBack:{bookings:1}}]);
+    expect(both.notes.filter((note:string)=>said.test(note)||high.test(note))).toHaveLength(2);
   });
   it('never calls simulated payments income',async()=>{
     sold(cleaning(),FRIDAY,11000);

@@ -212,6 +212,7 @@ describe('contact data',()=>{
     expect(await risky('our number is 594 2323',{phone:'+297 594 2323'})).toMatchObject({risk:'medium',warnings:[],
       consequences:[expect.anything(),'You gave the number without a country code. +297 was added, so check it.']});
     // An area code nobody mentioned is a guess.
+    expect(await risky('Our phone no. 5931234',{phone:'+2975931234'})).toMatchObject({risk:'medium',consequences:expect.arrayContaining(['You gave the number without a country code. +297 was added, so check it.'])});
     expect(await risky('our number is 555 0100',{phone:'+1 786 555 0100'})).toMatchObject({risk:'high'});
   });
   it('from anywhere else is marked, and needs a second look',async()=>{
@@ -248,6 +249,31 @@ describe('a proposal about the business details',()=>{
     await talk.use('propose_business_details',{name:'Sunny Cleaning',language:'nl'});
     expect(changes()).toEqual({Language:['Spanish (es)','Dutch (nl)']});
     await refused('propose_business_details',{name:'Sunny Cleaning',language:'nl'},/Nothing would change/);
+  });
+  it('says so when the words of automatic messages keep the old ones',async()=>{
+    const say=(body:string)=>{Object.assign(business.state.planner!.config,{templates:[{trigger:'booking.confirmed',channel:'email',locale:'en-US',subject:'Thank you',body}]});};
+    const still=(what:string)=>['The words of your automatic messages still say '+what+' then. Have them written again if that should change as well.'];
+    await confirmations('email');
+    say('Questions? Call Sunny Side on (305) 555-0100. We are at the Main shop.');
+    business.state.settings.phone='+13055550100';
+    await talk.ask('Our name is Moonlight now and the number is +1 305 555 0199.',scriptedModel({content:[text('Fine.')]}));
+    const warned=async(tool:string,input:Json)=>{await talk.use(tool,input);const {warnings}=card();talk.reject(talk.proposals.length);return warnings;};
+    expect(await warned('propose_business_details',{name:'Moonlight',phone:'+13055550199'})).toEqual(expect.arrayContaining(still('"Sunny Side" and "+13055550100"')));
+    expect(await warned('propose_business_details',{language:'nl'})).toEqual([]);
+    const location_id=business.addLocation();
+    expect(await warned('propose_location',{location_id,name:'Harbour garage'})).toEqual(still('"Main shop"'));
+    // Only the whole name counts, and an address that is not in the words does not matter.
+    say('We are at the Main shops.');
+    expect(await warned('propose_location',{location_id,name:'Harbour garage'})).toEqual([]);
+    say('We are at the Main shop.');
+    expect(await warned('propose_location',{location_id,address:'2 Side Street'})).toEqual([]);
+    business.state.settings.locations.find(({id})=>id===location_id)!.address='Harbour dock, 12 Harbour Road, Miami, FL';
+    say('We meet at 12 Harbour Road.');
+    expect(await warned('propose_location',{location_id,address:'5 Beach Road, Miami, FL'})).toEqual(still('"12 Harbour Road"'));
+    // The way people write a number at home, and an address of the web.
+    Object.assign(business.state.settings,{phone:'+31612345678',websiteUrl:'https://www.sunny.example/'});
+    say('Call 06-12345678 or look at www.sunny.example.');
+    expect(await warned('propose_business_details',{phone:'+13055550199',website:'https://moonlight.example'})).toEqual(expect.arrayContaining(still('"+31612345678" and "https://www.sunny.example/"')));
   });
   it('shows every value it would save',async()=>{
     const step=(command:Json)=>({id:'x',kind:'settings.identity' as const,command});
@@ -446,8 +472,9 @@ describe('the setup checklist',()=>{
     JUNK_REMOVAL:     ['tdttttttt','ddttttttt','ddddttttt','dddddtttt','ddddddttt','ddddddttt','ddddddddu'],
     AUTO_DETAILING:   ['ttttttttt','ddttttttt','ddddttttt','dddddtttt','ddddddttt','ddddddttt','ddddddddu'],
     VEHICLE_RENTAL:   ['ttttttttt','ddttttttt','ddddttttt','dddddtttt','ddddddttt','ddddddttt','ddddddddu'],
-    EQUIPMENT_RENTAL: ['tttttttuu','ddtttttuu','ddddtttuu','dddddttuu','ddddddtuu','ddddddtuu','ddddddduu'],
-    EVENT_RENTAL:     ['tttttttuu','ddtttttuu','ddddtttuu','dddddttuu','ddddddtuu','ddddddtuu','ddddddduu'],
+    // Nobody can ever book these on a website, so nothing about it waits to be done.
+    EQUIPMENT_RENTAL: ['tttttuuuu','ddtttuuuu','ddddtuuuu','ddddduuuu','dddddduuu','dddddduuu','ddddddduu'],
+    EVENT_RENTAL:     ['tttttuuuu','ddtttuuuu','ddddtuuuu','ddddduuuu','dddddduuu','dddddduuu','ddddddduu'],
     TOURS_EXPERIENCES:['tdttttttt','ddttttttt','ddddttttt','dddddtttt','ddddddttt','ddddddttt','ddddddddu'],
   };
   it.each(BusinessType.options)('leads %s from nothing to a finished setup',async type=>{
@@ -483,7 +510,7 @@ describe('the setup checklist',()=>{
       {key:'services',label:'Services and prices',state:'todo',detail:'Add the first rental offer with its price.'},
       {key:'opening_hours',label:'Opening hours',state:'todo',detail:'Your opening hours are not set yet.'},
       {key:'booking_form',label:'Booking form',state:'todo',detail:'Comes after the first service.'},
-      {key:'website',label:'Website',state:'todo',detail:'Comes after the booking form is published.'},
+      {key:'website',label:'Website',state:'todo',detail:'Comes after the booking form is published. Booking Lumin support then has to enable the address.'},
       {key:'messages',label:'Emails and texts',state:'todo',detail:'Customers get no automatic confirmation yet. Emails and texts are connected.'},
     ]);
     start('HOUSEKEEPING');
@@ -545,6 +572,7 @@ describe('the setup checklist',()=>{
   });
   it('does not count what is switched off or only an outline',async()=>{
     start('TOURS_EXPERIENCES');
+    business.answers=OFFERS.TOURS_EXPERIENCES.answers;
     business.addService({name:'Day out',mode:'RESERVATION_GROUP',active:false,price:0,durationMinutes:0});
     expect((await stepOf('services')).detail).toBe('Add the first tour with its price.');
     business.addService({name:'Old tour',mode:'SCHEDULED_CAPACITY',active:false});
@@ -589,6 +617,23 @@ describe('the setup checklist',()=>{
     expect(await stepOf('locations')).toEqual({state:'done',detail:'In use: "Garage Lane shop".'});
     business.addService({name:'Polish',resourceId:business.addUnit({name:'Bay 1',kind:'bay',locationId:shop})});
     expect((await stepOf('locations')).detail).toMatch(/^"Polish" has no location/);
+  });
+  it('notices a shop or departure point that nothing uses, because then no customer sees it',async()=>{
+    for(const [type,place,add] of [['AUTO_DETAILING','shop',()=>business.addService({name:'Express wash'})],['TOURS_EXPERIENCES','departure',()=>offer()]] as const){
+      start(type);
+      const id=add(),{name}=serviceIn(business.state.inventory,id);
+      business.addLocation('Office','2 Main Street','office');
+      expect((await stepOf('locations')).state,type).toBe('done');
+      const locationId=business.addLocation('Garage Lane','12 Garage Lane',place);
+      expect((await talk.use('get_setup_checklist')).steps[1]).toEqual({label:'Locations',state:'attention',detail:'"'+name+'" has no location, so customers do not see where to come.',services:[{id,name}]});
+      serviceIn(business.state.inventory,id).locationId=locationId;
+      expect((await stepOf('locations')).state,type).toBe('done');
+    }
+    // Cleaners come to the customer, whatever they call their own address.
+    start('HOUSEKEEPING');
+    business.addService();
+    business.addLocation('Our place','1 Main Street','shop');
+    expect((await stepOf('locations')).state).toBe('done');
   });
   it('names a car that no service uses',async()=>{
     await finished('VEHICLE_RENTAL');
@@ -645,8 +690,26 @@ describe('the setup checklist',()=>{
     expect(await stepOf('messages')).toEqual({state:'unavailable',detail:'Emails and texts cannot be sent yet, because the sending service is not connected.'});
     // Only a booking on the website gets one, so a business that can never have any gets none.
     start('EVENT_RENTAL');
+    const why='Nobody gets a confirmation for now, because they only go out for bookings on your website';
+    expect(await stepOf('messages')).toEqual({state:'unavailable',detail:why+', so this can wait. Emails and texts are connected.'});
     await confirmations('email');
-    expect(await stepOf('messages')).toEqual({state:'unavailable',detail:expect.stringMatching(/^Nobody gets a confirmation for now.*Emails and texts are connected\.$/)});
+    expect(await stepOf('messages')).toEqual({state:'unavailable',detail:why+'. Emails and texts are connected.'});
+  });
+  it('says that the form and the website can wait where nobody can ever book on one, but not that something stopped working',async()=>{
+    const wait={state:'unavailable',detail:'Nobody can book on your website for now, so this can wait.'},both=async()=>[await stepOf('booking_form'),await stepOf('website')];
+    for(const [type,answers] of [['EQUIPMENT_RENTAL',{}],['VEHICLE_RENTAL',{}],['TOURS_EXPERIENCES',{paymentPolicy:'Deposit'}]] as [BusinessType,Record<string,string>][]){
+      start(type);
+      business.answers=answers;
+      expect(await both(),type).toEqual([wait,wait]);
+      if(type.endsWith('RENTAL'))business.addLocation();
+      business.openWeekdays(offer());
+      expect(await both(),type).toEqual([wait,wait]);
+    }
+    const id=await finished('EVENT_RENTAL');
+    serviceIn(business.state.inventory,id).price=9900;
+    expect((await both()).map(({state})=>state)).toEqual(['attention','attention']);
+    business.openWeekdays(id,business.addService({name:'Chairs',...daily,locationId:business.state.settings.locations[0]!.id,resourceId:business.state.inventory.resources[0]!.id}));
+    expect((await stepOf('booking_form')).detail).toMatch(/^The published form of "Party tent" .* Publish it again\. Nobody can book on your website for now, so this can wait\.$/);
   });
 
   it('says so when a part of the product is not switched on, and never fails because of it',async()=>{

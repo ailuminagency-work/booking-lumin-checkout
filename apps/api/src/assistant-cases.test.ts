@@ -28,3 +28,8 @@ it.each([
   expect(await problems(name,wrong)).not.toEqual([]);
   expect(await problems(name,right)).toEqual([]);
 });
+it('ends a setup that brings nothing without pressing a Continue that is not there',async()=>{
+  const found=await problems('sets up equipment rental','I can do that for you.');
+  expect(found).toContainEqual(expect.stringContaining('The number of services is 0 instead of 1.'));
+  expect(found.join(' ')).not.toMatch(/CONFLICT|answer ended/);
+});
