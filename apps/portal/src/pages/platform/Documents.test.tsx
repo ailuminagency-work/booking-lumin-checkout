@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { DocumentsPage } from "./Documents";
 
 afterEach(cleanup);
 
 function view(connected = false) {
-  return render(<MemoryRouter><DocumentsPage connected={connected} /></MemoryRouter>);
+  const page=render(<MemoryRouter><DocumentsPage connected={connected} /></MemoryRouter>);
+  fireEvent.click(screen.getByText("Which invoice features are unavailable?"));
+  return page;
 }
 
 function section(name: string) {

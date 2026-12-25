@@ -1,8 +1,12 @@
+import { Link, useSearchParams } from "react-router-dom";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader, WEEKDAY_NAMES, minuteLabel } from "../components/ui";
 import {
   getService,
   getSchedulingPolicy,
+  getTenant,
+  listServices,
+  serviceAvailablePerDay,
   listAvailabilityOverrides,
   listAvailabilityRules,
 } from "../data/api";
@@ -14,7 +18,7 @@ const GRID_SPAN = GRID_END - GRID_START;
 
 export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
   const { ctx, store } = usePortal();
-  const listedRules = listAvailabilityRules(ctx, store);
+  const listedRules = listAvailabilityRules(ctx, store).filter(rule => !rule.serviceId || getService(ctx, rule.serviceId, store));
   const serviceWeekdays = new Set(
     listedRules.filter((rule) => serviceId && rule.serviceId === serviceId).map((rule) => rule.weekday),
   );
@@ -23,7 +27,7 @@ export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
     if (rule.serviceId === serviceId) return true;
     return !rule.serviceId && !serviceWeekdays.has(rule.weekday);
   });
-  const listedOverrides = listAvailabilityOverrides(ctx, store);
+  const listedOverrides = listAvailabilityOverrides(ctx, store).filter(row => !row.serviceId || getService(ctx, row.serviceId, store));
   const serviceDates = new Set(
     listedOverrides.filter((override) => serviceId && override.serviceId === serviceId).map((override) => override.date),
   );
@@ -36,13 +40,6 @@ export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
 
   return (
     <div>
-      {serviceId ? null : (
-      <PageHeader
-        title="Availability"
-        subtitle="Weekly booking windows in the business timezone. When no window matches, no slots are offered."
-      />
-      )}
-
       <section className="panel" aria-label="Scheduling policy">
         <div className="panel-header">
           <h2>Policy</h2>
@@ -143,7 +140,7 @@ export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
               <tbody>
                 {overrides.map((o) => (
                   <tr key={o.id}>
-                    <td data-label="Date">{o.date}</td>
+                    <td data-label="Date"><Link to={"/calendar?date=" + encodeURIComponent(o.date)}>{o.date}</Link></td>
                     <td data-label="Kind">
                       <span className={`badge override-${o.kind}`}>{o.kind === "closed" ? "Closed" : "Special hours"}</span>
                     </td>
@@ -166,5 +163,41 @@ export function AvailabilitySchedule({ serviceId }: { serviceId?: string }) {
 }
 
 export function AvailabilityPage() {
-  return <AvailabilitySchedule />;
+  const {ctx, store} = usePortal();
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("serviceId");
+  const services = listServices(ctx, store);
+  const service = services.find(row => row.id === requested);
+  const dailyLimit = service ? serviceAvailablePerDay(ctx, service.id, store) : null;
+  function choose(id: string) {
+    const next = new URLSearchParams(params);
+    if (id) next.set("serviceId", id);
+    else next.delete("serviceId");
+    setParams(next);
+  }
+  return <div>
+    <PageHeader title="Availability" subtitle={"Weekly booking windows and date exceptions in " + getTenant(ctx, store).timezone + "."}>
+      <Link className="btn btn-secondary" to="/calendar?view=week">View calendar</Link>
+    </PageHeader>
+    <section className="panel" aria-label="Service availability">
+      <label className="field">Filter by service
+        <select value={service?.id ?? ""} onChange={e => choose(e.target.value)}>
+          <option value="">All services</option>
+          {services.map(s => <option value={s.id} key={s.id}>{s.name}{s.active ? "" : " (inactive)"}</option>)}
+        </select>
+      </label>
+      {requested && !service ? <p role="alert">Service not found in this workspace.
+        {" "}<button type="button" className="link-button" onClick={() => choose("")}>Show all services</button>
+      </p> : service ? <>
+        <p>{service.durationMinutes} minutes · {dailyLimit === null ? "No daily limit set" : dailyLimit + " per day"}
+          {!service.active && " · Inactive"}</p>
+        <p>Service rules replace business hours on matching weekdays and dates.</p>
+        <p className="owner-shortcuts">
+          <Link to={"/services/" + encodeURIComponent(service.id) + "?section=scheduling#service-scheduling"}>Edit daily availability</Link>
+          <Link to={"/services/resources?serviceId=" + encodeURIComponent(service.id)}>Manage resources</Link>
+        </p>
+      </> : <p>Choose a service to see its schedule and manage its daily limit. <Link to="/services">View services</Link></p>}
+    </section>
+    {(!requested || service) && <AvailabilitySchedule serviceId={service?.id} />}
+  </div>;
 }

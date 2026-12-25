@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { minorUnitFactor } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
@@ -477,6 +477,12 @@ export function ServiceDetailPage() {
   const tab = params.get("tab") === "journey" ? "journey" : "setup";
   const preview = params.get("preview") === "1";
   const section = params.get("section");
+  const { hash, key } = useLocation();
+  useEffect(() => {
+    if (tab === "setup" && (section === "scheduling" || hash === "#service-scheduling")) {
+      document.getElementById("service-scheduling")?.focus();
+    }
+  }, [hash, key, section, tab]);
 
   if (!service) {
     return (
@@ -546,12 +552,14 @@ export function ServiceDetailPage() {
         </p>
         <p><Link to={`/services/${service.id}/edit?section=pricing`}>Edit pricing and options</Link></p>
       </section>
-      <section className="panel" aria-label="Scheduling" id="service-scheduling">
+      <section className="panel" aria-label="Scheduling" id="service-scheduling" tabIndex={-1}>
         <div className="panel-header"><h2>Scheduling</h2></div>
         <ServiceAvailabilityField ctx={ctx} store={store} service={service} />
         <p>Business hours stay on Calendar. Weekly windows and date exceptions below are the same controls as Availability.</p>
         <AvailabilitySchedule serviceId={service.id} />
         <p>
+          <Link to={`/services/resources?serviceId=${encodeURIComponent(service.id)}`}>Manage resources</Link>
+          {" · "}
           <Link to="/calendar/availability">Open Availability</Link>
           {" · "}
           <Link to="/calendar">Open Calendar</Link>
@@ -560,7 +568,11 @@ export function ServiceDetailPage() {
       </section>
       <section className="panel" aria-label="Additional settings">
         <div className="panel-header"><h2>Additional settings</h2></div>
-        <p>Promo codes, jurisdiction tax, and fee pass-through stay hidden until a writer can save them.</p>
+        <p className="owner-shortcuts">
+            <Link to={`/services/${encodeURIComponent(service.id)}/edit?section=pricing`}>Edit pricing</Link>
+            <Link to="/media">Manage service images</Link>
+            <Link to={`/services/${encodeURIComponent(service.id)}?tab=journey`}>Review booking journey</Link>
+          </p>
       </section>
 
       <DemoBookingPanel ctx={ctx} store={store} service={service} />

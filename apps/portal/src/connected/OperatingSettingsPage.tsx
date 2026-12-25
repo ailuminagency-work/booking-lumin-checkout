@@ -5,11 +5,12 @@ import {SettingsError, type RuntimeClient} from '@lumin/runtime-client';
 import {ConnectedNotificationSettings} from './ConnectedNotificationSettings';
 import {ConnectedServiceAvailability} from './ConnectedServiceAvailability';
 import {BusinessEditor, WebsiteSummary} from './BusinessEditor';
+import {hasSettingsGuide, SettingsGuidance} from './SettingsGuidance';
 import {ConnectedIntegrationsOverview} from './ConnectedIntegrationsOverview';
 import {ProviderEditor, providerStatus} from './ProviderEditor';
 import './operating-settings.css';
 
-type Props={client:RuntimeClient;tenantId:string;role?:string;onIdentityVerified?:()=>void};
+type Props={client:RuntimeClient;tenantId:string;role?:string;paymentsAvailable?:boolean;onIdentityVerified?:()=>void};
 type Snapshot<T>={value?:T;error?:SettingsError;busy:boolean};
 
 function useVerifiedRead<T>(enabled:boolean,read:()=>Promise<T>){
@@ -55,6 +56,12 @@ const sections={
   domains:['Website','Website address and setup source'],
   integrations:['Integrations','Review all test connections'],
   availability:['Availability','Service availability'],
+  documents:['Documents & invoices','Booking documents'],
+  team:['Team & permissions','Workspace access'],
+  subscription:['Subscription & usage','Plan details'],
+  developer:['Developer access','Webhooks and API keys'],
+  security:['Security','Account security'],
+  support:['Support','Help with a booking'],
 } as const;
 type Section=keyof typeof sections;
 const groups=['business','locations','defaults','payments','calendar','notifications','domains'] as const;
@@ -80,11 +87,11 @@ export function OperatingSettingsPage(props:Props){
 
 // ConnectedPortal keys this to the selected tenant, auth revision and pathname.
 // Changing any of them discards pending dialogs, responses and unsaved drafts.
-function OwnerSettings({client,tenantId,role,onIdentityVerified}:Props){
+function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerified}:Props){
   const path=useLocation().pathname.replace(/\/+$/,'').split('/').slice(2).join('/');
   const id=Object.hasOwn(sections,path)?path as Section:null;
   const home=path==='',overview=home||id==='integrations';
-  const profile=useVerifiedRead(!!(home||id&&id!=='availability'),
+  const profile=useVerifiedRead(overview||groups.some(group=>group===id),
     ()=>client.settings.read(tenantId));
   const providers=useVerifiedRead(overview||id==='payments'||id==='calendar'||id==='notifications',
     ()=>client.settings.providers(tenantId));
@@ -108,9 +115,15 @@ function OwnerSettings({client,tenantId,role,onIdentityVerified}:Props){
       {home?<div className="settings-actions">
         <Link to="/settings/business-type">Business type &amp; template</Link>
         <Link to="/settings/availability">Service availability</Link>
+        <Link to="/settings/integrations">Review integrations</Link>
+        {paymentsAvailable&&<Link to="/payments">Open payments</Link>}
+        {providers.error?.kind==='unsupported'&&<Link to="/settings/notifications">Notification planning</Link>}
+        <Link to="/settings/support">Help with a booking</Link>
       </div>:<ConnectedIntegrationsOverview providers={providers.value} busy={providers.busy}
         unavailable={failure(providers.error)} settingsBusy={profile.busy}
         timezone={profile.value?.timezone} websiteUrl={profile.value?.websiteUrl}/>}
+      {profile.value&&providers.value&&<button type="button" className="btn btn-secondary"
+        onClick={()=>{profile.refresh();providers.refresh();}}>Refresh saved settings</button>}
     </>;
   }else if(id==='availability'){
     body=<ConnectedServiceAvailability client={client} tenantId={tenantId}/>;
@@ -120,7 +133,12 @@ function OwnerSettings({client,tenantId,role,onIdentityVerified}:Props){
       <ReadState snapshot={providers}/>
       {profile.value&&providers.value&&<ProviderEditor client={client.settings} businessName={profile.value.name}
         initial={providers.value} section={id}/>}
-      {id==='notifications'&&<details><summary>Notification planning</summary>
+      <div className="settings-actions">
+        <Link to="/settings/integrations">Review integrations</Link>
+        {id==='payments'&&paymentsAvailable&&<Link to="/payments">Open payments</Link>}
+        {id==='calendar'&&<Link to="/settings/availability">Review service availability</Link>}
+      </div>
+      {id==='notifications'&&<details open={providers.error?.kind==='unsupported'}><summary>Notification planning</summary>
         <ConnectedNotificationSettings client={client} tenantId={tenantId} role={role}/>
       </details>}
     </>;
@@ -128,6 +146,8 @@ function OwnerSettings({client,tenantId,role,onIdentityVerified}:Props){
     body=<><ReadState snapshot={profile}/>
       {profile.value&&(id==='domains'?<WebsiteSummary business={profile.value}/>:
         <BusinessEditor client={client.settings} initial={profile.value} section={id} onIdentityVerified={onIdentityVerified}/>)}</>;
+  }else if(id&&hasSettingsGuide(id)){
+    body=<SettingsGuidance id={id} operating paymentsAvailable={paymentsAvailable}/>;
   }else body=<p role="status">No settings are available at this address.</p>;
   return <section className="operating-settings" aria-label="Connected settings">
     {!home&&<Link to="/settings">← Back to settings</Link>}

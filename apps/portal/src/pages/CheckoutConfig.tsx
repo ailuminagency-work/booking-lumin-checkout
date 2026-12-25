@@ -1,3 +1,4 @@
+import { Link, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { createWorkflowEngine } from "@lumin/workflow";
 import { usePortal } from "../components/PortalProvider";
@@ -6,10 +7,11 @@ import {
   getCheckoutSettings,
   getService,
   getTenant,
+  listServices,
   updateCheckoutSettings,
 } from "../data/api";
 import { PREVIEW_QUESTION_ID, PREVIEW_SERVICE_ID, previewFlow } from "../data/workflows";
-import { latestSavedEmbedService, localDay, syncEmbedCatalogFromStore } from "../demo-embed/catalog";
+import { getSavedEmbedService, localDay, syncEmbedCatalogFromStore } from "../demo-embed/catalog";
 import { BookingEmbedCard, BookingEmbedFrame } from "../demo-embed/BookingEmbedCard";
 import "../demo-embed/booking-embed.css";
 
@@ -19,12 +21,22 @@ export function CheckoutConfigPage() {
   const { ctx, store } = usePortal();
   const settings = getCheckoutSettings(ctx, store);
   const tenant = getTenant(ctx, store);
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("service") ?? "";
+  const active = listServices(ctx, store).filter(service => service.active);
   const [previewTick, setPreviewTick] = useState(0);
   useEffect(() => {
     syncEmbedCatalogFromStore(ctx, store);
     setPreviewTick((tick) => tick + 1);
   }, [ctx, store]);
-  const saved = latestSavedEmbedService();
+  const candidate = getSavedEmbedService(requested || undefined);
+  const saved = candidate && active.some(service => service.id === candidate.id) ? candidate : null;
+  function chooseService(id: string) {
+    const next = new URLSearchParams(params);
+    if (id) next.set("service", id);
+    else next.delete("service");
+    setParams(next);
+  }
   const previewDate = localDay(saved?.timezone ?? tenant.timezone);
   useEffect(() => {
     const refresh = () => setPreviewTick((tick) => tick + 1);
@@ -38,7 +50,9 @@ export function CheckoutConfigPage() {
   void previewTick;
   const basePath = import.meta.env.BASE_URL || "/";
   const bookPath = `${basePath.endsWith("/") ? basePath : `${basePath}/`}book`;
-  const embedPath = typeof window !== "undefined" ? new URL(bookPath, window.location.origin).href : bookPath;
+  const baseUrl = typeof window !== "undefined" ? new URL(bookPath, window.location.origin).href : bookPath;
+  const formUrl = saved ? baseUrl + "/" + encodeURIComponent(saved.id) : "";
+  const embedPath = requested ? formUrl : baseUrl;
 
   // Workflow preview: the conditional question flow a customer would see.
   const previewService = getService(ctx, PREVIEW_SERVICE_ID, store);
@@ -51,8 +65,26 @@ export function CheckoutConfigPage() {
     <div>
       <PageHeader
         title="Embed Builder"
-        subtitle="Preview the customer embed for the service on Services, including daily availability. Demo bookings stay in this browser."
-      />
+        subtitle="Preview a service and open its booking form. Demo bookings stay in this browser."
+      >
+        {saved && <a className="btn btn-primary" href={formUrl}>Open booking form</a>}
+      </PageHeader>
+      <section className="panel" aria-label="Choose a booking form">
+        {active.length > 0 && <label className="field">Booking service
+          <select value={saved?.id ?? ""} onChange={e => chooseService(e.target.value)}>
+            {!saved && <option value="">Choose an active service</option>}
+            {active.map(service => <option value={service.id} key={service.id}>{service.name}</option>)}
+          </select>
+        </label>}
+        {saved ? <p className="owner-shortcuts">
+          <Link to={"/services/" + saved.id + "/edit"}>Edit service</Link>
+          <Link to={"/booking-journey?service=" + saved.id}>Edit booking journey</Link>
+          <Link to={"/calendar/availability?serviceId=" + saved.id}>Review availability</Link>
+        </p> : <>
+          {requested && <p role="alert">This service is unavailable in the active catalog.</p>}
+          <Link to="/services">Review services</Link> · <Link to="/services/new">Create a service</Link>
+        </>}
+      </section>
 
       <div className="checkout-config-grid">
         <section className="panel" aria-label="Branding">
@@ -96,15 +128,16 @@ export function CheckoutConfigPage() {
           <div className="panel-header">
             <h2>Live preview</h2>
           </div>
+          <p className="muted">Read-only card. Open the booking form to choose options and schedule a time.</p>
           <div data-testid="checkout-preview">
             {saved ? (
               <div className="be-stage">
                 <BookingEmbedFrame step={1}>
-                  <BookingEmbedCard service={saved} date={previewDate} interactive={false} actionLabel="Book now" />
+                  <BookingEmbedCard key={saved.id} service={saved} date={previewDate} interactive={false} actionLabel="Book now" />
                 </BookingEmbedFrame>
               </div>
             ) : (
-              <p className="muted">Create a service in Services to preview the customer embed.</p>
+              <p className="muted">Select an active service to preview the customer form.</p>
             )}
           </div>
         </section>
@@ -114,12 +147,8 @@ export function CheckoutConfigPage() {
         <div className="panel-header">
           <h2>Question flow preview</h2>
         </div>
-        <p className="muted">
-          Preview the questions a customer sees for{" "}
-          <strong>{previewService?.name ?? "this service"}</strong>. Pick a sample answer to see
-          conditional recommendations and warnings.
-        </p>
-        {previewQuestion ? (
+        {previewQuestion ? <>
+          <p className="muted">Sample workflow for <strong>{previewService?.name}</strong>. Pick an answer to see conditional recommendations and warnings.</p>
           <div className="flow-preview" data-testid="flow-preview">
             <div className="tabs" role="group" aria-label="Sample answer">
               <button
@@ -159,24 +188,22 @@ export function CheckoutConfigPage() {
               ))}
             </ul>
           </div>
-        ) : (
-          <p className="muted">No configurable service available to preview.</p>
+        </> : (
+          <p className="muted">No sample workflow in this workspace.</p>
         )}
       </section>
 
       <section className="panel" aria-label="Installation status">
         <h2>Customer embed</h2>
         <p>Open the customer embed to book the saved service. This demo stays in the browser and does not change a live website.</p>
-        <p>
-          <a href={embedPath}>Open customer embed</a>
-        </p>
-        {saved ? (
+        {saved ? <>
+          <p><a href={embedPath}>Open customer embed</a></p>
           <iframe
             title="Customer booking embed"
             src={embedPath}
             style={{ width: "100%", minHeight: 1080, border: "1px solid #e3e5f2", borderRadius: 18, background: "#f4efff" }}
           />
-        ) : null}
+        </> : <p>Select an active service to open the embed.</p>}
       </section>
     </div>
   );

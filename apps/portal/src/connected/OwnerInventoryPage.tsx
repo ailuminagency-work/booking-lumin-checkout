@@ -60,6 +60,7 @@ function Summary({data,item,detail=false}:{data:OwnerInventory;item:Item;detail?
       <p>{modeNames[s.mode]}{s.mode!=='RESERVATION_GROUP'&&<> · {money(s.price)} {data.currency}
         {s.rental?' per '+s.rental.periodMinutes+' min':s.mode==='SCHEDULED_CAPACITY'?' per guest':s.mode==='EXCLUSIVE_RESOURCE_SLOT'?' per reservation':' base'}
         {!s.rental&&' · '+s.durationMinutes+' min'}</>}</p>
+      {detail&&s.resourceId&&<Link to={'/services/resources/'+s.resourceId}>View assigned resource</Link>}
       {s.mode!=='RESERVATION_GROUP'&&<p>{resourceName(data,s)} · {locationName(data,s.locationId)}
         {s.detailing&&' · '+s.detailing.serviceMode+(s.detailing.serviceArea?' · '+s.detailing.serviceArea:'')}</p>}
       {detail&&<>
@@ -90,13 +91,47 @@ function Summary({data,item,detail=false}:{data:OwnerInventory;item:Item;detail?
     </>;
   }
   const members=data.resources.filter(r=>r.categoryId===item.id);
-  return <><p>{item.description}</p><p>{members.length?'Members · '+members.map(r=>r.name).join(', '):'No members yet'}</p></>;
+  return <><p>{item.description}</p><p>{members.length?<>Members · {members.map(r=><Link key={r.id} to={'/services/resources/'+r.id}>{r.name} </Link>)}</>:'No members yet'}</p></>;
 }
 function State({item}:{item:Item}){
   if('maintenance' in item&&item.active&&item.maintenance)return <span className="catalog-badge is-maintenance">Maintenance</span>;
   return <span className={'catalog-badge'+(item.active?' is-active':'')}>{item.active?'Active':'Inactive'}</span>;
 }
 const targetFor=(item:Item):EditTarget=>'questions' in item?{action:'service',item}:'kind' in item?{action:'resource',item}:{action:'category',item};
+
+function LinkedOfferings({resource,data,save,locked}:{
+  resource:InventoryResource;data:OwnerInventory;save:(change:unknown)=>Promise<void>;locked:boolean;
+}){
+  const [choice,setChoice]=useState('');
+  const linked=data.services.filter(s=>s.resourceId===resource.id||!!resource.categoryId&&s.categoryId===resource.categoryId);
+  // Existing assignments can be changed in the offering editor.
+  const options=data.services.filter(s=>{
+    if(s.resourceId||s.categoryId||s.mode==='RESERVATION_GROUP')return false;
+    const request=SaveOwnerInventory.safeParse({action:'service',revision:data.revision,idempotencyKey:s.id,
+      service:{...s,resourceId:resource.id}});
+    return request.success&&!inventoryScopeError(data,request.data);
+  });
+  const selected=options.find(s=>s.id===choice);
+  return <section className="inventory-detail"><h2>Linked offerings</h2>
+    {linked.length?<ul>{linked.map(s=><li key={s.id}>
+      <Link to={'/services/'+s.id}>{s.name}</Link>{s.resourceId!==resource.id?' · linked by category':''}
+      {' · '}<Link to={'/services/'+s.id+'/edit'}>Edit requirement</Link>
+    </li>)}</ul>:<p>No offerings currently reference this resource or its category.</p>}
+    {options.length?<form onSubmit={e=>{
+      e.preventDefault();
+      if(selected&&!locked)void save({action:'service',service:{...selected,resourceId:resource.id}});
+    }}>
+      <label>Eligible offering<select disabled={locked} value={choice} onChange={e=>setChoice(e.target.value)} required>
+        <option value="">Choose an offering</option>
+        {options.map(s=><option key={s.id} value={s.id}>{s.name}{!s.active?' (inactive)':''}</option>)}
+      </select></label>
+      {selected&&<p>{selected.name} will require {resource.name} for future bookings.</p>}
+      <button type="submit" disabled={!selected||locked}>Link offering</button>
+    </form>:<p>{!resource.active||resource.maintenance?'This resource is unavailable for new assignments.':
+      'No unassigned offering meets the resource requirements.'}</p>}
+    <p><Link to="/services/new">Create an offering</Link> · <Link to="/services">Review offerings</Link></p>
+  </section>;
+}
 
 export function OwnerInventoryPage(props:CatalogProps & {role?:string}){
   if(props.role!=='BUSINESS_OWNER')return <section><h1>Services</h1><p role="alert">Only a business owner can manage this catalog.</p></section>;
@@ -215,7 +250,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
       const prior=request.action==='service'?request.service:request.action==='category'?request.category:request.resource;
       const id=next.lastObjectId;
       if(!id||next.tenantId!==tenantId||next.currency!==data.currency||next.businessType!==data.businessType||
-          next.revision!==data.revision+1||(request.action==='service'&&!inventoryMatches(next,request))||
+          !inventoryMatches(next,request)||
           (!prior.id&&[...data.services,...data.resources,...data.categories].some(item=>item.id===id)))
         throw new SettingsError('unknown');
       const newService=creating&&request.action==='service'&&!request.service.id;
@@ -331,7 +366,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
         {!found.length&&<p role="status" className="catalog-message">{items.length?'Nothing matches these filters.':'No '+title.toLowerCase()+' yet.'}</p>}
         {found.map(item=><article key={item.id} className="inventory-row">
           <div className="catalog-item-overview">{'questions' in item&&thumbnail(item)}
-            <div><State item={item}/><h3>{'questions' in item?<Link to={'/services/'+item.id}>{item.name}</Link>:item.name}</h3><Summary data={data} item={item}/></div>
+            <div><State item={item}/><h3>{'questions' in item?<Link to={'/services/'+item.id}>{item.name}</Link>:'kind' in item?<Link to={'/services/resources/'+item.id}>{item.name}</Link>:item.name}</h3><Summary data={data} item={item}/></div>
           </div>
           <div className="inventory-actions">{'questions' in item?
             <><button disabled={locked} onClick={()=>{reset();navigate('/services/'+item.id);}}>Open details</button>
@@ -353,12 +388,9 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
             <div className="inventory-detail-grid">
               <section className="inventory-detail"><h2>Resource details</h2><Summary data={data} item={resourceDetail}/>
               <p>Turnaround {resourceDetail.turnaroundMinutes} minutes</p>
+              {calendarEnabled&&<p><Link to={'/calendar?resource='+resourceDetail.id}>View resource calendar</Link></p>}
               {resourceDetail.vehicle?.maintenanceNote&&<p>Maintenance note: {resourceDetail.vehicle.maintenanceNote}</p>}</section>
-              <section className="inventory-detail"><h2>Linked offerings</h2>
-              {data.services.some(s=>s.resourceId===resourceDetail.id||!!resourceDetail.categoryId&&s.categoryId===resourceDetail.categoryId)?
-              <ul>{data.services.filter(s=>s.resourceId===resourceDetail.id||!!resourceDetail.categoryId&&s.categoryId===resourceDetail.categoryId).map(s=>
-                <li key={s.id}><Link to={'/services/'+s.id}>{s.name}</Link>{s.resourceId!==resourceDetail.id?' · linked by category':''}</li>)}</ul>:
-              <p>No offerings currently reference this resource or its category.</p>}</section>
+              <LinkedOfferings key={resourceDetail.id+":"+data.revision} resource={resourceDetail} data={data} save={save} locked={locked}/>
             </div>
             <p className="inventory-boundary">Availability and capacity are checked by the booking system. Resource edits do not rewrite an existing booking.</p></>:
             <p role="alert">This resource was not found in your business.</p>}

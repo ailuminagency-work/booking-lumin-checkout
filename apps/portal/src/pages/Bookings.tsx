@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BookingState } from "@lumin/contracts";
 import { BookingDrawer } from "../components/BookingDrawer";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, STATE_LABELS, StateBadge } from "../components/ui";
-import { getBookingStateCounts, getService, getTenant, listBookings } from "../data/api";
+import { getBooking, getBookingStateCounts, getService, bookingsForPeriod, getTenant, listBookings } from "../data/api";
 import { fmtMoney, fmtSlot } from "../data/i18n";
 import { KitAvatar, KitIcon } from "./platform/kit";
 
@@ -22,29 +22,50 @@ const FILTER_TABS: Array<BookingState | "all"> = [
 export function BookingsPage() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
-  const [stateFilter, setStateFilter] = useState<BookingState | "all">("all");
+  const { bookingId } = useParams();
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const stateFilter = FILTER_TABS.find(tab => tab === params.get("state")) ?? "all";
+  const period = params.get("period");
+  const periodName = period === "upcoming" ? "Upcoming bookings" : period === "week" ? "Confirmed in the next 7 days" : "";
+  function setStateFilter(tab: BookingState | "all") {
+    const next = new URLSearchParams(params);
+    next.delete("period");
+    if (tab === "all") next.delete("state");
+    else next.set("state", tab);
+    setParams(next, { replace: true });
+  }
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedId = bookingId ?? params.get("bookingId");
+  const selected = selectedId ? getBooking(ctx, selectedId, store) : null;
+  function close() {
+    const next = new URLSearchParams(params);
+    next.delete("bookingId");
+    navigate({pathname:"/bookings",search:next.toString()}, { replace: true });
+  }
   // Counts openings; the drawer is keyed by it (see below).
   const [opening, setOpening] = useState(0);
   const open = (bookingId: string) => {
-    setSelectedId(bookingId);
+    const next = new URLSearchParams(params);
+    next.set("bookingId", bookingId);
+    navigate({pathname:"/bookings",search:next.toString()}, { replace: !!selectedId });
     setOpening((count) => count + 1);
   };
 
-  const bookings = listBookings(ctx, { state: stateFilter, search }, store);
+  const matches = listBookings(ctx, { state: stateFilter, search }, store);
+  const bookings = period === "week" || period === "upcoming" ? bookingsForPeriod(matches, store.now, period) : matches;
   const counts = getBookingStateCounts(ctx, store);
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
   const countFor = (tab: BookingState | "all") => (tab === "all" ? total : counts[tab]);
 
   return (
-    <div className={selectedId ? "with-drawer" : ""}>
+    <div className={selected ? "with-drawer" : ""}>
       <div className="page-main">
         <header className="kit-page-head">
           <div>
             <p className="kit-eyebrow">Workspace</p>
             <h1>Bookings</h1>
-            <p className="kit-page-sub">Every booking for this business, newest slot first.</p>
+            <p className="kit-page-sub">{periodName || "Every booking for this business, newest slot first."}</p>
           </div>
           <div className="kit-page-actions">
             <Link className="kit-btn" to="/calendar/availability">
@@ -58,6 +79,8 @@ export function BookingsPage() {
           </div>
         </header>
 
+        {selectedId && !selected && <p role="alert">This booking is unavailable in this business. <button type="button" className="link-button" onClick={close}>Dismiss</button></p>}
+        {periodName && <p role="status">{bookings.length} matching · <button className="link-button" type="button" onClick={() => setStateFilter("all")}>Clear date filter</button></p>}
         <div className="bk-toolbar">
           <div className="tabs bk-tabs" role="tablist" aria-label="Filter by state">
             {FILTER_TABS.map((tab) => (
@@ -152,8 +175,8 @@ export function BookingsPage() {
       {/* Keyed by opening: every opening, of another booking or of the one already
           showing, mounts a fresh drawer, so focus moves into it (Escape then closes it)
           and nothing pending on the previous booking carries over. */}
-      {selectedId ? (
-        <BookingDrawer key={opening} bookingId={selectedId} onClose={() => setSelectedId(null)} />
+      {selected ? (
+        <BookingDrawer key={`${selected.id}:${opening}`} bookingId={selected.id} onClose={close} />
       ) : null}
     </div>
   );

@@ -36,8 +36,10 @@ const eight = snapshot([
 ]);
 function renderConnected(read: () => Promise<OwnerOperations>, role = "BUSINESS_OWNER") {
   const client = { authContextRevision: () => 0, readPaymentAttention: vi.fn(), settings: { readOwnerOperations: vi.fn(read) } } as unknown as PaymentsClient;
+  const payments = <ConnectedPayments client={client} tenantId={tenant} role={role} recordsEnabled attentionEnabled={false} acknowledgmentEnabled={false} />;
   render(<MemoryRouter initialEntries={["/payments"]}><Routes>
-    <Route path="/payments" element={<ConnectedPayments client={client} tenantId={tenant} role={role} recordsEnabled attentionEnabled={false} acknowledgmentEnabled={false} />} />
+    <Route path="/payments" element={payments} />
+    <Route path="/payments/:paymentId" element={payments} />
   </Routes></MemoryRouter>);
 }
 const card = (label: string) => within(screen.getByText(label, { selector: ".payments-metric-label" }).closest("li")!);
@@ -289,4 +291,50 @@ describe("focus after the refreshed records leave the filtered group empty", () 
     expect(document.body).not.toHaveFocus();
     expect(screen.getByText("Unknown", { selector: ".payments-metric-label" })).toHaveFocus();
   });
+});
+
+it("opens the entire snapshot card, then the booking, matching customer, state and local booking day", async () => {
+  renderConnected(async () => ({ ...eight, customers: [{ id: id(3), name: "Fixture", email: "customer@example.test", phone: null }] }));
+  await screen.findByText("8 of 8 payment records");
+  const pending = card("Pending").getByRole("link", { name: "Filter to pending records" });
+  expect(pending).toHaveAccessibleDescription(/2 USD\s50\.00 · EUR\s50\.00/);
+  fireEvent.click(within(pending).getByText("2"));
+  expect(screen.getByRole("heading", { name: "Transactions" })).toHaveFocus();
+  expect(screen.getByText("Filtered to pending records")).toBeVisible();
+  const table = within(screen.getByRole("table"));
+  expect(table.getByRole("link", { name: "Open booking Fixture 3" })).toHaveAttribute("href", `/bookings/${id(13)}#payment`);
+  fireEvent.click(table.getByRole("link", { name: "Open payment information for Fixture 3" }));
+  expect(await screen.findByRole("link", { name: "Open customer profile" })).toHaveAttribute("href", `/customers/${id(3)}`);
+  expect(screen.getByText(/a breakdown of that amount, not a separate check/)).toBeVisible();
+  expect(screen.getByRole("link", { name: /Back to payments/ })).toHaveAttribute("href", "/payments?bucket=pending");
+  expect(screen.getByRole("link", { name: /same booking date/ })).toHaveAttribute("href", "/payments?from=2026-12-10&to=2026-12-10");
+  fireEvent.click(screen.getByRole("link", { name: /this provider state/ }));
+  expect(await screen.findByText("1 of 8 payment records")).toBeVisible();
+  expect(screen.getByLabelText("Provider state")).toHaveValue("processing");
+  expect(within(screen.getByRole("table")).getByText("Fixture 3")).toBeVisible();
+});
+
+it("keeps unrelated URL options on clearing filters and moves attention review into the register", () => {
+  const rows: PaymentRow[] = [{ id: "pay-1", bookingReference: "LMN-001", start: "2026-12-10T15:00:00.000Z", href: "/payments/pay-1", state: "unknown" }];
+  render(<MemoryRouter initialEntries={["/payments?view=compact&search=none"]}>
+    <PaymentRegister rows={rows} timezone="America/New_York" scope="Fixture" />
+  </MemoryRouter>);
+  fireEvent.click(screen.getByRole("link", { name: "Review 1 unknown provider outcome record" }));
+  expect(screen.getByRole("heading", { name: "Transactions" })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByRole("link", { name: "Filter to unknown-outcome records" })).toHaveAttribute("href", "/payments?view=compact&bucket=unknown");
+});
+
+it("keeps bookings with shared payment references distinct and never guesses which one to show", async () => {
+  const first = booking(1, "succeeded", 1000);
+  const second = { ...booking(2, "processing", 1000), paymentId: first.paymentId };
+  renderConnected(async () => snapshot([first, second]));
+  await screen.findByText("2 of 2 payment records");
+  const table = within(screen.getByRole("table"));
+  for (const row of [first, second]) {
+    expect(table.getByRole("link", { name: "Open booking " + row.reference })).toHaveAttribute("href", "/bookings/" + row.id + "#payment");
+  }
+  fireEvent.click(table.getByRole("link", { name: "Open payment information for Fixture 2" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The payment could not be matched to a single booking.");
+  expect(screen.queryByRole("link", { name: "Open related booking" })).toBeNull();
 });

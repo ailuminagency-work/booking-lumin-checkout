@@ -1,0 +1,16 @@
+.demo-actions { min-width:0; max-width:100%; overflow-wrap:anywhere }
+.demo-actions :is(input,textarea,select,button) { font:inherit; min-width:0; max-width:100%; box-sizing:border-box; border:1px solid #c9cce2; color:#211c47; border-radius:11px; background:white; padding:10px 12px; min-height:42px }
+.demo-actions :is(input,textarea,select) { width:100%; margin-top:.4rem; display:block }
+.demo-actions label { display:block; margin:1rem 0; font-weight:600 }
+.demo-actions button { background:#4937c5; border-color:#4937c5; color:white; font-weight:600; cursor:pointer; margin:4px 4px 4px 0 }
+.demo-actions button:disabled { opacity:.55; cursor:default }
+.demo-actions button:hover:not(:disabled) { background:#3525a7 }
+.demo-actions .lx-row,.demo-actions .lx-panel-head { flex-wrap:wrap; gap:.8rem }
+.demo-actions .lx-row>* { min-width:0 }
+.demo-actions [role=alert] { color:#932041 }
+.demo-actions :focus-visible { outline:3px solid #6146ef; outline-offset:2px }
+.demo-actions a { font-weight:600; color:#4937c5; text-decoration:underline; text-underline-offset:3px }
+.demo-actions .owner-shortcuts { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center }
+.demo-actions pre { white-space:pre-wrap; font:inherit; line-height:1.7 }
+.demo-guide { margin-top:18px }
+.demo-guide summary { padding:12px 0; cursor:pointer; font-weight:600 }

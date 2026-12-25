@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../../components/PortalProvider";
@@ -8,7 +9,7 @@ import { CommunicationsPage } from "./Communications";
 afterEach(cleanup);
 
 function renderCommunications(store: PortalStore = createStore()) {
-  render(<PortalProvider ctx={demoContext} store={store}><CommunicationsPage /></PortalProvider>);
+  render(<PortalProvider ctx={demoContext} store={store}><MemoryRouter><CommunicationsPage /></MemoryRouter></PortalProvider>);
   return screen.getByRole("heading", { name: "Recorded domain events" }).closest("section")!;
 }
 /** The demo seeds 81 events; every business profile save records one more, newer than all of them. */

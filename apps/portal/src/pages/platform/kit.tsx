@@ -58,6 +58,7 @@ export function KitStat({
   value,
   hint,
   testId,
+  action,
   index = 0,
 }: {
   icon: string;
@@ -66,6 +67,7 @@ export function KitStat({
   value: ReactNode;
   hint?: string;
   testId?: string;
+  action?: ReactNode;
   index?: number;
 }) {
   return (
@@ -74,6 +76,7 @@ export function KitStat({
         <span className="kit-icon-tile" data-tone={tone} aria-hidden="true">
           <KitIcon name={icon} size={18} />
         </span>
+        {action}
       </div>
       <span className="kit-stat-label">{label}</span>
       <span className="kit-stat-value" data-testid={testId}>

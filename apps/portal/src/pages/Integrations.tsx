@@ -13,11 +13,11 @@ const PROVIDER_LABELS: Record<string, string> = {
 const STATES = { not_connected: "Not connected", connected: "Connected (demo)", error: "Error", revoked: "Revoked" } as const;
 const CAPABILITIES = { payment: "Payments", calendar: "Calendar", notification: "Communications", webhook: "Developer access" } as const;
 const GROUPS = [
-  { title: "Payments", icon: "wallet", description: "Collect payment at checkout.", kind: "payment" },
-  { title: "Calendar", icon: "calendar", description: "Sync bookings to a calendar.", kind: "calendar" },
-  { title: "Communications", icon: "mail", description: "Email and SMS adapters.", kind: "notification" },
-  { title: "Website", icon: "globe", description: "Preview the booking form for your website.", kind: null },
-  { title: "Developer access", icon: "send", description: "Send booking events to your systems.", kind: "webhook" },
+  { title: "Payments", icon: "wallet", description: "Review payment references linked to bookings.", kind: "payment", to: "/payments", action: "Open payment register" },
+  { title: "Calendar", icon: "calendar", description: "Review bookings on your workspace calendar.", kind: "calendar", to: "/calendar", action: "Open calendar" },
+  { title: "Communications", icon: "mail", description: "Review email and SMS adapters and message templates.", kind: "notification", to: "/communications", action: "Open Communications" },
+  { title: "Website", icon: "globe", description: "Preview the booking form for your website.", kind: null, to: "/embed", action: "Open Booking Form" },
+  { title: "Developer access", icon: "send", description: "Inspect recorded events in Communications. This demo cannot send webhooks.", kind: "webhook", to: "/communications", action: "Review recorded events" },
 ] as const;
 
 function name(row: IntegrationConnection) { return PROVIDER_LABELS[row.provider] ?? row.provider; }
@@ -25,13 +25,15 @@ function badge(row: IntegrationConnection) {
   return <KitPill tone={row.status === "error" || row.status === "revoked" ? "amber" : "grey"}>{STATES[row.status]}</KitPill>;
 }
 function checkTime(row: IntegrationConnection, format: Intl.DateTimeFormat) {
-  return row.lastCheckAt ? <time dateTime={row.lastCheckAt}>{format.format(new Date(row.lastCheckAt))}</time> : "Not verified";
+  if (!row.lastCheckAt || !Number.isFinite(Date.parse(row.lastCheckAt))) return "Not verified";
+  return <>{row.status !== "connected" && "Not verified · Last check "}<time dateTime={row.lastCheckAt}>{format.format(new Date(row.lastCheckAt))}</time></>;
 }
 
 export function IntegrationsPage() {
   const { ctx, store } = usePortal();
   const connections = listIntegrations(ctx, store);
-  const format = new Intl.DateTimeFormat("en-US", { timeZone: getTenant(ctx, store).timezone, dateStyle: "medium", timeStyle: "short" });
+  const timeZone = getTenant(ctx, store).timezone;
+  const format = new Intl.DateTimeFormat("en-US", { timeZone, dateStyle: "medium", timeStyle: "short" });
   // A provider that serves several groups (the mock adapter) gets the group in its disclosure name.
   const names = connections.map(name);
   const repeated = new Set(names.filter((label, index) => names.indexOf(label) !== index));
@@ -46,15 +48,16 @@ export function IntegrationsPage() {
         <div className="owp-connection-groups" role="group" aria-label="Provider connections">
           {GROUPS.map(group => {
             const rows = connections.filter(row => row.kind === group.kind);
-            return <KitCard key={group.title} icon={group.icon} title={group.title} description={group.description}>
+            return <KitCard key={group.title} icon={group.icon} title={group.title} description={group.description}
+              footer={<Link to={group.to}>{group.action}</Link>}>
               {rows.length ? <div className="integration-grid">{rows.map(row => (
                 <article key={row.id} className="integration-card">
                   <div className="integration-top"><h3>{name(row)}</h3>{badge(row)}</div>
                   <details className="owp-details">
                     <summary aria-label={`View details for ${name(row)}${repeated.has(name(row)) ? ` (${group.title})` : ""}`}>View details</summary>
                     <dl className="owp-pairs">
-                      <div><dt>Authorization scope</dt><dd>Not recorded</dd></div>
-                      <div><dt>Account label</dt><dd>Not recorded</dd></div>
+                      <div><dt>Capability</dt><dd>{CAPABILITIES[row.kind]}</dd></div>
+                      <div><dt>Adapter</dt><dd><code>{row.provider}</code></dd></div>
                       <div><dt>Last verified</dt><dd>{checkTime(row, format)}</dd></div>
                       {row.lastError && <div><dt>Recorded issue</dt><dd>{row.lastError}</dd></div>}
                     </dl>
@@ -62,12 +65,11 @@ export function IntegrationsPage() {
                 </article>
               ))}</div> : <div className="owp-empty">
                 <strong>No {group.title.toLowerCase()} integration configured</strong>
-                {group.kind === null && <p><Link to="/embed">Open Booking Form</Link></p>}
               </div>}
             </KitCard>;
           })}
         </div>
-        <KitCard icon="shield" title="Connection health" description="Recorded demo evidence only; this does not run a provider health check.">
+        <KitCard icon="shield" title="Connection health" description={`Recorded demo status in ${timeZone}. No provider checks run here.`}>
           {connections.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Connection health table">
             <table className="data-table">
               <thead><tr><th scope="col">Provider</th><th scope="col">Capability</th><th scope="col">State</th><th scope="col">Last verified</th></tr></thead>

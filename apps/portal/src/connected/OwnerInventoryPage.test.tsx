@@ -128,7 +128,7 @@ it('opens the scoped resource record from the list and edits using the existing 
  expect(saveInventory).not.toHaveBeenCalled();
  fireEvent.click(button('Edit resource'));
  set('Resource name','Updated crew');
- saveInventory.mockResolvedValue({...empty,revision:1,lastObjectId:id,resources:[{...crew,name:'Updated crew'}]});
+ saveInventory.mockImplementation(async(_,request)=>({...empty,revision:1,lastMutationId:request.idempotencyKey,lastObjectId:id,resources:[{...crew,name:'Updated crew'}]}));
  fireEvent.click(button('Save resource'));
  expect(await screen.findByText('Saved and verified.')).toBeVisible();
  expect(screen.getByRole('heading',{name:'Updated crew'})).toBeVisible();
@@ -150,6 +150,39 @@ it('supports direct scoped resource route reload and denies staff before a read'
  const denied=start(data,'BUSINESS_STAFF','/services/resources/'+id);
  expect(screen.getByRole('alert')).toHaveTextContent('Only a business owner');
  expect(denied.inventory).not.toHaveBeenCalled();
+});
+
+it('links only compatible unassigned offerings, verifies the change and stays on the same resource',async()=>{
+  const service={id:'41000000-0000-4000-8000-000000000003',name:'Office clean',description:'',active:true,price:500,taxRateBp:0,
+    durationMinutes:30,mode:'TIME_SLOT_SERVICE' as const,addons:[],questions:[],capacity:1,turnaroundMinutes:0,resourceId:null,
+    locationId:null,categoryId:null,detailing:null,rental:null};
+  const data={...empty,resources:[crew],services:[service]};
+  const {saveInventory}=start(data,'BUSINESS_OWNER','/services/resources/'+id);
+  const choice=await screen.findByRole('combobox',{name:'Eligible offering'});
+  expect(button('Link offering')).toBeDisabled();
+  fireEvent.change(choice,{target:{value:service.id}});
+  saveInventory.mockImplementation(async(_,request)=>({...data,revision:1,lastMutationId:request.idempotencyKey,
+    lastObjectId:service.id,services:[{...service,resourceId:id}]}));
+  fireEvent.click(button('Link offering'));
+  expect(await screen.findByText('Saved and verified.')).toBeVisible();
+  expect(saveInventory).toHaveBeenCalledWith(tenant,expect.objectContaining({action:'service',service:{...service,resourceId:id}}));
+  expect(screen.getByRole('link',{name:service.name})).toHaveAttribute('href','/services/'+service.id);
+  expect(screen.getByRole('link',{name:'Edit requirement'})).toHaveAttribute('href','/services/'+service.id+'/edit');
+  expect(screen.queryByText('Link offering')).toBeNull();
+  cleanup();
+  start({...data,resources:[{...crew,maintenance:true}]},'BUSINESS_OWNER','/services/resources/'+id);
+  expect(await screen.findByText(/unavailable for new assignments/)).toBeVisible();
+  expect(screen.queryByText('Link offering')).toBeNull();
+});
+
+it('does not report an unverified resource receipt as saved',async()=>{
+  const {saveInventory}=start({...empty,resources:[crew]},'BUSINESS_OWNER','/services/resources/'+id);
+  fireEvent.click(await screen.findByRole('button',{name:'Edit resource'}));
+  set('Resource name','New name');
+  saveInventory.mockImplementation(async(_,request)=>({...empty,resources:[crew],lastObjectId:id,revision:1,lastMutationId:request.idempotencyKey}));
+  fireEvent.click(button('Save resource'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('could not be verified');
+  expect(screen.queryByText('Saved and verified.')).toBeNull();
 });
 
 describe('offering readiness checklist',()=>{

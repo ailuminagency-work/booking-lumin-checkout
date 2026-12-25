@@ -1,9 +1,12 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
+import { wallMinute } from "../connected/calendar-time";
 import { formatMoney } from "@lumin/contracts";
 import type { BookingState } from "@lumin/contracts";
 import {
   getBooking,
   getBookingHistory,
+  listCustomers,
   getService,
   getTenant,
   legalNextStates,
@@ -21,6 +24,7 @@ import { useDrawerFocus } from "./useDrawerFocus";
  */
 export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClose: () => void }) {
   const { ctx, store } = usePortal();
+  const routed = useInRouterContext();
   const [pending, setPending] = useState<BookingState | null>(null);
   // A confirmation is asked about one booking only. If this drawer is given
   // another booking, the question is dropped before anything is rendered, so it
@@ -50,6 +54,8 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
   const service = getService(ctx, booking.selection.serviceId, store);
   const history = getBookingHistory(ctx, bookingId, store);
   const nextStates = legalNextStates(booking.state);
+  const customers = listCustomers(ctx, store).filter(c => c.details.email === booking.customer.email);
+  const customer = customers.length === 1 ? customers[0] : undefined;
 
   return (
     <aside
@@ -70,6 +76,12 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
         </button>
       </div>
 
+      {routed && <nav aria-label="Related records" className="owner-shortcuts">
+        {customer && <Link to={`/customers/${encodeURIComponent(customer.id)}`}>Customer history</Link>}
+        {service && <Link to={`/services/${encodeURIComponent(service.id)}`}>Service details</Link>}
+        <Link to={`/calendar?date=${wallMinute(booking.slotStart, tenant.timezone).slice(0,10)}`}>View day</Link>
+        {booking.paymentId && <Link to={`/payments/${encodeURIComponent(booking.paymentId)}`}>Payment details</Link>}
+      </nav>}
       <dl className="drawer-meta">
         <div>
           <dt>Customer</dt>

@@ -1,15 +1,17 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { addMoney, formatMoney, type Money, type PriceBreakdown } from "@lumin/contracts";
 import { PortalIcon } from "../../components/icons";
+import { STATE_LABELS } from "../../components/ui";
+import { instantLabel, wallMinute } from "../../connected/calendar-time";
 import type { PaymentRow } from "./PaymentRegister";
-import { describePayment, paymentProviderLabel } from "./PaymentRegister";
+import { describePayment, paymentProviderLabel, stateKey } from "./PaymentRegister";
 import { LxHeader, LxPill } from "./shared";
 import "./records.css";
 import "./payments.css";
 
 export type PaymentDetailRow = PaymentRow & {
-  bookingHref?: string;
+  customerHref?: string;
   /**
    * The booking's total and deposit in their own currencies, where the screen's source passes them separately.
    * The recorded amount is then compared against them; a match is not evidence of settlement or refund.
@@ -72,7 +74,9 @@ function amountComparison(row: PaymentDetailRow) {
   if (amount.currency !== bookingTotal.currency || amount.currency !== deposit.currency) return "Unavailable; recorded currencies differ.";
   const expected = bookingTotal.amount + deposit.amount;
   if (!Number.isSafeInteger(expected)) return "Unavailable; the recorded sum exceeds the supported range.";
-  return (amount.amount === expected ? "Matches recorded booking total plus deposit." : "Recorded amount differs from booking total plus deposit. Review with the provider.") + " This does not establish settlement or refund status.";
+  const matches = amount.amount === expected;
+  return (matches ? "Matches recorded booking total plus deposit." : "Recorded amount differs from booking total plus deposit. Review with the provider.")
+    + " This does not establish settlement or refund status." + (matches && row.pricing ? " " + BY_CONSTRUCTION : "");
 }
 
 /** The summary says what activating it does next; the marker beside it (payments.css) shows the same state. */
@@ -84,16 +88,24 @@ function ObservationDetail({ children }: { children: ReactNode }) {
   </details>;
 }
 
-export function PaymentDetail({ paymentId, row, loading, status, refresh, scope }: {
+export function PaymentDetail({ paymentId, row, loading, status, refresh, scope, timezone }: {
   paymentId: string; row?: PaymentDetailRow; loading?: boolean; status?: string;
-  refresh?: () => void; scope: string;
+  refresh?: () => void; scope: string; timezone?: string;
 }) {
   const { search } = useLocation();
+  const page = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A detail can be opened far down a long register. Start at its heading and keep
+    // focus where the owner left it on subsequent status refreshes.
+    const heading = page.current?.querySelector("h1");
+    if (heading) { heading.tabIndex = -1; heading.focus(); }
+  }, [paymentId]);
   const [label, tone] = describePayment(row?.state);
   const provider = paymentProviderLabel(row?.provider);
+  const day = row && timezone ? wallMinute(row.start, timezone).slice(0, 10) : undefined;
   const note = label === undefined ? undefined : guidance[label];
   const refunded = label === "Refunded" || label === "Partially refunded";
-  return <div className="owner-records owner-payments">
+  return <div ref={page} className="owner-records owner-payments">
     <LxHeader title="Payment details" subtitle={scope} eyebrow="Management / Payments / Detail">
       <Link className="payments-open" to={`/payments${search}`}>← Back to payments</Link>
       {refresh && <button type="button" onClick={refresh} disabled={loading}>Refresh status</button>}
@@ -104,20 +116,27 @@ export function PaymentDetail({ paymentId, row, loading, status, refresh, scope 
           <section className="lx-panel" aria-labelledby="payment-record-heading">
             <header className="record-heading"><span className="record-icon"><PortalIcon name="payments" size={20} /></span><div>
               <h2 id="payment-record-heading">Payment record</h2><code>{paymentId}</code>
-            </div><LxPill tone={tone}>{label}</LxPill></header>
+            </div><LxPill tone={tone}>{row.bookingState ? "Reference only" : label}</LxPill></header>
             <dl className="record-pairs">
               <div><dt>Reservation</dt><dd>{row.bookingReference}</dd></div>
+              {row.bookingState ? <div><dt>Booking state</dt><dd>{STATE_LABELS[row.bookingState]}</dd></div> : <>
               <div><dt>Recorded amount</dt><dd>{row.amount ? formatMoney(row.amount, "en-US", "code") : "Unavailable"}</dd></div>
               <div><dt>Currency</dt><dd>{row.amount?.currency ?? "Unavailable"}</dd></div>
               <div><dt>Provider</dt><dd>{provider ?? "Unavailable"}</dd></div>
               <div><dt>State</dt><dd>{label}</dd></div>
               <div><dt>Refund authority</dt><dd>Not supported on this screen</dd></div>
+              </>}
             </dl>
             {note && <p className="record-note">{note}</p>}
+            {row.bookingState
+              ? <Link className="payments-open" to={`/payments?bucket=booking-${row.bookingState}`}>View references for {STATE_LABELS[row.bookingState].toLowerCase()} bookings</Link>
+              : row.state && <Link className="payments-open" to={`/payments?state=${stateKey(row.state)}`}>View all records in this provider state</Link>}
           </section>
           <section className="lx-panel" aria-labelledby="payment-observations-heading">
-            <header className="record-heading"><div><h2 id="payment-observations-heading">Provider observations</h2><p>Immutable provider facts are not part of this booking-linked record; only the recorded state is shown.</p></div></header>
-            <ol className="payment-timeline">
+            <header className="record-heading"><div><h2 id="payment-observations-heading">Provider observations</h2>
+              <p>{row.bookingState ? "Demo integrations show simulated settings. They have no receipts or events for this reference."
+                : "This booking record shows the recorded state only. Provider event history is unavailable."}</p></div></header>
+            {row.bookingState ? <Link className="payments-open" to="/integrations">View demo integrations</Link> : <ol className="payment-timeline">
               <li className="payment-observation">
                 <span className="payment-observation-dot" aria-hidden="true" />
                 <div className="payment-observation-body">
@@ -135,29 +154,39 @@ export function PaymentDetail({ paymentId, row, loading, status, refresh, scope 
                   </ObservationDetail>
                 </div>
               </li>
-            </ol>
+            </ol>}
           </section>
         </div>
         <div>
           <section className="lx-panel" aria-labelledby="payment-booking-heading">
             <header className="record-heading"><div><h2 id="payment-booking-heading">Related booking</h2><p>{row.bookingReference}</p></div></header>
-            {row.bookingHref
-              ? <Link className="payments-open" to={row.bookingHref}>Open related booking</Link>
-              : <p className="record-note">No booking destination is available for this reference in this workspace.</p>}
+            {row.serviceName && <strong>{row.serviceName}</strong>}
+            {timezone && <p className="record-note"><time dateTime={row.start}>{instantLabel(row.start, timezone)}</time></p>}
+            <div className="payment-related-actions">
+              {row.bookingHref
+                ? <Link className="payments-open" to={row.bookingHref}>Open related booking</Link>
+                : <p className="record-note">No booking destination is available for this reference in this workspace.</p>}
+              {row.customerHref && <Link className="payments-open" to={row.customerHref}>Open customer profile</Link>}
+            </div>
           </section>
           <section className="lx-panel" aria-labelledby="payment-reconciliation-heading">
-            <header className="record-heading"><div><h2 id="payment-reconciliation-heading">Reconciliation</h2><p>Recorded provider facts only. This view cannot refund, retry a charge or resolve a provider dispute.</p></div></header>
+            <header className="record-heading"><div><h2 id="payment-reconciliation-heading">{row.bookingState ? "Booking price" : "Reconciliation"}</h2>
+              <p>{row.bookingState ? "These figures describe the booking price. No collection or refund is recorded here."
+                : "Recorded provider facts only. This view cannot refund, retry a charge or resolve a provider dispute."}</p></div></header>
             <dl className="record-pairs payment-checks">
-              <div><dt>External refund observation</dt><dd>{refunded ? "Recorded provider state only; amount and receipt are not included." : "None included in this record."}</dd></div>
+              {!row.bookingState && <div><dt>External refund observation</dt><dd>{refunded ? "Recorded provider state only; amount and receipt are not included." : "None included in this record."}</dd></div>}
               {row.bookingTotal && <div><dt>Booking total</dt><dd>{formatMoney(row.bookingTotal, "en-US", "code")}</dd></div>}
               {row.deposit && <div><dt>Deposit</dt><dd>{formatMoney(row.deposit, "en-US", "code")}</dd></div>}
+              {!row.bookingState && <>
               {/* Separate booking totals are compared against the recorded amount; without them the same
                   snapshot's pricing is broken down instead, never presented as a check that could pass. */}
               <div><dt>Amount against booking total</dt><dd>{row.bookingTotal !== undefined || row.deposit !== undefined ? amountComparison(row) : againstBookingTotal(row)}</dd></div>
               <div><dt>Duplicate receipt check</dt><dd>Unavailable; receipt identifiers are not part of this record.</dd></div>
               <div><dt>Provider timeout</dt><dd>Unavailable; no provider event timeline is part of this record.</dd></div>
               <div><dt>Source</dt><dd>{scope}</dd></div>
+              </>}
             </dl>
+            {day && <Link className="payments-open" to={`/payments?from=${day}&to=${day}`}>Review records for the same booking date</Link>}
           </section>
         </div>
       </div>}

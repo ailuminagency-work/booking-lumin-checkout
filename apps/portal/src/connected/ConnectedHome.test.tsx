@@ -112,8 +112,8 @@ it("offers every connected screen in the sidebar and greets the business by its 
   expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   expect(destinations()).toEqual([
     ["Home", "/"], ["Calendar", "/calendar"], ["Bookings", "/bookings"], ["Customers", "/customers"], ["Leads", "/leads"],
-    ["Booking Form", "/embed"], ["Services", "/services"], ["Availability", "/calendar/availability"],
-    ["Payments", "/payments"], ["Analytics", "/analytics"], ["Integrations", "/settings/integrations"], ["Settings", "/settings"],
+    ["Booking Form", "/embed"], ["Services", "/services"], ["Resources","/services/resources"], ["Availability", "/calendar/availability"],
+    ["Payments", "/payments"], ["Analytics", "/analytics"], ["Integrations", "/settings/integrations"], ["Settings", "/settings"], ["Operator AI","/operator"],
   ]);
   expect(sidebar().getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
   // The shell and the business selector show the name instead of the identifier.
@@ -126,7 +126,8 @@ it("offers every connected screen in the sidebar and greets the business by its 
   expect(screen.queryByText("Guest 3")).toBeNull();
   expect(count("/api/owner-operations")).toBe(1);
   expect(count("/api/profile")).toBe(1);
-  expect([...new Set(api())].sort()).toEqual(["/api/bookings/dashboard-counts", "/api/owner-operations", "/api/profile"]);
+  expect(count("/api/assistant")).toBe(1);
+  expect([...new Set(api())].sort()).toEqual(["/api/assistant","/api/bookings/dashboard-counts", "/api/owner-operations", "/api/profile"]);
   // The identity origin: the sign-in, the workspace's records, and the name read's own check of the owner membership
   // (ownerBusinessContext reads tenant_members again before it reads the profile).
   expect(requests(calls.filter(call => call.origin === config.url))).toEqual([
@@ -265,13 +266,13 @@ it("requests no profile when the session starts on another screen, and keeps the
   expect(screen.getByTitle(`Business ${tenant}`)).toBeVisible();
   expect(count("/api/profile")).toBe(0);
   expect(count("/rest/v1/tenant_members")).toBe(1);
-  expect(api()).toEqual(["/api/owner-operations"]);
+  expect(api().sort()).toEqual(["/api/assistant","/api/owner-operations"]);
 });
 
 it("keeps the earlier Home, its workspace Refresh and the sidebar when owner operations are off", async () => {
   const { count } = signIn("/", { operations: false });
   await screen.findByRole("heading", { level: 1, name: "Dashboard" });
-  expect(destinations().map(([name]) => name)).toEqual(["Home", "Bookings", "Booking Form", "Services", "Settings"]);
+  await waitFor(()=>expect(destinations().map(([name]) => name)).toEqual(["Home", "Calendar", "Bookings", "Booking Form", "Services", "Resources", "Availability", "Integrations", "Settings", "Operator AI"]));
   expect(screen.queryByText(/^Overview for/)).toBeNull();
   expect(screen.getByTitle(`Business ${tenant}`)).toBeVisible();
   expect(screen.getByRole("button", { name: "Refresh" })).toBeVisible();
@@ -289,4 +290,17 @@ it("shows Analytics as unavailable to an owner without owner operations and to s
   expect(screen.queryByRole("button", { name: "Refresh analytics" })).toBeNull();
   expect(staff.count("/api/owner-operations")).toBe(0);
   expect(staff.count("/api/profile")).toBe(0);
+  expect(staff.count("/api/assistant")).toBe(0);
+});
+
+it("opens the exact seven-day snapshot through the Dashboard card and clears its scope",async()=>{
+  signIn("/");
+  const link=await screen.findByRole("link",{name:"View breakdown"});
+  expect(link).toHaveAttribute("href","/bookings?period=week");
+  fireEvent.click(link);
+  const list=within(await screen.findByTestId("operations-list"));
+  expect(list.getByText("2 of 3 bookings")).toBeVisible();
+  expect(list.queryByText("Guest 3")).toBeNull();
+  fireEvent.click(list.getByRole("button",{name:"Clear filters"}));
+  expect(list.getByText("3 of 3 bookings")).toBeVisible();
 });

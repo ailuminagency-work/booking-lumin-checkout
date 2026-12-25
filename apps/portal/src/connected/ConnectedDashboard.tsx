@@ -14,6 +14,7 @@ import { SettingsError } from "@lumin/runtime-client";
 import { STATE_LABELS } from "../components/ui";
 import { DashboardView, dashboardGreeting, type DashboardData, type DashboardViewModel } from "../pages/DashboardView";
 import { instantLabel } from "./calendar-time";
+import { inDashboardPeriod } from "./dashboard-period";
 import "./connected-dashboard.css";
 
 /**
@@ -29,8 +30,6 @@ import "./connected-dashboard.css";
 type DashboardClient = { readOwnerOperations(tenantId: string): Promise<OwnerOperations> };
 
 const LOCALE = "en-US";
-const DAY_MS = 24 * 60 * 60 * 1000;
-const WINDOW_DAYS = 7;
 const UPCOMING_ROWS = 5;
 const ACTIVITY_ROWS = 8;
 const REFRESH_LABEL = "Refresh dashboard";
@@ -186,10 +185,9 @@ function describeSnapshot(snapshot: OwnerOperations): SnapshotData {
   }
 
   const upcoming = snapshot.bookings
-    .filter((booking) => booking.state === "confirmed" && instant(booking.start) >= now)
+    .filter((booking) => inDashboardPeriod(booking, now, "upcoming"))
     .sort((a, b) => instant(a.start) - instant(b.start) || compareText(a.reference, b.reference) || compareText(a.id, b.id));
-  const windowEnd = now + WINDOW_DAYS * DAY_MS;
-  const value = describeValue(bookedValue(upcoming.filter((booking) => instant(booking.start) < windowEnd)));
+  const value = describeValue(bookedValue(upcoming.filter((booking) => inDashboardPeriod(booking, now, "week"))));
   const next = upcoming[0];
   const currencies = [...new Set(snapshot.bookings.map((booking) => booking.pricing.total.currency))];
 
@@ -212,6 +210,10 @@ function describeSnapshot(snapshot: OwnerOperations): SnapshotData {
       nextSlot: next ? slotLabel(next.start, next.end, zone, clock.year) : undefined,
       timezone: zoneName,
       currency: currencies.length === 1 ? currencies[0] : undefined,
+    },
+    drillDown: {
+      upcoming: "/bookings?period=upcoming", week: "/bookings?period=week",
+      state: state => "/bookings?state=" + encodeURIComponent(state),
     },
     upcomingCount: upcoming.length,
     upcomingHint: `Confirmed bookings in this snapshot that start at or after the snapshot time, ${instantLabel(snapshot.now, zone)}.`,
@@ -246,6 +248,7 @@ function describeSnapshot(snapshot: OwnerOperations): SnapshotData {
           id: `${booking.id}:${index}`,
           icon: kind?.icon ?? "zap",
           label: kind?.label ?? readable(event.action),
+          href: "/bookings/" + encodeURIComponent(booking.id),
           reference: booking.reference,
           at: instantLabel(event.at, zone),
         };

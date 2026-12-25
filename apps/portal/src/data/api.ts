@@ -1126,22 +1126,22 @@ export function getUpcomingBookings(
   limit = 5,
   store: PortalStore = appStore,
 ): BookingRecord[] {
-  return scoped(ctx, store.bookings)
-    .filter(
-      (b) =>
-        (b.state === "confirmed" || b.state === "pending_payment") &&
-        Date.parse(b.slotStart) >= Date.parse(store.now),
-    )
+  return bookingsForPeriod(scoped(ctx, store.bookings), store.now, "upcoming")
     .sort((a, b) => a.slotStart.localeCompare(b.slotStart))
     .slice(0, limit);
 }
 
 export function countUpcomingBookings(ctx: TenantContext, store: PortalStore = appStore): number {
-  return scoped(ctx, store.bookings).filter(
-    (b) =>
-      (b.state === "confirmed" || b.state === "pending_payment") &&
-      Date.parse(b.slotStart) >= Date.parse(store.now),
-  ).length;
+  return bookingsForPeriod(scoped(ctx, store.bookings), store.now, "upcoming").length;
+}
+
+/** Keep dashboard counts and the drill-down lists on the same clock and boundaries. */
+export function bookingsForPeriod(rows: readonly BookingRecord[], now: string, period: "week" | "upcoming"): BookingRecord[] {
+  if (period === "upcoming") {
+    return rows.filter(b => (b.state === "confirmed" || b.state === "pending_payment") && Date.parse(b.slotStart) >= Date.parse(now));
+  }
+  const start = startOfDayUTC(now);
+  return rows.filter(b => b.state === "confirmed" && Date.parse(b.slotStart) >= start && Date.parse(b.slotStart) < start + 7 * DAY_MS);
 }
 
 /** UTC start of the store's current day. */
@@ -1155,16 +1155,8 @@ function startOfDayUTC(iso: string): number {
  * of the store's current day: sum of pricing.total in integer minor units.
  */
 export function getWeekConfirmedRevenue(ctx: TenantContext, store: PortalStore = appStore): Money {
-  const from = startOfDayUTC(store.now);
-  const to = from + 7 * DAY_MS;
-  const tenant = getTenant(ctx, store);
-  let amount = 0;
-  for (const b of scoped(ctx, store.bookings)) {
-    if (b.state !== "confirmed") continue;
-    const start = Date.parse(b.slotStart);
-    if (start >= from && start < to) amount += b.pricing.total.amount;
-  }
-  return money(amount, tenant.currency);
+  const rows = bookingsForPeriod(scoped(ctx, store.bookings), store.now, "week");
+  return money(rows.reduce((sum, b) => sum + b.pricing.total.amount, 0), getTenant(ctx, store).currency);
 }
 
 export function getBookingStateCounts(

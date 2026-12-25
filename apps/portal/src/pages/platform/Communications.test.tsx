@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { PortalProvider } from "../../components/PortalProvider";
@@ -10,7 +11,7 @@ function renderCommunications() {
   const store = createStore();
   render(
     <PortalProvider ctx={demoContext} store={store}>
-      <CommunicationsPage />
+      <MemoryRouter><CommunicationsPage /></MemoryRouter>
     </PortalProvider>,
   );
   return store;

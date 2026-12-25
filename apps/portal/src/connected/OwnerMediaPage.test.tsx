@@ -1,5 +1,6 @@
+import {SettingsError} from "@lumin/runtime-client";
 import {afterEach, expect, it, vi} from 'vitest';
-import {cleanup, render, screen, waitFor} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {OwnerMediaPage} from './OwnerMediaPage';
 
 afterEach(cleanup);
@@ -29,4 +30,101 @@ it('keeps a newer library when an earlier load finishes late', async () => {
   await waitFor(() => expect(media).toHaveBeenCalledTimes(2));
   expect(screen.getByAltText('Cover')).toBeVisible();
   expect(screen.queryByText('No images yet.')).toBeNull();
+});
+
+it("does not read another role’s media, even when a previously authorized list was open", async () => {
+  const client = {
+    media:vi.fn(async () => ({tenantId:tenant, assets:[]})),
+    mediaContent:vi.fn(), saveMedia:vi.fn(),
+  };
+  const view = render(<OwnerMediaPage client={client} tenantId={tenant} role="BUSINESS_STAFF" />);
+  expect(screen.getByRole("alert")).toHaveTextContent("Only a current business owner");
+  expect(client.media).not.toHaveBeenCalled();
+  view.rerender(<OwnerMediaPage client={client} tenantId={tenant} role="BUSINESS_OWNER" />);
+  await screen.findByText("No assets in this workspace");
+  view.rerender(<OwnerMediaPage client={client} tenantId={tenant} role="BUSINESS_STAFF" />);
+  expect(screen.queryByLabelText("Upload image")).toBeNull();
+  expect(client.media).toHaveBeenCalledOnce();
+});
+
+const firstPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const secondPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMuIAAAAASUVORK5CYII=";
+function mediaClient(failVerification = false) {
+  let content = "";
+  const library = () => ({
+    tenantId:tenant, assets:content ? [{
+      id:assetId, mimeType:"image/png", altText:"Small cover", createdAt:"2026-10-01", bytes:atob(content).length,
+    }] : [],
+  });
+  return {
+    media:vi.fn(async () => library()),
+    mediaContent:vi.fn(async () => ({tenantId:tenant, assetId, mimeType:"image/png",
+      contentBase64:failVerification ? secondPng : content})),
+    saveMedia:vi.fn(async (_tenant:string, input:unknown) => {
+      content = (input as {contentBase64?:string}).contentBase64 ?? "";
+      return library();
+    }),
+  };
+}
+function sendFile(label:string, body:string) {
+  const field = screen.getByLabelText(label);
+  const file = new File([Uint8Array.from(atob(body), c => c.charCodeAt(0))],"pixel.png",{type:"image/png"});
+  fireEvent.change(field, {target:{files:[file]}});
+  fireEvent.submit(field.closest("form")!);
+}
+
+it("uploads, verifies the reloaded bytes, replaces the same record and deletes only after confirmation", async () => {
+  const client = mediaClient();
+  render(<OwnerMediaPage client={client} tenantId={tenant} role="BUSINESS_OWNER" />);
+  await screen.findByText("No assets in this workspace");
+  fireEvent.change(screen.getByLabelText("Alt text"), {target:{value:"Small cover"}});
+  sendFile("Upload image", firstPng);
+  const row = within((await screen.findByAltText("Small cover")).closest("article")!);
+  expect(client.saveMedia).toHaveBeenCalledWith(tenant,{action:"upload",mimeType:"image/png",altText:"Small cover",contentBase64:firstPng});
+  fireEvent.click(row.getByText("Manage"));
+  sendFile("Replace Small cover",secondPng);
+  await waitFor(() => expect(row.getByAltText("Small cover")).toHaveAttribute("src", "data:image/png;base64," + secondPng));
+  expect(client.saveMedia).toHaveBeenCalledWith(tenant,{action:"replace",mimeType:"image/png",assetId,contentBase64:secondPng});
+  fireEvent.click(row.getByText("Manage"));
+  fireEvent.click(row.getByText("Delete"));
+  expect(client.saveMedia).toHaveBeenCalledTimes(2);
+  fireEvent.click(row.getByText("Confirm delete"));
+  await screen.findByText("Asset deleted.");
+  expect(client.saveMedia).toHaveBeenCalledWith(tenant,{action:"delete",assetId});
+  expect(screen.queryByAltText("Small cover")).toBeNull();
+});
+
+it("does not replay a write or show success when a saved image cannot be verified", async () => {
+  const client = mediaClient(true);
+  render(<OwnerMediaPage client={client} tenantId={tenant} role="BUSINESS_OWNER" />);
+  await screen.findByText("No assets in this workspace");
+  fireEvent.change(screen.getByLabelText("Alt text"), {target:{value:"Small cover"}});
+  sendFile("Upload image", firstPng);
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not be verified");
+  expect(screen.queryByText("Image saved and verified.")).toBeNull();
+  expect(screen.queryByLabelText("Upload image")).toBeNull();
+  fireEvent.click(screen.getByText("Reload library"));
+  await screen.findByAltText("Small cover");
+  expect(client.saveMedia).toHaveBeenCalledOnce();
+});
+
+it.each(["tenant", "label", "duplicate"])("rejects an invalid %s before fetching file content", async fault => {
+  const item = {id:assetId, tenantId:tenant, mimeType:"image/png", bytes:8, altText:"Private", createdAt:"2026-10-01"};
+  const assets = fault === "duplicate" ? [item,item] : [{...item, tenantId:fault === "tenant" ? nextTenant : tenant,
+    altText:fault === "label" ? "x".repeat(201) : item.altText}];
+  const client = {...mediaClient(), media:vi.fn(async () => ({tenantId:tenant, assets}))};
+  render(<OwnerMediaPage client={client} tenantId={tenant} role="BUSINESS_OWNER" />);
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(screen.queryByText("Private")).toBeNull();
+  expect(client.mediaContent).not.toHaveBeenCalled();
+});
+it("drops loaded files when an inventory request reports a lost session", async () => {
+  let reject!: (e: Error) => void;
+  const client = {...mediaClient(), inventory:() => new Promise<never>((_, fail) => {reject=fail;})};
+  await client.saveMedia(tenant,{contentBase64:firstPng});
+  render(<OwnerMediaPage client={client} tenantId={tenant} role="BUSINESS_OWNER" inventoryEnabled />);
+  await screen.findByAltText("Small cover");
+  reject(new SettingsError("session"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("session expired");
+  expect(screen.queryByAltText("Small cover")).toBeNull();
 });

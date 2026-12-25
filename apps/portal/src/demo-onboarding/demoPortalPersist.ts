@@ -21,7 +21,7 @@ interface DemoPortalSnapshot {
 }
 
 let restoring = false;
-let watching = false;
+const watched = new WeakSet<PortalStore>();
 let holdingSaves = false;
 
 /** Keep a reload from rewriting the saved catalog before created services are restored. */
@@ -47,6 +47,17 @@ function readSnapshot(): DemoPortalSnapshot | null {
   }
 }
 
+/** The demo store still updates if the browser refuses the snapshot. Check the exact fields before confirming persistence. */
+export function demoProfileSaved(tenant: Tenant): boolean {
+  if (tenant.id !== DEMO_TENANT_ID) return false;
+  const saved = readSnapshot()?.tenant;
+  return !!saved && saved.name === tenant.name && saved.timezone === tenant.timezone && saved.currency === tenant.currency;
+}
+
+export function demoServiceImageSaved(serviceId: string, image: string): boolean {
+  return readSnapshot()?.images[serviceId] === image;
+}
+
 export function saveDemoPortalServices(store: PortalStore): void {
   if (restoring || holdingSaves) return;
   const services = store.services.filter((service) => service.tenantId === DEMO_TENANT_ID);
@@ -70,6 +81,15 @@ export function saveDemoPortalServices(store: PortalStore): void {
     } satisfies DemoPortalSnapshot));
   } catch {
     // A large image can fill demo storage. The owner page should keep working.
+  }
+}
+
+function isValidTimezone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -103,7 +123,9 @@ export function restoreDemoPortalServices(store: PortalStore): void {
     for (const [serviceId, available] of Object.entries(snapshot.availability)) {
       if (typeof available === "number") setServiceAvailablePerDay(demoContext, serviceId, available, store);
     }
-    if (snapshot.tenant?.name && snapshot.tenant.timezone && snapshot.tenant.currency) {
+    if (snapshot.tenant && typeof snapshot.tenant.name === "string" && snapshot.tenant.name.trim() &&
+        typeof snapshot.tenant.currency === "string" && /^[A-Z]{3}$/.test(snapshot.tenant.currency) &&
+        typeof snapshot.tenant.timezone === "string" && isValidTimezone(snapshot.tenant.timezone)) {
       const tenant = getTenant(demoContext, store);
       tenant.name = snapshot.tenant.name;
       tenant.timezone = snapshot.tenant.timezone;
@@ -122,8 +144,8 @@ export function restoreDemoPortalServices(store: PortalStore): void {
 }
 
 export function watchDemoPortalServices(store: PortalStore): void {
-  if (watching) return;
-  watching = true;
+  if (watched.has(store)) return;
+  watched.add(store);
   const original = store.notify.bind(store);
   store.notify = () => {
     original();

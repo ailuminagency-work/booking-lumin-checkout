@@ -1,0 +1,168 @@
+import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  ASSISTANT_RISK, type AssistantMessagePreview, type AssistantObjectType,
+  type AssistantProposal, type AssistantProposalStatus, type AssistantReceipt,
+} from "@lumin/contracts";
+import { KitPill } from "../pages/platform/kit";
+import { instantLabel } from "./calendar-time";
+import "./assistant-proposal-card.css";
+
+type Props = {
+  card: AssistantProposal;
+  busy: boolean;
+  decide: (decision: "approve" | "reject") => void;
+  again?: () => void;
+  onPanel: (name: "messages" | "notes") => void;
+  timezone?: string;
+  now?: string;
+};
+const statusLabels: Record<AssistantProposalStatus, string> = {
+  waiting: "Waiting for your decision", applied: "Applied", rejected: "Rejected", withdrawn: "Withdrawn",
+  expired: "Expired", stale: "Out of date", failed: "Failed",
+};
+const destinations: Record<AssistantObjectType, string> = {
+  booking: "Booking", lead: "Lead", service: "Service", unit: "Resource", booking_form: "Booking form",
+  website: "Website & installation", schedule: "Schedule", block: "Closure", category: "Category",
+  location: "Location", business: "Business", automatic_messages: "Automatic messages", message: "Sent messages", note: "Notes",
+};
+
+// A receipt supplies a type and object id, never a URL. Only known Portal routes can be opened.
+function destination(type: AssistantObjectType, id: string | null) {
+  const suffix = id ? "/" + encodeURIComponent(id) : "";
+  switch (type) {
+    case "booking": return "/bookings" + suffix;
+    case "lead": return "/leads" + suffix;
+    case "service": return "/services" + suffix;
+    case "unit": return "/services/resources" + suffix;
+    case "booking_form":
+    case "website": return "/booking-journey" + (id ? "?service=" + encodeURIComponent(id) : "");
+    case "schedule":
+    case "block": return "/settings/availability";
+    case "category": return "/services/categories";
+    case "location": return "/settings/locations";
+    case "business": return "/settings/business";
+    case "automatic_messages": return "/settings/notifications";
+    case "note":
+    case "message": return null;
+  }
+}
+
+function Lines({ items }: { items: string[] }) {
+  return items.length ? <ul>{items.map((text, i) => <li dir="auto" key={i}>{text}</li>)}</ul> : null;
+}
+
+export function Receipt({ receipt, onPanel, timezone }: Pick<Props, "onPanel"> & { receipt: AssistantReceipt; timezone: string }) {
+  function open(type: AssistantObjectType, id: string | null, name?: string, next = false) {
+    const path = destination(type, id);
+    const label = <>{next && "Open "}{destinations[type]}{name && <> · <bdi dir="auto">{name}</bdi></>}</>;
+    if (path) return <Link className={next ? "kit-btn" : undefined} to={path}>{label}</Link>;
+    return <button type="button" className="kit-btn" onClick={() => onPanel(type === "note" ? "notes" : "messages")}>{label}</button>;
+  }
+  return <section className="proposal-receipt" aria-label="Result">
+    <header><h4>Result</h4><time dateTime={receipt.at}>{instantLabel(receipt.at, timezone)}</time></header>
+    <Lines items={receipt.lines} />
+    {!!receipt.objects.length && <ul className="proposal-links">{receipt.objects.map(({ type, id, name }, i) =>
+      <li key={i}>{open(type, id, name)}</li>)}</ul>}
+    {!!receipt.nextSteps.length && <>
+      <h4>Your next steps</h4>
+      <ol className="proposal-next">{receipt.nextSteps.map(({ text, open: type, id }, i) => {
+        const object = receipt.objects.find(item => item.id === id && item.type === type);
+        return <li key={i}><p dir="auto">{text}</p>{open(type, id, object?.name, true)}</li>;
+      })}</ol>
+    </>}
+  </section>;
+}
+
+function MessagePreview({ message }: { message: AssistantMessagePreview }) {
+  return <div className="proposal-preview">
+    <h4>{message.channel === "email" ? "Email" : "Text message"} · {message.messages.length}</h4>
+    <p>From <bdi dir="auto">{message.from}</bdi></p>
+    {message.replyTo && <p>Reply to <bdi dir="auto">{message.replyTo}</bdi></p>}
+    <ol>{message.messages.map(({ name, address, detail, subject, body }, i) =>
+      <li key={i}>
+        <strong dir="auto">{name}</strong> · <bdi dir="auto">{address}</bdi>
+        {detail && <p dir="auto">{detail}</p>}
+        {subject && <h5 dir="auto">{subject}</h5>}
+        <p dir="auto">{body}</p>
+      </li>
+    )}</ol>
+  </div>;
+}
+
+export function Review({ card, timezone, now }: Pick<Props, "card" | "now"> & { timezone: string }) {
+  // Expiry is informational. Only the server decides whether the proposal is still waiting.
+  const close = now && card.status === "waiting" && Date.parse(card.expiresAt) - Date.parse(now) <= 86_400_000;
+  return <div className="proposal-review">
+    {card.steps.map(({ target, changes }, i) => <div key={i} className="proposal-step">
+      <h4><bdi dir="auto">{target.name}</bdi></h4>
+      {!!changes.length && <dl>{changes.map(({ field, before, after }, j) =>
+        <div key={j}>
+          <dt dir="auto">{field}</dt>
+          <dd><small>Before</small><span dir="auto">{before ?? "New"}</span></dd>
+          <dd><small>After</small><span dir="auto">{after ?? "Removed"}</span></dd>
+        </div>
+      )}</dl>}
+    </div>)}
+    {card.message && <MessagePreview message={card.message} />}
+    <div><h4>Consequences</h4><Lines items={card.consequences} /></div>
+    {!!card.warnings.length && <div className="proposal-caution"><h4>Warnings</h4><Lines items={card.warnings} /></div>}
+    <div className="proposal-evidence">
+      Business records read <time dateTime={card.evidence.readAt}>{instantLabel(card.evidence.readAt, timezone)}</time>
+      <Lines items={card.evidence.items} />
+      {close && <p>Expires <time dateTime={card.expiresAt}>{instantLabel(card.expiresAt, timezone)}</time></p>}
+    </div>
+  </div>;
+}
+
+function Decision({ card, busy, decide }: Pick<Props, "card" | "busy" | "decide">) {
+  const [confirming, setConfirming] = useState(false);
+  const approve = useRef<HTMLButtonElement>(null);
+  const risk = ASSISTANT_RISK[card.risk], blocked = card.waitingFor.length > 0;
+  function choose(decision: "approve" | "reject") {
+    setConfirming(false);
+    decide(decision);
+  }
+  return <footer>
+    {blocked && <ul className="proposal-links">{card.waitingFor.map(({ id, number }) =>
+      <li key={id}><a href={`#proposal-${number}`}>Decide on #{number} first</a></li>)}</ul>}
+    <div className="proposal-actions">
+      <button type="button" className="kit-btn" disabled={busy} onClick={() => choose("reject")}>Reject</button>
+      <button type="button" className="kit-btn kit-btn-primary btn-primary" ref={approve}
+        disabled={busy || blocked || confirming} onClick={() => risk.confirm ? setConfirming(true) : choose("approve")}>Approve</button>
+    </div>
+    {confirming && !blocked && !busy && <div className="proposal-caution" role="group" aria-label="Confirm approval">
+      <strong>{risk.label}. Approve #{card.number}?</strong>
+      <p dir="auto">{card.title}</p>
+      <div className="proposal-actions">
+        <button type="button" className="kit-btn" autoFocus onClick={() => {
+          setConfirming(false);
+          requestAnimationFrame(() => approve.current?.focus());
+        }}>Go back</button>
+        <button type="button" className="kit-btn kit-btn-primary btn-primary" onClick={() => choose("approve")}>Confirm approval</button>
+      </div>
+    </div>}
+  </footer>;
+}
+
+export function ProposalCard({ card, busy, decide, again, onPanel, timezone = "UTC", now }: Props) {
+  const waiting = card.status === "waiting", retryable = card.status === "failed" || card.status === "stale";
+  const id = `proposal-${card.number}`;
+  const review = <Review card={card} timezone={timezone} now={now} />;
+  return <article className="kit-card assistant-proposal" id={id} tabIndex={-1} aria-labelledby={id + "-title"} data-state={card.status}>
+    <header>
+      <h3 id={id + "-title"}>#{card.number} <bdi dir="auto">{card.title}</bdi></h3>
+      <KitPill tone={waiting ? "violet" : card.receipt ? "green" : retryable ? "amber" : "grey"}>{statusLabels[card.status]}</KitPill>
+      {waiting && <KitPill tone={card.risk === "high" ? "red" : card.risk === "medium" ? "amber" : "blue"}>{ASSISTANT_RISK[card.risk].label}</KitPill>}
+    </header>
+    {card.problem && <p dir="auto" className="proposal-caution">{card.problem.message}</p>}
+    {card.message === null && card.steps.some(step => step.kind === "messages.send") && <p>The text was erased after 90 days.</p>}
+    {card.receipt && <Receipt receipt={card.receipt} timezone={timezone} onPanel={onPanel} />}
+    {waiting ? <>
+      {review}
+      {/* Never reuse an open confirmation after the proposal or its eligibility changes. */}
+      <Decision key={`${card.id}:${card.digest}:${busy}:${card.waitingFor.length}`} card={card} busy={busy} decide={decide} />
+    </> : <details><summary>Review proposal</summary>{review}</details>}
+    {retryable && again && <button type="button" className="kit-btn" disabled={busy} onClick={again}>Ask the assistant to look again</button>}
+  </article>;
+}
