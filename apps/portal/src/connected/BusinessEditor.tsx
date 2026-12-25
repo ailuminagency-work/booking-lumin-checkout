@@ -19,7 +19,10 @@ export function WebsiteSummary({business:s}:{business:OperatingSettings}){
     <Details entries={{'Website':s.websiteUrl,'Setup source':s.setupSource==='website'?'Website review':s.setupSource==='manual'?'Manual entry':undefined,
       'Original source':s.setupWebsiteUrl}}/>
     <p>These are saved addresses. Domain verification and installation status have not been checked here.</p>
-    <Link to="/settings/business">Manage business information</Link>
+    <div className="settings-actions">
+      <Link to="/settings/business">Manage business information</Link>
+      <Link to="/embed">Open booking form</Link>
+    </div>
   </>;
 }
 

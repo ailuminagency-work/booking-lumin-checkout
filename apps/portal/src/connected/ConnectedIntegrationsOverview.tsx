@@ -143,6 +143,7 @@ export function ConnectedIntegrationsOverview({providers,busy,unavailable,timezo
         </div>
         <p className="ci-quiet">No developer access capability or connection is available in this workspace.
           {' '}Nothing can be configured here.</p>
+        <div className="ci-card-actions"><Link to="/bookings">Inspect recorded bookings</Link></div>
       </article>
     </section>
     {providerGroups&&<section className="ci-health" aria-labelledby="ci-health-title">

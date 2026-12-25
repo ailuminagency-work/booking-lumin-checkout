@@ -1,3 +1,4 @@
+import { PolicyWorksheet } from "./DemoOwnerActions";
 import { PortalIcon } from "../../components/icons";
 import { LxHeader, LxPill } from "./shared";
 import "./platform.css";
@@ -55,11 +56,13 @@ const NOT_OFFERED = [
   { action: "Preview as customer", reason: "needs the exact customer-facing text of a published version." },
 ] as const;
 
-export function PoliciesPage() {
+export function PoliciesPage({demo=false}:{demo?:boolean}) {
   return <div className="owp pol">
     <LxHeader title="Policies & Agreements" subtitle="Versioned customer terms, publication and acceptance requirements." eyebrow="Management / Policies" />
     <p className="owp-scope" role="note">Local demo · no policy register is connected. Nothing on this page changes customer terms.</p>
 
+    {demo&&<PolicyWorksheet/>}
+    <details className="demo-guide"><summary>Why are publishing and acceptance unavailable?</summary>
     <div className="owp-grid">
       <div>
         <section className="lx-panel" aria-labelledby="policy-library-heading">
@@ -149,5 +152,6 @@ export function PoliciesPage() {
         </section>
       </div>
     </div>
+    </details>
   </div>;
 }

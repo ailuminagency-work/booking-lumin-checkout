@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { createWorkflowEngine } from "@lumin/workflow";
 import { PortalProvider } from "../components/PortalProvider";
 import { CheckoutConfigPage } from "../pages/CheckoutConfig";
@@ -24,7 +25,7 @@ describe("CheckoutConfig workflow preview", () => {
   it("renders the preview and surfaces a warning when a truck is chosen", () => {
     render(
       <PortalProvider ctx={demoContext} store={createStore()}>
-        <CheckoutConfigPage />
+        <MemoryRouter><CheckoutConfigPage /></MemoryRouter>
       </PortalProvider>,
     );
     expect(screen.getByTestId("flow-preview")).toBeInTheDocument();

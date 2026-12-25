@@ -99,6 +99,35 @@ describe('Wave 2 integrations route',()=>{
     expect(runtime.settings.save).not.toHaveBeenCalled();
   });
 
+  it('refreshes the saved read without running checks, and navigates to the register only when enabled',async()=>{
+    const runtime=client();
+    render(<MemoryRouter initialEntries={['/settings']}>
+      <OperatingSettingsPage client={runtime} tenantId={tenant} role="BUSINESS_OWNER" paymentsAvailable/>
+    </MemoryRouter>);
+    expect(screen.getByRole('link',{name:'Open payments'})).toHaveAttribute('href','/payments');
+    expect(screen.getByRole('link',{name:'Review integrations'})).toHaveAttribute('href','/settings/integrations');
+    const refresh=await screen.findByRole('button',{name:'Refresh saved settings'});
+    vi.mocked(runtime.settings.providers).mockResolvedValueOnce(attention());
+    fireEvent.click(refresh);
+    expect(await screen.findByText('Action required')).toBeTruthy();
+    expect(runtime.settings.read).toHaveBeenCalledTimes(2);
+    expect(runtime.settings.providers).toHaveBeenCalledTimes(2);
+    expect(runtime.settings.changeProvider).not.toHaveBeenCalled();
+    expect(runtime.settings.save).not.toHaveBeenCalled();
+    cleanup();
+    page(runtime,'/settings/payments');
+    expect(await screen.findByRole('link',{name:'Review integrations'})).toBeTruthy();
+    expect(screen.queryByRole('link',{name:'Open payments'})).toBeNull();
+  });
+
+  it('keeps the available notification planner reachable without provider setup',async()=>{
+    const runtime=client({providers:vi.fn(async()=>{throw new SettingsError('unsupported');})});
+    page(runtime,'/settings');
+    fireEvent.click(await screen.findByRole('link',{name:'Notification planning'}));
+    expect(await screen.findByRole('region',{name:'Booking confirmation notification settings'})).toBeVisible();
+    expect(screen.queryByRole('button',{name:'Connect'})).toBeNull();
+  });
+
   it('keeps every home tile the Wave 2 navigation selects by name',async()=>{
     page(client(),'/settings');
     const nav=await screen.findByRole('navigation',{name:'Settings sections'});

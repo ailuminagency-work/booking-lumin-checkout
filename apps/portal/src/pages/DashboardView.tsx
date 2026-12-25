@@ -37,6 +37,7 @@ export interface DashboardActivityEntry {
   label: string;
   /** Booking reference the entry belongs to, when it has one. */
   reference?: string;
+  href?: string;
   /** When it happened, already formatted in the business timezone. */
   at: string;
 }
@@ -63,6 +64,7 @@ export interface DashboardData {
   };
   /** One number for both the hero sentence and the "Upcoming bookings" stat. */
   upcomingCount: number;
+  drillDown?: { upcoming: string; week: string; activity?: string; state: (state: BookingState) => string };
   upcomingHint: string;
   nextSevenDaysStat: {
     label: string;
@@ -228,6 +230,7 @@ function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHr
           icon="calendar"
           label="Upcoming bookings"
           value={upcomingCount}
+          action={data.drillDown && <Link className="dash-open" to={data.drillDown.upcoming}>View upcoming</Link>}
           testId="stat-upcoming"
           hint={data.upcomingHint}
           index={0}
@@ -237,6 +240,7 @@ function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHr
           tone="green"
           label={stat.label}
           value={stat.textValue ? <span className="dash-stat-text">{stat.value}</span> : stat.value}
+          action={data.drillDown && <Link className="dash-open" to={data.drillDown.week}>View breakdown</Link>}
           testId="stat-week-revenue"
           hint={stat.hint}
           index={1}
@@ -263,7 +267,7 @@ function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHr
             <ul className="state-count-list">
               {states.rows.map(({ state, count }) => (
                 <li key={state}>
-                  <StateBadge state={state} />
+                  {data.drillDown ? <Link className="dash-open" to={data.drillDown.state(state)} aria-label={`View ${STATE_LABELS[state].toLowerCase()} bookings`}><StateBadge state={state} /><KitIcon name="arrowUpRight" size={13} /></Link> : <StateBadge state={state} />}
                   <span className="state-count" data-testid={`count-${state}`}>
                     {count}
                   </span>
@@ -298,6 +302,7 @@ function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHr
           icon="zap"
           tone="amber"
           title="Recent activity"
+          actions={data.drillDown?.activity && <Link className="kit-btn" to={data.drillDown.activity}>Event history</Link>}
           description={activity.description}
           index={1}
         >
@@ -312,8 +317,9 @@ function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHr
                   </span>
                   <div className="dash-timeline-main">
                     <strong>
-                      {entry.label}
-                      {entry.reference ? ` · ${entry.reference}` : ""}
+                      {entry.href && entry.reference
+                        ? <Link className="dash-open" to={entry.href}>{entry.label} · {entry.reference}</Link>
+                        : <>{entry.label}{entry.reference && <> · {entry.reference}</>}</>}
                     </strong>
                     <small>{entry.at}</small>
                   </div>

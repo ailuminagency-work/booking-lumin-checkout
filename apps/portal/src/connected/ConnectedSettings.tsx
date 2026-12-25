@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {hasSettingsGuide, SettingsGuidance} from './SettingsGuidance';
 import {ConnectedNotificationSettings} from './ConnectedNotificationSettings';
 import {ConnectedServiceAvailability} from './ConnectedServiceAvailability';
 import {Link,useLocation} from 'react-router-dom';
@@ -8,11 +9,11 @@ import type {RuntimeClient,BusinessProfileRead,OwnerBusinessContext} from '@lumi
 export const CONNECTED_SETTINGS_SECTIONS=[['business','BUSINESS'],['business-type','BUSINESS TYPE & TEMPLATE'],['availability','AVAILABILITY'],['payments','PAYMENTS'],['documents','DOCUMENTS & INVOICES'],['domains','DOMAINS & WEBSITE'],['integrations','INTEGRATIONS'],['notifications','NOTIFICATIONS'],['team','TEAM & PERMISSIONS'],['subscription','SUBSCRIPTION & USAGE'],['developer','DEVELOPER'],['security','SECURITY'],['support','SUPPORT']] as const;
 type Context=OwnerBusinessContext;
 type Client=Pick<RuntimeClient,'memberships'|'businessProfile'|'ownerBusinessContext'|'authContextRevision'|'readNotificationPlannerConfig'|'saveNotificationPlannerConfig'|'readOwnerAvailabilityServices'|'readOwnerServiceAvailability'>;
-type Props={client:Client;tenantId:string;role?:string;setupAvailable?:boolean;setupControls?:ReactNode;nested?:boolean};
+type Props={client:Client;tenantId:string;role?:string;paymentsAvailable?:boolean;setupAvailable?:boolean;setupControls?:ReactNode;nested?:boolean};
 type Snapshot={client:Client;tenantId:string;loading:boolean;ownerVerified:boolean;context?:Context;profile?:BusinessProfileRead;contextError?:string;typeError?:string;error?:string};
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const exact=(value:unknown,keys:string[]):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
-export function ConnectedSettings({client,tenantId,role,setupAvailable=false,setupControls,nested=false}:Props){
+export function ConnectedSettings({client,tenantId,role,paymentsAvailable,setupAvailable=false,setupControls,nested=false}:Props){
  const location=useLocation(),sectionId=location.pathname.replace(/\/+$/,'').split('/').slice(2).join('/')||'business',section=CONNECTED_SETTINGS_SECTIONS.find(([id])=>id===sectionId);
  const canOpenSetup=setupAvailable&&role==='BUSINESS_OWNER'&&uuid(tenantId);
  const setupHash='#connected-business-setup';
@@ -48,7 +49,7 @@ export function ConnectedSettings({client,tenantId,role,setupAvailable=false,set
  {!section?<><h2>Settings section not found</h2><p>No connected settings capability is available at this address.</p></>:<><h2>{section[1]}</h2>{sectionId==='notifications'?<ConnectedNotificationSettings client={client} tenantId={tenantId} role={role}/>:sectionId==='availability'?(
   canOpenSetup?<><ConnectedServiceAvailability client={client} tenantId={tenantId}/><p>Verify your business type in Business setup to see the available options.</p><Link to={'/settings/business-type'+setupHash}>Open staging business setup</Link></>:
    <p role="status">Availability setup is not available here. A connected staging owner and a selected business are required.</p>
- ):!supported?<><p role="status">This connected section is not available yet.</p><p>No mock integrations, provider status, financial totals or saved settings are shown here. No changes can be made in this section.</p></>:role!=='BUSINESS_OWNER'||!uuid(tenantId)?<p role="alert">An authenticated business owner and a valid selected business are required to read these settings.</p>:<>
+ ):!supported&&hasSettingsGuide(sectionId)?<SettingsGuidance id={sectionId} paymentsAvailable={paymentsAvailable} embedAvailable={canOpenSetup}/>:role!=='BUSINESS_OWNER'||!uuid(tenantId)?<p role="alert">An authenticated business owner and a valid selected business are required to read these settings.</p>:<>
  <p>Read current server information for this selected business. This view does not change identity, currency, timezone, business type or templates.</p><button type="button" disabled={current?.loading} onClick={()=>void refresh()}>Refresh verified business settings</button>{current?.loading&&<p role="status">Checking fresh owner membership and current business settings...</p>}{current?.error&&<p role="alert">{current.error}</p>}
  {current?.contextError&&<p role="alert">{current.contextError}</p>}{current?.typeError&&<p role="alert">{current.typeError}</p>}
  {sectionId==='business'&&current?.context&&<dl aria-label="Verified current business"><dt>Business ID</dt><dd>{current.context.tenantId}</dd><dt>Business name</dt><dd>{current.context.name}</dd><dt>Business slug</dt><dd>{current.context.slug}</dd><dt>Timezone</dt><dd>{current.context.timezone}</dd><dt>Currency</dt><dd>{current.context.currency}</dd><dt>Business status</dt><dd>{current.context.status}</dd></dl>}

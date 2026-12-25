@@ -1,0 +1,22 @@
+.owner-assistant { min-width:0; overflow-wrap:anywhere; color:var(--ink,#201e45) }
+.owner-assistant :is(p,li,small,strong,[dir=auto]) { white-space:pre-line }
+.owner-assistant nav,.owner-assistant .settings-actions { display:flex; gap:.5rem; flex-wrap:wrap; margin:1rem 0 }
+.owner-assistant :is(.lx-panel,article,form,fieldset,label,.assistant-grid>*) { min-width:0; max-width:100%; box-sizing:border-box }
+.owner-assistant .lx-panel { background:white; border:1px solid #e3e5f2; border-radius:18px; padding:clamp(12px,2vw,24px) }
+.owner-assistant .assistant-grid > .lx-panel { margin-top:0 }
+.owner-assistant .assistant-grid { display:grid; gap:1rem; grid-template-columns:minmax(220px,1fr) minmax(0,2.5fr); align-items:start }
+.owner-assistant article:not(.assistant-proposal) { padding:.75rem 0; border-bottom:1px solid #e3e5f2 }
+.owner-assistant :is(input,select,textarea,button:not(.kit-btn)) { color:inherit; font:inherit; max-width:100%; min-width:0; box-sizing:border-box; border-radius:11px; border:1px solid #d3d5e8; padding:9px 12px; background:white }
+.owner-assistant label { display:block; margin:.8rem 0 }
+.owner-assistant :is(input:not([type=checkbox],[type=radio]),select,textarea) { display:block; width:100%; margin-top:5px }
+.owner-assistant textarea { min-height:6rem; resize:vertical }
+.owner-assistant button:not(.kit-btn) { overflow-wrap:anywhere; font-size:13px; font-weight:600; cursor:pointer; margin:3px 4px 3px 0; min-height:40px }
+.owner-assistant button:not(.kit-btn):not(:disabled):hover { background:#eeefff; color:#211664 }
+.owner-assistant button:not(.kit-btn):is([aria-pressed=true],[type=submit]),.owner-assistant form>button:not(.kit-btn):not([type]) { background:#4935cc; color:white }
+.owner-assistant button:not(.kit-btn):disabled { opacity:.62; cursor:not-allowed }
+.owner-assistant :focus-visible { outline:3px solid #5b40dc; outline-offset:2px }
+.owner-assistant [role=alert] { color:#90283e }
+@media (max-width:850px) {
+  .owner-assistant .assistant-grid { grid-template-columns:minmax(0,1fr) }
+  .owner-assistant .assistant-grid>:first-child { max-height:15rem; overflow:auto }
+}

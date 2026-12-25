@@ -114,7 +114,8 @@ it('keeps the overview read-only with links to the existing settings sections an
   expect(screen.getByRole('link',{name:'Open website settings'})).toHaveAttribute('href','/settings/domains');
   expect(screen.getByText('https://example.test/book')).toBeTruthy();
   expect(screen.getByRole('region',{name:'Connection health table'})).toHaveAttribute('tabindex','0');
-  expect(screen.getAllByRole('link')).toHaveLength(4);
+  expect(screen.getByRole('link',{name:'Inspect recorded bookings'})).toHaveAttribute('href','/bookings');
+  expect(screen.getAllByRole('link')).toHaveLength(5);
 });
 
 it('shows details for the surrounding provider record rather than a fixed sample',()=>{

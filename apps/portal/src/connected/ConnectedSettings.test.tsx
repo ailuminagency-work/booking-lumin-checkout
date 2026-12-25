@@ -12,6 +12,29 @@ function fixture():Client{return{authContextRevision:vi.fn(()=>0),memberships:vi
 function settings(client=fixture(),path='/settings',props:Partial<ComponentProps<typeof ConnectedSettings>>={}){return render(<MemoryRouter initialEntries={[path]}><ConnectedSettings client={client} tenantId={tenant} role="BUSINESS_OWNER" setupAvailable {...props}/></MemoryRouter>);}
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 it.each(CONNECTED_SETTINGS_SECTIONS)('resolves exact nested %s deep link with13 native keyboard-accessible section links and no automatic request',async(id,label)=>{const client=fixture();settings(client,'/settings/'+id);expect(screen.getByRole('heading',{level:2,name:label})).toBeTruthy();const links=screen.getByRole('navigation',{name:'Settings sections'}).querySelectorAll('a');expect(links).toHaveLength(13);expect([...links].map(link=>link.textContent)).toEqual(CONNECTED_SETTINGS_SECTIONS.map(([,name])=>name));const active=screen.getByRole('link',{name:label});expect(active).toHaveAttribute('href','/settings/'+id);expect(active).toHaveAttribute('aria-current','page');active.focus();expect(active).toHaveFocus();expect(client.memberships).not.toHaveBeenCalled();expect(client.ownerBusinessContext).not.toHaveBeenCalled();expect(client.businessProfile).not.toHaveBeenCalled();if(id!=='business'&&id!=='business-type'&&id!=='notifications'&&id!=='availability'){expect(screen.getByRole('status')).toHaveTextContent('not available yet');expect(screen.queryByRole('button')).toBeNull();}});
+it.each([
+  ['payments','Review bookings','/bookings'],
+  ['documents','Find a booking','/bookings'],
+  ['domains','Open booking form','/embed'],
+  ['integrations','Review notification planning','/settings/notifications'],
+  ['team','Check the selected business','/settings/business'],
+  ['subscription','Review services','/services'],
+  ['developer','Inspect bookings','/bookings'],
+  ['security','Check the selected business','/settings/business'],
+  ['support','Find a booking reference','/bookings'],
+])('connects the restricted %s section to an available action',(path,name,href)=>{
+  settings(fixture(),'/settings/'+path);
+  expect(screen.getByRole('link',{name})).toHaveAttribute('href',href);
+});
+it('respects capability flags for payment records and booking forms',()=>{
+  settings(fixture(),'/settings/payments',{paymentsAvailable:true});
+  expect(screen.getByRole('link',{name:'Open payments'})).toHaveAttribute('href','/payments');
+  cleanup();
+  settings(fixture(),'/settings/domains',{setupAvailable:false});
+  expect(screen.queryByRole('link',{name:'Open booking form'})).toBeNull();
+  expect(screen.getByRole('link',{name:'Review business details'})).toHaveAttribute('href','/settings/business');
+});
+
 it('refreshes fresh exact owner metadata and immutable type without inputs, writes, mock members or provider claims',async()=>{const client=fixture();settings(client);fireEvent.click(screen.getByRole('button',{name:'Refresh verified business settings'}));await screen.findByText('Verified business');expect(screen.getByText('America/Los_Angeles')).toBeTruthy();expect(screen.getByText('USD')).toBeTruthy();expect(screen.getByText(/Verified permanent business type: Housekeeping/)).toBeTruthy();expect(client.memberships).toHaveBeenCalledTimes(2);expect(client.ownerBusinessContext).toHaveBeenCalledWith(tenant);expect(client.businessProfile).toHaveBeenCalledWith(tenant);expect(screen.queryByRole('textbox')).toBeNull();expect(screen.queryByRole('combobox')).toBeNull();expect(screen.queryByRole('table')).toBeNull();expect(document.body.textContent).not.toMatch(/connected successfully|healthy|revenue/i);fireEvent.click(screen.getByRole('link',{name:'BUSINESS TYPE & TEMPLATE'}));expect(screen.getByText('Unapplied template description')).toBeTruthy();expect(screen.getByRole('link',{name:'Go to existing business setup controls'})).toHaveAttribute('href','#connected-business-setup');expect(client.memberships).toHaveBeenCalledTimes(2);});
 it.each(['HOUSEKEEPING','AUTO_DETAILING','VEHICLE_RENTAL','EQUIPMENT_RENTAL','EVENT_RENTAL','JUNK_REMOVAL','TOURS_EXPERIENCES'] as const)('uses only verified %s profile for unapplied template description',async(businessType)=>{const client=fixture();vi.mocked(client.businessProfile).mockResolvedValue({status:'initialized',profile:{...profile.profile,businessType}});settings(client,'/settings/business-type');fireEvent.click(screen.getByRole('button',{name:'Refresh verified business settings'}));await screen.findByText('Unapplied template description');expect(screen.getByText(/These structural defaults are descriptive only/)).toBeTruthy();expect(screen.queryByRole('combobox')).toBeNull();expect(screen.queryByRole('button',{name:/apply|publish|save|initialize/i})).toBeNull();});
 it('uninitialized is a truthful read result with no inferred template or automatic initialization',async()=>{const client=fixture();vi.mocked(client.businessProfile).mockResolvedValue({status:'uninitialized',tenantId:tenant});settings(client,'/settings/business-type');fireEvent.click(screen.getByRole('button',{name:'Refresh verified business settings'}));await screen.findByText(/This existing business is uninitialized/);expect(screen.queryByText('Unapplied template description')).toBeNull();expect(screen.queryByText(/Verified permanent business type/)).toBeNull();expect(screen.queryByRole('combobox')).toBeNull();});

@@ -8,6 +8,7 @@ import {
   getUpcomingBookings,
   getWeekConfirmedRevenue,
   listRecentEvents,
+  listBookings,
 } from "../data/api";
 import { DashboardView, dashboardGreeting, type DashboardViewModel } from "./DashboardView";
 
@@ -63,6 +64,11 @@ export function DashboardPage() {
   const upcoming = getUpcomingBookings(ctx, 5, store);
   const events = listRecentEvents(ctx, 8, store);
   const next = upcoming[0];
+  const records = new Map(listBookings(ctx, {}, store).map(b => [b.id, b]));
+  function activityLink(bookingId: unknown, reference: unknown) {
+    const booking = typeof bookingId === "string" ? records.get(bookingId) : undefined;
+    return booking && booking.reference === reference ? "/bookings/" + encodeURIComponent(booking.id) : undefined;
+  }
 
   const model: DashboardViewModel = {
     subtitle: `Overview for ${tenant.name}`,
@@ -77,6 +83,12 @@ export function DashboardPage() {
         timezone: tenant.timezone.replace(/_/g, " "),
         currency: tenant.currency,
       },
+      drillDown: {
+        upcoming: "/bookings?period=upcoming",
+        week: "/bookings?period=week",
+        activity: "/communications#comms-events-heading",
+        state: state => "/bookings?state=" + state,
+      },
       upcomingCount,
       upcomingHint: "confirmed or awaiting payment",
       nextSevenDaysStat: {
@@ -89,6 +101,7 @@ export function DashboardPage() {
         description: "Confirmed and awaiting-payment bookings, soonest first.",
         rows: upcoming.map(b => ({
           id: b.id,
+          href: "/bookings/" + encodeURIComponent(b.id),
           customerName: b.customer.name,
           reference: b.reference,
           serviceName: getService(ctx, b.selection.serviceId, store)?.name ?? "—",
@@ -101,6 +114,7 @@ export function DashboardPage() {
         description: "Latest changes in this workspace.",
         entries: events.map(e => ({
           id: e.id,
+          href: activityLink(e.data["bookingId"], e.data["reference"]),
           icon: EVENT_ICONS[e.name] ?? "zap",
           label: EVENT_LABELS[e.name] ?? e.name,
           reference: typeof e.data["reference"] === "string" && e.data["reference"] ? String(e.data["reference"]) : undefined,

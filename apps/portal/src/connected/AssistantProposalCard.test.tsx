@@ -1,0 +1,205 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { ASSISTANT_RISK, type AssistantObjectType, type AssistantProposal } from "@lumin/contracts";
+import { createAssistantFixture, FIXTURE_TENANT, type AssistantScenario } from "@lumin/runtime-client/src/assistant-fixture";
+import { instantLabel } from "./calendar-time";
+import { AssistantDestinations } from "./AssistantDestinations";
+import { ConnectedAssistant } from "./ConnectedAssistant";
+import { ProposalCard } from "./AssistantProposalCard";
+
+afterEach(cleanup);
+
+async function sample(name: AssistantScenario, number = 1) {
+  const client = createAssistantFixture(name, { pace: 0 });
+  const { now, business: { timezone } } = await client.overview(FIXTURE_TENANT);
+  const { proposals } = await client.proposals(FIXTURE_TENANT);
+  const card = proposals.find(item => item.number === number)!;
+  return { card, now, timezone, busy: false, decide: vi.fn(), onPanel: vi.fn() };
+}
+const view = (props: Parameters<typeof ProposalCard>[0]) => <MemoryRouter><ProposalCard {...props} /></MemoryRouter>;
+const button = (name: string) => screen.getByRole("button", { name });
+
+it("lists dependencies, blocks approval and disables both decisions while busy", async () => {
+  const props = await sample("set-up", 3);
+  const { rerender } = render(view(props));
+  expect(screen.getByRole("article")).toHaveAttribute("id", "proposal-3");
+  expect(screen.queryByText(/Expires/)).toBeNull();
+  for (const number of [1, 2]) {
+    expect(screen.getByRole("link", { name: `Decide on #${number} first` })).toHaveAttribute("href", `#proposal-${number}`);
+  }
+  expect(button("Approve")).toBeDisabled();
+  fireEvent.click(button("Approve"));
+  expect(props.decide).not.toHaveBeenCalled();
+  fireEvent.click(button("Reject"));
+  expect(props.decide).toHaveBeenCalledExactlyOnceWith("reject");
+  const unlocked = { ...props, card: { ...props.card, waitingFor: [] } };
+  rerender(view({ ...unlocked, busy: true }));
+  expect(button("Reject")).toBeDisabled();
+  expect(button("Approve")).toBeDisabled();
+  rerender(view(unlocked));
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(button("Approve")).toHaveAttribute("type", "button");
+  fireEvent.click(button("Approve"));
+  expect(props.decide).toHaveBeenLastCalledWith("approve");
+});
+
+it("shows all 25 texts before any decision, requires a second press and invalidates old confirmation", async () => {
+  const props = await sample("many-texts");
+  const { rerender } = render(view(props));
+  const { card } = props;
+  expect(screen.getByText(ASSISTANT_RISK.high.label)).toBeVisible();
+  expect(screen.getByText(card.message!.from)).toBeVisible();
+  const messages = document.querySelectorAll(".proposal-preview li");
+  expect(messages).toHaveLength(25);
+  card.message!.messages.forEach(({ name, address, body, detail }, index) => {
+    const message = messages[index]!;
+    for (const text of [name, address, body, detail!]) expect(message.textContent).toContain(text);
+    expect(message.querySelector("p:last-child")).toHaveAttribute("dir", "auto");
+  });
+  expect(screen.getByText(/Business records read/)).toHaveTextContent(instantLabel(card.evidence.readAt, props.timezone));
+  expect(screen.getByText(/Expires/)).toHaveTextContent(instantLabel(card.expiresAt, props.timezone));
+  fireEvent.click(button("Approve"));
+  expect(button("Go back")).toHaveFocus();
+  expect(button("Approve")).toBeDisabled();
+  fireEvent.click(button("Go back"));
+  fireEvent.click(button("Approve"));
+  rerender(view({ ...props, card: { ...card, digest: "a".repeat(64) } }));
+  expect(screen.queryByRole("button", { name: "Confirm approval" })).toBeNull();
+  fireEvent.click(button("Approve"));
+  expect(props.decide).not.toHaveBeenCalled();
+  fireEvent.click(button("Confirm approval"));
+  expect(props.decide).toHaveBeenCalledExactlyOnceWith("approve");
+});
+
+it("keeps cancellation changes, consequences, email subject and body in the review as plain text", async () => {
+  const props = await sample("cancellation");
+  const { card } = props;
+  const literal = '<img src="https://example.test"> ملحوظة\n<script>alert(1)</script>';
+  render(view({ ...props, card: { ...card, warnings: [literal] } }));
+  for (const step of card.steps) {
+    expect(screen.getByRole("heading", { name: step.target.name })).toBeVisible();
+    for (const change of step.changes) {
+      const row = screen.getByText(change.field, { selector: "dt" }).parentElement!;
+      expect(row.textContent).toContain(change.before ?? "New");
+      expect(row.textContent).toContain(change.after ?? "Removed");
+    }
+  }
+  for (const line of card.consequences) expect(screen.getByText(line)).toBeVisible();
+  const message = card.message!;
+  expect(screen.getByText(message.replyTo!)).toBeVisible();
+  expect(screen.getByText(message.messages[0]!.subject!)).toBeVisible();
+  expect(document.querySelector(".proposal-preview li p:last-child")!.textContent).toBe(message.messages[0]!.body);
+  expect(document.querySelector(".proposal-caution li")!.textContent).toBe(literal);
+  expect(document.querySelector("img,script,a")).toBeNull();
+});
+
+it("shows every result and the two distinct service-specific installation links", async () => {
+  const props = await sample("decided", 7);
+  render(view(props));
+  const receipt = props.card.receipt!;
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  const result = within(screen.getByRole("region", { name: "Result" }));
+  for (const line of receipt.lines) expect(result.getByText(line)).toBeVisible();
+  const next = within(document.querySelector<HTMLElement>(".proposal-next")!);
+  expect(next.getAllByRole("link")).toHaveLength(2);
+  for (const step of receipt.nextSteps) {
+    const item = next.getByText(step.text).closest("li")!;
+    expect(within(item).getByRole("link")).toHaveAttribute("href", "/booking-journey?service=" + step.id);
+  }
+});
+
+it("opens Portal objects and local Notes and Sent messages from receipts", async () => {
+  const props = await sample("decided", 2);
+  const { card } = props, receipt = card.receipt!, id = receipt.objects[0]!.id;
+  const routes = {
+    booking: "/bookings/" + id, lead: "/leads/" + id, service: "/services/" + id, unit: "/services/resources/" + id,
+    category: "/services/categories", location: "/settings/locations", schedule: "/settings/availability", block: "/settings/availability",
+    business: "/settings/business", automatic_messages: "/settings/notifications", booking_form: "/booking-journey?service=" + id,
+  };
+  const types: AssistantObjectType[] = [...Object.keys(routes) as Array<keyof typeof routes>, "message", "note"];
+  const objects = types.map(type => ({ type, id, name: "Fixture " + type }));
+  render(view({ ...props, card: { ...card, receipt: { ...receipt, objects } } }));
+  const links = screen.getAllByRole("link");
+  Object.values(routes).forEach((href, index) => expect(links[index]).toHaveAttribute("href", href));
+  for (const label of [/^Sent messages/, /^Notes/]) fireEvent.click(screen.getByRole("button", { name: label }));
+  expect(props.onPanel.mock.calls).toEqual([["messages"], ["notes"]]);
+});
+
+const basicScreens = {
+  operationsEnabled: false, inventoryEnabled: false, journeyEnabled: false,
+  calendarEnabled: false, operatingSettings: false,
+};
+
+it("keeps fallback screens and local panels while gating each optional connected destination", async () => {
+  const props = await sample("decided", 2);
+  const { card } = props, receipt = card.receipt!, id = receipt.objects[0]!.id;
+  const types: AssistantObjectType[] = ["booking", "business", "automatic_messages", "note", "message",
+    "location", "service", "unit", "category", "schedule", "block", "lead", "booking_form", "website"];
+  const objects = types.map(type => ({ type, id, name: "Fixture " + type }));
+  const show = (screens: typeof basicScreens) => <AssistantDestinations.Provider value={screens}>
+    {view({ ...props, card: { ...card, receipt: { ...receipt, objects, nextSteps: [] } } })}
+  </AssistantDestinations.Provider>;
+  const { rerender } = render(show(basicScreens));
+  const links = () => screen.getAllByRole("link").map(link => link.getAttribute("href"));
+  const fallback = ["/bookings/" + id, "/settings/business", "/settings/notifications"];
+  expect(links()).toEqual(fallback);
+  for (const type of types) expect(screen.getByText("Fixture " + type)).toBeVisible();
+  fireEvent.click(button("Notes · Fixture note"));
+  fireEvent.click(button("Sent messages · Fixture message"));
+  expect(props.onPanel.mock.calls).toEqual([["notes"], ["messages"]]);
+
+  const settings = { ...basicScreens, operatingSettings: true };
+  rerender(show(settings));
+  expect(links()).toEqual([...fallback, "/settings/locations"]);
+  const inventory = { ...settings, inventoryEnabled: true };
+  rerender(show(inventory));
+  const catalog = [...fallback, "/settings/locations", "/services/" + id, "/services/resources/" + id, "/services/categories"];
+  expect(links()).toEqual(catalog);
+  const calendar = { ...inventory, calendarEnabled: true };
+  const scheduling = [...catalog, "/settings/availability", "/settings/availability"];
+  rerender(show({ ...calendar, operationsEnabled: true }));
+  expect(links()).toEqual([...scheduling, "/leads/" + id]);
+  rerender(show({ ...calendar, journeyEnabled: true }));
+  const journey = "/booking-journey?service=" + id;
+  expect(links()).toEqual([...scheduling, journey, journey]);
+});
+
+it("keeps receipt lines, names and next steps readable in conversations and decisions without a journey editor", async () => {
+  const assistant = createAssistantFixture("decided", { pace: 0 });
+  const data = await assistant.overview(FIXTURE_TENANT);
+  const access = { data, error: undefined, loading: false, available: true, refresh: vi.fn() };
+  const { proposals } = await assistant.proposals(FIXTURE_TENANT);
+  const receipt = proposals.find(item => item.number === 7)!.receipt!;
+  render(<MemoryRouter><AssistantDestinations.Provider value={basicScreens}>
+    <ConnectedAssistant assistant={assistant} tenant={FIXTURE_TENANT} access={access} />
+  </AssistantDestinations.Provider></MemoryRouter>);
+  async function check(panel: HTMLElement) {
+    const first = await within(panel).findByText(receipt.nextSteps[0]!.text);
+    const result = within(first.closest("section")!);
+    for (const line of receipt.lines) expect(result.getByText(line)).toBeVisible();
+    for (const step of receipt.nextSteps) expect(result.getByText(step.text)).toBeVisible();
+    for (const object of receipt.objects) expect(result.getAllByText(object.name)[0]).toBeVisible();
+    expect(result.queryByRole("link")).toBeNull();
+    expect(result.queryByRole("button")).toBeNull();
+    expect(result.getAllByText(/Unavailable in this Portal/)).toHaveLength(receipt.objects.length + receipt.nextSteps.length);
+  }
+  await check(await screen.findByRole("region", { name: "Conversation" }));
+  fireEvent.click(button("Decisions"));
+  await check((await screen.findByRole("heading", { name: "Proposal history" })).closest("section")!);
+});
+
+it("offers another look only on a permitted stale or failed proposal and marks erased messages", async () => {
+  const props = await sample("decided", 8), again = vi.fn();
+  const { rerender } = render(view({ ...props, again }));
+  expect(screen.getByText(props.card.problem!.message)).toBeVisible();
+  fireEvent.click(button("Ask the assistant to look again"));
+  expect(again).toHaveBeenCalledOnce();
+  rerender(view(props));
+  expect(screen.queryByRole("button")).toBeNull();
+  const cancelled = await sample("cancellation");
+  const rejected: AssistantProposal = { ...cancelled.card, status: "rejected", decidedAt: cancelled.now, message: null };
+  rerender(view({ ...cancelled, card: rejected, again }));
+  expect(screen.getByText("The text was erased after 90 days.")).toBeVisible();
+  expect(screen.queryByRole("button")).toBeNull();
+});

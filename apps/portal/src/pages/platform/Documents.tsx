@@ -1,3 +1,4 @@
+import { BookingSummary } from "./DemoOwnerActions";
 import { Link } from "react-router-dom";
 import { PortalIcon } from "../../components/icons";
 import { LxHeader, LxPill } from "./shared";
@@ -56,10 +57,13 @@ const NOT_OFFERED = [
   { action: "Void", reason: "needs explicit void rules per document type and a recorded reason." },
 ] as const;
 
-export function DocumentsPage({ connected = false }: { connected?: boolean }) {
+export function DocumentsPage({ connected = false, demo = false }: { connected?: boolean; demo?: boolean }) {
   return <div className="owner-records">
     <LxHeader title="Invoices & documents" subtitle="Receipts, invoices and agreements. The document register is not available in this workspace." eyebrow="Management / Documents" />
-    <p className="doc-scope" role="note">{!connected && "Local demo · "}No document register is connected. Nothing on this page issues, sends, downloads or voids a document.</p>
+    {demo&&!connected&&<BookingSummary/>}
+    {connected&&<p className="lx-panel">Where available, a saved booking may show its own test invoice. <Link to="/bookings">Go to bookings</Link></p>}
+    <details className="demo-guide"><summary>Which invoice features are unavailable?</summary>
+    <p className="doc-scope" role="note">{!connected && "Local demo · "}No document register is connected. There is no issuance, delivery or voiding of financial records here.</p>
     <div className="owner-record-grid owner-record-grid-docs">
       <div>
         <section className="lx-panel" aria-labelledby="document-register-heading">
@@ -77,9 +81,7 @@ export function DocumentsPage({ connected = false }: { connected?: boolean }) {
             <ul>{REGISTER_REQUIREMENTS.map(requirement => <li key={requirement}>{requirement}</li>)}</ul>
           </div>
           <p className="record-note">Search, type and status filters are not offered because there are no document records to filter.</p>
-          {connected
-            ? <p className="record-note">Where available, a saved booking may show its own test invoice. <Link to="/bookings">Go to bookings</Link></p>
-            : <p className="record-note">This local demo has no booking-scoped document capability, so no test invoice or receipt exists here.</p>}
+          {!connected&&<p className="record-note">This local demo has no booking-scoped document capability, so no test invoice or receipt exists here.</p>}
         </section>
         <section className="lx-panel" aria-labelledby="document-states-heading">
           <header className="record-heading">
@@ -121,5 +123,6 @@ export function DocumentsPage({ connected = false }: { connected?: boolean }) {
         </section>
       </div>
     </div>
+    </details>
   </div>;
 }

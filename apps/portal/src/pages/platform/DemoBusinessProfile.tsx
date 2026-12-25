@@ -2,9 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Tenant } from "@lumin/contracts";
 import { usePortal } from "../../components/PortalProvider";
 import { updateTenantSettings } from "../../data/api";
+import { DEMO_TENANT_ID } from "../../data/mockTenant";
+import { demoProfileSaved, saveDemoPortalServices } from "../../demo-onboarding/demoPortalPersist";
+import { syncEmbedCatalogFromStore } from "../../demo-embed/catalog";
 import { KitCard, KitPill } from "./kit";
 
-const TIMEZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Mexico_City", "America/Sao_Paulo", "Europe/London", "Europe/Amsterdam", "Europe/Berlin", "Asia/Tokyo", "Australia/Sydney"];
+const TIMEZONES = ["UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Mexico_City", "America/Sao_Paulo", "Europe/London", "Europe/Amsterdam", "Europe/Berlin", "Asia/Tokyo", "Australia/Sydney", ...Intl.supportedValuesOf?.("timeZone") ?? []];
 const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "MXN", "BRL", "JPY"];
 type Profile = Pick<Tenant, "name" | "timezone" | "currency">;
 
@@ -13,6 +16,7 @@ export function DemoBusinessProfile({ tenant }: { tenant: Tenant }) {
   const [draft, setDraft] = useState<Profile>(() => ({ name: tenant.name, timezone: tenant.timezone, currency: tenant.currency }));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [storagePending, setStoragePending] = useState(false);
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const announce = useRef(false);
   const editable = ctx.role === "BUSINESS_OWNER";
@@ -31,6 +35,25 @@ export function DemoBusinessProfile({ tenant }: { tenant: Tenant }) {
     setNotice("");
     setError("");
   }
+  function verifyStorage() {
+    announce.current = true;
+    if (tenant.id !== DEMO_TENANT_ID) {
+      setNotice("Changes applied for this session only.");
+      return;
+    }
+    const saved = demoProfileSaved(tenant);
+    setStoragePending(!saved);
+    if (!saved) {
+      setNotice("Changes are active in this session. Browser storage could not be verified. Free space and retry before reloading.");
+      return;
+    }
+    try {
+      syncEmbedCatalogFromStore(ctx, store);
+      setNotice("Changes saved in this browser.");
+    } catch {
+      setNotice("Profile saved in this browser. Open Booking Form to check the preview before sharing it.");
+    }
+  }
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editable || !dirty) return;
@@ -46,8 +69,7 @@ export function DemoBusinessProfile({ tenant }: { tenant: Tenant }) {
     if (draft.currency !== tenant.currency) patch.currency = draft.currency;
     if (Object.keys(patch).length) {
       updateTenantSettings(ctx, patch, store);
-      announce.current = true;
-      setNotice("Changes saved in this demo session.");
+      verifyStorage();
     }
     setDraft(current => ({ ...current, name }));
   }
@@ -79,17 +101,17 @@ export function DemoBusinessProfile({ tenant }: { tenant: Tenant }) {
           add booking amounts and label the sum with the tenant currency. */}
       <p className="kit-hint">Changing the timezone changes how every booking time is displayed, existing bookings included.
         {" "}Changing the currency sets it for services added from templates and relabels the dashboard revenue and customer
-        {" "}lifetime value totals without converting them; each booking and service keeps the currency it was priced in.</p>
-      <dl className="kit-facts">
-        <div><dt>Operating profile</dt><dd>Not recorded</dd></div>
-        <div><dt>Support email</dt><dd>Not recorded</dd></div>
-        <div><dt>Business address</dt><dd>Not recorded</dd></div>
-      </dl>
+        {" "}lifetime value totals without converting them. Each stored booking and service keeps its original currency.
+        {" "}The demo booking form uses the new currency. Review prices before sharing it.</p>
       {editable && <div className="kit-page-actions" role="group" aria-label="Profile actions">
         <button type="submit" className="btn btn-primary" disabled={!dirty}>Save changes</button>
         <button type="button" className="btn btn-secondary" disabled={!dirty} onClick={cancel}>Cancel</button>
       </div>}
       {notice && <p role="status" tabIndex={-1} ref={noticeRef} style={{ margin: 0 }}>{notice}</p>}
+      {storagePending && editable && !dirty && <button type="button" className="kit-btn" onClick={() => {
+        saveDemoPortalServices(store);
+        verifyStorage();
+      }}>Retry browser save</button>}
     </form>
   </KitCard>;
 }

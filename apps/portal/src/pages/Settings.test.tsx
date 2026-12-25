@@ -1,15 +1,22 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PortalIcon } from "../components/icons";
 import { PortalProvider } from "../components/PortalProvider";
 import { PortalRoutes } from "../components/PortalRoutes";
 import { customerLifetimeValue, getTenant, getWeekConfirmedRevenue, listBookings, listCustomers } from "../data/api";
 import { fmtSlot } from "../data/i18n";
-import { createStore, demoContext, type PortalStore } from "../data/mockTenant";
+import { createStore, demoContext, otherContext, type PortalStore } from "../data/mockTenant";
+import { readDemoOnboarding, saveDemoOnboarding } from "../demo-onboarding/choice";
+import { restoreDemoPortalServices, watchDemoPortalServices } from "../demo-onboarding/demoPortalPersist";
+import { listSavedEmbedServices } from "../demo-embed/catalog";
 import { SettingsPage } from "./Settings";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
 
 /** The app is mounted under a basename; a router link carries it, a raw absolute anchor does not. */
 const BASENAME = "/portal";
@@ -21,7 +28,10 @@ const DESTINATIONS = [
   "/embed",
   "/integrations",
   "/media",
+  "/payments",
   "/policies",
+  "/services",
+  "/services/resources",
   "/workers",
 ];
 /** The cards of the page, in page order. */
@@ -173,7 +183,7 @@ describe("Settings shows nothing invented", () => {
     // The hint states it before anything is saved…
     const hint = screen.getByText(/Changing the timezone changes how every booking time is displayed, existing bookings\s+included/);
     expect(hint).toHaveTextContent(
-      /relabels the dashboard revenue and customer lifetime value totals without converting them; each booking and service keeps the currency it was priced in/,
+      /relabels the dashboard revenue and customer lifetime value totals without converting them\. Each stored booking and service keeps its original currency/,
     );
     expect(pageText(container)).not.toMatch(/retain their stored currency/i);
     expect(screen.getByText(/USD default currency/)).toBeInTheDocument();
@@ -199,8 +209,9 @@ describe("Settings shows nothing invented", () => {
     for (const claim of [/managed in media/i, /set per member/i, /manage team/i, /open team/i, /review team access/i, /guides/i, /open resources/i]) {
       expect(text).not.toMatch(claim);
     }
-    // Resources is the bookable-resources table, not a help centre.
-    expect(container.querySelector('a[href$="/services/resources"]')).toBeNull();
+    expect(screen.getByRole("link", { name: "Open Bookable resources" })).toHaveAttribute("href", "/portal/services/resources");
+    expect(screen.getByRole("link", { name: "Open Payments" })).toHaveAttribute("href", "/portal/payments");
+    expect(screen.getByText(/120 minutes’ notice · 30 days ahead · 30-minute intervals/)).toBeVisible();
   });
 
   it("shows the workspace status as a label, not the raw record value", () => {
@@ -244,6 +255,69 @@ describe("On this page", () => {
   });
 });
 
+describe("Demo contact and persistence", () => {
+  const owner = { ownerName: "Owner Example", email: "owner@example.test", serviceKey: "vehicle-rental" };
+
+  it("edits the saved owner, keeps the selected service type and never modifies sample members", () => {
+    saveDemoOnboarding(owner);
+    const { store } = renderSettings();
+    const before = JSON.stringify(store.members);
+    expect(screen.getByText("Vehicle Rental")).toBeVisible();
+    const opener = screen.getByRole("button", { name: "Edit owner contact" });
+    fireEvent.click(opener);
+    fireEvent.change(screen.getByLabelText("Owner email"), { target: { value: "missing-at" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save owner contact" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("valid email");
+    expect(readDemoOnboarding()).toEqual(owner);
+    fireEvent.change(screen.getByLabelText("Owner email"), { target: { value: " updated@example.test " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save owner contact" }));
+    expect(opener).toHaveFocus();
+    expect(readDemoOnboarding()).toEqual({ ...owner, email: "updated@example.test" });
+    expect(JSON.stringify(store.members)).toBe(before);
+    cleanup();
+    renderSettings();
+    expect(screen.getByText("updated@example.test")).toBeVisible();
+  });
+
+  it.each([otherContext, { ...demoContext, role: "BUSINESS_STAFF" as const }])("does not expose local setup to another business or staff", ctx => {
+    saveDemoOnboarding(owner);
+    render(<MemoryRouter><PortalProvider ctx={ctx} store={createStore()}><SettingsPage /></PortalProvider></MemoryRouter>);
+    expect(screen.queryByText(owner.email)).toBeNull();
+    expect(screen.queryByText(owner.ownerName)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit owner contact" })).toBeNull();
+  });
+
+  it("never overwrites changed setup data when an old owner draft is submitted", () => {
+    saveDemoOnboarding(owner);
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Edit owner contact" }));
+    saveDemoOnboarding({ ...owner, serviceKey: "housekeeping" });
+    fireEvent.click(screen.getByRole("button", { name: "Save owner contact" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("setup changed");
+    expect(readDemoOnboarding()?.serviceKey).toBe("housekeeping");
+  });
+
+  it("reports storage failure and verifies a successful retry and reload without a second settings change", () => {
+    const store = createStore();
+    watchDemoPortalServices(store);
+    renderSettings(store);
+    const writes = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw Error("full"); });
+    fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Reload Studio" } });
+    fireEvent.change(screen.getByLabelText("Timezone"), { target: { value: "UTC" } });
+    fireEvent.click(save());
+    expect(screen.getByText(/Browser storage could not be verified/)).toHaveFocus();
+    expect(screen.queryByText("Changes saved in this browser.")).toBeNull();
+    writes.mockRestore();
+    fireEvent.click(screen.getByRole("button", { name: "Retry browser save" }));
+    expect(screen.getByText("Changes saved in this browser.")).toHaveFocus();
+    expect(settingsEvents(store)).toHaveLength(1);
+    const restored = createStore();
+    restoreDemoPortalServices(restored);
+    expect(getTenant(demoContext, restored)).toMatchObject({ name: "Reload Studio", timezone: "UTC" });
+    expect(listSavedEmbedServices()[0]).toMatchObject({ businessName: "Reload Studio", timezone: "UTC" });
+  });
+});
+
 describe("Business profile form", () => {
   it("saves only the field that changed, once, when the form is submitted with Enter", () => {
     const { store } = renderSettings();
@@ -263,13 +337,15 @@ describe("Business profile form", () => {
   });
 
   it("moves focus to the result after Save and Cancel instead of dropping it with the disabled button", () => {
-    renderSettings();
+    const store = createStore();
+    watchDemoPortalServices(store);
+    renderSettings(store);
     const name = screen.getByLabelText("Business name");
     fireEvent.change(name, { target: { value: "Focus Studio" } });
     save().focus();
     fireEvent.click(save());
     expect(save()).toBeDisabled();
-    expect(screen.getByText("Changes saved in this demo session.")).toHaveFocus();
+    expect(screen.getByText("Changes saved in this browser.")).toHaveFocus();
 
     fireEvent.change(name, { target: { value: "Discarded Studio" } });
     cancel().focus();

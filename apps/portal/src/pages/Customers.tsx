@@ -1,3 +1,4 @@
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMemo, useState } from "react";
 import type { BookingRecord } from "@lumin/contracts";
 import type { CustomerRecord } from "../data/mockTenant";
@@ -20,11 +21,15 @@ import "./platform/platform.css";
 export function CustomersPage() {
   const { ctx, store } = usePortal();
   const tenant = getTenant(ctx, store);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { customerId } = useParams();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const selectedId = customerId ?? params.get("customerId");
+  const close = () => navigate("/customers", {replace:true});
   // Counts openings; the drawer is keyed by it (see below).
   const [opening, setOpening] = useState(0);
   const open = (customerId: string) => {
-    setSelectedId(customerId);
+    navigate("/customers?customerId=" + encodeURIComponent(customerId), {replace:!!selectedId});
     setOpening((count) => count + 1);
   };
   const [query, setQuery] = useState("");
@@ -63,6 +68,7 @@ export function CustomersPage() {
           subtitle={`${customers.length} customer ${customers.length === 1 ? "record" : "records"} for this business. Customers appear after their first checkout.`}
         />
 
+        {selectedId && !selected && <p role="alert">This customer is unavailable in this business. <button className="link-button" type="button" onClick={close}>Dismiss</button></p>}
         {customers.length === 0 ? (
           <section className="lx-panel" aria-label="Customer directory">
             <div className="lx-panel-head">
@@ -170,7 +176,7 @@ export function CustomersPage() {
       {/* Keyed by opening: every opening, of another customer or of the one already showing,
           mounts a fresh drawer and moves focus into it, so Escape then closes it. */}
       {selected ? (
-        <CustomerDrawer key={opening} customer={selected} onClose={() => setSelectedId(null)} />
+        <CustomerDrawer key={`${selected.id}:${opening}`} customer={selected} onClose={close} />
       ) : null}
     </div>
   );
@@ -223,7 +229,7 @@ function CustomerDrawer({ customer, onClose }: { customer: CustomerRecord; onClo
             {bookings.map((b) => (
               <li key={b.id}>
                 <div>
-                  <span className="upcoming-ref">{b.reference}</span>
+                  <Link className="upcoming-ref" to={`/bookings/${encodeURIComponent(b.id)}`}>{b.reference}</Link>
                   <div className="muted">
                     {getService(ctx, b.selection.serviceId, store)?.name ?? "—"} ·{" "}
                     {fmtSlot(tenant, b.slotStart, b.slotEnd)}

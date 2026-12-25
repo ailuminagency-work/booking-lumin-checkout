@@ -42,9 +42,11 @@ export function ConnectedPayments({ client, tenantId, role, recordsEnabled, atte
   const current = canRead && view?.client === client && view.tenantId === tenantId && view.auth === auth && view.attempt === attempt ? view : undefined;
   const data = current?.data;
   const loading = canRead && !current;
+  const customers = new Set(data?.customers.map(customer => customer.id));
   const rows: PaymentDetailRow[] | undefined = data?.bookings.map(row => ({
     id: row.paymentId, bookingReference: row.reference, start: row.start,
     href: `/payments/${encodeURIComponent(row.paymentId)}${search}`, bookingHref: `/bookings/${row.id}#payment`,
+    customerHref: customers.has(row.customerId) ? `/customers/${row.customerId}` : undefined, serviceName: row.serviceName,
     amount: { amount: row.paid, currency: row.pricing.total.currency }, provider: row.provider, state: row.paymentState,
     // The detail compares the recorded amount with the booking's total plus deposit from the same snapshot, and
     // also carries the booking's pricing, which the detail breaks the amount down into when no separate totals
@@ -56,7 +58,7 @@ export function ConnectedPayments({ client, tenantId, role, recordsEnabled, atte
   const refresh = canRead ? () => setAttempt(value => value + 1) : undefined;
   if (paymentId) {
     const matches = rows?.filter(row => row.id === paymentId) ?? [];
-    return <PaymentDetail paymentId={paymentId} row={matches.length === 1 ? matches[0] : undefined} scope={scope}
+    return <PaymentDetail paymentId={paymentId} row={matches.length === 1 ? matches[0] : undefined} scope={scope} timezone={data?.timezone}
       status={status ?? (matches.length > 1 ? "The payment could not be matched to a single booking." : undefined)} loading={loading} refresh={refresh} />;
   }
   return <PaymentRegister rows={rows} timezone={data?.timezone}

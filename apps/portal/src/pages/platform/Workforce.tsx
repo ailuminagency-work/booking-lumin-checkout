@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import "./owner-pages.css";
 import { usePortal } from "../../components/PortalProvider";
 import { listMembers } from "../../data/api";
 import { LxAvatar, LxHeader, LxPill, LxTable } from "./shared";
@@ -19,27 +22,44 @@ const ROLE_LABELS: Record<string, string> = {
 export function WorkforcePage() {
   const { ctx, store } = usePortal();
   const members = listMembers(ctx, store);
+  const [query, setQuery] = useState("");
+  const [role, setRole] = useState("");
+  const search = query.trim().toLowerCase();
+  const people = members.filter(person => (!role || person.role === role)
+    && [person.name, person.email].some(value => value.toLowerCase().includes(search)));
 
   return (
-    <div>
+    <div className="owp">
       <LxHeader
         title="Workforce"
         subtitle="Workspace members and their access role."
-      />
+      >
+        <Link className="owp-link-button" to="/services/resources">Manage resource capacity</Link>
+      </LxHeader>
 
       <section className="lx-panel" aria-label="Staff directory">
         <div className="lx-panel-head">
           <h2>Staff directory</h2>
         </div>
-        <p className="lx-muted">
+        <fieldset className="owp-filters">
+          <legend>Find a member</legend>
+          <label>Search members<input type="search" placeholder="Name or email" value={query} onChange={e => setQuery(e.target.value)} /></label>
+          <label>Access role<select value={role} onChange={e => setRole(e.target.value)}>
+            <option value="">All roles</option>
+            {Array.from(new Set(members.map(m => m.role))).map(value =>
+              <option key={value} value={value}>{ROLE_LABELS[value] ?? value}</option>)}
+          </select></label>
+        </fieldset>
+        <p className="lx-muted" role="status">
           {members.length === 0
             ? "No member records are assigned to this workspace."
-            : `${members.length} workspace ${members.length === 1 ? "member" : "members"}.`}
+            : people.length ? people.length + " of " + members.length + " workspace members." : "No members match these filters."}
+          {(role || query) && <>{" "}<button className="link-button" type="button" onClick={() => {setQuery(""); setRole("");}}>Clear filters</button></>}
         </p>
 
-        {members.length > 0 && (
-          <LxTable columns={["Member", "Email", "Role", "Shift and availability"]}>
-            {members.map((member) => (
+        {people.length > 0 && (
+          <LxTable columns={["Member", "Email", "Role"]}>
+            {people.map((member) => (
               <tr key={member.id}>
                 <td>
                   <span className="lx-cell-main">
@@ -49,14 +69,11 @@ export function WorkforcePage() {
                     </span>
                   </span>
                 </td>
-                <td>{member.email}</td>
+                <td><a href={"mailto:" + encodeURIComponent(member.email).replace("%40", "@")}>{member.email}</a></td>
                 <td>
                   <LxPill tone={member.role === "BUSINESS_OWNER" ? "violet" : "blue"}>
                     {ROLE_LABELS[member.role] ?? member.role}
                   </LxPill>
-                </td>
-                <td>
-                  <span className="lx-muted">Not recorded in this workspace.</span>
                 </td>
               </tr>
             ))}
@@ -64,10 +81,8 @@ export function WorkforcePage() {
         )}
 
         <p className="lx-muted">
-          Shift planning, resource eligibility and assignments are not supported
-          here, so no schedule or capacity figure is shown. Member access is
-          managed by the workspace membership settings; this screen cannot invite
-          or remove a member.
+          This directory shows workspace access only. Shifts and assignments are not recorded.
+          Select an email address to start a draft in your mail app.
         </p>
       </section>
     </div>

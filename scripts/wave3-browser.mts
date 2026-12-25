@@ -134,7 +134,8 @@ export async function exerciseInventory(fixture){
       if(!await link('Services').isVisible())await button('Menu').click();
       await link('Services').click();
       await page.waitForURL(ownerOrigin+'/services');
-      await link('Resources').waitFor();
+      // The workspace now has a Resources shortcut before the catalog loads.
+      await link('Resources',page.getByRole('navigation',{name:'Catalog sections'})).waitFor();
       if(firstEntry){
         assert.ok(assetRequests.some(path=>/OwnerInventoryPage-/.test(path)));
         assert.ok(!assetRequests.some(path=>/OwnerJourneyPage-/.test(path)));

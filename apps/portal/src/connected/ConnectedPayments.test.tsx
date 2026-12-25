@@ -8,6 +8,7 @@ import { Route, Routes } from "react-router-dom";
 import type { SaveOwnerOperation } from "@lumin/contracts";
 import type { RuntimeClient } from "@lumin/runtime-client";
 import { OwnerOperationsPage } from "./OwnerOperationsPage";
+import { createAssistantFixture, FIXTURE_TENANT } from "@lumin/runtime-client/src/assistant-fixture";
 
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const tenant = id(1), user = id(2), start = "2026-12-11T01:00:00.000Z", end = "2026-12-11T02:00:00.000Z";
@@ -46,6 +47,10 @@ function signIn(role = "BUSINESS_OWNER", enabled = true, attention = true, path 
     expect(init?.method).toBe("GET");
     expect(url.searchParams.get("tenantId")).toBe(tenant);
     reads.push(url.pathname);
+    if (url.pathname === "/api/assistant") {
+      const overview = await createAssistantFixture("new-business", { pace: 0 }).overview(FIXTURE_TENANT);
+      return Response.json({ ok: true, data: { ...overview, tenantId: tenant } });
+    }
     if (url.pathname === "/api/owner-operations") return status === 200 ? Response.json({ ok: true, data: snapshot }) : new Response(null, { status });
     if (url.pathname === "/api/payment-attention") return Response.json({ ok: true, data: { tenantId: tenant, items: [], nextCursor: null } });
     throw Error("Unexpected fixture request");
@@ -60,6 +65,7 @@ it("shows distinct provider states and the recorded currencies; composes filters
   const { reads } = signIn();
   await screen.findByText("6 of 6 payment records");
   expect(screen.getByRole("link", { name: "Payments" })).toHaveAttribute("aria-current", "page");
+  expect(await screen.findByRole("link", { name: "Operator AI" })).toHaveAttribute("href", "/operator");
   const table = within(screen.getByRole("table"));
   for (const state of ["Pending", "Processing", "Succeeded", "Failed", "Unknown", "Partially refunded"]) expect(table.getByText(state)).toBeVisible();
   expect(table.getByText(/EUR\s50\.00/)).toBeVisible();
@@ -97,7 +103,7 @@ it("refreshes through a GET, withholds stale rows on failure, and clears records
   expect(screen.queryByText(/No unknown provider outcome is recorded/)).toBeNull();
   fail(200); fireEvent.click(screen.getByRole("button", { name: "Refresh records" }));
   await screen.findByText("6 of 6 payment records");
-  expect(reads).toEqual(Array(3).fill("/api/owner-operations"));
+  expect([...reads].sort()).toEqual(["/api/assistant", ...Array(3).fill("/api/owner-operations")]);
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await screen.findByRole("button", { name: "Sign in" });
   expect(screen.queryByRole("table")).toBeNull();
@@ -114,7 +120,7 @@ it("resolves the exact payment, links its booking, and retains filters when retu
   fail(503); fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
   expect(await screen.findByText(/Payment records could not be verified/)).toBeVisible();
   expect(screen.queryByText("Fixture 5")).toBeNull();
-  expect(reads).toEqual(Array(2).fill("/api/owner-operations"));
+  expect([...reads].sort()).toEqual(["/api/assistant", ...Array(2).fill("/api/owner-operations")]);
 });
 
 it("does not read a direct payment detail for staff with historical attention access", async () => {
@@ -169,7 +175,10 @@ it("opens the related booking at its payment section once the booking has loaded
   const apiCalls = vi.mocked(fetch).mock.calls
     .map(([input, init]) => ({ path: new URL(String(input)).pathname, method: init?.method ?? "GET" }))
     .filter(call => call.path.startsWith("/api/"));
-  expect(apiCalls).toEqual(Array(2).fill({ path: "/api/owner-operations", method: "GET" }));
+  expect(apiCalls.sort((a,b) => a.path.localeCompare(b.path))).toEqual([
+    { path: "/api/assistant", method: "GET" },
+    ...Array(2).fill({ path: "/api/owner-operations", method: "GET" }),
+  ]);
 });
 
 it("leaves a booking opened without the payment fragment at its heading", async () => {

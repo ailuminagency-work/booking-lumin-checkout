@@ -28,7 +28,7 @@ export function UnavailablePage({ title, children }: { title: string; children?:
   return <section><h1>{title}</h1><p role="status">This section is not available yet.</p><p>No changes can be made here. Existing bookings and settings are unchanged.</p>{children}</section>;
 }
 
-export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, analytics, services, inventory, embed, workers, settings, dashboard, connectedIntegrations, media }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; analytics?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean; media?: ReactNode }) {
+export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, analytics, operator, services, inventory, embed, workers, settings, dashboard, connectedIntegrations, media }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; analytics?: ReactNode; operator?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean; media?: ReactNode }) {
   const demo = mode === "demo";
   const location=useLocation();
   const page = (title: string, content: ReactNode) => demo ? content : <UnavailablePage title={title} />;
@@ -36,7 +36,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route index element={demo ? <DashboardPage /> : dashboard ?? <section><h1>Dashboard</h1><p>Use Bookings to review bookings and requests or Services to manage the connected simple-service catalog. Dashboard metrics are not available yet.</p><p><Link to="/bookings">View bookings</Link> · <Link to="/services">View services</Link></p></section>} />
     <Route path="bookings" element={demo ? <BookingsPage /> : operations ?? bookings} />
     {operations&&<Route path="bookings/legacy" element={bookings}/>}
-    <Route path="bookings/:bookingId" element={operations ?? (!demo&&bookingDetail?bookingDetail:<UnavailablePage title="Booking detail" />)} />
+    <Route path="bookings/:bookingId" element={demo ? <BookingsPage /> : operations ?? (bookingDetail?bookingDetail:<UnavailablePage title="Booking detail" />)} />
     <Route path="calendar" element={calendar??page("Calendar", <DemoCalendarPage />)} />
     <Route path="calendar/availability" element={calendar??page("Availability settings", <AvailabilityPage />)} />
     {calendar&&<Route path="settings/availability" element={calendar} />}
@@ -46,15 +46,15 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="leads" element={operations ?? page("Leads", <LeadsPage />)} />
     <Route path="payments" element={payments ?? page("Payments", <PaymentsPage />)} />
     <Route path="payments/:paymentId" element={payments ?? page("Payment details", <PaymentsPage />)} />
-    <Route path="documents" element={<DocumentsPage connected={!demo} />} />
+    <Route path="documents" element={<DocumentsPage demo={demo} connected={!demo} />} />
     <Route path="communications" element={page("Communications", <CommunicationsPage />)} />
-    <Route path="policies" element={page("Policies & Agreements", <PoliciesPage />)} />
-    <Route path="operator" element={page("Booking Lumin Operator AI", <OperatorPage />)} />
+    <Route path="policies" element={page("Policies & Agreements", <PoliciesPage demo={demo} />)} />
+    <Route path="operator" element={operator ?? page("Booking Lumin Operator AI", <OperatorPage />)} />
     <Route path="analytics" element={analytics ?? page("Analytics", <AnalyticsPage />)} />
     <Route path="booking-journey" element={demo?<DemoBookingJourneyPage/>:journey??<UnavailablePage title="Booking Journey"><p>The connected journey editor requires an enabled owner journey service, inventory and calendar. The local example cannot save to this business.</p>{embed&&<Link to="/embed">Open existing booking forms</Link>}</UnavailablePage>} />
     <Route path="customers" element={operations ?? page("Customers", <CustomersPage />)} />
-    <Route path="customers/:customerId" element={operations ?? <UnavailablePage title="Customer detail" />} />
-    <Route path="leads/:leadId" element={operations ?? <UnavailablePage title="Lead detail" />} />
+    <Route path="customers/:customerId" element={demo ? <CustomersPage /> : operations ?? <UnavailablePage title="Customer detail" />} />
+    <Route path="leads/:leadId" element={demo ? <LeadsPage /> : operations ?? <UnavailablePage title="Lead detail" />} />
     {!demo && inventory ? <Route path="services/*" element={inventory} /> : <>
     <Route path="services" element={demo ? <ServicesPage /> : services} />
     {/* Static destinations must not be mistaken for a service identifier. */}
@@ -65,7 +65,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="services/:serviceId" element={page("Service detail", <ServiceDetailPage />)} />
     </>}
     <Route path="pricing/*" element={demo ? <Navigate replace to="/services/new" /> : <UnavailablePage title="Pricing" />} />
-    <Route path="invoices/*" element={<UnavailablePage title="Invoices" />} />
+    <Route path="invoices/*" element={<UnavailablePage title="Invoices"><Link to="/documents">Go to documents</Link></UnavailablePage>} />
     <Route path="embed" element={demo ? <CheckoutConfigPage /> : embed ?? <UnavailablePage title="Embed Builder" />} />
     <Route path="embed/legacy" element={<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}} />} />
     <Route path="embed/*" element={<UnavailablePage title="Embed Builder" />} />

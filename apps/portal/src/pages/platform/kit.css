@@ -676,7 +676,7 @@
 }
 /* The grid gap already separates the two cards; the stacked-card margin would push the second one down. */
 .dash-columns > .kit-card + .kit-card { margin-top: 0 }
-.dash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px }
+.dash-list { grid-template-columns:minmax(0,1fr); list-style: none; margin: 0; padding: 0; display: grid; gap: 4px }
 .dash-row {
   display: flex;
   align-items: center;
@@ -729,7 +729,10 @@
 }
 @media (max-width: 640px) {
   .kit-stats { grid-template-columns: minmax(0, 1fr) }
-  .dash-row-right { gap: 8px }
+  .dash-row { flex-wrap: wrap; gap: 8px }
+  .dash-row-main { flex:1 1 140px; overflow-wrap:anywhere }
+  .dash-row-main small { white-space:normal; overflow-wrap:anywhere }
+  .dash-row-right { margin-left:auto; max-width:100%; flex-wrap:wrap; gap:8px; overflow-wrap:anywhere }
   .dash-amount { font-size: 12.5px }
 }
 
@@ -888,3 +891,11 @@
   .kit-stat:hover,
   .dash-row:hover { transform: none }
 }
+
+.dash-open { display:inline-flex; align-items:center; gap:5px; color:#5342ac; text-decoration:underline; text-underline-offset:3px; font-size:13px; font-weight:600; min-height:32px; overflow-wrap:anywhere }
+.dash-open:hover { color:#34229a }
+.dash-row-link { text-decoration:none; color:inherit }
+.dash-open:focus-visible, .dash-row-link:focus-visible { outline:3px solid #5846bd; outline-offset:2px; border-radius:6px }
+.owner-shortcuts { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:12px 0 }
+.owner-shortcuts > * { max-width:100%; white-space:normal; overflow-wrap:anywhere }
+.owner-shortcuts a { text-decoration:underline; text-underline-offset:3px }

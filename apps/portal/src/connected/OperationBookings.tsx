@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
-import {Link,useLocation} from 'react-router-dom';
+import {inDashboardPeriod} from './dashboard-period';
+import {Link,useLocation,useSearchParams} from 'react-router-dom';
 import {formatMoney,type Money,type OperationBooking,type OwnerOperations} from '@lumin/contracts';
 import type {RuntimeClient} from '@lumin/runtime-client';
 import type {Workspace} from './OwnerOperationsPage';
@@ -34,23 +35,36 @@ export function BookingRows({data,rows}:{data:OwnerOperations;rows:HistoryItem[]
 }
 
 export function BookingIndex({data}:{data:OwnerOperations}){
-  const [query,setQuery]=useState(''),[state,setState]=useState(''),[service,setService]=useState('');
+  const [query,setQuery]=useState(''),[service,setService]=useState('');
+  const [params,setParams]=useSearchParams();
+  const period=params.get('period');
+  const windowed=period==='week'||period==='upcoming';
+  const state=windowed?'confirmed':params.get('state')??'';
+  function setState(value:string){
+    const next=new URLSearchParams(params);
+    next.delete('period');
+    if(value)next.set('state',value);else next.delete('state');
+    setParams(next,{replace:true});
+  }
   const [date,setDate]=useState(''),[sort,setSort]=useState('soonest');
   const searchField=useRef<HTMLInputElement>(null);
   const search=query.trim().toLowerCase();
   const offerings=new Map(data.bookings.map(b=>[b.serviceId,b.serviceName]));
   const rows=data.bookings.filter(b=>(!state||state===b.state)&&(!service||b.serviceId===service)
+    &&(!windowed||inDashboardPeriod(b,Date.parse(data.now),period))
     &&(!date||wallMinute(b.start,data.timezone).slice(0,10)===date)
     &&[b.reference,b.serviceName,b.resourceName,b.location,b.customer.name,b.customer.email,b.customer.phone,b.paymentState]
       .some(v=>v?.toLowerCase().includes(search)))
     .sort((a,b)=>sort==='customer'?a.customer.name.localeCompare(b.customer.name)
       :(Date.parse(a.start)-Date.parse(b.start))*(sort==='soonest'?1:-1));
   return <div data-testid="operations-list">
+    {windowed&&<p>Confirmed bookings · {period==='week'?'Next 7 days':'Upcoming'} · As of {instantLabel(data.now,data.timezone)}</p>}
     <div className="catalog-tools">
       <label className="catalog-search">Search bookings<input ref={searchField} type="search" value={query} onChange={e=>setQuery(e.target.value)}
         placeholder="Reference, customer or resource"/></label>
       <label className="catalog-filter">Booking state<select value={state} onChange={e=>setState(e.target.value)}>
         <option value="">All states</option>
+        {state&&!data.bookings.some(b=>b.state===state)&&<option value={state}>No matching state</option>}
         {[...new Set(data.bookings.map(b=>b.state))].map(s=><option key={s} value={s}>{label(s)}</option>)}
       </select></label>
       <label className="catalog-filter">Scheduled date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>

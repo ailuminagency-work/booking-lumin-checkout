@@ -111,6 +111,7 @@ export function OperatorPage() {
             <div><dt>Risk policy</dt><dd>None configured</dd></div>
             <div><dt>Data snapshot</dt><dd>{instantLabel(store.now, tenant.timezone)}</dd></div>
           </dl>
+          <Link to="/integrations">Review provider connections</Link>
           <p className="owp-note">No operator action is allowlisted for this workspace, and no risk policy or permission has been granted. Provider connections and the data snapshot are read from this workspace; they are not an operator capability.</p>
         </section>
         <section className="lx-panel" aria-labelledby="operator-proposal-heading">
@@ -124,14 +125,14 @@ export function OperatorPage() {
             <strong>No proposal</strong>
             <p>Proposed actions, owner approval, rejection and execution require the connected operator capability. No action is proposed or authorized in this workspace.</p>
           </div>
-          <h3 className="owp-subhead">Action path</h3>
+          <details className="demo-guide"><summary>How proposal approval works</summary>
           <ul className="lx-list">
             {ACTION_PATH.map(step => <li className="lx-row" key={step.step}>
               <span className="lx-row-main"><strong>{step.step}</strong><small>{step.detail}</small></span>
               <LxPill tone="grey">{step.status}</LxPill>
             </li>)}
           </ul>
-          <p className="owp-note">Ambiguous request, failed action and stale proposal states are not reachable here: no request is accepted and no proposal is stored. No direct SQL, invented fact, unapproved send, payment or booking state override is offered.</p>
+          <p className="owp-note">Ambiguous request, failed action and stale proposal states are not reachable here: no request is accepted and no proposal is stored. No direct SQL, invented fact, unapproved send, payment or booking state override is offered.</p></details>
         </section>
       </div>
     </div>

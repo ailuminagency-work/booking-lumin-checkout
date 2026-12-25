@@ -27,6 +27,31 @@ describe("Demo integrations", () => {
     expect(icons.at(-1)).toBe(glyph("send"));
   });
 
+  it("provides a relevant destination in every group without authorizing providers", () => {
+    renderIntegrations();
+    const groups = screen.getByRole("group", { name: "Provider connections" });
+    const links = Array.from(groups.querySelectorAll<HTMLElement>("section.kit-card")).map(card => {
+      const link = within(card).getByRole("link");
+      return [link.textContent, link.getAttribute("href")];
+    });
+    expect(links).toEqual([
+      ["Open payment register", "/payments"], ["Open calendar", "/calendar"],
+      ["Open Communications", "/communications"], ["Open Booking Form", "/embed"],
+      ["Review recorded events", "/communications"],
+    ]);
+  });
+
+  it("distinguishes a recorded check from successful verification", () => {
+    const store = createStore();
+    const stripe = store.integrations.find(row => row.tenantId === demoContext.tenantId && row.provider === "stripe")!;
+    stripe.status = "error";
+    stripe.lastCheckAt = "2026-01-02T15:04:05Z";
+    render(<MemoryRouter><PortalProvider ctx={demoContext} store={store}><IntegrationsPage /></PortalProvider></MemoryRouter>);
+    const row = screen.getByRole("row", { name: /Stripe/ });
+    expect(row).toHaveTextContent("Not verified · Last check");
+    expect(row.querySelector("time")).toHaveAttribute("dateTime", stripe.lastCheckAt);
+  });
+
   it("gives every provider disclosure its own name", () => {
     renderIntegrations();
     const names = Array.from(document.querySelectorAll("summary")).map(summary => summary.getAttribute("aria-label"));

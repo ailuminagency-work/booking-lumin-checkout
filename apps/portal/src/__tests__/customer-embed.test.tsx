@@ -155,6 +155,16 @@ describe("customer embed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pay $145.00" }));
     expect(screen.getByRole("heading", { name: "Booking confirmed" })).toBeInTheDocument();
     expect(screen.getByText(/Alex Rivera/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Simulate failure" })).toBeNull();
+  });
+
+  it("hides times that are already inside the lead time on today", () => {
+    publishEmbedService(sampleService());
+    renderEmbed();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    chooseScheduleDay("2026-12-18");
+    expect(screen.queryByRole("button", { name: "9:00 AM" })).toBeNull();
+    expect(screen.getByRole("button", { name: "2:00 PM" })).toBeEnabled();
   });
 
   it("blocks another booking after daily availability is used", () => {
@@ -195,7 +205,6 @@ describe("customer embed", () => {
       </PortalProvider>,
     );
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Interior Detail" } });
     fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "145" } });
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Vacuum, wipe, and glass." } });
@@ -213,7 +222,8 @@ describe("customer embed", () => {
     expect(screen.getByTestId("checkout-preview")).toHaveTextContent("Interior Detail");
     expect(screen.getByTestId("checkout-preview")).toHaveTextContent("$145");
     expect(screen.getByTestId("checkout-preview")).toHaveTextContent("Book now");
-    expect(screen.getByRole("link", { name: "Open customer embed" })).toHaveAttribute("href", "http://localhost:5173/");
+    expect(screen.getByRole("link", { name: "Open customer embed" })).toHaveAttribute("href", `${window.location.origin}/book`);
+    expect(screen.getByRole("button", { name: "Book now" })).toBeDisabled();
   });
 
   it("keeps the list daily availability on the customer embed", () => {

@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { CalendarDate, addMoney, formatMoney, type Money } from "@lumin/contracts";
+import { CalendarDate, addMoney, formatMoney, type BookingState, type Money } from "@lumin/contracts";
 import { PortalIcon } from "../../components/icons";
+import { STATE_LABELS, StateBadge } from "../../components/ui";
 import { dateLabel, wallMinute } from "../../connected/calendar-time";
 import { LxHeader, LxPill, LxTable, useDateDraft, useOwnUrlWrites } from "./shared";
 import "./platform.css";
@@ -10,6 +11,7 @@ import "./payments.css";
 export type PaymentRow = {
   id: string; bookingReference: string; start: string; href: string;
   amount?: Money; provider?: string; state?: string;
+  bookingHref?: string; serviceName?: string; bookingState?: BookingState;
 };
 const states = new Map([
   ["requires_payment", ["Pending", "grey"]], ["processing", ["Processing", "blue"]],
@@ -17,7 +19,7 @@ const states = new Map([
   ["refunded", ["Refunded", "violet"]], ["partially_refunded", ["Partially refunded", "violet"]],
   ["unknown", ["Unknown", "amber"]], ["unavailable", ["Unavailable", "grey"]],
 ]);
-function stateKey(state?: string) {
+export function stateKey(state?: string) {
   return state === undefined ? "unavailable" : states.has(state) ? state : "unknown";
 }
 export function describePayment(state?: string) {
@@ -52,8 +54,16 @@ const groups = [
   { key: "refunds", label: "Refunds observed", records: "refunded records", states: ["refunded", "partially_refunded"], totals: false,
     definition: "Provider-recorded refund state. Refunded amounts are not in this snapshot, so no total is shown. No refund is ever initiated from this screen." },
 ] as const;
-type Group = (typeof groups)[number];
-const inGroup = (group: Group, row: PaymentRow) => (group.states as readonly string[]).includes(stateKey(row.state));
+// A local booking state cannot establish a payment outcome. Demo filters use separate keys.
+const bookingGroups = (Object.keys(STATE_LABELS) as BookingState[]).map(bookingState => ({
+  key: `booking-${bookingState}`, bookingState, label: `${STATE_LABELS[bookingState]} bookings`,
+  records: `${STATE_LABELS[bookingState].toLowerCase()} bookings`, totals: false,
+  definition: "Linked payment references",
+}));
+type Group = (typeof groups)[number] | (typeof bookingGroups)[number];
+const inGroup = (group: Group, row: PaymentRow) => "bookingState" in group
+  ? group.bookingState === row.bookingState
+  : (group.states as readonly string[]).includes(stateKey(row.state));
 
 // Currencies are totalled separately; mixed currencies are never added together.
 function recordedTotals(rows: PaymentRow[]) {
@@ -68,14 +78,14 @@ function recordedTotals(rows: PaymentRow[]) {
 }
 const records = (count: number) => `${count} record${count === 1 ? "" : "s"}`;
 
-export function PaymentRegister({ rows, scope, timezone, status, refresh, loading, attention, canReview, providerSettings }: {
+export function PaymentRegister({ rows, scope, timezone, status, refresh, loading, attention, canReview, providerSettings, demoReferences = false }: {
   rows?: PaymentRow[]; scope: string; timezone?: string; status?: string;
-  refresh?: () => void; loading?: boolean; attention?: ReactNode; canReview?: boolean; providerSettings?: boolean;
+  refresh?: () => void; loading?: boolean; attention?: ReactNode; canReview?: boolean; providerSettings?: boolean; demoReferences?: boolean;
 }) {
   // The URL holds the applied filters: the list, the counts, the row links and Back/Forward all read it. Each
   // control shows a local draft, so a URL update that arrives late never rewrites what is being typed.
   const [params, setParams] = useSearchParams();
-  const search = params.get("search") ?? "", state = params.get("state") ?? "";
+  const search = params.get("search") ?? "", state = demoReferences ? "" : params.get("state") ?? "";
   const from = params.get("from") ?? "", to = params.get("to") ?? "";
   const [searchDraft, setSearchDraft] = useState(search), [stateDraft, setStateDraft] = useState(state);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -110,9 +120,12 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
     remember(params);
     setSearchDraft(search); setStateDraft(state); fromDraft.reset(from); toDraft.reset(to);
   });
-  // Rows with a recorded provider state. Without one there is no snapshot summary, and no group filter can apply.
   const recorded = rows?.filter(row => stateKey(row.state) !== "unavailable").length ?? 0;
-  const group = recorded ? groups.find(item => item.key === params.get("bucket")) : undefined;
+  const bucket = params.get("bucket");
+  const metrics: readonly Group[] = demoReferences
+    ? bookingGroups.filter(item => item.key === bucket || rows?.some(row => inGroup(item, row)))
+    : recorded ? groups : [];
+  const group = metrics.find(item => item.key === bucket);
   const invalid = !acceptsDate(from) || !acceptsDate(to) || (!!from && !!to && from > to) || fromDraft.rejected || toDraft.rejected;
   const filtered = !!(search || state || from || to || group || searchDraft || stateDraft || fromDraft.value || toDraft.value);
   const query = search.trim().toLowerCase();
@@ -120,7 +133,7 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
   const unknownCount = rows?.filter(row => stateKey(row.state) === "unknown").length ?? 0;
   function clear() {
     setSearchDraft(""); setStateDraft(""); fromDraft.reset(""); toDraft.reset("");
-    if (url.current.toString()) { remember(new URLSearchParams()); setParams({}, ownWrite); }
+    write({ search: "", state: "", bucket: "", from: "", to: "" });
     // The button goes away with the filters, so hand focus to the first filter instead of losing it.
     searchInput.current?.focus();
   }
@@ -134,8 +147,17 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
     focusedGroupLink.current = null;
     const focused = document.activeElement;
     if (focused && focused !== document.body) return;
-    document.getElementById(`payments-metric-${last.group}`)?.focus();
+    (document.getElementById(`payments-metric-${last.group}`) ?? searchInput.current)?.focus();
   });
+  // At narrow widths the register can be several screens below a card. A regular click or Enter
+  // moves focus to its filters. Opening the same link in a new tab leaves this page undisturbed.
+  function focusRegister(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      const heading = document.getElementById("payments-register-heading");
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView?.({ block: "start" });
+    }
+  }
   // Snapshot links are navigations: they replace the history entry like every other filter change.
   // A group drilldown replaces the provider-state filter so the two cannot contradict.
   const groupTarget = (key: string) => ({ search: next({ state: "", bucket: key === group?.key ? "" : key }, latest).toString() });
@@ -146,47 +168,61 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
     (!from || row.day >= from) && (!to || row.day <= to) &&
     (!query || [row.id, row.bookingReference].some(value => value.toLowerCase().includes(query))),
   );
+  const rowKey = (row: PaymentRow) => `${row.id}:${row.bookingHref ?? row.bookingReference}`;
   function open(row: PaymentRow) {
     return <Link className="payments-open" to={row.href} aria-label={`Open payment information for ${row.bookingReference}`}>Open <span aria-hidden="true">›</span></Link>;
   }
-  function providerState(row: PaymentRow) {
+  function booking(row: PaymentRow) {
+    return row.bookingHref ? <Link className="payments-booking" to={row.bookingHref}
+      aria-label={`Open booking ${row.bookingReference}`}>{row.bookingReference}</Link> : <strong>{row.bookingReference}</strong>;
+  }
+  function displayedState(row: PaymentRow) {
+    if (demoReferences && row.bookingState) return <StateBadge state={row.bookingState} />;
     const [label, tone] = describePayment(row.state);
     return <><LxPill tone={tone}>{label}</LxPill>{row.provider && <small>{paymentProviderLabel(row.provider)}</small>}</>;
   }
-  const amount = (row: PaymentRow) => row.amount ? formatMoney(row.amount, "en-US", "code") : "Unavailable";
+  const value = (row: PaymentRow) => demoReferences ? row.serviceName ?? "Unavailable"
+    : row.amount ? formatMoney(row.amount, "en-US", "code") : "Unavailable";
   const unrecorded = (rows?.length ?? 0) - recorded;
   return <div className="owner-payments">
-    <LxHeader title="Payments" subtitle="Review payment records and provider observations for your bookings." eyebrow="Management / Payments">
+    <LxHeader title="Payments" subtitle={demoReferences ? "Find a payment reference and open the booking behind it." : "Review payment records and provider observations for your bookings."} eyebrow="Management / Payments">
       {refresh && <button type="button" disabled={loading} onClick={refresh}>Refresh records</button>}
       {canReview && <button type="button" className="lx-primary" onClick={() => {
         document.getElementById("payments-attention-heading")?.focus();
       }}>Review attention</button>}
     </LxHeader>
-    {rows && recorded > 0 && <section className="payments-summary" aria-labelledby="payments-summary-heading">
+    {rows && metrics.length > 0 && <section className="payments-summary" aria-labelledby="payments-summary-heading">
       <div className="payments-summary-head">
-        <h2 id="payments-summary-heading">Payment snapshot</h2>
-        <p>{`Counts and recorded amounts across the ${rows.length} booking-linked record${rows.length === 1 ? "" : "s"} in this snapshot${unrecorded ? `, ${unrecorded} without a recorded provider state` : ""}. Not a complete ledger, and never net revenue.`}</p>
+        <h2 id="payments-summary-heading">{demoReferences ? "References by booking state" : "Payment snapshot"}</h2>
+        <p>{demoReferences ? "These counts use booking status only. The demo has no provider outcomes or payment amounts." : `Counts and recorded amounts across the ${rows.length} booking-linked record${rows.length === 1 ? "" : "s"} in this snapshot${unrecorded ? `, ${unrecorded} without a recorded provider state` : ""}. Not a complete ledger, and never net revenue.`}</p>
       </div>
-      <ul className="payments-metrics">
-        {groups.map(metric => {
+      <ul className={demoReferences ? "payments-metrics payments-reference-metrics" : "payments-metrics"}>
+        {metrics.map(metric => {
           const members = rows.filter(row => inGroup(metric, row));
-          const { totals, unavailable } = recordedTotals(members);
-          const active = metric === group;
-          return <li className="payments-metric" key={metric.key} data-active={active ? "true" : undefined}>
-            {/* Takes the focus back when its group link disappears; the count and the hint describe it. */}
-            <span className="payments-metric-label" id={`payments-metric-${metric.key}`} tabIndex={-1}
-              aria-describedby={`payments-metric-${metric.key}-count payments-metric-${metric.key}-hint`}>{metric.label}</span>
-            <strong className="payments-metric-value" id={`payments-metric-${metric.key}-count`}>{members.length}</strong>
-            {members.length > 0 && <span className="payments-metric-amount">
+          const { totals, unavailable } = demoReferences ? { totals: [], unavailable: 0 } : recordedTotals(members);
+          const active = metric === group, actionable = members.length > 0 || active;
+          const id = `payments-metric-${metric.key}`;
+          const showAmount = !demoReferences && members.length > 0;
+          const description = `${id}-count ${showAmount ? `${id}-amount ` : ""}${id}-hint`;
+          const action = active ? `Stop filtering ${metric.records}` : `Filter to ${metric.records}`;
+          const content = <>
+            <span className="payments-metric-label" id={id} tabIndex={actionable ? undefined : -1}
+              aria-describedby={actionable ? undefined : description}>{metric.label}</span>
+            <strong className="payments-metric-value" id={`${id}-count`}>{members.length}</strong>
+            {showAmount && <span className="payments-metric-amount" id={`${id}-amount`}>
               {metric.totals && totals.length ? totals.map(total => formatMoney(total, "en-US", "code")).join(" · ") : "Amounts unavailable"}
             </span>}
-            <span className="payments-metric-hint" id={`payments-metric-${metric.key}-hint`}>
+            <span className="payments-metric-hint" id={`${id}-hint`}>
               {members.length ? metric.definition : `No ${metric.records} in this snapshot.`}{unavailable ? ` ${records(unavailable)} without a recorded amount.` : ""}
             </span>
-            {(members.length > 0 || active) && <Link className="payments-metric-link" to={groupTarget(metric.key)} replace aria-current={active ? "true" : undefined}
+          </>;
+          return <li className="payments-metric" key={metric.key} data-active={active ? "true" : undefined}>
+            {actionable ? <Link className="payments-metric-link" to={groupTarget(metric.key)} replace
+              aria-label={action} aria-describedby={description} aria-current={active ? "true" : undefined}
+              onClick={active ? undefined : focusRegister}
               onFocus={event => { focusedGroupLink.current = { group: metric.key, link: event.currentTarget }; }}>
-              {active ? `Stop filtering ${metric.records}` : `Filter to ${metric.records}`}
-            </Link>}
+              {content}<span className="payments-metric-action">{action}</span>
+            </Link> : <div className="payments-metric-empty">{content}</div>}
           </li>;
         })}
       </ul>
@@ -194,44 +230,55 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
     <div className="payments-layout">
       <section className="lx-panel payments-register" aria-labelledby="payments-register-heading">
         <header className="payments-panel-heading"><span className="payments-icon"><PortalIcon name="payments" size={19} /></span><div>
-          <h2 id="payments-register-heading">Transactions</h2><p>{scope}</p>
+          <h2 id="payments-register-heading" tabIndex={-1}>{demoReferences ? "Payment references" : "Transactions"}</h2><p>{scope}</p>
         </div></header>
         {status && <p className="payments-message" role={loading ? "status" : "alert"}>{status}</p>}
         {rows && <>
-          <fieldset className="payments-filters"><legend>Filter transactions</legend>
+          <fieldset className="payments-filters"><legend>{demoReferences ? "Filter references" : "Filter transactions"}</legend>
             <label>Search payments<input ref={searchInput} type="search" placeholder="Payment ID or booking reference" value={searchDraft}
               onChange={e => { setSearchDraft(e.target.value); write({ search: e.target.value }); }} /></label>
             {/* An explicit provider state replaces a snapshot-group filter, so the two can never contradict each other and hide every record. */}
-            <label>Provider state<select value={stateDraft} onChange={e => {
+            {demoReferences ? <label>Booking state<select value={group?.key ?? ""} onChange={e => write({ bucket: e.target.value, state: "" })}>
+              <option value="">All booking states</option>
+              {metrics.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+            </select></label> : <label>Provider state<select value={stateDraft} onChange={e => {
               const value = e.target.value;
               setStateDraft(value); write(value ? { state: value, bucket: "" } : { state: "" });
             }}>
               <option value="">All states</option>{[...states].filter(([value]) => options.has(value) || state === value || stateDraft === value).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}
-            </select></label>
+            </select></label>}
             <label>Booking date from<input type="date" {...fromDraft.bind} aria-invalid={invalid} aria-describedby="payments-date-help" /></label>
             <label>Booking date to<input type="date" {...toDraft.bind} aria-invalid={invalid} aria-describedby="payments-date-help" /></label>
           </fieldset>
           <p className="payments-hint" id="payments-date-help">Scheduled booking dates in {timezone}, not provider transaction dates.</p>
           <div className="payments-results"><p role={invalid ? "alert" : "status"}>{invalid ? "Enter a valid date range with the end on or after the start." : !rows.length ? "No payment records in this snapshot." : !visible?.length ? "No payments match these filters." : `${visible.length} of ${rows.length} payment records`}</p>
+            {group && <LxPill tone="violet">Filtered to {group.records}</LxPill>}
             {filtered && <button type="button" onClick={clear}>Clear filters</button>}
           </div>
           {!!visible?.length && <>
-            <div className="payments-table"><LxTable columns={["Payment", "Booking", "Recorded amount", "Provider state", "Action"]}>
-              {visible.map(row => <tr key={row.id}><th scope="row"><code>{row.id}</code></th><td><strong>{row.bookingReference}</strong><small>{dateLabel(row.day)}</small></td>
-                <td>{amount(row)}</td><td>{providerState(row)}</td><td>{open(row)}</td></tr>)}
+            <div className="payments-table"><LxTable columns={["Payment", "Booking", demoReferences ? "Service" : "Recorded amount", demoReferences ? "Booking state" : "Provider state", "Action"]}>
+              {visible.map(row => <tr key={rowKey(row)}><th scope="row"><code>{row.id}</code></th><td>{booking(row)}<small>{dateLabel(row.day)}</small></td>
+                <td>{value(row)}</td><td>{displayedState(row)}</td><td>{open(row)}</td></tr>)}
             </LxTable></div>
-            <ul className="payments-mobile-list" aria-label="Transactions">{visible.map(row => <li key={row.id}>
-              <div><strong>{row.bookingReference}</strong><small>{dateLabel(row.day)}</small></div><div>{providerState(row)}</div>
-              <code>{row.id}</code><div><small>Recorded amount</small><strong>{amount(row)}</strong></div>{open(row)}
+            <ul className="payments-mobile-list" aria-label={demoReferences ? "Payment references" : "Transactions"}>{visible.map(row => <li key={rowKey(row)}>
+              <div>{booking(row)}<small>{dateLabel(row.day)}</small></div><div>{displayedState(row)}</div>
+              <code>{row.id}</code><div><small>{demoReferences ? "Service" : "Recorded amount"}</small><strong>{value(row)}</strong></div>{open(row)}
             </li>)}</ul>
           </>}
         </>}
       </section>
       <aside className="lx-panel payments-attention" aria-labelledby="payments-attention-heading">
         <header className="payments-panel-heading"><span className="payments-icon payments-icon-alert"><PortalIcon name="form" size={19} /></span><div>
-          <h2 id="payments-attention-heading" tabIndex={-1}>Payment attention</h2><p>Review observations separately from booking status.</p>
+          <h2 id="payments-attention-heading" tabIndex={-1}>{demoReferences ? "Related records" : "Payment attention"}</h2>
+          <p>{demoReferences ? "Explore the local demo workspace." : "Review observations separately from booking status."}</p>
         </div></header>
         <ul className="payments-attention-rows">
+          {demoReferences ? <>
+            <li><div><strong>Bookings</strong><small>Find a booking even if it has no payment reference.</small></div>
+              <Link className="payments-open" to="/bookings">View all bookings</Link></li>
+            <li><div><strong>Provider connections</strong><small>Inspect the simulated payment integrations.</small></div>
+              <Link className="payments-open" to="/integrations">View demo integrations</Link></li>
+          </> : <>
           {!rows && <li><small>Unknown provider outcomes cannot be assessed until payment records are available.</small></li>}
           {rows && <li>
             <div><strong>Unknown provider outcome</strong>
@@ -240,7 +287,7 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
                 : unknownCount ? `${records(unknownCount)} in this snapshot ${unknownCount === 1 ? "has" : "have"} no verified provider outcome.`
                 : "No unknown provider outcome is recorded in this snapshot."}</small>
             </div>
-            {unknownCount > 0 && <Link className="payments-open" to={unknownTarget()} replace aria-label={`Review ${unknownCount} unknown provider outcome record${unknownCount === 1 ? "" : "s"}`}>Review</Link>}
+            {unknownCount > 0 && <Link className="payments-open" to={unknownTarget()} replace onClick={focusRegister} aria-label={`Review ${unknownCount} unknown provider outcome record${unknownCount === 1 ? "" : "s"}`}>Review</Link>}
           </li>}
           <li>
             <div><strong>Provider connection</strong>
@@ -248,8 +295,9 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
             </div>
             {providerSettings && <Link className="payments-open" to="/settings/payments">View test provider settings</Link>}
           </li>
+          </>}
         </ul>
-        {attention ?? <p className="payments-message">Historical payment attention is unavailable in this workspace.</p>}
+        {!demoReferences && (attention ?? <p className="payments-message">Historical payment attention is unavailable in this workspace.</p>)}
       </aside>
     </div>
   </div>;

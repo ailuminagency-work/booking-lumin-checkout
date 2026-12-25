@@ -1,0 +1,16 @@
+.asset-register .owp-media-grid { align-items: start; }
+.asset-register .owp-asset { min-width: 0; align-content: start; }
+.asset-register .owp-asset :is(h3, p, ul) { margin-block: 0; }
+.asset-register .owp-asset .kit-pill { justify-self: start; }
+.asset-register .owp-asset img { width: 100%; height: 154px; object-fit: contain; background: #f8f7fc; border-radius: 10px; }
+.asset-register .owp-asset dl { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.asset-register :is(input, select, fieldset) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.asset-register .register-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.asset-register .register-actions .owp-open { display: inline-flex; align-items: center; text-decoration: none; }
+.asset-register .register-check { display: flex; gap: 8px; align-items: center; min-height: 42px; cursor: pointer; }
+.asset-register .register-check input { width: auto; flex: none; }
+.asset-register .register-upload { margin-bottom: 16px; padding: 14px; background: #faf9fe; border-radius: 10px; }
+.asset-register .register-upload :is(input, select) { width: 100%; }
+.asset-register .owp-asset label { display: grid; gap: 6px; color: #4a4d78; font-size: .85rem; }
+.asset-register .owp-asset :is(input,select) { width: 100%; }
+.asset-register [role=alert] { color: #9a2414; }
