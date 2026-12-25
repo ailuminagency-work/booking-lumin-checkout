@@ -4,6 +4,8 @@ import { MemoryRouter } from "react-router-dom";
 import { ASSISTANT_RISK, type AssistantObjectType, type AssistantProposal } from "@lumin/contracts";
 import { createAssistantFixture, FIXTURE_TENANT, type AssistantScenario } from "@lumin/runtime-client/src/assistant-fixture";
 import { instantLabel } from "./calendar-time";
+import { AssistantDestinations } from "./AssistantDestinations";
+import { ConnectedAssistant } from "./ConnectedAssistant";
 import { ProposalCard } from "./AssistantProposalCard";
 
 afterEach(cleanup);
@@ -122,6 +124,69 @@ it("opens Portal objects and local Notes and Sent messages from receipts", async
   Object.values(routes).forEach((href, index) => expect(links[index]).toHaveAttribute("href", href));
   for (const label of [/^Sent messages/, /^Notes/]) fireEvent.click(screen.getByRole("button", { name: label }));
   expect(props.onPanel.mock.calls).toEqual([["messages"], ["notes"]]);
+});
+
+const basicScreens = {
+  operationsEnabled: false, inventoryEnabled: false, journeyEnabled: false,
+  calendarEnabled: false, operatingSettings: false,
+};
+
+it("keeps fallback screens and local panels while gating each optional connected destination", async () => {
+  const props = await sample("decided", 2);
+  const { card } = props, receipt = card.receipt!, id = receipt.objects[0]!.id;
+  const types: AssistantObjectType[] = ["booking", "business", "automatic_messages", "note", "message",
+    "location", "service", "unit", "category", "schedule", "block", "lead", "booking_form", "website"];
+  const objects = types.map(type => ({ type, id, name: "Fixture " + type }));
+  const show = (screens: typeof basicScreens) => <AssistantDestinations.Provider value={screens}>
+    {view({ ...props, card: { ...card, receipt: { ...receipt, objects, nextSteps: [] } } })}
+  </AssistantDestinations.Provider>;
+  const { rerender } = render(show(basicScreens));
+  const links = () => screen.getAllByRole("link").map(link => link.getAttribute("href"));
+  const fallback = ["/bookings/" + id, "/settings/business", "/settings/notifications"];
+  expect(links()).toEqual(fallback);
+  for (const type of types) expect(screen.getByText("Fixture " + type)).toBeVisible();
+  fireEvent.click(button("Notes · Fixture note"));
+  fireEvent.click(button("Sent messages · Fixture message"));
+  expect(props.onPanel.mock.calls).toEqual([["notes"], ["messages"]]);
+
+  const settings = { ...basicScreens, operatingSettings: true };
+  rerender(show(settings));
+  expect(links()).toEqual([...fallback, "/settings/locations"]);
+  const inventory = { ...settings, inventoryEnabled: true };
+  rerender(show(inventory));
+  const catalog = [...fallback, "/settings/locations", "/services/" + id, "/services/resources/" + id, "/services/categories"];
+  expect(links()).toEqual(catalog);
+  const calendar = { ...inventory, calendarEnabled: true };
+  const scheduling = [...catalog, "/settings/availability", "/settings/availability"];
+  rerender(show({ ...calendar, operationsEnabled: true }));
+  expect(links()).toEqual([...scheduling, "/leads/" + id]);
+  rerender(show({ ...calendar, journeyEnabled: true }));
+  const journey = "/booking-journey?service=" + id;
+  expect(links()).toEqual([...scheduling, journey, journey]);
+});
+
+it("keeps receipt lines, names and next steps readable in conversations and decisions without a journey editor", async () => {
+  const assistant = createAssistantFixture("decided", { pace: 0 });
+  const data = await assistant.overview(FIXTURE_TENANT);
+  const access = { data, error: undefined, loading: false, available: true, refresh: vi.fn() };
+  const { proposals } = await assistant.proposals(FIXTURE_TENANT);
+  const receipt = proposals.find(item => item.number === 7)!.receipt!;
+  render(<MemoryRouter><AssistantDestinations.Provider value={basicScreens}>
+    <ConnectedAssistant assistant={assistant} tenant={FIXTURE_TENANT} access={access} />
+  </AssistantDestinations.Provider></MemoryRouter>);
+  async function check(panel: HTMLElement) {
+    const first = await within(panel).findByText(receipt.nextSteps[0]!.text);
+    const result = within(first.closest("section")!);
+    for (const line of receipt.lines) expect(result.getByText(line)).toBeVisible();
+    for (const step of receipt.nextSteps) expect(result.getByText(step.text)).toBeVisible();
+    for (const object of receipt.objects) expect(result.getAllByText(object.name)[0]).toBeVisible();
+    expect(result.queryByRole("link")).toBeNull();
+    expect(result.queryByRole("button")).toBeNull();
+    expect(result.getAllByText(/Unavailable in this Portal/)).toHaveLength(receipt.objects.length + receipt.nextSteps.length);
+  }
+  await check(await screen.findByRole("region", { name: "Conversation" }));
+  fireEvent.click(button("Decisions"));
+  await check((await screen.findByRole("heading", { name: "Proposal history" })).closest("section")!);
 });
 
 it("offers another look only on a permitted stale or failed proposal and marks erased messages", async () => {

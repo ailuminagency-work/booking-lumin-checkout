@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { AssistantDestinations } from "./AssistantDestinations";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ASSISTANT_CONTROLS, ASSISTANT_LIMITS, AssistantTone,
@@ -234,6 +235,7 @@ const delivery = {
   expired: "Expired", cancelled: "Cancelled",
 };
 function Messages({ assistant, tenant, overview, changed }: Scope) {
+  const { operationsEnabled } = useContext(AssistantDestinations);
   const request = useRequest(changed);
   const [page, setPage] = useState<OutboundMessages>();
   const [cancelling, setCancelling] = useState<string>();
@@ -273,7 +275,7 @@ function Messages({ assistant, tenant, overview, changed }: Scope) {
       <div className="settings-actions">
         {message.problem?.code === "TOO_LONG" && <Link to="/settings/notifications">Shorten notification text</Link>}
         {message.bookingId && <Link to={"/bookings/" + message.bookingId}>View booking</Link>}
-        {message.leadId && <Link to={"/leads/" + message.leadId}>View lead</Link>}
+        {message.leadId && operationsEnabled && <Link to={"/leads/" + message.leadId}>View lead</Link>}
         {message.status === "queued" && (cancelling === message.id ? <>
           <button type="button" disabled={locked} onClick={() => cancel(message.id)}>Confirm cancellation</button>
           <button type="button" disabled={locked} onClick={() => setCancelling(undefined)}>Keep queued</button>

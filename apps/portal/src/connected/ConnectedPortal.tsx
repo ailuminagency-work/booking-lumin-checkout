@@ -4,6 +4,7 @@ import {forgetPortal,hasPortalResume} from '@lumin/runtime-client';
 import {useNavigate} from 'react-router-dom';
 import {ConnectedOverview} from './ConnectedOverview';
 import {ConnectedDashboard} from './ConnectedDashboard';
+import {AssistantDestinations} from './AssistantDestinations';
 import {useAssistantAccess} from './useAssistantAccess';
 import {ConnectedAnalytics} from './ConnectedAnalytics';
 import {useBusinessName} from './useBusinessName';
@@ -450,7 +451,9 @@ export function ConnectedPortal({
       recordsEnabled={operationsEnabled} attentionEnabled={attentionEnabled} acknowledgmentEnabled={attentionAcknowledgmentEnabled}
       providerSettings={operatingSettings&&role==='BUSINESS_OWNER'}/>:undefined}
     operator={assistantAccess.available?<Suspense fallback={<p role="status">Opening Operator AI…</p>}>
-      <ConnectedAssistant key={tenant+':'+authRevision} tenant={tenant} actor={client.businessImportActor?.()} assistant={client.assistant} access={assistantAccess}/>
+      <AssistantDestinations.Provider value={{operationsEnabled,inventoryEnabled,journeyEnabled,calendarEnabled,operatingSettings}}>
+        <ConnectedAssistant key={tenant+':'+authRevision} tenant={tenant} actor={client.businessImportActor?.()} assistant={client.assistant} access={assistantAccess}/>
+      </AssistantDestinations.Provider>
     </Suspense>:assistantAccess.loading?<p role="status">Checking assistant access…</p>:undefined}
     analytics={operationsEnabled?<ConnectedAnalytics key={tenant+':'+client.authContextRevision()} client={client.settings} tenantId={tenant}/>:undefined}
     operations={operationsEnabled?<OwnerOperationsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname}

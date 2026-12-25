@@ -131,11 +131,15 @@ try{
   await page.locator('article').first().waitFor();
   assert.equal(await asset('updated.png').count(),0);
   console.log('asset upload, service cover, replace, deletion and reload passed');
+  const links=new Map();
   for(const href of [...routes,'/policies']){
     try{
       await go(href);
       const main=page.locator('#main-content');
       const h1=await main.locator('h1').first().innerText();
+      // Keep full same-origin destinations separately from the abbreviated inventory.
+      const hrefs=await main.locator('a[href]').evaluateAll(items=>items.map(a=>a.href));
+      for(const url of hrefs)if(url.startsWith(baseURL+'/'))links.set(url,href);
       const controls=await main.locator('button,a[href],input,select,textarea,summary').evaluateAll(items=>items.map(e=>[(e.getAttribute('aria-label')||e.innerText||e.labels?.[0]?.innerText||e.placeholder||e.tagName).trim().slice(0,80),e.getAttribute('href')?.slice(0,80)]));
       const row={href,h1,controls,widths:[]};
       results.push(row);
@@ -154,11 +158,31 @@ try{
         });
         row.widths.push({width,...state});
         if(state.overflow>1||state.bad.length)failed.push([href,width,state]);
-        if((width===390||width===1280)&&['/','/settings','/media','/services/resources','/payments','/leads','/documents','/integrations'].includes(href))await page.screenshot({path:path.join(directory,(href.slice(1).replaceAll('/','-')||'home')+'-'+width+'.png')});
+        if(width===390||width===1280)await page.screenshot({path:path.join(directory,(href.slice(1).replaceAll('/','-')||'home')+'-'+width+'.png')});
       }
       console.log(href,JSON.stringify(h1),controls.length);
     }catch(error){failed.push([href,error.message.slice(0,150)]);}
   }
+  const navigation=[];
+  await page.setViewportSize({width:1280,height:900});
+  for(const [href,source] of links){
+    const url=new URL(href);
+    const result={source,link:href.slice(baseURL.length)};
+    try {
+      await page.goto(href,{waitUntil:'domcontentloaded'});
+      await page.locator('h1,h2,[role=alert]').first().waitFor({timeout:10000});
+      await page.evaluate(()=>document.fonts.ready);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      result.final=page.url().slice(baseURL.length);
+      result.title=await page.locator('h1,h2,[role=alert]').first().innerText();
+      if(url.hash)result.target=await page.evaluate(hash=>Boolean(document.getElementById(hash.slice(1))),url.hash);
+      result.alerts=await page.locator('[role=alert]').allInnerTexts();
+      if(result.link!==result.final||!result.title||result.target===false||/not found|something went wrong|unavailable|could not display/i.test(result.title)||result.alerts.length)throw Error('Check destination');
+    } catch(error) {result.error=error.message.slice(0,100);failed.push(result)}
+    navigation.push(result);
+  }
+  console.log('Navigation',navigation.length,'issues',navigation.filter(x=>x.error).length);
+  await writeFile(out('links.json'),JSON.stringify(navigation,null,2));
   console.log('Failures',JSON.stringify(failed));
   if(failed.length)process.exitCode=1;
 }catch(error){

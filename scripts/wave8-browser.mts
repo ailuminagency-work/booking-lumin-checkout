@@ -400,7 +400,14 @@ async function journeyInstallation(test,harness,site,allowlisted){
   await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:ownerOrigin});
   await button(root,'Copy preview code').click();
   await root.getByText('Preview code copied.',{exact:true}).waitFor();
-  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),code);
+  // Windows converts LF to CRLF on the clipboard. Permit that one platform
+  // conversion only. Verify every other character, including trailing space.
+  const verifyClipboard=async(expected:string)=>{
+    const clipboard=await page.evaluate(()=>navigator.clipboard.readText());
+    const windowsText=process.platform==='win32'?expected.replace(/\r?\n/g,'\r\n'):expected;
+    assert.ok(clipboard===expected||clipboard===windowsText,'Clipboard differs from the reviewed embed code');
+  };
+  await verifyClipboard(code);
   assert.equal(installSnippet(site,code),site.origin+'/');
   const guest=await context.newPage();
   try{
@@ -431,7 +438,7 @@ async function journeyInstallation(test,harness,site,allowlisted){
     await page.bringToFront();
     await button(root,'Copy test booking code').click();
     await root.getByText('Test booking code copied.',{exact:true}).waitFor();
-    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),booking);
+    await verifyClipboard(booking);
     await inspect('journey-authorized-test-installation');
     assert.equal(installSnippet(site,booking),site.origin+'/');
     check('Journey installer emits the actual test booking module only after the exact authorized site loads its preview');

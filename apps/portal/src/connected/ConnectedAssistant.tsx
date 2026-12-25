@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {ASSISTANT_LIMITS,ASSISTANT_RISK,type AssistantConversation,type AssistantOverview,type AssistantProposal} from '@lumin/contracts';
+import {StartAssistantTurn,ASSISTANT_LIMITS,ASSISTANT_RISK,type AssistantConversation,type AssistantOverview,type AssistantProposal} from '@lumin/contracts';
 import {mergeById,type AssistantClient} from '@lumin/runtime-client';
 import {Receipt,Review} from './AssistantProposalCard';
 import {Chat} from './AssistantChat';
@@ -17,7 +17,17 @@ function draftFor(tenant:string,actor?:string){
   const key=actor?'lumin.assistant.draft:'+actor+':'+tenant:undefined;
   let local='';
   try{if(key)local=sessionStorage.getItem(key)??'';}catch{/* Private browsing. */}
+  const recovery=key&&key+':pending';
+  let pending:StartAssistantTurn|undefined;
+  try{
+    if(recovery)pending=StartAssistantTurn.safeParse(JSON.parse(sessionStorage.getItem(recovery)??'null')).data;
+  }catch{/* Ignore invalid or inaccessible data, never submit it. */}
   return {
+    get pending(){return pending;},
+    set pending(value:StartAssistantTurn|undefined){
+      pending=value;
+      try{if(recovery){if(value)sessionStorage.setItem(recovery,JSON.stringify(value));else sessionStorage.removeItem(recovery);}}catch{/* Keep this session's in-memory copy. */}
+    },
     get current(){return local;},
     set current(value:string){
       local=value;
@@ -33,6 +43,17 @@ export function ConnectedAssistant({assistant,tenant,access,actor}:API&{actor?:s
   const [manage,setManage]=useState<{thread:AssistantConversation;name:string;remove:boolean}>();
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const [draft]=useState(()=>draftFor(tenant,actor));
+  const [pending,setPending]=useState(draft.pending);
+  const [refresh,setRefresh]=useState(0);
+  function remember(question:StartAssistantTurn){
+    draft.pending=question;
+    setPending(question);
+  }
+  function resolve(turnId:string){
+    if(draft.pending?.turnId!==turnId||!mounted.current)return;
+    draft.pending=undefined;
+    setPending(undefined);
+  }
   const serial=useRef(0),mounted=useRef(false);
   const [updates,setUpdates]=useState(0);
   const overview=access.data;
@@ -43,7 +64,7 @@ export function ConnectedAssistant({assistant,tenant,access,actor}:API&{actor?:s
       const data=await assistant.conversations(tenant,cursor);
       if(run!==serial.current)return;
       setThreads(old=>cursor?mergeById(old??[],data.conversations):data.conversations);
-      setChosen(old=>old??{id:data.conversations[0]?.id,key:1});
+      setChosen(old=>old??{id:draft.pending?.conversationId??data.conversations[0]?.id,key:1});
       setMore(data.nextCursor);
     }catch(err){if(run===serial.current)setError((err as Error).message);}
     finally{if(run===serial.current)setBusy(false);}
@@ -78,7 +99,7 @@ export function ConnectedAssistant({assistant,tenant,access,actor}:API&{actor?:s
       {overview.connections.model==='simulated'&&<p role="note">Simulated AI responses. No live AI provider is connected.</p>}
       <nav aria-label="Assistant views">{(Object.keys(panels) as Panel[]).map(p=>
         <button key={p} aria-pressed={panel===p} onClick={()=>setPanel(p)}>{panels[p]}{p==='waiting'?' ('+overview.waitingProposals+')':''}</button>)}</nav>
-      {!error&&panel==='chat'&&<button disabled={busy} onClick={changed}>Refresh assistant</button>}
+      {!error&&panel==='chat'&&<button disabled={busy} onClick={()=>{setRefresh(n=>n+1);changed();}}>Refresh assistant</button>}
       {error&&<p role="alert">{error} <button disabled={busy} onClick={()=>{setManage(undefined);changed();}}>Load again</button></p>}
       {panel==='access'?<Authority overview={overview}/>:panel==='waiting'||panel==='history'?
         <Decisions key={panel+updates} overview={overview} onPanel={setPanel} waiting={panel==='waiting'} assistant={assistant} tenant={tenant} threads={threads??[]} open={open}/>:
@@ -87,6 +108,7 @@ export function ConnectedAssistant({assistant,tenant,access,actor}:API&{actor?:s
         <div className="assistant-grid">
           <section className="lx-panel" aria-label="Conversations">
             <button onClick={()=>open()}>New conversation</button>
+            {pending&&pending.conversationId!==chosen?.id&&<button onClick={()=>open(pending.conversationId)}>Check pending question</button>}
             {busy&&<p role="status">Updating conversations…</p>}
             {threads?.map(thread=><article key={thread.id}>
               <button dir="auto" aria-pressed={chosen?.id===thread.id} onClick={()=>open(thread.id)}>{thread.title}</button>
@@ -103,7 +125,7 @@ export function ConnectedAssistant({assistant,tenant,access,actor}:API&{actor?:s
             {more&&<button disabled={busy} onClick={()=>list(more)}>More conversations</button>}
           </section>
           <section className="lx-panel" aria-label="Conversation">
-            {chosen&&threads&&<Chat key={chosen.key} assistant={assistant} tenant={tenant} id={chosen.id} changed={changed} draft={draft} overview={overview} onPanel={setPanel}/>}
+            {chosen&&threads&&<Chat key={chosen.key} assistant={assistant} tenant={tenant} id={chosen.id} refresh={refresh} pending={pending} remember={remember} resolve={resolve} changed={changed} draft={draft} overview={overview} onPanel={setPanel}/>}
           </section>
         </div>
       </div>

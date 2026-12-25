@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ASSISTANT_RISK, type AssistantMessagePreview, type AssistantObjectType,
   type AssistantProposal, type AssistantProposalStatus, type AssistantReceipt,
 } from "@lumin/contracts";
 import { KitPill } from "../pages/platform/kit";
+import { AssistantDestinations, type AssistantScreens } from "./AssistantDestinations";
 import { instantLabel } from "./calendar-time";
 import "./assistant-proposal-card.css";
 
@@ -28,23 +29,22 @@ const destinations: Record<AssistantObjectType, string> = {
 };
 
 // A receipt supplies a type and object id, never a URL. Only known Portal routes can be opened.
-function destination(type: AssistantObjectType, id: string | null) {
+function destination(type: Exclude<AssistantObjectType, "note" | "message">, id: string | null, screens: AssistantScreens) {
   const suffix = id ? "/" + encodeURIComponent(id) : "";
   switch (type) {
     case "booking": return "/bookings" + suffix;
-    case "lead": return "/leads" + suffix;
-    case "service": return "/services" + suffix;
-    case "unit": return "/services/resources" + suffix;
+    case "lead": return screens.operationsEnabled && "/leads" + suffix;
+    case "service": return (!id || screens.inventoryEnabled) && "/services" + suffix;
+    case "unit": return screens.inventoryEnabled && "/services/resources" + suffix;
+    case "category": return screens.inventoryEnabled && "/services/categories";
     case "booking_form":
-    case "website": return "/booking-journey" + (id ? "?service=" + encodeURIComponent(id) : "");
+    case "website": return screens.journeyEnabled && "/booking-journey" + (id ? "?service=" + encodeURIComponent(id) : "");
+    // The fallback availability checker cannot display configured schedules or closures.
     case "schedule":
-    case "block": return "/settings/availability";
-    case "category": return "/services/categories";
-    case "location": return "/settings/locations";
+    case "block": return screens.calendarEnabled && "/settings/availability";
+    case "location": return screens.operatingSettings && "/settings/locations";
     case "business": return "/settings/business";
     case "automatic_messages": return "/settings/notifications";
-    case "note":
-    case "message": return null;
   }
 }
 
@@ -53,11 +53,16 @@ function Lines({ items }: { items: string[] }) {
 }
 
 export function Receipt({ receipt, onPanel, timezone }: Pick<Props, "onPanel"> & { receipt: AssistantReceipt; timezone: string }) {
+  const screens = useContext(AssistantDestinations);
   function open(type: AssistantObjectType, id: string | null, name?: string, next = false) {
-    const path = destination(type, id);
-    const label = <>{next && "Open "}{destinations[type]}{name && <> · <bdi dir="auto">{name}</bdi></>}</>;
-    if (path) return <Link className={next ? "kit-btn" : undefined} to={path}>{label}</Link>;
-    return <button type="button" className="kit-btn" onClick={() => onPanel(type === "note" ? "notes" : "messages")}>{label}</button>;
+    const target = <>{destinations[type]}{name && <> · <bdi dir="auto">{name}</bdi></>}</>;
+    const label = <>{next && "Open "}{target}</>;
+    if (type === "note" || type === "message") {
+      return <button type="button" className="kit-btn" onClick={() => onPanel(type === "note" ? "notes" : "messages")}>{label}</button>;
+    }
+    const path = destination(type, id, screens);
+    return path ? <Link className={next ? "kit-btn" : undefined} to={path}>{label}</Link>
+      : <span>{target} <small>(Unavailable in this Portal)</small></span>;
   }
   return <section className="proposal-receipt" aria-label="Result">
     <header><h4>Result</h4><time dateTime={receipt.at}>{instantLabel(receipt.at, timezone)}</time></header>

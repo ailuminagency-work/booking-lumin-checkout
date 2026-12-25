@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { ASSISTANT_CONTROLS, ASSISTANT_LIMITS } from "@lumin/contracts";
 import { AssistantError } from "@lumin/runtime-client";
 import { createAssistantFixture, FIXTURE_TENANT as tenant, type AssistantScenario } from "@lumin/runtime-client/src/assistant-fixture";
+import { AssistantDestinations } from "./AssistantDestinations";
 import { AssistantTools } from "./AssistantTools";
 import { instantLabel } from "./calendar-time";
 
@@ -163,6 +164,23 @@ describe("Assistant owner tools", () => {
     click("Load again");
     await screen.findByText("More");
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a lead message readable when its detail route is unavailable", async () => {
+    const props = await prepare("history");
+    const page = await props.assistant.outboundMessages(tenant);
+    const message = { ...page.messages[0]!, leadId: crypto.randomUUID(), bookingId: null };
+    vi.spyOn(props.assistant, "outboundMessages").mockResolvedValue({ tenantId: tenant, messages: [message], nextCursor: null });
+    const renderTools = (operationsEnabled: boolean) => <MemoryRouter>
+      <AssistantDestinations.Provider value={{ operationsEnabled, calendarEnabled: false, inventoryEnabled: false, journeyEnabled: false, operatingSettings: false }}>
+        <AssistantTools {...props} panel="messages" />
+      </AssistantDestinations.Provider>
+    </MemoryRouter>;
+    const mounted = render(renderTools(true));
+    expect(await screen.findByRole("link", { name: "View lead" })).toHaveAttribute("href", "/leads/" + message.leadId);
+    mounted.rerender(renderTools(false));
+    expect(screen.queryByRole("link", { name: "View lead" })).toBeNull();
+    expect(document.querySelector("[data-status]")).toBeVisible();
   });
 
   it("renders history, confirms queued cancellation, preserves automatic status and appends older messages", async () => {
