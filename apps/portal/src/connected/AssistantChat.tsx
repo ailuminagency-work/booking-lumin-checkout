@@ -136,8 +136,8 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     {!link&&loaded&&lost&&<>
       <p role="status">Delivery is uncertain. Check the conversation or retry the same request.</p>
       {lost.input.kind==='message'&&last?.id!==lost.turnId&&<blockquote dir="auto">{lost.input.text}</blockquote>}
-      <button disabled={overview.status!=='ready'||(running&&last?.id!==lost.turnId)} onClick={()=>send(lost)}>Send again</button>
-      <button onClick={()=>{resolve(lost.turnId);setLost(null);setTurns(old=>old.filter(turn=>turn.id!==lost.turnId));setError(null);}}>Dismiss retry</button>
+      <button disabled={reading||deciding||overview.status!=='ready'||(running&&last?.id!==lost.turnId)} onClick={()=>send(lost)}>Send again</button>
+      <button disabled={reading} onClick={()=>{resolve(lost.turnId);setLost(null);setTurns(old=>old.filter(turn=>turn.id!==lost.turnId));setError(null);}}>Dismiss retry</button>
     </>}
     {pending&&!lost&&!link&&loaded&&pending.conversationId!==conversationId&&<p role="status">Check the pending question before sending another one.</p>}
     {!link&&conversationId&&(error||running)&&<button onClick={load}>Load again</button>}

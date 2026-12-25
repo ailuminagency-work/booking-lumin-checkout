@@ -127,6 +127,10 @@ it("clears the retry when older history proves the pending turn arrived",async()
   render(<Owner assistant={client} actor="owner"/>);
   await screen.findByRole("button",{name:"Send again"});
   fireEvent.click(screen.getByRole("button",{name:"Earlier turns"}));
+  const retry=screen.getByRole("button",{name:"Send again"});
+  expect(retry).toBeDisabled();
+  fireEvent.click(retry);
+  expect(send).not.toHaveBeenCalled();
   await screen.findByRole("textbox",{name:"Question"});
   expect(screen.queryByRole("button",{name:"Send again"})).toBeNull();
   expect(sessionStorage.getItem("lumin.assistant.draft:owner:"+tenant+":pending")).toBeNull();
