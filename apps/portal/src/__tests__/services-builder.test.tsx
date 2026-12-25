@@ -184,6 +184,8 @@ describe("services and pricing builder", () => {
     renderCatalog(store);
 
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    expect(screen.getByRole("heading", { name: "Fill in details" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
     expect(screen.getByRole("heading", { name: "Setup" })).toBeInTheDocument();
     expect(screen.getByText("Which services need staff?")).toBeInTheDocument();
     expect(screen.getAllByLabelText("Staff available").length).toBeGreaterThan(0);
@@ -237,7 +239,7 @@ describe("services and pricing builder", () => {
     expect(screen.queryByRole("link", { name: "Pricing" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Resources" })).toBeNull();
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
-    expect(screen.getByRole("heading", { name: "Setup" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Fill in details" })).toBeInTheDocument();
     expect(screen.getByLabelText("Live preview")).toBeInTheDocument();
   });
 
@@ -245,7 +247,6 @@ describe("services and pricing builder", () => {
     const store = createStore();
     renderCatalog(store);
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Open price" } });
     fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "$40" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
@@ -260,7 +261,6 @@ describe("services and pricing builder", () => {
 
   function openDetails() {
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
   }
 
   it("prices only the options the customer selected", () => {
@@ -319,6 +319,7 @@ describe("services and pricing builder", () => {
   it("blocks an invalid add-on price and an invalid question extra", () => {
     renderCatalog();
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Price" }));
     fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Open visit" } });
@@ -392,6 +393,7 @@ describe("services and pricing builder", () => {
   it("shows availability from the preview date and keeps the photo when image moves down", () => {
     renderCatalog();
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
     fireEvent.click(screen.getByRole("button", { name: "Move Image down" }));
     fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Interior Detail" } });
@@ -508,7 +510,6 @@ describe("services and pricing builder", () => {
     expect(within(screen.getByRole("row", { name: /Open price/ })).getByLabelText("Open price price")).toHaveValue("95");
 
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Year wash" } });
     fireEvent.change(screen.getByLabelText("Pricing"), { target: { value: "plan" } });
     fireEvent.change(screen.getByLabelText("Repeat every"), { target: { value: "year" } });
@@ -641,6 +642,7 @@ describe("services and pricing builder", () => {
   it("validates Step 1 availability and hides daily counts when nothing is linked", () => {
     renderCatalog();
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
     fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "two" } });
     fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a whole number from 0 to 999,999.");
@@ -655,7 +657,6 @@ describe("services and pricing builder", () => {
   it("leaves subscriptions out of staff setup and closes linked services on a zero date", () => {
     renderCatalog();
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Club wash" } });
     fireEvent.change(screen.getByLabelText("Pricing"), { target: { value: "plan" } });
     fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
@@ -679,6 +680,7 @@ describe("services and pricing builder", () => {
   it("shares ATV counts across checked packages in the preview", () => {
     renderCatalog();
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
     fireEvent.change(screen.getByLabelText("Shared daily resource"), { target: { value: "atv" } });
     expect(screen.getByText("Which packages use ATVs?")).toBeInTheDocument();
     fireEvent.change(screen.getAllByLabelText("ATVs available")[0]!, { target: { value: "2" } });
@@ -695,7 +697,6 @@ describe("services and pricing builder", () => {
   it("keeps setup validation on the preview review action", () => {
     renderCatalog();
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Interior Detail" } });
     fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "40" } });
     fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
@@ -734,6 +735,7 @@ describe("services and pricing builder", () => {
   it("keeps preview selections while an option is only temporarily unavailable", () => {
     renderCatalog();
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
     fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Trail ride" } });
@@ -780,6 +782,7 @@ describe("services and pricing builder", () => {
   it("lowers a quantity that no longer fits the shared daily limit", () => {
     renderCatalog();
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Step 1 · Setup" }));
     fireEvent.change(screen.getAllByLabelText("Staff available")[0]!, { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Trail ride" } });
@@ -813,7 +816,6 @@ describe("services and pricing builder", () => {
     const store = createStore();
     renderCatalog(store);
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
     fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Cabin clean" } });
     fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "80" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));

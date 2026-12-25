@@ -3,7 +3,7 @@ import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { minorUnitFactor } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
 import { EmptyState, PageHeader } from "../components/ui";
-import { createDemoBooking, getService, getTenant, listServices, serviceAvailablePerDay, serviceBookingsOnDay, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceImage, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, serviceListPriceAmount, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive, setServiceAvailablePerDay, setServiceDuration, setServiceImage, setServiceListPrice } from "../data/api";
+import { createDemoBooking, demoBookingDayClosed, getService, getTenant, listServices, serviceAvailablePerDay, serviceBookingsOnDay, serviceCustomerSetsPrice, serviceCustomerSuggestedPrice, serviceImage, serviceItemCustomerSetsPrice, serviceItemSubscriptionPeriod, serviceListPriceAmount, servicePriceFrom, serviceQuestionOrder, serviceSubscriptionPeriod, serviceWrittenQuestions, setServiceActive, setServiceAvailablePerDay, setServiceDuration, setServiceImage, setServiceListPrice } from "../data/api";
 import { fmtMoney } from "../data/i18n";
 import { LxHeader, LxPill, LxTable, LxToolbar } from "./platform/shared";
 import { syncEmbedCatalogFromStore } from "../demo-embed/catalog";
@@ -427,6 +427,7 @@ function DemoBookingPanel({
   const limit = serviceAvailablePerDay(ctx, service.id, store);
   const booked = day ? serviceBookingsOnDay(ctx, service.id, day, store).length : 0;
   const full = limit != null && booked >= limit;
+  const closed = Boolean(day) && demoBookingDayClosed(ctx, service.id, day, store);
   return (
     <section className="panel" aria-label="Demo booking">
       <div className="panel-header">
@@ -452,7 +453,7 @@ function DemoBookingPanel({
       <button
         type="button"
         className="btn btn-primary"
-        disabled={!service.active || full || !day}
+        disabled={!service.active || full || closed || !day}
         onClick={() => {
           const result = createDemoBooking(ctx, service.id, day, store);
           setMessage(result.ok ? `Booked ${result.booking.reference}.` : result.message);
@@ -460,6 +461,7 @@ function DemoBookingPanel({
       >
         Book this day
       </button>
+      {closed ? <p role="alert">This day is closed.</p> : null}
       {full ? <p role="alert">This service is fully booked for that day.</p> : null}
       {message ? <p role="status">{message}</p> : null}
     </section>

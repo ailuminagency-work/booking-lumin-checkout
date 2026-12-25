@@ -1,18 +1,21 @@
 import { useMemo, useState } from "react";
 import {
+  bookableSlotTimes,
   confirmEmbedBooking,
   failEmbedBooking,
   formatSlot,
   getEmbedBooking,
+  getSavedEmbedDraft,
   getSavedEmbedService,
   holdEmbedBooking,
   localDay,
   remainingOnDay,
-  slotTimes,
 } from "./catalog";
 import { BookingEmbedCard, BookingEmbedFrame, selectionBlockedOnDate } from "./BookingEmbedCard";
 import { EmbedMonthCalendar, scheduleDayLabel, scheduleDayMark } from "./EmbedMonthCalendar";
 import type { ServiceCardSelection } from "./ServiceCard";
+import { getSchedulingPolicy } from "../data/api";
+import { appStore, demoContext } from "../data/mockTenant";
 import "./booking-embed.css";
 
 type Step = "service" | "time" | "details" | "payment" | "done";
@@ -39,17 +42,24 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
 
   const remaining = service ? remainingOnDay(service, date) : null;
   const dateBlock = service && selection ? selectionBlockedOnDate(service, selection.optionIds ?? [selection.option.id], selection.addonIds ?? [], date) : "";
+  const leadTimeMinutes = getSchedulingPolicy(demoContext, appStore).leadTimeMinutes;
   const times = useMemo(() => {
-    if (!selection || remaining === 0) return [];
-    return slotTimes(selection.durationMinutes);
-  }, [remaining, selection]);
+    if (!selection || !service || remaining === 0) return [];
+    return bookableSlotTimes(selection.durationMinutes, date, service.timezone, leadTimeMinutes);
+  }, [date, leadTimeMinutes, remaining, selection, service]);
+  const chosenTime = times.includes(time) ? time : "";
 
   if (!service) {
+    const inactive = serviceId ? getSavedEmbedDraft(serviceId) : null;
     return (
       <main className="be-page">
         <section className="be-empty">
           <h1>Booking embed</h1>
-          <p>Create a service in Services, then open this embed to book it.</p>
+          <p>
+            {inactive
+              ? "This service is not available for booking."
+              : "Create a service in Services, then open this embed to book it."}
+          </p>
         </section>
       </main>
     );
@@ -67,7 +77,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
       setError("Enter a name and email to finish this booking.");
       return;
     }
-    if (!time) {
+    if (!chosenTime) {
       setError("Choose a time.");
       setStep("time");
       return;
@@ -98,7 +108,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
       id,
       serviceId: service.id,
       date,
-      time,
+      time: chosenTime,
       durationMinutes: selection.durationMinutes,
       optionName: selection.option.name,
       totalLabel: selection.totalLabel,
@@ -183,10 +193,12 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
               <p role="status">{dateBlock}</p>
             ) : remaining === 0 ? (
               <p role="status">No times available. Daily availability for this service is used up.</p>
+            ) : times.length === 0 ? (
+              <p role="status">No times left on this date.</p>
             ) : (
               <div className="be-times" role="group" aria-label="Available times">
                 {times.map((slot) => (
-                  <button key={slot} type="button" aria-pressed={time === slot} onClick={() => setTime(slot)}>
+                  <button key={slot} type="button" aria-pressed={chosenTime === slot} onClick={() => setTime(slot)}>
                     {formatSlot(slot)}
                   </button>
                 ))}
@@ -196,7 +208,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
               <button type="button" className="be-secondary" onClick={() => setStep("service")}>
                 Back
               </button>
-              <button type="button" className="be-primary" disabled={!time || remaining === 0 || Boolean(dateBlock)} onClick={() => setStep("details")}>
+              <button type="button" className="be-primary" disabled={!chosenTime || remaining === 0 || Boolean(dateBlock)} onClick={() => setStep("details")}>
                 Continue
               </button>
             </div>
@@ -207,7 +219,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
           <section className="be-panel" aria-labelledby="embed-details-heading">
             <h2 id="embed-details-heading">Your details</h2>
             <p>
-              {date} · {formatSlot(time)} · {selection.totalLabel}
+              {date} · {formatSlot(chosenTime)} · {selection.totalLabel}
             </p>
             <label className="be-field">
               Name
@@ -236,7 +248,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
           <section className="be-panel" aria-labelledby="embed-payment-heading">
             <h2 id="embed-payment-heading">Payment</h2>
             <p>
-              {date} · {formatSlot(time)} · {selection.totalLabel}
+              {date} · {formatSlot(chosenTime)} · {selection.totalLabel}
             </p>
             <p>This demo payment is simulated. No card details are collected and no real charge is made.</p>
             <div className="be-actions">
@@ -266,12 +278,9 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
           <section className="be-panel" aria-labelledby="embed-done-heading">
             <h2 id="embed-done-heading">Booking confirmed</h2>
             <p>
-              {selection.option.name} is booked for {name} on {date} at {formatSlot(time)}.
+              {selection.option.name} is booked for {name} on {date} at {formatSlot(chosenTime)}.
             </p>
             <p>Reference {reference}. This demo booking stays in this browser and is not saved to a server.</p>
-            <button type="button" className="be-secondary" onClick={() => settlePayment("failed")}>
-              Simulate failure
-            </button>
           </section>
         ) : null}
       </BookingEmbedFrame>

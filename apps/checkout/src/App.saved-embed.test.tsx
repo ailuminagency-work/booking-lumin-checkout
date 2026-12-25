@@ -133,9 +133,7 @@ describe("checkout saved service embed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pay $145.00" }));
     expect(screen.getByRole("heading", { name: "Booking confirmed" })).toBeInTheDocument();
     expect(remainingOnDay(service, "2026-12-21")).toBe(1);
-    fireEvent.click(screen.getByRole("button", { name: "Simulate failure" }));
-    expect(screen.getByRole("heading", { name: "Booking confirmed" })).toBeInTheDocument();
-    expect(remainingOnDay(service, "2026-12-21")).toBe(1);
+    expect(screen.queryByRole("button", { name: "Simulate failure" })).toBeNull();
   });
 
   it("still shows the saved card after the checkout catalog is reloaded from the shared cookie", () => {

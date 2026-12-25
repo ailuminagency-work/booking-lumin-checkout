@@ -1,0 +1,196 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { confirmEmbedBooking, failEmbedBooking, holdEmbedBooking } from "../demo-embed/catalog";
+import { createStore, demoContext } from "../data/mockTenant";
+import { journeyDayIsFull, listBookings, listCustomers, setServiceAvailablePerDay, transitionBooking } from "../data/api";
+import { restoreEmbedBookings } from "../demo-onboarding/demoEmbedBookings";
+import { applyDemoServiceScope } from "../demo-onboarding/scopeStore";
+import { readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking, resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
+
+afterEach(() => {
+  localStorage.clear();
+  document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
+  resetDemoDailyBookingMemory();
+});
+
+describe("demo embed booking restore", () => {
+  it("puts a confirmed customer booking on the owner bookings and customers lists", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "pressure-washing");
+    holdEmbedBooking({
+      id: "LMN-TEST01",
+      serviceId: "5e601001-0000-4000-a000-00000000000b",
+      date: "2026-12-29",
+      time: "10:00",
+      durationMinutes: 90,
+      optionName: "Pressure Washing",
+      totalLabel: "$120.00",
+      customerName: "Casey Customer",
+      email: "casey@example.test",
+      state: "confirmed",
+    });
+
+    restoreEmbedBookings(store);
+
+    expect(listBookings(demoContext, {}, store).some((booking) => booking.reference === "LMN-TEST01")).toBe(true);
+    expect(listCustomers(demoContext, store).some((customer) => customer.details.email === "casey@example.test")).toBe(true);
+    expect(store.events.some((event) => event.name === "booking.confirmed" && event.data.reference === "LMN-TEST01")).toBe(true);
+  });
+
+  it("keeps Pressure Washing in the pressure washing demo catalog", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "pressure-washing");
+    expect(store.services.some((service) => service.name === "Pressure Washing")).toBe(true);
+    expect(store.services.some((service) => service.name === "Premium Detail Package")).toBe(false);
+  });
+
+  it("counts a restored customer booking once against the daily limit", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "pressure-washing");
+    const serviceId = "5e601001-0000-4000-a000-00000000000b";
+    holdEmbedBooking({
+      id: "LMN-TEST02",
+      serviceId,
+      date: "2026-12-29",
+      time: "10:00",
+      durationMinutes: 90,
+      optionName: "Pressure Washing",
+      totalLabel: "$120.00",
+      customerName: "Casey Customer",
+      email: "casey@example.test",
+      state: "confirmed",
+    });
+    restoreEmbedBookings(store);
+    setServiceAvailablePerDay(demoContext, serviceId, 2, store);
+    expect(journeyDayIsFull(demoContext, serviceId, "2026-12-29", store)).toBe(false);
+    holdEmbedBooking({
+      id: "LMN-TEST03",
+      serviceId,
+      date: "2026-12-29",
+      time: "13:00",
+      durationMinutes: 90,
+      optionName: "Pressure Washing",
+      totalLabel: "$120.00",
+      customerName: "Riley Customer",
+      email: "riley@example.test",
+      state: "confirmed",
+    });
+    restoreEmbedBookings(store);
+    expect(journeyDayIsFull(demoContext, serviceId, "2026-12-29", store)).toBe(true);
+  });
+
+  it("keeps a later cancel on a restored customer booking after reload", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "pressure-washing");
+    holdEmbedBooking({
+      id: "LMN-TEST04",
+      serviceId: "5e601001-0000-4000-a000-00000000000b",
+      date: "2026-12-29",
+      time: "10:00",
+      durationMinutes: 90,
+      optionName: "Pressure Washing",
+      totalLabel: "$120.00",
+      customerName: "Casey Customer",
+      email: "casey@example.test",
+      state: "confirmed",
+    });
+    restoreEmbedBookings(store);
+    const booking = listBookings(demoContext, {}, store).find((row) => row.reference === "LMN-TEST04");
+    expect(booking).toBeTruthy();
+    resetDemoDailyBookingMemory();
+    // Reload drops the in-page set. The counted id is still in this browser.
+    localStorage.setItem("lumin.demo.daily-counted.v1", JSON.stringify(["LMN-TEST04"]));
+    transitionBooking(demoContext, booking!.id, "cancelled", "Owner cancelled", store);
+    expect(readDemoDailyShare().booked["5e601001-0000-4000-a000-00000000000b:2026-12-29"]).toBe(0);
+
+    const reloaded = createStore();
+    applyDemoServiceScope(reloaded, "pressure-washing");
+    restoreEmbedBookings(reloaded);
+    expect(listBookings(demoContext, {}, reloaded).find((row) => row.reference === "LMN-TEST04")?.state).toBe("cancelled");
+    expect(reloaded.events.some((event) => event.name === "booking.confirmed" && event.data.reference === "LMN-TEST04")).toBe(true);
+    expect(reloaded.events.some((event) => event.name === "booking.cancelled" && event.data.reference === "LMN-TEST04")).toBe(true);
+  });
+
+  it("does not release another day's slot when the cancelled booking is no longer counted", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "pressure-washing");
+    const serviceId = "5e601001-0000-4000-a000-00000000000b";
+    holdEmbedBooking({
+      id: "LMN-TEST05",
+      serviceId,
+      date: "2026-12-29",
+      time: "10:00",
+      durationMinutes: 90,
+      optionName: "Pressure Washing",
+      totalLabel: "$120.00",
+      customerName: "Casey Customer",
+      email: "casey@example.test",
+      state: "confirmed",
+    });
+    document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
+    resetDemoDailyBookingMemory();
+    rememberDemoDailyBooking(serviceId, "2026-12-29", "later-hold");
+    restoreEmbedBookings(store);
+    const booking = listBookings(demoContext, {}, store).find((row) => row.reference === "LMN-TEST05");
+    expect(booking).toBeTruthy();
+    transitionBooking(demoContext, booking!.id, "cancelled", "Owner cancelled", store);
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+  });
+
+  it("does not release a slot again after another tab already removed the counted id", () => {
+    const serviceId = "5e601001-0000-4000-a000-00000000000b";
+    rememberDemoDailyBooking(serviceId, "2026-12-29", "later-hold");
+    rememberDemoDailyBooking(serviceId, "2026-12-29", "stale-hold");
+    // Another tab released stale-hold: storage and the cookie no longer include it.
+    localStorage.setItem("lumin.demo.daily-counted.v1", JSON.stringify(["later-hold"]));
+    const share = readDemoDailyShare();
+    share.booked[`${serviceId}:2026-12-29`] = 1;
+    document.cookie = `booking-lumin-demo-daily-availability=${encodeURIComponent(JSON.stringify(share))}; Path=/; SameSite=Lax`;
+    releaseDemoDailyBooking(serviceId, "2026-12-29", "stale-hold");
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+    expect(JSON.parse(localStorage.getItem("lumin.demo.daily-counted.v1") || "[]")).toEqual(["later-hold"]);
+  });
+
+  it("keeps a counted booking when this page cannot write the counted-id record", () => {
+    const serviceId = "5e601001-0000-4000-a000-00000000000b";
+    const setItem = localStorage.setItem.bind(localStorage);
+    localStorage.setItem = () => {
+      throw new Error("quota");
+    };
+    try {
+      rememberDemoDailyBooking(serviceId, "2026-12-29", "quota-hold");
+      rememberDemoDailyBooking(serviceId, "2026-12-29", "quota-hold");
+      expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+      releaseDemoDailyBooking(serviceId, "2026-12-29", "quota-hold");
+      expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(0);
+    } finally {
+      localStorage.setItem = setItem;
+    }
+  });
+
+  it("counts a retried payment once after the first attempt failed", () => {
+    const serviceId = "5e601001-0000-4000-a000-00000000000b";
+    const booking = {
+      id: "LMN-RETRY",
+      serviceId,
+      date: "2026-12-29",
+      time: "10:00",
+      durationMinutes: 90,
+      optionName: "Pressure Washing",
+      totalLabel: "$120.00",
+      customerName: "Casey Customer",
+      email: "casey@example.test",
+      state: "pending_payment" as const,
+    };
+    holdEmbedBooking(booking);
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+    failEmbedBooking("LMN-RETRY");
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(0);
+    holdEmbedBooking(booking);
+    confirmEmbedBooking("LMN-RETRY");
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+    expect(failEmbedBooking("LMN-RETRY")?.state).toBe("confirmed");
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
+    releaseDemoDailyBooking(serviceId, "2026-12-29", "LMN-RETRY");
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(0);
+  });
+});
