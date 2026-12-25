@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { build, type Plugin, type ResolvedConfig } from "vite";
@@ -29,7 +30,20 @@ function stagingJourneyEmbed(): Plugin {
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || "/",
-  plugins: [react(), stagingJourneyEmbed()],
+  plugins: [react(), stagingJourneyEmbed(), {
+    name: "workspace-preview",
+    apply: "serve",
+    configureServer(server) {
+      // A GitHub sync can replace already transformed files outside Checkout's root.
+      // Watch these trees even before the editor has imported the modules.
+      server.watcher.add(["../portal/src", "../../packages"].map(dir => resolve(server.config.root, dir)));
+    },
+    transformIndexHtml() {
+      // Keep a visible recovery path even if the main import graph fails to link.
+      return [{ tag: "script", attrs: { type: "module" }, injectTo: "body-prepend" as const,
+        children: `import { showEditorStartup } from "/src/editor-entry.ts"; showEditorStartup();` }];
+    },
+  }],
   server: {
     port: 5173,
     strictPort: true,
