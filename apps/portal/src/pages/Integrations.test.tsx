@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { PortalIcon } from "../components/icons";
@@ -52,7 +52,7 @@ describe("Demo integrations", () => {
       </PortalProvider>);
       fireEvent.click(await screen.findByRole("link", { name: "Back to settings" }, { timeout: 10_000 }));
       expect(await screen.findByRole("heading", { level: 1, name: "Business settings" }, { timeout: 10_000 })).toBeInTheDocument();
-      expect(scrolled).toEqual(["operations"]);
+      await waitFor(() => expect(scrolled).toEqual(["operations"]));
       expect(document.getElementById("operations")).toHaveTextContent("Operational settings");
     } finally {
       if (original) prototype.scrollIntoView = original;
