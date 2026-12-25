@@ -125,6 +125,9 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
   const path=location.pathname.replace(/\/+$/,'');
   const currentPath=useRef(path);
   currentPath.current=path;
+  // A new address takes effect a moment after navigate(). Until then the edit
+  // address must not open its form again, or it flashes up after a save or cancel.
+  const leaving=useRef('');
   const resources=path==='/services/resources',categories=path==='/services/categories',creating=path==='/services/new';
   const list=path==='/services'||resources||categories;
   const editingService=path.startsWith('/services/')&&path.endsWith('/edit')&&!path.startsWith('/services/resources');
@@ -149,6 +152,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
     return ()=>{active=false;mounted.current=false;};
   },[client,tenantId,serial,localDraft]);
   useEffect(()=>{
+    leaving.current='';
     setEdit(undefined);setQuery('');setFilter('all');
     setSaved(previous=>previous===path?previous:'');
     setFailure(previous=>previous?.reload?previous:undefined);
@@ -163,9 +167,9 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
   },[location.search]);
   useEffect(()=>{if(edit)document.querySelector<HTMLElement>('.owner-inventory input[name=name]')?.focus();},[edit,data]);
   useEffect(()=>{
-    if(!editingService||!detail||edit)return;
+    if(!editingService||!detail||edit||leaving.current===path)return;
     setEdit({action:'service',item:detail});
-  },[editingService,detail,edit]);
+  },[editingService,detail,edit,path]);
   useEffect(()=>{
     if(params.get('section')!=='scheduling'||!detail)return;
     document.getElementById('service-scheduling')?.scrollIntoView?.({block:'start'});
@@ -188,6 +192,9 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
   }
   function start(target:EditTarget){
     reset();setEdit(target);
+  }
+  function leave(to:string,replace:boolean){
+    leaving.current=path;navigate(to,{replace});
   }
   async function save(change:unknown,cover?:Cover,notes=false){
     if(!data||busy.current||failure?.reload)return;
@@ -228,7 +235,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
         if(prepareNotes&&!photoFailed){navigate(journeyPath(id,true),{replace:true});return;}
         const destination=request.action==='service'&&(creating||path.endsWith('/edit')||edit)?'/services/'+id:path;
         setSaved(destination);
-        if(destination!==path)navigate(destination,{replace:creating});
+        if(destination!==path)leave(destination,creating);
       }
     }catch(e){
       if(mounted.current){
@@ -308,7 +315,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
         })}
       </div>
       {data&&(!failure?.reload||localDraft&&editor)&&(editor?<InventoryForm key={path+editor.action} target={editor} data={data} busy={saving}
-        journeyEnabled={journeyEnabled} save={save} cancel={()=>{reset();if(creating)navigate('/services',{replace:true});else if(editingService&&detailId)navigate('/services/'+detailId,{replace:true});}}/>:
+        journeyEnabled={journeyEnabled} save={save} cancel={()=>{reset();if(creating)navigate('/services',{replace:true});else if(editingService&&detailId)leave('/services/'+detailId,true);}}/>:
         list?<><div className="catalog-heading"><h2>{title}</h2>
           <button type="button" className="inventory-primary" disabled={locked} onClick={()=>{
             if(resources||categories)start({action:resources?'resource':'category'});

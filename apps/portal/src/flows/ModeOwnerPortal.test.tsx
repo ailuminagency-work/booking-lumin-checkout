@@ -13,6 +13,7 @@ const profile = { schemaVersion: 1, profile: { profileVersion: 'local-owner', re
 const reply = (data: unknown) => new Response(JSON.stringify({ ok: true, data }));
 const result = (data: unknown) => new Response(JSON.stringify({ schemaVersion: 1, phase: 'repository_result', outcome: { kind: 'completed', delivery: 'data', data } }));
 const history = { schemaVersion: 1, requests: [], nextCursor: null };
+let installationReads = 0;
 function fixture(mutation?: (path: string, body: any) => Promise<Response>) {
     let published = version;
     const calls: {
@@ -28,8 +29,10 @@ function fixture(mutation?: (path: string, body: any) => Promise<Response>) {
                 return new Response(JSON.stringify(profile));
             if (path === 'request-history')
                 return result(history);
-            if (path === 'installations')
+            if (path === 'installations') {
+                installationReads++;
                 return result({ installations: [], nextCursor: null });
+            }
             if (mutation)
                 return mutation(path, body);
             return result({});
@@ -49,7 +52,8 @@ function fixture(mutation?: (path: string, body: any) => Promise<Response>) {
 }
 async function login(credential = token, business = tenant) { fireEvent.change(screen.getByLabelText('Local test credential'), { target: { value: credential } }); fireEvent.change(screen.getByLabelText('Business ID'), { target: { value: business } }); fireEvent.click(screen.getByRole('button', { name: 'Open business' })); await screen.findByRole('button', { name: 'New questionnaire' }); }
 function mount() { return render(<MemoryRouter initialEntries={['/embed']}><ModeOwnerPortal ownerApiUrl="http://127.0.0.1:8787" draftApiUrl="http://127.0.0.1:8788"/></MemoryRouter>); }
-async function select() { fireEvent.change(screen.getByLabelText('Saved questionnaire'), { target: { value: flow } }); await waitFor(() => expect(screen.getByLabelText('Questionnaire name')).toHaveValue('Cleaning form')); await screen.findByText('No installations found.'); await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh installations' })).not.toBeDisabled()); }
+/** Ends only once the page has read the installations. Before that it already says there are none. */
+async function select() { const before = installationReads; fireEvent.change(screen.getByLabelText('Saved questionnaire'), { target: { value: flow } }); await waitFor(() => expect(screen.getByLabelText('Questionnaire name')).toHaveValue('Cleaning form')); await waitFor(() => expect(installationReads).toBeGreaterThan(before)); await screen.findByText('No installations found.'); await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh installations' })).not.toBeDisabled()); }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 it('bootstraps one connected mode without legacy request calls or live links', async () => { const f = fixture(); mount(); await login(); await select(); expect(f.calls.some(c => c.url.includes('/api/requests'))).toBe(false); expect(f.calls.some(c => c.url.includes('/configurable-flows'))).toBe(true); expect(screen.queryByLabelText('Customer site origin (HTTPS)')).toBeNull(); expect(screen.queryByText('Open hosted request form')).toBeNull(); expect(screen.getAllByText(/Customer delivery not enabled/).length).toBeGreaterThan(0); });
 it('dirty draft disables publish but permits explicit installation of current published version', async () => { const bodies: any[] = []; fixture(async (path, body) => { bodies.push({ path, body }); return new Response('lost', { status: 500 }); }); mount(); await login(); await select(); fireEvent.change(screen.getByLabelText('Questionnaire name'), { target: { value: 'Unsaved later draft' } }); expect(screen.getByRole('button', { name: 'Publish saved version' })).toBeDisabled(); expect(screen.getByRole('button', { name: 'Create installation' })).not.toBeDisabled(); fireEvent.click(screen.getByRole('button', { name: 'Create installation' })); await screen.findByText(/Change outcome unknown/); expect(bodies[0].path).toBe('install'); expect(bodies[0].body.versionId).toBe(version); expect(screen.getByDisplayValue('Unsaved later draft')).toBeTruthy(); });
@@ -201,7 +205,7 @@ it('complete save publish install policy save publish cycle clears locks and per
         }
         if (url.includes('/api/flows?') || url.includes('/api/configurable-flows?')) return reply({ flows: [{ flowId: flow, name: 'Cleaning form', revision: savedRevision, status: 'draft', serviceId: tenant, publishedVersionId: published }] });
         const path = url.split('/').at(-1);
-        if (path === 'installations') return result({ installations: rows.map(r => ({ ...r })), nextCursor: null });
+        if (path === 'installations') { installationReads++; return result({ installations: rows.map(r => ({ ...r })), nextCursor: null }); }
         if (path === 'publish') {
             expect(body.expectedDraftRevision).toBe(savedRevision); published = ++publishes === 1 ? version : nextVersion; calls.push('publish');
             return committed({ schemaVersion: 1, actorId: tenant, flowId: flow, operation: 'publish', versionId: published, sourceRevision: savedRevision, renderSchemaVersion: 1 });

@@ -157,7 +157,7 @@ it('reads current settings and provider state on the integrations route without 
   expect(settings.providers).toHaveBeenCalledWith(tenant);
   expect(writes.save).not.toHaveBeenCalled();
   expect(writes.changeProvider).not.toHaveBeenCalled();
-  expect(screen.getByText('Verified business · America/Los_Angeles')).toBeTruthy();
+  expect(await screen.findByText('Verified business · America/Los_Angeles')).toBeTruthy();
 });
 
 it('an unavailable provider read shows the existing denial and no invented connection health',async()=>{

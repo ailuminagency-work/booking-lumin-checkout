@@ -322,6 +322,35 @@ it('saves a changed field back to the same inventory id',async()=>{
     price:2900,taxRateBp:250,durationMinutes:45,mode:'TIME_SLOT_SERVICE'}});
 });
 
+it.each([['Save service','Renamed offering'],['Cancel','Original offering']])('closes the edit form for good on %s',async(action,title)=>{
+  const service:OwnerInventory['services'][number]={id,name:'Original offering',description:'Keep me',active:true,price:2900,
+    taxRateBp:250,durationMinutes:45,capacity:1,mode:'TIME_SLOT_SERVICE',turnaroundMinutes:0,locationId:null,categoryId:null,
+    resourceId:null,addons:[],questions:[],rental:null,detailing:null};
+  const {saveInventory}=start({...empty,revision:3,lastMutationId:id,lastObjectId:id,services:[service]},'BUSINESS_OWNER','/services/'+id+'/edit');
+  expect(await screen.findByRole('heading',{name:'Setup'})).toBeVisible();
+  fireEvent.click(button('Continue to details'));
+  set('Name','Renamed offering');
+  fireEvent.click(button('Review'));
+  saveInventory.mockImplementation(async(_tenant,request)=>{
+    if(request.action!=='service')throw new Error('Expected a service save');
+    return {...empty,revision:4,lastMutationId:request.idempotencyKey,lastObjectId:id,services:[{...service,...request.service,id}]};
+  });
+  // The address changes a moment after the form closes. In between it must not open again.
+  const reopened:Node[]=[];
+  const note=(records:MutationRecord[])=>records.forEach(record=>record.addedNodes.forEach(node=>{
+    if(node instanceof Element&&(node.matches('form')||node.querySelector('form')))reopened.push(node);
+  }));
+  const watch=new MutationObserver(note);
+  watch.observe(document.body,{childList:true,subtree:true});
+  fireEvent.click(button(action));
+  if(action==='Save service')expect(await screen.findByText('Saved and verified.')).toBeVisible();
+  await waitFor(()=>expect(document.querySelector('form')).toBeNull());
+  expect(screen.getByRole('heading',{level:1,name:title})).toBeVisible();
+  note(watch.takeRecords());watch.disconnect();
+  expect(reopened).toEqual([]);
+  expect(saveInventory).toHaveBeenCalledTimes(action==='Cancel'?0:1);
+});
+
 describe('service setup by operating profile',()=>{
   it('hides ineligible rental units and carries the exact ATV and pickup site into review',async()=>{
     const site='41000000-0000-4000-8000-000000000011',away='41000000-0000-4000-8000-000000000012';

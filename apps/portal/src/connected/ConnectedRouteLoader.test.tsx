@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {ConnectedRouteLoader,type ConnectedRouteModule} from './ConnectedRouteLoader';
 import type {ComponentType} from 'react';
 type Props={scope:{id:string};edits:Map<string,string>};
@@ -14,7 +14,7 @@ it('loads on render, fails honestly, and only reloads after an explicit action',
  expect(await screen.findByRole('alert')).toHaveTextContent('could not be opened');
  expect(document.body).not.toHaveTextContent('private asset detail');
  expect(screen.queryByText(/retained draft/)).toBeNull();
- expect(screen.getByRole('heading',{name:'Booking Journey'})).toHaveFocus();
+ await waitFor(()=>expect(screen.getByRole('heading',{name:'Booking Journey'})).toHaveFocus());
  expect(reloadPage).not.toHaveBeenCalled();
  const reload=screen.getByRole('button',{name:'Reload portal'});
  expect(reload).toHaveAccessibleDescription(/Unsaved edits may be lost/);
