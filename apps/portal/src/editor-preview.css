@@ -18,6 +18,8 @@
   padding:clamp(12px,3vw,40px); height:auto; overflow:visible;
 }
 .editor-preview .editor-preview-info { color:var(--ops-soft-ink); font-size:.88rem; margin:0 0 1.5rem; line-height:1.55 }
+.editor-preview-launch { display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; margin:0 0 1.5rem; font-size:.9rem }
+.editor-preview-launch a { min-height:44px; text-decoration:none }
 @media(max-width:680px) {
   .editor-preview-bar nav { order:1; width:100% }
   .editor-preview-bar a { justify-content:center; padding:0 8px; flex:1 0 auto; font-size:.86rem }

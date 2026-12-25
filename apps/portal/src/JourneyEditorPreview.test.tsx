@@ -3,7 +3,7 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
-import {PortalApplication,PortalModeLoading} from './App';
+import {App,PortalApplication,PortalModeLoading} from './App';
 
 beforeEach(()=>{
   vi.stubGlobal('navigator',Object.create(window.navigator,{
@@ -14,7 +14,7 @@ beforeEach(()=>{
   vi.stubEnv('VITE_MODE_OWNER_LOCAL_HARNESS','false');
   vi.stubEnv('VITE_FLOW_LOCAL_HARNESS','false');
 });
-afterEach(()=>{cleanup();localStorage.clear();vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks();});
+afterEach(()=>{cleanup();window.history.replaceState(null,'','/');localStorage.clear();vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks();});
 
 it('opens the isolated designer from the editor without fetching business data',async()=>{
   const transport=vi.spyOn(globalThis,'fetch');
@@ -25,6 +25,27 @@ it('opens the isolated designer from the editor without fetching business data',
   expect(screen.queryByRole('button',{name:/Pay with test provider|Publish/})).toBeNull();
   expect(transport).not.toHaveBeenCalled();
 });
+it('offers the full demo separately and reopens its owner routes without touching live services',async()=>{
+  const transport=vi.spyOn(globalThis,'fetch');
+  const editor=render(<App/>);
+  expect(await screen.findByRole('link',{name:'Open Portal demo'})).toHaveAttribute('href','/portal-preview/');
+  editor.unmount();
+  window.history.replaceState(null,'','/portal-preview/settings');
+  render(<App/>);
+  expect(await screen.findByRole('link',{name:'Settings'})).toHaveAttribute('aria-current','page');
+  expect(screen.getByRole('link',{name:'Payments'})).toHaveAttribute('href','/portal-preview/payments');
+  expect(screen.getByText(/Demo workspace/)).toBeVisible();
+  expect(transport).not.toHaveBeenCalled();
+});
+
+it('never uses the preview URL as authorization in production',()=>{
+  vi.stubEnv('DEV',false);
+  window.history.replaceState(null,'','/portal-preview/payments');
+  render(<App/>);
+  expect(screen.getByRole('alert')).toHaveTextContent('Connected configuration is missing');
+  expect(screen.queryByRole('navigation')).toBeNull();
+});
+
 it('does not expose a disconnected designer in a production build',()=>{
   vi.stubEnv('DEV',false);
   render(<MemoryRouter initialEntries={['/booking-journey']}><PortalModeLoading><PortalApplication/></PortalModeLoading></MemoryRouter>);

@@ -1,4 +1,4 @@
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useHref, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { createWorkflowEngine } from "@lumin/workflow";
 import { usePortal } from "../components/PortalProvider";
@@ -48,8 +48,7 @@ export function CheckoutConfigPage() {
     };
   }, []);
   void previewTick;
-  const basePath = import.meta.env.BASE_URL || "/";
-  const bookPath = `${basePath.endsWith("/") ? basePath : `${basePath}/`}book`;
+  const bookPath = useHref("/book");
   const baseUrl = typeof window !== "undefined" ? new URL(bookPath, window.location.origin).href : bookPath;
   const formUrl = saved ? baseUrl + "/" + encodeURIComponent(saved.id) : "";
   const embedPath = requested ? formUrl : baseUrl;

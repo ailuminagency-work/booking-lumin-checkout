@@ -30,14 +30,14 @@ function openScopedPortal(record: DemoOnboardingRecord | null) {
   syncEmbedCatalogFromStore(demoContext, appStore);
 }
 
-export function DemoPortal() {
+export function DemoPortal({ preview = false }: { preview?: boolean } = {}) {
   const [record, setRecord] = useState<DemoOnboardingRecord | null>(() => {
     const saved = skipOnboarding ? null : readDemoOnboarding();
     openScopedPortal(saved);
     return saved;
   });
 
-  if (!skipOnboarding && !record) {
+  if (!skipOnboarding && !record && !(import.meta.env.DEV && preview)) {
     return (
       <DemoOnboarding
         onComplete={(next) => {

@@ -51,6 +51,15 @@ export function PortalModeLoading({ children }: { children: ReactNode }) {
 // a guest session or a merchant client from an unconfigured environment.
 const EditorPreview = import.meta.env.DEV ? lazy(() => import("./EditorPreview")) : null;
 
+// A separate, explicit sandbox path keeps the owner's browser drafts and
+// the sample-data Portal apart. Never select a demo for a configured runtime.
+function isEditorDemo() {
+  return import.meta.env.DEV && !import.meta.env.VITE_RUNTIME_ENV && !import.meta.env.VITE_RUNTIME_MODE
+    && import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS !== "true" && import.meta.env.VITE_FLOW_LOCAL_HARNESS !== "true"
+    && window.location.hostname.endsWith(".imported.base44-preview.app")
+    && /^\/portal-preview(?:\/|$)/.test(window.location.pathname);
+}
+
 /** Shared route context; mode determines data access, never a fallback to demo. */
 export function PortalApplication() {
   let runtime: ReturnType<typeof readPublicRuntimeConfig>;
@@ -59,6 +68,7 @@ export function PortalApplication() {
   const explicitDemo = runtime.environment === "demo" && runtime.mode === "demo"
     && import.meta.env.VITE_RUNTIME_ENV === "demo" && import.meta.env.VITE_RUNTIME_MODE === "demo";
   if (!explicitDemo && runtime.mode !== "supabase" && import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS !== "true" && import.meta.env.VITE_FLOW_LOCAL_HARNESS !== "true") {
+    if (isEditorDemo()) return <><LegacyRedirects /><DemoWorkspace preview /></>;
     if (import.meta.env.DEV && EditorPreview && window.location.hostname.endsWith(".imported.base44-preview.app"))
       return <EditorPreview />;
     return <main className="error-screen" role="alert"><h1>Portal unavailable</h1><p>Connected configuration is missing. No business activity is shown.</p></main>;
@@ -72,7 +82,7 @@ export function PortalApplication() {
     }} staging={runtime.environment === 'staging'} /> : <DemoWorkspace />}</>;
 }
 
-function DemoWorkspace() {
+function DemoWorkspace({ preview = false }: { preview?: boolean }) {
   const location = useLocation();
   const path = location.pathname.replace(/\/+$/, "") || "/";
   if (path === "/book" || path.startsWith("/book/")) {
@@ -83,9 +93,9 @@ function DemoWorkspace() {
       </Routes>
     );
   }
-  return <DemoPortal />;
+  return <DemoPortal preview={preview} />;
 }
 
 export function App() {
-  return <ErrorBoundary><BrowserRouter basename={import.meta.env.BASE_URL}><PortalModeLoading><PortalApplication /></PortalModeLoading></BrowserRouter></ErrorBoundary>;
+  return <ErrorBoundary><BrowserRouter basename={isEditorDemo() ? "/portal-preview" : import.meta.env.BASE_URL}><PortalModeLoading><PortalApplication /></PortalModeLoading></BrowserRouter></ErrorBoundary>;
 }

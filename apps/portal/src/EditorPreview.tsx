@@ -35,6 +35,9 @@ export default function EditorPreview() {
     </header>
     <main className="content" id="main-content">
       <p className="editor-preview-info">Business data is disconnected. This preview cannot reserve a time, take payments or publish changes.</p>
+      <p className="editor-preview-launch"><a className="btn btn-primary" href="/portal-preview/">Open Portal demo</a>
+        <span>Explore the dashboard, settings and payments with sample data.</span>
+      </p>
       {journey ? <DraftJourney key={search} serviceId={new URLSearchParams(search).get('service')}/> : <BrowserDraftCatalog onBusy={setBusy} client={draftCatalog} tenantId={draftId}/>}
     </main>
   </div>;
