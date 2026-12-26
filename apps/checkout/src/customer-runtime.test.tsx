@@ -160,6 +160,102 @@ it('does not accept unverified confirmation or leak a caller-authored total',asy
   expect(JSON.stringify(sessionStorage)).not.toContain(customer.email);
 });
 
+const paypal={customer,processor:'paypal_sandbox'};
+const approvalUrl='https://www.sandbox.paypal.com/checkoutnow?token=ABCDEFGHIJKLMNOPQ';
+
+it('opens a verified PayPal approval separately and captures only on a second explicit click',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',paypal)))
+    .mockResolvedValueOnce(ok(make('ACTION_REQUIRED',{...paypal,approvalUrl})))
+    .mockResolvedValueOnce(ok(make('REVIEW',{...paypal,captureReady:true})))
+    .mockRejectedValueOnce(new Error('capture response lost'))
+    .mockResolvedValueOnce(ok(complete));
+  await show();
+  expect(button('Pay with test provider')).toBeUndefined();
+  const start=button('Pay with PayPal sandbox');
+  await act(async()=>{fireEvent.click(start);fireEvent.click(start);});
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(body(1).command).toEqual({action:'pay',quoteId:quote.id,idempotencyKey:expect.any(String),testInstrument:'paypal_sandbox'});
+  const link=el<HTMLAnchorElement>('a');
+  expect([link.href,link.target,link.rel]).toEqual([approvalUrl,'_blank','noopener noreferrer']);
+  expect(JSON.stringify(sessionStorage)).not.toContain(approvalUrl);
+  expect(button('Change selection')).toBeUndefined();
+  await click('Check status');
+  expect(el('a')).toBeNull();
+  expect(transport).toHaveBeenCalledTimes(3);
+  expect(body(2).command).toEqual({action:'status'});
+  expect(button('Change selection')).toBeUndefined();
+  expect(button('Pay with PayPal sandbox')).toBeUndefined();
+  await click('Confirm PayPal payment');
+  expect(body(3).command).toEqual({action:'pay',quoteId:quote.id,idempotencyKey:expect.any(String),testInstrument:'paypal_capture'});
+  expect(body(3).command.idempotencyKey).not.toEqual(body(1).command.idempotencyKey);
+  expect(button('Confirm PayPal payment')).toBeUndefined();
+  expect(el('[role=alert]').textContent).toMatch(/do not pay again/i);
+  await show();
+  expect(body(4).command).toEqual({action:'status'});
+  expect(body(4).sessionKey).toBe(body(1).sessionKey);
+  expect(el('[data-testid=booking-reference]').textContent).toBe('R-TEST');
+});
+
+it.each([false,true])('reuses only a matching PayPal operation after a fresh read, capture=%s',async capture=>{
+  const review=make('REVIEW',{...paypal,...(capture?{captureReady:true}:{})});
+  const pay=capture?'Confirm PayPal payment':'Pay with PayPal sandbox';
+  transport.mockResolvedValueOnce(ok(review)).mockRejectedValueOnce(new Error('outage'))
+    .mockResolvedValueOnce(ok(review)).mockResolvedValueOnce(ok(make('PROCESSING',paypal)));
+  await show();
+  await click(pay);
+  await show();
+  expect(button('Change selection')).toBeUndefined();
+  expect(body(2).command.action).toBe('status');
+  await click(pay);
+  expect(body(3)).toEqual(body(1));
+  expect(button(pay)).toBeUndefined();
+  expect(button('Check status')).toBeTruthy();
+});
+
+it.each([
+  {approvalUrl:approvalUrl+'&other=1'}, {approvalUrl:approvalUrl+'#fragment'},
+  {approvalUrl:approvalUrl+'\n'}, {approvalUrl:approvalUrl.replace('www.sandbox.','')},
+  {approvalUrl:'https://other.example.test'}, {approvalUrl,processor:undefined},
+  {approvalUrl,phase:'REVIEW'}, {captureReady:true}, {captureReady:true,phase:'REVIEW',processor:undefined},
+])('rejects invalid PayPal states before offering a link or payment %#',async extra=>{
+  transport.mockResolvedValueOnce(ok(make('ACTION_REQUIRED',{...paypal,...extra})));
+  await show();
+  expect(el('a')).toBeNull();
+  expect(button('Pay with test provider')).toBeUndefined();
+  expect(button('Confirm PayPal payment')).toBeUndefined();
+  expect(button('Check status')).toBeTruthy();
+});
+
+it('refuses a payment response that drops the PayPal selection to a test card',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',paypal))).mockResolvedValueOnce(ok(make('REVIEW',{customer})));
+  await show();
+  await click('Pay with PayPal sandbox');
+  expect(button('Pay with test provider')).toBeUndefined();
+  expect(el('[role=alert]').textContent).toMatch(/do not pay again/i);
+});
+
+it.each([make('REVIEW',{customer}),make('REVIEW',paypal)])('never falls back to another payment after a capture attempt %#',async next=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{...paypal,captureReady:true})))
+    .mockRejectedValueOnce(new Error('capture response lost')).mockResolvedValueOnce(ok(next));
+  await show();
+  await click('Confirm PayPal payment');
+  await show();
+  expect(el('[role=alert]').textContent).toMatch(/do not pay again/i);
+  expect(target.shadowRoot!.querySelectorAll('button')).toHaveLength(1);
+  expect(button('Check status')).toBeTruthy();
+  expect(transport).toHaveBeenCalledTimes(3);
+});
+
+it('expires the PayPal approval link against the earlier authoritative deadline',async()=>{
+  vi.useFakeTimers();
+  transport.mockResolvedValueOnce(ok(make('ACTION_REQUIRED',{...paypal,approvalUrl,hold:{...hold,expiresAt:'2030-01-01T10:00:05Z'}})));
+  await show();
+  expect(el('a')).toBeTruthy();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(5100);});
+  expect(el('a')).toBeNull();
+  expect(button('Check status')).toBeTruthy();
+});
+
 it('restores the same session and reuses a payment key after a request never reached the server',async()=>{
   transport.mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockRejectedValueOnce(new Error('lost'))
     .mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockResolvedValueOnce(ok(complete));

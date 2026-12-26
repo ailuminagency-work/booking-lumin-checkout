@@ -19,9 +19,10 @@ export const BookingCommand=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('quote'),...mutation,answers,option:BookingOption}),
   z.strictObject({action:z.literal('hold'),...subject}),
   z.strictObject({action:z.literal('customer'),...subject,customer}),
-  // The staging widget can request a refusal, never authorize success,
-  // submit card details or choose the amount or payment provider.
-  z.strictObject({action:z.literal('pay'),...subject,testInstrument:z.literal('declined_test_card').optional()}),
+  // These are intents. The API independently authorizes the selected rail,
+  // held quote, merchant and order state before accepting either wallet step.
+  z.strictObject({action:z.literal('pay'),...subject,
+    testInstrument:z.enum(['declined_test_card','paypal_sandbox','paypal_capture']).optional()}),
   z.strictObject({action:z.literal('restart'),...subject}),
 ]);
 export type BookingCommand=z.infer<typeof BookingCommand>;
@@ -48,7 +49,12 @@ export const BookingState=z.strictObject({
   options:z.array(BookingOption),answers,customer,quote:BookingQuote.nullable(),
   hold:z.strictObject({id,expiresAt:date}).nullable(),minimumAge:z.number().int().min(1).max(120).nullable(),
   paymentId:id.nullable(),reference:z.string().min(1).nullable(),now:date,
+  processor:z.literal('paypal_sandbox').optional(),
+  approvalUrl:z.string().regex(/^https:\/\/www\.sandbox\.paypal\.com\/checkoutnow\?token=[A-Z0-9]{17}$/).optional(),
+  captureReady:z.literal(true).optional(),
 }).refine(s=>{
+  if(s.approvalUrl&&(s.phase!=='ACTION_REQUIRED'||s.processor!=='paypal_sandbox'))return false;
+  if(s.captureReady&&(s.phase!=='REVIEW'||s.processor!=='paypal_sandbox'))return false;
   if((s.phase==='CONFIGURE')!==(s.quote===null))return false;
   if(s.quote&&s.quote.currency!==s.website.contract.currency)return false;
   if(!['EXPIRED','CONFIGURE','QUOTED'].includes(s.phase)&&!s.hold)return false;
