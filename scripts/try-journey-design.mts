@@ -84,7 +84,8 @@ async function checkDraft(page,site,files,title){
 
 async function verifyBooking(page,item,date){
   await page.bringToFront();
-  await link(page,'Bookings').click();
+  const sections=page.getByRole('navigation',{name:'Portal sections'});
+  await link(sections,'Bookings').click();
   const list=page.getByTestId('operations-list');
   await shown(list,'1 of 1 bookings');
   assert.equal(new URL(page.url()).pathname,'/bookings');
@@ -102,7 +103,7 @@ async function verifyBooking(page,item,date){
   await shown(popup,'Confirmed');
   await link(popup,'Open booking').click();
   await heading(page,item.reference);
-  await link(page,'Payments').click();
+  await link(sections,'Payments').click();
   await shown(page,'1 of 1 payment records');
   await link(page,'Open payment information for '+item.reference).click();
   await heading(page,'Payment details');
@@ -110,7 +111,7 @@ async function verifyBooking(page,item,date){
   await shown(payment,formatMoney({amount:item.quote.due,currency:'USD'},'en-US','code'));
   await shown(payment,'Simulated provider');
   assert.equal(localMinute(item.start),date+'T17:00');
-  await page.goto(new URL('/embed?service='+item.site.service.id,page.url()).href,{waitUntil:'domcontentloaded'});
+  await page.goto(new URL('/booking-journey?service='+item.site.service.id,page.url()).href,{waitUntil:'domcontentloaded'});
   await checkAvailability(page,item.site,date,6,item.site.service.capacity-6);
   await checkAvailability(page,item.site,date,item.site.service.capacity-5,item.site.service.capacity-6);
   console.log('Owner portal verified the guest reference, contact, payment, and calendar event after reload.',item.reference);
@@ -149,7 +150,7 @@ export async function withDesigner({env,report,site,date,apiOrigin,checkoutOrigi
   const sites=new Map([[site.origin,websiteLocal+'/'+syntheticSites.indexOf(site.origin)]]);
   await ownerBrowser({browser,request,apiOrigin,authOrigin:detailingFixtureIdentityOrigin,ownerOrigin,proof,report,
     login,sites,trialDrafts:true,checkoutOrigin,checkoutLocal,guestLocal:apiLocal,persist:async()=>{}},site,async({page,context})=>{
-    await page.goto(ownerOrigin+'/embed?service='+site.service.id);
+    await page.goto(ownerOrigin+'/booking-journey?service='+site.service.id);
     await heading(page,'Booking Journey Composer');
     if(selfCheck){
       await checkDraft(page,site,files,previewModule.previewTitle);
