@@ -40,7 +40,8 @@ function fixture(){
       expect(url.pathname).toBe('/v2/checkout/orders/'+orderId);
       provider.getCalls++;
       if(provider.mode==='outage')return Response.json({sensitive:'provider'}, {status:503});
-      return Response.json({id:provider.orderId,intent:'CAPTURE',status:provider.status,links:provider.links,
+      return Response.json({id:provider.orderId,intent:'CAPTURE',status:provider.status,
+        links:provider.mode==='post-link-only'?undefined:provider.links,
         purchase_units:[{...provider.unit,payments:{captures:provider.captures}}]});
     }
     expect(init?.method).toBe('POST');
@@ -105,6 +106,36 @@ describe('PayPal sandbox checkout',()=>{
     await expect(api.read(input,'../invalid')).rejects.toThrow(unknown);
     await expect(api.capture(input,'')).rejects.toThrow(unknown);
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('recovers a POST-only approval link after a worker restart without creating a second order',async()=>{
+    const {provider,api,fetchImpl,input}=fixture();
+    provider.mode='post-link-only';
+    const created=await api.create(input);
+    expect(created).toEqual({orderId,state:'CREATED',approvalUrl});
+    const fresh=createJourneyPayPalSandbox({...config,fetchImpl});
+    expect(await fresh.read(input,orderId)).toEqual(created);
+    expect(await fresh.read({...input,deadline:Date.now()-1},orderId)).toEqual({orderId,state:'CREATED'});
+    provider.mode='normal';
+    provider.links=[{...link,rel:'self',href:'https://api-m.sandbox.paypal.com/v2/checkout/orders/'+orderId}];
+    provider.status='CREATED';
+    expect(await fresh.read(input,orderId)).toEqual(created);
+    provider.status='APPROVED';
+    expect(await fresh.read(input,orderId)).toEqual({orderId,state:'APPROVED'});
+    expect(provider.requests.map(r=>r.operation)).toEqual(['create']);
+  });
+
+  it('never repairs an invalid approval link or an unbound order on readback',async()=>{
+    const {provider,api,input}=fixture();
+    await api.create(input);
+    for(const links of [[link,link],[{...link,href:approvalUrl+'&redirect=other'}],[{...link,href:approvalUrl+'2'}],
+      [{...link,method:''}],[{...link,method:'POST'}]]){
+      provider.links=links;
+      await expect(api.read(input,orderId)).rejects.toThrow(unknown);
+    }
+    provider.links=[];
+    provider.unit!.payee.merchant_id='OTHERSELLER01';
+    await expect(api.read(input,orderId)).rejects.toThrow(unknown);
   });
 
   it('rejects redirect manipulation before returning a link',async()=>{

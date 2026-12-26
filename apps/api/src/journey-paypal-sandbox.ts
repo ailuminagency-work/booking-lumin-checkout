@@ -57,13 +57,14 @@ function checked(input:PayPalOrderInput){
   return result.data;
 }
 
+const approvalUrlFor=(orderId:string)=>'https://www.sandbox.paypal.com/checkoutnow?token='+orderId;
 function approval(orderId:string,values:z.infer<typeof links>|undefined){
   const options=values?.filter(link=>link.rel==='approve'||link.rel==='payer-action')??[];
   if(!options.length)return undefined;
   const link=options[0]!;
   // A single exact destination. Never forward provider-controlled redirect parameters.
-  if(options.length!==1||link.method&&link.method!=='GET'||
-    link.href!=='https://www.sandbox.paypal.com/checkoutnow?token='+orderId)return unavailable();
+  if(options.length!==1||(link.method!==undefined&&link.method!=='GET')||
+    link.href!==approvalUrlFor(orderId))return unavailable();
   return link.href;
 }
 
@@ -165,7 +166,13 @@ export function createJourneyPayPalSandbox(config:SandboxConfig){
     async read(input:PayPalOrderInput,orderId:string):Promise<PayPalOrderResult>{
       if(!sandboxId.safeParse(orderId).success)return unavailable();
       const row=checked(input);
-      return (await authorize(row)).get(orderId);
+      const fresh=await (await authorize(row)).get(orderId);
+      // PayPal may only include the approval link on creation. Reconstruct it
+      // for a previously bound order only after GET verifies its full identity,
+      // amount and state. A supplied invalid link is rejected by verified().
+      if(fresh.state==='CREATED'&&!fresh.approvalUrl&&Date.now()<row.deadline)
+        return {...fresh,approvalUrl:approvalUrlFor(fresh.orderId)};
+      return fresh;
     },
     async capture(input:PayPalOrderInput,orderId:string):Promise<PayPalOrderResult>{
       if(!sandboxId.safeParse(orderId).success)return unavailable();
