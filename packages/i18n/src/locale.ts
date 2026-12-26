@@ -37,6 +37,7 @@ export const SUPPORTED_LOCALES: Readonly<Record<string, LocaleInfo>> = Object.fr
   "pt-BR": { tag: "pt-BR", direction: "ltr", displayName: "Portuguese (Brazil)" },
   "de-DE": { tag: "de-DE", direction: "ltr", displayName: "German (Germany)" },
   "fr-FR": { tag: "fr-FR", direction: "ltr", displayName: "French (France)" },
+  "it-IT": { tag: "it-IT", direction: "ltr", displayName: "Italian (Italy)" },
   "ja-JP": { tag: "ja-JP", direction: "ltr", displayName: "Japanese (Japan)" },
   "ar-EG": { tag: "ar-EG", direction: "rtl", displayName: "Arabic (Egypt)" },
   "he-IL": { tag: "he-IL", direction: "rtl", displayName: "Hebrew (Israel)" },

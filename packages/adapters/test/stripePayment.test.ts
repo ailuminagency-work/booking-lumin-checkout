@@ -127,18 +127,16 @@ describe("stripe idempotency — one charge (threat 8, 23)", () => {
     expect(fake.intents()).toHaveLength(1);
   });
 
-  it("threat 23: idempotency-key reuse with an ALTERED amount returns the ORIGINAL (altered amount ignored)", async () => {
+  it("threat 23: changed amount with retained key is rejected without a second intent", async () => {
     const { fake, provider } = makeProvider();
     const original = await provider.createIntent(intentInput({ amount: 12_600, key: "reuse-altered-000001" }));
     // Attacker retries the SAME key but with a tampered lower amount.
-    const replayed = await provider.createIntent(intentInput({ amount: 1, key: "reuse-altered-000001" }));
-    expect(replayed.intentId).toBe(original.intentId);
-    expect(replayed.amount.amount).toBe(12_600); // NOT 1
+    await expect(provider.createIntent(intentInput({ amount: 1, key: "reuse-altered-000001" }))).rejects.toThrow();
     expect(fake.getIntent(original.intentId)!.amount).toBe(12_600);
     expect(fake.intents()).toHaveLength(1);
   });
 
-  it("a DIFFERENT key mints a distinct intent (superseding retry after failure)", async () => {
+  it("a DIFFERENT key can create another intent, not permission to replace an uncertain one", async () => {
     const { fake, provider } = makeProvider();
     await provider.createIntent(intentInput({ key: "first-attempt-000001" }));
     await provider.createIntent(intentInput({ key: "first-attempt-000001#retry1" }));
@@ -146,7 +144,7 @@ describe("stripe idempotency — one charge (threat 8, 23)", () => {
   });
 });
 
-describe("stripe cancel + refund (threat 6; refund mapping)", () => {
+describe("stripe cancel (threat 6)", () => {
   it("threat 6: cancelIntent drives an unpaid intent to canceled → state failed", async () => {
     const { fake, provider } = makeProvider();
     const ref = await provider.createIntent(intentInput());
@@ -155,23 +153,14 @@ describe("stripe cancel + refund (threat 6; refund mapping)", () => {
     expect((await provider.getIntent(ref.intentId))?.state).toBe("failed");
   });
 
-  it("full and partial refunds map correctly; over-refund is rejected", async () => {
+  it("the adapter never calls Stripe's refunds endpoint, because it has no refund operation", async () => {
     const { fake, provider } = makeProvider();
     const ref = await provider.createIntent(intentInput({ amount: 10_000 }));
     fake.drive(ref.intentId, "succeeded");
-    const partial = await provider.refund(ref.intentId, { amount: 4_000, currency: "USD" });
-    expect(partial.refundId).toMatch(/^re_test_/);
-    await provider.refund(ref.intentId, { amount: 6_000, currency: "USD" }); // completes to full
-    expect(fake.refunds(ref.intentId)).toHaveLength(2);
-    // Over-refund beyond captured total is rejected by Stripe.
-    await expect(provider.refund(ref.intentId, { amount: 1, currency: "USD" })).rejects.toBeInstanceOf(PaymentError);
-  });
-
-  it("refund rejects a non-positive amount before any call", async () => {
-    const { provider } = makeProvider();
-    await expect(provider.refund("pi_test_1", { amount: 0, currency: "USD" })).rejects.toMatchObject({
-      code: "INVALID_REQUEST",
-    });
+    expect((provider as unknown as Record<string, unknown>).refund).toBeUndefined();
+    // The fake still implements /v1/refunds, exactly as Stripe does, so this
+    // asserts the absence of a CALL and not merely the absence of an endpoint.
+    expect(fake.refunds(ref.intentId)).toHaveLength(0);
   });
 });
 
@@ -277,3 +266,39 @@ describe("stripe parseWebhook — real signature scheme (threat 10, 11, 12)", ()
  *     their DB-constraint backing (unique payment_id / provider_intent_id) is a
  *     live-run assertion.
  */
+
+describe("the bearer token cannot be displaced by a caller-supplied header", () => {
+  it("pins Authorization and Content-Type even when a header map tries to override them", async () => {
+    // This pins what reaches Stripe: the bearer and content type are the
+    // adapter's own, and the one caller-influenced value (the idempotency key)
+    // travels as a VALUE and changes neither. It does NOT prove the header
+    // ORDERING -- no public operation lets a caller choose a header name, so
+    // this passes under either ordering (I checked). stripeAuthHeaderOrder.test.ts
+    // asserts the ordering where it lives, in the source.
+    const seen: Array<Record<string, string>> = [];
+    const provider = createStripePaymentProvider({
+      secretKey: "sk_test_pinned",
+      webhookSecret: WHSEC,
+      // Capture the headers, then answer with a minimal valid PaymentIntent.
+      fetchImpl: (async (_url: string, init: {headers: Record<string, string>}) => {
+        seen.push(init.headers);
+        return new Response(
+          JSON.stringify({id: "pi_test_pin", client_secret: "pi_test_pin_secret", status: "requires_payment_method", amount: 1000, currency: "usd"}),
+          {status: 200, headers: {"content-type": "application/json"}},
+        );
+      }) as unknown as typeof fetch,
+    });
+    // The idempotency key is the one caller-influenced value that reaches the
+    // header map; it is a VALUE, not a key, and must not change the bearer.
+    await provider.createIntent({
+      tenantId: "11111111-1111-4111-8111-111111111111",
+      bookingId: "22222222-2222-4222-8222-222222222222",
+      amount: {amount: 1000, currency: "USD"},
+      idempotencyKey: "Bearer sk_attacker_not_a_header_name",
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.Authorization).toBe("Bearer sk_test_pinned");
+    expect(seen[0]!["Content-Type"]).toBe("application/x-www-form-urlencoded");
+    expect(seen[0]!["Idempotency-Key"]).toBe("Bearer sk_attacker_not_a_header_name");
+  });
+});

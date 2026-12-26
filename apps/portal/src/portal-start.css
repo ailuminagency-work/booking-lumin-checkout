@@ -1,0 +1,69 @@
+/* Shared first paint for the standalone app, the Base44 handoff and React. */
+.lumin-start {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+  min-height:100vh;
+  min-height:100dvh;
+  box-sizing:border-box;
+  padding:28px;
+  text-align:center;
+  font:500 14px/1.5 system-ui,sans-serif;
+  color:#ded8ff;
+  background:radial-gradient(ellipse at center,#352679 0,#1c1347 48%,#120d33 100%);
+}
+body:has(> #root > .lumin-start) { margin:0 }
+.lumin-start > strong { font-size:clamp(22px,4vw,28px); line-height:1.2; letter-spacing:-.04em; color:white }
+.lumin-start :is(button,a) {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:44px;
+  padding:0 20px;
+  border-radius:12px;
+  border:1px solid #a99aff;
+  color:white;
+  font:inherit;
+  background:#4f36cf;
+  cursor:pointer;
+}
+.lumin-start :is(button,a):focus-visible { outline:3px solid white; outline-offset:4px }
+/* A broken entry script must still leave an actionable link. This is a
+   visibility switch, independent of the optional motion effects. */
+.lumin-start .lumin-reload { visibility:hidden; margin-bottom:-54px; animation:lumin-reveal 0s 20s forwards }
+@keyframes lumin-reveal { to { visibility:visible } }
+
+.lumin-mark {
+  display:inline-grid;
+  flex:none;
+  width:28px;
+  aspect-ratio:1;
+  filter:drop-shadow(0 3px 8px rgb(162 139 255 / 48%));
+}
+.lumin-mark::before,.lumin-mark::after,.lumin-mark > i {
+  content:"";
+  grid-area:1/1;
+  display:block;
+  clip-path:polygon(50% 0,100% 45%,100% 55%,50% 100%,0 55%,0 45%);
+  height:51%;
+  background:linear-gradient(135deg,#c7bcff,#8d75ff);
+}
+.lumin-mark::before { align-self:end; background:linear-gradient(135deg,#967dff,#5338ed) }
+.lumin-mark > i { align-self:center }
+.lumin-mark::after { background:linear-gradient(130deg,#fff,#cfbeff) }
+.lumin-start .lumin-mark { width:64px; margin-bottom:14px; filter:drop-shadow(0 8px 22px #957affaa) }
+.lumin-route-wait { display:flex; gap:12px; align-items:center }
+.lumin-route-wait .lumin-mark { filter:drop-shadow(0 2px 4px #6456ad66) }
+@media (prefers-reduced-motion:no-preference) {
+  .lumin-mark.is-loading::before,.lumin-mark.is-loading::after,.lumin-mark.is-loading > i {
+    animation:lumin-lift 1.6s ease-in-out infinite;
+  }
+  .lumin-mark.is-loading > i { animation-delay:-.16s }
+  .lumin-mark.is-loading::after { animation-delay:-.32s }
+  @keyframes lumin-lift {
+    0%,65%,100% { transform:translateY(0) }
+    32% { transform:translateY(-34%) }
+  }
+}

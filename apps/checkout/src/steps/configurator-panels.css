@@ -1,0 +1,52 @@
+/* Customer blueprint 02 — configure step presentation.
+   Scoped to `.configurator-step`; tenant branding (--accent, --font, radii)
+   still comes from the shell. Only the blocked-answer notice and the compact
+   summary drawer need rules here — the question groups, stepper and summary
+   panel reuse the existing shared classes. */
+
+/* Offering identity under the page title. */
+.configurator-step .eyebrow {
+  margin: 2px 0 6px;
+}
+
+.configurator-step .config-blocked {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+/* The summary is a disclosure so a phone can collapse it; it stays open by
+   default and sits sticky beside the questions from 900px up. */
+.configurator-step .summary-drawer {
+  min-width: 0;
+}
+
+.configurator-step .summary-drawer-toggle {
+  padding: 12px 0;
+  color: var(--accent-strong);
+  font-size: 0.82rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+/* No focus-visible override here: the shell's dark ring (customer-blueprints.css,
+   7:1 on white) applies. The accent ring was 2:1 on this surface. */
+
+.configurator-step .summary-drawer[open] > .summary-drawer-toggle {
+  padding-bottom: 10px;
+}
+
+@media (max-width: 599px) {
+  .configurator-step .summary-drawer-toggle {
+    min-height: 44px;
+    padding: 10px 0;
+  }
+}
+
+@media (min-width: 900px) {
+  .configurator-step .summary-drawer-toggle {
+    padding-top: 0;
+  }
+}

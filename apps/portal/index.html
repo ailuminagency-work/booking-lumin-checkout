@@ -4,9 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Booking Lumin Portal</title>
+    <link rel="stylesheet" href="/src/portal-start.css" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Present even if the JS graph fails before React can mount. -->
+      <div class="lumin-start">
+        <span class="lumin-mark is-loading" aria-hidden="true"><i></i></span>
+        <strong>Booking Lumin</strong>
+        <span role="status" aria-live="polite">Opening portal…</span>
+        <a class="lumin-reload" href="">Reload portal</a>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

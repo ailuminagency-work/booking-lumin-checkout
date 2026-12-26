@@ -1,90 +1,186 @@
-import { useState, type ReactNode } from "react";
-import { NavLink } from "react-router-dom";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { getTenant } from "../data/api";
 import { usePortal } from "./PortalProvider";
+import { PortalIcon } from "./icons";
+import { LuminMark } from "./PortalStart";
+import "./portal-entry-navigation.css";
+import "./portal-shell.css";
 
-export const NAV_ITEMS = [
-  { to: "/", label: "Dashboard", glyph: "▦", end: true },
-  { to: "/bookings", label: "Bookings", glyph: "🗓" },
-  { to: "/calendar", label: "Calendar", glyph: "◷" },
-  { to: "/workers", label: "Workers", glyph: "♙" },
-  { to: "/customers", label: "Customers", glyph: "☺" },
-  { to: "/services", label: "Services", glyph: "✦" },
-  { to: "/pricing", label: "Pricing", glyph: "$" },
-  { to: "/invoices", label: "Invoices", glyph: "▤" },
-  { to: "/embed", label: "Embed Builder", glyph: "▣" },
-  { to: "/media", label: "Media", glyph: "▨" },
-  { to: "/integrations", label: "Integrations", glyph: "⇄" },
-  { to: "/settings", label: "Settings", glyph: "⚙" },
-] as const;
+export { PortalIcon };
 
-/** Presentation only: connected mode never reads the demo tenant store. */
-export function PortalShell({ children, tenantName, roleLabel, mode }: {
-  children: ReactNode; tenantName: string; roleLabel?: string; mode: "demo" | "connected";
-}) {
-  const [navOpen, setNavOpen] = useState(false);
+interface NavItem {
+  to: string;
+  label: string;
+  glyph: string;
+  end?: boolean;
+  /** Workspace screens the demo portal offers but the connected shell owns elsewhere. */
+  demo?: boolean;
+  /** Sidebar section this item belongs to; the heading is shown before the first visible item of a section. */
+  group: string;
+}
 
-  return (
-    <div className="shell">
-      <a className="skip-link" href="#main-content">
-        Skip to content
-      </a>
-      <header className="topbar">
-        <button
-          type="button"
-          className="nav-toggle"
-          aria-expanded={navOpen}
-          aria-controls="portal-nav"
-          onClick={() => setNavOpen((v) => !v)}
-        >
-          <span aria-hidden="true">☰</span> Menu
-        </button>
-        <span className="topbar-brand">Booking Lumin</span>
-        <span className="topbar-tenant">{tenantName}</span>
-      </header>
-      <div className="shell-body">
-        <nav id="portal-nav" className={`sidebar ${navOpen ? "open" : ""}`} aria-label="Portal sections">
-          <div className="sidebar-brand" aria-hidden="true">
-            <span className="sidebar-logo">BL</span>
-            <span className="sidebar-brand-text">
-              Booking Lumin
-              <small>Business Portal</small>
-            </span>
-          </div>
-          <ul>
-            {NAV_ITEMS.map((item) => (
-              <li key={item.to}>
-                <NavLink
-                  to={item.to}
-                  end={"end" in item ? item.end : false}
-                  className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
-                  onClick={() => setNavOpen(false)}
-                >
-                  <span className="nav-glyph" aria-hidden="true">
-                    {item.glyph}
-                  </span>
-                  {item.label}
-                </NavLink>
-              </li>
-            ))}
-          </ul>
-          <div className="sidebar-footer">
-            <span className="role-badge">{roleLabel ?? "Signed out"}</span>
-            <span className="sidebar-tenant">{tenantName}</span>
-          </div>
-        </nav>
-        <main id="main-content" className="content">
-          <p className="note-banner" role="note">{mode === "demo" ? "Demo workspace — sample data stays in this app and is not synchronized." : "Connected workspace — available records come from the business database. Payments and external providers remain inactive."}</p>
-          {children}
-        </main>
-      </div>
-    </div>
+export const NAV_ITEMS: readonly NavItem[] = [
+  { to: "/", label: "Dashboard", glyph: "dashboard", end: true, group: "Workspace" },
+  { to: "/calendar", label: "Calendar", glyph: "calendar", end: true, demo: true, group: "Workspace" },
+  { to: "/bookings", label: "Bookings", glyph: "bookings", group: "Workspace" },
+  { to: "/customers", label: "Customers", glyph: "customers", demo: true, group: "Workspace" },
+  { to: "/leads", label: "Leads", glyph: "leads", demo: true, group: "Workspace" },
+  { to: "/embed", label: "Booking Form", glyph: "form", group: "Business" },
+  { to: "/services", label: "Services", glyph: "services", group: "Business" },
+  { to: "/services/resources", label: "Resources", glyph: "resources", demo: true, group: "Business" },
+  { to: "/workers", label: "Workforce", glyph: "workforce", demo: true, group: "Business" },
+  { to: "/booking-journey", label: "Booking Journey", glyph: "journey", demo: true, group: "Business" },
+  { to: "/calendar/availability", label: "Availability", glyph: "calendar", demo: true, group: "Business" },
+  { to: "/media", label: "Media", glyph: "media", demo: true, group: "Business" },
+  { to: "/payments", label: "Payments", glyph: "payments", demo: true, group: "Management" },
+  { to: "/documents", label: "Documents", glyph: "documents", demo: true, group: "Management" },
+  { to: "/communications", label: "Communications", glyph: "communications", demo: true, group: "Management" },
+  { to: "/analytics", label: "Analytics", glyph: "analytics", demo: true, group: "Management" },
+  { to: "/integrations", label: "Integrations", glyph: "integrations", demo: true, group: "Management" },
+  { to: "/settings", label: "Settings", glyph: "settings", group: "Management" },
+  { to: "/operator", label: "Operator AI", glyph: "sparkles", demo: true, group: "Management" },
+];
+
+export type ConnectedNavigationCapabilities = {
+  inventory?: boolean;
+  calendar?: boolean;
+  journey?: boolean;
+  operations?: boolean;
+  integrations?: boolean;
+};
+
+/** Connected destinations are derived from the same capability gates as the routes. */
+function visibleNavigation(mode: "demo"|"connected", capabilities: ConnectedNavigationCapabilities, payments: boolean) {
+  if(mode === "demo") return NAV_ITEMS;
+  return NAV_ITEMS.filter(item => !item.demo ||
+    (item.to === "/payments" && payments) ||
+    (item.to === "/services/resources" && capabilities.inventory) ||
+    (["/calendar", "/calendar/availability"].includes(item.to) && capabilities.calendar) ||
+    (["/customers", "/leads"].includes(item.to) && capabilities.operations) ||
+    (item.to === "/integrations" && capabilities.integrations) ||
+    (item.to === "/booking-journey" && capabilities.journey)
   );
 }
 
+/** Where a sidebar item leads in the connected workspace when its screen lives under another path there. */
+const CONNECTED_TARGETS: Readonly<Record<string, string>> = { "/integrations": "/settings/integrations" };
 
-export function Layout({children}: {children: ReactNode}) {
-  const {ctx, store} = usePortal();
-  const tenant = getTenant(ctx, store);
-  return <PortalShell tenantName={tenant.name} roleLabel={ctx.role === "BUSINESS_OWNER" ? "Owner" : "Staff"} mode="demo">{children}</PortalShell>;
+/**
+ * Other addresses of a sidebar item's screen in the connected workspace. The calendar's own links open the availability
+ * screen at /settings/availability; whenever the Availability item is shown, it is the current item there, as at its
+ * own address.
+ */
+const CONNECTED_ALIASES: Readonly<Record<string, string>> = { "/settings/availability": "/calendar/availability" };
+
+/** The one current sidebar item: the longest destination that contains the current path. */
+function currentDestination(path: string, items: ReadonlyArray<{ target: string; end: boolean }>) {
+  let current: string | undefined;
+  for (const { target, end } of items) {
+    const matches = path === target || (!end && target !== "/" && path.startsWith(target + "/"));
+    if (matches && (current === undefined || target.length > current.length)) current = target;
+  }
+  return current;
 }
+
+/** Presentation only: connected mode never reads the demo tenant store. */
+export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false,showNavigation=true,showPayments=false,connectedDestinations=[],connectedCapabilities={}}:{
+  children:ReactNode; tenantName:string; roleLabel?:string; mode:"demo"|"connected"; sessionBar?:boolean; showNavigation?:boolean; showPayments?:boolean;
+  /** Sidebar paths whose connected screen is live for this business and role. Nothing is listed that would open "not available". */
+  connectedDestinations?:readonly string[];
+  /** Capability gates derived from the same staging flags as the routes. */
+  connectedCapabilities?:ConnectedNavigationCapabilities
+}) {
+  const [navOpen, setNavOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const masthead = useRef<HTMLElement>(null);
+  const path = useLocation().pathname;
+  useEffect(() => {
+    if (!navOpen) return;
+    function dismissOutside(event: Event) {
+      if (event.target instanceof Node && !masthead.current?.contains(event.target)) setNavOpen(false);
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("focusin", dismissOutside);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("focusin", dismissOutside);
+    };
+  }, [navOpen]);
+  // A screen enters the sidebar either because the workspace lists its path in `connectedDestinations`, or because
+  // its capability gate is live. A listed destination keeps the address its screen answers at in the connected
+  // workspace (Integrations opens the settings screen); a capability-gated item keeps its own address and the label
+  // its gate gives it, as the capability-gated sidebar has always shown it.
+  const gatedItems = visibleNavigation(mode, connectedCapabilities, showPayments);
+  const gated = new Set(mode === "connected" ? gatedItems.map(item => item.to) : []);
+  const items = NAV_ITEMS
+    .filter(item => mode === "demo" || !item.demo || (showPayments && item.to === "/payments")
+      || connectedDestinations.includes(item.to) || gated.has(item.to))
+    .map(item => {
+      const viaGate = gated.has(item.to);
+      const shown = item;
+      const target = mode !== "connected" ? item.to : viaGate ? item.to : CONNECTED_TARGETS[item.to] ?? item.to;
+      return { ...shown, end: shown.end ?? false, target };
+    });
+  const screen = path.replace(/\/+$/, "") || "/";
+  const alias = mode === "connected" ? CONNECTED_ALIASES[screen] : undefined;
+  const current = currentDestination(alias !== undefined && items.some(item => item.target === alias) ? alias : screen, items);
+  function closeNavigation() {
+    setNavOpen(false);
+    toggle.current?.focus();
+  }
+  function navigateFromDrawer() {
+    if (!navOpen) return;
+    setNavOpen(false);
+    requestAnimationFrame(() => document.getElementById("main-content")?.focus());
+  }
+  function toggleNavigation() {
+    setNavOpen(!navOpen);
+    if (!navOpen) requestAnimationFrame(() => {
+      if (toggle.current?.getAttribute("aria-expanded") === "true") {
+        document.querySelector<HTMLAnchorElement>("#portal-nav a")?.focus();
+      }
+    });
+  }
+  return <div className={showNavigation ? "booking-studio" : "booking-studio portal-entry"}>
+    <a className="skip-link" href="#main-content">Skip to content</a>
+    <div className="portal-frame">
+      {showNavigation && <header ref={masthead} className="portal-masthead">
+        <div className="portal-brand"><LuminMark /> <span>Booking Lumin<sup>®</sup></span></div>
+        <button ref={toggle} type="button" className="nav-toggle" aria-expanded={navOpen}
+          aria-label="Menu" aria-controls="portal-nav" onClick={toggleNavigation}>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d={navOpen ? "M6 6l12 12M6 18L18 6" : "M4 6h16M4 12h16M4 18h16"} />
+          </svg>
+        </button>
+        <nav id="portal-nav" className={navOpen ? "portal-primary open" : "portal-primary"}
+          aria-label="Portal sections" onKeyDown={event => {if(event.key === "Escape") closeNavigation();}}>
+          <button type="button" className="nav-close" onClick={closeNavigation}>Close menu <span aria-hidden="true">×</span></button>
+          <ul>{items.flatMap((item, i) => {
+            const group = item.group !== items[i - 1]?.group ? item.group : undefined;
+            const active = item.target === current;
+            const link = <li key={item.to}><Link to={item.target} aria-current={active ? "page" : undefined}
+            onClick={navigateFromDrawer} title={mode === "demo" ? item.label : undefined}
+            className={active ? "nav-link active" : "nav-link"}>
+            <PortalIcon name={item.glyph}/><span>{mode === "connected" && item.to === "/" ? "Home" : item.label}</span>
+          </Link></li>;
+            return group ? [<li key={"g-" + group} className="nav-group" aria-hidden="true">{group}</li>, link] : [link];
+          })}</ul>
+        </nav>
+        <div className="portal-account">
+          <span className="portal-account-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg></span>
+          <span className="portal-account-label"><strong title={tenantName}>{tenantName}</strong><small>{roleLabel ?? "Signed out"}</small></span>
+        </div>
+      </header>}
+      <main id="main-content" className="content" tabIndex={-1} data-route={path}>
+        {showNavigation && !(mode === "connected" && sessionBar) && <div className="workspace-context">
+          <span className="workspace-mode">{mode === "demo" ? "Demo" : "Connected workspace"}</span>
+          {mode === "demo" && <p className="workspace-notice" role="note">Demo workspace  -  sample data stays in this app and is not synchronized.</p>}
+        </div>}
+        {children}
+      </main>
+    </div>
+  </div>;
+}
+
+export function Layout({children}:{children:ReactNode}){const {ctx,store}=usePortal();const tenant=getTenant(ctx,store);return <PortalShell tenantName={tenant.name} roleLabel={ctx.role==='BUSINESS_OWNER'?'Owner':'Staff'} mode="demo">{children}</PortalShell>;}

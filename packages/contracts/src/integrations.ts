@@ -16,7 +16,7 @@ export const IntegrationKind = z.enum(["payment", "calendar", "notification", "w
 export type IntegrationKind = z.infer<typeof IntegrationKind>;
 
 export const IntegrationConnection = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   tenantId: TenantId,
   kind: IntegrationKind,
   provider: z.string(),

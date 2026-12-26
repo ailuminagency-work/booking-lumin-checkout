@@ -1,0 +1,83 @@
+.owner-inventory .catalog-body{margin-bottom:1.25rem}
+.owner-inventory .inventory-quick-access{display:flex;gap:12px;flex-wrap:wrap;padding:8px 0 0}
+.owner-inventory .is-maintenance{background:#ffefba;color:#66420a}
+.owner-inventory .inventory-existing>section:not(.owner-catalog) :is(h2,h3,label){color:var(--ops-text)}
+.owner-inventory .catalog-heading [aria-disabled=true]{opacity:.65;cursor:wait}
+.owner-inventory .catalog-body a{color:var(--catalog-ink);font-weight:660;display:inline-flex;align-items:center;min-height:44px}
+.owner-inventory nav.catalog-heading{justify-content:flex-start;gap:.35rem;padding:.65rem}
+.owner-inventory nav a{border-radius:var(--ops-pill);padding:0 1rem;text-decoration:none;font-size:.875rem}
+.owner-inventory nav a[aria-current=page]{background:var(--ops-ink);color:var(--ops-paper)}
+.owner-inventory :is(a,button,input,select):focus-visible{outline:3px solid var(--ops-focus);outline-offset:2px}
+.owner-inventory .inventory-primary{background:var(--ops-accent);border-color:var(--ops-ink);color:var(--ops-ink)}
+.owner-inventory .inventory-primary:not(:disabled):hover{background:var(--ops-ink);color:var(--ops-paper)}
+.owner-inventory .inventory-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;padding:1.15rem clamp(.9rem,2.5vw,1.5rem);border-top:1px solid var(--catalog-line);color:var(--catalog-ink);background:transparent}
+.owner-inventory .inventory-row>div:first-child{flex:1 1 20rem;min-width:0}
+.owner-inventory .inventory-row p,.owner-inventory .inventory-detail p{color:var(--catalog-quiet);line-height:1.5;font-size:.9rem;margin:.35rem 0}
+.owner-inventory .inventory-detail{margin:1rem 0}
+.owner-inventory .inventory-detail h3{margin-top:1rem}
+.owner-inventory .inventory-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
+.owner-inventory .inventory-editor{display:block;color:var(--catalog-ink);padding:1.25rem clamp(.9rem,2.5vw,1.5rem);margin:0}
+.owner-inventory .inventory-editor fieldset{min-inline-size:0;min-width:0;margin:0;padding:0;border:0}
+.owner-inventory .inventory-editor legend{font-weight:700;padding:0;margin:0 0 .75rem}
+.owner-inventory .inventory-editor label{min-width:0;font-weight:600;display:grid;gap:.35rem;margin-bottom:.6rem}
+.owner-inventory .inventory-editor input,.owner-inventory .inventory-editor select{font-size:1rem;min-width:0;width:100%;font-weight:450;color:var(--catalog-ink)}
+.owner-inventory .inventory-editor .inventory-box{display:flex;gap:.6rem;align-items:center;min-height:44px}
+.owner-inventory .inventory-editor input[type=checkbox]{min-height:20px;width:20px;height:20px;accent-color:var(--ops-ink)}
+.owner-inventory .inventory-editor .inventory-fields,.owner-inventory .inventory-line{margin:1rem 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));align-items:end;gap:.75rem;padding:.75rem 0;border-top:1px solid var(--catalog-line)}
+.owner-inventory .inventory-line,.owner-inventory .inventory-span{grid-column:1/-1;min-width:0;margin:0}
+.owner-inventory .inventory-fields p{font-size:.85rem;color:var(--catalog-quiet);align-self:center}
+.owner-inventory .inventory-editor .inventory-actions{border-top:1px solid var(--catalog-line);padding-top:1rem}
+.owner-inventory [role=alert],.owner-inventory [role=alert] p{color:#92202d}
+.owner-inventory .catalog-message[role=status]{font-weight:650;color:var(--ops-ink)}
+.owner-inventory .owner-catalog{--catalog-ink:var(--ops-ink);--catalog-line:var(--ops-paper-line);--catalog-quiet:var(--ops-soft-ink)}
+.owner-inventory .owner-catalog>h2{color:var(--ops-text);margin:1.5rem 0 .6rem}
+@media(max-width:560px){
+  .owner-inventory nav.catalog-heading{gap:.2rem;justify-content:space-between}
+  .owner-inventory nav a{padding:0 .45rem;font-size:.8rem}
+  .owner-inventory .inventory-actions button{flex:1 1 auto}
+  .owner-inventory .inventory-actions{width:100%}
+}
+/* Offering editor workspace: scoped section navigation, sticky save bar and a
+   readiness checklist that reports only the last saved record. */
+.owner-inventory .inventory-editor-workspace{display:grid;grid-template-columns:minmax(0,2fr) minmax(14rem,1fr);gap:1.25rem;align-items:start;padding:1.25rem clamp(.9rem,2.5vw,1.5rem)}
+.owner-inventory .inventory-editor-workspace .inventory-editor{padding:0}
+.owner-inventory .inventory-sections{display:flex;gap:.4rem;flex-wrap:wrap;border-bottom:1px solid var(--catalog-line);padding-bottom:.7rem;margin-bottom:.9rem}
+.owner-inventory .inventory-sections button{border-radius:2rem;background:transparent;font-size:.82rem}
+.owner-inventory .inventory-sections button[aria-current]{background:var(--ops-accent);color:#fff}
+/* A section takes focus when the owner jumps to it. Keep the ring clear of its fields. */
+.owner-inventory .inventory-editor [tabindex="-1"]:focus-visible{outline:3px solid var(--ops-focus);outline-offset:3px}
+.owner-inventory .inventory-general{display:grid;gap:.6rem}
+.owner-inventory .inventory-editor-workspace .inventory-editor .inventory-actions{position:sticky;bottom:0;background:var(--ops-paper);margin-top:1rem;padding:.85rem 0}
+/* Keyboard focus must never land under the sticky save bar. When the browser scrolls a focused editor control
+   into view it keeps the bar's height clear below it, plus room for the control's own focus ring. The bar is its
+   buttons (44px, or one and a half lines of enlarged .875rem text with padding and border), its padding and its top
+   border. The bar's own buttons are always visible and need no margin. */
+.owner-inventory .inventory-editor-workspace .inventory-editor{container:inventory-editor/inline-size;--inventory-bar-height:calc(max(44px,2.3125rem + 2px) + 1.7rem + 1px)}
+.owner-inventory .inventory-editor-workspace .inventory-editor :is(a,button,input,select,textarea,[tabindex]){scroll-margin-bottom:calc(var(--inventory-bar-height) + 10px)}
+.owner-inventory .inventory-editor-workspace .inventory-editor .inventory-actions :is(a,button){scroll-margin-bottom:0}
+/* The bar's two buttons need about 13.9rem to share one row. Where enlarged text leaves the editor narrower than
+   that, a wrapped bar would cover much of the screen, so it stays at the end of the form instead. */
+@container inventory-editor (max-width:15rem){
+  .owner-inventory .inventory-editor-workspace .inventory-editor .inventory-actions{position:static}
+  .owner-inventory .inventory-editor-workspace .inventory-editor :is(a,button,input,select,textarea,[tabindex]),
+  .owner-inventory .inventory-editor-workspace .inventory-editor .inventory-actions :is(a,button){scroll-margin-bottom:10px}
+}
+.owner-inventory .inventory-readiness{position:sticky;top:1rem;border:1px solid var(--catalog-line);border-radius:.85rem;background:var(--ops-paper);padding:1rem;display:grid;gap:.6rem;align-content:start}
+.owner-inventory .inventory-readiness h2{margin:0;font-size:1rem}
+.owner-inventory .inventory-readiness>p{margin:0;color:var(--catalog-quiet);font-size:.8rem;line-height:1.45}
+.owner-inventory .inventory-readiness ul{list-style:none;margin:0;padding:0;display:grid;gap:.55rem}
+.owner-inventory .inventory-readiness li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.5rem;align-items:start;color:var(--catalog-ink)}
+.owner-inventory .inventory-readiness li::before{content:'✓';grid-column:1;flex:none;width:1.25rem;height:1.25rem;display:inline-grid;place-items:center;border-radius:50%;font-size:.7rem;font-weight:750}
+.owner-inventory .inventory-readiness li[data-state=ready]::before{background:#e8f7ed;color:#187a43}
+.owner-inventory .inventory-readiness li[data-state=attention]::before{content:'!';background:#fdebe9;color:#b42318}
+.owner-inventory .inventory-readiness li[data-state=pending]::before{content:'·';background:#efedf2;color:#544f60}
+.owner-inventory .inventory-readiness li strong{display:block;font-size:.85rem}
+.owner-inventory .inventory-readiness li span{display:block;grid-column:2;color:var(--catalog-quiet);font-size:.78rem;line-height:1.4}
+.owner-inventory .inventory-detail-view{padding:1.25rem clamp(.9rem,2.5vw,1.5rem)}
+.owner-inventory .inventory-detail-view>a{display:inline-flex;min-height:44px;align-items:center;font-weight:650}
+.owner-inventory .inventory-detail-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(14rem,1fr);gap:1.25rem;align-items:start}
+.owner-inventory .inventory-boundary{color:var(--catalog-quiet);font-size:.85rem;line-height:1.5;margin:1.1rem 0 0;border-top:1px solid var(--catalog-line);padding-top:.9rem}
+@media(max-width:900px){
+  .owner-inventory .inventory-editor-workspace,.owner-inventory .inventory-detail-grid{grid-template-columns:minmax(0,1fr)}
+  .owner-inventory .inventory-readiness{position:static}
+}

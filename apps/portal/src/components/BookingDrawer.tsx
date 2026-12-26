@@ -1,13 +1,21 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
+import { wallMinute } from "../connected/calendar-time";
 import { formatMoney } from "@lumin/contracts";
+import type { BookingState } from "@lumin/contracts";
 import {
   getBooking,
   getBookingHistory,
+  listCustomers,
   getService,
+  getTenant,
   legalNextStates,
   transitionBooking,
 } from "../data/api";
+import { fmtDateTime, fmtSlot } from "../data/i18n";
 import { usePortal } from "./PortalProvider";
-import { STATE_LABELS, StateBadge, formatInstant, formatSlot } from "./ui";
+import { STATE_LABELS, StateBadge } from "./ui";
+import { useDrawerFocus } from "./useDrawerFocus";
 
 /**
  * Booking detail: full price breakdown, state history, and action buttons
@@ -16,14 +24,48 @@ import { STATE_LABELS, StateBadge, formatInstant, formatSlot } from "./ui";
  */
 export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClose: () => void }) {
   const { ctx, store } = usePortal();
+  const routed = useInRouterContext();
+  const [pending, setPending] = useState<BookingState | null>(null);
+  // A confirmation is asked about one booking only. If this drawer is given
+  // another booking, the question is dropped before anything is rendered, so it
+  // can never be shown for, or applied to, a booking it was not asked about.
+  const [askedAbout, setAskedAbout] = useState(bookingId);
+  if (askedAbout !== bookingId) {
+    setAskedAbout(bookingId);
+    setPending(null);
+  }
+  const drawerRef = useDrawerFocus(onClose);
+  // Answering the confirmation removes the button that had focus. Focus then
+  // goes back to the button that asked (dismissed) or to the drawer (confirmed).
+  const focusAfterAnswer = useRef<BookingState | "drawer" | null>(null);
+  useLayoutEffect(() => {
+    const target = focusAfterAnswer.current;
+    focusAfterAnswer.current = null;
+    const drawer = drawerRef.current;
+    if (!target || !drawer) return;
+    const asker =
+      target === "drawer" ? null : drawer.querySelector<HTMLElement>(`[data-transition-to="${target}"]`);
+    if (asker) asker.focus();
+    else drawer.focus({ preventScroll: true });
+  }, [pending, drawerRef]);
+  const tenant = getTenant(ctx, store);
   const booking = getBooking(ctx, bookingId, store);
   if (!booking) return null;
   const service = getService(ctx, booking.selection.serviceId, store);
   const history = getBookingHistory(ctx, bookingId, store);
   const nextStates = legalNextStates(booking.state);
+  const customers = listCustomers(ctx, store).filter(c => c.details.email === booking.customer.email);
+  const customer = customers.length === 1 ? customers[0] : undefined;
 
   return (
-    <aside className="drawer" role="dialog" aria-modal="false" aria-label={`Booking ${booking.reference}`}>
+    <aside
+      className="drawer"
+      role="dialog"
+      aria-modal="false"
+      aria-label={`Booking ${booking.reference}`}
+      tabIndex={-1}
+      ref={drawerRef}
+    >
       <div className="drawer-header">
         <div>
           <h2 className="drawer-title">{booking.reference}</h2>
@@ -34,6 +76,12 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
         </button>
       </div>
 
+      {routed && <nav aria-label="Related records" className="owner-shortcuts">
+        {customer && <Link to={`/customers/${encodeURIComponent(customer.id)}`}>Customer history</Link>}
+        {service && <Link to={`/services/${encodeURIComponent(service.id)}`}>Service details</Link>}
+        <Link to={`/calendar?date=${wallMinute(booking.slotStart, tenant.timezone).slice(0,10)}`}>View day</Link>
+        {booking.paymentId && <Link to={`/payments/${encodeURIComponent(booking.paymentId)}`}>Payment details</Link>}
+      </nav>}
       <dl className="drawer-meta">
         <div>
           <dt>Customer</dt>
@@ -49,11 +97,11 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
         </div>
         <div>
           <dt>Slot</dt>
-          <dd>{formatSlot(booking.slotStart, booking.slotEnd)}</dd>
+          <dd>{fmtSlot(tenant, booking.slotStart, booking.slotEnd)}</dd>
         </div>
         <div>
           <dt>Created</dt>
-          <dd>{formatInstant(booking.createdAt)}</dd>
+          <dd>{fmtDateTime(tenant, booking.createdAt)}</dd>
         </div>
       </dl>
 
@@ -122,7 +170,7 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
                 <span className="history-states">
                   {STATE_LABELS[h.from]} → {STATE_LABELS[h.to]}
                 </span>
-                <span className="muted">{formatInstant(h.at)}</span>
+                <span className="muted">{fmtDateTime(tenant, h.at)}</span>
                 {h.reason ? <span className="history-reason">{h.reason}</span> : null}
               </li>
             ))}
@@ -134,15 +182,47 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
         <h3 id={`bd-actions-${booking.id}`}>Actions</h3>
         {nextStates.length === 0 ? (
           <p className="muted">No manual actions are available. Payment states are managed by the payment system.</p>
+        ) : pending ? (
+          <div className="confirm-panel" role="alert">
+            <p className="confirm-question">
+              Mark {booking.reference} as {STATE_LABELS[pending].toLowerCase()}? This can’t be undone.
+            </p>
+            <div className="action-row">
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-confirm-transition
+                onClick={() => {
+                  transitionBooking(ctx, booking.id, pending, "Portal action", store);
+                  focusAfterAnswer.current = "drawer";
+                  setPending(null);
+                }}
+              >
+                Yes, mark {STATE_LABELS[pending].toLowerCase()}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                // The safe answer takes focus, so holding Enter cannot change a booking by accident.
+                autoFocus
+                onClick={() => {
+                  focusAfterAnswer.current = pending;
+                  setPending(null);
+                }}
+              >
+                Keep as is
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="action-row" data-testid="transition-actions">
             {nextStates.map((to) => (
               <button
                 key={to}
                 type="button"
-                className={`btn ${to === "confirmed" || to === "completed" ? "btn-primary" : "btn-secondary"}`}
+                className="btn btn-secondary"
                 data-transition-to={to}
-                onClick={() => transitionBooking(ctx, booking.id, to, "Portal action", store)}
+                onClick={() => setPending(to)}
               >
                 Mark {STATE_LABELS[to].toLowerCase()}
               </button>

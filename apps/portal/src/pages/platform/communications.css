@@ -1,0 +1,29 @@
+/* Owner 22 — Communications. Scoped to .owp so the shared owner workspace
+   styles used by other platform screens stay untouched. */
+
+/* The grid already spaces its columns; avoid a double gap between panels. */
+.comms .owp-grid > div > .lx-panel + .lx-panel { margin-top: 0; }
+.comms [role="tabpanel"][hidden] { display: none; }
+
+.comms-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.comms-legend li { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border: 1px solid #e4e4f1; border-radius: 10px; min-width: 0; }
+.comms-legend li > span:not(.lx-pill) { flex: 1 1 14ch; min-width: 0; }
+.comms-legend strong { display: block; font-size: 0.85rem; color: #1b1747; }
+.comms-legend small { display: block; margin-top: 2px; color: #60617b; font-size: 0.8rem; line-height: 1.5; overflow-wrap: anywhere; }
+
+.comms-events .owp-filters { margin-bottom: 10px; }
+.comms-events .lx-table { margin-top: 2px; }
+.comms-events .lx-cell-main small code { font-size: 0.72rem; color: #5f6389; }
+/* Words stay whole: an event name, its code, a booking reference or a time breaks only at a space or punctuation,
+   and a table wider than its panel scrolls inside its own frame. The code moves under the name when both do not
+   fit on one line, so the column is never wider than its longest word or code. */
+.comms-events td { overflow-wrap: normal; }
+.comms-events .lx-cell-main { flex-wrap: wrap; row-gap: 2px; }
+
+.comms-providers .lx-row-main small { display: block; }
+
+@container (max-width: 480px) {
+  .comms-legend li { align-items: flex-start; }
+  .comms-legend li .lx-pill { order: 2; }
+}

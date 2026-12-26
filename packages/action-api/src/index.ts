@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { TenantRole, BookingState } from "@lumin/contracts";
 
-const Id = z.string().uuid();
+const Id = z.string().guid();
 const Version = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const Instant = z.string().datetime({ offset: true }).refine(s => Number.isFinite(Date.parse(s)));
 const interval = { startsAt: Instant, endsAt: Instant };
@@ -17,6 +17,7 @@ export const ActionRequest = z.discriminatedUnion("action", [
 ]);
 export type ActionRequest = z.infer<typeof ActionRequest>;
 export type ActionName = ActionRequest["action"];
+const actionNames = ActionRequest.options.map(option => option.shape.action.value);
 
 /** Verified fresh server context only. A matching schema is not authentication. */
 export const VerifiedActor = z.discriminatedUnion("kind", [
@@ -34,7 +35,9 @@ const BookingResult = z.object({ bookingId: Id, version: Version, state: Booking
 const AvailabilityResult = z.object({ offers: z.array(z.object(interval).strict().refine(validInterval)).max(200), expiresAt: Instant }).strict();
 const MutationResult = z.object({ bookingId: Id, version: Version }).strict();
 export type ActionResult = z.infer<typeof BookingResult> | z.infer<typeof AvailabilityResult> | z.infer<typeof MutationResult>;
-export type ActionResponse = { ok: true; requestId: string; result: ActionResult } | { ok: false; code: ErrorCode };
+type ActionFailure = { ok: false; code: ErrorCode };
+export type ActionResponse = { ok: true; requestId: string; result: ActionResult } | ActionFailure;
+export type ActionDiscoveryResponse = { ok: true; configuredActions: readonly ActionName[] } | ActionFailure;
 export type Handler<K extends ActionName> = (context: { readonly actor: Readonly<MemberActor>; readonly request: Extract<ActionRequest, { action: K }> }) => Promise<unknown>;
 export type ActionHandlers = { [K in ActionName]?: Handler<K> };
 export interface ActionApiDependencies {
@@ -45,30 +48,60 @@ export interface ActionApiDependencies {
   /** Trusted server clock, injected only for deterministic tests. */
   now?: () => number;
 }
-const fail = (code: ErrorCode): ActionResponse => ({ ok: false, code });
+const fail = (code: ErrorCode): ActionFailure => ({ ok: false, code });
+const validCredential = (credential: unknown): credential is string =>
+  typeof credential === "string" && credential.length > 0 && credential.length <= 8192;
 
-/** Framework-neutral boundary. Accepts bounded JSON text, not client actor objects.
+/** Conservative initial policy: staff may read, only owners may request mutations. */
+function mayRequestAction(actor: MemberActor, action: ActionName): boolean {
+  return actor.role === "BUSINESS_OWNER" || action === "getBooking" || action === "findAvailability";
+}
+
+/** Framework-neutral boundary. Dispatch accepts bounded JSON text, not client actor objects.
  * Domain handlers remain authoritative and must use caller-scoped RLS/transactions.
  */
 export function createActionApi(dependencies: ActionApiDependencies = {}) {
   const authenticate = dependencies.authenticate;
   const handlers = { ...dependencies.handlers };
   const now = dependencies.now ?? Date.now;
+  const configuredActions = actionNames.filter(action => Object.hasOwn(handlers, action) && typeof handlers[action] === "function");
+
+  async function verifyMember(credential: string, tenantId: string): Promise<{ ok: true; actor: MemberActor } | ActionFailure> {
+    let actor: VerifiedActor;
+    try {
+      actor = VerifiedActor.parse(await authenticate?.(credential));
+      const verifiedAt = now();
+      if (!Number.isFinite(verifiedAt) || Date.parse(actor.expiresAt) <= verifiedAt) return fail("UNAUTHENTICATED");
+    } catch { return fail("UNAUTHENTICATED"); }
+    if (actor.tenantId !== tenantId || actor.kind !== "member") return fail("FORBIDDEN");
+    return { ok: true, actor };
+  }
+
   return {
+    /** List configured handlers a verified tenant member may request. This
+     * does not run handlers or establish their health, permissions for a
+     * particular record, or the outcome of a future dispatch.
+     */
+    async discover(credential: unknown, tenantId: unknown): Promise<ActionDiscoveryResponse> {
+      if (!authenticate || !validCredential(credential)) return fail("UNAUTHENTICATED");
+      const tenant = Id.safeParse(tenantId);
+      if (!tenant.success) return fail("INVALID_REQUEST");
+      const membership = await verifyMember(credential, tenant.data);
+      if (!membership.ok) return membership;
+      return {
+        ok: true,
+        configuredActions: Object.freeze(configuredActions.filter(action => mayRequestAction(membership.actor, action))),
+      };
+    },
     async dispatch(credential: unknown, json: unknown): Promise<ActionResponse> {
-      if (!authenticate || typeof credential !== "string" || !credential.length || credential.length > 8192) return fail("UNAUTHENTICATED");
+      if (!authenticate || !validCredential(credential)) return fail("UNAUTHENTICATED");
       if (typeof json !== "string" || json.length > 16384 || new TextEncoder().encode(json).byteLength > 16384) return fail("INVALID_REQUEST");
       let request: ActionRequest;
       try { request = ActionRequest.parse(JSON.parse(json)); } catch { return fail("INVALID_REQUEST"); }
-      let actor: VerifiedActor;
-      try {
-        actor = VerifiedActor.parse(await authenticate(credential));
-        const verifiedAt = now();
-        if (!Number.isFinite(verifiedAt) || Date.parse(actor.expiresAt) <= verifiedAt) return fail("UNAUTHENTICATED");
-      } catch { return fail("UNAUTHENTICATED"); }
-      if (actor.tenantId !== request.tenantId || actor.kind !== "member") return fail("FORBIDDEN");
-      // Conservative initial policy: staff may read, only owner may request mutations.
-      if (actor.role !== "BUSINESS_OWNER" && request.action !== "getBooking" && request.action !== "findAvailability") return fail("FORBIDDEN");
+      const membership = await verifyMember(credential, request.tenantId);
+      if (!membership.ok) return membership;
+      const { actor } = membership;
+      if (!mayRequestAction(actor, request.action)) return fail("FORBIDDEN");
       const handler = handlers[request.action];
       if (!handler) return fail("NOT_IMPLEMENTED");
       try {
