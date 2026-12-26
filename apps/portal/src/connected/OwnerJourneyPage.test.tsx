@@ -31,7 +31,8 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
 async function start(role='BUSINESS_OWNER',notes=false,initial:JourneyDocument|null=null){
   let snapshot:OwnerJourney={tenantId:tenant,serviceId,timezone:'UTC',inventoryRevision:4,calendarRevision:7,revision:0,
-    checkoutOrigin:origin,lastMutationId:null,draft:initial,versions:[],activeVersionId:null,installationId:null,issues:[],publishedIssues:[]};
+    checkoutOrigin:origin,lastMutationId:null,draft:initial,versions:[],activeVersionId:null,installationId:null,
+    issues:initial?inspectJourney(calendar,initial):[],publishedIssues:[]};
   const trace:string[]=[],writes:SaveJourney[]=[];
   let fault:409|401|undefined;
   const ok=(data:unknown)=>Response.json({ok:true,data});
@@ -56,7 +57,10 @@ async function start(role='BUSINESS_OWNER',notes=false,initial:JourneyDocument|n
     expect(command.inventoryRevision).toBe(4);
     expect(command.calendarRevision).toBe(7);
     snapshot={...snapshot,revision:snapshot.revision+1,lastMutationId:command.idempotencyKey};
-    if(command.action==='save')snapshot.draft=command.document;
+    if(command.action==='save'){
+      snapshot.draft=command.document;
+      snapshot.issues=inspectJourney(calendar,command.document);
+    }
     else if(command.action==='publish'){
       const doc=snapshot.draft!;
       const version={document:doc,contract:compileJourney(calendar,doc),publishedAt:'2030-06-19T11:00:00Z',
@@ -137,6 +141,53 @@ it.each([409,401] as const)('does not report success on a rejected %s save',asyn
   if(status===409){expect(button('Save draft')).toBeDisabled();expect(button('Reload journey')).toBeEnabled();}
   else expect(screen.queryByRole('region',{name:'Step inspector'})).toBeNull();
 });
+
+it('keeps the payment settings exit closed over unsaved changes, then reopens after readback',async()=>{
+  const {writes}=await start();
+  await screen.findByRole('tab',{name:'Journey Builder'});
+  fireEvent.click(screen.getByText('Payments'));
+  const manage=()=>screen.queryByRole('link',{name:'Manage payment processors'});
+  expect(manage()).toBeTruthy();
+  fill('New booking question label');
+  expect(manage()).toBeNull();
+  expect(screen.getByText(/Save or discard your edits before leaving/)).toBeTruthy();
+  click('Save draft');
+  await screen.findByText('Draft saved and verified.');
+  expect(manage()).toBeTruthy();
+  expect(writes).toHaveLength(1);
+});
+
+it('repairs an offering change without losing questions, phone policy or labels, then verifies publication',async()=>{
+  // A shop-only offering was changed to mobile and shop. Its old draft lacks
+  // the required address step. Resetting every step also loses owner edits.
+  const old=defaultJourney({...service,detailing:{...service.detailing!,serviceMode:'Shop',serviceArea:''}});
+  old.steps[0]!.label='Choose your detailing package';
+  old.steps.find(s=>s.kind==='phone')!.required=true;
+  const question={id:'custom_abcdef123456',kind:'question',label:'Do you need parking?',
+    required:true,condition:{field:'location',op:'eq',value:'shop'}} as const;
+  old.steps.splice(old.steps.findIndex(s=>s.kind==='review'),0,question);
+  const {writes,read}=await start('BUSINESS_OWNER',false,old);
+  await screen.findByRole('tab',{name:'Journey Builder'});
+  expect(button('Publish')).toBeDisabled();
+  expect(button('Save draft')).toBeDisabled();
+  click('Update required steps');
+  expect(screen.queryByRole('button',{name:'Update required steps'})).toBeNull();
+  expect(screen.getByText('Unsaved changes')).toBeVisible();
+  expect(writes).toHaveLength(0);
+  expect(read().draft).toBe(old);
+  click('Test Journey');
+  await screen.findByText('Validation passed.');
+  click('Save draft');
+  await screen.findByText('Draft saved and verified.');
+  click('Publish');await screen.findByRole('dialog');click('Confirm publication');
+  await screen.findByText('Journey published and verified.');
+  const steps=read().versions[0]!.document.steps;
+  expect(steps[0]!.label).toBe('Choose your detailing package');
+  expect(steps.find(s=>s.kind==='phone')!.required).toBe(true);
+  expect(steps.find(s=>s.kind==='mobile_address')!.condition).toEqual({field:'location',op:'eq',value:'mobile'});
+  expect(steps[steps.findIndex(s=>s.kind==='review')-1]).toEqual(question);
+  expect(writes.map(s=>s.action)).toEqual(['save','publish']);
+},15000);
 
 it('does not fetch private offering data for staff',async()=>{
   const {trace}=await start('BUSINESS_STAFF');

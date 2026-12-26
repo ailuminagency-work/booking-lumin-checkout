@@ -34,6 +34,23 @@ const messages={
 };
 const kind=(error:unknown)=>error instanceof SettingsError?error.kind:'dependency';
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+
+// An offering edit can change the protected steps the builder cannot move or add.
+// Rebuild those from the shared profile. Preserve the owner's questions verbatim,
+// including outdated conditions, so only the owner can change their visibility.
+function updatedSteps(initial:JourneyDocument,saved:JourneyDocument){
+  const custom=saved.steps.filter(step=>step.kind==='question'||step.kind==='note');
+  const steps=initial.steps.map(step=>{
+    const prior=saved.steps.find(s=>s.id===step.id&&s.kind===step.kind);
+    if(!prior)return step;
+    return {...step,label:prior.label,required:step.kind==='phone'?prior.required:step.required};
+  });
+  const review=steps.findIndex(step=>step.kind==='review');
+  if(review<0||steps[review-1]?.kind!=='phone')return;
+  steps.splice(review,0,...custom);
+  const next=JourneyDocument.safeParse({...initial,steps});
+  if(next.success&&!same(next.data,saved))return next.data;
+}
 const maxJourneyFileSize=64*1024;
 function readJourneyFile(file:File):Promise<string>{
   return new Promise((resolve,reject)=>{
@@ -151,6 +168,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
   const published=active&&same(active.document,snapshot.draft)&&!snapshot.publishedIssues.length;
   const contract=validation??(!dirty&&published?active?.contract:undefined);
   const draftValid=JourneyDocument.safeParse(draft);
+  const repair=!dirty&&issues.length?updatedSteps(initial,saved):undefined;
   const canPublish=!!snapshot.draft&&!dirty&&!published&&!issues.length;
   const unit=inventory.resources.find(r=>r.id===service.resourceId)?.name??
     inventory.categories.find(r=>r.id===service.categoryId)?.name;
@@ -390,6 +408,14 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       {busy||message?<p role="status">{busy||message}</p>:null}
       {error&&<p role="alert">{error}</p>}
       {!fatal&&!!issues.length&&<div role="alert"><strong>Before publishing</strong><ul>{issues.map(v=><li key={v}>{v}</li>)}</ul>
+        {repair&&<div>
+          <p>Match the current offering’s steps and remove obsolete fields. Your custom questions, notes and phone requirement stay in the draft.</p>
+          <button type="button" disabled={unavailable} onClick={()=>{
+            change(repair);
+            announce('Required steps updated in the editor. Check your conditions, test the journey and save the draft.');
+            notice.current?.focus();
+          }}>Update required steps</button>
+        </div>}
         <Link to="/services">Services</Link> · <Link to="/settings/availability">Availability</Link></div>}
       {!fatal&&snapshot.publishedIssues.map(v=><p role="alert" key={v}>{v}</p>)}
       {locked&&!fatal&&<><p>Reloading replaces any unsaved changes with the latest saved draft.</p>
@@ -398,7 +424,8 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     {!fatal&&!locked&&<JourneyAvailability key={key+'/'+snapshot.revision+'/'+design.appearance.calendar} tenantId={tenantId} design={design.appearance.calendar}
       client={client} service={service} workspace={snapshot} disabled={unavailable}/>}
     {!fatal&&!locked&&<AppearanceEditor model={design} name={service.name}/>}
-    {!fatal&&!locked&&typeof client.journeyPaymentStatus==='function'&&<JourneyPayments client={client} tenant={tenantId}/>}
+    {!fatal&&!locked&&typeof client.journeyPaymentStatus==='function'&&<JourneyPayments client={client} tenant={tenantId}
+      serviceId={service.id} editing={dirty||design.pending} disabled={unavailable}/>}
     {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">
       <JourneyEditor document={draft} inventory={inventory} service={service} change={change} contract={contract} resource={unit}
         validate={()=>void perform('validate')} canValidate={draftValid.success} settings={settings} history={versions} fileTools={fileTools}
