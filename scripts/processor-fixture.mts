@@ -10,7 +10,7 @@ export async function processorFixture(pool:Pool){
   const {rows:[db]}=await pool.query('select current_database() as name,inet_server_addr()::text as host');
   assert.match(db.name,/^lumin_phase_a_wave1_[0-9a-f]{12}$/);
   assert.equal(db.host,'127.0.0.1/32');
-  await pool.query("insert into public.confirmable_payment_providers(provider,note) values('paypal_sandbox','Disposable onboarding test only')");
+  await pool.query("insert into public.confirmable_payment_providers(provider,note) values('paypal_sandbox','Disposable onboarding test only') on conflict (provider) do nothing");
   const observed={accounts:0,referrals:0,authorized:true,unreachable:false,wrongAccount:false,
     paypalGrant:true,paypalUnavailable:false,paypalMerchant:'',expiredStripeLink:false,linkRequests:0};
   const referrals=new Map<string,string>();

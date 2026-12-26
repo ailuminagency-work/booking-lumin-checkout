@@ -28,9 +28,10 @@ window.Stripe=function(publicKey,{stripeAccount}){
   };
   return {
     elements:()=>({create(name){if(name!=='card')throw Error('Unexpected Element');return card;}}),
-    async confirmCardPayment(token,{payment_method}){
-      if(!complete||payment_method.card!==card)throw Error('Card not submitted');
-      await fetch('/synthetic-card-confirm',{method:'POST',body:JSON.stringify({publicKey,stripeAccount,token})});
+    async confirmCardPayment(token,options){
+      const resume=options===undefined;
+      if(!resume&&(!complete||options.payment_method.card!==card))throw Error('Card not submitted');
+      await fetch('/synthetic-card-confirm',{method:'POST',body:JSON.stringify({publicKey,stripeAccount,token,resume})});
       throw Error('Synthetic lost SDK reply');
     }
   };
@@ -51,7 +52,7 @@ export async function exerciseCard({pool,sites,browser,websiteLocal,apiOrigin,ch
     STRIPE_CONNECTED_ACCOUNT:accountId,STRIPE_SECRET_KEY:['sk','test','x'.repeat(24)].join('_'),
     STRIPE_PUBLISHABLE_KEY:['pk','test','p'.repeat(24)].join('_'),STRIPE_WEBHOOK_SECRET:['whsec','x'.repeat(24)].join('_')};
   const scope={checkoutOrigin,siteIds:[siteId]};
-  let intent,creates=0,charges=0,observations=0;
+  let intent,creates=0,charges=0,observations=0,challenge=false;
   const transport=async(url,init)=>{
     const headers=new Headers(init.headers);
     assert.equal(headers.get('Stripe-Account'),accountId);
@@ -69,7 +70,8 @@ export async function exerciseCard({pool,sites,browser,websiteLocal,apiOrigin,ch
       assert.equal(url,'https://api.stripe.com/v1/payment_intents/'+intent.id);
       if(charges)observations++;
     }
-    return Response.json({...intent,status:charges?'succeeded':'requires_payment_method',amount_received:charges?intent.amount:0});
+    return Response.json({...intent,status:charges?'succeeded':challenge?'requires_action':'requires_payment_method',
+      amount_received:charges?intent.amount:0});
   };
   const apiLocal=await listen(createFlowHttpServer({repository:createFlowRepository(pool),ownerOrigins:[],
     customerOrigins:[checkoutOrigin],booking:createJourneyPayments(pool,scope,env,transport),
@@ -91,7 +93,9 @@ export async function exerciseCard({pool,sites,browser,websiteLocal,apiOrigin,ch
         assert.equal(body.stripeAccount,accountId);
         assert.equal(body.publicKey,env.STRIPE_PUBLISHABLE_KEY);
         assert.ok(intent&&body.token===intent.client_secret);
-        assert.equal(++charges,1);
+        assert.equal(body.resume,challenge);
+        if(challenge)assert.equal(++charges,1);
+        else challenge=true;
         return route.fulfill({status:204});
       }
       const installed=url.origin===origin&&path==='/'+site.key&&method==='GET';
@@ -183,6 +187,15 @@ export async function exerciseCard({pool,sites,browser,websiteLocal,apiOrigin,ch
     }
     await page.setViewportSize({width:390,height:830});
     await pay.press('Enter');
+    const resume=page.getByRole('button',{name:'Resume authentication',disabled:false});
+    await resume.waitFor();
+    assert.equal(charges,0);
+    assert.equal((await stage('REVIEW')).stripeAuthentication,true);
+    await page.reload();
+    await resume.waitFor();
+    assert.equal(await button('Use test card').count(),0);
+    assert.equal((await stage('REVIEW')).stripeAuthentication,true);
+    await resume.press('Enter');
     const receipt=await stage('CONFIRMED');
     assert.equal(events.at(-1).command.action,'status');
     assert.ok(observations>0);
@@ -193,7 +206,7 @@ export async function exerciseCard({pool,sites,browser,websiteLocal,apiOrigin,ch
     assert.deepEqual(fresh.quote,quote);
     assert.equal(await page.getByTestId('booking-reference').innerText(),receipt.reference);
     assert.equal(await page.getByTestId('payment-id').innerText(),receipt.paymentId);
-    assert.deepEqual([intentRequests,creates,charges,sessions.size],[1,1,1,1]);
+    assert.deepEqual([intentRequests,creates,charges,sessions.size],[2,1,1,1]);
     assert.equal(events.filter(e=>e.command.action==='pay').length,0);
     const {rows}=await pool.query(`select a.state,a.account_id,a.intent_id,a.booking_id,p.id,p.provider,p.provider_intent_id,
       p.amount,p.currency,p.state as status,

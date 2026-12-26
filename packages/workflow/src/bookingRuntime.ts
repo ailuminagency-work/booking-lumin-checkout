@@ -49,10 +49,18 @@ export const BookingState=z.strictObject({
   options:z.array(BookingOption),answers,customer,quote:BookingQuote.nullable(),
   hold:z.strictObject({id,expiresAt:date}).nullable(),minimumAge:z.number().int().min(1).max(120).nullable(),
   paymentId:id.nullable(),reference:z.string().min(1).nullable(),now:date,
-  processor:z.literal('paypal_sandbox').optional(),
+  processor:z.enum(['paypal_sandbox','stripe_connect']).optional(),
+  stripeAccountId:z.string().regex(/^acct_[A-Za-z0-9]{8,64}$/).optional(),
+  stripePublicKey:z.string().regex(/^pk_test_[A-Za-z0-9]{12,200}$/).optional(),
+  stripeStarted:z.literal(true).optional(),
+  stripeAuthentication:z.literal(true).optional(),
   approvalUrl:z.string().regex(/^https:\/\/www\.sandbox\.paypal\.com\/checkoutnow\?token=[A-Z0-9]{17}$/).optional(),
   captureReady:z.literal(true).optional(),
 }).refine(s=>{
+  if(s.processor==='stripe_connect'){
+    if(!s.stripeAccountId||!s.stripePublicKey||s.phase!=='REVIEW')return false;
+    if(s.stripeAuthentication&&!s.stripeStarted)return false;
+  }else if(s.stripeAccountId||s.stripePublicKey||s.stripeStarted||s.stripeAuthentication)return false;
   if(s.approvalUrl&&(s.phase!=='ACTION_REQUIRED'||s.processor!=='paypal_sandbox'))return false;
   if(s.captureReady&&(s.phase!=='REVIEW'||s.processor!=='paypal_sandbox'))return false;
   if((s.phase==='CONFIGURE')!==(s.quote===null))return false;

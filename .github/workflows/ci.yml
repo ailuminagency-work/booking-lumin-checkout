@@ -84,7 +84,7 @@ jobs:
 
   detailing-browser:
     name: Detailing browser acceptance (exact PR head)
-    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'system100/active-source-integration' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && (github.event.pull_request.base.ref == 'system100/active-source-integration' || github.event.pull_request.base.ref == 'base44/frontend-system100') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -118,6 +118,8 @@ jobs:
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave5-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave6-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-wave7-group.mts
+          node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-journey-claims.mts
+          node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-journey-processors.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave7-recovery.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave7-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave8-storage.mts

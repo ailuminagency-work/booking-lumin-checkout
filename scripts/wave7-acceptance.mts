@@ -18,6 +18,8 @@ import {createFrontendServer} from './serve-frontend.mjs';
 import {createWebsiteHost,syntheticSites} from './wave6-host.mts';
 import {prepareRuntimeFixtures} from './wave7-fixtures.mts';
 import {exerciseCustomers} from './wave7-browser.mts';
+import {exerciseWallet} from './wave7-wallet-browser.mts';
+import {exerciseCard} from './wave7-card-browser.mts';
 import {openPaymentFixture} from './wave7-provider.mts';
 import {bundleFramer} from './wave6-framer.mts';
 
@@ -46,7 +48,7 @@ const persist=async()=>writeFile(join(report,'result.json'),JSON.stringify(proof
 await persist();
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
-  assert.match(postgres.head,/^0179_/);
+  assert.match(postgres.head,/^0181_/);
   proof.readiness=await createMigrationAttestationReader(pool)();
   assert.equal(proof.readiness.migrationHead+'.sql',postgres.head);
   const sites=await prepareRuntimeFixtures(pool,checkoutOrigin,{customLabels:true});
@@ -87,6 +89,8 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       assert.equal(host.install(site,snippet,'/'+site.key),site.source);
     }
     await exerciseCustomers({pool,sites,days,browser,websiteLocal,apiOrigin,apiLocal,checkoutOrigin,checkoutLocal,proof,report,persist,provider});
+    await exerciseWallet({pool,sites,browser,websiteLocal,apiOrigin,checkoutOrigin,checkoutLocal,proof,persist,listen});
+    await exerciseCard({pool,sites,browser,websiteLocal,apiOrigin,checkoutOrigin,checkoutLocal,proof,persist,listen});
     proof.status='PASS';
   }finally{
     await persist();

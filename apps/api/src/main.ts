@@ -56,7 +56,7 @@ import {createPaymentProcessors,sandboxProcessors} from './payment-processors';
 import {createOwnerMediaApi,ownerMediaStorageFromEnv} from './owner-media';
 import {createJourneyStripeHttp,journeyStripeHttpPreflight} from './journey-stripe-http';
 import {CHECKOUT_ORIGIN,ownerAreas} from './owner-areas';
-import {createRuntimeApi} from './customer-runtime';
+import {createJourneyPayments} from './journey-wallet';
 import {createStyleDiscovery} from './website-discovery';
 import {createPaidPublicationRollback} from './paid-publication-rollback';
 import {createPaidVersionHistoryReader} from './paid-version-history-reader';
@@ -256,13 +256,15 @@ async function main(): Promise<void> {
     ...(areas.inventory?{ownerInventory:areas.inventory}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_MEDIA==='1'
       ?{ownerMedia:createOwnerMediaApi(pool,ownerMediaStorageFromEnv(process.env))}:{}),
-    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&journeyStripeHttpPreflight(process.env).configured
-      ?{journeyStripe:createJourneyStripeHttp(pool,process.env)}:{}),
+    ...(process.env.BOOKING_LUMIN_STRIPE_BOOKING_SITE&&journeyTestSiteIds.includes(process.env.BOOKING_LUMIN_STRIPE_BOOKING_SITE)&&
+      journeyStripeHttpPreflight(process.env).configured
+      ?{journeyStripe:createJourneyStripeHttp(pool,process.env,{checkoutOrigin:CHECKOUT_ORIGIN,
+        siteIds:[process.env.BOOKING_LUMIN_STRIPE_BOOKING_SITE]})}:{}),
     ...(areas.calendar?{ownerCalendar:areas.calendar}:{}),
     ...(areas.operations?{ownerOperations:areas.operations}:{}),
     ...(areas.journey?{ownerJourney:areas.journey}:{}),
     ...(areas.website?{website:areas.website,
-      ...(journeyTestBooking?{booking:createRuntimeApi(pool,CHECKOUT_ORIGIN,{siteIds:journeyTestSiteIds})}:{}),
+      ...(journeyTestBooking?{booking:createJourneyPayments(pool,{checkoutOrigin:CHECKOUT_ORIGIN,siteIds:journeyTestSiteIds},process.env)}:{}),
       ...(websiteDiscoveryEnabled(process.env)?{websiteDiscoveryStyle:createStyleDiscovery()}:{}),
     }:{}),
     ...(businessOnboardingEnabled(process.env)?{businessOnboarding:true,ownerSetup:createOwnerSetupApi(pool),businessCreate:createBusinessApi(pool).create,businessProfile:createBusinessApi(pool).read,businessProfileInitialize:createBusinessProfileInitializer(pool)}:{}),

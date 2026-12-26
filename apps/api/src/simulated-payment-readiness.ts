@@ -40,7 +40,7 @@ import type {Pool, PoolClient} from 'pg';
  * outside staging. 'staging_mock' is what the app's own mock-payment writers
  * record; 'fixture' is what the integration harnesses hand-seed.
  */
-export const SIMULATED_PROVIDERS = Object.freeze(['staging_mock', 'fixture'] as const);
+export const SIMULATED_PROVIDERS = Object.freeze(['staging_mock', 'fixture', 'paypal_sandbox'] as const);
 
 export type SimulatedPaymentVerdict =
   | {status: 'safe'}

@@ -7,6 +7,11 @@ begin
     raise exception 'Unrecognized predecessor payment readiness contract';
   end if;
 end $prior$;
+-- A decline webhook may be retryable. Only an independently observed,
+-- terminal cancellation can release a Stripe-backed checkout.
+alter table public.journey_stripe_attempts drop constraint journey_stripe_attempts_state_check;
+alter table public.journey_stripe_attempts add constraint journey_stripe_attempts_state_check
+  check (state in ('created','requires_payment','processing','verified','failed','reconciliation_required','canceled'));
 create table public.journey_paypal_attempts (
   id uuid primary key,
   tenant_id uuid not null,
@@ -23,7 +28,7 @@ create table public.journey_paypal_attempts (
   created_at timestamptz not null default clock_timestamp(),
   updated_at timestamptz not null default clock_timestamp(),
   foreign key (tenant_id,booking_id) references public.bookings(tenant_id,id),
-  check ((state='verified') = (capture_id is not null)),
+  check (state='reconciliation_required' or (state='verified') = (capture_id is not null)),
   check (state in ('failed','reconciliation_required') or (state='created') = (order_id is null))
 );
 alter table public.journey_paypal_attempts enable row level security;
@@ -96,7 +101,8 @@ begin
     then raise exception 'JOURNEY_ATTEMPT_IMMUTABLE' using errcode='22023'; end if;
     if processor='stripe_connect' then
       if old.intent_id is not null and new.intent_id is distinct from old.intent_id
-        or new.state='verified' and (old.intent_id is null or new.intent_id is null)
+        or old.state in ('canceled','reconciliation_required') and old.state<>new.state
+        or new.state in ('verified','canceled') and (old.intent_id is null or new.intent_id is null)
       then raise exception 'JOURNEY_INTENT_IMMUTABLE' using errcode='22023'; end if;
     else
       if (old.order_id is not null and new.order_id is distinct from old.order_id)
@@ -105,7 +111,7 @@ begin
           or old.state='created' and new.state in ('approval','failed')
           or old.state='approval' and new.state in ('capturing','failed')
           or old.state='capturing' and new.state in ('verified','reconciliation_required','failed')
-          or old.state='reconciliation_required' and old.order_id is not null and new.state in ('verified','failed'))
+          or old.state='reconciliation_required' and old.order_id is not null and old.capture_id is null and new.state in ('verified','failed'))
       then raise exception 'JOURNEY_ORDER_CONFLICT' using errcode='22023'; end if;
     end if;
     -- A verified capture can arrive after expiry. Persist its observation
@@ -196,7 +202,7 @@ $paypal$||branch);
          and p.provider='paypal_sandbox' and p.provider_intent_id=a.capture_id and p.amount=a.amount and p.currency=a.currency)
 $replay$||replay);
   execute replace(expiry,pending,pending||$pending$
-    or exists(select from public.journey_stripe_attempts where booking_id=bid)
+    or exists(select from public.journey_stripe_attempts where booking_id=bid and state<>'canceled')
     or exists(select from public.journey_paypal_attempts where booking_id=bid and state<>'failed')
 $pending$);
 end $migration$;
@@ -282,10 +288,10 @@ begin
   then raise exception 'Unrecognized payment readiness contract'; end if;
   witness:=replace(witness,'d563ce186ee254daccbf6081b61f8f14','1abeb435d3126a612a3e63ed6b61f8ce');
   witness:=replace(witness,'6d7a4f43e3506499a3548e0f7e67a814','bd7fa6702258ecddf230048dbbb6d0f6');
-  witness:=replace(witness,'5de42675d1ea001dead4ebd837dc3de2','f3032d47a4593fcdb8c61b7396a7094f');
+  witness:=replace(witness,'5de42675d1ea001dead4ebd837dc3de2','aa89500b849b5ca49c39c1a5956b8fd0');
   witness:=replace(witness,anchor,$new$
    ,('lumin.claim_journey_payment()','9be7cc735061c415d587e946048f6178',true,false,'trigger')
-   ,('lumin.guard_journey_processor()','a9029d126bfbd5086df6bd2a7035a6eb',true,false,'trigger')
+   ,('lumin.guard_journey_processor()','515efe3b57e26c02a2e93b29c4e81ada',true,false,'trigger')
    ,('lumin.require_journey_merchant(uuid,text,text)','9ae6e094a801fdf046b4454102854520',false,false,'void')
    ,('public.confirm_journey_paypal_attempt(uuid)','d8bd43f21ce6de476e0ab690d28ecd6b',true,true,'jsonb')
 $new$||anchor);
