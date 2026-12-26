@@ -12,7 +12,7 @@ import {pathToFileURL} from 'node:url';
 import {createFlowHttpServer} from '../apps/api/src/http';
 import {createFlowRepository} from '../apps/api/src/repository';
 import {createRuntimeApi} from '../apps/api/src/customer-runtime';
-import {createMigrationAttestationReader} from '../apps/api/src/migration-attestation';
+import {createMigrationAttestationReader,MIGRATION_ATTESTATION_HEAD} from '../apps/api/src/migration-attestation';
 import {withWaveOneDatabase} from './wave1-postgres.mjs';
 import {createFrontendServer} from './serve-frontend.mjs';
 import {createWebsiteHost,syntheticSites} from './wave6-host.mts';
@@ -48,9 +48,10 @@ const persist=async()=>writeFile(join(report,'result.json'),JSON.stringify(proof
 await persist();
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
-  assert.match(postgres.head,/^0181_/);
+  assert.equal(postgres.head,'0182_form_embed_designs.sql');
   proof.readiness=await createMigrationAttestationReader(pool)();
-  assert.equal(proof.readiness.migrationHead+'.sql',postgres.head);
+  // Presentation preferences are newer than the core payment authority witness.
+  assert.equal(proof.readiness.migrationHead,MIGRATION_ATTESTATION_HEAD);
   const sites=await prepareRuntimeFixtures(pool,checkoutOrigin,{customLabels:true});
   const browser=await chromium.launch({headless:true,chromiumSandbox:true,
     args:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'],

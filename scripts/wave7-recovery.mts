@@ -23,7 +23,7 @@ const expectProblem=(work,...codes)=>assert.rejects(work,error=>{
 const pass=(text:string)=>console.log('PASS',text);
 
 await withWaveOneDatabase(async(pool,postgres)=>{
-  assert.match(postgres.head,/^0181_/);
+  assert.equal(postgres.head,'0182_form_embed_designs.sql');
   const sites=await prepareRuntimeFixtures(pool,checkout);
   const {shared,detail,fleet,island}=sites;
   const siteIds=Object.values(sites).map(site=>site.siteId);

@@ -17,7 +17,7 @@ const minute=60_000,day=1440*minute;
 const later=(iso,ms)=>new Date(Date.parse(iso)+ms).toISOString();
 
 await withWaveOneDatabase(async(pool,postgres)=>{
-  assert.match(postgres.head,/^0181_/);
+  assert.equal(postgres.head,'0182_form_embed_designs.sql');
   const calendar=createOwnerCalendarApi(pool);
   const operations=createOwnerOperationsApi(pool);
   const {detail,move,cancel,shared,rental,next,charter}=await operationsFixtures(pool,'https://checkout.wave8.example.test');
