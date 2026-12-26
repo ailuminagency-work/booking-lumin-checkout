@@ -1,5 +1,5 @@
-// Exercise the actual development entry. Resolve all browser traffic to
-// loopback, disallow API traffic, and transfer only bytes the UI has exported.
+// Exercise the composer on loopback without adding a route to either app.
+// Only the browser in this self-check receives the fixture document.
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {readFile} from 'node:fs/promises';
@@ -15,25 +15,36 @@ export async function exportPreviewFiles(browser){
   try{
     await server.listen();
     const local='http://127.0.0.1:'+server.httpServer.address().port;
-    const preview='https://isolated-test.imported.base44-preview.app';
+    const fixture='/journey-trial.html';
     const blocked=[];
     page.setDefaultTimeout(18000);
     page.on('pageerror',()=>blocked.push('Page error'));
+    // The Vite client can still try its development socket with HMR disabled.
+    // Intercept it in the browser and never forward connections to a server.
+    await page.routeWebSocket('**/*',socket=>{
+      if(new URL(socket.url()).origin!==local.replace('http:','ws:'))blocked.push('Unexpected socket');
+    });
     await page.route('**/*',async route=>{
       const req=route.request(),url=new URL(req.url());
-      if(![local,preview].includes(url.origin)||req.method()!=='GET'||url.pathname.startsWith('/api/')){
+      if(url.origin!==local||req.method()!=='GET'||url.pathname.startsWith('/api/')){
         blocked.push('Unexpected preview call');return route.abort();
       }
-      if(url.origin===local)return route.continue();
-      try{
-        const response=await route.fetch({url:local+url.pathname+url.search,maxRedirects:0});
-        await route.fulfill({response});
-      }catch{await route.abort().catch(()=>{});}
+      if(url.pathname!==fixture||req.resourceType()!=='document')return route.continue();
+      const body=await server.transformIndexHtml(fixture,`<!doctype html>
+        <html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+        <body><main id="trial"></main><script type="module">
+          import {createElement} from 'react';
+          import {createRoot} from 'react-dom/client';
+          import {BookingJourneyComposerPage} from '/src/pages/platform/BookingJourneyComposer.tsx';
+          import '/src/styles.css';
+          import '/src/lumin-theme.css';
+          createRoot(document.getElementById('trial')).render(createElement(BookingJourneyComposerPage));
+        </script></body></html>`);
+      return route.fulfill({contentType:'text/html',body});
     });
     await page.goto(local+'/booking-journey');
     await page.getByRole('heading',{name:'Portal unavailable'}).waitFor();
-    await page.goto(preview+'/');
-    await page.getByRole('link',{name:'Open Booking Journey'}).click();
+    await page.goto(local+fixture);
     await page.getByLabel('Example offering').selectOption({label:'Example shared tour'});
     const label=page.getByRole('region',{name:'Step inspector'}).getByLabel('Label',{exact:true});
     await label.fill(previewTitle);
@@ -62,7 +73,7 @@ export async function exportPreviewFiles(browser){
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Preview exceeds phone width');
     assert.equal(await page.getByRole('button',{name:/Pay with test provider|Publish/}).count(),0);
     assert.deepEqual(blocked,[]);
-    console.log('Verified preview-host isolation and downloaded shared-tour edits and photo design from the browser.');
+    console.log('Verified unconfigured Portal isolation and downloaded shared-tour edits and photo design from the local composer.');
     return {steps,design};
   }finally{await page.close();await server.close();}
 }
