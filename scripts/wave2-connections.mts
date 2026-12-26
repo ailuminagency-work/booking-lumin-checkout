@@ -57,6 +57,8 @@ export async function exerciseConnections({owner,simulator,pool,page,button,api,
     await dialog.waitFor({state:'hidden'});
   };
   await navigate('Payments','payments');
+  const merchantChecks = () => page.getByText('Test merchant checks',{exact:true}).click();
+  await merchantChecks();
   await checkState('payment','NOT_CONNECTED');
   await authorize('payment','Connect','Deny');
   await checkState('payment','NOT_CONNECTED');
@@ -73,6 +75,7 @@ export async function exerciseConnections({owner,simulator,pool,page,button,api,
   await checkState('payment','CONNECTED');
   await inspect('payment-connected');
   await page.reload();
+  await merchantChecks();
   await checkState('payment','CONNECTED');
   check('C · Keyboard authorization persists verified payment state across reload');
   simulator.arm(tenant,'payment','revoked');
@@ -80,11 +83,13 @@ export async function exerciseConnections({owner,simulator,pool,page,button,api,
   await checkState('payment','ACTION_REQUIRED');
   await inspect('payment-revoked');
   await page.reload();
+  await merchantChecks();
   await checkState('payment','ACTION_REQUIRED');
   await authorize('payment','Reconnect');
   await checkState('payment','CONNECTED');
   check('C · Revocation removes active status and reconnect requires fresh verification');
   await loseReply(()=>control('payment','Refresh status').click());
+  await page.getByRole('alert').filter({has:button('Retry')}).waitFor();
   assert.equal(await card('payment').locator('[data-status="CONNECTED"]').count(),0);
   const sent=writeCount();
   await button('Retry').click();

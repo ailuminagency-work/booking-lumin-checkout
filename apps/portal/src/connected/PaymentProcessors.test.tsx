@@ -1,0 +1,109 @@
+import {afterEach,expect,it,vi} from 'vitest';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {MemoryRouter} from 'react-router-dom';
+import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
+import {OperatingSettingsPage} from './OperatingSettingsPage';
+
+const tenantId='11111111-1111-4111-8111-111111111111';
+function catalog(status='NOT_CONNECTED'){
+  const enabled={status:'NOT_CONNECTED',revision:0,checkedAt:null,actions:['begin']};
+  const idle={...enabled,actions:[]};
+  return {tenantId,mode:'SANDBOX',processors:[
+    {...enabled,id:'stripe'},
+    {...enabled,id:'paypal',revision:2,status,
+      checkedAt:status==='CONNECTED'?'2026-01-02T12:14:25.000Z':null,
+      actions:status==='CONNECTED'?['refresh']:status==='AUTHORIZING'?['begin','refresh']:['begin']},
+    {...idle,id:'airwallex'},{...idle,id:'mercado_pago'},{...idle,id:'mollie'},
+  ]};
+}
+function page(path='/settings/payments',status='NOT_CONNECTED',role='BUSINESS_OWNER'){
+  const unsupported=()=>Promise.reject(new SettingsError('unsupported'));
+  const paymentProcessors=vi.fn(async()=>catalog(status));
+  const changePaymentProcessor=vi.fn();
+  const settings={read:vi.fn(unsupported),providers:vi.fn(unsupported),paymentProcessors,changePaymentProcessor};
+  const client={settings} as unknown as RuntimeClient;
+  const view=render(<MemoryRouter initialEntries={[path]}>
+    <OperatingSettingsPage client={client} tenantId={tenantId} role={role}/>
+  </MemoryRouter>);
+  return {...view,...settings};
+}
+const button=(name:string)=>screen.getByRole('button',{name});
+afterEach(cleanup);
+it('opens the processor picker independently of the legacy simulator and gates every Connect on server support',async()=>{
+  const app=page();
+  const add=await screen.findByRole('button',{name:'Add payment processor'});
+  expect(app.paymentProcessors).toHaveBeenCalledWith(tenantId);
+  expect(screen.queryByRole('button',{name:'Connect Stripe'})).toBeNull();
+  fireEvent.click(add);
+  expect(button('Connect Stripe')).toBeEnabled();
+  expect(button('Connect PayPal')).toBeDisabled();
+  for(const name of ['Mercado Pago','Airwallex','Mollie']){
+    expect(screen.getByRole('heading',{name})).toBeVisible();
+    expect(screen.queryByRole('button',{name:'Connect '+name})).toBeNull();
+  }
+  expect(screen.queryByText('Test merchant checks')).toBeNull();
+  expect(app.changePaymentProcessor).not.toHaveBeenCalled();
+  fireEvent.click(button('Close list'));
+  expect(screen.queryByRole('button',{name:'Connect Stripe'})).toBeNull();
+});
+it('requires a new opt-in to send each PayPal setup request and recovers uncertainty with reads only',async()=>{
+  const app=page('/settings/payments?add=processor');
+  app.changePaymentProcessor.mockRejectedValue(new SettingsError('unknown'));
+  const consent=await screen.findByRole('checkbox',{name:/share this sandbox setup request with paypal/i});
+  expect(consent).not.toBeChecked();
+  fireEvent.click(consent);
+  fireEvent.click(button('Close list'));
+  fireEvent.click(button('Add payment processor'));
+  expect(consent).not.toBeChecked();
+  fireEvent.click(consent);
+  fireEvent.click(button('Connect PayPal'));
+  expect(app.changePaymentProcessor).toHaveBeenCalledWith(tenantId,{id:'paypal',action:'begin',revision:2,shareSetup:true});
+  expect((await screen.findByRole('alert')).textContent).toMatch(/could not be confirmed/);
+  fireEvent.click(button('Reload processors'));
+  expect(await screen.findByRole('button',{name:'Connect PayPal'})).toBeDisabled();
+  expect(app.changePaymentProcessor).toHaveBeenCalledTimes(1);
+  expect(app.paymentProcessors).toHaveBeenCalledTimes(2);
+});
+it('does not treat a return query or a mutation receipt as connected, rereads after refresh and clears unverified status',async()=>{
+  const app=page('/settings/payments?success=true&provider=paypal','AUTHORIZING');
+  const refresh=await screen.findByRole('button',{name:'Refresh status for PayPal'});
+  expect(screen.queryByText('Connected')).toBeNull();
+  app.changePaymentProcessor.mockResolvedValue(catalog('CONNECTED'));
+  app.paymentProcessors.mockResolvedValueOnce(catalog('ACTION_REQUIRED'));
+  fireEvent.click(refresh);
+  expect(app.changePaymentProcessor).toHaveBeenCalledWith(tenantId,{id:'paypal',action:'refresh',revision:2});
+  expect(await screen.findByText('Action required')).toBeVisible();
+  expect(screen.queryByText('Connected')).toBeNull();
+  app.paymentProcessors.mockResolvedValueOnce(catalog('CONNECTED'));
+  window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+  expect(await screen.findByText('Connected')).toBeVisible();
+  app.changePaymentProcessor.mockRejectedValueOnce(new SettingsError('session'));
+  fireEvent.click(button('Refresh status for PayPal'));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/Sign in again/);
+  expect(screen.queryByText('Connected')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Reload processors'})).toBeNull();
+});
+it('sends a single Stripe begin with the current revision and blocks stale receipts',async()=>{
+  const app=page('/settings/payments?add=processor');
+  let reject!:(reason:Error)=>void;
+  app.changePaymentProcessor.mockImplementation(()=>new Promise((_,failed)=>{reject=failed;}));
+  const connect=await screen.findByRole('button',{name:'Connect Stripe'});
+  fireEvent.click(connect);
+  fireEvent.click(connect);
+  expect(app.changePaymentProcessor).toHaveBeenCalledTimes(1);
+  expect(app.changePaymentProcessor).toHaveBeenCalledWith(tenantId,{id:'stripe',action:'begin',revision:0});
+  reject(new SettingsError('stale'));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/changed elsewhere/);
+  expect(screen.queryByText('Connected')).toBeNull();
+});
+it('keeps the Payment settings route reachable when test connections are disabled and denies staff before any read', async()=>{
+  const app=page('/settings','CONNECTED');
+  const link=await screen.findByRole('link',{name:'Payments'});
+  await waitFor(()=>expect(link).toHaveTextContent('1 connected · Sandbox'));
+  expect(link).toHaveAttribute('href','/settings/payments');
+  app.unmount();
+  const denied=page('/settings/payments?add=processor','CONNECTED','BUSINESS_STAFF');
+  expect(screen.getByRole('alert')).toBeVisible();
+  expect(denied.paymentProcessors).not.toHaveBeenCalled();
+  expect(denied.changePaymentProcessor).not.toHaveBeenCalled();
+});

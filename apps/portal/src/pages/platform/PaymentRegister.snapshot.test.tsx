@@ -54,6 +54,10 @@ describe("payment snapshot from connected records", () => {
     const refunds = card("Refunds observed");
     expect(refunds.getByText("2")).toBeVisible();
     expect(refunds.getByText("Amounts unavailable")).toBeVisible();
+    const details = screen.getByRole("button", { name:"Payment metric definitions" });
+    expect(details).toHaveAttribute("aria-expanded","false");
+    fireEvent.click(details);
+    expect(details).toHaveAttribute("aria-expanded","true");
     expect(refunds.getByText(/Refunded amounts are not in this snapshot, so no total is shown/)).toBeVisible();
     expect(refunds.getByText(/No refund is ever initiated from this screen/)).toBeVisible();
     // USD 100.00 + USD 30.00 are the original charges of the two refunded payments: never a refund figure.
@@ -85,6 +89,7 @@ describe("payment snapshot from connected records", () => {
     renderConnected(async () => snapshot([booking(1, "succeeded", 5000), booking(2, "succeeded", 2500)]));
     await screen.findByText("2 of 2 payment records");
     expect(card("Collected").getByText(/^USD\s75\.00$/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name:"Payment metric definitions"}));
     for (const [label, records] of [["Pending", "pending records"], ["Failed", "failed records"], ["Unknown", "unknown-outcome records"], ["Refunds observed", "refunded records"]]) {
       const empty = card(label!);
       expect(empty.getByText("0")).toBeVisible();

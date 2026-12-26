@@ -8,6 +8,7 @@ import {BusinessEditor, WebsiteSummary} from './BusinessEditor';
 import {hasSettingsGuide, SettingsGuidance} from './SettingsGuidance';
 import {ConnectedIntegrationsOverview} from './ConnectedIntegrationsOverview';
 import {ProviderEditor, providerStatus} from './ProviderEditor';
+import {PaymentProcessors, processorService, processorSummary} from './PaymentProcessors';
 import './operating-settings.css';
 
 type Props={client:RuntimeClient;tenantId:string;role?:string;paymentsAvailable?:boolean;onIdentityVerified?:()=>void};
@@ -26,7 +27,7 @@ function useVerifiedRead<T>(enabled:boolean,read:()=>Promise<T>){
       error=>{if(active)set({error:error instanceof SettingsError?error:new SettingsError('dependency'),busy:false});});
     return ()=>{active=false;};
   },[enabled,serial]);
-  return {...snapshot,refresh:()=>reload(v=>v+1)};
+  return {...snapshot,refresh:()=>{set({busy:true});reload(v=>v+1);}};
 }
 
 // The three outcomes ReadState shows for a failed read. Only 'retry' renders a Retry button.
@@ -50,11 +51,11 @@ const sections={
   business:['Business','Identity, phone, timezone and currency'],
   locations:['Locations','Addresses and operational roles'],
   defaults:['Booking defaults','Minimum notice, horizon and interval'],
-  payments:['Payments','Test merchant and payment capabilities'],
+  payments:['Payments','Payment processors'],
   calendar:['Calendar','Test calendar access and verification'],
   notifications:['Notifications','Email and SMS connections'],
   domains:['Website','Website address and setup source'],
-  integrations:['Integrations','Review all test connections'],
+  integrations:['Integrations','Connection health'],
   availability:['Availability','Service availability'],
   documents:['Documents & invoices','Booking documents'],
   team:['Team & permissions','Workspace access'],
@@ -95,21 +96,22 @@ function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerifie
     ()=>client.settings.read(tenantId));
   const providers=useVerifiedRead(overview||id==='payments'||id==='calendar'||id==='notifications',
     ()=>client.settings.providers(tenantId));
+  const service=processorService(client.settings);
+  const processors=useVerifiedRead(!!service&&(overview||id==='payments'),
+    ()=>service!.paymentProcessors(tenantId));
   let body:ReactNode;
   if(overview){
-    // Both routes keep the section tiles: their exact names (Payments, Calendar, Notifications) and status
-    // text are what owner navigation and the Wave 2 acceptance drive. Provider tiles are hidden when this
-    // workspace cannot read provider settings at all, as on the home route.
+    // A workspace can support merchant onboarding independently of the test adapters.
     const tiles=(home?groups:integrations).filter(key=>providers.error?.kind!=='unsupported'||
-      !integrations.some(id=>id===key));
+      (key==='payments'&&service)||!integrations.some(id=>id===key));
     body=<>
       <ReadState snapshot={profile}/>
       {profile.value&&<p>{profile.value.name} · {profile.value.timezone}</p>}
-      <ReadState snapshot={providers}/>
+      {!(service&&providers.error?.kind==='unsupported')&&<ReadState snapshot={providers}/>}
       {tiles.length>0&&<nav className="settings-groups" aria-label="Settings sections">
         {tiles.map(key=><Link to={'/settings/'+key} key={key} aria-label={sections[key][0]}>
           <strong>{sections[key][0]}</strong><span>{sections[key][1]}</span>
-          <small>{status(key,profile.value,providers.value)}</small>
+          <small>{key==='payments'&&service?processorSummary(processors):status(key,profile.value,providers.value)}</small>
         </Link>)}
       </nav>}
       {home?<div className="settings-actions">
@@ -122,17 +124,23 @@ function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerifie
       </div>:<ConnectedIntegrationsOverview providers={providers.value} busy={providers.busy}
         unavailable={failure(providers.error)} settingsBusy={profile.busy}
         timezone={profile.value?.timezone} websiteUrl={profile.value?.websiteUrl}/>}
-      {profile.value&&providers.value&&<button type="button" className="btn btn-secondary"
-        onClick={()=>{profile.refresh();providers.refresh();}}>Refresh saved settings</button>}
+      {profile.value&&(providers.value||processors.value)&&<button type="button" className="btn btn-secondary"
+        onClick={()=>{profile.refresh();providers.refresh();if(service)processors.refresh();}}>Refresh saved settings</button>}
     </>;
   }else if(id==='availability'){
     body=<ConnectedServiceAvailability client={client} tenantId={tenantId}/>;
   }else if(id==='payments'||id==='calendar'||id==='notifications'){
-    body=<>
+    const providerControls=<>
       <ReadState snapshot={profile}/>
       <ReadState snapshot={providers}/>
       {profile.value&&providers.value&&<ProviderEditor client={client.settings} businessName={profile.value.name}
         initial={providers.value} section={id}/>}
+    </>;
+    body=<>
+      {id==='payments'&&service?<PaymentProcessors tenantId={tenantId} service={service} catalog={processors}/>:null}
+      {id==='payments'&&service
+        ? providers.value&&<details className="processor-diagnostics"><summary>Test merchant checks</summary>{providerControls}</details>
+        : providerControls}
       <div className="settings-actions">
         <Link to="/settings/integrations">Review integrations</Link>
         {id==='payments'&&paymentsAvailable&&<Link to="/payments">Open payments</Link>}
@@ -152,8 +160,6 @@ function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerifie
   return <section className="operating-settings" aria-label="Connected settings">
     {!home&&<Link to="/settings">← Back to settings</Link>}
     <h1>{home?'Settings':id?sections[id][0]:'Settings section not found'}</h1>
-    {id==='integrations'&&<p className="settings-subtitle">Review the test provider connections recorded for this business.
-      {' '}Connect, verify or disconnect in the existing settings sections.</p>}
     {body}
   </section>;
 }

@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import type {PaymentConnectionHealth,PaymentConnectionReason} from '@lumin/contracts';
+import {processorName} from './processor-labels';
 
 type Reader=Pick<RuntimeClient['settings'],'journeyPaymentStatus'>;
 type Rows=Awaited<ReturnType<Reader['journeyPaymentStatus']>>;
@@ -13,13 +14,8 @@ const reason:Record<PaymentConnectionReason,string>={
   requirements_past_due:'Merchant information overdue',
 };
 function label(provider:string){
-  switch(provider){
-    case 'staging_mock':return 'Booking Lumin simulator';
-    case 'stripe_connect':return 'Stripe Connect';
-    case 'stripe':return 'Stripe';
-    case 'paypal':return 'PayPal';
-    default:return 'Other payment provider';
-  }
+  if(provider==='staging_mock')return 'Booking Lumin simulator';
+  return processorName(provider)??'Other payment provider';
 }
 
 export function JourneyPayments({client,tenant}:{client:Reader;tenant:string}){

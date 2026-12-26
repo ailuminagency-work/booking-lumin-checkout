@@ -11,6 +11,16 @@ function open(){
   return read;
 }
 const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+it('labels each known processor without guessing a name for unknown providers',async()=>{
+  const read=open();
+  read.mockResolvedValueOnce(['airwallex','paypal','paypal_sandbox','mercado_pago','mollie','unrecognized'].map(provider=>({
+    provider,health:'not_connected',blockedReason:null,onboardingComplete:false,lastObservedAt:null,
+  })));
+  click('Check payment connections');
+  for(const name of ['Airwallex','PayPal','PayPal Sandbox','Mercado Pago','Mollie','Other payment provider']){
+    expect(await screen.findByText(name)).toBeTruthy();
+  }
+});
 it('reads only on demand, reports restrictions and clears stale results on failed refresh',async()=>{
   const read=open();
   read.mockResolvedValueOnce([{provider:'stripe_connect',health:'degraded',blockedReason:'payouts_disabled',
