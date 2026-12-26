@@ -45,6 +45,7 @@ beforeEach(()=>{
 });
 afterEach(()=>{
   act(()=>dispose?.());
+  document.querySelector('script[src="https://js.stripe.com/clover/stripe.js"]')?.remove();
   target.remove();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -158,6 +159,92 @@ it('does not accept unverified confirmation or leak a caller-authored total',asy
   expect(el('[data-testid=booking-reference]').textContent).toBe('R-TEST');
   expect(el('[data-testid=payment-id]').textContent).toBe(uuid(3));
   expect(JSON.stringify(sessionStorage)).not.toContain(customer.email);
+});
+
+const stripeReview={customer,processor:'stripe_connect',stripeAccountId:'acct_Test123456',
+  stripePublicKey:['pk','test','A'.repeat(20)].join('_')};
+const stripeIntent={quoteId:quote.id,intentId:'pi_Test123456',clientToken:'pi_Test123456_secret_Once',
+  state:'requires_payment',livemode:false};
+const stripeButton='Pay with Stripe test card';
+function hostedCard(){
+  const script=document.querySelector<HTMLScriptElement>('script[src="https://js.stripe.com/clover/stripe.js"]')!;
+  expect(script.referrerPolicy).toBe('no-referrer');
+  const handlers:Record<string,(event:unknown)=>void>={};
+  const card={on:(name:string,cb:(e:unknown)=>void)=>{handlers[name]=cb;},
+    mount:vi.fn(()=>handlers.ready!({})),destroy:vi.fn()};
+  const confirmCardPayment=vi.fn();
+  const create=vi.fn(()=>card);
+  const stripe=vi.fn(()=>({elements:()=>({create}),confirmCardPayment}));
+  vi.stubGlobal('Stripe',stripe);
+  return {card,confirmCardPayment,stripe,create,ready:async()=>{
+    await act(async()=>{fireEvent.load(script);});
+    expect(button(stripeButton).disabled).toBe(true);
+    act(()=>handlers.change!({complete:true}));
+  }};
+}
+
+it('uses hosted card input only, suppresses double submit, and recovers a lost Stripe reply via server status',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',stripeReview))).mockResolvedValueOnce(ok(stripeIntent))
+    .mockResolvedValueOnce(ok(complete));
+  await show();
+  const host=hostedCard();
+  await host.ready();
+  expect(host.stripe).toHaveBeenCalledWith(stripeReview.stripePublicKey,{stripeAccount:stripeReview.stripeAccountId});
+  expect(host.create).toHaveBeenCalledWith('card',expect.any(Object));
+  expect(host.card.mount).toHaveBeenCalledWith(el('.stripe-hosted-card'));
+  expect(el('input')).toBeNull();
+  expect(button('Pay with test provider')).toBeUndefined();
+  host.confirmCardPayment.mockRejectedValue(new Error('lost reply'));
+  const pay=button(stripeButton);
+  await act(async()=>{fireEvent.click(pay);fireEvent.click(pay);});
+  expect(body(1)).toEqual({siteId:website.siteId,sessionKey:body(0).sessionKey,quoteId:quote.id});
+  expect(host.confirmCardPayment).toHaveBeenCalledExactlyOnceWith(stripeIntent.clientToken,{payment_method:{card:host.card}});
+  expect(body(2).command).toEqual({action:'status'});
+  expect(transport).toHaveBeenCalledTimes(3);
+  expect(el('[data-testid=booking-reference]').textContent).toBe(complete.reference);
+  expect(host.card.destroy).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(sessionStorage)).not.toContain(stripeIntent.clientToken);
+});
+
+it('never confirms from a successful Stripe.js result or abandons an outstanding payment',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{...stripeReview,stripeStarted:true})))
+    .mockResolvedValueOnce(ok(stripeIntent)).mockResolvedValueOnce(ok(make('UNKNOWN',{customer})));
+  await show();
+  expect(button('Change selection')).toBeUndefined();
+  const host=hostedCard();
+  await host.ready();
+  host.confirmCardPayment.mockResolvedValue({paymentIntent:{status:'succeeded'}});
+  await click(stripeButton);
+  expect(host.confirmCardPayment).toHaveBeenCalledTimes(1);
+  expect(el('[data-phase=UNKNOWN]')).toBeTruthy();
+  expect(button('Check status')).toBeTruthy();
+  expect(button(stripeButton)).toBeUndefined();
+  expect(el('[data-testid=booking-reference]')).toBeNull();
+});
+
+it('blocks an invalid intent, checks status without charging, and refuses a simulator downgrade',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',stripeReview))).mockResolvedValueOnce(ok({...stripeIntent,livemode:true}))
+    .mockResolvedValueOnce(ok(make('REVIEW',{customer})));
+  await show();
+  const host=hostedCard();
+  await host.ready();
+  await click(stripeButton);
+  expect(host.confirmCardPayment).not.toHaveBeenCalled();
+  expect(body(2).command).toEqual({action:'status'});
+  expect(button('Pay with test provider')).toBeUndefined();
+  expect(button('Check status')).toBeTruthy();
+});
+
+it('keeps a recoverable state when the Stripe SDK is unavailable and rechecks before opening it again',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',stripeReview))).mockResolvedValueOnce(ok(make('REVIEW',stripeReview)));
+  await show();
+  await act(async()=>{fireEvent.error(document.querySelector('script[src="https://js.stripe.com/clover/stripe.js"]')!);});
+  expect(el('[role=alert]').textContent).toContain('Stripe could not load');
+  await click('Check status');
+  expect(body(1).command).toEqual({action:'status'});
+  const host=hostedCard();
+  await host.ready();
+  expect(button(stripeButton).disabled).toBe(false);
 });
 
 const paypal={customer,processor:'paypal_sandbox'};

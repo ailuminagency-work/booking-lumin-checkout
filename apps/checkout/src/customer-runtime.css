@@ -173,3 +173,10 @@
   .adapted-journey[data-motion=subtle] .customer-runtime button {transition:transform .16s ease}
   .adapted-journey[data-motion=subtle] .customer-runtime button:enabled:hover {transform:translateY(-2px)}
 }
+.adapted-journey .customer-runtime .stripe-hosted-card {
+  min-width:0; padding:13px 10px; background:var(--site-surface); color:var(--site-text); border:1px solid var(--site-line);
+  border-radius:var(--site-control-radius);
+}
+.adapted-journey .customer-runtime .stripe-hosted-card.StripeElement--focus {
+  outline:3px solid var(--site-text); outline-offset:3px;
+}

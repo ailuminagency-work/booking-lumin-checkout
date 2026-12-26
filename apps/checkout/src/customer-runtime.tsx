@@ -1,8 +1,9 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {SandboxPayment} from './sandbox-payment';
+import {StripeCard} from './stripe-card';
 import {JourneyPhotos,type JourneyAppearance} from '@lumin/flow-ui/src/JourneyPresentation';
 import { AdaptedShell } from '@lumin/flow-ui';
-import { BookingFailure, runBooking, type BookingState, type BookingCommand, type BookingProblem } from '@lumin/runtime-client';
+import { BookingFailure, runBooking, stripeIntent, type BookingState, type BookingCommand, type BookingProblem } from '@lumin/runtime-client';
 import { AvailableOptions, BookingFields, BookingSummary, authoredLabel, bookingDeadline, configurationFields, customerFields,
   initialConfiguration, updatedConfiguration, customerLimit, customerHint, type Configuration, type Customer, type Issue } from './customer-runtime-form';
 
@@ -108,14 +109,14 @@ function savedKey(key:string, expected?:string) {
 
 // Bind each retry to its instrument. Bare legacy keys cannot be replayed
 // safely. No credentials, provider outcomes or customer data here.
-type Attempt = {id:string; instrument:'standard'|'decline'|'paypal_sandbox'|'paypal_capture'};
+type Attempt = {id:string; instrument:'standard'|'decline'|'paypal_sandbox'|'paypal_capture'|'stripe_connect'};
 type Retry = Attempt | 'unverified' | 'changed';
 function savedAttempt(key:string):Attempt|'unverified'|undefined {
   const raw=sessionStorage.getItem(key);
   if (raw===null) return;
   const [id,instrument,...extra]=raw.split(':');
   if (!id || !uuid.test(id) || extra.length || (instrument!=='standard' && instrument!=='decline' &&
-      instrument!=='paypal_sandbox' && instrument!=='paypal_capture')) return 'unverified';
+      instrument!=='paypal_sandbox' && instrument!=='paypal_capture' && instrument!=='stripe_connect')) return 'unverified';
   return {id,instrument};
 }
 
@@ -126,6 +127,7 @@ function reviewAttempt(key:string,state:BookingState):Retry|undefined {
   const capture=savedAttempt(key+':capture');
   if(first==='unverified')return state.processor||capture?'changed':'unverified';
   if(first&&(first.instrument==='paypal_capture'||
+      (first.instrument==='stripe_connect')!==(state.processor==='stripe_connect')||
       (first.instrument==='paypal_sandbox')!==(state.processor==='paypal_sandbox')))return 'changed';
   if(!state.captureReady)return capture?'changed':first;
   if(capture==='unverified'||capture&&capture.instrument!=='paypal_capture')return 'changed';
@@ -275,6 +277,49 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
     }
   }
   const check=()=>void send({action:'status'});
+  async function submitStripe(confirm:(token:string)=>Promise<unknown>){
+    if(pending.current||blocked||elapsed||!quote||!deadline||!state?.hold||
+      phase!=='REVIEW'||state.processor!=='stripe_connect')return;
+    const epoch=generation.current;
+    let sessionKey:string;
+    const key=store+':pay:'+quote.id;
+    try{
+      sessionKey=savedKey(store,identity.current);
+      const before=reviewAttempt(key,state);
+      if(typeof before==='string'||typeof retry==='string'||before?.id!==retry?.id){
+        reject({code:'BOOKING_CONFLICT'},true);
+        return;
+      }
+      if(!before){
+        const marker=crypto.randomUUID()+':stripe_connect';
+        sessionStorage.setItem(key,marker);
+        if(sessionStorage.getItem(key)!==marker)throw Error();
+      }
+    }catch{
+      reject({code:'STORAGE'},true);
+      return;
+    }
+    pending.current=true;
+    setBusy('pay');
+    let timer:number|undefined;
+    try{
+      const {clientToken}=await stripeIntent(api,{siteId,sessionKey,quoteId:quote.id});
+      if(generation.current!==epoch||sessionStorage.getItem(store)!==sessionKey||
+        Date.parse(deadline)-Date.parse(state.now)<=performance.now()-sentAt.current)return;
+      // No client result (including 3DS or a declined card) is authority to
+      // fulfill, release, retry or issue a receipt. Always re-read the server.
+      await Promise.race([confirm(clientToken),new Promise<void>(resolve=>{
+        timer=window.setTimeout(resolve,120000);
+      })]);
+    }catch{/* A lost reply is reconciled by the same status command. */}
+    finally{
+      window.clearTimeout(timer);
+      if(generation.current===epoch){
+        pending.current=false;
+        check();
+      }
+    }
+  }
   useEffect(()=>{
     // Back/forward cache restores can resurrect a review after a different
     // tab paid. Hide stale actions and ignore the page's pre-navigation reply.
@@ -335,7 +380,7 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
   const wallet=state.processor==='paypal_sandbox';
   const restart = quote && (['QUOTED','HELD','REVIEW','EXPIRED','FAILED'].includes(state.phase)
     || wallet && phase==='ACTION_REQUIRED')
-    && retry!=='changed' && !(wallet && phase==='REVIEW' && (retry || busy==='pay'));
+    && retry!=='changed' && !state.stripeStarted && !(wallet && phase==='REVIEW' && (retry || busy==='pay'));
   return <AdaptedShell profile={website.profile} versionId={website.versionId} state={state.phase}>
     <div ref={root} className="journey-surface customer-runtime" data-testid="customer-runtime"
       data-phase={phase} data-version={website.versionId}>
@@ -391,6 +436,11 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
             <h3>{authoredLabel(contract,'payment','Test payment')??'Test payment'}</h3>
             {retry==='changed' ? <p role="alert">{guidance.PAYMENT_UNKNOWN}</p> :
             retry==='unverified' ? <p role="alert">We could not verify the original test card. Change selection before trying again.</p> :
+            state.processor==='stripe_connect' ? <>
+              {state.stripeStarted&&<p role="status">Stripe needs a card to finish this payment. You can retry the same payment.</p>}
+              {!busy||busy==='pay'?<StripeCard key={generation.current} publicKey={state.stripePublicKey}
+                accountId={state.stripeAccountId} submit={submitStripe} check={check}/>:null}
+            </> :
             wallet ? <>
               <p>{state.captureReady?'PayPal approval received. Confirm to finish this test payment.':'Use a PayPal sandbox account. No real money will move.'}</p>
               <button className="primary" type="button" onClick={()=>{
