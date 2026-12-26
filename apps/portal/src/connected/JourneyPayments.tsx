@@ -84,7 +84,7 @@ export function JourneyPayments({client,tenant,serviceId,editing,disabled}:Props
   const accounts=catalog?.processors.filter(row=>!['NOT_CONNECTED','DISCONNECTED'].includes(row.status));
   return <details className="journey-look journey-merchant">
     <summary>Payments <span>Test reservations only</span></summary>
-    <p>Test reservations use simulated payments. Connecting a sandbox account here won’t route charges to it.</p>
+    <p>The installation determines which test payment method guests use. Connecting an account here does not change that method.</p>
     <div className="journey-actions">
       <button type="button" disabled={busy||disabled} onClick={()=>void check()}>{rows||catalog?'Refresh payment connections':error?'Retry payment check':'Check payment connections'}</button>
       {canManage&&!busy&&!disabled&&!editing&&<Link to="/settings/payments?add=processor"

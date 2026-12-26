@@ -5,6 +5,7 @@ import {SettingsError, type RuntimeClient} from '@lumin/runtime-client';
 import {PortalIcon} from '../components/icons';
 import {providerStateLabel} from './ProviderEditor';
 import {processorLabels} from './processor-labels';
+import {isJourneyId,rememberProcessorJourney,type ProcessorJourney} from './route-reload-hint';
 import './payment-processors.css';
 
 type ProcessorId = keyof typeof processorLabels;
@@ -49,14 +50,14 @@ function message(error: SettingsError) {
   }
 }
 
-export function PaymentProcessors({tenantId,service,catalog}: {
-  tenantId:string; service:ProcessorClient; catalog:CatalogRead;
+export function PaymentProcessors({tenantId,service,catalog,actor,returnJourney}: {
+  tenantId:string; service:ProcessorClient; catalog:CatalogRead; actor?:string; returnJourney?:ProcessorJourney;
 }) {
   const [params,setParams] = useSearchParams();
   const {state} = useLocation();
-  const journey = state?.journeyTenantId===tenantId && typeof state.journeyServiceId==='string' &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(state.journeyServiceId)
-    ? state.journeyServiceId : undefined;
+  const journey = state?.journeyTenantId===tenantId && isJourneyId(state.journeyServiceId)
+    ? state.journeyServiceId : returnJourney&&returnJourney.actor===actor&&returnJourney.tenant===tenantId&&
+      returnJourney.expiresAt>Date.now()&&isJourneyId(returnJourney.service)?returnJourney.service:undefined;
   const expanded = params.get('add') === 'processor';
   const [error,setError] = useState<SettingsError>();
   // Consent applies only to the specific PayPal offer the owner reviewed.
@@ -110,6 +111,7 @@ export function PaymentProcessors({tenantId,service,catalog}: {
       if(!mounted.current||operation!==generation.current)return;
       if(action==='begin'){
         if(!result.authorizationUrl)throw new SettingsError('unknown');
+        rememberProcessorJourney(actor,tenantId,journey);
         window.location.assign(result.authorizationUrl);
       }else catalog.refresh();
     }catch(e){

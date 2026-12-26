@@ -3,8 +3,10 @@ import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/reac
 import {MemoryRouter} from 'react-router-dom';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {OperatingSettingsPage} from './OperatingSettingsPage';
+import {rememberProcessorJourney,takeProcessorJourney} from './route-reload-hint';
 
 const tenantId='11111111-1111-4111-8111-111111111111';
+const owner='33333333-3333-4333-8333-333333333333';
 function catalog(status='NOT_CONNECTED'){
   const enabled={status:'NOT_CONNECTED',revision:0,checkedAt:null,actions:['begin']};
   const idle={...enabled,actions:[]};
@@ -21,7 +23,7 @@ function page(path='/settings/payments',status='NOT_CONNECTED',role='BUSINESS_OW
   const paymentProcessors=vi.fn(async()=>catalog(status));
   const changePaymentProcessor=vi.fn();
   const settings={read:vi.fn(unsupported),providers:vi.fn(unsupported),paymentProcessors,changePaymentProcessor};
-  const client={settings} as unknown as RuntimeClient;
+  const client={settings,businessImportActor:()=>owner} as unknown as RuntimeClient;
   const [pathname,query]=path.split('?');
   const view=render(<MemoryRouter initialEntries={[{pathname,search:query?'?'+query:'',state}]}>
     <OperatingSettingsPage client={client} tenantId={tenantId} role={role}/>
@@ -42,7 +44,39 @@ it('discards a superseded authorization response after browser history restorati
   expect(screen.queryByRole('alert')).toBeNull();
   expect(button('Connect Stripe')).toBeDisabled();
 });
-afterEach(cleanup);
+afterEach(()=>{cleanup();sessionStorage.clear();vi.useRealTimers();});
+it('preserves only the current offering navigation hint for one authorization return',async()=>{
+  const service='22222222-2222-4222-8222-222222222222';
+  const app=page('/settings/payments?add=processor','NOT_CONNECTED','BUSINESS_OWNER',
+    {journeyServiceId:service,journeyTenantId:tenantId});
+  // The SDK owns URL verification. A local anchor keeps jsdom in this document.
+  app.changePaymentProcessor.mockResolvedValueOnce({...catalog(),authorizationUrl:'#test-handoff'});
+  fireEvent.click(await screen.findByRole('button',{name:'Connect Stripe'}));
+  await waitFor(()=>expect(window.location.hash).toBe('#test-handoff'));
+  expect(JSON.stringify(sessionStorage)).not.toContain('#test-handoff');
+  expect(takeProcessorJourney(owner)).toEqual({actor:owner,tenant:tenantId,service,expiresAt:expect.any(Number)});
+  expect(takeProcessorJourney(owner)).toBeUndefined();
+  window.history.replaceState(null,'',window.location.pathname);
+});
+it('discards stale, malformed, mismatched or superseded navigation hints',()=>{
+  vi.useFakeTimers();
+  const service='22222222-2222-4222-8222-222222222222';
+  const save=()=>rememberProcessorJourney(owner,tenantId,service);
+  save();
+  expect(takeProcessorJourney(service)).toBeUndefined();
+  expect(takeProcessorJourney(owner)).toBeUndefined();
+  save();vi.advanceTimersByTime(15*60_000);
+  expect(takeProcessorJourney(owner)).toBeUndefined();
+  save();rememberProcessorJourney(owner,tenantId,undefined);
+  expect(takeProcessorJourney(owner)).toBeUndefined();
+  const key='booking-lumin:processor-journey:v1';
+  for(const bad of [[],null,{actor:owner,tenant:tenantId,service:'https://example.test',expiresAt:Date.now()+500},
+    {actor:owner,tenant:tenantId,service,expiresAt:Date.now()+1_000_000}]){
+    sessionStorage.setItem(key,JSON.stringify(bad));
+    expect(takeProcessorJourney(owner)).toBeUndefined();
+    expect(sessionStorage.getItem(key)).toBeNull();
+  }
+});
 it('requires a new sharing decision if returning to the tab reloads a changed PayPal referral',async()=>{
   const app=page('/settings/payments?add=processor');
   const initial=catalog();

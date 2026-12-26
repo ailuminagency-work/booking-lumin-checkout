@@ -13,7 +13,7 @@ import {OwnerCalendarPage} from './OwnerCalendarPage';
 import {OwnerMediaPage} from './OwnerMediaPage';
 import type {PendingJourney} from './OwnerJourneyPage';
 import {ConnectedRouteLoader} from './ConnectedRouteLoader';
-import {rememberRouteReloadTenant,takeRouteReloadTenant} from './route-reload-hint';
+import {rememberRouteReloadTenant,takeRouteReloadTenant,takeProcessorJourney,type ProcessorJourney} from './route-reload-hint';
 import {ConnectedPaymentAttention} from './ConnectedPaymentAttention';
 import {ConnectedPayments} from './ConnectedPayments';
 import {ConnectedSettings} from './ConnectedSettings';
@@ -117,6 +117,15 @@ export function ConnectedPortal({
  const [resumeUnavailable,setResumeUnavailable]=useState(false);
  const [reloadNotice,setReloadNotice]=useState('');
  const [reloadRedirectPending,setReloadRedirectPending]=useState(false);
+ const [returnJourney,setReturnJourney]=useState<ProcessorJourney>();
+ useEffect(()=>{
+  if(!returnJourney)return;
+  if(!signedIn||tenant!==returnJourney.tenant||location.pathname!=='/settings/payments'){
+   setReturnJourney(undefined);return;
+  }
+  const timer=setTimeout(()=>setReturnJourney(undefined),Math.max(0,returnJourney.expiresAt-Date.now()));
+  return ()=>clearTimeout(timer);
+ },[returnJourney,signedIn,tenant,location.pathname]);
  useEffect(()=>{if(reloadRedirectPending&&location.pathname==='/')setReloadRedirectPending(false);},[reloadRedirectPending,location.pathname]);
  const channel=useRef<BroadcastChannel|null>(null);
  async function authenticated(at:number,resume=false){
@@ -125,7 +134,10 @@ export function ConnectedPortal({
   if(at!==sessionGeneration.current)return;
   const recovery=staging&&config.bookingApiOrigin?client.simpleOfferRecoveryTenant():undefined;
   const hint=takeRouteReloadTenant();
-  const routeTenant=resume&&hint&&own.some(member=>member.tenant_id===hint)?hint:undefined;
+  const saved=takeProcessorJourney(client.businessImportActor?.());
+  const returning=location.pathname==='/settings/payments'&&saved&&journeyEnabled&&
+    own.some(member=>member.tenant_id===saved.tenant&&member.role==='BUSINESS_OWNER')?saved:undefined;
+  const routeTenant=resume&&hint&&own.some(member=>member.tenant_id===hint)?hint:returning?.tenant;
   const first=(recovery&&own.some(member=>member.tenant_id===recovery&&member.role==='BUSINESS_OWNER')?recovery:routeTenant??own[0]?.tenant_id)??'';
   // Never restore an editor for a different business when a recovery hint is
   // no longer authorized or an existing unresolved booking/form takes priority.
@@ -137,13 +149,15 @@ export function ConnectedPortal({
   const profile=wave1&&first&&own.some(m=>m.tenant_id===first&&m.role==='BUSINESS_OWNER')
     ?await client.businessProfile(first,AbortSignal.timeout(12000)):null;
   if(at!==sessionGeneration.current)return;
+  const journey=returning&&returning.tenant===first&&(!hint||hint===first)?returning:undefined;
   if(wave1&&!resume){
    channel.current?.postMessage('changed');
    try{await client.rememberPortalSession();setResumeUnavailable(false);}
    catch{if(at===sessionGeneration.current){forgetPortal(false);setResumeUnavailable(true);}}
    if(at!==sessionGeneration.current)return;
-   if(location.pathname!=='/')navigate('/',{replace:true});
+   if(location.pathname!=='/'&&!journey)navigate('/',{replace:true});
   }
+  setReturnJourney(journey);
   setNeedsType(profile?.status==='uninitialized');
   verifiedAuth.current=client.authContextRevision();setMembers(own);setSignedIn(true);
   setTenant(first);if(first&&profile?.status!=='uninitialized')await load(first);
@@ -465,7 +479,7 @@ export function ConnectedPortal({
       <ConnectedDashboard key={tenant+':'+client.authContextRevision()} client={client.settings} tenantId={tenant} businessName={businessName}
         periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined} periodCountsStatus={periodCountsStatus}
         refreshPeriodCounts={config.bookingApiOrigin?refreshPeriodCounts:undefined} analyticsHref="/analytics"/>:
-      <ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>}{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage paymentsAvailable={paymentsAvailable} key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role} onIdentityVerified={()=>refreshIdentity(value=>value+1)}/>:<ConnectedSettings paymentsAvailable={paymentsAvailable} nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<ConnectedRouteLoader title="Services & Resources" load={loadInventory} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{client:client.settings,tenantId:tenant,role,journeyEnabled,calendarEnabled,journeyEdits,legacy:serviceList}}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
+      <ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>}{import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true'&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage returnJourney={returnJourney} paymentsAvailable={paymentsAvailable} key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role} onIdentityVerified={()=>refreshIdentity(value=>value+1)}/>:<ConnectedSettings paymentsAvailable={paymentsAvailable} nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<ConnectedRouteLoader title="Services & Resources" load={loadInventory} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{client:client.settings,tenantId:tenant,role,journeyEnabled,calendarEnabled,journeyEdits,legacy:serviceList}}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
   {signedIn&&reloadNotice&&<p role="status">{reloadNotice}</p>}
   {signedIn && error && <p role="alert">{error}</p>}
   {signedIn&&resumeUnavailable&&<p role="status">This browser will require sign-in again after a refresh.</p>}

@@ -73,6 +73,8 @@ it('reads the verified sandbox catalog and routes back to this owner offering wi
   expect(await screen.findByText('PayPal')).toBeTruthy();
   expect(screen.getByText('Connected')).toBeTruthy();
   expect(screen.getByText(/Test reservations only/)).toBeTruthy();
+  expect(screen.getByText(/installation determines which test payment method/i)).toBeVisible();
+  expect(screen.queryByText(/use simulated payments/i)).toBeNull();
   expect(client.paymentProcessors).toHaveBeenCalledWith(tenant);
   const link=screen.getByRole('link',{name:'Manage payment processors'});
   expect(link).toHaveAttribute('href','/settings/payments?add=processor');
