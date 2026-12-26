@@ -2650,6 +2650,31 @@ export function createRuntimeClient<Config extends RuntimeConfig&Partial<WithAss
   paidSimpleSavedDraftPublicationState(tenantId:string):PaidSimpleSavedDraftPublicationState{if(!uuid(tenantId))return fail('Invalid business selection.');const state=savedDraftPublications.get(tenantId);return state?.phase==='published'?{...state,receipt:{...state.receipt,publication:{...state.receipt.publication}}}:state?{...state}:{phase:'ready'};},
   paidSimpleDraftState(tenantId:string):PaidSimpleDraftState{if(!uuid(tenantId))return fail('Invalid business selection.');const state=ownerDrafts.get(tenantId.toLowerCase());return state?.phase==='loaded'?{...state,draft:{...state.draft,presentation:{...state.draft.presentation},...(state.draft.schemaVersion===2?{customerFields:state.draft.customerFields.map(field=>({...field}))}:{})}}:state?{...state}:{phase:'ready'};},
   paidSimplePublicationState(tenantId:string):PaidSimplePublicationState{if(!uuid(tenantId))return fail('Invalid business selection.');const state=publications.get(tenantId);return state?.phase==='published'?{...state,receipt:{...state.receipt}}:state?{...state}:{phase:'ready'};},
+  async formDesign(tenantId:string,flowId:string,draftRevision:number,change?:{revision:number;design:string}){
+   const current=generation;
+   const valid=(v:unknown):v is string=>typeof v==='string'&&v.length===23&&/^#bl1-[01][012]{3}[01][012]{13}$/.test(v);
+   if(!uuid(tenantId)||!uuid(flowId)||!Number.isSafeInteger(draftRevision)||draftRevision<1||
+     change&&(!Number.isSafeInteger(change.revision)||change.revision<0||!valid(change.design)))return fail('Invalid form design.');
+   const send=async(write?:typeof change)=>{
+    if(current!==generation)return fail('Session changed.');
+    const row=await request('/rest/v1/rpc/booking_form_design','POST',{
+      p_tenant:tenantId,p_flow:flowId,p_draft_revision:draftRevision,
+      p_expected_revision:write?.revision??null,p_design:write?.design??null,
+    },true,AbortSignal.timeout(15000)) as {tenantId:string;flowId:string;draftRevision:number;revision:number;design:string|null};
+    if(current!==generation||!row||row.tenantId!==tenantId||row.flowId!==flowId||
+       row.draftRevision!==draftRevision||!Number.isSafeInteger(row.revision)||row.revision<0||
+       (row.revision===0?row.design!==null:!valid(row.design)))return fail('Could not verify the form design.');
+    return {revision:row.revision,design:row.design};
+   };
+   if(!change)return send();
+   const input={...change};
+   // An interrupted write must be reconciled before the next edit.
+   try{await send(input);}catch{if(current!==generation)return fail('Session changed.');}
+   const saved=await send();
+   if(saved.revision!==input.revision+1||saved.design!==input.design)
+     return fail('The design changed. Reload before saving again.');
+   return saved;
+  },
   async services(tenantId=config.tenantId,member=false):Promise<ServiceRow[]>{
    const result=rows(await request(`/rest/v1/services?select=id,tenant_id,name,currency,duration_minutes,base_price,active&tenant_id=eq.${tenant(tenantId)}&archetype=eq.simple${member?'':'&active=eq.true'}&order=name`,'GET',undefined,member));
    return result.map(r=>{if(r.tenant_id!==tenantId||!uuid(r.id)||typeof r.name!=='string'||typeof r.currency!=='string'||!Number.isSafeInteger(r.duration_minutes)||Number(r.duration_minutes)<5||!Number.isSafeInteger(r.base_price)||Number(r.base_price)<0||typeof r.active!=='boolean')return fail('Catalog data is invalid.');return r as unknown as ServiceRow});

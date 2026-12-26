@@ -29,7 +29,26 @@ select pg_temp.assert((public.get_paid_simple_draft('39000000-0000-4000-8000-000
 select pg_temp.assert(pg_temp.save_draft(r=>1,c=>'#0e7490',l=>'compact')->>'revision'='2','owner updates next revision');
 select pg_temp.reject($q$select pg_temp.save_draft(r=>1)$q$,'40001');select pg_temp.reject($q$select pg_temp.save_draft()$q$,'23505');
 reset role;
+create function pg_temp.design(v text default null,r bigint default null,d bigint default 2)
+ returns jsonb language sql as $$ select public.booking_form_design('39000000-0000-4000-8000-000000000002','39000000-0000-4000-8000-000000000004',d,r,v) $$;
+set local role anon;
+select pg_temp.reject('select pg_temp.design()','42501');
+set local role authenticated;
+set local request.jwt.claims='{"sub":"39000000-0000-4000-8000-000000000099"}';
+select pg_temp.reject('select pg_temp.design()','42501');
+set local request.jwt.claims='{"sub":"39000000-0000-4000-8000-000000000001"}';
+select pg_temp.assert(pg_temp.design()->>'revision'='0','design starts empty');
+select pg_temp.reject($q$select pg_temp.design('#bl1-000000000000000000',0,1)$q$,'40001');
+select pg_temp.reject($q$select pg_temp.design('#bl1-000000000000000009',0)$q$,'22023');
+select pg_temp.assert(pg_temp.design('#bl1-000000000000000000',0)->>'revision'='1','owner created design');
+select pg_temp.reject($q$select pg_temp.design('#bl1-100000000000000000',0)$q$,'40001');
+select pg_temp.assert(pg_temp.design()->>'design'='#bl1-000000000000000000','stale edit did not overwrite design');
+select pg_temp.assert(pg_temp.design('#bl1-100000000000000000',1)->>'revision'='2','explicit revision update');
+reset role;
 update public.tenant_members set role='BUSINESS_STAFF' where tenant_id='39000000-0000-4000-8000-000000000002';select pg_temp.reject($q$select pg_temp.save_draft(r=>2)$q$,'42501');
+set local role authenticated;
+select pg_temp.reject('select pg_temp.design()','42501');
+reset role;
 update public.tenant_members set role='BUSINESS_OWNER' where tenant_id='39000000-0000-4000-8000-000000000002';update public.tenants set status='suspended' where id='39000000-0000-4000-8000-000000000002';select pg_temp.reject($q$select pg_temp.save_draft(r=>2)$q$,'42501');
 update public.tenants set status='active' where id='39000000-0000-4000-8000-000000000002';delete from public.tenant_members where tenant_id='39000000-0000-4000-8000-000000000002';select pg_temp.reject($q$select pg_temp.save_draft(r=>2)$q$,'42501');
 select pg_temp.assert((select revision=2 and accent_color='#0e7490' and layout='compact' from public.paid_simple_drafts where flow_id='39000000-0000-4000-8000-000000000004'),'failed updates preserve saved draft');
