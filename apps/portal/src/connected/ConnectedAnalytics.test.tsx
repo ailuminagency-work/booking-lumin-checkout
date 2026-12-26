@@ -326,6 +326,50 @@ describe("ConnectedAnalytics", () => {
     expect(client.readOwnerOperations).toHaveBeenCalledTimes(1);
   });
 
+  it("anchors inclusive date shortcuts to the business day across DST and retains the offering filter", async () => {
+    const client = reader(snapshot([
+      booking({ start: "2026-03-02T04:59:00.000Z", total: 2000 }),
+      booking({ start: "2026-03-02T05:00:00.000Z", total: 5000 }),
+      booking({ start: "2026-03-09T03:59:00.000Z", total: 1200 }),
+      booking({ start: "2026-03-09T04:00:00.000Z", total: 9500 }),
+      booking({ start: "2026-03-08T15:00:00.000Z", total: 8500, serviceId: DETAIL, serviceName: "Detail" }),
+    ], { now: "2026-03-09T03:59:30.000Z" }));
+    render(<ConnectedAnalytics tenantId={TENANT} client={client} />);
+    await loaded();
+    change(screen.getByLabelText("Offering"), WASH);
+    fireEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
+    expect(from()).toHaveValue("2026-03-02");
+    expect(to()).toHaveValue("2026-03-08");
+    expect(points()).toEqual([["Mar 2026", "USD 62.00"]]);
+    expect(states()).toEqual(["Confirmed 2"]);
+    fireEvent.click(screen.getByRole("button", { name: "Last 30 days" }));
+    expect(from()).toHaveValue("2026-02-07");
+    expect(offerings()).toEqual([["Exterior wash", "3", "USD 82.00", "Unavailable"]]);
+    fireEvent.click(screen.getByRole("button", { name: "All dates" }));
+    expect(from()).toHaveValue("");
+    expect(to()).toHaveValue("");
+    expect(tile("Booked value")).toHaveTextContent("USD 177.00");
+    expect(client.readOwnerOperations).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens cancelled records from their state without adding them to booked value", async () => {
+    const client = reader(snapshot([booking({ state: "cancelled", total: 9000 }), booking({ total: 7000 })]));
+    render(<MemoryRouter><ConnectedAnalytics tenantId={TENANT} client={client} /></MemoryRouter>);
+    await loaded();
+    const state = screen.getByRole("button", { name: "Cancelled 1" });
+    fireEvent.click(state);
+    expect(state).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("heading", { name: "Matching records" })).toHaveFocus();
+    expect(records()).toEqual([["REF-1", "Thu, Dec 10, 2026", "Cancelled", "USD 90.00"]]);
+    expect(screen.getByRole("link", { name: "Open booking REF-1" })).toHaveAttribute("href", `/bookings/${id(1001)}`);
+    expect(tile("Booked value")).toHaveTextContent("USD 70.00");
+    expect(points()).toEqual([["Dec 2026", "USD 70.00"]]);
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(state).toHaveFocus();
+    expect(screen.queryByText("REF-1")).toBeNull();
+    expect(client.readOwnerOperations).toHaveBeenCalledTimes(1);
+  });
+
   it("withdraws every figure when a later read fails, reads again on Retry, and keeps the keyboard on the control that carries on", async () => {
     const client = reader(snapshot([booking({ total: 5000 })]), new Error("offline"), snapshot([booking({ total: 9000 })]));
     render(<ConnectedAnalytics client={client} tenantId={TENANT} />);

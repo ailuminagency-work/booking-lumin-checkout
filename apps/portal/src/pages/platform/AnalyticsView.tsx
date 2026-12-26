@@ -1,13 +1,14 @@
-import { useMemo, useReducer, useRef } from "react";
+import { useEffect, useMemo, useReducer, useRef } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { CalendarDate, formatMoney, type BookingState, type Money } from "@lumin/contracts";
 import { PortalIcon } from "../../components/icons";
 import { STATE_LABELS, StateBadge } from "../../components/ui";
-import { dateLabel, instantLabel, wallMinute } from "../../connected/calendar-time";
+import { changeDay, dateLabel, instantLabel, wallMinute } from "../../connected/calendar-time";
 import { LxHeader, LxPill, LxStat, LxTable } from "./shared";
 import "./platform.css";
 import "./owner-pages.css";
+import "./analytics.css";
 
 /**
  * Owner 24 — Analytics, presentation only. Operating performance from defined, reconcilable
@@ -102,7 +103,7 @@ const MEASURES: ReadonlyArray<{ key: Measure; label: string; unsupported?: "coll
 ];
 
 /** A selected data point. Its matching booking records are listed under Matching records. */
-type Drill = { kind: "month" | "offering"; key: string };
+type Drill = { kind: "month" | "offering"; key: string } | { kind: "state"; key: BookingState };
 type Range = { from: string; to: string };
 const ALL_DATES: Range = { from: "", to: "" };
 const INVALID_RANGE = "Enter a valid date range with the end on or after the start.";
@@ -185,7 +186,7 @@ interface ChartPoint {
 /** Decorative bars; the adjacent value list carries the accessible figures. Each bar stands in its own track, and
  * every track has the same height with the label below it, so a bar's drawn height is its share of the largest value. */
 function ChartBars({ points }: { points: ChartPoint[] }) {
-  const max = Math.max(1, ...points.map(point => point.bar));
+  const max = points.reduce((peak, point) => Math.max(peak, point.bar), 1);
   return <div className="owp-chart" aria-hidden="true">
     {points.map(point => <div className="owp-chart-col" key={point.key}>
       <span className="owp-chart-track">
@@ -197,9 +198,25 @@ function ChartBars({ points }: { points: ChartPoint[] }) {
   </div>;
 }
 
+/** One unit of arc length per booking. The adjacent controls name each state and its exact count. */
+function StateRing({ rows, total }: { rows: { state: BookingState; count: number }[]; total: number }) {
+  let offset = 0;
+  return <div className="analytics-ring" aria-hidden="true">
+    <svg viewBox="0 0 100 100" fill="none" strokeWidth="11">
+      {rows.map(({ state, count }) => {
+        const start = offset;
+        offset += count;
+        return <circle key={state} cx="50" cy="50" r="43" pathLength={total} data-state={state}
+          stroke="currentColor" strokeDasharray={`${count} ${total - count}`} strokeDashoffset={-start} />;
+      })}
+    </svg>
+    <div><strong>{total}</strong><span>{total === 1 ? "booking" : "bookings"}</span></div>
+  </div>;
+}
+
 /** The page heading, shared by every state of the page so the title never differs between them. */
 export function AnalyticsHeader({ children }: { children?: ReactNode }) {
-  return <LxHeader title="Analytics" subtitle="Operating performance with defined, reconcilable measures." eyebrow="Management / Analytics">
+  return <LxHeader title="Analytics">
     {children}
   </LxHeader>;
 }
@@ -223,8 +240,9 @@ export function AnalyticsView({ bookings, catalog, timezone, now, rules, wording
   const [{ entered, applied, offeringId, measure, drill }, dispatch] = useReducer(reduce, INITIAL);
   const fromField = useRef<HTMLInputElement>(null);
   const drillHeading = useRef<HTMLHeadingElement>(null);
-  /** The month or offering control that chose the current data point, where focus returns when it is cleared. */
+  /** Return focus to the chosen month, state or offering when the records are dismissed. */
   const drillOrigin = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (drill) drillHeading.current?.focus(); }, [drill]);
   const withhold = rules.reversedRange === "withhold";
 
   const booked = useMemo(() => new Set<BookingState>(rules.booked), [rules.booked]);
@@ -314,17 +332,24 @@ export function AnalyticsView({ bookings, catalog, timezone, now, rules, wording
   /** A completed-bookings month drills to completed records only, matching its figure. */
   const drillCompletedOnly = measure === "completed" && drill?.kind === "month";
   const drillRows = drill === null ? []
+    : drill.kind === "state" ? scope.filter(({ booking }) => booking.state === drill.key)
     : counted.filter(({ booking, day }) => drill.kind === "month"
       ? day.slice(0, 7) === drill.key && (!drillCompletedOnly || booking.state === "completed")
       : booking.serviceId === drill.key);
   const offeringName = (id: string) => byOffering.get(id)?.name ?? options.find(option => option.id === id)?.name ?? "Unrecognized service";
-  const drillLabel = (drill === null ? "" : drill.kind === "month" ? monthLabel(drill.key) : offeringName(drill.key))
+  const drillLabel = (drill === null ? "" : drill.kind === "state" ? STATE_LABELS[drill.key] : drill.kind === "month" ? monthLabel(drill.key) : offeringName(drill.key))
     + (drillCompletedOnly ? " (completed only)" : "");
 
   const active = MEASURES.find(item => item.key === measure) ?? MEASURES[0]!;
   const unavailable = active.unsupported ? wording[active.unsupported] : undefined;
   const filtered = !!(entered.from || entered.to || offeringId);
   const snapshotDay = wallMinute(now, timezone).slice(0, 10);
+  // Inclusive calendar days in the snapshot's business timezone, even across DST or a local midnight.
+  const ranges = [
+    { label: "All dates", range: ALL_DATES },
+    { label: "Last 7 days", range: { from: changeDay(snapshotDay, -6), to: snapshotDay } },
+    { label: "Last 30 days", range: { from: changeDay(snapshotDay, -29), to: snapshotDay } },
+  ];
   const summary = !inPeriod.length ? "No booking records in this period."
     : `${plural(scope.length, "booking record")} in scope · ${counted.length} counted in booked value`;
 
@@ -357,20 +382,18 @@ export function AnalyticsView({ bookings, catalog, timezone, now, rules, wording
 
   return <div className="owp owp-analytics">
     <AnalyticsHeader>{headerActions}</AnalyticsHeader>
-    <p className="owp-scope" role="note">{wording.scope}</p>
-
-    <div className="lx-stat-grid">
-      <LxStat label="Booked value" value={bookedTotal === null ? "No counted bookings" : moneyLabel(bookedTotal)} hint={wording.bookedHint} />
-      <LxStat label="Collected" value="Unavailable" hint={wording.collected.hint} />
-      <LxStat label="Bay utilization" value="Unavailable" hint={wording.utilization.hint} />
-      <LxStat label="Completed" value={String(completed)} hint="completed bookings in scope" />
+    {open.kind === "drawer" ? <p className="owp-scope" role="note">{wording.scope}</p> : null}
+    <div className="analytics-toolbar">
+      <div className="analytics-period" role="group" aria-label="Slot date presets">
+        {ranges.map(({ label, range }) => <button key={label} type="button"
+          aria-pressed={entered.from === range.from && entered.to === range.to}
+          onClick={() => editDates(range)}>{label}</button>)}
+      </div>
+      <span>{open.kind === "link" ? "Website bookings · " : null}{timezone}</span>
     </div>
-    <p className="owp-note owp-analytics-snapshot" role="note">
-      {`${wording.snapshot}: ${instantLabel(now, timezone)} · ${counted.length} counted of ${plural(scope.length, "booking record")} in scope.`}
-    </p>
 
     <fieldset className="owp-filters">
-      <legend>Filter bookings</legend>
+      <legend className="owp-sr-only">Filter bookings</legend>
       <label>Slot date from
         <input ref={fromField} type="date" value={entered.from} aria-invalid={fromInvalid} aria-describedby={describedBy(fromInvalid)}
           onChange={event => editDates({ from: event.target.value })} />
@@ -389,7 +412,7 @@ export function AnalyticsView({ bookings, catalog, timezone, now, rules, wording
         </select>
       </label>
     </fieldset>
-    <p className="owp-note owp-analytics-help" id="analytics-filter-help">
+    <p className="owp-sr-only" id="analytics-filter-help">
       {`Scheduled slot dates in ${timezone}, not payment dates. The offering filter applies to every figure, chart and table on this page.`}
       {wording.filterHelp ? ` ${wording.filterHelp}` : null}
     </p>
@@ -407,15 +430,15 @@ export function AnalyticsView({ bookings, catalog, timezone, now, rules, wording
       : null}
 
     <div className="owp-pair">
-      <section className="lx-panel" aria-labelledby="analytics-chart-heading">
+      <section className="lx-panel analytics-trend" aria-labelledby="analytics-chart-heading">
         <header className="owp-panel-head">
-          <span className="owp-icon"><PortalIcon name="analytics" size={19} /></span>
-          <div>
-            <h2 id="analytics-chart-heading">{active.label} by month</h2>
-            <p>{measure === "booked_value" ? "Booked value only; collected money is not shown here" : "One named measure at a time, in the same scope as every other figure"}</p>
-          </div>
+          <h2 id="analytics-chart-heading">{active.label} by month</h2>
           <LxPill tone="violet">{counted.length} counted</LxPill>
         </header>
+        <div className="analytics-totals">
+          <LxStat label="Booked value" value={bookedTotal === null ? "No counted bookings" : moneyLabel(bookedTotal)} hint={wording.bookedHint} />
+          <LxStat label="Completed" value={String(completed)} />
+        </div>
         <div className="owp-tabs" role="tablist" aria-label="Chart measure">
           {MEASURES.map((item, index) => <button key={item.key} type="button" id={`analytics-measure-${item.key}`}
             className="owp-tab" role="tab" aria-selected={measure === item.key} aria-controls="analytics-measure-panel"
@@ -424,7 +447,7 @@ export function AnalyticsView({ bookings, catalog, timezone, now, rules, wording
             onKeyDown={event => onTabKey(event, index)}>
             {item.label}
             {/* The space keeps the flag a separate word in the tab's name; the flex layout does not draw it. */}
-            {item.unsupported ? <>{" "}<span className="owp-tab-flag">Unavailable</span></> : null}
+            {item.unsupported ? <>{" "}<span className="owp-tab-flag" title="Unavailable"><span className="owp-sr-only">Unavailable</span></span></> : null}
           </button>)}
         </div>
         <div id="analytics-measure-panel" role="tabpanel" aria-labelledby={`analytics-measure-${active.key}`}>
@@ -443,68 +466,65 @@ export function AnalyticsView({ bookings, catalog, timezone, now, rules, wording
               <p>The period mixes currencies without a supported conversion, so no combined value is shown.</p>
             </div>
             : <>
-              <ChartBars points={points} />
-              <ul className="owp-legend" aria-label="Chart legend">
-                <li><span><span className="owp-legend-swatch" aria-hidden="true" />{active.label}</span>{" "}<span>shown</span></li>
-                {measure === "booked_value"
-                  ? <li><span><span className="owp-legend-swatch" data-empty="true" aria-hidden="true" />Collected</span>{" "}<span>unavailable</span></li>
-                  : null}
-              </ul>
-              <ul className="owp-points" aria-label={`${active.label} by month. Choose a month to list the booking records behind the figure.`}>
-                {points.map(point => <li key={point.key}>
-                  <button type="button" aria-pressed={selectedMonth === point.key}
-                    onClick={event => choose(event, { kind: "month", key: point.key })}>
-                    <span>{point.label}</span>{" "}<strong>{point.value}</strong>
-                  </button>
-                </li>)}
-              </ul>
-              <p className="owp-note">Choose a month to list the booking records behind its figure. {measure === "completed"
-                ? "Months without a completed booking read zero."
-                : "A month appears only when a counted booking in scope falls in it."}</p>
+              <div className="analytics-scroll">
+                <div className="analytics-plot" style={{ minWidth: `${points.length * 6.25}rem` }}>
+                  <ChartBars points={points} />
+                  <ul className="owp-points" aria-label={`${active.label} by month. Choose a month to list the booking records behind the figure.`}>
+                    {points.map(point => <li key={point.key}>
+                      <button type="button" aria-pressed={selectedMonth === point.key}
+                        onClick={event => choose(event, { kind: "month", key: point.key })}>
+                        <span>{point.label}</span>{" "}<strong>{point.value}</strong>
+                      </button>
+                    </li>)}
+                  </ul>
+                </div>
+              </div>
+              <p className="owp-note">Select a month with counted bookings to see records.</p>
             </>}
         </div>
       </section>
 
       <section className="lx-panel" aria-labelledby="analytics-state-heading">
         <header className="owp-panel-head">
-          <span className="owp-icon"><PortalIcon name="bookings" size={19} /></span>
-          <div>
-            <h2 id="analytics-state-heading">Bookings by state</h2>
-            <p>{wording.states}</p>
-          </div>
+          <h2 id="analytics-state-heading">Bookings by state</h2>
         </header>
         {!stateRows.length ? <div className="owp-empty" role="status">
           <strong>No booking records in scope</strong>
           <p>State counts appear when a booking record falls in the selected period and offering.</p>
         </div> : <>
-          <ChartBars points={stateRows.map(row => ({ key: row.state, label: STATE_LABELS[row.state], value: String(row.count), bar: row.count }))} />
+          <StateRing rows={stateRows} total={scope.length} />
           <ul className="owp-legend" aria-label="Booking records by state">
             {stateRows.map(row => <li key={row.state}>
-              <span><span className="owp-legend-swatch" aria-hidden="true" />{STATE_LABELS[row.state]}</span>{" "}<strong>{row.count}</strong>
+              <button type="button" aria-pressed={drill?.kind === "state" && drill.key === row.state}
+                onClick={event => choose(event, { kind: "state", key: row.state })}>
+                <span className="owp-legend-swatch" aria-hidden="true" data-state={row.state} />
+                {STATE_LABELS[row.state]}{" "}<strong>{row.count}</strong><PortalIcon name="arrowUpRight" size={15} />
+              </button>
             </li>)}
           </ul>
-          <p className="owp-note">State counts, not money. {wording.excluded} are listed here and excluded from booked value.</p>
         </>}
       </section>
     </div>
 
-    <div className="owp-grid">
-      <div>
+    <div className="analytics-detail">
         <section className="lx-panel" aria-labelledby="analytics-offering-heading">
           <header className="owp-panel-head">
             <span className="owp-icon"><PortalIcon name="services" size={19} /></span>
             <div>
               <h2 id="analytics-offering-heading">Performance by offering</h2>
-              <p>Counted bookings in scope, grouped by offering</p>
             </div>
           </header>
           {offeringRows.length ? <>
             <LxTable columns={["Offering", "Bookings", "Booked value", "Collected", "Records"]}>
               {offeringRows.map(offering => <tr key={offering.id}>
                 <th scope="row"><span className="lx-cell-main"><strong>{offering.name}</strong></span></th>
-                <td className="num">{offering.count}</td>
-                <td className="num">{moneyLabel(offering.total)}</td>
-                <td>Unavailable</td>
+                <td className="num" data-label="Bookings">{offering.count}
+                  <span aria-hidden="true" className="analytics-share">
+                    <span style={{ width: `${100 * offering.count / counted.length}%` }} />
+                  </span>
+                </td>
+                <td className="num" data-label="Booked value">{moneyLabel(offering.total)}</td>
+                <td data-label="Collected">Unavailable</td>
                 <td>
                   <button type="button" className="owp-open" aria-pressed={selectedOffering === offering.id}
                     aria-label={`Show ${plural(offering.count, "counted booking record")} for ${offering.name}`}
@@ -514,40 +534,35 @@ export function AnalyticsView({ bookings, catalog, timezone, now, rules, wording
                 </td>
               </tr>)}
             </LxTable>
-            <p className="owp-note">
-              {`Rows reconcile to the metric strip: ${rowTotal === null ? "no booked value" : moneyLabel(rowTotal)} across ${plural(rowCount, "counted booking")} in ${plural(offeringRows.length, "offering")}.`}
-            </p>
           </> : <div className="owp-empty" role="status">
             <strong>No offerings in scope</strong>
             <p>Rows appear when a counted booking in scope references a service.</p>
           </div>}
         </section>
 
-        <section className="lx-panel" aria-labelledby="analytics-drill-heading">
+        <section className={drill ? "lx-panel analytics-records" : "owp-sr-only"} aria-labelledby="analytics-drill-heading">
           <header className="owp-panel-head">
             <span className="owp-icon"><PortalIcon name="bookings" size={19} /></span>
             <div>
               <h2 id="analytics-drill-heading" ref={drillHeading} tabIndex={-1}>Matching records</h2>
-              <p>{drill === null ? "Choose a month or an offering row to list the records behind a figure" : `Counted booking records behind ${drillLabel}`}</p>
+              <p>{drill === null ? "Select a month, state or offering" : drill.kind === "state" ? drillLabel : `Counted booking records behind ${drillLabel}`}</p>
             </div>
             {drill === null ? null : <LxPill tone="violet">{drillRows.length}</LxPill>}
           </header>
           {drill === null ? <div className="owp-empty" role="status">
             <strong>No data point selected</strong>
-            <p>Each figure on this page can list the exact booking records behind it, in the same period and offering scope.</p>
           </div>
             : !drillRows.length ? <div className="owp-empty" role="status">
               <strong>No matching records</strong>
-              <p>No counted booking record in scope matches this data point. {wording.excluded} are excluded because they carry no booked value.</p>
               <button type="button" className="owp-button" onClick={clearSelection}>Clear selection</button>
             </div>
             : <>
               <LxTable columns={["Reference", "Slot", "State", "Total", "Detail"]}>
                 {drillRows.map(({ booking, day }) => <tr key={booking.id}>
                   <th scope="row"><code>{booking.reference}</code></th>
-                  <td>{dateLabel(day)}</td>
-                  <td><StateBadge state={booking.state} /></td>
-                  <td className="num">{formatMoney(booking.total, "en-US", "code")}</td>
+                  <td data-label="Slot">{dateLabel(day)}</td>
+                  <td data-label="State"><StateBadge state={booking.state} /></td>
+                  <td className="num" data-label="Total">{formatMoney(booking.total, "en-US", "code")}</td>
                   <td>
                     {open.kind === "link"
                       ? <Link className="owp-open" to={open.href(booking.id)} aria-label={`Open booking ${booking.reference}`}>Open</Link>
@@ -557,22 +572,22 @@ export function AnalyticsView({ bookings, catalog, timezone, now, rules, wording
                 </tr>)}
               </LxTable>
               <p className="owp-note">
-                {wording.excluded} are excluded because they carry no booked value. Records are read from the same scope as every figure on this page.
+                {drill.kind === "state" ? "Original booking totals. Only counted bookings contribute to booked value." : `${wording.excluded} are excluded from booked value.`}
               </p>
               <button type="button" className="owp-button" onClick={clearSelection}>Clear selection</button>
             </>}
         </section>
         {detail}
-      </div>
-      <div>
-        <section className="lx-panel" aria-labelledby="analytics-definitions-heading">
-          <header className="owp-panel-head">
-            <span className="owp-icon"><PortalIcon name="documents" size={19} /></span>
-            <div>
-              <h2 id="analytics-definitions-heading">Metric definitions</h2>
-              <p>Exact semantics for every measure on this page</p>
-            </div>
-          </header>
+        <details className="lx-panel analytics-definitions">
+          <summary><h2>Metric definitions</h2></summary>
+          {open.kind === "link" ? <p className="owp-scope" role="note">{wording.scope}</p> : null}
+          <p className="owp-note owp-analytics-snapshot" role="note">
+            {`${wording.snapshot}: ${instantLabel(now, timezone)} · ${counted.length} counted of ${plural(scope.length, "booking record")} in scope.`}
+          </p>
+          <div className="lx-stat-grid">
+            <LxStat label="Collected" value="Unavailable" hint={wording.collected.hint} />
+            <LxStat label="Bay utilization" value="Unavailable" hint={wording.utilization.hint} />
+          </div>
           <dl className="owp-pairs">
             <div><dt>Booked value</dt><dd>{wording.booked}</dd></div>
             <div><dt>Collected</dt><dd>{wording.collected.definition}</dd></div>
@@ -580,14 +595,19 @@ export function AnalyticsView({ bookings, catalog, timezone, now, rules, wording
             <div><dt>Contribution</dt><dd>{wording.contribution}</dd></div>
             <div><dt>Completed</dt><dd>Counted bookings in the completed state whose slot falls in scope.</dd></div>
             <div><dt>Records in scope</dt><dd>{wording.records}</dd></div>
+            <div><dt>Bookings by state</dt><dd>{wording.states}</dd></div>
+            <div><dt>Offering share</dt><dd>Counted bookings per offering as a share of all counted bookings in the current filters.</dd></div>
           </dl>
+          <p className="owp-note">State counts, not money. {wording.excluded} are listed here and excluded from booked value.</p>
+          {offeringRows.length ? <p className="owp-note">
+            {`Rows reconcile to the metric strip: ${rowTotal === null ? "no booked value" : moneyLabel(rowTotal)} across ${plural(rowCount, "counted booking")} in ${plural(offeringRows.length, "offering")}.`}
+          </p> : null}
           <p className="owp-note">
             {`Measures that cannot be verified are shown as unavailable, never as zero. ${currency === undefined
               ? "Mixed currencies are never combined without a supported conversion."
               : `Amounts are single-currency values in ${currency}; mixed currencies are never combined without a supported conversion.`} ${wording.source}`}
           </p>
-        </section>
-      </div>
+        </details>
     </div>
   </div>;
 }
