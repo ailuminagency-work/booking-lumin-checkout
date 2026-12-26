@@ -1,11 +1,10 @@
-// Base44 starts this workspace as the default preview for the whole monorepo.
-// Only hand editor routes to the portal. All booking URLs stay in Checkout.
-export function isEditorEntry({hostname,pathname}:Pick<Location,'hostname'|'pathname'>) {
-  return import.meta.env.DEV && hostname.endsWith('.imported.base44-preview.app')
-    && !import.meta.env.VITE_RUNTIME_MODE && !import.meta.env.VITE_RUNTIME_ENV
-    && import.meta.env.VITE_FLOW_LOCAL_HARNESS !== 'true'
-    && import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS !== 'true'
-    && (pathname==='/' || /^\/portal-preview(?:\/|$)/.test(pathname) || /^\/services(?:\/|$)/.test(pathname) || /^\/booking-journey\/?$/.test(pathname));
+import {isBase44Staging} from '../../portal/src/base44-staging';
+
+// Base44 serves Checkout first, even on a hard refresh of an owner route.
+// Never take over customer links or provider returns.
+export function isEditorEntry({origin,pathname}:Pick<Location,'origin'|'pathname'>) {
+  return isBase44Staging(origin) && (pathname==='/' || /^\/booking-journey\/?$/.test(pathname)
+    || /^\/(?:portal-preview|services|resources|bookings|calendar|availability|workers|leads|payments|documents|communications|policies|operator|analytics|customers|pricing|invoices|embed|media|integrations|settings)(?:\/|$)/.test(pathname));
 }
 
 export function showEditorStartup() {

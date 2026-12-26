@@ -11,12 +11,12 @@ This trial runs a separate website, the built booking widget and the booking API
 
 The automated trial was verified on Linux with Node 22.23.5, npm 10.9.9, PostgreSQL 16.16 and playwright-core 1.65.2. The Windows examples and interactive desktop window were not independently tested.
 
-## Move work from the Base44 preview
+## Import a previously exported Journey
 
-The **Local demo** label means the development preview has no business session. It never reads or writes a real business. In a connected staging portal, sign in as the business owner and open **Booking Journey**. The disposable trial below also opens an authenticated composer.
+Base44 opens the connected Portal. Sign in as the owner and open **Booking Journey**. Previously saved browser drafts do not sync to a business on sign-in. If you already downloaded files from the old editor, you can review them in the connected composer.
 
-- In the preview, choose an example matching your offering, edit a label or add a question, and select **Download steps JSON** before leaving. In the owner composer, select the matching offering. Open **Import or export journey JSON**, then **Import journey JSON**. The server checks the merged steps before you can save. Review the changes and select **Save draft**. Pricing, schedules, reservations and business credentials stay out of the transfer.
-- To move the calendar layout and photos, select **Apply design** and **Download design JSON**. In **Photos & calendar** in the owner window, use **Import design JSON**. Review the design and apply it. This is a separate file because these assets remain in the browser and exported embed code.
+- For a steps file, select the matching offering. Open **Import or export journey JSON**, then **Import journey JSON**. The server checks the merged steps before you can save. Review the changes and select **Save draft**. Pricing, schedules, reservations and business credentials stay out of the transfer.
+- For a calendar layout and photos, open **Photos & calendar** and select **Import design JSON**. Review the design and apply it. This is a separate file because these assets remain in the browser and exported embed code.
 - Open **Check availability** in the owner composer. Select a business-local date, start time, and where applicable the guest count or rental periods. Select **Check this time**. The server checks saved hours, resources and capacity. The result expires after 30 seconds. A check does not hold inventory.
 
 ## Try your own photos and calendar
@@ -77,7 +77,7 @@ npm.cmd run journey:try -- "$driver" --self-check
 npm run journey:try -- "$driver" --designer --self-check
 ```
 
-The headless designer check exports a shared-tour step and a PNG design from a local build of the development preview. It imports both downloads into the authenticated owner portal, verifies the saved draft after reload, keeps the published version pinned and checks the photo on a separate website. It checks the 5 PM Aruba departure, reloads after the hold and confirmation, submits the simulator payment twice concurrently, then checks the database for a single booking, payment and confirmation. It verifies the remaining seats and the owner booking, calendar and payment views. Look for the verification message, database cleanup and exit code zero. This result covers the local trial only.
+The headless designer check verifies that an unconfigured Portal stays closed. A separate browser fixture loads the composer on loopback and exports a shared-tour step and a PNG design. Only the automated check can open this fixture. It imports both downloads into the authenticated owner portal, verifies the saved draft after reload, keeps the published version pinned and checks the photo on a separate website. It checks the 5 PM Aruba departure, reloads after the hold and confirmation, submits the simulator payment twice concurrently, then checks the database for a single booking, payment and confirmation. It verifies the remaining seats and the owner booking, calendar and payment views. Look for the verification message, database cleanup and exit code zero. This result covers the local trial only.
 
 ## Payment verification boundary
 

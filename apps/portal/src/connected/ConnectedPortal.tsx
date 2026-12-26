@@ -79,10 +79,12 @@ const buildPublicationFlags:PublicationFlags={
 export function ConnectedPortal({
  config,
  staging=false,
+ editor=false,
  publicationFlags=buildPublicationFlags,
 }:{
  config:RuntimeConfig;
  staging?:boolean;
+ editor?:boolean;
  publicationFlags?:PublicationFlags;
 }){
  const attentionAcknowledgmentEnabled=import.meta.env.VITE_PAYMENT_ATTENTION_ACKNOWLEDGMENT==='true';
@@ -453,10 +455,10 @@ export function ConnectedPortal({
  return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" sessionBar={!!client} showNavigation={signedIn} showPayments={paymentsAvailable} connectedDestinations={connectedDestinations} connectedCapabilities={{journey:journeyEnabled&&role==='BUSINESS_OWNER'}} tenantName={workspaceName} roleLabel={signedIn ? friendlyRole(role) : "Signed out"}>
 
   {!client ? <section><h1>Business Portal</h1><p role="alert">Connected mode configuration is missing or invalid.</p></section> : !signedIn ?
-   <ConnectedSignIn resumeEnabled={wave1} email={email} password={password} busy={busy} error={error} staging={staging}
+   <ConnectedSignIn editor={editor} resumeEnabled={wave1} email={email} password={password} busy={busy} error={error} staging={staging}
     onEmailChange={setEmail} onPasswordChange={setPassword} onEmailSignIn={login} onGoogleSignIn={googleLogin}/> :
    <><div className="workspace-session owner-session">
-    {import.meta.env.VITE_RUNTIME_ENV === "staging"?<span className="workspace-mode is-staging" role="note">Staging · Test data only</span>:<span className="workspace-mode">Connected workspace</span>}
+    {staging?<span className="workspace-mode is-staging" role="note">Staging · Test data only</span>:<span className="workspace-mode">Connected workspace</span>}
     <button className="btn btn-secondary" onClick={()=>endSession()}>Sign out</button>
     {members.length > 0 && <><label><span>Business</span><select aria-label="Business" disabled={busy||creationLocked} value={tenant} onChange={e => {setReloadNotice('');setBusinessIdentity(undefined);setTenant(e.target.value); void load(e.target.value)}}>
      {members.map(m => <option key={m.tenant_id} value={m.tenant_id}>{(m.tenant_id===tenant?workspaceName:membershipLabel(m.tenant_id))} — {friendlyRole(m.role)}</option>)}

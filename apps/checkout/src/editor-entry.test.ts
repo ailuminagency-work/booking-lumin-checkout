@@ -1,8 +1,8 @@
-// @vitest-environment-options {"url":"https://test.imported.base44-preview.app/"}
+// @vitest-environment-options {"url":"https://3000-6b1e189bff55cdda4a50c128--b-35f3487-44ec3e2f64c39556.imported.base44-preview.app/"}
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {isEditorEntry,showEditorStartup} from './editor-entry';
 
-const hostname='test.imported.base44-preview.app';
+const origin=window.location.origin;
 beforeEach(()=>{
   vi.stubEnv('VITE_RUNTIME_ENV','');
   vi.stubEnv('VITE_RUNTIME_MODE','');
@@ -29,17 +29,21 @@ it('leaves a mounted portal alone after the recovery deadline',()=>{
   expect(document.body.textContent).toBe('Dashboard');
 });
 
-it.each(['/','/services','/services/new','/services/resources','/booking-journey/','/portal-preview','/portal-preview/settings','/portal-preview/payments'])('accepts disconnected editor route %s',pathname=>{
-  expect(isEditorEntry({hostname,pathname})).toBe(true);
-  expect(isEditorEntry({hostname:hostname+'.other.invalid',pathname})).toBe(false);
+it.each(['/','/services','/services/new','/services/resources','/booking-journey/','/portal-preview','/portal-preview/settings','/portal-preview/payments',
+  '/settings/payments','/bookings/123','/customers/123','/calendar/availability','/payments','/embed','/integrations','/resources','/analytics','/operator','/media'
+])('opens the connected Portal for %s',pathname=>{
+  expect(isEditorEntry({origin,pathname})).toBe(true);
+  for (const other of [origin+'.other.invalid',origin+':1234',origin.replace('https:', 'http:'),'https://other.imported.base44-preview.app']) {
+    expect(isEditorEntry({origin:other,pathname})).toBe(false);
+  }
   vi.stubEnv('DEV',false);
-  expect(isEditorEntry({hostname,pathname})).toBe(false);
+  expect(isEditorEntry({origin,pathname})).toBe(false);
 });
-it.each(['/checkout','/checkout/flow/abc','/journey/installation/abc','/flow/abc','/detailing/flow/abc','/services-other','/portal-preview-other','/book/portal-preview','/booking-journey/other'])('leaves %s to Checkout',pathname=>{
-  expect(isEditorEntry({hostname,pathname})).toBe(false);
+it.each(['/checkout','/checkout/flow/abc','/journey/installation/abc','/flow/abc','/detailing/flow/abc','/services-other','/portal-preview-other','/book/portal-preview','/booking-journey/other','/journey-paypal/return','/journey-fields/flow/123','/rental/flow/123','/journey/flow/123'])('leaves %s to Checkout',pathname=>{
+  expect(isEditorEntry({origin,pathname})).toBe(false);
 });
 it.each([['VITE_RUNTIME_MODE','supabase'],['VITE_RUNTIME_ENV','production'],['VITE_FLOW_LOCAL_HARNESS','true'],['VITE_MODE_OWNER_LOCAL_HARNESS','true']])('keeps explicit %s', (key,value)=>{
   vi.stubEnv(key,value);
-  expect(isEditorEntry({hostname,pathname:'/'})).toBe(false);
-  expect(isEditorEntry({hostname,pathname:'/portal-preview'})).toBe(false);
+  expect(isEditorEntry({origin,pathname:'/'})).toBe(false);
+  expect(isEditorEntry({origin,pathname:'/portal-preview'})).toBe(false);
 });
