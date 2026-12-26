@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {exerciseConnections,exerciseProviderIsolation} from './wave2-connections.mts';
+import {exerciseProcessors,processorPath} from './wave2-processors.mts';
 
 const operating='/api/operating-settings',providers='/api/provider-settings';
 const widths=[320,390,768,1280,1920];
@@ -34,7 +35,7 @@ export async function exerciseSettings(fixture){
       const path=url.pathname;
       const login=path==='/auth/v1/token'&&url.origin===authOrigin;
       const session=path==='/_portal/session'&&url.origin===ownerOrigin;
-      const settings=url.origin===apiOrigin&&[operating,providers].includes(path);
+      const settings=url.origin===apiOrigin&&[operating,providers,processorPath].includes(path);
       const target=url.origin===apiOrigin?apiLocal:url.origin===authOrigin?identity.identityLocal:url.origin===ownerOrigin?ownerOrigin:null;
       if(!target||(!['GET','OPTIONS'].includes(method)&&!(method==='POST'&&(settings||session||login)))){
         errors.push('Unexpected destination or mutation');return route.abort();
@@ -309,6 +310,7 @@ export async function exerciseSettings(fixture){
     await exerciseConnections({...fixture,page,button,api,check,inspect,keys,navigate,providers,loseReply,writeCount});
     await nextWindow(connectionsStarted);
     await exerciseProviderIsolation({...fixture,api,check,providers});
+    await exerciseProcessors({...fixture,api,check,page,keys,inspect,button,trace});
     await page.goto(ownerOrigin+'/integrations');
     await page.waitForURL(ownerOrigin+'/settings/integrations');
     await page.getByRole('heading',{name:'Integrations',exact:true}).waitFor();
@@ -330,6 +332,7 @@ export async function exerciseSettings(fixture){
     await staffPage.goto(ownerOrigin+'/settings/payments');
     await staffPage.getByText(/Only a business owner can manage/).waitFor();
     assert.equal(await button('Connect',staffPage).count(),0);
+    assert.equal(await button('Add payment processor',staffPage).count(),0);
     await staffPage.context().close();
     check('E · Staff UI blocks connection edits and staff and foreign settings writes are rejected');
 
