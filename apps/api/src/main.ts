@@ -52,6 +52,7 @@ import {businessImportEnabled,createBusinessImportDraftApi} from './business-imp
 import {createOwnerSetupDiscovery,createWebsiteDiscovery,websiteDiscoveryEnabled} from './website-discovery';
 import {createOwnerSetupApi} from './owner-setup';
 import {createProviderSettingsApi} from './provider-settings';
+import {createPaymentProcessors,sandboxProcessors} from './payment-processors';
 import {createOwnerMediaApi,ownerMediaStorageFromEnv} from './owner-media';
 import {createJourneyStripeHttp,journeyStripeHttpPreflight} from './journey-stripe-http';
 import {CHECKOUT_ORIGIN,ownerAreas} from './owner-areas';
@@ -222,7 +223,9 @@ async function main(): Promise<void> {
   const assistant=!process.env.BOOKING_LUMIN_ASSISTANT?.trim()&&!process.env.BOOKING_LUMIN_MESSAGING?.trim()?null
     :(await import('./assistant-composition')).composeAssistant(process.env,{connectionString:databaseUrl,ownerOrigins,customerOrigins,testBookingSiteIds:journeyTestSiteIds,
       serving:()=>simulatedPaymentGuard.serving(),log:event=>console.log(JSON.stringify(event))});
+  const processorOptions=sandboxProcessors(process.env,ownerOrigins);
   const flowServer = createFlowHttpServer({
+    ...(processorOptions?{paymentProcessors:createPaymentProcessors(pool,processorOptions)}:{}),
     repository: createFlowRepository(pool),
     ...(assistant?.service?{assistant:assistant.service}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_JOURNEY_AUTHORING==='1'&&process.env.BOOKING_LUMIN_JOURNEY_PUBLICATION==='1'?{paidJourneyCustomerFieldPublication:createPaidJourneyCustomerFieldPublicationOperations(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldPublicRead:createPaidJourneyCustomerFieldPublicReader(pool,customerOrigins),paidJourneyCustomerFieldSessionIssue:createPaidJourneyCustomerFieldSessionIssuer(pool,customerOrigins),paidJourneyCustomerFieldSessionRead:createPaidJourneyCustomerFieldSessionReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldAvailability:createPaidJourneyCustomerFieldAvailabilityReader(pool,{configuredCustomerOrigins:customerOrigins}),paidJourneyCustomerFieldHold:createPaidJourneyCustomerFieldHoldWriter(pool,{configuredCustomerOrigins:customerOrigins}),...(mockPaymentsEnabled(process.env)?{

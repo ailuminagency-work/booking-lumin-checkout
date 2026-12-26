@@ -29,3 +29,4 @@ export type { StripePaymentProviderOptions, StripeDirectChargeSource, StripePaym
 // charge is later created on, and moves no money itself.
 export { createStripeConnectProvider, mapStripeAccountReason } from "./stripePaymentConnection";
 export type { StripeConnectProvider, StripeConnectProviderOptions } from "./stripePaymentConnection";
+export {createPaypalSandboxConnection} from './paypalSandboxConnection';

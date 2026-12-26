@@ -20,21 +20,22 @@ it('opens the isolated designer from the editor without fetching business data',
   const transport=vi.spyOn(globalThis,'fetch');
   render(<MemoryRouter><PortalModeLoading><PortalApplication/></PortalModeLoading></MemoryRouter>);
   fireEvent.click(await screen.findByRole('link',{name:'Open Booking Journey'},{timeout:10000}));
-  expect(await screen.findByLabelText('Add photos',{}, {timeout:5000})).toBeVisible();
-  expect(screen.getByText('Local demo')).toBeVisible();
+  expect(await screen.findByRole('link',{name:'Create a service draft'})).toHaveAttribute('href','/services');
+  expect(screen.queryByText(/demo|Example detailing/i)).toBeNull();
   expect(screen.queryByRole('button',{name:/Pay with test provider|Publish/})).toBeNull();
   expect(transport).not.toHaveBeenCalled();
-});
-it('offers the full demo separately and reopens its owner routes without touching live services',async()=>{
+},15000);
+it('opens the staging sign-in separately and never restores sample records from old editor links',async()=>{
   const transport=vi.spyOn(globalThis,'fetch');
   const editor=render(<App/>);
-  expect(await screen.findByRole('link',{name:'Open Portal demo'})).toHaveAttribute('href','/portal-preview/');
+  const login=await screen.findByRole('link',{name:/Sign in to the staging Portal/},{timeout:5000});
+  expect(login).toHaveAttribute('href','https://booking-lumin-portal-staging-staging.up.railway.app/');
+  expect(login).toHaveAttribute('rel','noopener noreferrer');
   editor.unmount();
   window.history.replaceState(null,'','/portal-preview/settings');
   render(<App/>);
-  expect(await screen.findByRole('link',{name:'Settings'})).toHaveAttribute('aria-current','page');
-  expect(screen.getByRole('link',{name:'Payments'})).toHaveAttribute('href','/portal-preview/payments');
-  expect(screen.getByText(/Demo workspace/)).toBeVisible();
+  expect(await screen.findByRole('heading',{name:'Services & Prices'})).toBeVisible();
+  expect(screen.queryByText(/demo workspace|open portal demo/i)).toBeNull();
   expect(transport).not.toHaveBeenCalled();
 });
 
@@ -75,6 +76,8 @@ it('opens the shared service form from the editor, saves locally and restores on
   expect(await screen.findByText('Draft saved in this browser.')).toBeVisible();
   fireEvent.click(screen.getByRole('link',{name:'Open draft in Booking Journey'}));
   expect(await screen.findByRole('combobox',{name:'Service draft'})).toHaveDisplayValue('Interior clean');
+  expect(await screen.findByLabelText('Add photos',{}, {timeout:5000})).toBeVisible();
+  expect(screen.queryByText(/local demo|unavailable in demo/i)).toBeNull();
   expect(screen.queryByText('Example shared tour')).toBeNull();
   page.unmount();open();
   expect(await screen.findByRole('heading',{name:'Interior clean'})).toBeVisible();

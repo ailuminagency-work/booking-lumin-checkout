@@ -82,6 +82,30 @@
 .portal-masthead .portal-primary .nav-link:focus-visible { outline-offset:-3px }
 .portal-masthead .nav-group { color:#afa7ea }
 .booking-studio .workspace-session { box-shadow:0 4px 16px #25154909 }
+.booking-studio .workspace-session.owner-session {
+  display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap;
+  border:0; border-radius:0; padding:0; box-shadow:none; background:transparent;
+  margin-bottom:clamp(14px,2vw,24px);
+}
+.owner-session .workspace-mode { margin-right:auto }
+.booking-studio .owner-session .workspace-mode.is-staging {
+  background:#fff6dd; color:#805000; border:1px solid #f2dfaf;
+}
+.owner-session .workspace-mode.is-staging::before { background:#ba6b09 }
+.booking-studio .workspace-session.owner-session :is(select,button) { min-height:42px; border-radius:12px }
+@media(max-width:840px) {
+  .booking-studio .workspace-session.owner-session { gap:8px }
+  .booking-studio .workspace-session.owner-session label { order:0; flex:1 1 120px; min-width:0 }
+  .owner-session label > span { display:none }
+  .booking-studio .owner-session label select { min-width:0; width:100%; flex:1; min-height:44px }
+  .booking-studio .workspace-session.owner-session button { min-height:44px }
+}
+@media(max-width:510px) {
+  .booking-studio .owner-session .workspace-mode,
+  .booking-studio .owner-session .workspace-mode.is-staging {
+    flex:0 0 100%; box-sizing:border-box; background:transparent; border:0; padding:0; justify-content:flex-start;
+  }
+}
 @media (max-width:840px) {
   .booking-studio .portal-masthead {
     grid-template-columns:minmax(0,1fr) auto auto;

@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {useSearchParams} from 'react-router-dom';
-import type {ProviderSettingsStatus} from '@lumin/contracts';
+import type {ProviderSettingsStatus,PaymentProcessors as Catalog} from '@lumin/contracts';
 import {SettingsError, type RuntimeClient} from '@lumin/runtime-client';
 import {PortalIcon} from '../components/icons';
 import {providerStateLabel} from './ProviderEditor';
@@ -8,23 +8,13 @@ import {processorLabels} from './processor-labels';
 import './payment-processors.css';
 
 type ProcessorId = keyof typeof processorLabels;
-type Processor = {
-  id: ProcessorId; status: ProviderSettingsStatus; revision: number;
-  actions: ('begin'|'refresh')[]; checkedAt: string|null;
-};
-type Catalog = {tenantId: string; mode: 'SANDBOX'; processors: Processor[]};
-type ProcessorClient = {
-  paymentProcessors(tenantId: string): Promise<Catalog>;
-  changePaymentProcessor(tenantId: string, request: {
-    id: ProcessorId; revision: number; action: 'begin'|'refresh'; shareSetup?:true;
-  }): Promise<Catalog & {authorizationUrl?: string}>;
-};
+type Processor = Catalog['processors'][number];
+type ProcessorClient = Pick<RuntimeClient['settings'],'paymentProcessors'|'changePaymentProcessor'>;
 type CatalogRead = {value?: Catalog; error?: SettingsError; busy: boolean; refresh: () => void};
 
 export function processorService(settings: RuntimeClient['settings']): ProcessorClient|undefined {
-  const service = settings as Partial<ProcessorClient>;
-  if (typeof service.paymentProcessors === 'function' && typeof service.changePaymentProcessor === 'function') {
-    return service as ProcessorClient;
+  if (typeof settings.paymentProcessors === 'function' && typeof settings.changePaymentProcessor === 'function') {
+    return settings;
   }
 }
 
@@ -68,6 +58,7 @@ export function PaymentProcessors({tenantId,service,catalog}: {
   const [shareSetup,setShareSetup] = useState(false);
   const [pending,setPending] = useState<{id:ProcessorId;action:'begin'|'refresh'}>();
   const flight = useRef(false);
+  const generation = useRef(0);
   const mounted = useRef(false);
   const reload = useRef(catalog.refresh);
   reload.current = catalog.refresh;
@@ -76,6 +67,7 @@ export function PaymentProcessors({tenantId,service,catalog}: {
     // Back from provider authorization may restore this document from the browser cache.
     function restored(event: PageTransitionEvent){
       if(!event.persisted)return;
+      generation.current++;
       flight.current = false;
       setShareSetup(false);
       setPending(undefined);
@@ -83,7 +75,7 @@ export function PaymentProcessors({tenantId,service,catalog}: {
       reload.current();
     }
     window.addEventListener('pageshow',restored);
-    return ()=>{mounted.current=false;window.removeEventListener('pageshow',restored);};
+    return ()=>{mounted.current=false;generation.current++;window.removeEventListener('pageshow',restored);};
   },[]);
   const problem = error ?? catalog.error;
   const blocked = problem?.kind === 'forbidden' || problem?.kind === 'session';
@@ -101,6 +93,7 @@ export function PaymentProcessors({tenantId,service,catalog}: {
     const referral = row.id==='paypal' && action==='begin';
     if(referral && !shareSetup)return;
     flight.current = true;
+    const operation=++generation.current;
     setShareSetup(false);
     setPending({id:row.id,action});
     try{
@@ -108,17 +101,18 @@ export function PaymentProcessors({tenantId,service,catalog}: {
       // Returning from an external site never establishes account status here.
       const result = await service.changePaymentProcessor(tenantId,{id:row.id, revision:row.revision,action,
         ...(referral?{shareSetup:true as const}:{})});
-      if(!mounted.current)return;
+      if(!mounted.current||operation!==generation.current)return;
       if(action==='begin'){
         if(!result.authorizationUrl)throw new SettingsError('unknown');
         window.location.assign(result.authorizationUrl);
-      }
-      catalog.refresh();
+      }else catalog.refresh();
     }catch(e){
-      if(mounted.current)setError(e instanceof SettingsError ? e : new SettingsError('unknown'));
+      if(mounted.current&&operation===generation.current)setError(e instanceof SettingsError ? e : new SettingsError('unknown'));
     }finally{
-      flight.current=false;
-      if(mounted.current)setPending(undefined);
+      if(operation===generation.current){
+        flight.current=false;
+        if(mounted.current)setPending(undefined);
+      }
     }
   }
   function entry(row: Processor){
@@ -128,7 +122,7 @@ export function PaymentProcessors({tenantId,service,catalog}: {
     const connect=unlinked(row)?'Connect':row.status==='AUTHORIZING'?'Restart setup':'Reconnect';
     const unavailable=unlinked(row)&&!row.actions.includes('begin');
     const needsConsent=row.id==='paypal'&&row.actions.includes('begin');
-    const hint=unavailable?'Partner setup required':guidance[status];
+    const hint=unavailable?(row.id==='stripe'||row.id==='paypal'?'Partner setup required':undefined):guidance[status];
     return <li className="processor-entry" key={row.id}>
       <div className="processor-identity">
         <span className={'processor-mark processor-'+row.id} aria-hidden="true">{marks[row.id]}</span>
@@ -170,8 +164,8 @@ export function PaymentProcessors({tenantId,service,catalog}: {
         ? 'No processors connected.' : 'No processors are enabled for this workspace.'}</p>}
       <div id="processor-options" hidden={!expanded}>
         <ul aria-label="Choose a processor">{available.map(entry)}</ul>
-        {available.some(row=>!row.actions.includes('begin')) && <p className="processor-footnote">
-          Ask your platform administrator to enable partner access for unavailable processors.
+        {available.some(row=>(row.id==='stripe'||row.id==='paypal')&&!row.actions.includes('begin')) && <p className="processor-footnote">
+          Your administrator can check sandbox credentials and processor access.
         </p>}
       </div>
     </>}

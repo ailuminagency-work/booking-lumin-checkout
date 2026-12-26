@@ -99,6 +99,13 @@ function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerifie
   const service=processorService(client.settings);
   const processors=useVerifiedRead(!!service&&(overview||id==='payments'),
     ()=>service!.paymentProcessors(tenantId));
+  useEffect(()=>{
+    if(!(overview||id==='payments')||!processors.value?.processors.some(p=>p.status==='CONNECTED'))return;
+    const refresh=()=>{if(document.visibilityState==='visible')processors.refresh();};
+    const timer=window.setInterval(refresh,5*60_000);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
+  },[overview,id,processors.value]);
   let body:ReactNode;
   if(overview){
     // A workspace can support merchant onboarding independently of the test adapters.
@@ -139,7 +146,7 @@ function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerifie
     body=<>
       {id==='payments'&&service?<PaymentProcessors tenantId={tenantId} service={service} catalog={processors}/>:null}
       {id==='payments'&&service
-        ? providers.value&&<details className="processor-diagnostics"><summary>Test merchant checks</summary>{providerControls}</details>
+        ? import.meta.env.VITE_PROCESSOR_DIAGNOSTICS==='true'&&providers.value&&<details className="processor-diagnostics"><summary>Test merchant checks</summary>{providerControls}</details>
         : providerControls}
       <div className="settings-actions">
         <Link to="/settings/integrations">Review integrations</Link>

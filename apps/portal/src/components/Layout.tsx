@@ -84,8 +84,8 @@ function currentDestination(path: string, items: ReadonlyArray<{ target: string;
 }
 
 /** Presentation only: connected mode never reads the demo tenant store. */
-export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=true,showPayments=false,connectedDestinations=[],connectedCapabilities={}}:{
-  children:ReactNode; tenantName:string; roleLabel?:string; mode:"demo"|"connected"; showNavigation?:boolean; showPayments?:boolean;
+export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false,showNavigation=true,showPayments=false,connectedDestinations=[],connectedCapabilities={}}:{
+  children:ReactNode; tenantName:string; roleLabel?:string; mode:"demo"|"connected"; sessionBar?:boolean; showNavigation?:boolean; showPayments?:boolean;
   /** Sidebar paths whose connected screen is live for this business and role. Nothing is listed that would open "not available". */
   connectedDestinations?:readonly string[];
   /** Capability gates derived from the same staging flags as the routes. */
@@ -173,7 +173,7 @@ export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=t
         </div>
       </header>}
       <main id="main-content" className="content" tabIndex={-1} data-route={path}>
-        {showNavigation && <div className="workspace-context">
+        {showNavigation && !(mode === "connected" && sessionBar) && <div className="workspace-context">
           <span className="workspace-mode">{mode === "demo" ? "Demo" : "Connected workspace"}</span>
           {mode === "demo" && <p className="workspace-notice" role="note">Demo workspace  -  sample data stays in this app and is not synchronized.</p>}
         </div>}

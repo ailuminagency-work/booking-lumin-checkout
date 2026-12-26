@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {OperatingSettingsPage} from './OperatingSettingsPage';
@@ -28,6 +28,19 @@ function page(path='/settings/payments',status='NOT_CONNECTED',role='BUSINESS_OW
   return {...view,...settings};
 }
 const button=(name:string)=>screen.getByRole('button',{name});
+it('discards a superseded authorization response after browser history restoration',async()=>{
+  const app=page('/settings/payments?add=processor');
+  let reject!:(reason:Error)=>void;
+  app.changePaymentProcessor.mockImplementationOnce(()=>new Promise((_,failed)=>{reject=failed;}));
+  fireEvent.click(await screen.findByRole('button',{name:'Connect Stripe'}));
+  await act(async()=>{window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));});
+  expect(await screen.findByRole('button',{name:'Connect Stripe'})).toBeEnabled();
+  app.changePaymentProcessor.mockImplementationOnce(()=>new Promise(()=>{}));
+  fireEvent.click(button('Connect Stripe'));
+  await act(async()=>{reject(new SettingsError('stale'));});
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(button('Connect Stripe')).toBeDisabled();
+});
 afterEach(cleanup);
 it('opens the processor picker independently of the legacy simulator and gates every Connect on server support',async()=>{
   const app=page();

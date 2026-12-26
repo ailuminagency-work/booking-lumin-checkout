@@ -81,6 +81,8 @@ import {verifyOwnerSetup,type OwnerSetupApi} from './owner-setup';
 import {OperatingSettings, SaveOperatingSettings, ProviderSettingsRequest, ProviderSettingsState} from '@lumin/contracts';
 import type {OperatingSettingsApi} from './operating-settings';
 import type {ProviderSettingsApi} from './provider-settings';
+import {ChangeProcessor,PaymentProcessors,isProcessorHandoff} from '@lumin/contracts';
+import type {createPaymentProcessors} from './payment-processors';
 import {OwnerInventory, SaveOwnerInventory} from '@lumin/contracts';
 import type {OwnerInventoryApi} from './owner-inventory';
 import {OwnerMediaContent,OwnerMediaLibrary,OwnerMediaWrite,type OwnerMediaApi} from './owner-media';
@@ -165,6 +167,7 @@ export interface FlowHttpOptions{
  ownerSetup?:OwnerSetupApi;
  operatingSettings?:OperatingSettingsApi;
  providerSettings?:ProviderSettingsApi;
+ paymentProcessors?:ReturnType<typeof createPaymentProcessors>;
  ownerInventory?:OwnerInventoryApi;
  ownerMedia?:OwnerMediaApi;
  journeyStripe?:JourneyStripeHttp;
@@ -765,7 +768,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
       throw new FlowError('INTERNAL_ERROR');
     send(res,200,{ok:true,data:result.data});return;
    }
-   if(url.pathname==='/api/operating-settings'||url.pathname==='/api/provider-settings'||url.pathname==='/api/owner-inventory'){
+   if(url.pathname==='/api/operating-settings'||url.pathname==='/api/provider-settings'||url.pathname==='/api/owner-inventory'||url.pathname==='/api/payment-processors'){
     if(req.method!=='GET'&&req.method!=='POST')throw new FlowError('NOT_AVAILABLE');
     if(url.searchParams.size!==1||!url.searchParams.has('tenantId')||
        (req.method==='GET'&&(req.headers['transfer-encoding']!==undefined||
@@ -790,6 +793,18 @@ export function createFlowHttpServer(options:FlowHttpOptions){
        await api.write(actor,tenant,SaveOperatingSettings.parse(raw)));
      if(!data.success||data.data.tenantId!==tenant)throw new FlowError('INTERNAL_ERROR');
      send(res,200,{ok:true,data:data.data});return;
+    }
+    if(url.pathname==='/api/payment-processors'){
+     const api=options.paymentProcessors;
+     if(!api)throw new FlowError('UNSUPPORTED_CONFIG');
+     const request=raw===undefined?undefined:ChangeProcessor.parse(raw);
+     const receipt=PaymentProcessors.safeParse(request?await api.write(actor,tenant,request):await api.read(actor,tenant));
+     if(!receipt.success||receipt.data.tenantId!==tenant)throw new FlowError('INTERNAL_ERROR');
+     const link=receipt.data.authorizationUrl;
+     if(request?.action==='begin'?(!link||!isProcessorHandoff(request.id,link)):link!==undefined)
+       throw new FlowError('INTERNAL_ERROR');
+     res.setHeader('Cache-Control','no-store');
+     send(res,200,{ok:true,data:receipt.data});return;
     }
     const api=options.providerSettings;
     if(!api)throw new FlowError('UNSUPPORTED_CONFIG');
