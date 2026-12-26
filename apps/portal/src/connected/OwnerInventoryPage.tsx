@@ -30,16 +30,16 @@ function notesQueryOnly(before:string,after:string){
 }
 type Item=InventoryService|InventoryResource|InventoryCategory;
 type Failure={message:string;reload?:boolean};
-const failed=(e:unknown,localDraft=false):Failure=>{
+const failed=(e:unknown):Failure=>{
   const kind=e instanceof SettingsError?e.kind:'dependency';
   return {reload:kind!=='invalid',message:{
     invalid:'Check the fields, resource requirements and location. The catalog rejected this change.',
-    stale:localDraft?'Another tab changed these drafts. Copy any unsaved details before reloading.':'The catalog changed or this item has a conflicting commitment. Reload before editing again.',
+    stale:'The catalog changed or this item has a conflicting commitment. Reload before editing again.',
     forbidden:'Only a business owner with current access can manage this catalog.',
     session:'Your session has expired. Sign in again to review your catalog.',
     unknown:'The change could not be verified. Reload the catalog and check the record before trying again.',
-    dependency:localDraft?'Cannot access browser drafts. Check storage access and available space.':'The catalog could not be loaded. Check your connection and retry.',
-    unsupported:localDraft?'This browser does not support safe draft saving. Open the preview in a current browser.':'Catalog management is unavailable for this business.',
+    dependency:'The catalog could not be loaded. Check your connection and retry.',
+    unsupported:'Catalog management is unavailable for this business.',
   }[kind]};
 };
 function locationName(data:OwnerInventory,id:string|null){
@@ -137,13 +137,8 @@ export function OwnerInventoryPage(props:CatalogProps & {role?:string}){
   if(props.role!=='BUSINESS_OWNER')return <section><h1>Services</h1><p role="alert">Only a business owner can manage this catalog.</p></section>;
   return <Catalog key={props.tenantId} {...props}/>;
 }
-// The preview has no owner identity or connected settings client.
-export function BrowserDraftCatalog({client,tenantId,onBusy}:Pick<CatalogProps,'client'|'tenantId'> & {onBusy:(busy:boolean)=>void}){
-  if(!import.meta.env.DEV)return null;
-  return <Catalog tenantId={tenantId} client={client} legacy={()=>null} localDraft onBusy={onBusy}/>;
-}
 
-function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=false,journeyEdits,localDraft=false,onBusy,role}:CatalogProps & {localDraft?:boolean;onBusy?:(busy:boolean)=>void;role?:string}){
+function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=false,journeyEdits,role}:CatalogProps & {role?:string}){
   const [data,setData]=useState<OwnerInventory>();
   const [failure,setFailure]=useState<Failure>();
   const [edit,setEdit]=useState<EditTarget>();
@@ -170,7 +165,6 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
   const detail=data?.services.find(s=>s.id===detailId);
   const journeyTab=!!detail&&detail.mode!=='RESERVATION_GROUP'&&params.get('tab')==='journey';
   const previewTab=!!detail&&!journeyTab&&params.get('preview')==='1';
-  const journeyHref=(id:string,notes=false)=>localDraft?'/booking-journey?service='+encodeURIComponent(id)+(notes?'&notes=1':''):journeyPath(id,notes);
   const [quickAccessId,setQuickAccessId]=useState('');
   const resourcePath=path.startsWith('/services/resources/');
   const resourceDetail=data?.resources.find(r=>path==='/services/resources/'+r.id);
@@ -183,9 +177,9 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
       if(!active)return;
       if(value.tenantId!==tenantId){setFailure(failed(new SettingsError('forbidden')));return;}
       setData(value);
-    },e=>{if(active)setFailure(failed(e,localDraft));});
+    },e=>{if(active)setFailure(failed(e));});
     return ()=>{active=false;mounted.current=false;};
-  },[client,tenantId,serial,localDraft]);
+  },[client,tenantId,serial]);
   useEffect(()=>{
     leaving.current='';
     setEdit(undefined);setQuery('');setFilter('all');
@@ -246,7 +240,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
     setFailure(undefined);busy.current=true;setSaving(true);
     try{
       const next=await client.saveInventory(tenantId,request);
-      if(!mounted.current&&!(localDraft&&cover))return;
+      if(!mounted.current)return;
       const prior=request.action==='service'?request.service:request.action==='category'?request.category:request.resource;
       const id=next.lastObjectId;
       if(!id||next.tenantId!==tenantId||next.currency!==data.currency||next.businessType!==data.businessType||
@@ -273,12 +267,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
         if(destination!==path)leave(destination,creating);
       }
     }catch(e){
-      if(mounted.current){
-        const failure=failed(e,localDraft);
-        // A storage quota error can be retried with the current draft intact.
-        if(localDraft&&!(e instanceof SettingsError))failure.reload=false;
-        setFailure(failure);
-      }
+      if(mounted.current)setFailure(failed(e));
     }
     finally{busy.current=false;if(mounted.current)setSaving(false);}
   }
@@ -296,13 +285,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
     }finally{busy.current=false;if(mounted.current)setRetrying('');}
   }
   const locked=saving||!!retrying;
-  useEffect(()=>{
-    onBusy?.(locked);
-    return ()=>onBusy?.(false);
-  },[locked,onBusy]);
   function journey(service:InventoryService){
-    if(localDraft)return <Link className="catalog-journey-link" to={'/booking-journey?service='+encodeURIComponent(service.id)}
-      aria-disabled={locked} onClick={event=>{if(locked)event.preventDefault();}}>Open draft in Booking Journey</Link>;
     if(!journeyEnabled||service.mode==='RESERVATION_GROUP')return null;
     return <Link className="catalog-journey-link" to={journeyPath(service.id,retries.get(service.id)?.notes)}
       aria-disabled={locked} onClick={e=>{if(locked)e.preventDefault();}}>Booking Journey</Link>;
@@ -319,9 +302,9 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
   const found=items.filter(s=>(filter==='all'||s.active===(filter==='active'))&&s.name.toLowerCase().includes(query.trim().toLowerCase()));
   const editor:EditTarget|undefined=creating?{action:'service'}:previewTab||journeyTab?undefined:edit;
   return <section className="owner-catalog owner-inventory">
-    <header className="catalog-header"><div><p className="catalog-kicker">{localDraft?"Auto detailing · Browser drafts":"Business catalog"}</p>
-      <h1 tabIndex={-1}>{detail?.name??resourceDetail?.name??(creating?'New offering':resourcePath?'Resource detail':resources?'Resources':categories?'Categories':localDraft?'Services & Prices':'Services')}</h1>
-      <p>{localDraft?"Saved in this browser only. Sign in for the staging workspace.":data?BusinessTypeLabels[data.businessType]+'. Active means enabled in your catalog. Scheduling and publication are separate.':'Active means enabled in your catalog. Scheduling and publication are separate.'}</p>
+    <header className="catalog-header"><div><p className="catalog-kicker">Business catalog</p>
+      <h1 tabIndex={-1}>{detail?.name??resourceDetail?.name??(creating?'New offering':resourcePath?'Resource detail':resources?'Resources':categories?'Categories':'Services')}</h1>
+      <p>{data?BusinessTypeLabels[data.businessType]+'. ':''}Active means enabled in your catalog. Scheduling and publication are separate.</p>
     </div></header>
     <section className="catalog-body">
       {!failure?.reload&&<nav className="catalog-heading" aria-label="Catalog sections">
@@ -331,9 +314,9 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
       </nav>}
       <div tabIndex={-1} ref={notice}>
         {failure?<div className="catalog-message" role="alert"><p>{failure.message}</p>
-          {failure.reload&&<button onClick={reload}>{data?(localDraft&&editor?'Discard changes and reload':'Reload catalog'):'Retry'}</button>}</div>:
+          {failure.reload&&<button onClick={reload}>{data?'Reload catalog':'Retry'}</button>}</div>:
           saved===path?<p className="catalog-message" role="status">
-            {detail&&retries.has(detail.id)?localDraft?'Draft saved. Cover still needs attention.':'Service saved and verified. Cover still needs attention.':localDraft?'Draft saved in this browser.':'Saved and verified.'}
+            {detail&&retries.has(detail.id)?'Service saved and verified. Cover still needs attention.':'Saved and verified.'}
           </p>:
           !data||saving?<p role="status" className="catalog-message">{saving?'Saving and verifying…':'Loading catalog…'}</p>:null}
         {data&&!failure?.reload&&!editor&&data.services.map(service=>{
@@ -349,7 +332,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
           </div>;
         })}
       </div>
-      {data&&(!failure?.reload||localDraft&&editor)&&(editor?<InventoryForm key={path+editor.action} target={editor} data={data} busy={saving}
+      {data&&!failure?.reload&&(editor?<InventoryForm key={path+editor.action} target={editor} data={data} busy={saving}
         journeyEnabled={journeyEnabled} save={save} cancel={()=>{reset();if(creating)navigate('/services',{replace:true});else if(editingService&&detailId)leave('/services/'+detailId,true);}}/>:
         list?<><div className="catalog-heading"><h2>{title}</h2>
           <button type="button" className="inventory-primary" disabled={locked} onClick={()=>{
@@ -378,7 +361,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
             <Link to={'/services/'+item.id+'/edit'}>Details</Link>
             <Link to={'/services/'+item.id+'/edit'}>Pricing & options</Link>
             {item.mode!=='RESERVATION_GROUP'?<Link to={'/services/'+item.id+'?section=scheduling'}>Scheduling</Link>:null}
-            {(localDraft||journeyEnabled)&&item.mode!=='RESERVATION_GROUP'?<Link to={journeyHref(item.id)}>Booking Journey</Link>:null}
+            {journeyEnabled&&item.mode!=='RESERVATION_GROUP'?<Link to={journeyPath(item.id)}>Booking Journey</Link>:null}
             <Link to={'/services/'+item.id+'?preview=1'}>Preview</Link>
           </nav>:null}
         </article>)}</>:resourcePath?<div className="inventory-detail-view">
@@ -398,7 +381,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
           <Link to="/services" onClick={reset}>Back to offerings</Link>
           {detail?<><nav className="catalog-heading" aria-label="Selected service">
             <Link to={'/services/'+detail.id} aria-current={!journeyTab&&!previewTab?'page':undefined}>Setup</Link>
-            {(localDraft||journeyEnabled)&&detail.mode!=='RESERVATION_GROUP'?<Link to={journeyHref(detail.id)} aria-current={journeyTab?'page':undefined}>Booking Journey</Link>:null}
+            {journeyEnabled&&detail.mode!=='RESERVATION_GROUP'?<Link to={journeyPath(detail.id)} aria-current={journeyTab?'page':undefined}>Booking Journey</Link>:null}
             <Link to={'/services/'+detail.id+'?preview=1'} aria-current={previewTab?'page':undefined}>Preview</Link>
           </nav>
           {previewTab?<section className="inventory-detail" aria-label="Read-only preview">
@@ -407,16 +390,14 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
               {covers.has(detail.id)&&<p className="catalog-cover-label">Cover saved in this browser</p>}
               <Summary data={data} item={detail} detail/></div>
             <p><Link to="/embed">Open Booking Form</Link>
-              {(localDraft||journeyEnabled)&&detail.mode!=='RESERVATION_GROUP'?<> · <Link to={journeyHref(detail.id)}>Open Booking Journey</Link></>:null}</p>
-            <p>Booking Form keeps the glass customer card. {(localDraft||journeyEnabled)&&detail.mode!=='RESERVATION_GROUP'?'Open Booking Journey to preview the saved steps for this service.':''}</p>
+              {journeyEnabled&&detail.mode!=='RESERVATION_GROUP'?<> · <Link to={journeyPath(detail.id)}>Open Booking Journey</Link></>:null}</p>
+            <p>Booking Form keeps the glass customer card. {journeyEnabled&&detail.mode!=='RESERVATION_GROUP'?'Open Booking Journey to preview the saved steps for this service.':''}</p>
           </section>:
-          journeyTab&&localDraft?<p className="catalog-message"><Link to={'/booking-journey?service='+encodeURIComponent(detail.id)}>Open Booking Journey for {detail.name}</Link></p>:null}
-          {journeyTab&&!localDraft&&journeyEnabled&&journeyClient(client)?
+          journeyTab&&journeyEnabled&&journeyClient(client)?
             <OwnerJourneyPage client={client as RuntimeClient['settings']} tenantId={tenantId} role={role} edits={journeyEdits??new Map()} serviceId={detail.id}/>:
-          journeyTab&&!localDraft&&journeyEnabled?<p className="catalog-message"><Link to={'/booking-journey?service='+encodeURIComponent(detail.id)}>Open Booking Journey for {detail.name}</Link></p>:
-          previewTab?null:
+          journeyTab&&journeyEnabled?<p className="catalog-message"><Link to={'/booking-journey?service='+encodeURIComponent(detail.id)}>Open Booking Journey for {detail.name}</Link></p>:
           <><div className="catalog-heading"><State item={detail}/><div className="inventory-actions">
-            <button className="inventory-primary" disabled={locked} onClick={()=>start({action:'service',item:detail})}>Edit</button>{localDraft?journey(detail):null}{action(detail)}</div></div>
+            <button className="inventory-primary" disabled={locked} onClick={()=>start({action:'service',item:detail})}>Edit</button>{action(detail)}</div></div>
             <div className="inventory-detail-grid">
               <div className="inventory-detail">{thumbnail(detail)}
                 {covers.has(detail.id)&&<p className="catalog-cover-label">Cover saved in this browser</p>}
