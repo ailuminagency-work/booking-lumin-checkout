@@ -178,12 +178,12 @@ it('opens a verified PayPal approval separately and captures only on a second ex
   const link=el<HTMLAnchorElement>('a');
   expect([link.href,link.target,link.rel]).toEqual([approvalUrl,'_blank','noopener noreferrer']);
   expect(JSON.stringify(sessionStorage)).not.toContain(approvalUrl);
-  expect(button('Change selection')).toBeUndefined();
+  expect(button('Change selection')).toBeTruthy();
   await click('Check status');
   expect(el('a')).toBeNull();
   expect(transport).toHaveBeenCalledTimes(3);
   expect(body(2).command).toEqual({action:'status'});
-  expect(button('Change selection')).toBeUndefined();
+  expect(button('Change selection')).toBeTruthy();
   expect(button('Pay with PayPal sandbox')).toBeUndefined();
   await click('Confirm PayPal payment');
   expect(body(3).command).toEqual({action:'pay',quoteId:quote.id,idempotencyKey:expect.any(String),testInstrument:'paypal_capture'});
@@ -194,6 +194,30 @@ it('opens a verified PayPal approval separately and captures only on a second ex
   expect(body(4).command).toEqual({action:'status'});
   expect(body(4).sessionKey).toBe(body(1).sessionKey);
   expect(el('[data-testid=booking-reference]').textContent).toBe('R-TEST');
+});
+
+const beforeCapture = [make('ACTION_REQUIRED',{...paypal,approvalUrl}),make('REVIEW',{...paypal,captureReady:true})];
+it.each(beforeCapture)('releases the selection through the server before PayPal capture from $phase',async next=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',paypal))).mockResolvedValueOnce(ok(next))
+    .mockResolvedValueOnce(ok(make('CONFIGURE')));
+  await show();
+  await click('Pay with PayPal sandbox');
+  await click('Change selection');
+  expect(body(2).command).toEqual({action:'restart',quoteId:quote.id,idempotencyKey:expect.any(String)});
+  expect(el('[data-phase=CONFIGURE]')).toBeTruthy();
+  expect(el('a')).toBeNull();
+  expect(transport).toHaveBeenCalledTimes(3);
+});
+
+it.each(beforeCapture)('refuses a stale release from $phase after another widget starts capture',async next=>{
+  transport.mockResolvedValueOnce(ok(next));
+  await show();
+  sessionStorage.setItem('booking-lumin:transaction:v1:'+api+':'+website.siteId+':pay:'+quote.id+':capture',uuid(8)+':paypal_capture');
+  await click('Change selection');
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(el('[role=alert]').textContent).toMatch(/do not pay again/i);
+  expect(button('Check status')).toBeTruthy();
+  expect(button('Change selection')).toBeUndefined();
 });
 
 it.each([false,true])('reuses only a matching PayPal operation after a fresh read, capture=%s',async capture=>{
@@ -234,12 +258,13 @@ it('refuses a payment response that drops the PayPal selection to a test card',a
   expect(el('[role=alert]').textContent).toMatch(/do not pay again/i);
 });
 
-it.each([make('REVIEW',{customer}),make('REVIEW',paypal)])('never falls back to another payment after a capture attempt %#',async next=>{
+it.each([make('REVIEW',{customer}),make('REVIEW',paypal),make('ACTION_REQUIRED',{...paypal,approvalUrl})])('never falls back to another payment after a capture attempt %#',async next=>{
   transport.mockResolvedValueOnce(ok(make('REVIEW',{...paypal,captureReady:true})))
     .mockRejectedValueOnce(new Error('capture response lost')).mockResolvedValueOnce(ok(next));
   await show();
   await click('Confirm PayPal payment');
   await show();
+  expect(el('a')).toBeNull();
   expect(el('[role=alert]').textContent).toMatch(/do not pay again/i);
   expect(target.shadowRoot!.querySelectorAll('button')).toHaveLength(1);
   expect(button('Check status')).toBeTruthy();

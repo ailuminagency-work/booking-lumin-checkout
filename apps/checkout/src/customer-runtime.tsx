@@ -196,6 +196,15 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
     try {
       try {
         identity.current = savedKey(store,identity.current);
+        if (command.action==='restart' && (state?.phase==='REVIEW' || state?.phase==='ACTION_REQUIRED')) {
+          // A second widget can start capture after this screen rendered.
+          // Never release the selection during an uncertain capture.
+          const prior=reviewAttempt(store+':pay:'+command.quoteId,state);
+          if (prior==='changed' || typeof prior==='object' && prior.instrument==='paypal_capture') {
+            reject({code:'PAYMENT_UNKNOWN'},true);
+            return;
+          }
+        }
         if (command.action==='pay') {
           const base=store+':pay:'+command.quoteId;
           const instrument=command.testInstrument==='declined_test_card'?'decline':command.testInstrument??'standard';
@@ -227,7 +236,8 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
       if (value.website.profile.origin!==location.origin || value.website.siteId!==siteId)
         throw new BookingFailure('INTEGRATION_UNAVAILABLE');
       try {
-        setRetry(value.phase==='REVIEW' && value.quote ? reviewAttempt(store+':pay:'+value.quote.id,value) : undefined);
+        const verifyAttempt=value.phase==='REVIEW' || value.phase==='ACTION_REQUIRED' && value.processor==='paypal_sandbox';
+        setRetry(verifyAttempt && value.quote ? reviewAttempt(store+':pay:'+value.quote.id,value) : undefined);
       } catch {
         reject({code:'STORAGE'},true);
         return;
@@ -323,8 +333,9 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
   const confirmed=phase==='CONFIRMED'&&state.reference?authoredLabel(contract,'confirmation','Confirmation'):undefined;
   const staleOption = issue && ['NOT_AVAILABLE','RESOURCE_CHANGED','CAPACITY_CHANGED'].includes(issue.code);
   const wallet=state.processor==='paypal_sandbox';
-  const restart = quote && ['QUOTED','HELD','REVIEW','EXPIRED','FAILED'].includes(state.phase)
-    && retry!=='changed' && !(wallet && phase==='REVIEW' && (state.captureReady || retry || busy==='pay'));
+  const restart = quote && (['QUOTED','HELD','REVIEW','EXPIRED','FAILED'].includes(state.phase)
+    || wallet && phase==='ACTION_REQUIRED')
+    && retry!=='changed' && !(wallet && phase==='REVIEW' && (retry || busy==='pay'));
   return <AdaptedShell profile={website.profile} versionId={website.versionId} state={state.phase}>
     <div ref={root} className="journey-surface customer-runtime" data-testid="customer-runtime"
       data-phase={phase} data-version={website.versionId}>
@@ -350,8 +361,9 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
             <p>This is a test reservation. No real money was charged.</p>
           </div>}
           {quote && <BookingSummary state={state}/>}
-          {notice && <p className="site-example booking-notice" role="status">{guidance[notice]}</p>}
-          {wallet && phase==='ACTION_REQUIRED' && state.approvalUrl && !elapsed && !busy &&
+          {notice && (retry==='changed' ? <p role="alert">{guidance.PAYMENT_UNKNOWN}</p> :
+            <p className="site-example booking-notice" role="status">{guidance[notice]}</p>)}
+          {wallet && phase==='ACTION_REQUIRED' && retry!=='changed' && state.approvalUrl && !elapsed && !busy &&
             <section className="booking-payment" data-field="payment">
               <p>Approve the test order in PayPal, then return here and check its status.</p>
               <a href={state.approvalUrl} target="_blank" rel="noopener noreferrer"

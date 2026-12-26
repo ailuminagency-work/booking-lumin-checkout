@@ -1,6 +1,6 @@
 import { HostedFlow } from "./flows/HostedFlow";
 import { useStagingInstallEscape } from "./staging-install-escape";
-import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Component, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { STEP_LABELS, visibleStepsFor, WizardControls } from "./components/WizardControls";
 import { branding, getService } from "./config/demoTenant";
@@ -129,7 +129,28 @@ export function HostedInstallationFlow(props:{installationId:string;apiUrl:strin
   return detailing ? <RouteLoadingBoundary><Suspense fallback={<RouteLoading />}><HostedDetailingFlow {...props}/></Suspense></RouteLoadingBoundary> : <HostedFlow {...props} onUnsupportedConfig={unsupported}/>;
 }
 
+// The return tab has no booking identity. Never infer a payment outcome from
+// provider query parameters or mount a checkout session at this address.
+function PayPalReturn() {
+  const [manual, setManual] = useState(false);
+  useLayoutEffect(() => {
+    try { window.history.replaceState(null, "", "/journey-paypal/return"); }
+    catch { /* A restricted browser still gets the same inert return screen. */ }
+  }, []);
+  return <main className="checkout-card">
+    <h1>Return to your booking</h1>
+    <p>Close this tab and select <strong>Check status</strong> in your original booking tab.</p>
+    <p>To leave before confirming payment, select <strong>Change selection</strong> there.</p>
+    <button type="button" className="btn primary" onClick={() => {
+      setManual(true);
+      try { window.close(); } catch { /* Show the manual close instructions. */ }
+    }}>Close this tab</button>
+    {manual && <p role="status">If this tab stays open, close it using your browser.</p>}
+  </main>;
+}
+
 export default function App() {
+  if (/^\/journey-paypal(?:\/|$)/.test(location.pathname)) return <PayPalReturn />;
   let runtime: ReturnType<typeof readPublicRuntimeConfig>;
   try { runtime = readPublicRuntimeConfig(import.meta.env); }
   catch { return <main className="checkout-card" role="alert"><h1>Checkout unavailable</h1><p>Booking configuration is invalid. Ask the business for its current booking link.</p></main>; }
