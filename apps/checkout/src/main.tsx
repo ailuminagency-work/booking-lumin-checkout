@@ -12,7 +12,11 @@ if (import.meta.env.DEV && isEditorEntry(window.location)) {
   document.title = "Booking Lumin Portal";
   void import("../../portal/src/main").catch(() => {
     container.setAttribute("role", "alert");
-    container.textContent = "The editor could not open. Reload the preview to try again.";
+    container.textContent = "The Portal could not open. ";
+    const retry = document.createElement("button");
+    retry.textContent = "Reload Portal";
+    retry.onclick = () => window.location.reload();
+    container.append(retry);
   });
 } else {
   createRoot(container).render(

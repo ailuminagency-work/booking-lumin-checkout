@@ -5,12 +5,21 @@
 | Surface | Action and authority | Failure or recovery |
 | --- | --- | --- |
 | Entry | The layered mark follows actual module, sign-in and data loading. Reduced motion keeps the mark still. | Slow startup exposes Reload. No authentication or business write is automatically repeated. |
-| Base44 editor | Services and Journey operate on the owner's browser drafts. An empty catalog leads to the service form. Sign in opens the separate staging origin without forwarding preview credentials. | Legacy sample-workspace links return to drafts. No example services are substituted for an empty catalog. |
+| Base44 editor | The designated HTTPS preview runs the same connected Portal. Email login loads verified memberships. Google sign-in opens the registered Railway Portal in a new tab with no forwarded parameters or session. | Retired bookmarks go to sign-in, Services or Booking Form. Browser drafts remain untouched. The editor has no session-resume server, so reload requires sign-in. |
 | Home and Analytics | Periods, status and offering bars use the owner snapshot. Open details or drill into the underlying bookings. | Show missing counts and mixed currency explicitly. Booked value is distinct from payments collected. |
 | Payments | Add payment processor opens the same owner settings as Settings → Payments. Server actions control availability. | No external connection on unsupported platforms. A failed or stale request requires readback. |
 | Merchant setup | Owner starts a single-use handoff. The provider verifies the merchant. The server records the verified account against the scoped handoff. The SDK checks a second read before following a link or reporting completion. | Return parameters never establish account status. Return to Settings → Payments and refresh. An expired or lost link can be restarted. Stripe reuses the original merchant. |
 
 ## Operational boundary
+
+The imported Base44 branch starts in Checkout. Its development entry recognizes the exact
+owner preview origin in `base44-staging.ts`. Customer booking and payment-return routes
+remain in Checkout. The browser-public staging configuration has no pinned business.
+The staging API at migration 0140 supports the connected catalog and Booking Form.
+The newer inventory and Journey authoring flags stay off until their server is deployed.
+If the preview address changes, verify the new branch URL, replace its exact entry in
+the staging owner allowlist and the matching development configuration and rerun
+`Base44Portal.test.tsx` and `editor-entry.test.ts`. Never allow the entire preview domain.
 
 This is sandbox onboarding. It does not select a charge provider, move funds, initiate refunds or modify the confirmation allowlist. The production environment does not mount this API. The owner processor API uses the existing handoff and merchant ledgers and requires owner membership before and after provider I/O. An unrecognized existing binding is read-only. Verification times refer to stored observations and a stale observation requires another check.
 

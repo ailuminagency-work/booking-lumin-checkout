@@ -25,6 +25,9 @@
   color:var(--ops-ink); border:1px solid #a4aaa2; background:var(--ops-paper); border-radius:var(--ops-pill)
 }
 .booking-studio .portal-signin-google { margin-top:20px }
+.booking-studio a.portal-signin-google { min-height:44px; text-align:center; text-decoration:none; box-sizing:border-box }
+.booking-studio a.portal-signin-google[href]:hover { background:#f3f1ff }
+.booking-studio a.portal-signin-google[aria-disabled=true] { opacity:.6 }
 .portal-signin-separator { display:flex; align-items:center; gap:12px; color:var(--ops-soft-ink); margin:16px 0; font-size:12px }
 .portal-signin-separator::before,.portal-signin-separator::after { content:''; height:1px; flex:1; background:var(--ops-paper-line) }
 .portal-signin-fields { display:grid; gap:7px; min-inline-size:0; padding:0; margin:0; border:0 }
