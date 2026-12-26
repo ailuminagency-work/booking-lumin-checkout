@@ -12,8 +12,8 @@
 
 ## Operational boundary
 
-The imported Base44 branch starts in Checkout. Its development entry recognizes the exact
-owner preview origin in `base44-staging.ts`. Customer booking and payment-return routes
+The imported Base44 branch starts in Checkout (3000) or the Business Portal tab (3001).
+Both use the exact preview origins in `base44-staging.ts`. Customer booking and payment-return routes
 remain in Checkout. The browser-public staging configuration has no pinned business.
 The staging API at migration 0140 supports the connected catalog and Booking Form.
 The newer inventory and Journey authoring flags stay off until their server is deployed.

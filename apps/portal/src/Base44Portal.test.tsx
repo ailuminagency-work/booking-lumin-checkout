@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// @vitest-environment-options {"url":"https://3000-6b1e189bff55cdda4a50c128--b-35f3487-44ec3e2f64c39556.imported.base44-preview.app/"}
+// @vitest-environment-options {"url":"https://3001-6b1e189bff55cdda4a50c128--b-35f3487-44ec3e2f64c39556.imported.base44-preview.app/"}
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {App} from './App';
+import {isBase44Staging} from './base44-staging';
 
 const key='booking-lumin:editor:auto-detailing:v1';
 const tenant='11111111-1111-4111-8111-111111111111';
@@ -22,6 +23,15 @@ afterEach(()=>{
   expect(localStorage.getItem(key)).toBe('old-browser-only-draft');
   localStorage.clear();sessionStorage.clear();window.history.replaceState(null,'','/');
   vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks();
+});
+
+it('restricts the staging profile to the two verified preview servers',()=>{
+  const portal=window.location.origin;
+  expect(isBase44Staging(portal)).toBe(true);
+  expect(isBase44Staging(portal.replace('3001-', '3000-'))).toBe(true);
+  for(const other of [portal.replace('3001-', '3002-'),portal.replace('https:', 'http:'),portal+':8000',portal+'.example.test']) {
+    expect(isBase44Staging(other)).toBe(false);
+  }
 });
 
 it.each([['/','/'],['/portal-preview/payments?service=stale#draft','/'],
