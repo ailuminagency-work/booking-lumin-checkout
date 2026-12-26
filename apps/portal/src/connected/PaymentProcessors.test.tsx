@@ -16,13 +16,14 @@ function catalog(status='NOT_CONNECTED'){
     {...idle,id:'airwallex'},{...idle,id:'mercado_pago'},{...idle,id:'mollie'},
   ]};
 }
-function page(path='/settings/payments',status='NOT_CONNECTED',role='BUSINESS_OWNER'){
+function page(path='/settings/payments',status='NOT_CONNECTED',role='BUSINESS_OWNER',state?:unknown){
   const unsupported=()=>Promise.reject(new SettingsError('unsupported'));
   const paymentProcessors=vi.fn(async()=>catalog(status));
   const changePaymentProcessor=vi.fn();
   const settings={read:vi.fn(unsupported),providers:vi.fn(unsupported),paymentProcessors,changePaymentProcessor};
   const client={settings} as unknown as RuntimeClient;
-  const view=render(<MemoryRouter initialEntries={[path]}>
+  const [pathname,query]=path.split('?');
+  const view=render(<MemoryRouter initialEntries={[{pathname,search:query?'?'+query:'',state}]}>
     <OperatingSettingsPage client={client} tenantId={tenantId} role={role}/>
   </MemoryRouter>);
   return {...view,...settings};
@@ -42,6 +43,40 @@ it('discards a superseded authorization response after browser history restorati
   expect(button('Connect Stripe')).toBeDisabled();
 });
 afterEach(cleanup);
+it('requires a new sharing decision if returning to the tab reloads a changed PayPal referral',async()=>{
+  const app=page('/settings/payments?add=processor');
+  const initial=catalog();
+  initial.processors[0]={...initial.processors[0]!,status:'CONNECTED',actions:['refresh']};
+  app.paymentProcessors.mockResolvedValueOnce(initial);
+  await screen.findByRole('button',{name:'Connect PayPal'});
+  await act(async()=>{window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));});
+  await screen.findByRole('button',{name:'Refresh status for Stripe'});
+  fireEvent.click(screen.getByRole('checkbox',{name:/share this sandbox/i}));
+  expect(button('Connect PayPal')).toBeEnabled();
+  const changed=catalog('AUTHORIZING');
+  changed.processors[1]!.revision++;
+  app.paymentProcessors.mockResolvedValueOnce(changed);
+  await act(async()=>{document.dispatchEvent(new Event('visibilitychange'));});
+  expect(await screen.findByRole('button',{name:'Restart setup PayPal'})).toBeDisabled();
+  expect(screen.getByRole('checkbox',{name:/share this sandbox/i})).not.toBeChecked();
+  expect(app.changePaymentProcessor).not.toHaveBeenCalled();
+});
+it('keeps the current tenant’s Journey return link across picker navigation only for valid service IDs',async()=>{
+  const service='22222222-2222-4222-8222-222222222222';
+  const entry=(journeyServiceId:unknown,journeyTenantId:string)=>page('/settings/payments?add=processor',
+    'NOT_CONNECTED','BUSINESS_OWNER',{journeyServiceId,journeyTenantId});
+  const back=()=>screen.queryByRole('link',{name:'Back to Booking Journey'});
+  const app=entry(service,tenantId);
+  fireEvent.click(await screen.findByRole('button',{name:'Close list'}));
+  expect(back()).toHaveAttribute('href','/booking-journey?service='+service);
+  app.unmount();
+  for(const [target,business] of [[service,service],['../settings',tenantId],[[service],tenantId]] as const){
+    const bad=entry(target,business);
+    await screen.findByRole('button',{name:'Close list'});
+    expect(back()).toBeNull();
+    bad.unmount();
+  }
+});
 it('opens the processor picker independently of the legacy simulator and gates every Connect on server support',async()=>{
   const app=page();
   const add=await screen.findByRole('button',{name:'Add payment processor'});
