@@ -106,6 +106,18 @@ function savedKey(key:string, expected?:string) {
   return value;
 }
 
+// The payment id and its synthetic instrument are one logical request. The
+// old bare UUID never captured which test card was used, so it cannot be
+// retried safely. No credentials, provider outcomes or customer data here.
+type Retry = {id:string; decline:boolean} | 'unverified';
+function savedAttempt(key:string):Retry|undefined {
+  const raw=sessionStorage.getItem(key);
+  if (raw===null) return;
+  const [id,card,...extra]=raw.split(':');
+  if (!id || !uuid.test(id) || extra.length || (card!=='standard' && card!=='decline')) return 'unverified';
+  return {id,decline:card==='decline'};
+}
+
 function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:JourneyAppearance}) {
   const store = 'booking-lumin:transaction:v1:'+api+':'+siteId;
   const identity = useRef<string>();
@@ -120,6 +132,7 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
   const [blocked,lock] = useState(false);
   const [hasOptions,setOptions] = useState(false);
   const [elapsed,setElapsed] = useState(false);
+  const [retry,setRetry] = useState<Retry>();
   const sentAt = useRef(0);
   const phase = state?.phase;
   const quote = state?.quote;
@@ -167,8 +180,24 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
     try {
       try {
         identity.current = savedKey(store,identity.current);
-        if (command.action==='pay')
-          command = {...command,idempotencyKey:savedKey(store+':pay:'+command.quoteId)};
+        if (command.action==='pay') {
+          const key=store+':pay:'+command.quoteId;
+          const prior=savedAttempt(key);
+          const decline=command.testInstrument==='declined_test_card';
+          // Another widget may have started the same quote while this review
+          // was open. Read the current state before offering a retry.
+          if (prior==='unverified' || retry==='unverified' || prior?.id!==retry?.id ||
+              (prior && (prior.decline!==decline || retry?.decline!==decline))) {
+            reject({code:'BOOKING_CONFLICT'},true);
+            return;
+          }
+          if (prior) command={...command,idempotencyKey:prior.id};
+          else {
+            const value=command.idempotencyKey+':'+(decline?'decline':'standard');
+            sessionStorage.setItem(key,value);
+            if (sessionStorage.getItem(key)!==value) throw Error();
+          }
+        }
       } catch {
         reject({code:'STORAGE'},true);
         return;
@@ -179,6 +208,12 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
       if (generation.current!==epoch) return;
       if (value.website.profile.origin!==location.origin || value.website.siteId!==siteId)
         throw new BookingFailure('INTEGRATION_UNAVAILABLE');
+      try {
+        setRetry(value.phase==='REVIEW' && value.quote ? savedAttempt(store+':pay:'+value.quote.id) : undefined);
+      } catch {
+        reject({code:'STORAGE'},true);
+        return;
+      }
       sentAt.current=started;
       const until=bookingDeadline(value);
       setElapsed(!!until && Date.parse(until)-Date.parse(value.now)<=performance.now()-started);
@@ -314,11 +349,12 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
           </form>}
           {!elapsed && phase==='REVIEW' && <section className="booking-payment" data-field="payment">
             <h3>{authoredLabel(contract,'payment','Test payment')??'Test payment'}</h3>
-            <SandboxPayment onPay={decline=>{
+            {retry==='unverified' ? <p role="alert">We could not verify the original test card. Change selection before trying again.</p> :
+            <SandboxPayment key={quote?.id} retryDecline={retry?.decline} onPay={decline=>{
               if (!quote || pending.current || blocked || elapsed) return;
               if (!decline) return next('pay');
               void send({action:'pay',quoteId:quote.id,idempotencyKey:crypto.randomUUID(),testInstrument:'declined_test_card'});
-            }}/>
+            }}/>}
           </section>}
           {(notice || elapsed && deadline) && <button type="button" onClick={check}>Check status</button>}
           {restart && <button type="button" onClick={()=>next('restart')}>

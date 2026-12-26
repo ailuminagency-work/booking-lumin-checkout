@@ -173,6 +173,50 @@ it('restores the same session and reuses a payment key after a request never rea
   expect(el('h2').textContent).toBe('Booking confirmed');
 });
 
+it.each(['check','reload'] as const)('preserves a declined instrument and its exact request on %s after a lost payment',async recovery=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockResolvedValueOnce(ok(make('FAILED',{customer})));
+  await show();
+  fireEvent.click(el('[aria-label="Declined test card"]'));
+  await click('Pay with test provider');
+  expect(body(1).command.testInstrument).toBe('declined_test_card');
+  expect(button('Pay with test provider')).toBeUndefined();
+  if(recovery==='check')await click('Check status');
+  else await show();
+  expect(body(2).command).toEqual({action:'status'});
+  expect(transport).toHaveBeenCalledTimes(3);
+  expect(el('input[type=radio]')).toBeNull();
+  expect(el('[role=status]').textContent).toContain('Declined test card');
+  await click('Pay with test provider');
+  expect(body(3)).toEqual(body(1));
+  expect(button('Start again')).toBeTruthy();
+  expect(el('[data-testid=booking-reference]')).toBeNull();
+});
+
+it('rechecks an attempt changed in another widget instead of paying from a stale review',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockResolvedValueOnce(ok(complete));
+  await show();
+  sessionStorage.setItem('booking-lumin:transaction:v1:'+api+':'+website.siteId+':pay:'+quote.id,uuid(7)+':decline');
+  await click('Pay with test provider');
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(el('[data-issue="BOOKING_CONFLICT"]')).toBeTruthy();
+  expect(button('Pay with test provider')).toBeUndefined();
+  await click('Check status');
+  expect(body(1).command).toEqual({action:'status'});
+  expect(el('[data-testid=booking-reference]').textContent).toBe('R-TEST');
+});
+
+it.each([uuid(7),uuid(7)+':decline:standard','bad'])('does not guess an instrument from unverified retry data %s',async stored=>{
+  sessionStorage.setItem('booking-lumin:transaction:v1:'+api+':'+website.siteId+':pay:'+quote.id,stored);
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockResolvedValueOnce(ok(make('CONFIGURE')));
+  await show();
+  expect(button('Pay with test provider')).toBeUndefined();
+  expect(el('[role=alert]').textContent).toMatch(/could not verify the original test card/);
+  await click('Change selection');
+  expect(body(1).command.action).toBe('restart');
+  expect(el('[data-phase=CONFIGURE]')).toBeTruthy();
+});
+
 it.each(['UNKNOWN','PROCESSING','ACTION_REQUIRED'] as const)('offers only status recovery while %s',async phase=>{
   transport.mockResolvedValueOnce(ok(make(phase,{customer}))).mockResolvedValueOnce(ok(complete));
   await show();
