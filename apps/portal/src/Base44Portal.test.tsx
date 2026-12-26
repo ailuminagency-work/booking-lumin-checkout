@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// @vitest-environment-options {"url":"https://3000-6b1e189bff55cdda4a50c128--b-35f3487-44ec3e2f64c39556.imported.base44-preview.app/"}
+// @vitest-environment-options {"url":"https://3001-6b1e189bff55cdda4a50c128--b-35f3487-44ec3e2f64c39556.imported.base44-preview.app/"}
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {App} from './App';
+import {isBase44Staging} from './base44-staging';
 
 const key='booking-lumin:editor:auto-detailing:v1';
 const tenant='11111111-1111-4111-8111-111111111111';
@@ -11,6 +12,9 @@ const api='https://booking-lumin-api-staging.onrender.com';
 const json=(value:unknown)=>new Response(JSON.stringify(value));
 const signIn=()=>screen.findByRole('heading',{name:'Sign in to your business'},{timeout:10000});
 beforeEach(()=>{
+  // The Base44 editor has no deployment environment. Do not inherit the
+  // shared test setup's Railway Checkout value.
+  vi.stubEnv('VITE_CHECKOUT_ORIGIN',undefined);
   for(const name of ['VITE_RUNTIME_ENV','VITE_RUNTIME_MODE'])vi.stubEnv(name,'');
   for(const name of ['VITE_MODE_OWNER_LOCAL_HARNESS','VITE_FLOW_LOCAL_HARNESS','VITE_OWNER_SETUP_STAGING',
     'VITE_OPERATING_SETTINGS_STAGING','VITE_OWNER_INVENTORY_STAGING'])vi.stubEnv(name,'false');
@@ -22,6 +26,15 @@ afterEach(()=>{
   expect(localStorage.getItem(key)).toBe('old-browser-only-draft');
   localStorage.clear();sessionStorage.clear();window.history.replaceState(null,'','/');
   vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks();
+});
+
+it('restricts the staging profile to the two verified preview servers',()=>{
+  const portal=window.location.origin;
+  expect(isBase44Staging(portal)).toBe(true);
+  expect(isBase44Staging(portal.replace('3001-', '3000-'))).toBe(true);
+  for(const other of [portal.replace('3001-', '3002-'),portal.replace('https:', 'http:'),portal+':8000',portal+'.example.test']) {
+    expect(isBase44Staging(other)).toBe(false);
+  }
 });
 
 it.each([['/','/'],['/portal-preview/payments?service=stale#draft','/'],
@@ -72,6 +85,10 @@ it('uses authenticated memberships and real catalog reads, and clears data on si
   expect(screen.getByText('Staging · Test data only')).toBeVisible();
   fireEvent.click(screen.getByRole('link',{name:'Booking Form'}));
   await screen.findByRole('heading',{name:'Booking Form'});
+  const editor=await screen.findByRole('tablist',{name:'Booking Form workspace'},{timeout:6000});
+  expect(editor).toBeVisible();
+  expect(screen.getByRole('tab',{name:'Build'})).toHaveAttribute('aria-selected','true');
+  expect(screen.getByRole('option',{name:/Member catalog service/})).toBeInTheDocument();
   await waitFor(()=>expect(urls.some(url=>url.origin===api&&url.searchParams.get('tenantId')===tenant)).toBe(true));
   fireEvent.click(screen.getByRole('button',{name:'Sign out'}));
   await signIn();
@@ -90,8 +107,17 @@ it('keeps failed authentication on the sign-in screen and clears the password',a
   expect(screen.queryByRole('navigation',{name:'Portal sections'})).toBeNull();
 });
 
-it('does not activate the editor profile outside development',()=>{
+it.each(['','https://untrusted.invalid','https://booking-lumin-checkout-staging-staging.up.railway.app/'])('keeps an explicit invalid Checkout origin closed in preview (%s)',async value=>{
+  vi.resetModules();
+  vi.stubEnv('VITE_CHECKOUT_ORIGIN',value);
+  const {configuredStagingCheckoutOrigin}=await import('./connected/stagingCheckoutOrigin');
+  expect(configuredStagingCheckoutOrigin).toBe('');
+});
+
+it('does not activate the editor profile outside development',async()=>{
   vi.stubEnv('DEV',false);
+  vi.resetModules();
+  expect((await import('./connected/stagingCheckoutOrigin')).configuredStagingCheckoutOrigin).toBe('');
   render(<App/>);
   expect(screen.getByRole('alert')).toHaveTextContent('Connected configuration is missing');
   expect(fetch).not.toHaveBeenCalled();

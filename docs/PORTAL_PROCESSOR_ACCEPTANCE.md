@@ -12,10 +12,13 @@
 
 ## Operational boundary
 
-The imported Base44 branch starts in Checkout. Its development entry recognizes the exact
-owner preview origin in `base44-staging.ts`. Customer booking and payment-return routes
+The imported Base44 branch starts in Checkout (3000) or the Business Portal tab (3001).
+Both use the exact preview origins in `base44-staging.ts`. Customer booking and payment-return routes
 remain in Checkout. The browser-public staging configuration has no pinned business.
 The staging API at migration 0140 supports the connected catalog and Booking Form.
+Only the two verified development previews use Railway staging Checkout when
+the imported branch has no Checkout setting. An invalid explicit setting blocks
+publication. Verify the Build tab and service selector after the loading heading.
 The newer inventory and Journey authoring flags stay off until their server is deployed.
 If the preview address changes, verify the new branch URL, replace its exact entry in
 the staging owner allowlist and the matching development configuration and rerun
