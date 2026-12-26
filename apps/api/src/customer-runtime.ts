@@ -157,8 +157,17 @@ function verify(state:Stored,calendar:OwnerCalendar){
 
 // Read-only preflight for a server-owned test provider. This is a snapshot,
 // never permission to settle. No provider call runs inside the transaction.
+type ReviewedQuote={tenantId:string;bookingId:string;hold:NonNullable<BookingState['hold']>;quote:NonNullable<BookingState['quote']>};
 export async function readReviewedJourneyQuote(pool:Pool,checkoutOrigin:string,options:Pick<RuntimeOptions,'siteIds'>,
   origin:string,session:Pick<BookingRequest,'siteId'|'sessionKey'>,tenantId:string,quoteId:string){
+  return withReviewedJourneyQuote(pool,checkoutOrigin,options,origin,session,tenantId,quoteId,async (_db,row)=>row);
+}
+
+// Hold the same session lock as pay/restart through the durable processor
+// reservation. The callback must only do database work, never provider I/O.
+export async function withReviewedJourneyQuote<T>(pool:Pool,checkoutOrigin:string,options:Pick<RuntimeOptions,'siteIds'>,
+  origin:string,session:Pick<BookingRequest,'siteId'|'sessionKey'>,tenantId:string,quoteId:string,
+  consume:(db:PoolClient,row:ReviewedQuote)=>Promise<T>){
   const parsed=BookingRequest.safeParse({...session,command:{action:'status'}});
   if(!parsed.success||!options.siteIds.includes(parsed.data.siteId)||!WebsiteOrigin.safeParse(origin).success)
     throw new FlowError('FORBIDDEN');
@@ -180,7 +189,7 @@ export async function readReviewedJourneyQuote(pool:Pool,checkoutOrigin:string,o
       'select 1 from public.website_test_attempts a where a.tenant_id=s.tenant_id and a.booking_id=s.booking_id)',
       [key,tenantId,allocation.bookingId,quoteId,request.siteId,deadline]);
     if(verified.rowCount!==1)return conflict();
-    return {tenantId,bookingId:allocation.bookingId,hold,quote};
+    return consume(client,{tenantId,bookingId:allocation.bookingId,hold,quote});
   });
 }
 
@@ -188,6 +197,8 @@ function runtimeCore(checkoutOrigin:string,options:RuntimeOptions){
   const enabled=new Set(options.siteIds);
   async function step(client:PoolClient,origin:string,request:ScopedCommand,key:string){
     const {command}=request;
+    if(command.action==='pay'&&command.testInstrument!==undefined&&command.testInstrument!=='declined_test_card')
+      throw new RuntimeProblem('INTEGRATION_UNAVAILABLE');
     const {initial,state,calendar,contract}=await scope(client,checkoutOrigin,origin,request,key);
     const {quote,allocation,now}=state;
     const tenant=contract.tenantId;
@@ -225,6 +236,28 @@ function runtimeCore(checkoutOrigin:string,options:RuntimeOptions){
       if(command.action!=='status')return conflict();
       await reconcile(client,state,calendar);
       return write(client,key,state);
+    }
+    // A submitted external attempt, even one with a lost create response,
+    // owns this allocation. A second tab cannot pay through the simulator
+    // or discard the session before the processor outcome is reconciled.
+    if(allocation&&quote&&state.phase==='REVIEW'){
+      // Before we have claimed a capture the Approve link cannot take
+      // funds by itself. Retire it under the same lock used for capture.
+      if(command.action==='restart'||Date.parse(now)>=Math.min(Date.parse(quote.expiresAt),Date.parse(allocation.expiresAt))){
+        await client.query("update public.journey_paypal_attempts set state='failed',updated_at=clock_timestamp() "+
+          "where tenant_id=$1 and booking_id=$2 and quote_id=$3 and state in ('created','approval')",
+          [tenant,allocation.bookingId,quote.id]);
+      }
+      const bound=await client.query("select state='canceled' as declined from public.journey_stripe_attempts where tenant_id=$1 and booking_id=$2 "+
+        "union all select state='failed' from public.journey_paypal_attempts where tenant_id=$1 and booking_id=$2",
+        [tenant,allocation.bookingId]);
+      if(bound.rowCount===1&&bound.rows[0].declined){
+        if(command.action==='status')return output({...state,phase:'FAILED'});
+        if(command.action!=='restart')return conflict();
+      }else if(bound.rowCount){
+        if(command.action==='status')return output({...state,phase:'UNKNOWN'});
+        throw new RuntimeProblem('PAYMENT_UNKNOWN');
+      }
     }
     if(quote&&state.phase!=='EXPIRED'&&Date.parse(now)>=Math.min(Date.parse(quote.expiresAt),
       allocation?Date.parse(allocation.expiresAt):Infinity)){

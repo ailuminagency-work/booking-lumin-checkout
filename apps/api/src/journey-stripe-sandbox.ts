@@ -79,6 +79,7 @@ export function createJourneyStripeSandbox(options:JourneyStripeSandboxOptions){
 
     // The shared adapter normalizes PaymentIntent responses, dropping metadata
     // and amount_received. Check those at the transport boundary per request.
+    let intentStatus:string|undefined;
     const checkedFetch:typeof fetch=async(url,init)=>{
       const response=await fetchImpl(url,{...init,redirect:'error',signal:AbortSignal.timeout(10_000)});
       if(!response.ok||response.redirected)return invalid();
@@ -88,6 +89,7 @@ export function createJourneyStripeSandbox(options:JourneyStripeSandboxOptions){
          Object.entries(metadata).some(([field,value])=>body.metadata?.[field]!==value)||
          !['requires_payment_method','requires_confirmation','requires_action','processing','succeeded','canceled'].includes(body.status)||
          body.amount_received!==(body.status==='succeeded'?due:0))return invalid();
+      intentStatus=body.status;
       return response;
     };
     const provider=createStripePaymentProvider({secretKey,webhookSecret,fetchImpl:checkedFetch,
@@ -99,7 +101,7 @@ export function createJourneyStripeSandbox(options:JourneyStripeSandboxOptions){
         :await provider.getIntent(intentId);
       if(!result||result.source?.accountId!==accountId||result.source.livemode!==false||
          result.amount.amount!==due||result.amount.currency!==currency)return invalid();
-      return {result,deadline};
+      return {result,deadline,intentStatus};
     }catch{
       // Do not expose provider bodies, client tokens or credential-bearing errors.
       throw new Error('STRIPE_SANDBOX_UNVERIFIED');
@@ -107,27 +109,32 @@ export function createJourneyStripeSandbox(options:JourneyStripeSandboxOptions){
   }
   return {
     async createIntent(quoteId:string){
-      const {result,deadline}=await request('create',quoteId);
+      const {result,deadline,intentStatus}=await request('create',quoteId);
       const prefix=result.intentId+'_secret_';
-      if(Date.now()>=deadline||result.state!=='requires_payment'||typeof result.clientToken!=='string'||
+      if(Date.now()>=deadline||intentStatus!=='requires_payment_method'||result.state!=='requires_payment'||typeof result.clientToken!=='string'||
         !result.clientToken.startsWith(prefix)||!matches(result.clientToken.slice(prefix.length),/^[a-zA-Z0-9]+$/))
         throw new Error('STRIPE_SANDBOX_UNVERIFIED');
       return {intentId:result.intentId,clientToken:result.clientToken};
     },
     async verifyIntent(quoteId:string){
-      const {result,deadline}=await request('read',quoteId);
+      const {result,deadline,intentStatus}=await request('read',quoteId);
       // A Stripe observation never creates a receipt or confirms a booking.
       const status=Date.now()>=deadline?'reconciliation_required':
+        intentStatus==='canceled'?'canceled':
+        intentStatus==='requires_action'?'requires_action':
+        intentStatus==='requires_confirmation'?'reconciliation_required':
         result.state==='succeeded'?'stripe_test_payment_verified':result.state;
       return {intentId:result.intentId,status,accountId,tenantId,quoteId,amount:result.amount,livemode:false as const};
     },
     async resumeIntent(quoteId:string){
-      const {result,deadline}=await request('read',quoteId);
+      const {result,deadline,intentStatus}=await request('read',quoteId);
       const prefix=result.intentId+'_secret_';
-      const payable=Date.now()<deadline&&result.state==='requires_payment'&&typeof result.clientToken==='string'
+      const payable=(intentStatus==='requires_payment_method'||intentStatus==='requires_action')&&
+        Date.now()<deadline&&result.state==='requires_payment'&&typeof result.clientToken==='string'
         &&result.clientToken.startsWith(prefix)&&matches(result.clientToken.slice(prefix.length),/^[a-zA-Z0-9]+$/);
       // The client token is returned only while the same test intent can still be paid.
-      return {intentId:result.intentId,clientToken:payable?result.clientToken:null,livemode:false as const};
+      return {intentId:result.intentId,clientToken:payable?result.clientToken:null,
+        state:intentStatus==='requires_action'?'requires_action':'requires_payment',livemode:false as const};
     },
   };
 }

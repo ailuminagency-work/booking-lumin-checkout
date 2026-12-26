@@ -10,8 +10,9 @@ export async function processorFixture(pool:Pool){
   const {rows:[db]}=await pool.query('select current_database() as name,inet_server_addr()::text as host');
   assert.match(db.name,/^lumin_phase_a_wave1_[0-9a-f]{12}$/);
   assert.equal(db.host,'127.0.0.1/32');
-  await pool.query("insert into public.confirmable_payment_providers(provider,note) values('paypal_sandbox','Disposable onboarding test only')");
-  const observed={accounts:0,referrals:0,authorized:true,unreachable:false,wrongAccount:false};
+  await pool.query("insert into public.confirmable_payment_providers(provider,note) values('paypal_sandbox','Disposable onboarding test only') on conflict (provider) do nothing");
+  const observed={accounts:0,referrals:0,authorized:true,unreachable:false,wrongAccount:false,
+    paypalGrant:true,paypalUnavailable:false,paypalMerchant:'',expiredStripeLink:false,linkRequests:0};
   const referrals=new Map<string,string>();
   const digest=(id:string)=>createHash('sha256').update(id).digest('hex');
   const merchant='TESTPARTNER01';
@@ -24,8 +25,11 @@ export async function processorFixture(pool:Pool){
       observed.accounts++;
       return Response.json({id:'acct_'+digest(key).slice(0,16)});
     }
-    if(url.pathname==='/v1/account_links')
-      return Response.json({url:'https://connect.stripe.com/setup/synthetic',expires_at:Math.floor(Date.now()/1000)+300});
+    if(url.pathname==='/v1/account_links'){
+      observed.linkRequests++;
+      const replay=observed.expiredStripeLink&&new Headers(init?.headers).has('Idempotency-Key');
+      return Response.json({url:'https://connect.stripe.com/setup/synthetic',expires_at:Math.floor(Date.now()/1000)+(replay?-300:300)});
+    }
     assert.match(url.pathname,/^\/v1\/accounts\/acct_[a-z0-9]+$/);
     if(observed.unreachable)throw Error('Provider unavailable');
     return Response.json({object:'account',id:observed.wrongAccount?'acct_unrelated123':url.pathname.split('/').at(-1),
@@ -43,21 +47,22 @@ export async function processorFixture(pool:Pool){
         assert.deepEqual(body.operations[0].api_integration_preference.rest_api_integration.third_party_details.features,['PAYMENT']);
         assert.equal(body.legal_consents[0].granted,true);
         observed.referrals++;
-        referrals.set(digest(body.tracking_id).slice(0,13).toUpperCase(),body.tracking_id);
+        referrals.set(observed.paypalMerchant||digest(body.tracking_id).slice(0,13).toUpperCase(),body.tracking_id);
         return Response.json({links:[{rel:'action_url',href:'https://www.sandbox.paypal.com/bizsignup/partner/entry?referralToken=synthetic'}]});
       }
-      if(observed.unreachable)throw Error('Provider unavailable');
+      if(observed.unreachable||observed.paypalUnavailable)throw Error('Provider unavailable');
       const base='/v1/customer/partners/'+merchant+'/merchant-integrations';
       if(url.pathname===base){
         const tracking_id=url.searchParams.get('tracking_id')!;
-        return Response.json({tracking_id,merchant_id:digest(tracking_id).slice(0,13).toUpperCase()});
+        return Response.json({tracking_id,merchant_id:observed.paypalMerchant||digest(tracking_id).slice(0,13).toUpperCase()});
       }
       assert.ok(url.pathname.startsWith(base+'/'));
       const merchant_id=url.pathname.slice(base.length+1);
       return Response.json({merchant_id,tracking_id:observed.wrongAccount?'other':referrals.get(merchant_id),
         payments_receivable:observed.authorized,primary_email_confirmed:true,products:[{name:'EXPRESS_CHECKOUT',status:'ACTIVE'}],
         oauth_integrations:[{integration_type:'OAUTH_THIRD_PARTY',oauth_third_party:[{
-          partner_client_id:'synthetic-application',scopes:['https://uri.paypal.com/services/payments/realtimepayment'],
+          partner_client_id:observed.paypalGrant?'synthetic-application':'unrelated-application',
+          scopes:['https://uri.paypal.com/services/payments/realtimepayment'],
         }]}]});
     }});
   return {observed,paymentProcessors:createPaymentProcessors(pool,{

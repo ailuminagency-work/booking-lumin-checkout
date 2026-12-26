@@ -1,10 +1,11 @@
 import {useEffect, useRef, useState} from 'react';
-import {useSearchParams} from 'react-router-dom';
+import {Link, useLocation, useSearchParams} from 'react-router-dom';
 import type {ProviderSettingsStatus,PaymentProcessors as Catalog} from '@lumin/contracts';
 import {SettingsError, type RuntimeClient} from '@lumin/runtime-client';
 import {PortalIcon} from '../components/icons';
 import {providerStateLabel} from './ProviderEditor';
 import {processorLabels} from './processor-labels';
+import {isJourneyId,rememberProcessorJourney,type ProcessorJourney} from './route-reload-hint';
 import './payment-processors.css';
 
 type ProcessorId = keyof typeof processorLabels;
@@ -49,13 +50,19 @@ function message(error: SettingsError) {
   }
 }
 
-export function PaymentProcessors({tenantId,service,catalog}: {
-  tenantId:string; service:ProcessorClient; catalog:CatalogRead;
+export function PaymentProcessors({tenantId,service,catalog,actor,returnJourney}: {
+  tenantId:string; service:ProcessorClient; catalog:CatalogRead; actor?:string; returnJourney?:ProcessorJourney;
 }) {
   const [params,setParams] = useSearchParams();
+  const {state} = useLocation();
+  const journey = state?.journeyTenantId===tenantId && isJourneyId(state.journeyServiceId)
+    ? state.journeyServiceId : returnJourney&&returnJourney.actor===actor&&returnJourney.tenant===tenantId&&
+      returnJourney.expiresAt>Date.now()&&isJourneyId(returnJourney.service)?returnJourney.service:undefined;
   const expanded = params.get('add') === 'processor';
   const [error,setError] = useState<SettingsError>();
-  const [shareSetup,setShareSetup] = useState(false);
+  // Consent applies only to the specific PayPal offer the owner reviewed.
+  // A background reload can replace it with another tab's referral.
+  const [consent,setConsent] = useState<Processor>();
   const [pending,setPending] = useState<{id:ProcessorId;action:'begin'|'refresh'}>();
   const flight = useRef(false);
   const generation = useRef(0);
@@ -69,7 +76,7 @@ export function PaymentProcessors({tenantId,service,catalog}: {
       if(!event.persisted)return;
       generation.current++;
       flight.current = false;
-      setShareSetup(false);
+      setConsent(undefined);
       setPending(undefined);
       setError(undefined);
       reload.current();
@@ -83,18 +90,18 @@ export function PaymentProcessors({tenantId,service,catalog}: {
   const active = rows?.filter(row=>!unlinked(row)) ?? [];
   const available = rows?.filter(unlinked) ?? [];
   function toggle(){
-    setShareSetup(false);
+    setConsent(undefined);
     const next = new URLSearchParams(params);
     if(expanded) next.delete('add'); else next.set('add','processor');
-    setParams(next,{replace:true});
+    setParams(next,{replace:true,state});
   }
   async function change(row: Processor, action:'begin'|'refresh'){
     if(flight.current || !row.actions.includes(action))return;
     const referral = row.id==='paypal' && action==='begin';
-    if(referral && !shareSetup)return;
+    if(referral && consent!==row)return;
     flight.current = true;
     const operation=++generation.current;
-    setShareSetup(false);
+    setConsent(undefined);
     setPending({id:row.id,action});
     try{
       // The SDK validates the tenant, processor, status, revision and provider URL.
@@ -104,6 +111,7 @@ export function PaymentProcessors({tenantId,service,catalog}: {
       if(!mounted.current||operation!==generation.current)return;
       if(action==='begin'){
         if(!result.authorizationUrl)throw new SettingsError('unknown');
+        rememberProcessorJourney(actor,tenantId,journey);
         window.location.assign(result.authorizationUrl);
       }else catalog.refresh();
     }catch(e){
@@ -134,19 +142,22 @@ export function PaymentProcessors({tenantId,service,catalog}: {
         {hint && <small>{hint}</small>}
         {row.checkedAt && !current && <small>Checked <time dateTime={row.checkedAt}>{new Date(row.checkedAt).toLocaleString()}</time></small>}
         {needsConsent && <label className="processor-consent">
-          <input type="checkbox" checked={shareSetup} disabled={!!pending} onChange={e=>setShareSetup(e.target.checked)}/>
+          <input type="checkbox" checked={consent===row} disabled={!!pending} onChange={e=>setConsent(e.target.checked?row:undefined)}/>
           Share this sandbox setup request with PayPal.
         </label>}
       </div>
       {!!row.actions.length && <div className="processor-buttons">
         {row.actions.includes('refresh') && <button type="button" className="btn btn-secondary" disabled={!!pending}
           aria-label={'Refresh status for '+name} onClick={()=>void change(row,'refresh')}>Refresh status</button>}
-        {row.actions.includes('begin') && <button type="button" className="btn btn-primary" disabled={!!pending||(needsConsent&&!shareSetup)}
+        {row.actions.includes('begin') && <button type="button" className="btn btn-primary" disabled={!!pending||(needsConsent&&consent!==row)}
           aria-label={connect+' '+name} onClick={()=>void change(row,'begin')}>{connect}<PortalIcon name="arrowUpRight" size={16}/></button>}
       </div>}
     </li>;
   }
   return <section className="processor-panel" aria-labelledby="processor-heading">
+    {journey&&!blocked&&!pending&&<Link className="btn btn-secondary" to={'/booking-journey?service='+journey}>
+      Back to Booking Journey
+    </Link>}
     <header className="processor-bar">
       <div><h2 id="processor-heading">Payment processors</h2><p>Sandbox · No live charges</p></div>
       {!!available.length && <button type="button" className="btn btn-primary" disabled={!!pending}

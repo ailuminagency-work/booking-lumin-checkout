@@ -73,7 +73,11 @@ export function createPaymentProcessors(pool:Pool,options:{gateways:Gateways;ret
         else status=conn.blockedReason||(!conn.payoutsEnabled&&id!=='paypal')?'DEGRADED':'CONNECTED';
       }
       if(enabled){
-        if(['NOT_CONNECTED','EXPIRED','ACTION_REQUIRED','DEGRADED','AUTHORIZING'].includes(status))actions.push('begin');
+        // An expired PayPal grant may also remove access to the old tracking
+        // lookup. Let the owner authorize again, retaining the original account pin.
+        const staleGrant=id==='paypal'&&status==='UNKNOWN'&&!!conn?.accountId&&!!checkedAt&&
+          Date.now()-Date.parse(checkedAt)>15*60000;
+        if(staleGrant||['NOT_CONNECTED','EXPIRED','ACTION_REQUIRED','DEGRADED','AUTHORIZING'].includes(status))actions.push('begin');
         if(latest&&status!=='EXPIRED')actions.push('refresh');
       }
       const item={id,status,revision,actions,checkedAt};
@@ -156,6 +160,16 @@ export function createPaymentProcessors(pool:Pool,options:{gateways:Gateways;ret
           link=ConnectionHandoff.parse(id==='stripe'&&previous.handoff?
             await gateways.stripe!.linkExistingAccount(accountFrom(previous.handoff),urls):
             await gateway.beginConnection({tenantId:TenantId.parse(tenant),...urls,idempotencyKey:key}));
+          // If the first acknowledgement was lost before we recorded a handoff,
+          // Stripe can replay the original account AND its now-expired link.
+          // Renew only the link and always require the same verified identity.
+          if(id==='stripe'&&!previous.handoff&&Date.parse(link.expiresAt)<=Date.now()){
+            if(link.provider!==gateway.providerName||!isProcessorHandoff(id,link.onboardingUrl)||
+               !/^acct_[a-zA-Z0-9]{8,64}$/.test(link.handoffId))throw new Error();
+            const account=link.handoffId;
+            link=ConnectionHandoff.parse(await gateways.stripe!.linkExistingAccount(account,urls));
+            if(link.handoffId!==account)throw new Error();
+          }
           if(link.provider!==gateway.providerName||!isProcessorHandoff(id,link.onboardingUrl)||
              Date.parse(link.expiresAt)<=Date.now()||Date.parse(link.expiresAt)>Date.now()+3600000||
              (id==='paypal'&&link.handoffId!==key))throw new Error();
@@ -169,6 +183,12 @@ export function createPaymentProcessors(pool:Pool,options:{gateways:Gateways;ret
           if(verified.provider!==gateway.providerName||(previous.account&&verified.accountId!==previous.account)||
              (id==='stripe'&&verified.accountId!==accountFrom(previous.handoff!))||
              Math.abs(Date.parse(verified.observedAt)-Date.now())>60000)throw new Error();
+          // A PayPal referral identifies a merchant only after the merchant has
+          // granted this partner access. Do not consume the pending handoff or
+          // pin an account without that grant. Refreshes of an already resolved
+          // handoff must still record observed loss of permission.
+          if(id==='paypal'&&previous.pending&&(!verified.onboardingComplete||!verified.chargesEnabled||verified.blockedReason))
+            throw new Error();
         }
       }catch{throw new FlowError('INTERNAL_ERROR');}
       return authorized(actor,tenant,id,async db=>{
@@ -190,6 +210,10 @@ export function createPaymentProcessors(pool:Pool,options:{gateways:Gateways;ret
         const after=await state(db,actor,tenant),row=after.records.get(id)!;
         if(row.item.revision<=revision||(link&&row.handoff!==link.handoffId)||
           (verified&&(row.account!==verified.accountId||row.item.checkedAt!==verified.observedAt)))throw new FlowError('CONFLICT');
+        // A mutation receipt verifies this provider only. The SDK reads the
+        // catalog again for a fresh view of all other providers.
+        for(const other of after.snapshot.processors)
+          if(other.id!==id&&other.status==='CONNECTED')other.status='UNKNOWN';
         return PaymentProcessors.parse({...after.snapshot,...(link?{authorizationUrl:link.onboardingUrl}:{})});
       });
     },

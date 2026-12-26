@@ -9,9 +9,10 @@ import {hasSettingsGuide, SettingsGuidance} from './SettingsGuidance';
 import {ConnectedIntegrationsOverview} from './ConnectedIntegrationsOverview';
 import {ProviderEditor, providerStatus} from './ProviderEditor';
 import {PaymentProcessors, processorService, processorSummary} from './PaymentProcessors';
+import type {ProcessorJourney} from './route-reload-hint';
 import './operating-settings.css';
 
-type Props={client:RuntimeClient;tenantId:string;role?:string;paymentsAvailable?:boolean;onIdentityVerified?:()=>void};
+type Props={client:RuntimeClient;tenantId:string;role?:string;paymentsAvailable?:boolean;onIdentityVerified?:()=>void;returnJourney?:ProcessorJourney};
 type Snapshot<T>={value?:T;error?:SettingsError;busy:boolean};
 
 function useVerifiedRead<T>(enabled:boolean,read:()=>Promise<T>){
@@ -88,7 +89,7 @@ export function OperatingSettingsPage(props:Props){
 
 // ConnectedPortal keys this to the selected tenant, auth revision and pathname.
 // Changing any of them discards pending dialogs, responses and unsaved drafts.
-function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerified}:Props){
+function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerified,returnJourney}:Props){
   const path=useLocation().pathname.replace(/\/+$/,'').split('/').slice(2).join('/');
   const id=Object.hasOwn(sections,path)?path as Section:null;
   const home=path==='',overview=home||id==='integrations';
@@ -144,7 +145,8 @@ function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerifie
         initial={providers.value} section={id}/>}
     </>;
     body=<>
-      {id==='payments'&&service?<PaymentProcessors tenantId={tenantId} service={service} catalog={processors}/>:null}
+      {id==='payments'&&service?<PaymentProcessors tenantId={tenantId} service={service} catalog={processors}
+        actor={client.businessImportActor?.()} returnJourney={returnJourney}/>:null}
       {id==='payments'&&service
         ? import.meta.env.VITE_PROCESSOR_DIAGNOSTICS==='true'&&providers.value&&<details className="processor-diagnostics"><summary>Test merchant checks</summary>{providerControls}</details>
         : providerControls}

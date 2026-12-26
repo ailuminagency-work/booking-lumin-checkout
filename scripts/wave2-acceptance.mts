@@ -50,7 +50,7 @@ await persist();
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
   assert.ok((await readdir('supabase/migrations')).includes('0163_provider_settings.sql'));
-  assert.ok(['0163_provider_settings.sql','0164_owner_inventory.sql','0165_owner_calendar.sql','0166_owner_journey.sql','0167_website_adaptation.sql','0179_assistant_attestation.sql'].includes(postgres.head));
+  assert.ok(['0163_provider_settings.sql','0164_owner_inventory.sql','0165_owner_calendar.sql','0166_owner_journey.sql','0167_website_adaptation.sql','0181_journey_processor_attestation.sql'].includes(postgres.head));
   await testProviderSettings(pool);
   proof.providerIntegrationPassed=true;
   // The isolated provider suite leaves two synthetic businesses. Count browser effects independently.

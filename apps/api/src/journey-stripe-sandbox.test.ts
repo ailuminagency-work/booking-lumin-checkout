@@ -104,7 +104,7 @@ describe('isolated Journey Stripe sandbox',()=>{
     'rejects incomplete or differently scoped provider evidence',async patch=>{
       await expect(fixture(true,patch).api.verifyIntent(quoteId)).rejects.toThrow('UNVERIFIED');
     });
-  it.each([['processing','processing'],['requires_action','requires_payment'],['canceled','failed']])(
+  it.each([['processing','processing'],['requires_action','requires_action'],['canceled','canceled']])(
     'preserves a non-success observation for %s',async(status,expected)=>{
       const {api}=fixture(true,{status,amount_received:0});
       expect((await api.verifyIntent(quoteId)).status).toBe(expected);

@@ -12,6 +12,20 @@ const secretKey = ['sk', 'test', 'x'.repeat(24)].join('_');
 const webhookSecret = ['whsec', 'y'.repeat(24)].join('_');
 const origin = 'https://checkout.example.test';
 const sessionKey = '43210000-0000-4000-8000-000000000099';
+const scope={checkoutOrigin:origin,siteIds:[siteId]};
+const binding={tenant_id:tenantId,account_id:accountId,booking_id:bookingId,hold_id:holdId,currency:'USD'};
+// HTTP unit doubles only. scripts/test-journey-processors.mts exercises these
+// same guards against a published installation, merchant and real PG locks.
+vi.mock('./journey-merchant',async importOriginal=>({
+  ...await importOriginal<typeof import('./journey-merchant')>(),
+  withMerchant:async(db:Pool,_scope:unknown,_origin:string,_input:unknown,_tenant:string,_name:string,_merchant:string,run:Function)=>
+    run(db,{tenantId,bookingId,hold:quoteRecord().hold,quote:quoteRecord().quote}),
+  committedPayment:async(db:Pool)=>{
+    const query=vi.mocked(db.query);
+    if(!query.mock.calls.some(([sql])=>String(sql).includes('confirm_journey_stripe_attempt')))return null;
+    return {bookingId,paymentId:id(8),state:'confirmed',provider:'stripe_connect',simulated:false,livemode:false};
+  },
+}));
 const future = () => new Date(Date.now() + 10 * 60_000).toISOString();
 
 function quoteRecord() {
@@ -58,7 +72,7 @@ describe('journey Stripe HTTP', () => {
       return {rows: [], rowCount: 0};
     });
     const fetchImpl = vi.fn();
-    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), fetchImpl as unknown as typeof fetch);
+    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), scope, fetchImpl as unknown as typeof fetch);
     await expect(api.createIntent('https://foreign.example.test', {siteId, sessionKey, quoteId})).rejects.toMatchObject({code: 'FORBIDDEN'});
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -77,7 +91,7 @@ describe('journey Stripe HTTP', () => {
       }
       if (sql.startsWith('select * from public.journey_stripe_attempts')) return {rows: attempts};
       if (sql.includes('insert into public.journey_stripe_attempts')) {
-        attempts.push({quote_id: quoteId, intent_id: null, state: 'created', amount: 1300});
+        if(!attempts.length)attempts.push({...binding,quote_id: quoteId, intent_id: null, state: 'created', amount: 1300});
         return {rows: [], rowCount: 1};
       }
       if (sql.includes('update public.journey_stripe_attempts')) {
@@ -91,7 +105,7 @@ describe('journey Stripe HTTP', () => {
       metadata: {tenantId, bookingId, quoteId, holdId}, status: 'requires_payment_method',
       amount: 1300, currency: 'usd', amount_received: 0,
     }));
-    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), fetchImpl as unknown as typeof fetch);
+    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), scope, fetchImpl as unknown as typeof fetch);
     const created = await api.createIntent(origin, {siteId, sessionKey, quoteId});
     expect(created).toMatchObject({intentId, clientToken, state: 'requires_payment', livemode: false, replayed: false});
     expect(fetchImpl).toHaveBeenCalledOnce();
@@ -110,7 +124,7 @@ describe('journey Stripe HTTP', () => {
         return {rows: [{id: holdId, status: 'active', expires_at: new Date(Date.now() + 600_000)}]};
       }
       if (sql.startsWith('select * from public.journey_stripe_attempts')) {
-        return {rows: [{intent_id: intentId, quote_id: quoteId, amount: 1300, state: 'requires_payment'}]};
+        return {rows: [{...binding,intent_id: intentId, quote_id: quoteId, amount: 1300, state: 'requires_payment'}]};
       }
       return {rows: [], rowCount: 1};
     });
@@ -119,7 +133,7 @@ describe('journey Stripe HTTP', () => {
       metadata: {tenantId, bookingId, quoteId, holdId}, status: 'succeeded',
       amount: 1300, currency: 'usd', amount_received: 1300,
     }));
-    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), fetchImpl as unknown as typeof fetch);
+    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), scope, fetchImpl as unknown as typeof fetch);
     await expect(api.webhook('{"id":"evt"}', null)).rejects.toMatchObject({code: 'UNAUTHENTICATED'});
     const payload = JSON.stringify({
       id: 'evt_test', type: 'payment_intent.succeeded', account: accountId, livemode: false,
@@ -143,7 +157,7 @@ describe('journey Stripe HTTP', () => {
         return {rows: [{id: holdId, status: 'active', expires_at: new Date(Date.now() + 600_000)}]};
       }
       if (sql.startsWith('select * from public.journey_stripe_attempts')) {
-        return {rows: [{intent_id: intentId, quote_id: quoteId, amount: 1300, state: 'verified'}]};
+        return {rows: [{...binding,intent_id: intentId, quote_id: quoteId, amount: 1300, state: 'verified'}]};
       }
       if (sql.includes('confirm_journey_stripe_attempt')) {
         return {rows: [{result: {bookingId, paymentId: id(8), state: 'confirmed', provider: 'stripe_connect', simulated: false, livemode: false}}]};
@@ -155,7 +169,7 @@ describe('journey Stripe HTTP', () => {
       metadata: {tenantId, bookingId, quoteId, holdId}, status: 'succeeded',
       amount: 1300, currency: 'usd', amount_received: 1300,
     }));
-    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), fetchImpl as unknown as typeof fetch);
+    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), scope, fetchImpl as unknown as typeof fetch);
     const receipt = await api.confirm(origin, {siteId, sessionKey, quoteId});
     expect(receipt).toMatchObject({provider: 'stripe_connect', simulated: false, livemode: false, state: 'confirmed'});
     expect(query.mock.calls.some(([sql]) => String(sql).includes('confirm_journey_stripe_attempt'))).toBe(true);
@@ -176,7 +190,7 @@ describe('journey Stripe HTTP', () => {
       }
       if (sql.startsWith('select * from public.journey_stripe_attempts')) return {rows: attempts};
       if (sql.includes('insert into public.journey_stripe_attempts')) {
-        attempts.push({quote_id: quoteId, intent_id: null, state: 'created', amount: 1300});
+        if(!attempts.length)attempts.push({...binding,quote_id: quoteId, intent_id: null, state: 'created', amount: 1300});
         return {rows: [], rowCount: 1};
       }
       if (sql.includes('update public.journey_stripe_attempts')) {
@@ -190,7 +204,7 @@ describe('journey Stripe HTTP', () => {
       metadata: {tenantId, bookingId, quoteId, holdId}, status: 'requires_payment_method',
       amount: 1300, currency: 'usd', amount_received: 0,
     }));
-    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), fetchImpl as unknown as typeof fetch);
+    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), scope, fetchImpl as unknown as typeof fetch);
     await api.createIntent(origin, {siteId, sessionKey, quoteId});
     const replayed = await api.createIntent(origin, {siteId, sessionKey, quoteId});
     expect(replayed).toMatchObject({intentId, clientToken, replayed: true, livemode: false});
@@ -208,7 +222,7 @@ describe('journey Stripe HTTP', () => {
       metadata: {tenantId, bookingId, quoteId, holdId}, status: 'processing',
       amount: 1300, currency: 'usd', amount_received: 0,
     }));
-    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), fetchImpl as unknown as typeof fetch);
+    const api = createJourneyStripeHttp({query} as unknown as Pool, env(), scope, fetchImpl as unknown as typeof fetch);
     const payload = JSON.stringify({
       id: 'evt_retry', type: 'payment_intent.succeeded', account: accountId, livemode: false,
       data: {object: {id: intentId, object: 'payment_intent'}},

@@ -4,6 +4,7 @@ import {webcrypto} from 'node:crypto';
 import {rememberPortal} from '../../../../packages/runtime-client/src/portal-resume';
 import {MemoryRouter} from 'react-router-dom';
 import {ConnectedPortal} from './ConnectedPortal';
+import {rememberProcessorJourney,takeProcessorJourney} from './route-reload-hint';
 
 const tenant='11111111-1111-4111-8111-111111111111',user='22222222-2222-4222-8222-222222222222';
 const config={url:'https://example.supabase.co',publishableKey:'sb_publishable_synthetic',tenantId:'',bookingApiOrigin:'https://api.example.test'};
@@ -105,6 +106,35 @@ it('discards a delayed membership response if another tab signs out during sessi
   expect(screen.queryByRole('heading',{name:'Dashboard'})).toBeNull();
   expect(screen.getByRole('button',{name:'Sign in'})).toBeVisible();
   expect(sessionStorage.getItem('booking-lumin:portal-reload:v1')).toBeNull();
+});
+
+it.each(['owner','staff','account-switch'] as const)('checks the payment return against fresh membership and actor (%s)',async scenario=>{
+  for(const flag of ['OWNER_SETUP','OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_CALENDAR','OWNER_JOURNEY'])
+    vi.stubEnv('VITE_'+flag+'_STAGING','true');
+  vi.stubGlobal('crypto',webcrypto);
+  const second='44444444-4444-4444-8444-444444444444';
+  const offering='55555555-5555-4555-8555-555555555555';
+  vi.stubGlobal('fetch',vi.fn<typeof fetch>(async input=>{
+    const url=new URL(String(input),'https://portal.example.test');
+    if(url.pathname==='/_portal/session')return new Response('ab'.repeat(32));
+    if(url.pathname==='/auth/v1/user')return json({id:user});
+    if(url.pathname==='/rest/v1/tenant_members')return json([{tenant_id:tenant,role:'BUSINESS_OWNER'},
+      {tenant_id:second,role:scenario==='staff'?'BUSINESS_STAFF':'BUSINESS_OWNER'}]);
+    if(url.pathname==='/api/business-profile')
+      return json({ok:true,data:{tenantId:url.searchParams.get('tenantId'),schemaVersion:1,templateVersion:1,businessType:'HOUSEKEEPING'}});
+    if(url.pathname==='/rest/v1/services'||url.pathname==='/rest/v1/bookings')return json([]);
+    return json({},503);
+  }));
+  await rememberPortal('synthetic-private-session-credential',config.url,()=>true);
+  rememberProcessorJourney(scenario==='account-switch'?tenant:user,second,offering);
+  render(<MemoryRouter initialEntries={['/settings/payments?success=true&service='+tenant]}><ConnectedPortal config={config} staging/></MemoryRouter>);
+  await screen.findByRole('button',{name:'Sign out'});
+  expect(screen.getByLabelText('Business')).toHaveValue(scenario==='owner'?second:tenant);
+  const back=screen.queryByRole('link',{name:'Back to Booking Journey'});
+  if(scenario==='owner')expect(back).toHaveAttribute('href','/booking-journey?service='+offering);
+  else expect(back).toBeNull();
+  expect(screen.queryByText('Connected')).toBeNull();
+  expect(takeProcessorJourney(user)).toBeUndefined();
 });
 
 it.each([true,false])('validates a one-use secondary business reload hint against fresh membership (authorized=%s)',async authorized=>{

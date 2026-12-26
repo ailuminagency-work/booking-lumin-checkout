@@ -49,7 +49,7 @@ await persist();
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
   assert.ok((await readdir('supabase/migrations')).includes('0164_owner_inventory.sql'));
-  assert.ok(['0164_owner_inventory.sql','0165_owner_calendar.sql','0166_owner_journey.sql','0167_website_adaptation.sql','0179_assistant_attestation.sql'].includes(postgres.head));
+  assert.ok(['0164_owner_inventory.sql','0165_owner_calendar.sql','0166_owner_journey.sql','0167_website_adaptation.sql','0181_journey_processor_attestation.sql'].includes(postgres.head));
   await testOwnerInventory(pool);
   proof.inventoryIntegrationPassed=true;
   const tables=['tenants','tenant_members','business_profiles','owner_setup_documents','bookings','payments',

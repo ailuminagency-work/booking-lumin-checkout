@@ -45,6 +45,7 @@ beforeEach(()=>{
 });
 afterEach(()=>{
   act(()=>dispose?.());
+  document.querySelector('script[src="https://js.stripe.com/clover/stripe.js"]')?.remove();
   target.remove();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -160,6 +161,245 @@ it('does not accept unverified confirmation or leak a caller-authored total',asy
   expect(JSON.stringify(sessionStorage)).not.toContain(customer.email);
 });
 
+const stripeReview={customer,processor:'stripe_connect',stripeAccountId:'acct_Test123456',
+  stripePublicKey:['pk','test','A'.repeat(20)].join('_')};
+const stripeIntent={quoteId:quote.id,intentId:'pi_Test123456',clientToken:'pi_Test123456_secret_Once',
+  state:'requires_payment',livemode:false};
+const stripeButton='Pay with Stripe test card';
+function hostedCard(){
+  const script=document.querySelector<HTMLScriptElement>('script[src="https://js.stripe.com/clover/stripe.js"]')!;
+  expect(script.referrerPolicy).toBe('no-referrer');
+  const handlers:Record<string,(event:unknown)=>void>={};
+  const card={on:(name:string,cb:(e:unknown)=>void)=>{handlers[name]=cb;},
+    mount:vi.fn(()=>handlers.ready!({})),destroy:vi.fn()};
+  const confirmCardPayment=vi.fn();
+  const create=vi.fn(()=>card);
+  const stripe=vi.fn(()=>({elements:()=>({create}),confirmCardPayment}));
+  vi.stubGlobal('Stripe',stripe);
+  return {card,confirmCardPayment,stripe,create,ready:async()=>{
+    await act(async()=>{fireEvent.load(script);});
+    expect(button(stripeButton).disabled).toBe(true);
+    act(()=>handlers.change!({complete:true}));
+  }};
+}
+
+it('uses hosted card input only, suppresses double submit, and recovers a lost Stripe reply via server status',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',stripeReview))).mockResolvedValueOnce(ok(stripeIntent))
+    .mockResolvedValueOnce(ok(complete));
+  await show();
+  const host=hostedCard();
+  await host.ready();
+  expect(host.stripe).toHaveBeenCalledWith(stripeReview.stripePublicKey,{stripeAccount:stripeReview.stripeAccountId});
+  expect(host.create).toHaveBeenCalledWith('card',expect.any(Object));
+  expect(host.card.mount).toHaveBeenCalledWith(el('.stripe-hosted-card'));
+  expect(el('input')).toBeNull();
+  expect(button('Pay with test provider')).toBeUndefined();
+  host.confirmCardPayment.mockRejectedValue(new Error('lost reply'));
+  const pay=button(stripeButton);
+  await act(async()=>{fireEvent.click(pay);fireEvent.click(pay);});
+  expect(body(1)).toEqual({siteId:website.siteId,sessionKey:body(0).sessionKey,quoteId:quote.id});
+  expect(host.confirmCardPayment).toHaveBeenCalledExactlyOnceWith(stripeIntent.clientToken,{payment_method:{card:host.card}});
+  expect(body(2).command).toEqual({action:'status'});
+  expect(transport).toHaveBeenCalledTimes(3);
+  expect(el('[data-testid=booking-reference]').textContent).toBe(complete.reference);
+  expect(host.card.destroy).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(sessionStorage)).not.toContain(stripeIntent.clientToken);
+});
+
+it.each(['complete','timeout','stale'])('resumes the existing Stripe challenge without a new card and rechecks status · %s',async scenario=>{
+  vi.useFakeTimers();
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{...stripeReview,stripeStarted:true,stripeAuthentication:true})))
+    .mockResolvedValueOnce(ok({...stripeIntent,state:scenario==='stale'?'requires_payment':'requires_action'}))
+    .mockResolvedValueOnce(ok(scenario==='complete'?complete:make('UNKNOWN',{customer})));
+  await show();
+  const host=hostedCard();
+  expect(button('Resume authentication').disabled).toBe(true);
+  await act(async()=>{fireEvent.load(document.querySelector('script[src="https://js.stripe.com/clover/stripe.js"]')!);});
+  expect(host.create).not.toHaveBeenCalled();
+  expect(host.confirmCardPayment).not.toHaveBeenCalled();
+  expect(button('Change selection')).toBeUndefined();
+  expect(button(stripeButton)).toBeUndefined();
+  expect(el('.stripe-hosted-card')).toBeNull();
+  if(scenario==='timeout')host.confirmCardPayment.mockReturnValue(new Promise(()=>{}));
+  const resume=button('Resume authentication');
+  await act(async()=>{fireEvent.click(resume);fireEvent.click(resume);});
+  if(scenario==='timeout'){
+    expect(transport).toHaveBeenCalledTimes(2);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(120001);});
+  }
+  if(scenario==='stale')expect(host.confirmCardPayment).not.toHaveBeenCalled();
+  else expect(host.confirmCardPayment).toHaveBeenCalledExactlyOnceWith(stripeIntent.clientToken);
+  expect(body(1)).toEqual({siteId:website.siteId,sessionKey:body(0).sessionKey,quoteId:quote.id});
+  expect(body(2).command).toEqual({action:'status'});
+  expect(transport).toHaveBeenCalledTimes(3);
+  if(scenario==='complete')expect(el('[data-testid=booking-reference]').textContent).toBe(complete.reference);
+  else expect(el('[data-phase=UNKNOWN]')).toBeTruthy();
+  expect(button('Resume authentication')).toBeUndefined();
+  expect(button(stripeButton)).toBeUndefined();
+});
+
+it('never confirms from a successful Stripe.js result or abandons an outstanding payment',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{...stripeReview,stripeStarted:true})))
+    .mockResolvedValueOnce(ok(stripeIntent)).mockResolvedValueOnce(ok(make('UNKNOWN',{customer})));
+  await show();
+  expect(button('Change selection')).toBeUndefined();
+  const host=hostedCard();
+  await host.ready();
+  host.confirmCardPayment.mockResolvedValue({paymentIntent:{status:'succeeded'}});
+  await click(stripeButton);
+  expect(host.confirmCardPayment).toHaveBeenCalledTimes(1);
+  expect(el('[data-phase=UNKNOWN]')).toBeTruthy();
+  expect(button('Check status')).toBeTruthy();
+  expect(button(stripeButton)).toBeUndefined();
+  expect(el('[data-testid=booking-reference]')).toBeNull();
+});
+
+it('blocks an invalid intent, checks status without charging, and refuses a simulator downgrade',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',stripeReview))).mockResolvedValueOnce(ok({...stripeIntent,livemode:true}))
+    .mockResolvedValueOnce(ok(make('REVIEW',{customer})));
+  await show();
+  const host=hostedCard();
+  await host.ready();
+  await click(stripeButton);
+  expect(host.confirmCardPayment).not.toHaveBeenCalled();
+  expect(body(2).command).toEqual({action:'status'});
+  expect(button('Pay with test provider')).toBeUndefined();
+  expect(button('Check status')).toBeTruthy();
+});
+
+it('keeps a recoverable state when the Stripe SDK is unavailable and rechecks before opening it again',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',stripeReview))).mockResolvedValueOnce(ok(make('REVIEW',stripeReview)));
+  await show();
+  await act(async()=>{fireEvent.error(document.querySelector('script[src="https://js.stripe.com/clover/stripe.js"]')!);});
+  expect(el('[role=alert]').textContent).toContain('Stripe could not load');
+  await click('Check status');
+  expect(body(1).command).toEqual({action:'status'});
+  const host=hostedCard();
+  await host.ready();
+  expect(button(stripeButton).disabled).toBe(false);
+});
+
+const paypal={customer,processor:'paypal_sandbox'};
+const approvalUrl='https://www.sandbox.paypal.com/checkoutnow?token=ABCDEFGHIJKLMNOPQ';
+
+it('opens a verified PayPal approval separately and captures only on a second explicit click',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',paypal)))
+    .mockResolvedValueOnce(ok(make('ACTION_REQUIRED',{...paypal,approvalUrl})))
+    .mockResolvedValueOnce(ok(make('REVIEW',{...paypal,captureReady:true})))
+    .mockRejectedValueOnce(new Error('capture response lost'))
+    .mockResolvedValueOnce(ok(complete));
+  await show();
+  expect(button('Pay with test provider')).toBeUndefined();
+  const start=button('Pay with PayPal sandbox');
+  await act(async()=>{fireEvent.click(start);fireEvent.click(start);});
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(body(1).command).toEqual({action:'pay',quoteId:quote.id,idempotencyKey:expect.any(String),testInstrument:'paypal_sandbox'});
+  const link=el<HTMLAnchorElement>('a');
+  expect([link.href,link.target,link.rel]).toEqual([approvalUrl,'_blank','noopener noreferrer']);
+  expect(JSON.stringify(sessionStorage)).not.toContain(approvalUrl);
+  expect(button('Change selection')).toBeTruthy();
+  await click('Check status');
+  expect(el('a')).toBeNull();
+  expect(transport).toHaveBeenCalledTimes(3);
+  expect(body(2).command).toEqual({action:'status'});
+  expect(button('Change selection')).toBeTruthy();
+  expect(button('Pay with PayPal sandbox')).toBeUndefined();
+  await click('Confirm PayPal payment');
+  expect(body(3).command).toEqual({action:'pay',quoteId:quote.id,idempotencyKey:expect.any(String),testInstrument:'paypal_capture'});
+  expect(body(3).command.idempotencyKey).not.toEqual(body(1).command.idempotencyKey);
+  expect(button('Confirm PayPal payment')).toBeUndefined();
+  expect(el('[role=alert]').textContent).toMatch(/do not pay again/i);
+  await show();
+  expect(body(4).command).toEqual({action:'status'});
+  expect(body(4).sessionKey).toBe(body(1).sessionKey);
+  expect(el('[data-testid=booking-reference]').textContent).toBe('R-TEST');
+});
+
+const beforeCapture = [make('ACTION_REQUIRED',{...paypal,approvalUrl}),make('REVIEW',{...paypal,captureReady:true})];
+it.each(beforeCapture)('releases the selection through the server before PayPal capture from $phase',async next=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',paypal))).mockResolvedValueOnce(ok(next))
+    .mockResolvedValueOnce(ok(make('CONFIGURE')));
+  await show();
+  await click('Pay with PayPal sandbox');
+  await click('Change selection');
+  expect(body(2).command).toEqual({action:'restart',quoteId:quote.id,idempotencyKey:expect.any(String)});
+  expect(el('[data-phase=CONFIGURE]')).toBeTruthy();
+  expect(el('a')).toBeNull();
+  expect(transport).toHaveBeenCalledTimes(3);
+});
+
+it.each(beforeCapture)('refuses a stale release from $phase after another widget starts capture',async next=>{
+  transport.mockResolvedValueOnce(ok(next));
+  await show();
+  sessionStorage.setItem('booking-lumin:transaction:v1:'+api+':'+website.siteId+':pay:'+quote.id+':capture',uuid(8)+':paypal_capture');
+  await click('Change selection');
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(el('[role=alert]').textContent).toMatch(/do not pay again/i);
+  expect(button('Check status')).toBeTruthy();
+  expect(button('Change selection')).toBeUndefined();
+});
+
+it.each([false,true])('reuses only a matching PayPal operation after a fresh read, capture=%s',async capture=>{
+  const review=make('REVIEW',{...paypal,...(capture?{captureReady:true}:{})});
+  const pay=capture?'Confirm PayPal payment':'Pay with PayPal sandbox';
+  transport.mockResolvedValueOnce(ok(review)).mockRejectedValueOnce(new Error('outage'))
+    .mockResolvedValueOnce(ok(review)).mockResolvedValueOnce(ok(make('PROCESSING',paypal)));
+  await show();
+  await click(pay);
+  await show();
+  expect(button('Change selection')).toBeUndefined();
+  expect(body(2).command.action).toBe('status');
+  await click(pay);
+  expect(body(3)).toEqual(body(1));
+  expect(button(pay)).toBeUndefined();
+  expect(button('Check status')).toBeTruthy();
+});
+
+it.each([
+  {approvalUrl:approvalUrl+'&other=1'}, {approvalUrl:approvalUrl+'#fragment'},
+  {approvalUrl:approvalUrl+'\n'}, {approvalUrl:approvalUrl.replace('www.sandbox.','')},
+  {approvalUrl:'https://other.example.test'}, {approvalUrl,processor:undefined},
+  {approvalUrl,phase:'REVIEW'}, {captureReady:true}, {captureReady:true,phase:'REVIEW',processor:undefined},
+])('rejects invalid PayPal states before offering a link or payment %#',async extra=>{
+  transport.mockResolvedValueOnce(ok(make('ACTION_REQUIRED',{...paypal,...extra})));
+  await show();
+  expect(el('a')).toBeNull();
+  expect(button('Pay with test provider')).toBeUndefined();
+  expect(button('Confirm PayPal payment')).toBeUndefined();
+  expect(button('Check status')).toBeTruthy();
+});
+
+it('refuses a payment response that drops the PayPal selection to a test card',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',paypal))).mockResolvedValueOnce(ok(make('REVIEW',{customer})));
+  await show();
+  await click('Pay with PayPal sandbox');
+  expect(button('Pay with test provider')).toBeUndefined();
+  expect(el('[role=alert]').textContent).toMatch(/do not pay again/i);
+});
+
+it.each([make('REVIEW',{customer}),make('REVIEW',paypal),make('ACTION_REQUIRED',{...paypal,approvalUrl})])('never falls back to another payment after a capture attempt %#',async next=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{...paypal,captureReady:true})))
+    .mockRejectedValueOnce(new Error('capture response lost')).mockResolvedValueOnce(ok(next));
+  await show();
+  await click('Confirm PayPal payment');
+  await show();
+  expect(el('a')).toBeNull();
+  expect(el('[role=alert]').textContent).toMatch(/do not pay again/i);
+  expect(target.shadowRoot!.querySelectorAll('button')).toHaveLength(1);
+  expect(button('Check status')).toBeTruthy();
+  expect(transport).toHaveBeenCalledTimes(3);
+});
+
+it('expires the PayPal approval link against the earlier authoritative deadline',async()=>{
+  vi.useFakeTimers();
+  transport.mockResolvedValueOnce(ok(make('ACTION_REQUIRED',{...paypal,approvalUrl,hold:{...hold,expiresAt:'2030-01-01T10:00:05Z'}})));
+  await show();
+  expect(el('a')).toBeTruthy();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(5100);});
+  expect(el('a')).toBeNull();
+  expect(button('Check status')).toBeTruthy();
+});
+
 it('restores the same session and reuses a payment key after a request never reached the server',async()=>{
   transport.mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockRejectedValueOnce(new Error('lost'))
     .mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockResolvedValueOnce(ok(complete));
@@ -171,6 +411,50 @@ it('restores the same session and reuses a payment key after a request never rea
   await click('Pay with test provider');
   expect(body(3)).toEqual(body(1));
   expect(el('h2').textContent).toBe('Booking confirmed');
+});
+
+it.each(['check','reload'] as const)('preserves a declined instrument and its exact request on %s after a lost payment',async recovery=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockResolvedValueOnce(ok(make('FAILED',{customer})));
+  await show();
+  fireEvent.click(el('[aria-label="Declined test card"]'));
+  await click('Pay with test provider');
+  expect(body(1).command.testInstrument).toBe('declined_test_card');
+  expect(button('Pay with test provider')).toBeUndefined();
+  if(recovery==='check')await click('Check status');
+  else await show();
+  expect(body(2).command).toEqual({action:'status'});
+  expect(transport).toHaveBeenCalledTimes(3);
+  expect(el('input[type=radio]')).toBeNull();
+  expect(el('[role=status]').textContent).toContain('Declined test card');
+  await click('Pay with test provider');
+  expect(body(3)).toEqual(body(1));
+  expect(button('Start again')).toBeTruthy();
+  expect(el('[data-testid=booking-reference]')).toBeNull();
+});
+
+it('rechecks an attempt changed in another widget instead of paying from a stale review',async()=>{
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockResolvedValueOnce(ok(complete));
+  await show();
+  sessionStorage.setItem('booking-lumin:transaction:v1:'+api+':'+website.siteId+':pay:'+quote.id,uuid(7)+':decline');
+  await click('Pay with test provider');
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(el('[data-issue="BOOKING_CONFLICT"]')).toBeTruthy();
+  expect(button('Pay with test provider')).toBeUndefined();
+  await click('Check status');
+  expect(body(1).command).toEqual({action:'status'});
+  expect(el('[data-testid=booking-reference]').textContent).toBe('R-TEST');
+});
+
+it.each([uuid(7),uuid(7)+':decline:standard','bad'])('does not guess an instrument from unverified retry data %s',async stored=>{
+  sessionStorage.setItem('booking-lumin:transaction:v1:'+api+':'+website.siteId+':pay:'+quote.id,stored);
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{customer}))).mockResolvedValueOnce(ok(make('CONFIGURE')));
+  await show();
+  expect(button('Pay with test provider')).toBeUndefined();
+  expect(el('[role=alert]').textContent).toMatch(/could not verify the original test card/);
+  await click('Change selection');
+  expect(body(1).command.action).toBe('restart');
+  expect(el('[data-phase=CONFIGURE]')).toBeTruthy();
 });
 
 it.each(['UNKNOWN','PROCESSING','ACTION_REQUIRED'] as const)('offers only status recovery while %s',async phase=>{

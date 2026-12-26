@@ -320,6 +320,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     send(res,200,{ok:true,data});return;
    }
    if(url.pathname==='/api/journey-stripe/intent'||url.pathname==='/api/journey-stripe/verify'||url.pathname==='/api/journey-stripe/confirm'){
+    res.setHeader('Cache-Control','no-store');
     const origin=WebsiteOrigin.safeParse(req.headers.origin);
     if(!options.journeyStripe||!origin.success||req.headers.authorization!==undefined||req.headers.cookie!==undefined)
       throw new FlowError('FORBIDDEN');
