@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { LuminMark, useSlowStart } from "./PortalStart";
 const AvailabilityPage = lazy(() => import("../pages/Availability").then(module => ({ default: module.AvailabilityPage })));
 const BookingsPage = lazy(() => import("../pages/Bookings").then(module => ({ default: module.BookingsPage })));
 const DemoCalendarPage = lazy(() => import("../pages/platform/DemoCalendar").then(module => ({ default: module.DemoCalendarPage })));
@@ -11,7 +12,6 @@ const MediaLibraryPage = lazy(() => import("../pages/MediaLibrary").then(module 
 const ResourcesPage = lazy(() => import("../pages/Resources").then(module => ({ default: module.ResourcesPage })));
 const ServiceDetailPage = lazy(() => import("../pages/Services").then(module => ({ default: module.ServiceDetailPage })));
 const ServicesPage = lazy(() => import("../pages/Services").then(module => ({ default: module.ServicesPage })));
-const TemplatesPage = lazy(() => import("../pages/Services").then(module => ({ default: module.TemplatesPage })));
 const ServiceBuilderPage = lazy(() => import("../pages/ServiceBuilder").then(module => ({ default: module.ServiceBuilderPage })));
 const SettingsPage = lazy(() => import("../pages/Settings").then(module => ({ default: module.SettingsPage })));
 const LeadsPage = lazy(() => import("../pages/platform/Leads").then(module => ({ default: module.LeadsPage })));
@@ -28,11 +28,23 @@ export function UnavailablePage({ title, children }: { title: string; children?:
   return <section><h1>{title}</h1><p role="status">This section is not available yet.</p><p>No changes can be made here. Existing bookings and settings are unchanged.</p>{children}</section>;
 }
 
+function RouteWait() {
+  const slow = useSlowStart(true);
+  const home = useLocation().pathname === "/";
+  return <>
+    <p role="status" className="lumin-route-wait" aria-live="polite">
+      <LuminMark loading={!slow} />
+      {slow ? "This page is taking longer than expected." : "Loading page…"}
+    </p>
+    {slow && <Link to={home ? "/bookings" : "/"}>{home ? "Open bookings" : "Return home"}</Link>}
+  </>;
+}
+
 export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, analytics, operator, services, inventory, embed, workers, settings, dashboard, connectedIntegrations, media }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; analytics?: ReactNode; operator?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean; media?: ReactNode }) {
   const demo = mode === "demo";
   const location=useLocation();
   const page = (title: string, content: ReactNode) => demo ? content : <UnavailablePage title={title} />;
-  return <Suspense fallback={<p role="status" aria-live="polite">Loading page…</p>}><Routes>
+  return <Suspense fallback={<RouteWait key={location.pathname} />}><Routes>
     <Route index element={demo ? <DashboardPage /> : dashboard ?? <section><h1>Dashboard</h1><p>Use Bookings to review bookings and requests or Services to manage the connected simple-service catalog. Dashboard metrics are not available yet.</p><p><Link to="/bookings">View bookings</Link> · <Link to="/services">View services</Link></p></section>} />
     <Route path="bookings" element={demo ? <BookingsPage /> : operations ?? bookings} />
     {operations&&<Route path="bookings/legacy" element={bookings}/>}
@@ -59,7 +71,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="services" element={demo ? <ServicesPage /> : services} />
     {/* Static destinations must not be mistaken for a service identifier. */}
     <Route path="services/resources" element={page("Resources", <ResourcesPage />)} />
-    <Route path="services/templates" element={page("Templates", <TemplatesPage />)} />
+    <Route path="services/templates" element={page("Templates", <Navigate replace to="/services" />)} />
     <Route path="services/new" element={demo ? <ServiceBuilderPage /> : <UnavailablePage title="Create service" />} />
     <Route path="services/:serviceId/edit" element={demo ? <ServiceBuilderPage /> : <UnavailablePage title="Edit service" />} />
     <Route path="services/:serviceId" element={page("Service detail", <ServiceDetailPage />)} />

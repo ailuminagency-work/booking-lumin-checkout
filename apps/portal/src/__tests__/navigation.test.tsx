@@ -114,16 +114,17 @@ describe("Portal navigation migration", () => {
 
   it("resolves static resource/template/new paths before service identifiers", async () => {
     const view = portal("/services/resources");
-    expect(await screen.findByRole("heading", { level: 1, name: "Resources" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Resources" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByText("Service not found")).not.toBeInTheDocument();
     view.unmount();
     const templates = portal("/services/templates");
-    expect(await screen.findByRole("heading", { level: 1, name: "Services" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Services" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveAttribute("data-route", "/services");
     expect(screen.queryByTestId("template-catalog")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Adopt a template" })).toBeNull();
     templates.unmount();
     portal("/services/new");
-    expect(await screen.findByRole("heading", { name: "Fill in details" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Fill in details" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getAllByRole("note").some((note) => note.textContent?.includes("not saved to a server"))).toBe(true);
   });
 

@@ -4,7 +4,8 @@ const FlowPortal = lazy(() => import("./flows/FlowPortal").then(module => ({ def
 const ModeOwnerPortal = lazy(() => import("./flows/ModeOwnerPortal").then(module => ({ default: module.ModeOwnerPortal })));
 const ConnectedPortal = lazy(() => import("./connected/ConnectedPortal").then(module => ({ default: module.ConnectedPortal })));
 import type { ReactNode } from "react";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { PortalStart } from "./components/PortalStart";
 import { CustomerEmbedPage } from "./pages/CustomerEmbed";
 import { LegacyRedirects } from "./components/LegacyRedirects";
 import { DemoPortal } from "./demo-onboarding/DemoPortal";
@@ -44,21 +45,12 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
 }
 
 export function PortalModeLoading({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<p role="status" aria-live="polite">Loading portal…</p>}>{children}</Suspense>;
+  return <Suspense fallback={<PortalStart label="Loading portal…" />}>{children}</Suspense>;
 }
 
 // Explicit preview inside the development editor. Never start PortalProvider,
 // a guest session or a merchant client from an unconfigured environment.
 const EditorPreview = import.meta.env.DEV ? lazy(() => import("./EditorPreview")) : null;
-
-// A separate, explicit sandbox path keeps the owner's browser drafts and
-// the sample-data Portal apart. Never select a demo for a configured runtime.
-function isEditorDemo() {
-  return import.meta.env.DEV && !import.meta.env.VITE_RUNTIME_ENV && !import.meta.env.VITE_RUNTIME_MODE
-    && import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS !== "true" && import.meta.env.VITE_FLOW_LOCAL_HARNESS !== "true"
-    && window.location.hostname.endsWith(".imported.base44-preview.app")
-    && /^\/portal-preview(?:\/|$)/.test(window.location.pathname);
-}
 
 /** Shared route context; mode determines data access, never a fallback to demo. */
 export function PortalApplication() {
@@ -68,9 +60,14 @@ export function PortalApplication() {
   const explicitDemo = runtime.environment === "demo" && runtime.mode === "demo"
     && import.meta.env.VITE_RUNTIME_ENV === "demo" && import.meta.env.VITE_RUNTIME_MODE === "demo";
   if (!explicitDemo && runtime.mode !== "supabase" && import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS !== "true" && import.meta.env.VITE_FLOW_LOCAL_HARNESS !== "true") {
-    if (isEditorDemo()) return <><LegacyRedirects /><DemoWorkspace preview /></>;
-    if (import.meta.env.DEV && EditorPreview && window.location.hostname.endsWith(".imported.base44-preview.app"))
-      return <EditorPreview />;
+    if (import.meta.env.DEV && EditorPreview && !import.meta.env.VITE_RUNTIME_ENV && !import.meta.env.VITE_RUNTIME_MODE
+      && window.location.hostname.endsWith(".imported.base44-preview.app")) {
+      // Retired sample workspace bookmarks must never select a demo data source.
+      return <Routes>
+        <Route path="/portal-preview/*" element={<Navigate replace to="/" />} />
+        <Route path="*" element={<EditorPreview />} />
+      </Routes>;
+    }
     return <main className="error-screen" role="alert"><h1>Portal unavailable</h1><p>Connected configuration is missing. No business activity is shown.</p></main>;
   }
   return <><LegacyRedirects />{import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS === "true" ? <ModeOwnerPortal ownerApiUrl={import.meta.env.VITE_MODE_OWNER_API_URL ?? ""} draftApiUrl={import.meta.env.VITE_MODE_OWNER_DRAFT_API_URL ?? ""} /> : import.meta.env.VITE_FLOW_LOCAL_HARNESS === "true" ? <FlowPortal apiUrl={runtime.flowApiOrigin ?? ""} /> : runtime.mode === "supabase" ?
@@ -82,7 +79,7 @@ export function PortalApplication() {
     }} staging={runtime.environment === 'staging'} /> : <DemoWorkspace />}</>;
 }
 
-function DemoWorkspace({ preview = false }: { preview?: boolean }) {
+function DemoWorkspace() {
   const location = useLocation();
   const path = location.pathname.replace(/\/+$/, "") || "/";
   if (path === "/book" || path.startsWith("/book/")) {
@@ -93,9 +90,9 @@ function DemoWorkspace({ preview = false }: { preview?: boolean }) {
       </Routes>
     );
   }
-  return <DemoPortal preview={preview} />;
+  return <DemoPortal />;
 }
 
 export function App() {
-  return <ErrorBoundary><BrowserRouter basename={isEditorDemo() ? "/portal-preview" : import.meta.env.BASE_URL}><PortalModeLoading><PortalApplication /></PortalModeLoading></BrowserRouter></ErrorBoundary>;
+  return <ErrorBoundary><BrowserRouter basename={import.meta.env.BASE_URL}><PortalModeLoading><PortalApplication /></PortalModeLoading></BrowserRouter></ErrorBoundary>;
 }

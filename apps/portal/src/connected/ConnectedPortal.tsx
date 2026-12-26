@@ -21,6 +21,7 @@ import {OperatingSettingsPage} from './OperatingSettingsPage';
 import {OwnerOperationsPage} from './OwnerOperationsPage';
 import {createVerifier} from './connection-proof';
 import {ConnectedSignIn} from './ConnectedSignIn';
+import {PortalStart} from '../components/PortalStart';
 import {ConnectedServiceCatalog} from './ConnectedServiceCatalog';
 import {ConnectedDetailingCatalog} from './ConnectedDetailingCatalog';
 import {lazy,Suspense,Fragment,useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
@@ -391,7 +392,7 @@ export function ConnectedPortal({
  if(wave1&&client&&(restoring||signedIn&&(firstBusinessEligible||needsType))){
   return <PortalShell mode="connected" showNavigation={false} tenantName="Business Portal">
    {resumeUnavailable&&<p role="status">Your changes are saved on the server when you save a draft. Sign in again after refreshing this browser.</p>}
-   {restoring?<p role="status">Checking your sign-in…</p>:needsType?
+   {restoring?<PortalStart label="Checking your sign-in…"/>:needsType?
     <section><h1>Set up your business</h1>
      <ConnectedBusinessProfileInitializer key={tenant} client={client} tenantId={tenant} role={role} uninitialized blocked={busy}
        onStateChange={()=>setCreationRevision(value=>value+1)}
