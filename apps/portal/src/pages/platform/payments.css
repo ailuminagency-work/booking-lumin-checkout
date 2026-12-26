@@ -1,8 +1,21 @@
 .owner-payments { container-type:inline-size; min-width:0; overflow-wrap:anywhere; }
 .owner-payments .lx-header { align-items:flex-end; }
+.owner-payments .lx-header-actions { min-width:0; max-width:100% }
+.owner-payments .payments-add-processor.lx-primary {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:10px 16px;
+  font-size:.9rem; font-weight:650; line-height:1.35; border-radius:12px; min-height:44px;
+  color:#fff; background:linear-gradient(130deg,#6a4cfc,#4931cb); text-decoration:none; white-space:normal;
+  box-shadow:0 8px 18px -7px rgb(73 49 203 / 52%)
+}
+.owner-payments .payments-add-processor.lx-primary:hover { background:#462ac4; color:#fff }
+.owner-payments .payments-add-processor span { font-size:1.25rem; line-height:1 }
 .payments-summary { margin:0 0 16px; padding:16px 18px; border:1px solid #e3e5f2; border-radius:14px; background:#fff; box-shadow:0 1px 2px rgb(27 23 71/5%); }
 .payments-summary-head { display:flex; align-items:flex-start; justify-content:space-between; gap:6px 16px; flex-wrap:wrap; margin-bottom:12px; }
 .payments-summary-head h2 { margin:0 0 4px; font-size:1.05rem; }
+.payments-summary-title { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+.owner-payments .payments-definitions { padding:6px 9px; min-height:40px; line-height:1.2; font-size:.82rem; font-weight:650; color:#5030c5; background:#f3efff; border:0; border-radius:10px }
+.owner-payments .payments-definitions:is(:hover,[aria-expanded=true]) { background:#e8dfff }
+.owner-payments .payment-attention .attention-explainer summary { cursor:pointer; min-height:44px; align-content:center; font-weight:650 }
 .payments-summary-head p { margin:0; max-width:74ch; color:#60617b; font-size:.84rem; }
 .payments-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; list-style:none; margin:0; padding:0; }
 .payments-metrics.payments-reference-metrics { grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr)); }
@@ -15,7 +28,7 @@
 .payments-metric-value { font-size:1.5rem; font-weight:750; line-height:1.2; letter-spacing:-.03em; color:#1b1747; font-variant-numeric:tabular-nums; }
 .payments-metric-amount { font-size:.85rem; font-weight:650; color:#1b1747; overflow-wrap:anywhere; }
 .payments-metric-hint { font-size:.75rem; line-height:1.45; color:#60617b; }
-.payments-metric-action { display:flex; align-items:center; min-height:44px; margin-top:auto; padding-top:4px; font-size:.8rem; font-weight:650; color:#5030c5; }
+.payments-metric-action { display:flex; justify-content:flex-end; align-items:center; min-height:24px; margin-top:auto; padding-top:4px; font-size:.8rem; font-weight:650; color:#5030c5; }
 .payments-metric-link:is([aria-current="true"],:hover,:focus-visible) .payments-metric-action { color:#3b2ea8; text-decoration:underline; text-underline-offset:3px; }
 .payments-layout { display:grid; grid-template-columns:minmax(0,2.35fr) minmax(0,1fr); gap:16px; align-items:start; }
 .owner-payments .lx-panel { min-width:0; margin-top:0; }

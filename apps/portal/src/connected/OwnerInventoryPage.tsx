@@ -321,7 +321,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
   return <section className="owner-catalog owner-inventory">
     <header className="catalog-header"><div><p className="catalog-kicker">{localDraft?"Auto detailing · Browser drafts":"Business catalog"}</p>
       <h1 tabIndex={-1}>{detail?.name??resourceDetail?.name??(creating?'New offering':resourcePath?'Resource detail':resources?'Resources':categories?'Categories':localDraft?'Services & Prices':'Services')}</h1>
-      <p>{localDraft?"Drafts stay in this browser. Activating a draft does not publish it.":data?BusinessTypeLabels[data.businessType]+'. Active means enabled in your catalog. Scheduling and publication are separate.':'Active means enabled in your catalog. Scheduling and publication are separate.'}</p>
+      <p>{localDraft?"Saved in this browser only. Sign in for the staging workspace.":data?BusinessTypeLabels[data.businessType]+'. Active means enabled in your catalog. Scheduling and publication are separate.':'Active means enabled in your catalog. Scheduling and publication are separate.'}</p>
     </div></header>
     <section className="catalog-body">
       {!failure?.reload&&<nav className="catalog-heading" aria-label="Catalog sections">

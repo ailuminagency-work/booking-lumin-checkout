@@ -1,3 +1,4 @@
+import {ChangeProcessor,isProcessorHandoff,PaymentProcessors} from '@lumin/contracts';
 import {OwnerPaymentConnections,derivePaymentConnectionHealth,OwnerInventory, SaveOwnerInventory, inventoryMatches} from '@lumin/contracts';
 import {MovePreview,OwnerOperations,PreviewOwnerMove,SaveOwnerOperation,operationMatches,ownerCommandBytes} from '@lumin/contracts';
 import {JourneyDocument,JourneyValidation,OwnerJourney,SaveJourney,matchesJourney} from '@lumin/workflow';
@@ -13,7 +14,7 @@ export class SettingsError extends Error {
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 type Actor={token?:string; generation:number};
-type Endpoint='payment-connections'|'operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate'|'website-adaptation'|'website-adaptation/discover'|'owner-operations'|'owner-operations/preview'|'owner-media'|'owner-media/content';
+type Endpoint='payment-processors'|'payment-connections'|'operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate'|'website-adaptation'|'website-adaptation/discover'|'owner-operations'|'owner-operations/preview'|'owner-media'|'owner-media/content';
 
 // One authentication generation covers the entire operation, including the
 // independent read after a lost response. Never resume with a different token.
@@ -93,6 +94,11 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     if(!result.success||result.data.serviceId!==serviceId.toLowerCase())throw new SettingsError('dependency');
     return result.data;
   }
+  async function paymentProcessors(tenant:string,actor={...auth()}){
+    const result=PaymentProcessors.safeParse(await call(actor,'payment-processors',tenant));
+    if(!result.success||result.data.authorizationUrl!==undefined)throw new SettingsError('dependency');
+    return result.data;
+  }
   async function providers(tenant:string,actor=auth()){
     const result=ProviderSettingsState.safeParse(await call(actor,'provider-settings',tenant));
     if(!result.success||result.data.intent)throw new SettingsError('dependency');
@@ -111,6 +117,32 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
   return {
     read:(tenant:string)=>read(tenant),
     providers:(tenant:string)=>providers(tenant),
+    paymentProcessors:(tenant:string)=>paymentProcessors(tenant),
+    async changePaymentProcessor(tenant:string,input:ChangeProcessor):Promise<PaymentProcessors>{
+      const actor={...auth()},change=ChangeProcessor.safeParse(input);
+      if(!change.success)throw new SettingsError('invalid');
+      const {id,action,revision}=change.data;
+      let receipt:PaymentProcessors|undefined;
+      try{
+        const ack=PaymentProcessors.safeParse(await call(actor,'payment-processors',tenant,change.data));
+        if(ack.success)receipt=ack.data;
+      }catch(error){
+        if(!(error instanceof SettingsError)||error.kind!=='unknown')throw error;
+      }
+      // A network failure never repeats onboarding. Recover saved state first.
+      try{
+        const fresh=await paymentProcessors(tenant,actor);
+        session(actor);
+        const row=fresh.processors.find(p=>p.id===id);
+        const ack=receipt?.processors.find(p=>p.id===id);
+        if(!row||row.revision<=revision||!ack||ack.revision!==row.revision||ack.status!==row.status)
+          throw new SettingsError('unknown');
+        if(action==='refresh'&&!receipt?.authorizationUrl)return fresh;
+        if(action==='begin'&&row.status==='AUTHORIZING'&&receipt?.authorizationUrl&&isProcessorHandoff(id,receipt.authorizationUrl))
+          return {...fresh,authorizationUrl:receipt.authorizationUrl};
+        throw new SettingsError('unknown');
+      }catch(error){return reconcileError(error);}
+    },
     async journeyPaymentStatus(tenant:string){
       const snapshot=OwnerPaymentConnections.safeParse(await call({...auth()},'payment-connections',tenant));
       if(!snapshot.success)throw new SettingsError('dependency');

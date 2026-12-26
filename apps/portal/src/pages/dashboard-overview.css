@@ -1,0 +1,117 @@
+/* Keep these adjustments local to Home, including when the Portal is embedded in a narrow frame. */
+.dashboard-overview {
+  container-type: inline-size;
+  color: #1b1747;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dashboard-overview .kit-page-head { align-items: center; gap: 10px; }
+.dashboard-overview .kit-page-head > div { min-width: 0; }
+.dashboard-overview .kit-page-actions { flex-wrap: wrap; }
+.dashboard-overview .kit-page-actions .dash-refresh {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  justify-content: center;
+}
+.dashboard-overview .kit-page-actions a { min-height: 44px; }
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-overview .dash-refresh[aria-disabled="true"] svg { animation: dash-refreshing 1.4s linear infinite; }
+}
+@keyframes dash-refreshing { to { transform: rotate(360deg); } }
+
+.dashboard-overview .kit-hero {
+  background: radial-gradient(ellipse at 85% 0%, #4e4196, transparent 56%), linear-gradient(120deg, #1a173e, #282053);
+  box-shadow: 0 12px 26px -12px rgb(40 29 104 / 36%), inset 0 1px 0 rgb(255 255 255 / 10%);
+}
+.dashboard-overview .kit-hero .kit-hero-glow { opacity: .48; }
+.dashboard-overview .kit-hero .kit-hero-title h2 { color: white; }
+.dashboard-overview .kit-hero .kit-hero-sub { color: #e8e5ff; }
+.dashboard-overview .kit-hero .dash-hero-date { color: #d0caff; }
+.dashboard-overview .kit-hero-chips > span {
+  min-width: 0;
+  white-space: normal;
+  background: rgb(255 255 255 / 9%);
+  border: 1px solid rgb(255 255 255 / 14%);
+}
+.dashboard-overview .kit-hero-chips svg { flex: none; }
+.dashboard-overview :is(.kit-card,.kit-stat) {
+  min-width: 0;
+  border-radius: 20px;
+  box-shadow: 0 5px 18px rgb(31 27 76 / 5%);
+}
+.dashboard-overview .kit-stat { grid-template-columns: minmax(0, 1fr); align-content: start; }
+.dashboard-overview .kit-stat-label { color: #535674; }
+.dashboard-overview .kit-stat-value { overflow-wrap: anywhere; }
+.dashboard-overview .dash-jump {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  min-height: 40px;
+  background: #f4f2fe;
+  border-radius: 50%;
+  color: #4e3abb;
+}
+.dashboard-overview .dash-jump:hover { color: white; background: #5943db; }
+.dashboard-overview .state-count-list { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
+.dashboard-overview .state-count-list li { gap: 6px; }
+.dashboard-overview .state-count-list .dash-open { text-decoration: none; }
+.dashboard-overview :is(.booking-mix,.dash-period-track) .mix-confirmed { background: #6546eb; }
+.dashboard-overview :is(.booking-mix,.dash-period-track) .mix-completed { background: #048677; }
+.dashboard-overview :is(.booking-mix,.dash-period-track) .mix-cancelled { background: #de637c; }
+.dashboard-overview :is(.booking-mix,.dash-period-track) .mix-refunded { background: #d09015; }
+.dashboard-overview .state-count-list .state-confirmed { color: #4735ae; background: #ece7ff; }
+.dashboard-overview .state-count-list .state-completed { color: #096557; background: #d4f6ec; }
+.dashboard-overview .state-count-list .state-refunded { color: #784700; background: #fff0d2; }
+.dash-methods { margin: -10px 0 14px; font-size: .8rem; line-height: 1.5; color: #565b7b; }
+.dash-methods summary { cursor: pointer; padding: 10px 4px; min-height: 44px; }
+.dash-methods summary span:first-child { margin-inline-end: 12px; color: #4734bd; font-weight: 650; }
+.dash-methods summary:focus-visible { outline: 3px solid #5943db; outline-offset: 2px; border-radius: 6px; }
+.dash-methods dl { display: grid; gap: 12px; margin: 0; padding: 16px; background: white; border-radius: 14px; }
+.dash-methods dt { color: #1b1747; font-weight: 650; }
+.dash-methods dd { margin: 2px 0 0; }
+.dashboard-overview .dash-columns { align-items: stretch; }
+.dashboard-overview .kit-card-head { align-items: center; }
+.dashboard-overview .dash-row-right { flex-wrap: wrap; max-width: 100%; }
+.dashboard-overview .dash-timeline-main .dash-open {
+  color: #352b71;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.dashboard-overview .dash-timeline-main .dash-open:is(:hover,:focus-visible) { text-decoration: underline; }
+.dashboard-overview .dash-timeline-main small { margin: 0; }
+.dashboard-overview .dash-timeline li { padding-bottom: 10px; }
+.dash-period-track { display: block; width: min(90%, 140px); height: 5px; border-radius: 8px; background: #eae9f6; margin: 6px 0 0 auto; }
+.dash-period-track span { display: block; height: 100%; border-radius: inherit; }
+@container (max-width: 990px) {
+  .dashboard-overview .dash-columns { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-overview .kit-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-overview .kit-stat:last-child { grid-column: 1 / -1; }
+}
+@container (max-width: 610px) {
+  .dashboard-overview .kit-card-head { flex-wrap: wrap; }
+  .dashboard-overview .kit-card-title { flex-basis: 130px; }
+  .dashboard-overview .dash-row { flex-wrap: wrap; gap: 8px; padding-inline: 4px; }
+  .dashboard-overview .dash-row .dash-row-main { flex: 1 1 calc(100% - 44px); }
+  .dashboard-overview .dash-row .dash-row-right { margin-inline-start: 44px; flex-wrap: wrap; max-width: calc(100% - 44px); }
+  .dashboard-overview .dash-amount { overflow-wrap: anywhere; min-width: 0; }
+  .dashboard-overview .dash-methods summary span:last-child { display: block; }
+  .dashboard-overview .dash-period-table { table-layout: fixed; font-size: .76rem; }
+  .dashboard-overview .dash-period-table :is(th,td) { padding: 10px 3px; white-space: normal; }
+  .dashboard-overview .dash-period-table thead th { font-size: .68rem; letter-spacing: 0; text-transform: none; }
+}
+@container (max-width: 450px) {
+  .dashboard-overview .kit-stats { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .dashboard-overview .kit-page-actions { gap: 6px; }
+  .dashboard-overview .kit-page-actions a { padding-inline: 10px; }
+  .dashboard-overview .kit-hero { padding: 18px; }
+  .dashboard-overview .kit-hero-actions { width: 100%; justify-items: stretch; }
+  .dashboard-overview .kit-card { padding: 14px; }
+  .dashboard-overview .dash-jump { width: 44px; min-height: 44px; }
+  .dashboard-overview .kit-stat-top { margin-bottom: 4px; }
+  .dashboard-overview .dash-period-table thead th { font-size: .64rem; }
+}
+@container (max-width: 320px) {
+  .dashboard-overview .kit-page-actions a { padding-inline: 8px; }
+  .dashboard-overview .kit-page-actions .kit-btn-primary svg { display: none; }
+}

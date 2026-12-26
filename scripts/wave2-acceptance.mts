@@ -21,6 +21,7 @@ import {createDetailingFixtureIdentity,detailingFixtureIdentityOrigin} from './d
 import {createFrontendServer} from './serve-frontend.mjs';
 import {withWaveOneDatabase} from './wave1-postgres.mjs';
 import {exerciseSettings} from './wave2-browser.mts';
+import {processorFixture} from './processor-fixture.mts';
 
 assert.ok(process.execArgv.some((arg,index,args)=>args[index-1]==='--import'&&resolve(arg)===resolve('apps/api/scripts/deny-external-network.mjs')),'Use network denial guard');
 assert.ok(process.argv[2],'Specify the installed Playwright index.mjs');
@@ -35,7 +36,7 @@ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.to
 Object.assign(env,{VITE_RUNTIME_ENV:'staging',VITE_RUNTIME_MODE:'supabase',VITE_BASE_PATH:'/',
   VITE_API_ORIGIN:apiOrigin,VITE_FLOW_API_URL:apiOrigin,VITE_CHECKOUT_ORIGIN:checkoutOrigin,
   VITE_SUPABASE_URL:detailingFixtureIdentityOrigin,VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_wave2_fixture',
-  VITE_OWNER_SETUP_STAGING:'true',VITE_OPERATING_SETTINGS_STAGING:'true'});
+  VITE_OWNER_SETUP_STAGING:'true',VITE_OPERATING_SETTINGS_STAGING:'true',VITE_PROCESSOR_DIAGNOSTICS:'true'});
 execFileSync(process.execPath,[resolve('node_modules/vite/bin/vite.js'),'build','--outDir',dist,'--logLevel','error'],
   {cwd:resolve('apps/portal'),env,stdio:'inherit',windowsHide:true});
 const digest=createHash('sha256');
@@ -73,7 +74,8 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     const business=createBusinessApi(pool);
     const setup=createOwnerSetupApi(pool);
     const simulator=createTestProviderSimulator();
-    const api=createFlowHttpServer({repository:createFlowRepository(pool),authenticateOwner:async token=>tokens.get(token)??null,
+    const {paymentProcessors}=await processorFixture(pool);
+    const api=createFlowHttpServer({repository:createFlowRepository(pool),paymentProcessors,authenticateOwner:async token=>tokens.get(token)??null,
       ownerOrigins:[ownerOrigin],customerOrigins:[checkoutOrigin],businessOnboarding:true,businessCreate:business.create,
       businessProfile:business.read,ownerSetup:setup,ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),
       tenantProfile:createTenantProfileReader(pool),notificationAuthoring:true,notificationPlannerConfig:createNotificationPlannerConfigApi(pool),

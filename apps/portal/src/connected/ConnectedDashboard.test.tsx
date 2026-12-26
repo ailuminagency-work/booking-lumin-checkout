@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { OwnerBookingPeriodCounts, OwnerOperations, type OperationBooking } from "@lumin/contracts";
-import { createSettingsClient } from "../../../../packages/runtime-client/src/settings";
+// Resolve the same SettingsError constructor as the Portal even in linked worktrees.
+import { createSettingsClient } from "@lumin/runtime-client/src/settings";
 import viewSource from "../pages/DashboardView.tsx?raw";
 import { ConnectedDashboard } from "./ConnectedDashboard";
 
@@ -208,6 +209,11 @@ describe("ConnectedDashboard", () => {
     const hero = await loaded();
 
     expect(screen.getByTestId("stat-upcoming")).toHaveTextContent(/^7$/);
+    const details = screen.getByText("Metric details").closest("details")!;
+    expect(details.open).toBe(false);
+    expect(screen.getByText(/^Website bookings · Dec 15, 2026, 10:30\sAM GMT\+14$/)).toBeVisible();
+    fireEvent.click(screen.getByText("Metric details"));
+    expect(details.open).toBe(true);
     expect(screen.getByText(/^Confirmed bookings in this snapshot that start at or after the snapshot time, Dec 15, 2026, 10:30\sAM GMT\+14\.$/)).toBeVisible();
     expect(within(hero).getByText(/^7 upcoming bookings · /)).toBeVisible();
 
@@ -282,6 +288,7 @@ describe("ConnectedDashboard", () => {
       // 125.00 + 250.00 + 1.00
       expect(screen.getByTestId("stat-week-revenue")).toHaveTextContent(/^USD\s376\.00$/);
       expect(screen.getByText("Booked value (next 7 days)")).toBeVisible();
+      fireEvent.click(screen.getByText("Metric details"));
       expect(screen.getByText(
         "Priced totals of confirmed bookings in this snapshot that start within 7 days after the snapshot time. Booked value, not collected money and not revenue.",
       )).toBeVisible();
@@ -301,6 +308,7 @@ describe("ConnectedDashboard", () => {
       const stat = screen.getByTestId("stat-week-revenue");
       expect(stat).toHaveTextContent(/^Unavailable \(mixed currencies\)$/);
       expect(stat.textContent).not.toMatch(/\d/);
+      fireEvent.click(screen.getByText("Metric details"));
       expect(screen.getByText(/These bookings use more than one currency \(EUR, USD\), so they are not added together\.$/)).toBeVisible();
       expect(within(hero).getByText("2 upcoming bookings · booked value unavailable (mixed currencies)")).toBeVisible();
       expect(within(hero).queryByText(/pricing$/)).toBeNull();
@@ -449,6 +457,9 @@ describe("ConnectedDashboard", () => {
       expect(within(table).getAllByRole("row").slice(1).map((row) => [...row.children].map((cell) => cell.textContent)))
         .toEqual([["Today", "1", "2", "3"], ["This week", "4", "5", "6"], ["This month", "7", "8", "9"]]);
       expect(within(table).getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual(["Today", "This week", "This month"]);
+      const bars = [...table.querySelectorAll<HTMLElement>(".dash-period-track > span")];
+      expect(bars.map(bar => Math.round(parseFloat(bar.style.width)))).toEqual([11, 22, 33, 44, 56, 67, 78, 89, 100]);
+      expect(bars.every(bar => bar.parentElement?.getAttribute("aria-hidden") === "true")).toBe(true);
     });
 
     const loadingCounts = "Loading scheduled booking counts.";

@@ -216,6 +216,7 @@ function describeSnapshot(snapshot: OwnerOperations): SnapshotData {
       state: state => "/bookings?state=" + encodeURIComponent(state),
     },
     upcomingCount: upcoming.length,
+    asOf: instantLabel(snapshot.now, zone),
     upcomingHint: `Confirmed bookings in this snapshot that start at or after the snapshot time, ${instantLabel(snapshot.now, zone)}.`,
     nextSevenDaysStat: value.nextSevenDaysStat,
     states: {
@@ -228,7 +229,7 @@ function describeSnapshot(snapshot: OwnerOperations): SnapshotData {
       emptyText: "No bookings in this snapshot",
     },
     upcoming: {
-      description: `Confirmed bookings in this snapshot that start at or after the snapshot time, soonest first. Times are in ${zoneName}.`,
+      description: `Times are in ${zoneName}.`,
       rows: upcoming.slice(0, UPCOMING_ROWS).map((booking) => ({
         id: booking.id,
         customerName: booking.customer.name,
@@ -241,7 +242,7 @@ function describeSnapshot(snapshot: OwnerOperations): SnapshotData {
       })),
     },
     activity: {
-      description: `The newest recorded history events of the bookings in this snapshot. Times are in ${zoneName}.`,
+      description: `Times are in ${zoneName}.`,
       entries: history.map(({ booking, event, index }) => {
         const kind = HISTORY_KINDS.get(event.action);
         return {
@@ -258,7 +259,7 @@ function describeSnapshot(snapshot: OwnerOperations): SnapshotData {
 }
 
 const PERIODS_DESCRIPTION =
-  "Confirmed, completed and cancelled bookings by scheduled start. A separate count over all of this business's bookings, so it also includes Earlier bookings that the snapshot above leaves out.";
+  "A separate count over all of this business's bookings, including earlier records.";
 
 /**
  * Same counts and timezone note as the scheduled-bookings table on the earlier

@@ -44,7 +44,10 @@ export function ConnectedPaymentAttention({client,tenantId,role,acknowledgmentEn
 
  return <section className="panel payment-attention" aria-label="Payment attention">
   <div className="panel-header"><h2>Payment attention history</h2><span className="workspace-chip">Historical observations</span></div>
-  <p className="attention-explainer">These historical observations recorded a successful payment after a booking had failed. They do not establish a current balance or resolution. No booking is reopened and no refund is issued here. Marking an observation as reviewed records only that an owner saw it, not that the payment or booking is resolved. The business owner handles any refund in Stripe.</p>
+  <details className="attention-explainer">
+   <summary>About late payments</summary>
+   <p>Payments recorded after a booking failed do not establish a current balance. Review only records that you saw the event. It never reopens a booking or issues a refund. The business owner handles any refund with the payment processor.</p>
+  </details>
   {!available?<p role="status">An active business membership is required.</p>:<>
    <button type="button" onClick={()=>{setPage(null);setRevision(n=>n+1);}}>Refresh payment attention</button>
    {currentAck?.error&&<p role="alert">{currentAck.error}</p>}

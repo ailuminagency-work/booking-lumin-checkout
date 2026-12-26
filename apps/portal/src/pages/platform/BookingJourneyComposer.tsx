@@ -35,7 +35,7 @@ function examplesForChosenService():InventoryService[]{
 }
 
 export function BookingJourneyComposerPage({services,selected,catalog}:{services?:InventoryService[];selected?:InventoryService;catalog?:Service[]}={}){
-  const chosenExamples=examplesForChosenService();
+  const chosenExamples=services?.length?[]:examplesForChosenService();
   const offerings=services?.length?services:services?[chosenExamples[0]??detailing]:chosenExamples;
   const [example,choose]=useState(selected??offerings[0]??detailing);
   const draftPreview=!!services?.length&&!catalog?.length;
@@ -95,7 +95,7 @@ function Example({example,choose,saved,save,offerings,local,draftPreview,catalog
   return <section className="owner-catalog owner-journey">
     <header className="jc-header"><div><p className="catalog-kicker">Business / Booking Journey</p>
       <h1>Booking Journey Composer</h1><p>Design and validate the steps customers see when they book an offering.</p></div>
-      <div className="jc-header-actions"><span className="jc-status" data-tone={dirty?'pending':local&&savedMark?'saved':'neutral'}>{local?(dirty?'Unsaved changes':savedMark?'Saved in this browser':'Local demo'):'Local demo'}</span>
+      <div className="jc-header-actions"><span className="jc-status" data-tone={dirty?'pending':local&&savedMark?'saved':'neutral'}>{local?(dirty?'Unsaved changes':savedMark?'Saved in this browser':'Local demo'):draftPreview?'Browser draft':'Local demo'}</span>
         {local&&<button type="button" className="journey-primary" onClick={persist}>Save journey</button>}
         <button type="button" className="journey-primary" onClick={test}>Test Journey</button></div>
     </header>
@@ -117,10 +117,10 @@ function Example({example,choose,saved,save,offerings,local,draftPreview,catalog
       'The local structure check found invalid labels or rules. Review the edited steps.'))}</p>
     <AppearanceEditor model={design} name={example.name} demo/>
     <JourneyEditor service={example} document={draft} change={change} validate={test} canValidate
-      validationState={!valid?'Action required':checked?'Local check passed':'Not checked'} publicationState={local?(savedMark&&!dirty?'Saved in this browser':'Not saved'):'Unavailable in demo'}
+      validationState={!valid?'Action required':checked?'Local check passed':'Not checked'} publicationState={local?(savedMark&&!dirty?'Saved in this browser':'Not saved'):draftPreview?'Sign in to publish':'Unavailable in demo'}
       settings={<section className="jc-panel jc-full-panel"><h2>Journey settings</h2><p>{local?"This journey stays in this browser.":draftPreview?"This service draft stays in this browser.":"This example has no connected records."}</p>
-        <button type="button" onClick={()=>change(initial)}>{local?"Reset steps":"Reset example"}</button></section>}
-      history={<section className="jc-panel jc-full-panel"><h2>Version history</h2><p>{local?(savedMark?'The saved journey in this browser is the current version.':'Save the journey to keep a version in this browser.'):'Published versions are not available in this demo.'}</p></section>}/>
+        <button type="button" onClick={()=>change(initial)}>{local||draftPreview?"Reset steps":"Reset example"}</button></section>}
+      history={<section className="jc-panel jc-full-panel"><h2>Version history</h2><p>{local?(savedMark?'The saved journey in this browser is the current version.':'Save the journey to keep a version in this browser.'):draftPreview?'Only published journeys have a version history.':'Published versions are not available in this demo.'}</p></section>}/>
     {local&&portalService&&<OwnerWalkthrough service={portalService} document={draft} tick={bookingTick} onBooked={()=>refreshBookings(value=>value+1)}/>}
   </section>;
 }

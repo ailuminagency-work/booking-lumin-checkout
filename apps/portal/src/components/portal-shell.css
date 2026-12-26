@@ -1,0 +1,150 @@
+/* Preserve the workspace palette and type scale across entry and navigation. */
+.booking-studio.portal-entry .content {
+  min-height:100dvh;
+  grid-template-columns:minmax(0,1fr);
+}
+.booking-studio.portal-entry .content:has(> .lumin-start) { padding:0 }
+.booking-studio.portal-entry .lumin-start { width:100% }
+.booking-studio.portal-entry .portal-frame:has(.portal-signin) {
+  background:radial-gradient(ellipse at 22% 35%,#e2deff,transparent 55%),#f3f4fb;
+}
+.booking-studio.portal-entry .content > .portal-signin {
+  box-shadow:0 26px 74px rgb(38 26 93 / 13%),0 4px 15px rgb(38 26 93 / 5%);
+}
+.booking-studio .portal-signin-context {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  color:#fff;
+  background:radial-gradient(ellipse at 90% 8%,#5849bb,transparent 64%),linear-gradient(155deg,#251a61,#17103c);
+}
+.portal-signin-context::before,.portal-signin-context::after {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  width:70%;
+  aspect-ratio:1;
+  left:74%;
+  top:3%;
+  transform:rotate(45deg) skew(-14deg,-14deg);
+  border:1px solid rgb(232 229 255 / 28%);
+  border-radius:16%;
+  background:linear-gradient(125deg,rgb(230 218 255 / 5%),rgb(200 191 255 / 14%));
+  box-shadow:0 12px 60px #27128f44,inset 0 0 42px #b4abff2b;
+}
+.portal-signin-context::after { top:-5% }
+.portal-signin-context .portal-signin-brand { display:flex; align-items:center; gap:10px }
+.portal-signin-context .portal-signin-caption { margin-bottom:0; line-height:1.08; letter-spacing:-.045em; font-weight:600 }
+.booking-studio .portal-signin-body h1 { text-wrap:balance; line-height:1.12; font-size:clamp(25px,2.5vw,34px) }
+.booking-studio .portal-signin-progress { color:#4329ab; padding:0; background:transparent; font-size:13px; line-height:1.55 }
+.booking-studio .portal-signin-google {
+  display:flex;
+  gap:10px;
+  align-items:center;
+  justify-content:center;
+  border-radius:11px;
+  border-color:#8286a6;
+}
+.booking-studio .portal-signin-fields input { min-width:0; border-radius:11px }
+.booking-studio .portal-signin-password { position:relative }
+.booking-studio .portal-signin-password input { padding-right:46px }
+.booking-studio .portal-signin-password button {
+  position:absolute;
+  top:0;
+  right:0;
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:100%;
+  border:0;
+  box-shadow:none;
+  border-radius:10px;
+  color:#534589;
+  background:transparent;
+  outline-offset:-4px;
+}
+.booking-studio .portal-signin-submit {
+  border-radius:11px;
+  background:linear-gradient(120deg,#6746ff,#5034de);
+  box-shadow:0 5px 16px rgb(82 50 221 / 24%);
+}
+.booking-studio .portal-signin :is(.portal-signin-google,.portal-signin-password button):enabled:hover { background:#f3f1ff }
+.booking-studio .portal-signin-submit:enabled:hover { background:#482aca }
+
+.booking-studio .portal-masthead {
+  background:radial-gradient(ellipse 360px 340px at 100% 0,#3d2c88aa,transparent),linear-gradient(180deg,#1c1347,#150f38);
+}
+.portal-masthead .portal-account { border:1px solid rgb(236 231 255 / 10%) }
+.portal-masthead .portal-primary .nav-link.active {
+  background:linear-gradient(110deg,#6747ff,#4e32d3);
+  box-shadow:inset 0 1px 0 #ffffff36,0 4px 16px #492ade40;
+}
+.portal-masthead .portal-primary .nav-link:focus-visible { outline-offset:-3px }
+.portal-masthead .nav-group { color:#afa7ea }
+.booking-studio .workspace-session { box-shadow:0 4px 16px #25154909 }
+.booking-studio .workspace-session.owner-session {
+  display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap;
+  border:0; border-radius:0; padding:0; box-shadow:none; background:transparent;
+  margin-bottom:clamp(14px,2vw,24px);
+}
+.owner-session .workspace-mode { margin-right:auto }
+.booking-studio .owner-session .workspace-mode.is-staging {
+  background:#fff6dd; color:#805000; border:1px solid #f2dfaf;
+}
+.owner-session .workspace-mode.is-staging::before { background:#ba6b09 }
+.booking-studio .workspace-session.owner-session :is(select,button) { min-height:42px; border-radius:12px }
+@media(max-width:840px) {
+  .booking-studio .workspace-session.owner-session { gap:8px }
+  .booking-studio .workspace-session.owner-session label { order:0; flex:1 1 120px; min-width:0 }
+  .owner-session label > span { display:none }
+  .booking-studio .owner-session label select { min-width:0; width:100%; flex:1; min-height:44px }
+  .booking-studio .workspace-session.owner-session button { min-height:44px }
+}
+@media(max-width:510px) {
+  .booking-studio .owner-session .workspace-mode,
+  .booking-studio .owner-session .workspace-mode.is-staging {
+    flex:0 0 100%; box-sizing:border-box; background:transparent; border:0; padding:0; justify-content:flex-start;
+  }
+}
+@media (max-width:840px) {
+  .booking-studio .portal-masthead {
+    grid-template-columns:minmax(0,1fr) auto auto;
+    grid-template-areas:"brand account menu";
+  }
+  .portal-masthead .portal-brand { grid-area:brand; white-space:normal }
+  .portal-masthead .nav-toggle { grid-area:menu; width:44px; padding:0; border-radius:12px }
+  .portal-masthead .portal-account { grid-area:account; border:0 }
+  .booking-studio .portal-primary.open {
+    max-height:calc(100dvh - 108px);
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    background:rgb(27 19 69 / 97%);
+    backdrop-filter:blur(16px);
+    box-shadow:0 18px 52px #17103945;
+  }
+  .portal-masthead .portal-primary ul { flex-wrap:nowrap }
+  .portal-masthead .portal-primary .nav-link { white-space:normal }
+  .portal-masthead .portal-primary .nav-close { position:sticky; top:0; z-index:1; background:#2a1d6b }
+  .portal-masthead .portal-primary { scroll-padding-block:58px 10px }
+}
+@media (max-width:700px) {
+  .portal-signin-context .portal-signin-caption { display:none }
+  .booking-studio .portal-signin-context { padding-block:20px }
+  .portal-signin-context::before,.portal-signin-context::after { left:88%; top:-100% }
+  .portal-signin-context::after { top:-122% }
+}
+@media (max-width:520px) {
+  .booking-studio .portal-masthead {
+    grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"brand menu" "account menu";
+    row-gap:3px;
+  }
+  .portal-masthead .portal-account { justify-self:stretch; padding-left:38px }
+  .portal-masthead .portal-account-icon { display:none }
+  .portal-masthead .portal-account-label { display:flex; gap:8px; align-items:center; max-width:100% }
+  .portal-masthead .portal-account-label strong { color:#dfdbff; font-size:12px }
+  .portal-masthead .portal-account-label small { flex:none; font-size:11px }
+  .booking-studio .workspace-session { padding:10px; gap:8px }
+  .booking-studio .workspace-session-label { display:none }
+  .booking-studio .workspace-session > button:last-child { margin-left:auto }
+}

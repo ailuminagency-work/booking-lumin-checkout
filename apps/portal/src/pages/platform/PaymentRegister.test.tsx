@@ -68,7 +68,8 @@ it("reviews unknown provider outcomes from the attention panel without offering 
   renderRegister();
   expect(screen.getByText("2 records in this snapshot have no verified provider outcome.")).toBeVisible();
   expect(screen.getByText("Current provider connection health is not reported on this screen.")).toBeVisible();
-  expect(screen.queryByRole("link", { name: "View test provider settings" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Manage processors" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Add payment processor" })).toBeNull();
   fireEvent.click(screen.getByRole("link", { name: "Review 2 unknown provider outcome records" }));
   expect(screen.getByText("2 of 6 payment records")).toBeVisible();
   expect(screen.queryByRole("button", { name: /export|refund|payout|charge/i })).toBeNull();
@@ -77,7 +78,8 @@ it("reviews unknown provider outcomes from the attention panel without offering 
 
 it("links provider settings only when the workspace supports them", () => {
   renderRegister({ providerSettings: true });
-  expect(screen.getByRole("link", { name: "View test provider settings" })).toHaveAttribute("href", "/settings/payments");
+  expect(screen.getByRole("link", { name: "Manage processors" })).toHaveAttribute("href", "/settings/payments");
+  expect(screen.getByRole("link", { name: "Add payment processor" })).toHaveAttribute("href", "/settings/payments?add=processor");
 });
 
 it("keeps an empty snapshot and an unloaded snapshot distinct", () => {

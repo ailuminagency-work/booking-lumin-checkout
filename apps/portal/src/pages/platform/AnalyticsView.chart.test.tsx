@@ -88,17 +88,34 @@ describe("bar chart geometry", () => {
     expect(share(98098, 157882)).toBe("62%");
   });
 
-  it("keeps near values apart: Completed 8 next to Confirmed 9 is drawn at 89% of it", () => {
+  it("uses exact booking counts as segment lengths, including cancellations, with no overlap or gaps", () => {
     show([
       ...Array.from({ length: 9 }, (_, i) => fact("confirmed", 5000, `2026-11-${String(i + 1).padStart(2, "0")}T12:00:00.000Z`)),
       ...Array.from({ length: 8 }, (_, i) => fact("completed", 5000, `2026-11-${String(i + 11).padStart(2, "0")}T12:00:00.000Z`)),
       fact("cancelled", 5000, "2026-11-25T12:00:00.000Z"),
     ]);
-    expect(bars("Bookings by state")).toEqual([
-      ["Confirmed", "100%"],
-      ["Completed", share(8, 9)],
-      ["Cancelled", share(1, 9)],
+    const ring = screen.getByRole("region", { name: "Bookings by state" }).querySelector(".analytics-ring")!;
+    expect(ring).toHaveAttribute("aria-hidden", "true");
+    expect(ring).toHaveTextContent("18bookings");
+    expect([...ring.querySelectorAll("circle")].map(segment =>
+      ["data-state", "pathLength", "stroke-dasharray", "stroke-dashoffset"].map(attribute => segment.getAttribute(attribute))
+    )).toEqual([
+      ["confirmed", "18", "9 9", "0"],
+      ["completed", "18", "8 10", "-9"],
+      ["cancelled", "18", "1 17", "-17"],
     ]);
-    expect(share(8, 9)).toBe("89%");
+  });
+
+  it("distinguishes near values on the same scale and preserves zeroes", () => {
+    show([
+      fact("confirmed", 9000, "2026-08-10T12:00:00.000Z"),
+      fact("completed", 8000, "2026-09-10T12:00:00.000Z"),
+      fact("confirmed", 0, "2026-10-10T12:00:00.000Z"),
+    ]);
+    expect(bars("Booked value by month")).toEqual([
+      ["Aug 2026", "100%"],
+      ["Sep 2026", "89%"],
+      ["Oct 2026", "0%"],
+    ]);
   });
 });

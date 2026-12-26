@@ -1,9 +1,11 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { getTenant } from "../data/api";
 import { usePortal } from "./PortalProvider";
 import { PortalIcon } from "./icons";
+import { LuminMark } from "./PortalStart";
 import "./portal-entry-navigation.css";
+import "./portal-shell.css";
 
 export { PortalIcon };
 
@@ -82,8 +84,8 @@ function currentDestination(path: string, items: ReadonlyArray<{ target: string;
 }
 
 /** Presentation only: connected mode never reads the demo tenant store. */
-export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=true,showPayments=false,connectedDestinations=[],connectedCapabilities={}}:{
-  children:ReactNode; tenantName:string; roleLabel?:string; mode:"demo"|"connected"; showNavigation?:boolean; showPayments?:boolean;
+export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false,showNavigation=true,showPayments=false,connectedDestinations=[],connectedCapabilities={}}:{
+  children:ReactNode; tenantName:string; roleLabel?:string; mode:"demo"|"connected"; sessionBar?:boolean; showNavigation?:boolean; showPayments?:boolean;
   /** Sidebar paths whose connected screen is live for this business and role. Nothing is listed that would open "not available". */
   connectedDestinations?:readonly string[];
   /** Capability gates derived from the same staging flags as the routes. */
@@ -91,7 +93,20 @@ export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=t
 }) {
   const [navOpen, setNavOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const masthead = useRef<HTMLElement>(null);
   const path = useLocation().pathname;
+  useEffect(() => {
+    if (!navOpen) return;
+    function dismissOutside(event: Event) {
+      if (event.target instanceof Node && !masthead.current?.contains(event.target)) setNavOpen(false);
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("focusin", dismissOutside);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("focusin", dismissOutside);
+    };
+  }, [navOpen]);
   // A screen enters the sidebar either because the workspace lists its path in `connectedDestinations`, or because
   // its capability gate is live. A listed destination keeps the address its screen answers at in the connected
   // workspace (Integrations opens the settings screen); a capability-gated item keeps its own address and the label
@@ -130,10 +145,14 @@ export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=t
   return <div className={showNavigation ? "booking-studio" : "booking-studio portal-entry"}>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <div className="portal-frame">
-      {showNavigation && <header className="portal-masthead">
-        <div className="portal-brand"><span className="portal-sun" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M12 3 3 7.5l9 4.5 9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg></span> <span>Booking Lumin<sup>®</sup></span></div>
+      {showNavigation && <header ref={masthead} className="portal-masthead">
+        <div className="portal-brand"><LuminMark /> <span>Booking Lumin<sup>®</sup></span></div>
         <button ref={toggle} type="button" className="nav-toggle" aria-expanded={navOpen}
-          aria-controls="portal-nav" onClick={toggleNavigation}>Menu</button>
+          aria-label="Menu" aria-controls="portal-nav" onClick={toggleNavigation}>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d={navOpen ? "M6 6l12 12M6 18L18 6" : "M4 6h16M4 12h16M4 18h16"} />
+          </svg>
+        </button>
         <nav id="portal-nav" className={navOpen ? "portal-primary open" : "portal-primary"}
           aria-label="Portal sections" onKeyDown={event => {if(event.key === "Escape") closeNavigation();}}>
           <button type="button" className="nav-close" onClick={closeNavigation}>Close menu <span aria-hidden="true">×</span></button>
@@ -154,7 +173,7 @@ export function PortalShell({children,tenantName,roleLabel,mode,showNavigation=t
         </div>
       </header>}
       <main id="main-content" className="content" tabIndex={-1} data-route={path}>
-        {showNavigation && <div className="workspace-context">
+        {showNavigation && !(mode === "connected" && sessionBar) && <div className="workspace-context">
           <span className="workspace-mode">{mode === "demo" ? "Demo" : "Connected workspace"}</span>
           {mode === "demo" && <p className="workspace-notice" role="note">Demo workspace  -  sample data stays in this app and is not synchronized.</p>}
         </div>}

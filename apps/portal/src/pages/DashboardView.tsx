@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import type { BookingState } from "@lumin/contracts";
 import { EmptyState, STATE_LABELS, StateBadge } from "../components/ui";
 import { KitAvatar, KitCard, KitIcon, KitStat } from "./platform/kit";
+import "./dashboard-overview.css";
 
 /**
  * Owner Dashboard, presentation only.
@@ -64,6 +65,8 @@ export interface DashboardData {
   };
   /** One number for both the hero sentence and the "Upcoming bookings" stat. */
   upcomingCount: number;
+  /** Present only when a verified snapshot anchors the dashboard's time and metrics. */
+  asOf?: string;
   drillDown?: { upcoming: string; week: string; activity?: string; state: (state: BookingState) => string };
   upcomingHint: string;
   nextSevenDaysStat: {
@@ -186,6 +189,10 @@ function Notice({ notice }: { notice: DashboardNotice }) {
 function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHref: string }) {
   const { hero, nextSevenDaysStat: stat, states, upcoming, activity, periods } = data;
   const upcomingCount = data.upcomingCount;
+  // All scheduled counts share a scale, including zeroes. The numbers remain the accessible table.
+  const peak = periods && "rows" in periods
+    ? periods.rows.reduce((max, row) => Math.max(max, row.confirmed, row.completed, row.cancelled), 1)
+    : 1;
   return (
     <>
       <section className="kit-hero" aria-label="Today at a glance">
@@ -210,7 +217,7 @@ function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHr
               </span>
               {hero.currency ? (
                 <span>
-                  <KitIcon name="users" size={14} />
+                  <KitIcon name="wallet" size={14} />
                   {hero.currency} pricing
                 </span>
               ) : null}
@@ -230,9 +237,9 @@ function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHr
           icon="calendar"
           label="Upcoming bookings"
           value={upcomingCount}
-          action={data.drillDown && <Link className="dash-open" to={data.drillDown.upcoming}>View upcoming</Link>}
+          action={data.drillDown && <Link className="dash-open dash-jump" aria-label="View upcoming" title="View upcoming" to={data.drillDown.upcoming}><KitIcon name="arrowUpRight" /></Link>}
           testId="stat-upcoming"
-          hint={data.upcomingHint}
+          hint={data.asOf ? "Confirmed · All future dates" : data.upcomingHint}
           index={0}
         />
         <KitStat
@@ -240,9 +247,9 @@ function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHr
           tone="green"
           label={stat.label}
           value={stat.textValue ? <span className="dash-stat-text">{stat.value}</span> : stat.value}
-          action={data.drillDown && <Link className="dash-open" to={data.drillDown.week}>View breakdown</Link>}
+          action={data.drillDown && <Link className="dash-open dash-jump" aria-label="View breakdown" title="View breakdown" to={data.drillDown.week}><KitIcon name="arrowUpRight" /></Link>}
           testId="stat-week-revenue"
-          hint={stat.hint}
+          hint={data.asOf ? "Confirmed booking prices" : stat.hint}
           index={1}
         />
         <div className="kit-stat" style={{ ["--kit-i" as string]: 2 }}>
@@ -275,9 +282,23 @@ function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHr
               ))}
             </ul>
           )}
-          {states.hint ? <span className="kit-stat-hint">{states.hint}</span> : null}
+          {states.hint && !data.asOf ? <span className="kit-stat-hint">{states.hint}</span> : null}
         </div>
       </div>
+
+      {data.asOf && (
+        <details className="dash-methods">
+          <summary>
+            <span>Metric details</span>
+            <span>Website bookings · {data.asOf}</span>
+          </summary>
+          <dl>
+            <div><dt>Upcoming</dt><dd>{data.upcomingHint}</dd></div>
+            <div><dt>Booked value</dt><dd>{stat.hint}</dd></div>
+            {states.hint && <div><dt>State counts</dt><dd>{states.hint}</dd></div>}
+          </dl>
+        </details>
+      )}
 
       <div className="dash-columns">
         <KitCard
@@ -359,9 +380,14 @@ function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHr
                   {periods.rows.map((row) => (
                     <tr key={row.label}>
                       <th scope="row">{row.label}</th>
-                      <td>{row.confirmed}</td>
-                      <td>{row.completed}</td>
-                      <td>{row.cancelled}</td>
+                      {(["confirmed", "completed", "cancelled"] as const).map(state => (
+                        <td key={state}>
+                          {row[state]}
+                          <span className="dash-period-track" aria-hidden="true">
+                            <span className={`mix-${state}`} style={{ width: `${100 * row[state] / peak}%` }} />
+                          </span>
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>
@@ -378,10 +404,9 @@ function DashboardBody({ data, bookingsHref }: { data: DashboardData; bookingsHr
 export function DashboardView({ model }: { model: DashboardViewModel }) {
   const { refresh, notice, data } = model;
   return (
-    <div>
+    <div className="dashboard-overview">
       <header className="kit-page-head">
         <div>
-          <p className="kit-eyebrow">Workspace</p>
           <h1>Dashboard</h1>
           <p className="kit-page-sub">{model.subtitle}</p>
         </div>
@@ -397,11 +422,15 @@ export function DashboardView({ model }: { model: DashboardViewModel }) {
             // While busy it is marked aria-disabled and a press starts nothing.
             <button
               type="button"
-              className="kit-btn"
+              className="kit-btn dash-refresh"
+              aria-label={refresh.label}
+              title={refresh.label}
               aria-disabled={refresh.busy}
               onClick={refresh.busy ? undefined : refresh.onRefresh}
             >
-              {refresh.label}
+              <svg aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                <path d="M20 11a8 8 0 1 0-2 6.3M20 5v6h-6" />
+              </svg>
             </button>
           ) : null}
           <Link className="kit-btn kit-btn-primary" to={model.bookingsLink.href}>

@@ -21,6 +21,7 @@ import {OperatingSettingsPage} from './OperatingSettingsPage';
 import {OwnerOperationsPage} from './OwnerOperationsPage';
 import {createVerifier} from './connection-proof';
 import {ConnectedSignIn} from './ConnectedSignIn';
+import {PortalStart} from '../components/PortalStart';
 import {ConnectedServiceCatalog} from './ConnectedServiceCatalog';
 import {ConnectedDetailingCatalog} from './ConnectedDetailingCatalog';
 import {lazy,Suspense,Fragment,useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
@@ -391,7 +392,7 @@ export function ConnectedPortal({
  if(wave1&&client&&(restoring||signedIn&&(firstBusinessEligible||needsType))){
   return <PortalShell mode="connected" showNavigation={false} tenantName="Business Portal">
    {resumeUnavailable&&<p role="status">Your changes are saved on the server when you save a draft. Sign in again after refreshing this browser.</p>}
-   {restoring?<p role="status">Checking your sign-in…</p>:needsType?
+   {restoring?<PortalStart label="Checking your sign-in…"/>:needsType?
     <section><h1>Set up your business</h1>
      <ConnectedBusinessProfileInitializer key={tenant} client={client} tenantId={tenant} role={role} uninitialized blocked={busy}
        onStateChange={()=>setCreationRevision(value=>value+1)}
@@ -435,13 +436,15 @@ export function ConnectedPortal({
  // The workspace title: the identity-verified owner name where the owner setup identity read is live, otherwise the
  // business name of the operations snapshot, read on Home. Both verify the owner before any name is shown.
  const workspaceName=tenant?(wave1?membershipLabel(tenant):businessName??`Business ${tenant}`):"Business Portal";
- return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" showNavigation={signedIn} showPayments={paymentsAvailable} connectedDestinations={connectedDestinations} connectedCapabilities={{journey:journeyEnabled&&role==='BUSINESS_OWNER'}} tenantName={workspaceName} roleLabel={signedIn ? friendlyRole(role) : "Signed out"}>
-  {signedIn && import.meta.env.VITE_RUNTIME_ENV === "staging" && <p className="note-banner" role="note">STAGING / TEST — connected workspace. Use test data only.</p>}
+ return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" sessionBar={!!client} showNavigation={signedIn} showPayments={paymentsAvailable} connectedDestinations={connectedDestinations} connectedCapabilities={{journey:journeyEnabled&&role==='BUSINESS_OWNER'}} tenantName={workspaceName} roleLabel={signedIn ? friendlyRole(role) : "Signed out"}>
+
   {!client ? <section><h1>Business Portal</h1><p role="alert">Connected mode configuration is missing or invalid.</p></section> : !signedIn ?
    <ConnectedSignIn resumeEnabled={wave1} email={email} password={password} busy={busy} error={error} staging={staging}
     onEmailChange={setEmail} onPasswordChange={setPassword} onEmailSignIn={login} onGoogleSignIn={googleLogin}/> :
-   <><div className="workspace-session"><span className="workspace-session-label">Business workspace</span><button className="btn btn-secondary" onClick={()=>endSession()}>Sign out</button>
-    {members.length > 0 && <><label>Business<select aria-label="Business" disabled={busy||creationLocked} value={tenant} onChange={e => {setReloadNotice('');setBusinessIdentity(undefined);setTenant(e.target.value); void load(e.target.value)}}>
+   <><div className="workspace-session owner-session">
+    {import.meta.env.VITE_RUNTIME_ENV === "staging"?<span className="workspace-mode is-staging" role="note">Staging · Test data only</span>:<span className="workspace-mode">Connected workspace</span>}
+    <button className="btn btn-secondary" onClick={()=>endSession()}>Sign out</button>
+    {members.length > 0 && <><label><span>Business</span><select aria-label="Business" disabled={busy||creationLocked} value={tenant} onChange={e => {setReloadNotice('');setBusinessIdentity(undefined);setTenant(e.target.value); void load(e.target.value)}}>
      {members.map(m => <option key={m.tenant_id} value={m.tenant_id}>{(m.tenant_id===tenant?workspaceName:membershipLabel(m.tenant_id))} — {friendlyRole(m.role)}</option>)}
     </select></label>{(!operatingSettings||!location.pathname.startsWith('/settings'))&&(!inventoryEnabled||!location.pathname.startsWith('/services'))&&
       !operationsRoute&&!ownRefreshRoute&&!(assistantAccess.available&&location.pathname.replace(/\/+$/,'')==='/operator')&&(!paymentsAvailable||!/^\/payments(?:\/|$)/.test(location.pathname))&&(!calendarEnabled||!location.pathname.startsWith('/calendar'))&&(!journeyEnabled||location.pathname.replace(/\/+$/,'')!=='/booking-journey')&&

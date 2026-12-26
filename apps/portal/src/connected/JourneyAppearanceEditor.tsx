@@ -250,7 +250,7 @@ export function AppearanceEditor({model,name,demo=false}:{model:ReturnType<typeo
     lock(true);fail('');
     const saved=await save(draft);
     edit(undefined);
-    report(demo?(saved?'Design saved in this browser for the local demo.':'Applied in this tab only.'):
+    report(demo?(saved?'Design saved in this browser.':'Applied in this tab only.'):
       saved?'Design saved on this device. Copy the updated installation code to your website.':
       'Applied in this tab only. Copy the updated code before leaving.');
     lock(false);
