@@ -1,5 +1,6 @@
 import {createOwnerSetupClient} from './owner-setup';
 import {createSettingsClient} from './settings';
+import {createRequestForms} from './request-forms';
 import type {AssistantClient,createAssistantClient} from './assistant';
 export {SettingsError} from './settings';
 import {rememberPortal,restorePortal} from './portal-resume';
@@ -2586,6 +2587,8 @@ export function createRuntimeClient<Config extends RuntimeConfig&Partial<WithAss
  return {
   ownerSetup:createOwnerSetupClient(bookingApiOrigin,transport,()=>({token,generation}),invalidateAuthenticatedSession),
   settings:createSettingsClient(bookingApiOrigin,transport,()=>({token,generation}),invalidateAuthenticatedSession),
+  requestForms:createRequestForms(bookingApiOrigin,transport,()=>({token,generation}),invalidateAuthenticatedSession,
+   (path,signal)=>request(path,'GET',undefined,true,signal),requireNoRollback),
   ...(config.assistant&&{assistant:config.assistant(bookingApiOrigin,transport,()=>({token,generation}),invalidateAuthenticatedSession)}) as Config extends WithAssistant?{assistant:AssistantClient}:{},
   async rememberPortalSession(){
    const at=generation;
