@@ -272,7 +272,8 @@ async function calendarViews(actions){
   assert.equal(instant(bayUse.start),utc(monday,'10:50'));
   assert.equal(instant(bayUse.end),utc(monday,'12:45'));
   check('Confirmed, held and cancelled bookings reconcile with payment, capacity and resource occupancy');
-  await link('Calendar').click();
+  const navigation=page.getByRole('navigation',{name:'Portal sections'});
+  await link('Calendar',navigation).click();
   await field('Calendar date').waitFor();
   await fill('Calendar date',monday);
   const confirmed=event('Confirmed',consult.name);
@@ -361,8 +362,8 @@ async function calendarViews(actions){
   await link('Return to today').click();
   await field('Calendar date').waitFor();
   await relogin();
-  await link('Bookings').click();
-  await link('Calendar').click();
+  await link('Bookings',navigation).click();
+  await link('Calendar',navigation).click();
   await fill('Calendar date',monday);
   await all();
   check('Invalid date recovery and new sign-in through Bookings restore the saved calendar');
