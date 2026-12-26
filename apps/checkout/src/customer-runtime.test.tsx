@@ -206,6 +206,38 @@ it('uses hosted card input only, suppresses double submit, and recovers a lost S
   expect(JSON.stringify(sessionStorage)).not.toContain(stripeIntent.clientToken);
 });
 
+it.each(['complete','timeout','stale'])('resumes the existing Stripe challenge without a new card and rechecks status · %s',async scenario=>{
+  vi.useFakeTimers();
+  transport.mockResolvedValueOnce(ok(make('REVIEW',{...stripeReview,stripeStarted:true,stripeAuthentication:true})))
+    .mockResolvedValueOnce(ok({...stripeIntent,state:scenario==='stale'?'requires_payment':'requires_action'}))
+    .mockResolvedValueOnce(ok(scenario==='complete'?complete:make('UNKNOWN',{customer})));
+  await show();
+  const host=hostedCard();
+  expect(button('Resume authentication').disabled).toBe(true);
+  await act(async()=>{fireEvent.load(document.querySelector('script[src="https://js.stripe.com/clover/stripe.js"]')!);});
+  expect(host.create).not.toHaveBeenCalled();
+  expect(host.confirmCardPayment).not.toHaveBeenCalled();
+  expect(button('Change selection')).toBeUndefined();
+  expect(button(stripeButton)).toBeUndefined();
+  expect(el('.stripe-hosted-card')).toBeNull();
+  if(scenario==='timeout')host.confirmCardPayment.mockReturnValue(new Promise(()=>{}));
+  const resume=button('Resume authentication');
+  await act(async()=>{fireEvent.click(resume);fireEvent.click(resume);});
+  if(scenario==='timeout'){
+    expect(transport).toHaveBeenCalledTimes(2);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(120001);});
+  }
+  if(scenario==='stale')expect(host.confirmCardPayment).not.toHaveBeenCalled();
+  else expect(host.confirmCardPayment).toHaveBeenCalledExactlyOnceWith(stripeIntent.clientToken);
+  expect(body(1)).toEqual({siteId:website.siteId,sessionKey:body(0).sessionKey,quoteId:quote.id});
+  expect(body(2).command).toEqual({action:'status'});
+  expect(transport).toHaveBeenCalledTimes(3);
+  if(scenario==='complete')expect(el('[data-testid=booking-reference]').textContent).toBe(complete.reference);
+  else expect(el('[data-phase=UNKNOWN]')).toBeTruthy();
+  expect(button('Resume authentication')).toBeUndefined();
+  expect(button(stripeButton)).toBeUndefined();
+});
+
 it('never confirms from a successful Stripe.js result or abandons an outstanding payment',async()=>{
   transport.mockResolvedValueOnce(ok(make('REVIEW',{...stripeReview,stripeStarted:true})))
     .mockResolvedValueOnce(ok(stripeIntent)).mockResolvedValueOnce(ok(make('UNKNOWN',{customer})));

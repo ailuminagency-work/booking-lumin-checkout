@@ -9,7 +9,7 @@ type Card={
 };
 type StripeClient={
   elements:()=>{create:(name:'card',options:object)=>Card};
-  confirmCardPayment:(token:string,input:{payment_method:{card:Card}})=>Promise<unknown>;
+  confirmCardPayment:(token:string,input?:{payment_method:{card:Card}})=>Promise<unknown>;
 };
 type StripeFactory=(publicKey:string,options:{stripeAccount:string})=>StripeClient;
 type Confirm=(clientToken:string)=>Promise<unknown>;
@@ -51,8 +51,8 @@ function loadStripe(){
   return loading;
 }
 
-export function StripeCard({publicKey,accountId,submit,check}:{
-  publicKey?:string;accountId?:string;submit:(confirm:Confirm)=>void;check:()=>void;
+export function StripeCard({publicKey,accountId,authentication,submit,check}:{
+  publicKey?:string;accountId?:string;authentication?:true;submit:(confirm:Confirm)=>void;check:()=>void;
 }){
   const element=useRef<HTMLDivElement>(null);
   const confirm=useRef<Confirm>();
@@ -71,8 +71,17 @@ export function StripeCard({publicKey,accountId,submit,check}:{
     const timer=window.setTimeout(fail,18000);
     if(!publicKey||!/^pk_test_[A-Za-z0-9]+$/.test(publicKey)||!accountId||!/^acct_[A-Za-z0-9]+$/.test(accountId))fail();
     else void loadStripe().then(Stripe=>{
-      if(closed||!element.current)return;
+      if(closed)return;
       const stripe=Stripe(publicKey,{stripeAccount:accountId});
+      if(authentication){
+        // Resume the outstanding challenge without replacing the existing
+        // payment method or creating a second hosted card field.
+        window.clearTimeout(timer);
+        confirm.current=token=>stripe.confirmCardPayment(token);
+        show('ready');
+        return;
+      }
+      if(!element.current)return fail();
       const color=getComputedStyle(element.current).color;
       const field=stripe.elements().create('card',{style:{base:{fontSize:'16px',color,'::placeholder':{color}}}});
       card=field;
@@ -96,9 +105,15 @@ export function StripeCard({publicKey,accountId,submit,check}:{
       confirm.current=undefined;
       try{card?.destroy();}catch{/* An unavailable provider must not break navigation. */}
     };
-  },[publicKey,accountId]);
+  },[publicKey,accountId,authentication]);
   if(phase==='failed')return <>
     <p role="alert">Stripe could not load. Check the booking status to try again.</p>
+    <button type="button" onClick={check}>Check status</button>
+  </>;
+  if(authentication)return <>
+    <p role="status">{phase==='loading'?'Opening Stripe…':'Finish authenticating your existing Stripe test payment.'}</p>
+    <button type="button" className="primary" disabled={phase!=='ready'}
+      onClick={()=>{if(confirm.current)submit(confirm.current);}}>Resume authentication</button>
     <button type="button" onClick={check}>Check status</button>
   </>;
   return <>

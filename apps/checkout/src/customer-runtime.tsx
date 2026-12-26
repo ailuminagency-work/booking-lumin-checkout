@@ -303,7 +303,8 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
     setBusy('pay');
     let timer:number|undefined;
     try{
-      const {clientToken}=await stripeIntent(api,{siteId,sessionKey,quoteId:quote.id});
+      const {clientToken}=await stripeIntent(api,{siteId,sessionKey,quoteId:quote.id,
+        ...(state.stripeAuthentication?{authentication:true as const}:{})});
       if(generation.current!==epoch||sessionStorage.getItem(store)!==sessionKey||
         Date.parse(deadline)-Date.parse(state.now)<=performance.now()-sentAt.current)return;
       // No client result (including 3DS or a declined card) is authority to
@@ -437,9 +438,9 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
             {retry==='changed' ? <p role="alert">{guidance.PAYMENT_UNKNOWN}</p> :
             retry==='unverified' ? <p role="alert">We could not verify the original test card. Change selection before trying again.</p> :
             state.processor==='stripe_connect' ? <>
-              {state.stripeStarted&&<p role="status">Stripe needs a card to finish this payment. You can retry the same payment.</p>}
+              {state.stripeStarted&&!state.stripeAuthentication&&<p role="status">Stripe needs a card to finish this payment. You can retry the same payment.</p>}
               {!busy||busy==='pay'?<StripeCard key={generation.current} publicKey={state.stripePublicKey}
-                accountId={state.stripeAccountId} submit={submitStripe} check={check}/>:null}
+                accountId={state.stripeAccountId} authentication={state.stripeAuthentication} submit={submitStripe} check={check}/>:null}
             </> :
             wallet ? <>
               <p>{state.captureReady?'PayPal approval received. Confirm to finish this test payment.':'Use a PayPal sandbox account. No real money will move.'}</p>
