@@ -54,7 +54,7 @@ export function PortalApplication() {
   const location = useLocation();
   const preview = import.meta.env.DEV && isBase44Staging(window.location.origin);
   let runtime: ReturnType<typeof readPublicRuntimeConfig>;
-  try { runtime = readPublicRuntimeConfig(preview ? editorRuntime() : import.meta.env); }
+  try { runtime = readPublicRuntimeConfig(import.meta.env.DEV && preview ? editorRuntime() : import.meta.env); }
   catch { return <main className="error-screen" role="alert"><h1>Portal unavailable</h1><p>Connected configuration is invalid. No business activity is shown.</p></main>; }
   const explicitDemo = runtime.environment === "demo" && runtime.mode === "demo"
     && import.meta.env.VITE_RUNTIME_ENV === "demo" && import.meta.env.VITE_RUNTIME_MODE === "demo";

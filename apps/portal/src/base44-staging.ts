@@ -13,6 +13,7 @@ export function isBase44Staging(origin: string) {
 // Browser-public connection coordinates only. No selected business, access
 // token or server credentials. The owner must authenticate and load memberships.
 export function editorRuntime() {
+  if (!import.meta.env.DEV) throw new Error('Editor settings require a development build.');
   return {
     VITE_RUNTIME_ENV: 'staging',
     VITE_RUNTIME_MODE: 'supabase',

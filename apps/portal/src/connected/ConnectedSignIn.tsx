@@ -51,7 +51,7 @@ export function ConnectedSignIn({
         {error && <p className="portal-signin-error" role="alert">{error}</p>}
         {/* Google must start and finish outside the editor frame on its registered origin.
             Do not transfer the editor URL, credentials or a session between windows. */}
-        {editor && staging ? <a className="portal-signin-google" href={busy ? undefined : stagingPortal}
+        {import.meta.env.DEV && editor && staging ? <a className="portal-signin-google" href={busy ? undefined : stagingPortal}
           aria-disabled={busy} target="_blank" rel="noopener noreferrer">
           Open Portal for Google sign-in ↗
         </a> : <button type="button" className="portal-signin-google" onClick={continueWithGoogle} disabled={busy}>
