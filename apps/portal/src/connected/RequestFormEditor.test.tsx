@@ -58,15 +58,43 @@ it('reorders service questions in preview, saves once and installs only after ex
   click('Discard changes');
   expect(screen.getByRole('link')).toBeVisible();
 });
-it('loads stored drafts and independently checks their published link',async()=>{
+it('distinguishes current service details from an independently verified, pinned publication',async()=>{
   const {forms,client}=fixture();
-  forms.catalog.mockResolvedValue({...list,flows:[{flowId:another,serviceId:service.id,name:draft.name,revision:1,publishedVersionId:receipt.versionId}]});
+  const updated={...service,name:'Group visit',questions:service.questions.map(q=>q.id==='area'?{...q,prompt:'New region'}:q)};
+  const second={...service,id:installationId,name:'Other service'};
+  forms.catalog.mockResolvedValue({services:[service,second],flows:[{flowId:another,serviceId:service.id,name:draft.name,revision:1,publishedVersionId:receipt.versionId}]});
+  forms.load.mockResolvedValue({...draft,service:updated});
   render(<RequestFormEditor client={client} tenantId={tenantId}/>);
   fireEvent.change(await screen.findByLabelText('Saved request forms'),{target:{value:another}});
   expect(await screen.findByRole('link',{name:/Open request form/})).toBeVisible();
+  const sample=within(screen.getByRole('region',{name:'Request preview'}));
+  expect(sample.getByText('Current service preview')).toBeVisible();
+  expect(sample.getByRole('heading')).toHaveTextContent('Group visit');
+  expect(sample.getAllByRole('group')[0]).toHaveTextContent('New region');
+  expect(screen.getByRole('region',{name:'Published request form'})).toHaveTextContent('keeps the service name and questions from when it was published');
+  const selector=screen.getByLabelText('Request service');
+  expect(selector).toHaveDisplayValue('Group visit');
+  fireEvent.change(selector,{target:{value:second.id}});
+  fireEvent.change(selector,{target:{value:service.id}});
+  expect(screen.getByRole('button',{name:'Move New region up'})).toBeEnabled();
   expect(forms.load).toHaveBeenCalledWith(tenantId,another);
   expect(forms.verifyPublication).toHaveBeenCalledTimes(1);
   expect(forms.publish).not.toHaveBeenCalled();
+});
+it('lets the owner leave an unverifiable publication without exposing its link or republishing',async()=>{
+  const {forms,client}=fixture();
+  forms.catalog.mockResolvedValue({...list,flows:[{flowId:another,serviceId:service.id,name:draft.name,revision:1,publishedVersionId:receipt.versionId}]});
+  forms.verifyPublication.mockRejectedValue(new SettingsError('dependency'));
+  render(<RequestFormEditor client={client} tenantId={tenantId}/>);
+  fireEvent.change(await screen.findByLabelText('Saved request forms'),{target:{value:another}});
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Publish request form'})).toBeNull();
+  click('Back to forms');
+  expect(screen.getByLabelText('Saved request forms')).toBeEnabled();
+  expect(screen.getByLabelText('Request service')).toBeEnabled();
+  expect(forms.publish).not.toHaveBeenCalled();
+  expect(forms.save).not.toHaveBeenCalled();
 });
 it('can retry failed reads and shows empty catalog without a fake payment override',async()=>{
   const {forms,client}=fixture();

@@ -27,7 +27,7 @@ function Preview({draft}:{draft:Draft}){
     required:draft.service.questions.find(q=>q.id===questionKey)!.required,
   }))};
   return <section className="request-form-sample" aria-label="Request preview">
-    <header><strong>Guest preview</strong><span>Preview only</span></header>
+    <header><strong>Current service preview</strong><span>Draft</span></header>
     <h3>{draft.service.name}</h3>
     <p>Answer the questions and choose an available time to request. The business must confirm your request.</p>
     <QuestionForm service={draft.service} config={config} answers={answers} onChange={setAnswers}/>
@@ -52,6 +52,7 @@ function Installation({receipt}:{receipt:Receipt}){
   }
   return <section className="request-install" aria-label="Published request form">
     <h3>Request form published</h3>
+    <p>The published form keeps the service name and questions from when it was published. Open it to see what guests get.</p>
     <a href={link} target="_blank" rel="noopener noreferrer">Open request form ↗</a>
     <details><summary>Embed on a test page</summary>
       <p>Paste this into an HTML block on your staging site. Test the result before sharing.</p>
@@ -117,7 +118,10 @@ function RequestWorkspace({client,tenantId}:Props){
 
   function adopt(saved:Draft){
     setBaseline(saved);setDraft(saved);setReceipt(undefined);setRecovery(undefined);
-    setCatalog(previous=>previous&&({...previous,flows:[
+    // A draft read can contain newer service details than the initial catalog.
+    setCatalog(previous=>previous&&({...previous,
+      services:previous.services.map(s=>s.id===saved.service.id?saved.service:s),
+      flows:[
       {flowId:saved.flowId,name:saved.name,serviceId:saved.service.id,revision:saved.revision,publishedVersionId:null},
       ...previous.flows.filter(f=>f.flowId!==saved.flowId),
     ]}));
@@ -173,7 +177,7 @@ function RequestWorkspace({client,tenantId}:Props){
   }
   if(mountedClient!==client)return <p role="alert">Your account changed. Reopen Booking Form to continue.</p>;
   return <section className="request-form-editor" aria-label="Request form editor" aria-busy={!!busy}>
-    <header><h2>Request a time</h2><p>Guests send a preferred time for approval. No payment is taken and no time is reserved.</p></header>
+    <header><h2>Request a time</h2><p>Guests send a preferred time for approval. Sending a request takes no payment and leaves the time unreserved.</p></header>
     {busy&&<p role="status">{busy}…</p>}
     {notice&&<p role="status">{notice}</p>}
     {issue&&<p role="alert">{issue}</p>}
@@ -181,6 +185,7 @@ function RequestWorkspace({client,tenantId}:Props){
       {recovery==='publish'?'Check publication':'Reload saved draft'}
     </button>}
     {recovery==='uncertain'&&draft&&<button type="button" disabled={!!busy} onClick={save}>Retry the same save</button>}
+    {recovery==='publish'&&!busy&&baseline&&!dirty&&<button type="button" onClick={()=>reset()}>Back to forms</button>}
     {!draft&&<button type="button" disabled={!!busy} onClick={refresh}>{catalog?'Refresh forms':'Retry loading forms'}</button>}
     {catalog&&<>
       {!!catalog.flows.length&&<label>Saved request forms
@@ -203,6 +208,7 @@ function RequestWorkspace({client,tenantId}:Props){
             </label>
             {draft&&<>
               <label>Request form name<input value={draft.name} maxLength={200} required onChange={e=>edit({...draft,name:e.target.value})}/></label>
+              <small>For your list only. Guests see the service name.</small>
               {!valid&&<p role="alert">Enter a name for this form.</p>}
               <h3>Question order</h3>
               <ol>{draft.order.map((id,i)=>{
