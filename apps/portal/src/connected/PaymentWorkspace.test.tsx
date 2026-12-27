@@ -39,6 +39,28 @@ const open=async(label:string)=>{
 const escape=()=>fireEvent.keyDown(screen.getByRole("dialog"),{key:"Escape"});
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 
+it("reads only saved connection observations in the limited staging workspace",async()=>{
+  const api=show(fixture(),{enabled:false, savedOnly:true,canReadRecords:false,hasAttention:true});
+  expect(await screen.findByText(/Blocked · Charges disabled/)).toBeVisible();
+  expect(api.journeyPaymentStatus).toHaveBeenCalledWith(tenantId);
+  fireEvent.click(screen.getByRole("button",{name:"Reload saved status"}));
+  await waitFor(()=>expect(api.journeyPaymentStatus).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole("link",{name:"Settings"}));
+  expect(screen.getByText(/Provider setup, routing changes/)).toBeVisible();
+  fireEvent.click(screen.getByRole("link",{name:"Transactions"}));
+  expect(screen.getByRole("link",{name:"View bookings"})).toHaveAttribute("href","/bookings");
+  expect(screen.queryByText("Original register")).toBeNull();
+  expect(api.read).not.toHaveBeenCalled();
+  expect(api.paymentProcessors).not.toHaveBeenCalled();
+  expect(api.changePaymentProcessor).not.toHaveBeenCalled();
+});
+
+it("never reads saved owner observations for staff",()=>{
+  const api=show(fixture(),{enabled:false,savedOnly:true,role:"BUSINESS_STAFF"});
+  expect(screen.getByText("Connection management is restricted")).toBeVisible();
+  expect(api.journeyPaymentStatus).not.toHaveBeenCalled();
+});
+
 it("uses one demo list and never mounts a connected reader or handoff in demo",async()=>{
   const client=show(fixture(),{demo:{name:"Demo",currency:"USD"}});
   expect(screen.getAllByText("Stripe")).toHaveLength(1);

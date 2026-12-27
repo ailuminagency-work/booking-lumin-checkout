@@ -1,9 +1,9 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import type { RuntimeClient } from "@lumin/runtime-client";
 import { PortalIcon } from "../components/icons";
 import { usePaymentOverview, type PaymentOverviewClient } from "./usePaymentOverview";
-import { Diagnostics, linkedOrPending, observed, ReadNotice, Status, SupportCopy, type Processor } from "./PaymentChecks";
+import { Diagnostics, linkedOrPending, observed, ReadNotice, SavedChecks, Status, SupportCopy, type Processor } from "./PaymentChecks";
 import { PaymentProcessors, processorService } from "./PaymentProcessors";
 import { SampleStripeCheck, StripeTestDetails } from "./StripeTestDetails";
 import { processorLabels } from "./processor-labels";
@@ -18,7 +18,7 @@ export type WorkspaceClient = PaymentOverviewClient & {
   settings: Partial<Pick<RuntimeClient["settings"],"changePaymentProcessor"|"stripeTestDetails">>;
 };
 type Props = {
-  client?:WorkspaceClient; tenantId:string; role?:string; enabled:boolean;
+  client?:WorkspaceClient; tenantId:string; role?:string; enabled:boolean; savedOnly?:boolean;
   demo?:{name:string;currency:string}; snapshotAt?:string; hasAttention?:boolean;
   canReadRecords:boolean; canOpenServices?:boolean; canPreviewBookingForm?:boolean; assistantAvailable?:boolean;
   children:ReactNode;
@@ -96,10 +96,10 @@ function Domains({domain,demo}: {domain?:string; demo:boolean}) {
 
 export function PaymentWorkspace(props:Props) {
   // Clear the open panel and any provider consent on an identity or permission change.
-  return <Workspace key={JSON.stringify([props.tenantId,props.role,props.client?.authContextRevision(),props.enabled,!!props.demo])} {...props}/>;
+  return <Workspace key={JSON.stringify([props.tenantId,props.role,props.client?.authContextRevision(),props.enabled,props.savedOnly,!!props.demo])} {...props}/>;
 }
 
-function Workspace({tenantId,client,role,enabled,demo,snapshotAt,hasAttention,canReadRecords,canOpenServices,
+function Workspace({tenantId,client,role,enabled,savedOnly,demo,snapshotAt,hasAttention,canReadRecords,canOpenServices,
   canPreviewBookingForm,assistantAvailable,children}:Props) {
   const {paymentId}=useParams();
   const {search,key}=useLocation();
@@ -117,9 +117,15 @@ function Workspace({tenantId,client,role,enabled,demo,snapshotAt,hasAttention,ca
     return "/payments?"+params.toString();
   }
   const owner=role==="BUSINESS_OWNER";
+  const saved=!!(savedOnly&&owner&&client&&!enabled&&!demo);
   const access=owner&&enabled;
+  // Never ask for a fresh merchant check when we can only display a saved observation.
+  const reader=useMemo(()=>saved&&client?{
+    authContextRevision:()=>client.authContextRevision(),
+    settings:{journeyPaymentStatus:client.settings.journeyPaymentStatus},
+  }:client,[client,saved]);
   const testAccount=demo&&access&&!client&&TestManagement;
-  const facts=usePaymentOverview({client,role,tenantId,enabled:access&&!demo&&tab!=="transactions"});
+  const facts=usePaymentOverview({client:reader,role,tenantId,enabled:saved?tab==="overview":access&&!demo&&tab!=="transactions"});
   const [panel,setPanel]=useState<Panel>();
   const [authorization,setAuthorization]=useState<"idle"|"pending"|"recheck">("idle");
   useLayoutEffect(()=>{
@@ -267,12 +273,27 @@ function Workspace({tenantId,client,role,enabled,demo,snapshotAt,hasAttention,ca
             <button className="btn btn-secondary" onClick={()=>open("environment")}>{mode} <span aria-hidden="true">⌄</span></button>
             {checks}
             <button className="btn btn-secondary pw-assist" onClick={()=>open("assistant")}><PortalIcon name="sparkles" size={17}/> Ask Lumin</button>
-          </>:<span className="pw-pill">{access?mode:"Payment records"}</span>}
+          </>:<span className="pw-pill">{saved?"Staging · Read only":access?mode:"Payment records"}</span>}
         </div>
       </header>
       <nav aria-label="Payments sections">{tabs.map(title=><Link key={title} aria-current={tab===title.toLowerCase()?"page":undefined}
         to={destination(title.toLowerCase())}>{title}</Link>)}</nav>
-      {tab!=="transactions"&&(!access?<div className="pw-note"><strong>{owner?"Payment settings unavailable":"Connection management is restricted"}</strong>
+      {saved ? tab==="overview" ? <section className="pw-box pw-list">
+        <div className="pw-row"><h2>Payment connections</h2>
+          <button className="btn btn-secondary" disabled={facts.busy} onClick={facts.refresh}>Reload saved status</button>
+        </div>
+        {facts.busy||facts.denied ? <ReadNotice facts={facts}/> : <SavedChecks facts={facts}/>}
+        <p className="pw-note">This view reads saved staging records. You can preview a booking without changing a provider account.</p>
+        <div className="pw-actions">{canPreviewBookingForm&&<Link to="/embed">Open Booking Form</Link>}<Link to="/bookings">View bookings</Link></div>
+      </section> : tab==="settings" ? <section className="pw-box pw-list">
+        <h2>Payment settings</h2>
+        <p>Provider setup, routing changes and checkout tests are unavailable on this staging server.</p>
+        <p>Leave pending payments unconfirmed until their original status is verified. Never automatically retry an unknown payment.</p>
+        <Link to={destination("overview")}>Review saved connections</Link>
+      </section> : <section className="pw-box pw-list">
+        <h2>Transactions</h2><p>Transaction history is unavailable on this staging server. You can still review your booking records.</p>
+        <Link to="/bookings">View bookings</Link>
+      </section> : tab!=="transactions"&&(!access?<div className="pw-note"><strong>{owner?"Payment settings unavailable":"Connection management is restricted"}</strong>
         <p>Only an authorized owner can manage connections. Your permitted payment records remain available in Transactions.</p></div>
       :facts.denied?<ReadNotice facts={facts}/>:<>
         {authorization==="pending"&&panel?.kind!=="confirm"&&<p className="pw-note" role="status">Waiting for provider setup. Saved status will be checked before another request.</p>}
@@ -330,7 +351,7 @@ function Workspace({tenantId,client,role,enabled,demo,snapshotAt,hasAttention,ca
         </section>}
       </>)}
     </div>
-    {tab!=="settings"&&children}
+    {!saved&&tab!=="settings"&&children}
     {access&&panel&&!facts.denied&&tab!=="transactions"&&<Sheet kind={panel.kind}
       title={panel.kind==="confirm"?"Connect "+processorLabels[panel.offer.id]:panels[panel.kind]} close={close}>
       {content(panel)}

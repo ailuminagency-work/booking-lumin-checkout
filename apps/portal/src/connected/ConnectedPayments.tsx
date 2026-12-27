@@ -9,10 +9,10 @@ import { instantLabel } from "./calendar-time";
 import { PaymentWorkspace, type WorkspaceClient } from "./PaymentWorkspace";
 
 export type PaymentsClient = PaymentAttentionClient & WorkspaceClient & { settings: Pick<RuntimeClient["settings"], "readOwnerOperations"> };
-export function ConnectedPayments({ client, tenantId, role, recordsEnabled, attentionEnabled, acknowledgmentEnabled, providerSettings = false,
+export function ConnectedPayments({ client, tenantId, role, recordsEnabled, attentionEnabled, acknowledgmentEnabled, providerSettings = false, savedOnly = false,
   assistantAvailable, canPreviewBookingForm, canOpenServices }: {
   client: PaymentsClient; tenantId: string; role?: string; recordsEnabled: boolean;
-  attentionEnabled: boolean; acknowledgmentEnabled: boolean; providerSettings?: boolean;
+  attentionEnabled: boolean; acknowledgmentEnabled: boolean; providerSettings?: boolean; savedOnly?: boolean;
   assistantAvailable?:boolean; canPreviewBookingForm?:boolean; canOpenServices?:boolean;
 }) {
   const { paymentId } = useParams();
@@ -60,7 +60,7 @@ export function ConnectedPayments({ client, tenantId, role, recordsEnabled, atte
   const status = !canRead ? "Booking-linked payment records are unavailable in this workspace." : loading ? "Loading payment records…" : current?.error;
   const refresh = canRead ? () => setAttempt(value => value + 1) : undefined;
   const matches = rows?.filter(row => row.id === paymentId) ?? [];
-  return <PaymentWorkspace client={client} tenantId={tenantId} role={role} enabled={providerSettings}
+  return <PaymentWorkspace client={client} tenantId={tenantId} role={role} enabled={providerSettings} savedOnly={savedOnly}
     canReadRecords={canRead} snapshotAt={data?.now} hasAttention={canReview}
     assistantAvailable={assistantAvailable} canPreviewBookingForm={canPreviewBookingForm} canOpenServices={canOpenServices}>
     {paymentId ? <PaymentDetail embedded paymentId={paymentId} row={matches.length === 1 ? matches[0] : undefined} scope={scope} timezone={data?.timezone}

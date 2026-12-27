@@ -98,6 +98,45 @@ it.each(['save','read'])('returns to sign-in after an expired pending import %s 
  expect(writes).toEqual(boundary==='read'?[writes[0]]:[writes[0],writes[0]]);
  expect(reads).toBe(boundary==='read'?2:1);
 });
+it('keeps Dashboard and Payments free of acknowledgments in saved-only staging even with both attention flags on',async()=>{
+ vi.stubEnv('VITE_STAGING_SAVED_CONNECTIONS','true');
+ vi.stubEnv('VITE_PAYMENT_ATTENTION_VISIBILITY','true');
+ vi.stubEnv('VITE_PAYMENT_ATTENTION_ACKNOWLEDGMENT','true');
+ for(const flag of ['OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_SETUP'])vi.stubEnv('VITE_'+flag+'_STAGING','false');
+ try{
+  const bookingApiOrigin='https://booking-lumin-api-staging.onrender.com';
+  const paymentCalls:string[]=[];
+  vi.stubGlobal('fetch',async(input:RequestInfo|URL,options?:RequestInit)=>{
+   const url=new URL(String(input));
+   if(url.pathname.startsWith('/api/payment'))paymentCalls.push(options?.method+' '+url.pathname+url.search);
+   switch(url.pathname){
+    case '/auth/v1/token':return json({access_token:'synthetic-saved-only-owner'});
+    case '/auth/v1/user':return json({id:user});
+    case '/rest/v1/tenant_members':return json([{tenant_id:tenant,role:'BUSINESS_OWNER'}]);
+    case '/rest/v1/services':return catalog();
+    case '/rest/v1/bookings':return json([]);
+    case '/api/payment-connections':return json({ok:true,data:{schemaVersion:1,tenantId:tenant,connections:[]}});
+    default:return new Response(null,{status:404});
+   }
+  });
+  const expectNoAttention=()=>{
+   expect(screen.queryByRole('region',{name:'Payment attention'})).toBeNull();
+   expect(screen.queryByRole('button',{name:'Mark as reviewed'})).toBeNull();
+  };
+  render(<MemoryRouter initialEntries={['/']}><ConnectedPortal config={{...config,bookingApiOrigin}} staging/></MemoryRouter>);
+  await login();
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Refresh dashboard'})).toBeEnabled());
+  expectNoAttention();
+  expect(paymentCalls).toEqual([]);
+  fireEvent.click(screen.getByRole('link',{name:'Payments'}));
+  await screen.findByText('No connection observations recorded.');
+  expectNoAttention();
+  fireEvent.click(screen.getByRole('link',{name:'Transactions'}));
+  await screen.findByText(/Transaction history is unavailable/);
+  expectNoAttention();
+  expect(paymentCalls).toEqual(['GET /api/payment-connections?tenantId='+tenant]);
+ }finally{vi.unstubAllEnvs();}
+});
 it('refreshes actual scheduled counts without treating unavailable or wrong-business totals as zero',async()=>{
  let countsResponse=()=>new Response('{}',{status:503});
  const fetcher=vi.fn<typeof fetch>(async(input,options)=>{

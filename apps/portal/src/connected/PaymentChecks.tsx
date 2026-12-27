@@ -37,7 +37,7 @@ export function ReadNotice({facts}: {facts:PaymentOverview}) {
   </div>;
 }
 
-function SavedChecks({facts}: {facts: PaymentOverview}) {
+export function SavedChecks({facts}: {facts: PaymentOverview}) {
   return <>
     <h3>Last saved observations</h3>
     <p>These checks can be older than the current account status. They do not establish live readiness.</p>

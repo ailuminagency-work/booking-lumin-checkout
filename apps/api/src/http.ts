@@ -111,6 +111,7 @@ import {ASSISTANT_RATES,assistantReason,counter,handleAssistantRoute,isAssistant
 import type {AssistantService} from './assistant-service';
 import { handleRosterRoute } from "./roster-http";
 import { createServer,type IncomingMessage,type ServerResponse } from "node:http";
+import {rateAddressReader} from './proxy-address';
 import { createHash,randomBytes,randomUUID } from "node:crypto";
 import { z } from "zod";
 import type {createRuntimeApi} from './customer-runtime';
@@ -247,6 +248,7 @@ export interface FlowHttpOptions{
   *  false so the local harness and integration tests stay loopback-only.
   *  The production entrypoint (src/main.ts) is the only caller that sets it. */
  trustProxy?:boolean;
+ trustedProxyNetworks?:string;
 }
 function bearer(req:IncomingMessage){const h=req.headers.authorization;if(typeof h!=="string"||!/^Bearer [A-Za-z0-9._~-]{16,4096}$/.test(h))throw new FlowError("UNAUTHENTICATED");return h.slice(7);}
 export const tokenHash=(token:string)=>createHash("sha256").update(token).digest("hex");
@@ -275,17 +277,32 @@ export function createFlowHttpServer(options:FlowHttpOptions){
  const releaseMetadata=readReleaseMetadata(options.releaseEnvironment??{});
  const ownerOrigins=[...options.ownerOrigins],customerOrigins=[...options.customerOrigins];
  const trustProxy=options.trustProxy===true;
+ const rateAddress=rateAddressReader(trustProxy?options.trustedProxyNetworks:undefined);
+ let nextSweep=0;
  const now=options.now??Date.now;const limits=new Map<string,{start:number;count:number}>();
  const discoveryLimits=new Map<string,{start:number;count:number}>();
  const countAssistant=counter(ASSISTANT_RATES.actor,now),countTurns=counter(ASSISTANT_RATES.turns,now),signIns=signInLimit(now);
  const server=createServer({maxHeaderSize:16384},async(req,res)=>{
   attachRequestId(req,res);
   try{
-   const address=req.socket.remoteAddress??"";if(!trustProxy&&!["127.0.0.1","::1","::ffff:127.0.0.1"].includes(address))throw new FlowError("FORBIDDEN");
+   const peer=req.socket.remoteAddress??"";if(!trustProxy&&!["127.0.0.1","::1","::ffff:127.0.0.1"].includes(peer))throw new FlowError("FORBIDDEN");
+   const address=rateAddress(peer,req.headers["x-forwarded-for"]);
    // A chat asks more often than any other screen. It is counted where its owner signs in, so it can never lock a customer out of checkout.
    // Decided by the path that the routes below see. As it was sent, `/api/assistant/../stripe-webhook` would pass as one of these.
    const assistantPath=isAssistantPath(pathOf(req.url));
-   const instant=now();if(!assistantPath){let rate=limits.get(address);if(!rate||instant-rate.start>=60000){rate={start:instant,count:0};limits.set(address,rate);}if(++rate.count>120)throw new FlowError("RATE_LIMITED");}
+   const instant=now();
+   if(!assistantPath){
+     if(instant>=nextSweep){
+       nextSweep=instant+60000;
+       for(const [key,entry] of limits)if(instant-entry.start>=60000)limits.delete(key);
+     }
+     let rate=limits.get(address);
+     if(!rate||instant-rate.start>=60000){
+       if(!rate&&limits.size>=50000)throw new FlowError("RATE_LIMITED");
+       rate={start:instant,count:0};limits.set(address,rate);
+     }
+     if(++rate.count>120)throw new FlowError("RATE_LIMITED");
+   }
    const url=new URL(req.url??"/","http://127.0.0.1");
    if(serveReleaseMetadata(req,res,url.pathname,releaseMetadata))return;
    if(url.pathname==="/health"&&req.method==="GET"){send(res,200,{ok:true,data:{mode:"LOCAL_HARNESS",providerConnections:false}});return;}

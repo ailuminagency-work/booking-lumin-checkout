@@ -298,6 +298,7 @@ async function main(): Promise<void> {
     ownerOrigins,
     customerOrigins,
     trustProxy: true, // Behind Render's TLS-terminating proxy (non-loopback peer).
+    trustedProxyNetworks: process.env.BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS,
   });
 
   // ---- Public listening server: health/readiness + flow delegation --------
