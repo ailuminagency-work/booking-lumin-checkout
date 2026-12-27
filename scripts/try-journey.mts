@@ -13,7 +13,7 @@ import {createFlowHttpServer} from '../apps/api/src/http';
 import {createFlowRepository} from '../apps/api/src/repository';
 import {createWebsiteApi} from '../apps/api/src/website-adaptation';
 import {createRuntimeApi} from '../apps/api/src/customer-runtime';
-import {createMigrationAttestationReader} from '../apps/api/src/migration-attestation';
+import {createMigrationAttestationReader,MIGRATION_ATTESTATION_HEAD} from '../apps/api/src/migration-attestation';
 import {withWaveOneDatabase} from './wave1-postgres.mjs';
 import {createFrontendServer} from './serve-frontend.mjs';
 import {createWebsiteHost} from './wave6-host.mts';
@@ -125,7 +125,8 @@ try{
   const proof={moduleSha256:createHash('sha256').update(await readFile(join(dist,'journey-embed.js'))).digest('hex')};
   await withWaveOneDatabase(async(pool,postgres)=>{
     const attested=await createMigrationAttestationReader(pool)();
-    assert.equal(attested.migrationHead+'.sql',postgres.head);
+    assert.equal(postgres.head,'0182_form_embed_designs.sql');
+    assert.equal(attested.migrationHead,MIGRATION_ATTESTATION_HEAD);
     const {shared:site}=await prepareRuntimeFixtures(pool,checkoutOrigin,{customLabels:true});
     const {rows:[{date}]}=await pool.query("select ((now() at time zone 'America/Aruba')::date+4)::text as date");
     const day=new Intl.DateTimeFormat('en-US',{dateStyle:'full',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'));

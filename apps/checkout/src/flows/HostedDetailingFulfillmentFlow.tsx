@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState, type CSSProperties} from 'react';
+import '../../../../packages/flow-ui/src/detailing-cards.css';
 import {
   DetailingFulfillmentReservationInput,
   formatMoney,
@@ -398,7 +399,7 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
   const accent = session ? {'--accent': session.render.publication.presentation.accentColor} : {};
   const availableTimes = timesExpired ? [] : availability?.slots.filter(time => Date.parse(time.start) > Date.now()) ?? [];
 
-  return <div className="checkout-root"><main className="checkout-card detailing-fulfillment" style={{minWidth: 0, overflowWrap: 'anywhere', ...accent} as CSSProperties}>
+  return <div className="checkout-root"><main className="checkout-card detailing-fulfillment detailing-cards" data-layout={session?.render.publication.presentation.layout} style={{minWidth: 0, overflowWrap: 'anywhere', ...accent} as CSSProperties}>
     <h1>{session?.render.publication.name ?? 'Auto Detailing booking'}</h1>
     {previousPaymentUnverified && attempt.kind !== 'confirmed' ? <section aria-label="Check earlier test payment">
       <p role="alert">A previous test payment in this tab needs verification. Keep this booking before starting another.</p>

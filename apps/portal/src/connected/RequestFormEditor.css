@@ -1,0 +1,47 @@
+.request-form-editor{
+  display:grid; gap:16px; min-width:0; max-width:100%; overflow-wrap:anywhere;
+  container-type:inline-size; color:var(--text);
+}
+.request-form-editor :is(h2,h3,p,ol){margin:0}
+.request-form-editor :is(h3,legend){font-size:1rem;font-weight:650}
+.request-form-editor :is(p,small){font-size:.9rem;line-height:1.5;color:var(--text-muted)}
+.request-form-editor p[role=alert]{color:#a33121}
+.request-form-editor header{display:grid;gap:6px}
+.request-form-editor :is(.request-columns,.request-options,.request-install,.request-form-sample,fieldset,label){
+  display:grid;align-content:start;gap:14px;max-width:100%;min-width:0;margin:0;
+}
+.request-form-editor fieldset{border:none;padding:0}
+.request-form-editor legend{padding:0 0 10px}
+.request-form-editor label{gap:6px;font-weight:550;font-size:.93rem}
+.request-form-editor :is(.request-options,.request-form-sample,.request-install){
+  background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:clamp(12px,3cqi,24px)
+}
+.request-form-editor :is(input:not([type=checkbox]),select,textarea){
+  width:100%;min-width:0;min-height:44px;box-sizing:border-box;border:1px solid var(--border);
+  border-radius:10px;padding:8px 10px;font:inherit;color:inherit;background:var(--surface)
+}
+.request-form-editor :is(button,summary){
+  cursor:pointer;min-height:42px;border-radius:24px;padding:9px 15px;font:inherit;font-size:.91rem;
+  font-weight:600;color:inherit;background:var(--surface);border:1px solid var(--border);
+  width:fit-content;max-width:100%;white-space:normal
+}
+.request-form-editor button.request-primary{background:var(--accent);color:white;border-color:var(--accent)}
+.request-form-editor :is(button,select,input):disabled{opacity:.58;cursor:not-allowed}
+.request-form-editor :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.request-form-editor .request-actions,.request-form-editor .request-form-sample header{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px
+}
+.request-form-editor .request-form-sample header span{
+  background:var(--accent-soft);padding:6px 10px;font-weight:600;border-radius:16px;font-size:.8rem
+}
+.request-form-editor ol{padding:0}
+.request-form-editor ol li{
+  display:flex;gap:6px;align-items:center;padding-block:8px;border-bottom:1px solid var(--border)
+}
+.request-form-editor ol li span{flex:1;min-width:0}
+.request-form-editor ol li button{padding:0;width:42px;font-size:1.2rem}
+.request-form-editor details[open] summary{margin-bottom:12px}
+.request-form-editor textarea{margin-block:10px;font-size:.84rem;min-height:8rem}
+@container (min-width:740px){
+  .request-form-editor .request-columns{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+}

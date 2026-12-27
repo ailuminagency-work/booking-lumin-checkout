@@ -26,7 +26,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function backingApi(options: {payment?: 'lose-first' | 'wait'; location?: 'denied'; recovery?: 'unavailable'|'unverified-first'} = {}) {
+function backingApi(options: {payment?: 'lose-first' | 'wait'; location?: 'denied'; recovery?: 'unavailable'|'unverified-first'; layout?: 'compact'|'stacked'} = {}) {
   const installationId = '19000000-0000-4000-8000-' + String(++installationNumber).padStart(12, '0');
   const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const expiresAt = new Date(Date.now() + 600000).toISOString();
@@ -48,7 +48,7 @@ function backingApi(options: {payment?: 'lose-first' | 'wait'; location?: 'denie
       addons: [{id: 'wax', name: 'Wax', amount: 1000}],
       locations: [{id: 'driveway', label: 'At your home', amount: 1500}, {id: 'workshop', label: 'At our business', amount: 0}],
     },
-    publication: {name: 'Published Detailing', presentation: {accentColor: '#2563eb', layout: 'stacked'}, draftRevision: 1},
+    publication: {name: 'Published Detailing', presentation: {accentColor: '#2563eb', layout: options.layout ?? 'stacked'}, draftRevision: 1},
   };
   const hold = {...bound, bookingId, holdId, status: 'active', expiresAt, slot};
   const requests: DetailingFulfillmentReservationInput[] = [];
@@ -138,6 +138,14 @@ async function open(api: ReturnType<typeof backingApi>, locationId = 'driveway')
   click('Get server quote');
   return view;
 }
+
+it.each(['compact', 'stacked'] as const)('applies the published %s card layout and accent', async layout => {
+  await open(backingApi({layout}));
+  await screen.findByRole('heading', {name: 'Server quote'});
+  const card = screen.getByRole('main');
+  expect(card).toHaveAttribute('data-layout', layout);
+  expect(card.style.getPropertyValue('--accent')).toBe('#2563eb');
+});
 
 async function completeChoices(api: ReturnType<typeof backingApi>) {
   await screen.findByRole('heading', {name: 'Server quote'});

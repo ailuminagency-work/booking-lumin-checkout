@@ -1,0 +1,76 @@
+/* The preview and the two published Detailing contracts use the same density
+   and accent. Keep the tap area unchanged when the owner reduces spacing. */
+.detailing-cards[data-layout] {
+  --detail-gap: 1rem;
+  --detail-radius: 1rem;
+  color-scheme: light;
+  background: white;
+  color: #1c2340;
+  overflow-wrap: anywhere;
+}
+.detailing-cards[data-layout="compact"] {
+  --detail-gap: .55rem;
+  --detail-radius: .6rem;
+}
+.detailing-cards[data-layout] > :is(h1,h3) {
+  margin: 0 0 .4rem;
+  font-size: 1.45rem;
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+.detailing-cards[data-layout] > :is(h1,h3)::before {
+  content: "";
+  display: block;
+  width: 2.75rem;
+  height: .3rem;
+  background: var(--accent);
+  border-radius: .5rem;
+  margin-block-end: var(--detail-gap);
+}
+.detailing-cards[data-layout] > :is(fieldset,section) {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: var(--detail-gap);
+  padding: var(--detail-gap);
+  margin: var(--detail-gap) 0;
+  background: color-mix(in srgb,var(--accent) 3%,white);
+  border: 1px solid color-mix(in srgb,var(--accent) 18%,white);
+  border-radius: var(--detail-radius);
+}
+.detailing-cards[data-layout] :is(legend,h2,h4) { font-size: 1.05rem; color: var(--accent); font-weight: 700; }
+.detailing-cards[data-layout] :is(section,fieldset) > :is(h2,h4,p,ul) { margin-block: 0; }
+.detailing-cards[data-layout] label { display: block; min-width: 0; font-weight: 550; }
+.detailing-cards[data-layout] :is(select,input:not([type="checkbox"])) {
+  display: block;
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  margin: .25rem 0 0;
+  padding: .55rem;
+  font: inherit;
+  font-weight: 400;
+  background: white;
+  color: #1c2340;
+  border: 1px solid #abb0c6;
+  border-radius: .5rem;
+}
+.detailing-cards[data-layout] input[type="checkbox"] { accent-color: var(--accent); }
+.checkout-card.detailing-cards[data-layout] button {
+  min-height: 44px;
+  max-width: 100%;
+  border-radius: var(--detail-radius);
+  border: none;
+  padding: .6rem .9rem;
+  background: var(--accent);
+  color: white;
+  font: inherit;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.checkout-card.detailing-cards[data-layout] button:disabled { color: #515670; background: #e2e3ee; cursor: default; }
+.detailing-cards[data-layout] :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

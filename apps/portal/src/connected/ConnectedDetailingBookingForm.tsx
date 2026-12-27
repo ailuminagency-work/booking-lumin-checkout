@@ -9,6 +9,7 @@ import {
 } from '@lumin/contracts';
 import {DetailingBookingFormError, type RuntimeClient} from '@lumin/runtime-client';
 import {ConnectedBookingFormWorkspace} from './ConnectedBookingFormWorkspace';
+import {DetailingPreview} from './DetailingPreview';
 import {configuredStagingCheckoutOrigin, RAILWAY_STAGING_CHECKOUT_ORIGIN} from './stagingCheckoutOrigin';
 
 export type DetailingBookingFormClient = Pick<RuntimeClient, 'authContextRevision' | 'readDetailingBookingFormWorkspace' |
@@ -426,15 +427,23 @@ function DetailingEditor({client, tenantId, scope, checkoutOrigin}: {
             const result = DetailingPresentation.shape.accentColor.safeParse(event.target.value);
             if (result.success) update({presentation: {...editor.presentation, accentColor: result.data}});
           }}>{Object.entries(palette).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <fieldset className="detail-density">
+            <legend>Card layout</legend>
+            {DetailingPresentation.shape.layout.options.map(layout =>
+              <label key={layout}>
+                <input type="radio" name={fulfillmentLabelId + '-density'} checked={editor.presentation.layout === layout}
+                  onChange={() => update({presentation: {...editor.presentation, layout}})} />
+                {layout === 'stacked' ? 'Stacked' : 'Compact'}
+                <span aria-hidden="true" className={'detail-swatch ' + layout} style={{color: editor.presentation.accentColor}}>
+                  <span/><span/><span/>
+                </span>
+              </label>)}
+          </fieldset>
           <button type="button" disabled={!editor.name.trim() || !offer || !edited} onClick={save}>Save Detailing draft</button>
         </fieldset> : <p>Open a Detailing draft to change its appearance.</p>,
-        Preview: saved && offer && !edited ? <article style={{borderInlineStart: '4px solid ' + saved.presentation.accentColor, paddingInlineStart: 16}}>
-          <h3>{saved.name}</h3>
-          <p>{offer.name}</p>
-          <p>Location choices</p>
-          <ul>{offer.locations.map(location => <li key={location.id}>{location.label}</li>)}</ul>
-          <p>Saved draft preview. Pricing and available times are checked in the published customer form.</p>
-        </article> : <p>Save the draft to preview the current form.</p>,
+        Preview: editor && offer ? <DetailingPreview key={editor.flowId + ':' + offer.serviceId}
+          draft={editor} offer={offer} modes={modes} edited={edited} uncertain={!!attempt} />
+          : <p>Choose an available scheduled service in Build to preview this form.</p>,
         Publish: <>
           {(existing || link) && !edited ? <p>This draft revision already has a publication. Open Install & Health to check its link.</p>
             : !checkoutOrigin ? <p>The approved staging Checkout origin is unavailable.</p>

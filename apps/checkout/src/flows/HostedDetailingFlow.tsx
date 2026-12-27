@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {formatMoney,DetailingReservationInput,type DetailingQuoteReceipt,type DetailingAvailabilityReceipt,type DetailingQuoteInput} from '@lumin/contracts';
 import {createDetailingCustomerClient,DetailingCustomerError,type DetailingCustomerSession,type DetailingCustomerOperation} from '@lumin/runtime-client';
 import {DetailingTestPaymentPanel,type DetailingTestPaymentState} from './DetailingTestPaymentPanel';
+import '../../../../packages/flow-ui/src/detailing-cards.css';
 
 export function HostedDetailingFlow({installationId,apiUrl,localHarness=false}:{installationId:string;apiUrl:string;localHarness?:boolean}){
  const client=useMemo(()=>{try{return createDetailingCustomerClient(apiUrl,localHarness);}catch{return null;}},[apiUrl,localHarness]);
@@ -51,7 +52,7 @@ export function HostedDetailingFlow({installationId,apiUrl,localHarness=false}:{
   operation.phase==='payment_pending'||operation.phase==='confirmation_pending'?{phase:'paying'}:operation.phase==='readiness_pending'?{phase:'checking'}:confirmed?{phase:'confirmed'}:
   operation.phase==='payment_ready'&&!holdExpired&&!expired?{phase:'ready'}:{phase:'unavailable',canCheckAvailability:operation.phase==='held'&&!holdExpired&&!expired};
  const cat=session?.render.catalog,complete=!!selection.packageId&&!!selection.vehicleId&&(!cat?.locations.length||!!selection.locationId);
- return <div className="checkout-root"><main className="checkout-card" style={{minWidth:0,overflowWrap:'anywhere',...(session?{'--accent':session.render.publication.presentation.accentColor}:{})} as CSSProperties}>
+ return <div className="checkout-root"><main className="checkout-card detailing-cards" data-layout={session?.render.publication.presentation.layout} style={{minWidth:0,overflowWrap:'anywhere',...(session?{'--accent':session.render.publication.presentation.accentColor}:{})} as CSSProperties}>
  {!secure?<><h1>Secure customer page required</h1><p>Open this Detailing form on its published HTTPS site.</p></>:!client?<p role="alert">The Detailing service is not configured.</p>:<><h1>{session?.render.publication.name??'Detailing quote'}</h1>{error&&<p role="alert">{error}</p>}{expired&&<p role="alert">Your session expired. {locked?'Your attempted request, reservation or test payment must be checked with the business.':'Reload to start again.'}</p>}{cat?<><p>{cat.description}</p><p>A saved request remains unconfirmed until its test confirmation is verified. Choosing a time does not reserve it.</p>
  {operation.request?<section aria-label="Saved request">
   <h2>{confirmed?(expired?'Last verified test confirmation':'Booking confirmed (test)'):financialAttempt?'Booking status being verified':'Request saved, unconfirmed'}</h2>

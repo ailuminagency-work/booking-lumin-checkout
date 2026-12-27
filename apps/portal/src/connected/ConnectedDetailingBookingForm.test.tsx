@@ -63,6 +63,8 @@ function change(name: string, value: string) { fireEvent.change(screen.getByLabe
 async function open(client: DetailingBookingFormClient) {
   const view = render(<ConnectedDetailingBookingForm client={client} tenantId={tenant} checkoutOrigin={checkoutOrigin} />);
   await screen.findByRole('tab', {name: 'Build'});
+  // The workspace initializes its tab focus after the asynchronous catalog mounts.
+  await act(async () => {});
   return view;
 }
 function review() {
@@ -75,6 +77,65 @@ function review() {
 }
 
 describe('connected Detailing Booking Form', () => {
+  it('previews unsaved density and accent and reads both back after a guarded save', async () => {
+    const {client} = fixture({draft: stored});
+    const view = await open(client);
+    tab('Design');
+    fireEvent.click(screen.getByRole('radio', {name: 'Compact'}));
+    change('Accent colour', '#0e7490');
+    tab('Preview');
+    expect(screen.getByText('Unsaved preview')).toBeVisible();
+    expect(screen.getByRole('article')).toHaveAttribute('data-layout', 'compact');
+    expect(screen.getByRole('article').style.getPropertyValue('--accent')).toBe('#0e7490');
+    expect(client.saveDetailingBookingFormDraft).not.toHaveBeenCalled();
+    tab('Design');
+    click('Save Detailing draft');
+    await screen.findByText('Draft revision 2 is saved.');
+    expect(client.saveDetailingBookingFormDraft).toHaveBeenCalledWith(tenant, flowId, expect.objectContaining({
+      expectedRevision: 1, presentation: {accentColor: '#0e7490', layout: 'compact'},
+    }));
+    view.unmount();
+    await open(client);
+    tab('Design');
+    expect(screen.getByRole('radio', {name: 'Compact'})).toBeChecked();
+    expect(screen.getByLabelText('Accent colour')).toHaveValue('#0e7490');
+    expect(button('Save Detailing draft')).toBeDisabled();
+  });
+
+  it('walks through mobile and shop requirements without starting a booking or publishing', async () => {
+    const {client} = fixture({draft: stored});
+    await open(client);
+    tab('Preview');
+    click('Phone width');
+    expect(button('Phone width')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('Back')).toBeDisabled();
+    click('Customer');
+    expect(screen.getByText(/Mobile or Shop choice in Publish/)).toBeVisible();
+    tab('Publish');
+    change('At your home', 'mobile');
+    change('At our business', 'shop');
+    tab('Preview');
+    expect(screen.getByLabelText('Street address')).toBeDisabled();
+    click('Service');
+    click('Preview At our business');
+    click('Next');
+    expect(button('Quote')).toHaveAttribute('aria-current', 'step');
+    click('Next');
+    expect(screen.getByLabelText('Availability date (UTC)')).toBeDisabled();
+    click('Next');
+    expect(screen.getByText(/Shop visit/)).toBeVisible();
+    expect(screen.queryByLabelText('Street address')).toBeNull();
+    click('Payment');
+    expect(screen.getByText('Test payment required')).toBeVisible();
+    click('Next');
+    expect(screen.getByText('Booking receipt')).toBeVisible();
+    expect(screen.queryByText('Booking confirmed (test)')).toBeNull();
+    click('Restart');
+    expect(button('Service')).toHaveAttribute('aria-current', 'step');
+    expect(client.saveDetailingBookingFormDraft).not.toHaveBeenCalled();
+    expect(client.publishDetailingBookingForm).not.toHaveBeenCalled();
+  });
+
   it('creates and saves a real draft, then reloads the saved design and renders the preview', async () => {
     const {client} = fixture();
     const view = await open(client);

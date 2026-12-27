@@ -1,0 +1,28 @@
+.guided-booking {
+  box-sizing: border-box;
+  min-width: 0;
+  width: min(100%, 560px);
+  container-type: inline-size;
+  padding: clamp(12px, 4vw, 24px);
+  overflow-wrap: anywhere;
+}
+.guided-booking > h1 {
+  margin: 0 0 20px;
+  color: #192239;
+  font-size: clamp(18px, 4cqi, 24px);
+  line-height: 1.25;
+}
+.guided-booking .bl-panel :is(form, fieldset, section) {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--bl-space);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.guided-booking h3 { margin: 0; }
+.guided-booking .guided-offer { display: grid; gap: 4px; }
+.guided-booking .guided-offer strong:last-child { color: var(--bl-accent); }
+.guided-booking .bl-panel [role="alert"] { color: #9b243b; }
+.guided-booking .bl-panel button:enabled { cursor: pointer; }
