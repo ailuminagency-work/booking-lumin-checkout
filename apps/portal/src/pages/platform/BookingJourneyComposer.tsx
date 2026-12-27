@@ -8,7 +8,7 @@ import '../../connected/service-catalog.css';
 import '../../connected/owner-journey.css';
 import {usePortal} from '../../components/PortalProvider';
 import { demoServiceChoice, readDemoOnboarding } from '../../demo-onboarding/choice';
-import { listJourneyBookings, readSavedJourney, saveJourney } from '../../demo-onboarding/demoJourney';
+import { defaultJourneyFor, listJourneyBookings, readSavedJourney, saveJourney } from '../../demo-onboarding/demoJourney';
 import { JourneyWalkthrough } from './JourneyWalkthrough';
 
 // Browser-only examples. No runtime client, business session or reservation.
@@ -62,7 +62,8 @@ export function BookingJourneyComposerPage({services,selected,catalog}:{services
 function Example({example,choose,saved,save,offerings,local,draftPreview,catalog,savedMark,markSaved}:{offerings:InventoryService[];local:boolean;draftPreview:boolean;catalog?:Service[];example:InventoryService;choose:(next:InventoryService)=>void;
   saved?:JourneyDocument;savedMark?:string;save:(draft:JourneyDocument)=>void;markSaved:(document:JourneyDocument)=>void}){
   const design=useJourneyAppearance('demo/booking-journey/'+example.id);
-  const [initial]=useState(()=>defaultJourney(example));
+  const portalForInitial=catalog?.find(service=>service.id===example.id);
+  const [initial]=useState(()=> (portalForInitial && defaultJourneyFor(portalForInitial)) || defaultJourney(example));
   const draft=saved??initial;
   const [checked,check]=useState(false);
   const [message,announce]=useState('');

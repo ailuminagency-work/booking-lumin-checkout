@@ -18,6 +18,7 @@ interface CardState {
   addonOn: Record<string, boolean>;
   addonQty: Record<string, number>;
   answersOn: Record<string, boolean>;
+  textAnswers: Record<string, string>;
   ownPrice: Record<string, string>;
   notes: string;
   photoName: string;
@@ -144,12 +145,16 @@ export function BookingEmbedCard({
   date,
   interactive = true,
   actionLabel,
+  extraBlocked = false,
+  beforeAction,
   onAction,
 }: {
   service: SavedEmbedService;
   date: string;
   interactive?: boolean;
   actionLabel?: string;
+  extraBlocked?: boolean;
+  beforeAction?: ReactNode;
   onAction?: (selection: ServiceCardSelection) => void;
 }) {
   const draft = service.draft;
@@ -159,6 +164,7 @@ export function BookingEmbedCard({
     addonOn: {},
     addonQty: {},
     answersOn: {},
+    textAnswers: {},
     ownPrice: {},
     notes: "",
     photoName: "",
@@ -226,13 +232,18 @@ export function BookingEmbedCard({
   const headerPrice =
     recurringPlan && !addonCharges && !answerCharges ? `${widgetMoney(service, totals)}/${recurringPlan}` : widgetMoney(service, totals);
   const missingRequired = draft.enabled.questions
-    ? draft.questions.some((question) => question.required && question.name.trim() && !question.answers.some((answer) => state.answersOn[answer.id]))
+    ? draft.questions.some((question) => {
+        if (!question.required || !question.name.trim()) return false;
+        if (question.kind === "text") return !state.textAnswers[question.id]?.trim();
+        return !question.answers.some((answer) => state.answersOn[answer.id]);
+      })
     : false;
   const selectedReason = selectedBase ? optionReason(service, selectedBase, base, date, selectedBase.id) : "Unavailable";
   const bookDisabled =
     !selectedBase ||
     Boolean(selectedReason && selectedReason !== "hidden" && selectedReason !== "Outside available dates") ||
     missingRequired ||
+    extraBlocked ||
     (draft.enabled.request && draft.photoRequired && !state.photoName);
 
   function quantityOf(item: EmbedOption, group: EmbedGroup): number {
@@ -447,7 +458,18 @@ export function BookingEmbedCard({
                   {question.required ? " *" : ""}
                 </h3>
                 {question.kind === "text" ? (
-                  <textarea rows={2} aria-label={question.name} disabled={!interactive} />
+                  <textarea
+                    rows={2}
+                    aria-label={question.name}
+                    disabled={!interactive}
+                    value={state.textAnswers[question.id] ?? ""}
+                    onChange={(event) =>
+                      setState((current) => ({
+                        ...current,
+                        textAnswers: { ...current.textAnswers, [question.id]: event.target.value },
+                      }))
+                    }
+                  />
                 ) : (
                   question.answers
                     .filter((answer) => answer.name.trim())
@@ -527,6 +549,8 @@ export function BookingEmbedCard({
           />
         </label>
       ) : null}
+
+      {beforeAction}
 
       {actionLabel ? (
         <button

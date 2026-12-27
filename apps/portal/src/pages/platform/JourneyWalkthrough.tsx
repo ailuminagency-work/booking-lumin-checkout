@@ -10,7 +10,7 @@ import {
 } from "../../data/api";
 import type { PortalStore } from "../../data/mockTenant";
 import { localDay } from "../../demo-embed/catalog";
-import { questionIdForStep, rememberJourneyBooking, type JourneyBookingRecord } from "../../demo-onboarding/demoJourney";
+import { journeyUsesVacationDates, questionIdForStep, rememberJourneyBooking, type JourneyBookingRecord } from "../../demo-onboarding/demoJourney";
 
 const TIMES = [
   { label: "9:00 AM", minute: 9 * 60 },
@@ -126,6 +126,7 @@ export function JourneyWalkthrough({
   const priced = journeyPrice(service, selectionAnswers(service, answers), answers.addons, answers.items, periods);
   const total = formatMoney(money(priced.total, service.currency));
   const rental = service.archetype === "rental";
+  const vacation = journeyUsesVacationDates(document, service);
 
   function start() {
     setOpen(true);
@@ -155,7 +156,10 @@ export function JourneyWalkthrough({
     if (current.kind === "pickup_date" && !answers.date) return "Choose a pickup date.";
     if (current.kind === "pickup_time" && current.required && !answers.pickupTime) return "Choose a pickup time.";
     if (current.kind === "return_date" && !answers.returnDate) return "Choose a return date.";
-    if (current.kind === "return_date" && !rentalUsesTimes(service) && !rentalPeriodsFor(service, answers.date, answers.returnDate)) {
+    if (current.kind === "return_date" && vacation && answers.returnDate < answers.date) {
+      return "Choose a vacation end on or after the start date.";
+    }
+    if (current.kind === "return_date" && rental && !rentalUsesTimes(service) && !rentalPeriodsFor(service, answers.date, answers.returnDate)) {
       return "Choose a return date within this rental's limits.";
     }
     if (current.kind === "return_date" && rentalUsesTimes(service) && answers.returnDate < answers.date) {
@@ -169,7 +173,10 @@ export function JourneyWalkthrough({
     if (current.kind === "availability" && rental && !rentalPeriodsFor(service, answers.date, answers.returnDate, answers.pickupMinute, answers.returnMinute)) {
       return "Choose a pickup date and a return date.";
     }
-    if (current.kind === "availability" && !rental && (!answers.date || !answers.time)) return "Choose a day and a time.";
+    if (current.kind === "availability" && vacation && (!answers.date || !answers.returnDate || !answers.time)) {
+      return "Choose the vacation dates and a time.";
+    }
+    if (current.kind === "availability" && !rental && !vacation && (!answers.date || !answers.time)) return "Choose a day and a time.";
     if (current.kind === "availability" && journeyDayIsFull(ctx, service.id, answers.date, store)) {
       return "This service is fully booked for that day.";
     }
@@ -217,7 +224,9 @@ export function JourneyWalkthrough({
         date: answers.date,
         time: rental
           ? `${answers.date}${answers.pickupTime ? ` ${answers.pickupTime}` : ""} to ${answers.returnDate}${answers.returnTime ? ` ${answers.returnTime}` : ""}`
-          : answers.time,
+          : vacation
+            ? `${answers.date} to ${answers.returnDate} · ${answers.time}`
+            : answers.time,
         customerName: result.booking.customer.name,
         email: result.booking.customer.email,
         phone: answers.phone,
@@ -260,7 +269,7 @@ export function JourneyWalkthrough({
         <div className="journey-follow-body" role="status">
           <h3>Booking confirmed</h3>
           <p>
-            {done.serviceName} for {done.customerName} on {done.date} at {done.time}. Reference {done.reference}. Total {done.totalLabel}.
+            {done.serviceName} for {done.customerName}. {done.time.startsWith(done.date) ? done.time : `${done.date} at ${done.time}`}. Reference {done.reference}. Total {done.totalLabel}.
           </p>
           <p>This demo booking stays in this browser and is not saved to a server.</p>
         </div>
@@ -271,7 +280,7 @@ export function JourneyWalkthrough({
             Step {index + 1} of {steps.length}
           </p>
           <h3>{step.label}</h3>
-          <StepFields service={service} step={step} answers={answers} setAnswers={setAnswers} today={today} total={total} deposit={priced.deposit} ctx={ctx} store={store} />
+          <StepFields service={service} step={step} answers={answers} setAnswers={setAnswers} today={today} total={total} deposit={priced.deposit} ctx={ctx} store={store} vacation={vacation} />
           {error && <p role="alert">{error}</p>}
           <div className="journey-follow-actions">
             <button type="button" disabled={index === 0} onClick={() => { setError(""); const previous = steps[index - 1]; if (previous) setStepId(previous.id); }}>
@@ -314,6 +323,9 @@ function displayAnswers(service: Service, document: JourneyDocument, answers: An
         : (answers.choices[question.id] ?? []).map((id) => question.choices.find((choice) => choice.id === id)?.label ?? id).join(", ");
     }
     if (step.kind === "question") shown[step.label] = answers.text[step.id] ?? "";
+    if (step.kind === "pickup_location") shown[step.label] = answers.pickupLocation;
+    if (step.kind === "pickup_date") shown[step.label] = answers.date;
+    if (step.kind === "return_date") shown[step.label] = answers.returnDate;
   }
   if (answers.addons.length) {
     shown["Add-ons"] = answers.addons.map((id) => service.addons.find((addon) => addon.id === id)?.name ?? id).join(", ");
@@ -331,6 +343,7 @@ function StepFields({
   deposit,
   ctx,
   store,
+  vacation,
 }: {
   service: Service;
   step: JourneyStep;
@@ -341,6 +354,7 @@ function StepFields({
   deposit: number;
   ctx: TenantContext;
   store: PortalStore;
+  vacation: boolean;
 }) {
   if (step.kind === "service") {
     return (
@@ -432,13 +446,13 @@ function StepFields({
     );
   }
     if (step.kind === "pickup_location") {
-      return <label>Pickup location<input value={answers.pickupLocation} onChange={(event) => setAnswers({ ...answers, pickupLocation: event.target.value })} /></label>;
+      return <label>{step.label}<input value={answers.pickupLocation} onChange={(event) => setAnswers({ ...answers, pickupLocation: event.target.value })} /></label>;
     }
     if (step.kind === "pickup_date") {
-      return <label>Pickup date<input type="date" min={today} value={answers.date} onChange={(event) => setAnswers({ ...answers, date: event.target.value })} /></label>;
+      return <label>{step.label}<input type="date" min={today} value={answers.date} onChange={(event) => setAnswers({ ...answers, date: event.target.value })} /></label>;
     }
     if (step.kind === "return_date") {
-      return <label>Return date<input type="date" min={answers.date || today} value={answers.returnDate} onChange={(event) => setAnswers({ ...answers, returnDate: event.target.value })} /></label>;
+      return <label>{step.label}<input type="date" min={answers.date || today} value={answers.returnDate} onChange={(event) => setAnswers({ ...answers, returnDate: event.target.value })} /></label>;
     }
     if (step.kind === "pickup_time" || step.kind === "return_time") {
       const selected = step.kind === "pickup_time" ? answers.pickupTime : answers.returnTime;
@@ -468,11 +482,11 @@ function StepFields({
     const rentalService = service.archetype === "rental";
     return (
       <div>
-        {!rentalService && <label>
+        {!rentalService && !vacation && <label>
           Day
           <input type="date" min={today} value={answers.date} onChange={(event) => setAnswers({ ...answers, date: event.target.value })} />
         </label>}
-        {rentalService && <p>{answers.date && answers.returnDate ? `${answers.date} to ${answers.returnDate}` : "Choose the pickup and return dates."}</p>}
+        {(rentalService || vacation) && <p>{answers.date && answers.returnDate ? `${answers.date} to ${answers.returnDate}` : vacation ? "Choose the vacation start and end dates." : "Choose the pickup and return dates."}</p>}
         {answers.date && (
           <p>
             {journeyDayIsFull(ctx, service.id, answers.date, store)
@@ -515,7 +529,8 @@ function StepFields({
     return (
       <div>
         <p>{service.name}</p>
-        {answers.date && <p>{answers.date}{answers.returnDate ? ` to ${answers.returnDate}` : answers.time ? ` · ${answers.time}` : ""}</p>}
+        {answers.date && <p>{answers.date}{answers.returnDate ? ` to ${answers.returnDate}` : ""}{answers.time ? ` · ${answers.time}` : ""}</p>}
+        {answers.pickupLocation && <p>{answers.pickupLocation}</p>}
         {answers.name && <p>{answers.name}</p>}
         <p>Total {total}</p>
         {deposit > 0 && <p>Deposit {formatMoney(money(deposit, service.currency))} is held separately and is not included in the total.</p>}

@@ -57,6 +57,7 @@ describe("demo onboarding service choice", () => {
     expect(screen.queryByText("Deep Clean Visit")).toBeNull();
     expect(screen.queryByText("Bulk Item Pickup")).toBeNull();
     expect(screen.queryByText("Floor Sander Rental")).toBeNull();
+    expect(screen.queryByText("Family Tour Bus")).toBeNull();
     expect(screen.queryByRole("link", { name: "Templates" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Adopt a template" })).toBeNull();
     expect(screen.queryByTestId("template-catalog")).toBeNull();
@@ -118,5 +119,26 @@ describe("demo onboarding service choice", () => {
       ).toBe(true);
     }
     expect(store.customers.some((customer) => customer.tenantId !== DEMO_TENANT_ID)).toBe(true);
+  });
+
+  it("shows the family tour-bus service for Tours and experiences", () => {
+    saveDemoOnboarding({
+      ownerName: "Jonathan Wong",
+      email: "jonathan.wong@example.test",
+      serviceKey: "tours-experiences",
+    });
+    const store = createStore();
+    applyDemoServiceScope(store, "tours-experiences");
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <MemoryRouter>
+          <ServicesPage />
+        </MemoryRouter>
+      </PortalProvider>,
+    );
+    expect(screen.getByText("Family Tour Bus")).toBeInTheDocument();
+    expect(screen.queryByText("Premium Detail Package")).toBeNull();
+    expect(screen.queryByText("Pressure Washing")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Adopt a template" })).toBeNull();
   });
 });

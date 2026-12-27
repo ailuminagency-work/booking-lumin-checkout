@@ -376,6 +376,31 @@ function demoOnlyVerticalServices(tenantId: string): Service[] {
       taxRateBp: 0,
       active: true,
     }),
+    svc({
+      id: "5e601001-0000-4000-a000-00000000000d",
+      archetype: "configurable",
+      name: "Family Tour Bus",
+      description: "Private family tour-bus vacation reservation.",
+      basePrice: 24900,
+      durationMinutes: 180,
+      items: [],
+      addons: [],
+      questions: [
+        {
+          id: "q-family",
+          prompt: "Family size",
+          kind: "single_choice",
+          required: true,
+          choices: [
+            { id: "c-two", label: "2 travelers", priceDelta: 0, priceMultiplierBp: 10000 },
+            { id: "c-four", label: "4 travelers", priceDelta: 0, priceMultiplierBp: 10000 },
+            { id: "c-six", label: "6 travelers", priceDelta: 0, priceMultiplierBp: 10000 },
+          ],
+        },
+      ],
+      taxRateBp: 0,
+      active: true,
+    }),
   ];
 }
 

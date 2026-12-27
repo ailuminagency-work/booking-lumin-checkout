@@ -95,6 +95,7 @@ function questionsFromService(service: Service): EmbedQuestion[] {
         id: question.id,
         name: question.prompt,
         kind: question.kind === "single_choice" ? "one" : "many",
+        required: question.required,
         answers: question.choices.map((choice) => ({
           id: choice.id,
           name: choice.label,
@@ -108,6 +109,7 @@ function questionsFromService(service: Service): EmbedQuestion[] {
       id: question.id,
       name: question.prompt,
       kind: question.kind === "single_choice" ? "one" as const : "many" as const,
+      required: question.required,
       answers: question.choices.map((choice) => ({
         id: choice.id,
         name: choice.label,

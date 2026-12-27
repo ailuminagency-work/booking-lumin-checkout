@@ -633,6 +633,7 @@ export interface NewServiceDraft {
     id?: string;
     prompt: string;
     kind: "many" | "one" | "text";
+    required?: boolean;
     answers: { id?: string; label: string; priceDelta: number }[];
   }[];
   options?: {
@@ -732,10 +733,10 @@ export function createService(
       price: Math.max(0, Math.round(addon.price)),
     }))
     .filter((addon) => addon.name.length > 0);
-  const questionDrafts =
+  const questionDrafts: NonNullable<NewServiceDraft["questions"]> =
     draft.questions ??
     (draft.question
-      ? [{ prompt: draft.question.prompt, kind: "many" as const, answers: draft.question.answers }]
+      ? [{ prompt: draft.question.prompt, kind: "many" as const, required: false, answers: draft.question.answers }]
       : []);
   const written: string[] = [];
   const order: ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] = [];
@@ -760,7 +761,7 @@ export function createService(
       id: localId(),
       prompt,
       kind: question.kind === "one" ? ("single_choice" as const) : ("multi_choice" as const),
-      required: false,
+      required: Boolean(question.required),
       choices,
     };
     order.push({ kind: "choice", id: saved.id });
@@ -923,7 +924,7 @@ export function updateService(
       id: previous?.id ?? localId(),
       prompt,
       kind: question.kind === "one" ? ("single_choice" as const) : ("multi_choice" as const),
-      required: previous?.required ?? false,
+      required: question.required ?? previous?.required ?? false,
       choices,
     };
     order.push({ kind: "choice", id: saved.id });

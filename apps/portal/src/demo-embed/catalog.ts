@@ -103,6 +103,8 @@ export interface EmbedBooking {
   totalLabel: string;
   customerName: string;
   email: string;
+  pickupHotel?: string;
+  returnDate?: string;
   state?: "pending_payment" | "confirmed" | "failed" | "cancelled" | "completed";
 }
 
@@ -512,18 +514,20 @@ export function embedServiceFromPortal(
     return item;
   });
 
-  const questions = (service.questions ?? []).map((question) => ({
-    id: question.id,
-    name: question.prompt,
-    kind: question.kind === "single_choice" ? ("one" as const) : ("many" as const),
-    required: question.required,
-    answers: question.choices.map((choice) => ({
-      id: choice.id,
-      name: choice.label,
-      price: choice.priceDelta ? majorAmount(choice.priceDelta, tenant.currency) : "",
-      priceMultiplierBp: choice.priceMultiplierBp,
+  const questions = [
+    ...(service.questions ?? []).filter((question) => question.kind !== "quantity").map((question) => ({
+      id: question.id,
+      name: question.prompt,
+      kind: question.kind === "single_choice" ? ("one" as const) : ("many" as const),
+      required: question.required,
+      answers: question.choices.map((choice) => ({
+        id: choice.id,
+        name: choice.label,
+        price: choice.priceDelta ? majorAmount(choice.priceDelta, tenant.currency) : "",
+        priceMultiplierBp: choice.priceMultiplierBp,
+      })),
     })),
-  }));
+  ];
 
   return {
     id: service.id,

@@ -1,6 +1,7 @@
 import { BookingRecord, InventoryService, type BookingStateChange, type Service } from "@lumin/contracts";
 import type { PortalStore } from "../data/mockTenant";
-import { JourneyDocument, defaultJourney } from "@lumin/workflow";
+import { JourneyDocument, defaultJourney, type JourneyStep } from "@lumin/workflow";
+import { demoTourWorkspace } from "./choice";
 
 const JOURNEY_KEY = "lumin.demo.booking-journey.v1";
 const BOOKING_KEY = "lumin.demo.journey-bookings.v1";
@@ -141,7 +142,29 @@ export function journeyOffering(service: Service): InventoryService | null {
 const DEMO_RENTAL_LOCATION = "5e601001-0000-4000-a000-00000000f001";
 const DEMO_RENTAL_RESOURCE = "5e601001-0000-4000-a000-00000000f002";
 
+/** Vacation reservation steps for a family tour-bus demo service. */
+export function tourVacationJourney(service: Service): JourneyDocument | null {
+  const offering = journeyOffering(service);
+  if (!offering) return null;
+  try {
+    const base = defaultJourney(offering);
+    const insertAt = base.steps.findIndex((step) => step.kind === "availability");
+    if (insertAt < 0) return base;
+    const extra: JourneyStep[] = [
+      { id: "pickup_location", kind: "pickup_location", label: "Pickup hotel", required: true, condition: null },
+      { id: "pickup_date", kind: "pickup_date", label: "Vacation start", required: true, condition: null },
+      { id: "return_date", kind: "return_date", label: "Vacation end", required: true, condition: null },
+    ];
+    const steps = [...base.steps];
+    steps.splice(insertAt, 0, ...extra);
+    return JourneyDocument.parse({ serviceId: offering.id, steps });
+  } catch {
+    return null;
+  }
+}
+
 export function defaultJourneyFor(service: Service): JourneyDocument | null {
+  if (demoTourWorkspace()) return tourVacationJourney(service);
   const offering = journeyOffering(service);
   if (!offering) return null;
   try {
@@ -149,6 +172,14 @@ export function defaultJourneyFor(service: Service): JourneyDocument | null {
   } catch {
     return null;
   }
+}
+
+export function journeyUsesVacationDates(document: JourneyDocument, service: Service): boolean {
+  return (
+    service.archetype !== "rental" &&
+    document.steps.some((step) => step.kind === "pickup_date") &&
+    document.steps.some((step) => step.kind === "return_date")
+  );
 }
 
 function readJson<T>(key: string, fallback: T): T {

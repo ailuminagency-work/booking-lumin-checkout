@@ -8,6 +8,7 @@ import { createStore, demoContext } from "../../data/mockTenant";
 import { rememberDemoDailyBooking, resetDemoDailyBookingMemory } from "../../demo-onboarding/dailyAvailabilityShare";
 import { listJourneyBookings, questionIdForStep, rememberJourneyBooking, restoreJourneyBookings } from "../../demo-onboarding/demoJourney";
 import { applyDemoServiceScope } from "../../demo-onboarding/scopeStore";
+import { DEMO_ONBOARDING_KEY, saveDemoOnboarding } from "../../demo-onboarding/choice";
 import { DemoBookingJourneyPage } from "./DemoBookingJourneyPage";
 
 beforeEach(() => {
@@ -20,6 +21,7 @@ afterEach(() => {
   cleanup();
   localStorage.removeItem("lumin.demo.booking-journey.v1");
   localStorage.removeItem("lumin.demo.journey-bookings.v1");
+  localStorage.removeItem(DEMO_ONBOARDING_KEY);
   document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
   resetDemoDailyBookingMemory();
   vi.useRealTimers();
@@ -407,5 +409,44 @@ describe("owner booking journey", () => {
     rememberDemoDailyBooking(serviceId, "2026-12-22", "checkout-hold");
     transitionBooking(demoContext, created.booking.id, "cancelled", "Owner cancelled", store);
     expect(readDemoDailyShare().booked[`${serviceId}:2026-12-22`]).toBe(1);
+  });
+
+  it("lets a tours owner follow a family tour-bus vacation journey", () => {
+    saveDemoOnboarding({
+      ownerName: "Jonathan Wong",
+      email: "jonathan.wong@example.test",
+      serviceKey: "tours-experiences",
+    });
+    const { store } = renderJourney("tours-experiences");
+    expect(screen.getByLabelText("Service")).toHaveDisplayValue("Family Tour Bus");
+    expect(screen.queryByText("Vehicle size")).toBeNull();
+    expect(screen.getByRole("region", { name: "Journey steps" })).toHaveTextContent("Pickup hotel");
+    expect(screen.getByRole("region", { name: "Journey steps" })).toHaveTextContent("Vacation start");
+    expect(screen.getByRole("region", { name: "Journey steps" })).toHaveTextContent("Vacation end");
+    fireEvent.click(screen.getByRole("button", { name: "Follow journey" }));
+    const follow = screen.getByRole("region", { name: "Follow booking journey" });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByLabelText("4 travelers"));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Pickup hotel"), { target: { value: "Harbor Hotel" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Vacation start"), { target: { value: "2026-12-22" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Vacation end"), { target: { value: "2026-12-24" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "9:00 AM" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Full name"), { target: { value: "Maya Family" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Email"), { target: { value: "maya.family@example.test" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: /^Pay / }));
+    expect(within(follow).getByRole("status")).toHaveTextContent("Booking confirmed");
+    expect(within(follow).getByRole("status")).toHaveTextContent("Maya Family");
+    expect(store.bookings.some((row) => row.customer.email === "maya.family@example.test")).toBe(true);
   });
 });

@@ -11,6 +11,7 @@ import {
 import { PREVIEW_QUESTION_ID, PREVIEW_SERVICE_ID, previewFlow } from "../data/workflows";
 import { latestSavedEmbedService, localDay, syncEmbedCatalogFromStore } from "../demo-embed/catalog";
 import { BookingEmbedCard, BookingEmbedFrame } from "../demo-embed/BookingEmbedCard";
+import { demoTourWorkspace } from "../demo-onboarding/choice";
 import "../demo-embed/booking-embed.css";
 
 const workflowEngine = createWorkflowEngine();
@@ -100,7 +101,20 @@ export function CheckoutConfigPage() {
             {saved ? (
               <div className="be-stage">
                 <BookingEmbedFrame step={1}>
-                  <BookingEmbedCard service={saved} date={previewDate} interactive={false} actionLabel="Book now" />
+                  <BookingEmbedCard
+                    service={saved}
+                    date={previewDate}
+                    interactive={false}
+                    actionLabel="Book now"
+                    beforeAction={
+                      demoTourWorkspace() ? (
+                        <label className="be-field be-section">
+                          Pickup hotel
+                          <input disabled autoComplete="street-address" />
+                        </label>
+                      ) : null
+                    }
+                  />
                 </BookingEmbedFrame>
               </div>
             ) : (
