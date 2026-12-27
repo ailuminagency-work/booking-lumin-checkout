@@ -46,6 +46,8 @@ function bookingFromEmbed(store: PortalStore, row: EmbedBooking): BookingRecord 
   const tenant = getTenant(demoContext, store);
   const slotStart = zonedUtc(row.date, tenant.timezone, minute);
   const duration = Math.max(5, Math.round(row.durationMinutes) || service.durationMinutes);
+  const endDay =
+    row.returnDate && /^\d{4}-\d{2}-\d{2}$/.test(row.returnDate) && row.returnDate >= row.date ? row.returnDate : row.date;
   const amount = minorFromLabel(row.totalLabel, tenant.currency);
   const state =
     row.state === "failed" || row.state === "cancelled" || row.state === "completed" || row.state === "pending_payment"
@@ -71,7 +73,7 @@ function bookingFromEmbed(store: PortalStore, row: EmbedBooking): BookingRecord 
       total: { amount, currency: tenant.currency },
     },
     slotStart,
-    slotEnd: new Date(Date.parse(slotStart) + duration * 60_000).toISOString(),
+    slotEnd: new Date(Date.parse(zonedUtc(endDay, tenant.timezone, minute)) + duration * 60_000).toISOString(),
     customer: { name: row.customerName, email: row.email },
     paymentId: null,
     idempotencyKey: row.id,

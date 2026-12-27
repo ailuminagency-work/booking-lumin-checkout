@@ -362,7 +362,11 @@ export function syncEmbedBookingState(bookingId: string, state: "cancelled" | "c
 }
 
 export function bookingsOnDay(serviceId: string, date: string): EmbedBooking[] {
-  return listEmbedBookings().filter((row) => row.serviceId === serviceId && row.date === date && bookingHoldsDay(row));
+  return listEmbedBookings().filter((row) => {
+    if (row.serviceId !== serviceId || !bookingHoldsDay(row)) return false;
+    const end = row.returnDate && row.returnDate >= row.date ? row.returnDate : row.date;
+    return row.date <= date && date <= end;
+  });
 }
 
 export function getEmbedBooking(id: string): EmbedBooking | null {

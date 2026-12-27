@@ -447,6 +447,9 @@ describe("owner booking journey", () => {
     fireEvent.click(within(follow).getByRole("button", { name: /^Pay / }));
     expect(within(follow).getByRole("status")).toHaveTextContent("Booking confirmed");
     expect(within(follow).getByRole("status")).toHaveTextContent("Maya Family");
-    expect(store.bookings.some((row) => row.customer.email === "maya.family@example.test")).toBe(true);
+    const booking = store.bookings.find((row) => row.customer.email === "maya.family@example.test");
+    expect(booking).toBeTruthy();
+    expect(Date.parse(booking!.slotEnd) - Date.parse(booking!.slotStart)).toBeGreaterThan(24 * 60 * 60 * 1000);
+    expect(listJourneyBookings()[0]?.returnDate).toBe("2026-12-24");
   });
 });

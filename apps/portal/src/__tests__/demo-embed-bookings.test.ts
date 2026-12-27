@@ -36,6 +36,31 @@ describe("demo embed booking restore", () => {
     expect(store.events.some((event) => event.name === "booking.confirmed" && event.data.reference === "LMN-TEST01")).toBe(true);
   });
 
+  it("keeps a vacation date range on the owner booking", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "tours-experiences");
+    holdEmbedBooking({
+      id: "LMN-TOUR01",
+      serviceId: "5e601001-0000-4000-a000-00000000000d",
+      date: "2026-12-28",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Riley Family",
+      email: "riley.family@example.test",
+      pickupHotel: "Harbor Hotel",
+      returnDate: "2026-12-30",
+      state: "confirmed",
+    });
+
+    restoreEmbedBookings(store);
+
+    const booking = listBookings(demoContext, {}, store).find((row) => row.reference === "LMN-TOUR01");
+    expect(booking).toBeTruthy();
+    expect(Date.parse(booking!.slotEnd) - Date.parse(booking!.slotStart)).toBeGreaterThan(24 * 60 * 60 * 1000);
+  });
+
   it("keeps Pressure Washing in the pressure washing demo catalog", () => {
     const store = createStore();
     applyDemoServiceScope(store, "pressure-washing");

@@ -363,6 +363,8 @@ export interface DemoJourneyBookingInput {
   answers: Record<string, { choiceIds: string[]; quantity?: number }>;
   itemQuantities?: Record<string, number>;
   rentalPeriods?: number;
+  /** Vacation end day. When set, the booking slot runs through this date. */
+  returnDay?: string;
 }
 
 export interface JourneyPrice {
@@ -467,6 +469,11 @@ export function createDemoJourneyBooking(
   } else if (input.rentalPeriods !== undefined) {
     return { ok: false, message: "This service is not a rental." };
   }
+  if (input.returnDay !== undefined) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.returnDay) || input.returnDay < input.day) {
+      return { ok: false, message: "Choose a vacation end on or after the start date." };
+    }
+  }
   if (journeyDayIsFull(ctx, service.id, input.day, store)) {
     return { ok: false, message: "This service is fully booked for that day." };
   }
@@ -475,7 +482,8 @@ export function createDemoJourneyBooking(
   const rentalMinutes = service.archetype === "rental" && service.rental && input.rentalPeriods
     ? service.rental.periodMinutes * input.rentalPeriods
     : service.durationMinutes;
-  const slotEnd = new Date(Date.parse(slotStart) + rentalMinutes * 60_000).toISOString();
+  const endDay = input.returnDay && service.archetype !== "rental" ? input.returnDay : input.day;
+  const slotEnd = new Date(Date.parse(zonedUtc(endDay, tenant.timezone, input.minuteOfDay)) + rentalMinutes * 60_000).toISOString();
   const priced = journeyPrice(service, input.answers, input.addonIds, input.itemQuantities ?? {}, input.rentalPeriods ?? 0);
   const amount = priced.amount;
   const tax = priced.tax;

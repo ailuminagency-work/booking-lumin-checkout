@@ -16,7 +16,6 @@ import { EmbedMonthCalendar, scheduleDayLabel, scheduleDayMark } from "./EmbedMo
 import type { ServiceCardSelection } from "./ServiceCard";
 import { getSchedulingPolicy } from "../data/api";
 import { appStore, demoContext } from "../data/mockTenant";
-import { demoTourWorkspace } from "../demo-onboarding/choice";
 import "./booking-embed.css";
 
 type Step = "service" | "time" | "details" | "payment" | "done";
@@ -38,11 +37,8 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [pickupHotel, setPickupHotel] = useState("");
-  const [returnDate, setReturnDate] = useState("");
   const [reference, setReference] = useState("");
   const [error, setError] = useState("");
-  const tourStay = demoTourWorkspace();
 
   const remaining = service ? remainingOnDay(service, date) : null;
   const dateBlock = service && selection ? selectionBlockedOnDate(service, selection.optionIds ?? [selection.option.id], selection.addonIds ?? [], date) : "";
@@ -86,11 +82,6 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
       setStep("time");
       return;
     }
-    if (tourStay && (!pickupHotel.trim() || !returnDate || returnDate < date)) {
-      setError("Enter the pickup hotel and vacation dates.");
-      setStep(!pickupHotel.trim() ? "service" : "time");
-      return;
-    }
     const existing = reference ? getEmbedBooking(reference) : null;
     if (existing?.state === "confirmed") {
       setStep("done");
@@ -123,7 +114,6 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
       totalLabel: selection.totalLabel,
       customerName: name.trim(),
       email: email.trim(),
-      ...(tourStay ? { pickupHotel: pickupHotel.trim(), returnDate } : {}),
       state: "pending_payment",
     });
     setReference(id);
@@ -175,26 +165,13 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
             service={service}
             date={date}
             actionLabel="Book now"
-            extraBlocked={tourStay && !pickupHotel.trim()}
-            beforeAction={
-              tourStay ? (
-                <label className="be-field be-section">
-                  Pickup hotel
-                  <input
-                    value={pickupHotel}
-                    onChange={(event) => setPickupHotel(event.target.value)}
-                    autoComplete="street-address"
-                  />
-                </label>
-              ) : null
-            }
             onAction={review}
           />
         </div>
 
         {step === "time" && selection ? (
           <section className="be-panel" aria-labelledby="embed-time-heading">
-            <h2 id="embed-time-heading">{tourStay ? "Choose vacation dates" : "Choose a time"}</h2>
+            <h2 id="embed-time-heading">Choose a time</h2>
             <p data-testid="embed-duration">
               {selection.option.name} · {selection.durationMinutes} minutes
               {remaining == null ? "" : ` · ${remaining} remaining`} · {selection.totalLabel}
@@ -216,17 +193,6 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
                 setTime("");
               }}
             />
-            {tourStay ? (
-              <label className="be-field">
-                Vacation end
-                <input
-                  type="date"
-                  min={date}
-                  value={returnDate}
-                  onChange={(event) => setReturnDate(event.target.value)}
-                />
-              </label>
-            ) : null}
             <p data-testid="embed-selected-date">Times for {scheduleDayLabel(date)}</p>
             {dateBlock ? (
               <p role="status">{dateBlock}</p>
@@ -250,7 +216,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
               <button
                 type="button"
                 className="be-primary"
-                disabled={!chosenTime || remaining === 0 || Boolean(dateBlock) || (tourStay && (!returnDate || returnDate < date))}
+                disabled={!chosenTime || remaining === 0 || Boolean(dateBlock)}
                 onClick={() => setStep("details")}
               >
                 Continue
@@ -263,9 +229,8 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
           <section className="be-panel" aria-labelledby="embed-details-heading">
             <h2 id="embed-details-heading">Your details</h2>
             <p>
-              {tourStay && returnDate ? `${date} to ${returnDate}` : date} · {formatSlot(chosenTime)} · {selection.totalLabel}
+              {date} · {formatSlot(chosenTime)} · {selection.totalLabel}
             </p>
-            {tourStay && pickupHotel ? <p>Pickup hotel: {pickupHotel}</p> : null}
             <label className="be-field">
               Name
               <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
@@ -293,7 +258,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
           <section className="be-panel" aria-labelledby="embed-payment-heading">
             <h2 id="embed-payment-heading">Payment</h2>
             <p>
-              {tourStay && returnDate ? `${date} to ${returnDate}` : date} · {formatSlot(chosenTime)} · {selection.totalLabel}
+              {date} · {formatSlot(chosenTime)} · {selection.totalLabel}
             </p>
             <p>This demo payment is simulated. No card details are collected and no real charge is made.</p>
             <div className="be-actions">
@@ -323,7 +288,7 @@ export function CustomerEmbedFlow({ serviceId }: { serviceId?: string }) {
           <section className="be-panel" aria-labelledby="embed-done-heading">
             <h2 id="embed-done-heading">Booking confirmed</h2>
             <p>
-              {selection.option.name} is booked for {name} on {tourStay && returnDate ? `${date} to ${returnDate}` : date} at {formatSlot(chosenTime)}.
+              {selection.option.name} is booked for {name} on {date} at {formatSlot(chosenTime)}.
             </p>
             <p>Reference {reference}. This demo booking stays in this browser and is not saved to a server.</p>
           </section>

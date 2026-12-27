@@ -211,6 +211,7 @@ export function JourneyWalkthrough({
         answers: selectionAnswers(service, answers),
         itemQuantities: answers.items,
         ...(rental ? { rentalPeriods: periods } : {}),
+        ...(vacation ? { returnDay: answers.returnDate } : {}),
       }, store);
       if (!result.ok) {
         setError(result.message);
@@ -222,6 +223,7 @@ export function JourneyWalkthrough({
         serviceId: service.id,
         serviceName: service.name,
         date: answers.date,
+        ...(vacation ? { returnDate: answers.returnDate } : {}),
         time: rental
           ? `${answers.date}${answers.pickupTime ? ` ${answers.pickupTime}` : ""} to ${answers.returnDate}${answers.returnTime ? ` ${answers.returnTime}` : ""}`
           : vacation

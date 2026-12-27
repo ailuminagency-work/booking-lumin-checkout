@@ -12,6 +12,8 @@ export interface JourneyBookingRecord {
   serviceId: string;
   serviceName: string;
   date: string;
+  /** Vacation end day when the booking keeps a date range. */
+  returnDate?: string;
   time: string;
   customerName: string;
   email: string;
@@ -300,10 +302,15 @@ export function syncJourneyBooking(booking: BookingRecord, history: BookingState
   }
 }
 
+function bookingCoversDay(date: string, returnDate: string | undefined, day: string): boolean {
+  const end = returnDate && returnDate >= date ? returnDate : date;
+  return date <= day && day <= end;
+}
+
 function activeJourneyBookings(serviceId: string, day: string): JourneyBookingRecord[] {
   return listJourneyBookings().filter((row) =>
     row.serviceId === serviceId &&
-    row.date === day &&
+    bookingCoversDay(row.date, row.returnDate, day) &&
     (row.booking.state === "pending_payment" || row.booking.state === "confirmed" || row.booking.state === "completed"),
   );
 }
