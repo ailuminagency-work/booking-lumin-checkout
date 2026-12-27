@@ -5,6 +5,7 @@ import { PortalIcon } from "../components/icons";
 import { usePaymentOverview, type PaymentOverviewClient } from "./usePaymentOverview";
 import { Diagnostics, linkedOrPending, observed, ReadNotice, Status, SupportCopy, type Processor } from "./PaymentChecks";
 import { PaymentProcessors, processorService } from "./PaymentProcessors";
+import { SampleStripeCheck, StripeTestDetails } from "./StripeTestDetails";
 import { processorLabels } from "./processor-labels";
 import { providerStateGuidance } from "./ProviderEditor";
 import "./payment-workspace.css";
@@ -14,7 +15,7 @@ const TestManagement = import.meta.env.VITE_PAYMENT_MANAGEMENT_PREVIEW==="true" 
   import.meta.env.VITE_RUNTIME_ENV==="demo" && import.meta.env.VITE_RUNTIME_MODE==="demo"
   ? lazy(()=>import("./TestPaymentManagement")) : undefined;
 export type WorkspaceClient = PaymentOverviewClient & {
-  settings: Partial<Pick<RuntimeClient["settings"],"changePaymentProcessor">>;
+  settings: Partial<Pick<RuntimeClient["settings"],"changePaymentProcessor"|"stripeTestDetails">>;
 };
 type Props = {
   client?:WorkspaceClient; tenantId:string; role?:string; enabled:boolean;
@@ -167,6 +168,11 @@ function Workspace({tenantId,client,role,enabled,demo,snapshotAt,hasAttention,ca
   const summary=demo?"Demo only · No providers connected":facts.busy?"Checking…":!facts.catalog?"Unverified":
     connected.length?connected.length+" connected for testing":active.length?"Review setup":"No providers connected";
   const domains=<Domains domain={profile?.domain} demo={!!demo}/>;
+  const unavailableDetails=<>
+    <details><summary>Payment methods</summary><p>Card acceptance, Apple Pay and Google Pay eligibility are unverified. Method changes are unavailable.</p></details>
+    <details><summary>Domains</summary>{domains}</details>
+    <details><summary>Payouts</summary><p>No verified payout schedule, destination or transfer history is available. Manage bank details directly with your provider.</p></details>
+  </>;
   const troubleshooting=<Diagnostics facts={facts} demo={!!demo} snapshotAt={snapshotAt}
     attention={hasAttention} transactions={destination("transactions")}/>;
   function review(row:Processor) {
@@ -210,7 +216,7 @@ function Workspace({tenantId,client,role,enabled,demo,snapshotAt,hasAttention,ca
           <p>A separately authorized live installation and verified merchant account are required.</p></div>
         <button className="btn btn-primary" onClick={close}>Close</button>
       </>;
-      case "diagnostics":return troubleshooting;
+      case "diagnostics":return <>{testAccount&&<SampleStripeCheck/>}{troubleshooting}</>;
       case "assistant":return <>
         <span className="pw-pill">Payments · {mode}</span>
         {assistantAvailable&&!demo?<><p>Payment guidance is read-only. Open Operator AI for other authorized tasks. Payment or account details are not sent with this link.</p>
@@ -237,9 +243,11 @@ function Workspace({tenantId,client,role,enabled,demo,snapshotAt,hasAttention,ca
             {selected.actions.includes("refresh")&&<p><Link to={setup}>Verify in payment settings</Link></p>}
             {canBegin(selected)&&<button className="btn btn-secondary" disabled={authorization!=="idle"} onClick={()=>setPanel({kind:"confirm",offer:selected})}>Review authorization</button>}
           </details>
-          <details><summary>Payment methods</summary><p>Card acceptance, Apple Pay and Google Pay eligibility are unverified. Method changes are unavailable.</p></details>
-          <details><summary>Domains</summary>{domains}</details>
-          <details><summary>Payouts</summary><p>No verified payout schedule, destination or transfer history is available. Manage bank details directly with your provider.</p></details>
+          {import.meta.env.VITE_PAYMENT_TEST_DETAILS==="true"&&access&&!demo&&selected.id==="stripe"&&
+            selected.status==="CONNECTED"&&client?.settings.stripeTestDetails
+            ? <StripeTestDetails key={selected.revision} tenantId={tenantId} revision={selected.revision}
+                read={client.settings.stripeTestDetails}>{unavailableDetails}</StripeTestDetails>
+            : unavailableDetails}
           <details><summary>Diagnostics</summary>{checks}</details>
           <details><summary>Advanced</summary>
             <p>Disconnect unavailable. Active payments and dependencies cannot be verified here. Historical payments stay with their original provider.</p>

@@ -81,7 +81,7 @@ import {verifyOwnerSetup,type OwnerSetupApi} from './owner-setup';
 import {OperatingSettings, SaveOperatingSettings, ProviderSettingsRequest, ProviderSettingsState} from '@lumin/contracts';
 import type {OperatingSettingsApi} from './operating-settings';
 import type {ProviderSettingsApi} from './provider-settings';
-import {ChangeProcessor,PaymentProcessors,isProcessorHandoff} from '@lumin/contracts';
+import {ChangeProcessor,PaymentProcessors,isProcessorHandoff,StripeTestDetails} from '@lumin/contracts';
 import type {createPaymentProcessors} from './payment-processors';
 import {OwnerInventory, SaveOwnerInventory} from '@lumin/contracts';
 import type {OwnerInventoryApi} from './owner-inventory';
@@ -768,6 +768,21 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     if(!result.success||result.data.tenantId!==tenant||(date&&result.data.date!==date)||result.data.days!==span)
       throw new FlowError('INTERNAL_ERROR');
     send(res,200,{ok:true,data:result.data});return;
+   }
+   if(url.pathname==='/api/payment-test-details'){
+    res.setHeader('Cache-Control','private, no-store');
+    if(req.method!=='GET')throw new FlowError('NOT_AVAILABLE');
+    const input=url.searchParams.get('revision');
+    if(url.searchParams.size!==2||!input||!/^[1-9]\d{0,15}$/.test(input)||!Number.isSafeInteger(Number(input))||
+      req.headers['transfer-encoding']!==undefined||Number(req.headers['content-length']??0)!==0)
+      throw new FlowError('INVALID_REQUEST');
+    const tenant=Uuid.parse(url.searchParams.get('tenantId')).toLowerCase();
+    const read=options.paymentProcessors?.testDetails;
+    if(!read)throw new FlowError('UNSUPPORTED_CONFIG');
+    const details=StripeTestDetails.safeParse(await read(actor,tenant,Number(input)));
+    if(!details.success||details.data.tenantId!==tenant||details.data.revision!==Number(input)||
+       Math.abs(Date.now()-Date.parse(details.data.observedAt))>60000)throw new FlowError('INTERNAL_ERROR');
+    send(res,200,{ok:true,data:details.data});return;
    }
    if(url.pathname==='/api/operating-settings'||url.pathname==='/api/provider-settings'||url.pathname==='/api/owner-inventory'||url.pathname==='/api/payment-processors'){
     if(req.method!=='GET'&&req.method!=='POST')throw new FlowError('NOT_AVAILABLE');

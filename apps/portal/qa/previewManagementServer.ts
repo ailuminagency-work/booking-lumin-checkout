@@ -2,13 +2,16 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { createManagement } from "./paymentManagement";
+export {previewDetails} from "./previewDetails";
 
 export const endpoint = "/preview-api/payments";
 const cookie = "__Host-lumin-test";
 const ttl = 2 * 60 * 60 * 1000;
 const previewOrigin = "https://3000-6b1e189bff55cdda4a50c128--b-35f3487-44ec3e2f64c39556.imported.base44-preview.app";
 
-export function createPreviewManagement() {
+export function createPreviewManagement(draftOrigin?:string) {
+  if(draftOrigin&&!/^https:\/\/[a-f0-9]{24}--booking-lumin-portal-staging\.netlify\.app$/.test(draftOrigin))
+    throw Error('Invalid draft origin');
   const sessions = new Map<string, { nonce:string; expires:number; account:ReturnType<typeof createManagement> }>();
   return async (req:IncomingMessage, res:ServerResponse) => {
     const reply = (status:number, value:unknown) => {
@@ -19,7 +22,7 @@ export function createPreviewManagement() {
     if (req.url!==endpoint || req.headers["x-lumin-payments"]!=="demo-only" ||
         req.headers["x-lumin-preview"] || req.headers.authorization ||
         (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"]!=="same-origin") ||
-        (req.headers.origin && req.headers.origin!==previewOrigin)) return deny();
+        (req.headers.origin && req.headers.origin!==previewOrigin && req.headers.origin!==draftOrigin)) return deny();
     const now=Date.now();
     for(const [id,item] of sessions) if(item.expires<=now) sessions.delete(id);
     const key=req.headers.cookie?.split(/;\s*/).find(x=>x.startsWith(cookie+"="))?.slice(cookie.length+1);
@@ -34,7 +37,8 @@ export function createPreviewManagement() {
       }
       return reply(200,{nonce:session.nonce,state:session.account.read()});
     }
-    if(req.method!=="POST" || !session || req.headers.origin!==previewOrigin ||
+    if(req.method!=="POST" || !session || !req.headers.origin ||
+        (req.headers.origin!==previewOrigin&&req.headers.origin!==draftOrigin) ||
         req.headers["content-type"]!=="application/json" || req.headers["x-preview-nonce"]!==session.nonce) return deny();
     try {
       let body="";

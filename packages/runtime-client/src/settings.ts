@@ -1,4 +1,4 @@
-import {ChangeProcessor,isProcessorHandoff,PaymentProcessors} from '@lumin/contracts';
+import {ChangeProcessor,isProcessorHandoff,PaymentProcessors,StripeTestDetails} from '@lumin/contracts';
 import {OwnerPaymentConnections,derivePaymentConnectionHealth,OwnerInventory, SaveOwnerInventory, inventoryMatches} from '@lumin/contracts';
 import {MovePreview,OwnerOperations,PreviewOwnerMove,SaveOwnerOperation,operationMatches,ownerCommandBytes} from '@lumin/contracts';
 import {JourneyDocument,JourneyValidation,OwnerJourney,SaveJourney,matchesJourney} from '@lumin/workflow';
@@ -14,7 +14,7 @@ export class SettingsError extends Error {
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 type Actor={token?:string; generation:number};
-type Endpoint='payment-processors'|'payment-connections'|'operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate'|'website-adaptation'|'website-adaptation/discover'|'owner-operations'|'owner-operations/preview'|'owner-media'|'owner-media/content';
+type Endpoint='payment-processors'|'payment-connections'|'payment-test-details'|'operating-settings'|'provider-settings'|'owner-inventory'|'owner-calendar'|'owner-calendar/check'|'owner-journey'|'owner-journey/validate'|'website-adaptation'|'website-adaptation/discover'|'owner-operations'|'owner-operations/preview'|'owner-media'|'owner-media/content';
 
 // One authentication generation covers the entire operation, including the
 // independent read after a lost response. Never resume with a different token.
@@ -118,6 +118,15 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     read:(tenant:string)=>read(tenant),
     providers:(tenant:string)=>providers(tenant),
     paymentProcessors:(tenant:string)=>paymentProcessors(tenant),
+    async stripeTestDetails(tenant:string,revision:number):Promise<StripeTestDetails>{
+      if(!Number.isSafeInteger(revision)||revision<=0)throw new SettingsError('invalid');
+      const result=StripeTestDetails.safeParse(await call({...auth()},'payment-test-details',tenant,undefined,'&revision='+revision));
+      if(!result.success)throw new SettingsError('dependency');
+      const observed=Date.parse(result.data.observedAt);
+      if(result.data.revision!==revision||!Number.isFinite(observed)||Math.abs(Date.now()-observed)>=60000)
+        throw new SettingsError('stale');
+      return result.data;
+    },
     async changePaymentProcessor(tenant:string,input:ChangeProcessor):Promise<PaymentProcessors>{
       const actor={...auth()},change=ChangeProcessor.safeParse(input);
       if(!change.success)throw new SettingsError('invalid');

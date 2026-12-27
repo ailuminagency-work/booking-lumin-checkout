@@ -30,3 +30,4 @@ export type { StripePaymentProviderOptions, StripeDirectChargeSource, StripePaym
 export { createStripeConnectProvider, mapStripeAccountReason } from "./stripePaymentConnection";
 export type { StripeConnectProvider, StripeConnectProviderOptions } from "./stripePaymentConnection";
 export {createPaypalSandboxConnection} from './paypalSandboxConnection';
+export {createStripeTestInsights,type StripeInsights} from './stripeTestInsights';

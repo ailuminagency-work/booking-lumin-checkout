@@ -100,3 +100,4 @@ export * from './owner-calendar';
 export * from './owner-operations';
 export * from './assistant';
 export * from './payment-processors';
+export * from './stripe-test-details';

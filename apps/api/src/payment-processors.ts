@@ -1,13 +1,14 @@
 import {createHash} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
-import {createPaypalSandboxConnection,createStripeConnectProvider,type StripeConnectProvider} from '@lumin/adapters';
+import {createPaypalSandboxConnection,createStripeConnectProvider,createStripeTestInsights,type StripeConnectProvider} from '@lumin/adapters';
 import {
   ChangeProcessor,ConnectionHandoff,isProcessorHandoff,PaymentConnectionSnapshot,PaymentProcessors,
-  ProcessorId,TenantId,type PaymentConnectionProvider,type ProviderSettingsStatus,
+  ProcessorId,TenantId,StripeTestDetails,type PaymentConnectionProvider,type ProviderSettingsStatus,
 } from '@lumin/contracts';
 import {FlowError} from './repository';
 
-type Gateways={stripe?:StripeConnectProvider;paypal?:PaymentConnectionProvider};
+type Gateways={stripe?:StripeConnectProvider;paypal?:PaymentConnectionProvider;
+  testInsights?:ReturnType<typeof createStripeTestInsights>};
 type Item=PaymentProcessors['processors'][number];
 type RecordState={item:Item;handoff:string|null;account:string|null;pending:boolean};
 type State={snapshot:PaymentProcessors;records:Map<ProcessorId,RecordState>};
@@ -28,6 +29,9 @@ export function sandboxProcessors(env:NodeJS.ProcessEnv,origins:readonly string[
   if(key&&/^sk_test_[A-Za-z0-9]{12,}$/.test(key)&&country&&/^[A-Z]{2}$/.test(country)){
     gateways.stripe=createStripeConnectProvider({secretKey:key,country,
       fetchImpl:(url,init)=>fetch(url,{...init,redirect:'error',signal:AbortSignal.timeout(4000)})});
+    if(env.BOOKING_LUMIN_STRIPE_TEST_DETAILS==='1'){
+      gateways.testInsights=createStripeTestInsights(key,fetch);
+    }
   }
   const clientId=env.PAYPAL_SANDBOX_CLIENT_ID,secret=env.PAYPAL_SANDBOX_SECRET,
     partnerId=env.PAYPAL_SANDBOX_PARTNER_ID,attributionId=env.PAYPAL_SANDBOX_ATTRIBUTION_ID;
@@ -136,8 +140,36 @@ export function createPaymentProcessors(pool:Pool,options:{gateways:Gateways;ret
     }
     return after.snapshot;
   }
+  // Explicit owner read. Never persist provider observations or hold a database
+  // transaction across a network call. Recheck membership and binding on return.
+  async function testDetails(actor:string,tenant:string,revision:number):Promise<StripeTestDetails>{
+    const {stripe,testInsights}=gateways;
+    if(!testInsights||!stripe)throw new FlowError('UNSUPPORTED_CONFIG');
+    const binding=()=>authorized(actor,tenant,undefined,async db=>{
+      const record=(await state(db,actor,tenant)).records.get('stripe');
+      if(record?.item.status!=='CONNECTED'||record.item.revision!==revision||
+        !record.account||!record.handoff||record.pending||accountFrom(record.handoff)!==record.account)
+        throw new FlowError('CONFLICT');
+      return {account:record.account,handoff:record.handoff};
+    });
+    const before=await binding();
+    let details:StripeTestDetails;
+    try{
+      const current=PaymentConnectionSnapshot.parse(await stripe.resolveConnection(before.account));
+      if(current.provider!=='stripe_connect'||current.accountId!==before.account||current.blockedReason||
+        !current.chargesEnabled||!current.payoutsEnabled||!current.onboardingComplete||
+        Math.abs(Date.now()-Date.parse(current.observedAt))>60000)throw new FlowError('NOT_AVAILABLE');
+      const observedAt=new Date().toISOString();
+      const result=await testInsights(before.account);
+      details=StripeTestDetails.parse({...result,tenantId:tenant,mode:'SANDBOX',provider:'stripe',revision,observedAt});
+    }catch{throw new FlowError('NOT_AVAILABLE');}
+    const after=await binding();
+    if(before.account!==after.account||before.handoff!==after.handoff)throw new FlowError('CONFLICT');
+    return details;
+  }
   return {
     read,
+    ...(gateways.testInsights?{testDetails}:{}),
     async write(actor:string,tenant:string,cmd:ChangeProcessor):Promise<PaymentProcessors>{
       if(!ChangeProcessor.safeParse(cmd).success)throw new FlowError('INVALID_REQUEST');
       const {id,revision,action}=cmd;
