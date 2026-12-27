@@ -185,14 +185,8 @@ async function main(): Promise<void> {
   const readMigrationAttestation = createMigrationAttestationReader(pool);
   const migrationAttestationHandler = createMigrationAttestationHandler({
     environment: process.env.BOOKING_LUMIN_ENV,
-    verifyIdentity: async token => {
-      try {
-        const evidence = await verifyIdentity(`Bearer ${token}`);
-        return evidence ? { userId: evidence.userId } : null;
-      } catch {
-        return null;
-      }
-    },
+    // The handler extracts the raw token and maps verifier failures to 401.
+    verifyIdentity,
     read: readMigrationAttestation,
     onFailure: () => console.warn(JSON.stringify({ event: "migration_attestation_failed", category: "schema_unavailable" })),
   });

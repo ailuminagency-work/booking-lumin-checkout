@@ -111,6 +111,31 @@ describe('production host runtime', () => {
     expect(runtime.output()).not.toContain(secretSentinel);
   }, 20000);
 
+  it('verifies the staging migration bearer once before attempting the database read', async () => {
+    const segment = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const user = '11111111-1111-4111-8111-111111111111';
+    const claims = segment({
+      iss: 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co/auth/v1', aud: 'authenticated',
+      sub: user, is_anonymous: false, session_id: '22222222-2222-4222-8222-222222222222',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    const token = [segment({ alg: 'HS256' }), claims, Buffer.from('fixture').toString('base64url')].join('.');
+    const runtime = await startHostRuntime({
+      NODE_OPTIONS: '--import=./test/fixtures/staging-auth.mjs',
+      TEST_AUTH_USER: user, TEST_AUTH_TOKEN: token,
+    });
+    const check = (credential: string) => fetch(`${runtime.base}/api/staging/readiness/migration`, {
+      headers: { Authorization: `Bearer ${credential}` },
+    });
+    expect((await check(`Bearer ${token}`)).status).toBe(401);
+    expect((await check(token + 'AA')).status).toBe(401);
+    // The real verifier accepted the synthetic user. Only the unavailable fixture DB should fail.
+    const result = await check(token);
+    expect(result.status).toBe(503);
+    expect(await result.json()).toEqual({ status: 'unready', reason: 'migration_attestation_unavailable' });
+    expect(runtime.output()).not.toContain(token);
+  }, 20000);
+
   const assistantStatus = async (base: string) =>
     (await fetch(`${base}/api/assistant?tenantId=b0000000-0000-4000-8000-000000000001`, { headers: { Origin: 'https://portal.example.test' } })).status;
 
