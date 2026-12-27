@@ -119,7 +119,10 @@ function PaidSimpleDraftEditor({guided,guidedUrl,client,tenantId,services,catalo
   const flowId=state.phase==='ready'?crypto.randomUUID():state.flowId,expectedRevision=revision??0,at=generation.current;
   inFlight.current=true;setSnapshot({...editor,state:{phase:'saving',flowId},fields:{...fields,flowId},notice:'',error:''});
   try{const input={serviceId:fields.serviceId,name:fields.name.trim(),presentation:{...fields.presentation},expectedRevision};const promise=fields.schemaVersion===3?client.savePaidSimpleConditionalDraft(tenantId,flowId,{...input,schemaVersion:3,customerFields:fields.customerFields.map(field=>({...field,...(field.when?{when:{...field.when}}:{})}))}):fields.schemaVersion===2?client.savePaidSimpleCustomerFieldDraft(tenantId,flowId,{...input,schemaVersion:2,customerFields:fields.customerFields.map(field=>({...field}))}):client.savePaidSimpleDraft(tenantId,flowId,input);onPublicationChange();const receipt=await promise;if(at===generation.current)setSnapshot({...editor,designFlowId:flowId,state:client.paidSimpleDraftState(tenantId),fields:{...fields,flowId,name:fields.name.trim()},notice:`Draft revision ${receipt.revision} saved. This draft is not published.`,error:''});}
-  catch(error){if(at===generation.current){const next=client.paidSimpleDraftState(tenantId);const retainedId=next.phase!=='ready'?next.flowId:state.phase==='ready'&&error instanceof PaidSimpleDraftError&&(error.delivery==='rejected'||error.delivery==='not_sent')?'':flowId;setSnapshot({...editor,state:next,fields:{...fields,flowId:retainedId},notice:'',error:error instanceof PaidSimpleDraftError?error.message:'Draft save status is unverified. Load this same draft before saving again.'});}}
+  catch(error){if(at===generation.current){const next=client.paidSimpleDraftState(tenantId);const retainedId=next.phase!=='ready'?next.flowId:state.phase==='ready'&&error instanceof PaidSimpleDraftError&&(error.delivery==='rejected'||error.delivery==='not_sent')?'':flowId;// A lost reply still belongs to the id we generated. Reading that same
+   // draft must preserve the unsaved styling, without lending it to a different form.
+   const recoveringFirstSave=state.phase==='ready'&&next.phase==='unverified'&&next.flowId===flowId;
+   setSnapshot({...editor,designFlowId:recoveringFirstSave?flowId:editor.designFlowId,state:next,fields:{...fields,flowId:retainedId},notice:'',error:error instanceof PaidSimpleDraftError?error.message:'Draft save status is unverified. Load this same draft before saving again.'});}}
   finally{if(at===generation.current){inFlight.current=false;onPublicationChange();}}
  }
  async function load(selectedFlowId=fields.flowId){
@@ -147,7 +150,7 @@ function PaidSimpleDraftEditor({guided,guidedUrl,client,tenantId,services,catalo
   finally{if(at===generation.current){inFlight.current=false;onPublicationChange();}}
  }
  const simple=guided&&fields.schemaVersion===1;
- const studio=useBookingStyle({client,tenantId,flowId:editor.designFlowId??'',creating:state.phase==='saved',revision:simple?revision:undefined});
+ const studio=useBookingStyle({client,tenantId,flowId:editor.designFlowId??'',creating:state.phase==='saved'||state.phase==='unverified',revision:simple?revision:undefined});
  const canvas=simple?<GuidedCanvas studio={studio} name={fields.name} presentation={fields.presentation}
    service={services.find(item=>item.id===fields.serviceId)} loading={catalogLoading}/>:undefined;
  const matchingInstall=simple&&pristine&&verifiedLoaded&&studio.available&&!publicationLocked&&!legacyLocked&&

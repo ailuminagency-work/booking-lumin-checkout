@@ -46,6 +46,37 @@ it('previews all six stages with the service, order and styling, without sending
  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+it('keeps the new style through a lost save reply and same-draft recovery',async()=>{
+ let generated='';
+ const client=createRuntimeClient({url:'https://example.supabase.co',publishableKey:'sb_publishable_synthetic',tenantId:tenant,bookingApiOrigin:'https://api.example.test'},async (input,init)=>{
+   const path=new URL(String(input)).pathname;
+   if(path.includes('token'))return json({access_token:'synthetic'});
+   if(path.includes('/auth/'))return json({id:flowId});
+   if(path.endsWith('/booking_form_design'))return json({tenantId:tenant,flowId:generated,draftRevision:1,revision:0,design:null});
+   if(path.endsWith('/draft')&&init?.method==='POST'){
+     generated=path.split('/').at(-2)!;
+     throw Error('lost reply');
+   }
+   if(path.endsWith('/'+generated+'/draft'))return json({ok:true,data:{flowId:generated,revision:1,serviceId,name:'Private trip',presentation:{accentColor:'#4f46e5',layout:'stacked'}}});
+   throw Error('Unexpected request');
+ });
+ await client.signIn('owner@example.test','fixture');
+ render(<PaidSimplePublisher guided client={client} tenantId={tenant} role="BUSINESS_OWNER" services={[service]} staging/>);
+ fireEvent.change(screen.getByLabelText('Draft simple service'),{target:{value:serviceId}});
+ fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Private trip'}});
+ tab('Design');
+ pick('Card style','Plain');
+ fireEvent.click(button('Save draft'));
+ await screen.findByText(/Draft writes are locked/);
+ expect(button('Save step design')).toBeDisabled();
+ expect(button('Plain')).toHaveAttribute('aria-pressed','true');
+ fireEvent.click(button('Load draft'));
+ await screen.findByText(/Current draft revision 1 loaded/);
+ await waitFor(()=>expect(button('Save step design')).toBeEnabled());
+ expect(button('Plain')).toHaveAttribute('aria-pressed','true');
+ expect(screen.getByText('Unsaved step design')).toBeVisible();
+});
+
 it.each([true,false])('keeps unsaved design only when creating, never on opening another draft (creating=%s)',async creating=>{
  const client={formDesign:vi.fn(async()=>({revision:0,design:null}))};
  function Harness({id,revision}:{id:string;revision?:number}){
