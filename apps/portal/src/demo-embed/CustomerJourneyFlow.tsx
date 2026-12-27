@@ -335,15 +335,35 @@ export function CustomerJourneyFlow({ serviceId }: { serviceId?: string }) {
             service={cardForJourney(embed, document)}
             date={answers.date}
             actionLabel="Book now"
+            restored={selection}
             onAction={(nextSelection) => {
               const seeded = seededCardAnswers(portal, document, nextSelection);
+              const card = cardForJourney(embed, document);
+              const catalogLater = document.steps.some((row) => row.kind === "catalog");
+              const addonsLater = document.steps.some((row) => row.kind === "addons");
+              const nextText = { ...answers.text };
+              for (const question of card.draft.questions) {
+                if (question.kind !== "text" || !question.name.trim()) continue;
+                const value = nextSelection.textAnswers?.[question.id]?.trim() ?? "";
+                if (value) nextText[question.id] = nextSelection.textAnswers![question.id]!;
+                else delete nextText[question.id];
+              }
+              const nextChoices = { ...answers.choices };
+              if (!catalogLater) {
+                for (const question of card.draft.questions) {
+                  if (question.kind === "text" || !question.name.trim()) continue;
+                  const ids = nextSelection.choiceAnswers?.[question.id] ?? [];
+                  if (ids.length) nextChoices[question.id] = ids;
+                  else delete nextChoices[question.id];
+                }
+              }
               setSelection(nextSelection);
               setAnswers({
                 ...answers,
-                text: { ...answers.text, ...seeded.text },
-                choices: { ...answers.choices, ...seeded.choices },
-                addons: seeded.addons.length ? seeded.addons : answers.addons,
-                items: { ...answers.items, ...seeded.items },
+                text: nextText,
+                choices: catalogLater ? answers.choices : nextChoices,
+                addons: addonsLater ? answers.addons : [...(nextSelection.addonIds ?? [])],
+                items: { ...seeded.items },
               });
               setError("");
               const upcoming = steps[index + 1];

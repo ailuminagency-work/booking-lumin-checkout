@@ -111,6 +111,39 @@ function initialSelection(draft: EmbedDraft): Record<string, number> {
   return { [first.id]: 1 };
 }
 
+function restoredCardState(draft: EmbedDraft, restored: ServiceCardSelection | null | undefined): CardState {
+  if (!restored) {
+    return {
+      selected: initialSelection(draft),
+      addonOn: {},
+      addonQty: {},
+      answersOn: {},
+      textAnswers: {},
+      ownPrice: {},
+      notes: "",
+      photoName: "",
+    };
+  }
+  const selected: Record<string, number> = {};
+  for (const id of restored.optionIds?.length ? restored.optionIds : [restored.option.id]) selected[id] = 1;
+  const addonOn: Record<string, boolean> = {};
+  for (const id of restored.addonIds ?? []) addonOn[id] = true;
+  const answersOn: Record<string, boolean> = {};
+  for (const ids of Object.values(restored.choiceAnswers ?? {})) {
+    for (const id of ids) answersOn[id] = true;
+  }
+  return {
+    selected,
+    addonOn,
+    addonQty: {},
+    answersOn,
+    textAnswers: { ...(restored.textAnswers ?? {}) },
+    ownPrice: {},
+    notes: restored.notes,
+    photoName: restored.photoName,
+  };
+}
+
 export function BookingEmbedFrame({
   step,
   journeyStep,
@@ -158,6 +191,7 @@ export function BookingEmbedCard({
   actionLabel,
   extraBlocked = false,
   beforeAction,
+  restored,
   onAction,
 }: {
   service: SavedEmbedService;
@@ -166,20 +200,12 @@ export function BookingEmbedCard({
   actionLabel?: string;
   extraBlocked?: boolean;
   beforeAction?: ReactNode;
+  restored?: ServiceCardSelection | null;
   onAction?: (selection: ServiceCardSelection) => void;
 }) {
   const draft = service.draft;
   const base = draft.groups[0]!;
-  const [state, setState] = useState<CardState>(() => ({
-    selected: initialSelection(draft),
-    addonOn: {},
-    addonQty: {},
-    answersOn: {},
-    textAnswers: {},
-    ownPrice: {},
-    notes: "",
-    photoName: "",
-  }));
+  const [state, setState] = useState<CardState>(() => restoredCardState(draft, restored));
 
   const visibleBase = base.items.filter((item) => {
     if (!item.name.trim() || item.state === "hidden") return false;

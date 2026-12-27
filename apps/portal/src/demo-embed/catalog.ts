@@ -386,11 +386,6 @@ export function bookingsOnDay(serviceId: string, date: string, exceptId?: string
   });
 }
 
-function bookingCoversDay(booking: EmbedBooking, date: string): boolean {
-  const end = booking.returnDate && booking.returnDate >= booking.date ? booking.returnDate : booking.date;
-  return booking.date <= date && date <= end;
-}
-
 export function getEmbedBooking(id: string): EmbedBooking | null {
   return listEmbedBookings().find((row) => row.id === id) ?? null;
 }
@@ -416,8 +411,9 @@ function bookedOnDay(service: SavedEmbedService, date: string, exceptId?: string
   const local = bookingsOnDay(service.id, date, exceptId).length;
   let remembered = readDemoDailyShare().booked[`${service.id}:${date}`] ?? 0;
   const own = exceptId ? getEmbedBooking(exceptId) : null;
-  // A hold already counted for this booking must not block that same customer from paying.
-  if (own && bookingHoldsDay(own) && bookingCoversDay(own, date)) remembered = Math.max(0, remembered - 1);
+  // The shared cookie is incremented only on the start day. Later vacation days
+  // must keep another booking that exists only in that cookie.
+  if (own && bookingHoldsDay(own) && own.date === date) remembered = Math.max(0, remembered - 1);
   return Math.max(local, remembered);
 }
 

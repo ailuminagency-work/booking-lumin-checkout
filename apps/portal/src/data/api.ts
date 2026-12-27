@@ -37,7 +37,7 @@ import { DAY_MS, appStore } from "./mockTenant";
 import { publishDemoDailyLimit, readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking } from "../demo-onboarding/dailyAvailabilityShare";
 import { journeyBookingCountedInShare, journeyBookingsOnDay, rememberDemoBookingEvents, syncJourneyBooking } from "../demo-onboarding/demoJourney";
 import { rememberDemoPanelBooking, syncDemoPanelBooking } from "../demo-onboarding/demoPanelBookings";
-import { calendarDaysInclusive, embedBookingReferences, embedBookingsHoldingDay, getEmbedBooking, syncEmbedBookingState } from "../demo-embed/catalog";
+import { bookingsOnDay, calendarDaysInclusive, embedBookingReferences, getEmbedBooking, syncEmbedBookingState } from "../demo-embed/catalog";
 
 interface TenantScoped {
   tenantId: string;
@@ -261,12 +261,14 @@ export function journeyDayIsFull(
       !journeyIds.has(booking.id) &&
       !embedRefs.has(booking.reference),
   ).length;
-  const embedHeld = embedBookingsHoldingDay(serviceId, day, exceptId);
+  const journeyRefs = new Set(journey.map((row) => row.reference));
+  // A restored customer booking is already a journey record. Count that reservation once.
+  const embedHeld = bookingsOnDay(serviceId, day, exceptId).filter((row) => !journeyRefs.has(row.id)).length;
   let shared = readDemoDailyShare().booked[`${serviceId}:${day}`] ?? 0;
   const ownEmbed = exceptId ? getEmbedBooking(exceptId) : null;
-  if (ownEmbed && ownEmbed.serviceId === serviceId) {
-    const end = ownEmbed.returnDate && ownEmbed.returnDate >= ownEmbed.date ? ownEmbed.returnDate : ownEmbed.date;
-    if (ownEmbed.date <= day && day <= end) shared = Math.max(0, shared - 1);
+  // The hold counts the shared cookie only on its start day.
+  if (ownEmbed && ownEmbed.serviceId === serviceId && ownEmbed.date === day) {
+    shared = Math.max(0, shared - 1);
   }
   const countedInShare = journey.filter((row) => row.dailyCounted).length;
   const checkoutOnly = Math.max(0, shared - countedInShare - embedHeld);
