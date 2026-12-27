@@ -66,6 +66,16 @@ describe("unpublished portal preview bridge",()=>{
     }
   });
 
+  it("translates only the exact partitioned Base44 sample cookie to the strict draft cookie",async()=>{
+    const upstream=cookie+"; Path=/; HttpOnly; Max-Age=7200; SameSite=None; Secure; Partitioned";
+    ok(read,{"set-cookie":upstream});
+    expect((await handle(get(),context)).headers.getSetCookie()).toEqual([issued]);
+    for(const unsafe of [upstream+"; Domain=example.test",upstream.replace("; Secure",""),upstream.replace("7200","10800")]){
+      ok(read,{"set-cookie":unsafe});
+      expect((await handle(get(),context)).status).toBe(502);
+    }
+  });
+
   it("reissues the sample cookie only on a test GET and does not relay unrelated headers",async()=>{
     const response=Response.json(read,{headers:{"x-lumin-revision":revision,"x-lumin-mode":"demo","set-cookie":issued,"x-extra":"private"}});
     response.headers.append("set-cookie","other=unrelated");

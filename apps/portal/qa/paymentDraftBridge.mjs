@@ -5,6 +5,9 @@ const backend = "https://3000-6b1e189bff55cdda4a50c128--b-35f3487-44ec3e2f64c395
 const revision = "__BUILD_REVISION__";
 const session = "__Host-lumin-test=";
 const attributes = "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=7200";
+// The Base44 development proxy partitions the upstream cookie for its embedded editor.
+// Only accept the two known forms. On Netlify always issue the stricter first-party form.
+const partitioned = "; Path=/; HttpOnly; Max-Age=7200; SameSite=None; Secure; Partitioned";
 const uuid = value => typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const counter = value => Number.isSafeInteger(value) && value >= 0;
@@ -108,7 +111,7 @@ export default async function bridge(request, context) {
       if (issued.length > 1) return reject(502);
       if (issued.length) {
         const id = issued[0].slice(session.length).split(";")[0];
-        if (!uuid(id) || issued[0] !== session + id + attributes) return reject(502);
+        if (!uuid(id) || ![attributes,partitioned].some(suffix=>issued[0]===session+id+suffix)) return reject(502);
         result.set("set-cookie",session + id + attributes);
       }
     }
