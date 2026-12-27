@@ -20,4 +20,4 @@ do $$ begin
     where id='66000000-0000-4000-8000-000000000003'
       and tenant_id='66000000-0000-4000-8000-000000000002' and name='Pilot fixture';
   if not found then raise exception 'CI catalog fixture was not cleared'; end if;
-end $;
+end $$;
