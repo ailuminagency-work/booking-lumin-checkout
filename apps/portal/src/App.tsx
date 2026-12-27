@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { Component, lazy, Suspense } from "react";
+import { Component, lazy, Suspense, useEffect } from "react";
 const FlowPortal = lazy(() => import("./flows/FlowPortal").then(module => ({ default: module.FlowPortal })));
 const ModeOwnerPortal = lazy(() => import("./flows/ModeOwnerPortal").then(module => ({ default: module.ModeOwnerPortal })));
 const ConnectedPortal = lazy(() => import("./connected/ConnectedPortal").then(module => ({ default: module.ConnectedPortal })));
@@ -10,7 +10,7 @@ import { CustomerEmbedPage } from "./pages/CustomerEmbed";
 import { LegacyRedirects } from "./components/LegacyRedirects";
 import { DemoPortal } from "./demo-onboarding/DemoPortal";
 import { readPublicRuntimeConfig } from "@lumin/runtime-client";
-import { editorRuntime, isBase44Staging } from "./base44-staging";
+import { isBase44Staging, needsPortalHandoff, portalDestination } from "./base44-staging";
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -49,36 +49,33 @@ export function PortalModeLoading({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PortalStart label="Loading portal…" />}>{children}</Suspense>;
 }
 
+// An embedded editor cannot initiate Google login or frame the private portal.
+// A top-level alias replaces itself so Back never bounces between two logins.
+function OwnerPortalEntry({path}: {path: string}) {
+  const destination = portalDestination(path);
+  useEffect(() => {
+    if (window.top === window.self) window.location.replace(destination);
+  }, [destination]);
+  return <main className="lumin-start"><strong>Booking Lumin</strong>
+    <a className="btn btn-primary" href={destination} target="_blank" rel="noopener noreferrer">Open business portal ↗</a>
+  </main>;
+}
+
 /** Shared route context; mode determines data access, never a fallback to demo. */
 export function PortalApplication() {
   const location = useLocation();
   const preview = import.meta.env.DEV && isBase44Staging(window.location.origin);
+  if (preview) return <OwnerPortalEntry path={location.pathname} />;
   let runtime: ReturnType<typeof readPublicRuntimeConfig>;
-  try { runtime = readPublicRuntimeConfig(import.meta.env.DEV && preview ? editorRuntime() : import.meta.env); }
+  try { runtime = readPublicRuntimeConfig(import.meta.env); }
   catch { return <main className="error-screen" role="alert"><h1>Portal unavailable</h1><p>Connected configuration is invalid. No business activity is shown.</p></main>; }
   const explicitDemo = runtime.environment === "demo" && runtime.mode === "demo"
     && import.meta.env.VITE_RUNTIME_ENV === "demo" && import.meta.env.VITE_RUNTIME_MODE === "demo";
   if (!explicitDemo && runtime.mode !== "supabase" && import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS !== "true" && import.meta.env.VITE_FLOW_LOCAL_HARNESS !== "true") {
     return <main className="error-screen" role="alert"><h1>Portal unavailable</h1><p>Connected configuration is missing. No business activity is shown.</p></main>;
   }
-  // Retired preview links may contain browser draft IDs. Never carry those
-  // identities into the connected Portal or relay preview query parameters.
-  if (preview && /^\/portal-preview(?:\/|$)/.test(location.pathname)) {
-    return <Navigate replace to="/" />;
-  }
-  if (preview) {
-    // This staging release serves the connected service list and Booking Form.
-    // Never interpret IDs from the retired editor as persisted business records.
-    if (/^\/booking-journey\/?$/.test(location.pathname)) return <Navigate replace to="/embed" />;
-    if (/^\/services\/.+/.test(location.pathname) || /^\/resources(?:\/|$)/.test(location.pathname)) {
-      return <Navigate replace to="/services" />;
-    }
-    // OAuth starts and finishes on Railway. Never exchange a callback in Base44.
-    const query = new URLSearchParams(location.search);
-    if (['code','error','state','booking_lumin_google_oauth_state','_preview_token'].some(key => query.has(key))
-      || /(?:^#|&)(?:access_token|refresh_token)=/.test(location.hash)) {
-      return <Navigate replace to={location.pathname} />;
-    }
+  if (runtime.mode === 'supabase' && needsPortalHandoff(window.location.origin, runtime.environment, runtime.supabaseUrl)) {
+    return <OwnerPortalEntry path={location.pathname} />;
   }
   return <><LegacyRedirects />{import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS === "true" ? <ModeOwnerPortal ownerApiUrl={import.meta.env.VITE_MODE_OWNER_API_URL ?? ""} draftApiUrl={import.meta.env.VITE_MODE_OWNER_DRAFT_API_URL ?? ""} /> : import.meta.env.VITE_FLOW_LOCAL_HARNESS === "true" ? <FlowPortal apiUrl={runtime.flowApiOrigin ?? ""} /> : runtime.mode === "supabase" ?
     <ConnectedPortal config={{
@@ -86,7 +83,7 @@ export function PortalApplication() {
       publishableKey: runtime.supabasePublishableKey,
       tenantId: runtime.tenantId,
       bookingApiOrigin: runtime.flowApiOrigin,
-    }} staging={runtime.environment === 'staging'} editor={preview} /> : <DemoWorkspace />}</>;
+    }} staging={runtime.environment === 'staging'} /> : <DemoWorkspace />}</>;
 }
 
 function DemoWorkspace() {

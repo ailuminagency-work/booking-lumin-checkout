@@ -1,0 +1,22 @@
+import { portalSession } from '../../../../scripts/portal-session.mjs';
+
+export const config = { path: '/_portal/session' };
+const staging = new URL('https://booking-lumin-portal-staging.netlify.app');
+
+export default async function handler(request) {
+  if (request.url !== staging.origin + config.path) {
+    return new Response(null, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
+  if (request.method !== 'POST') {
+    return new Response(null, { status: 405, headers: { Allow: 'POST', 'Cache-Control': 'no-store' } });
+  }
+  const { headers } = request;
+  const result = portalSession({
+    host: staging.host,
+    origin: headers.get('origin'),
+    site: headers.get('sec-fetch-site'),
+    action: headers.get('x-portal-session'),
+    cookie: headers.get('cookie') ?? '',
+  });
+  return new Response(result.body, { status: result.status, headers: result.headers });
+}

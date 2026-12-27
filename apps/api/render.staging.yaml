@@ -24,6 +24,10 @@ services:
         value: /opt/render/project/src/apps/api/certs/supabase-root.crt
       - key: PORT
         value: "8080"
+      # Optional in staging. Leave unset for socket-only accounting unless
+      # ingress CIDRs and X-Forwarded-For handling have both been verified.
+      - key: BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL

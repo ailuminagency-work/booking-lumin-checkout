@@ -1,4 +1,6 @@
 import {describe,it,expect} from 'vitest';
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {rateAddressReader} from './proxy-address';
 import {createFlowHttpServer} from './http';
 
@@ -37,4 +39,42 @@ describe('trusted reverse proxy accounting',()=>{
       expect(await get('198.51.100.4')).toBe(200);
     }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
   });
+});
+
+describe('Render ingress configuration',()=>{
+  const api=new URL('../',import.meta.url);
+  const check=['--import','tsx','scripts/check-render-proxy.mjs'];
+  function preflight(mode:string,networks?:string){
+    const env:NodeJS.ProcessEnv={...process.env,BOOKING_LUMIN_ENV:mode};
+    if(networks===undefined)delete env.BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS;
+    else env.BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS=networks;
+    const result=spawnSync(process.execPath,check,{cwd:api,env,encoding:'utf8',windowsHide:true,timeout:8000});
+    expect(result.error).toBeUndefined();
+    return result;
+  }
+  it('declares operator-supplied ingress CIDRs on both services and gates only the production build',()=>{
+    const production=readFileSync(new URL('render.yaml',api),'utf8');
+    const staging=readFileSync(new URL('render.staging.yaml',api),'utf8');
+    for(const source of [production,staging]){
+      expect(source.match(/- key: BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS/g)).toHaveLength(1);
+      expect(source).toMatch(/- key: BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS\r?\n        sync: false/);
+    }
+    expect(production).toMatch(/- key: BOOKING_LUMIN_ENV\r?\n        value: production/);
+    expect(production.split(/\r?\n/).find(line=>line.includes('buildCommand:'))).toContain('npm run build && node '+check.join(' '));
+    expect(staging).not.toContain('check-render-proxy');
+  });
+  it.each([undefined,'  ','bad-input','0.0.0.0/0','::/0','192.0.2.0/24,'])('blocks production with missing or invalid ingress %s',value=>{
+    const result=preflight('production',value);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS');
+    if(value?.trim())expect(result.stdout+result.stderr).not.toContain(value);
+  },10000);
+  it('accepts an explicit list of IPv4 and IPv6 networks',()=>{
+    const result=preflight('production','192.0.2.0/24,2001:db8::1/128');
+    expect(result.status,result.stderr).toBe(0);
+  },10000);
+  it('leaves staging with no configured CIDRs operational',()=>{
+    const result=preflight('staging');
+    expect(result.status,result.stderr).toBe(0);
+  },10000);
 });

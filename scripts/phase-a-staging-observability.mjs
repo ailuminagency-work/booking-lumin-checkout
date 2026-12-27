@@ -2,7 +2,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {activeMigrationHead} from './phase-a-hosted-readiness.mjs';
 
 const target='https://booking-lumin-api-staging.onrender.com';
-const owner='https://booking-lumin-portal-staging-staging.up.railway.app';
+const owner='https://booking-lumin-portal-staging.netlify.app';
 const foreign='https://observability-foreign.example.test';
 const spoof='00000000-0000-4000-8000-000000000001';
 const queryCanary='lumin_observability_query_canary',headerCanary='lumin_observability_header_canary';

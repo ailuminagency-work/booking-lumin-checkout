@@ -13,8 +13,8 @@ services:
     runtime: node
     plan: starter
     rootDir: apps/api
-    # Install the whole workspace so @lumin/* path deps resolve, then build (no-op).
-    buildCommand: npm ci --prefix ../.. && npm run build
+    # Reject an unconfigured production proxy before replacing a running service.
+    buildCommand: npm ci --prefix ../.. && npm run build && node --import tsx scripts/check-render-proxy.mjs
     startCommand: npm run start
     healthCheckPath: /health
     autoDeploy: false
@@ -23,6 +23,10 @@ services:
         value: production
       - key: PORT
         value: "8080"
+      # Existing services must set this separately. Supply only verified ingress
+      # CIDRs whose proxies append the observed client to X-Forwarded-For.
+      - key: BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS
+        sync: false
       # ---- Secrets: NAMES ONLY. Set values in the Render dashboard. ----
       - key: DATABASE_URL # Postgres connection string (role may `set role service_role`)
         sync: false

@@ -2,10 +2,16 @@
   command = "npm run build --workspace @lumin/portal"
   publish = "apps/portal/dist"
 
+[functions]
+  directory = "apps/portal/netlify/functions"
+  node_bundler = "esbuild"
+
 [build.environment]
   NODE_VERSION = "20"
   VITE_RUNTIME_ENV = "staging"
   VITE_RUNTIME_MODE = "supabase"
+  VITE_PORTAL_RESUME_STAGING = "true"
+  VITE_STAGING_SAVED_CONNECTIONS = "true"
   VITE_CUSTOMER_FIELD_PUBLICATION_STAGING = "true"
   VITE_CONDITIONAL_CUSTOMER_FIELD_PUBLICATION_STAGING = "true"
   VITE_API_ORIGIN = "https://booking-lumin-api-staging.onrender.com"

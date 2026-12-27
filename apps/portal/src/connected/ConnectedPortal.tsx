@@ -20,6 +20,7 @@ import {ConnectedSettings} from './ConnectedSettings';
 import {OperatingSettingsPage} from './OperatingSettingsPage';
 import {OwnerOperationsPage} from './OwnerOperationsPage';
 import {createVerifier} from './connection-proof';
+import {stagingPortal} from '../base44-staging';
 import {ConnectedSignIn} from './ConnectedSignIn';
 import {PortalStart} from '../components/PortalStart';
 import {ConnectedServiceCatalog} from './ConnectedServiceCatalog';
@@ -55,15 +56,33 @@ function readByDeadline<T>(request:Promise<T>,onSettled:()=>void,onTimeout?:()=>
  });
 }
 const googleOAuthStateKey='booking-lumin-google-oauth-state',googleOAuthVerifierKey='booking-lumin-google-oauth-verifier',googleOAuthRedirectStateParam='booking_lumin_google_oauth_state';
-function readGoogleOAuthValue(key:string):string|null{
- try{return sessionStorage.getItem(key)??localStorage.getItem(key)}catch{
-  try{return localStorage.getItem(key)}catch{return null}
+const oauthStores=['sessionStorage','localStorage'] as const;
+// Keep each proof and state together. Never pair one tab's state with a
+// different tab's verifier when one of the stores is blocked or incomplete.
+function takeGoogleBinding(state:string|null){
+ if(!state)return null;
+ let proof:string|null=null;
+ for(const name of oauthStores){
+  try{
+   const storage=window[name];
+   if(storage.getItem(googleOAuthStateKey)!==state)continue;
+   proof??=storage.getItem(googleOAuthVerifierKey);
+   storage.removeItem(googleOAuthStateKey);storage.removeItem(googleOAuthVerifierKey);
+  }catch{/* Storage may be unavailable in this browser. */}
  }
+ return proof;
 }
-function writeGoogleOAuthValue(key:string,value:string):void{
+function saveGoogleBinding(state:string,verifier:string){
  let wrote=false;
- try{sessionStorage.setItem(key,value);wrote=true}catch{}
- try{localStorage.setItem(key,value);wrote=true}catch{}
+ for(const name of oauthStores){
+  try{
+   const storage=window[name];
+   storage.removeItem(googleOAuthStateKey);
+   storage.setItem(googleOAuthVerifierKey,verifier);
+   storage.setItem(googleOAuthStateKey,state);
+   wrote=true;
+  }catch{/* The other store may still work. */}
+ }
  if(!wrote)throw Error('OAuth storage unavailable.');
 }
 function removeGoogleOAuthValue(key:string):void{
@@ -79,18 +98,19 @@ const buildPublicationFlags:PublicationFlags={
 export function ConnectedPortal({
  config,
  staging=false,
- editor=false,
  publicationFlags=buildPublicationFlags,
 }:{
  config:RuntimeConfig;
  staging?:boolean;
- editor?:boolean;
  publicationFlags?:PublicationFlags;
 }){
  const attentionAcknowledgmentEnabled=import.meta.env.VITE_PAYMENT_ATTENTION_ACKNOWLEDGMENT==='true';
  const location=useLocation();
  const navigate=useNavigate();
  const wave1=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_SETUP_STAGING==='true';
+ // A static pilot can serve the same reload handler without enabling unrelated setup endpoints.
+ const pilot=staging&&window.location.origin===stagingPortal;
+ const resumeEnabled=wave1||(pilot&&!!config.bookingApiOrigin&&import.meta.env.VITE_PORTAL_RESUME_STAGING==='true');
  const operatingSettings=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OPERATING_SETTINGS_STAGING==='true';
  const inventoryEnabled=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_INVENTORY_STAGING==='true';
  const mediaEnabled=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_MEDIA_STAGING==='true';
@@ -116,7 +136,7 @@ export function ConnectedPortal({
  const verifiedAuth=useRef<number|undefined>(undefined);
  useEffect(()=>()=>periodRead.current?.abort(),[client]);
  useEffect(()=>{generation.current++;sessionGeneration.current++;verifiedAuth.current=undefined;setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setReadFailures(noReadFailures);setEmail('');setPassword('');setError('');setBusy(false);return()=>{generation.current++;sessionGeneration.current++;client?.signOut();}},[client]);
- const [restoring,setRestoring]=useState(()=>wave1&&hasPortalResume());
+ const [restoring,setRestoring]=useState(()=>resumeEnabled&&hasPortalResume());
  const [needsType,setNeedsType]=useState(false);
  const [resumeUnavailable,setResumeUnavailable]=useState(false);
  const [reloadNotice,setReloadNotice]=useState('');
@@ -154,18 +174,26 @@ export function ConnectedPortal({
     ?await client.businessProfile(first,AbortSignal.timeout(12000)):null;
   if(at!==sessionGeneration.current)return;
   const journey=returning&&returning.tenant===first&&(!hint||hint===first)?returning:undefined;
-  if(wave1&&!resume){
+  if(resumeEnabled&&!resume){
    channel.current?.postMessage('changed');
    try{await client.rememberPortalSession();setResumeUnavailable(false);}
    catch{if(at===sessionGeneration.current){forgetPortal(false);setResumeUnavailable(true);}}
    if(at!==sessionGeneration.current)return;
-   if(location.pathname!=='/'&&!journey)navigate('/',{replace:true});
+   if(wave1&&location.pathname!=='/'&&!journey)navigate('/',{replace:true});
   }
   setReturnJourney(journey);
   setNeedsType(profile?.status==='uninitialized');
   verifiedAuth.current=client.authContextRevision();setMembers(own);setSignedIn(true);
   setTenant(first);if(first&&profile?.status!=='uninitialized')await load(first);
  }
+ // A regular browser reload, like the route retry button, must not silently
+ // open a different business when the order of memberships changes.
+ useEffect(()=>{
+  if(!resumeEnabled||!signedIn||!tenant)return;
+  const saveSelection=()=>{if(hasPortalResume()&&!rememberRouteReloadTenant(tenant)&&members.length>1)forgetPortal(false);};
+  window.addEventListener('pagehide',saveSelection);
+  return ()=>window.removeEventListener('pagehide',saveSelection);
+ },[resumeEnabled,signedIn,tenant,members.length]);
  // Defer consuming the one-use callback until the effect survives StrictMode's setup/cleanup probe.
  useEffect(()=>{
   if(!client||signedIn)return;
@@ -173,8 +201,14 @@ export function ConnectedPortal({
   queueMicrotask(()=>{
    if(!active)return;
    const query=new URLSearchParams(window.location.search),code=query.get('code'),providerState=query.get('state'),redirectState=query.get(googleOAuthRedirectStateParam),oauthError=query.get('error');
+   const invalidFragment=/(?:^#|&)(?:access_token|refresh_token|error|id_token)=/.test(window.location.hash);
+   const ambiguous=['code','error','state',googleOAuthRedirectStateParam].some(key=>query.getAll(key).length>1);
+   if(invalidFragment||ambiguous||(query.has('code')&&query.has('error'))||(query.has('code')&&!code)||(query.has('error')&&!oauthError)){
+    window.history.replaceState(null,'',window.location.pathname);
+    setRestoring(false);setError('Google sign-in could not be verified. Start again.');return;
+   }
    if(!code&&!oauthError){
-    if(!wave1||!hasPortalResume()){setRestoring(false);return;}
+    if(!resumeEnabled||!hasPortalResume()){setRestoring(false);return;}
     const at=++sessionGeneration.current;
     setBusy(true);
     void client.resumePortalSession().then(()=>authenticated(at,true)).catch(()=>{
@@ -184,18 +218,12 @@ export function ConnectedPortal({
    }
    setRestoring(false);
    window.history.replaceState(null,'',window.location.pathname);
-   let expected:string|null=null,verifier:string|null=null;
-   expected=readGoogleOAuthValue(googleOAuthStateKey);verifier=readGoogleOAuthValue(googleOAuthVerifierKey);
    // Supabase/Google may replace the provider state with its own UUID. The app-owned
    // binding travels inside the exact redirect URL so it remains verifiable without
    // trusting a provider-generated state value.
-   const returnedState=redirectState??providerState;
-   const bound=!!returnedState&&!!expected&&returnedState===expected;
-   // An unbound error must not cancel another pending authorization.
-   if(oauthError&&!bound){setError('Google sign-in could not be verified. Start again.');return;}
-   removeGoogleOAuthValue(googleOAuthStateKey);removeGoogleOAuthValue(googleOAuthVerifierKey);
+   const verifier=takeGoogleBinding(redirectState??providerState);
+   if(!verifier){setError('Google sign-in could not be verified. Start again.');return;}
    if(oauthError){setError('Google sign-in was cancelled or rejected.');return;}
-   if(!bound||!verifier){setError('Google sign-in could not be verified. Start again.');return;}
    const at=++sessionGeneration.current;setBusy(true);setError('');
    void client.finishOAuthCode(code!,verifier).then(async()=>{
     if(!active||at!==sessionGeneration.current)return;
@@ -290,9 +318,9 @@ export function ConnectedPortal({
    const state=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
    const {verifier,challenge}=await createVerifier();
    if(at!==sessionGeneration.current)return;
-   const redirect=new URL(window.location.href);redirect.search='';redirect.hash='';redirect.searchParams.set(googleOAuthRedirectStateParam,state);
-   const authorize=client.googleAuthorizeUrl(redirect.href,{state,codeChallenge:challenge,allowedOrigins:[window.location.origin]});
-   writeGoogleOAuthValue(googleOAuthStateKey,state);writeGoogleOAuthValue(googleOAuthVerifierKey,verifier);
+   const redirect=new URL(pilot?stagingPortal+'/':window.location.href);redirect.search='';redirect.hash='';redirect.searchParams.set(googleOAuthRedirectStateParam,state);
+   const authorize=client.googleAuthorizeUrl(redirect.href,{state,codeChallenge:challenge,allowedOrigins:[pilot?stagingPortal:window.location.origin]});
+   saveGoogleBinding(state,verifier);
    window.location.assign(authorize);
   }catch{if(at===sessionGeneration.current){removeGoogleOAuthValue(googleOAuthStateKey);removeGoogleOAuthValue(googleOAuthVerifierKey);setError('Google sign-in is unavailable.');setBusy(false);}}
  }
@@ -304,7 +332,8 @@ export function ConnectedPortal({
   periodRead.current?.abort();
   setPeriodCounts(null);
   if(clearClient)client?.signOut();
-  if(wave1){
+  removeGoogleOAuthValue(googleOAuthStateKey);removeGoogleOAuthValue(googleOAuthVerifierKey);
+  if(resumeEnabled){
    if(notify)channel.current?.postMessage('changed');
    forgetPortal(notify);setRestoring(false);setNeedsType(false);setResumeUnavailable(false);
   }
@@ -318,9 +347,9 @@ export function ConnectedPortal({
   setPassword('');
   setError(message);
   setBusy(false);
- },[client,wave1]);
+ },[client,resumeEnabled]);
  useEffect(()=>{
-  if(!wave1||typeof BroadcastChannel==='undefined')return;
+  if(!resumeEnabled||typeof BroadcastChannel==='undefined')return;
   const events=new BroadcastChannel('booking-lumin-portal-session');
   channel.current=events;
   events.onmessage=event=>{
@@ -328,7 +357,7 @@ export function ConnectedPortal({
    if(event.data==='changed')endSession('Sign-in changed in another tab. Sign in again.',true,false);
   };
   return ()=>{events.close();channel.current=null;};
- },[wave1,endSession]);
+ },[resumeEnabled,endSession]);
  useEffect(()=>client?.onAuthenticatedSessionInvalidated(({expiredRevision,revision})=>{
   if(verifiedAuth.current===expiredRevision&&client.authContextRevision()===revision)endSession(sessionExpiredMessage,false);
  }),[client,endSession]);
@@ -407,7 +436,7 @@ export function ConnectedPortal({
   };
  },[client,tenant,role,config.bookingApiOrigin,authRevision]);
  const firstBusinessEligible=members.length===0&&tenant==='';
- if(wave1&&client&&(restoring||signedIn&&(firstBusinessEligible||needsType))){
+ if(resumeEnabled&&client&&(restoring||wave1&&signedIn&&(firstBusinessEligible||needsType))){
   return <PortalShell mode="connected" showNavigation={false} tenantName="Business Portal">
    {resumeUnavailable&&<p role="status">Your changes are saved on the server when you save a draft. Sign in again after refreshing this browser.</p>}
    {restoring?<PortalStart label="Checking your sign-in…"/>:needsType?
@@ -457,7 +486,7 @@ export function ConnectedPortal({
  return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" sessionBar={!!client} showNavigation={signedIn} showPayments={paymentsAvailable} connectedDestinations={connectedDestinations} connectedCapabilities={{journey:journeyEnabled&&role==='BUSINESS_OWNER'}} tenantName={workspaceName} roleLabel={signedIn ? friendlyRole(role) : "Signed out"}>
 
   {!client ? <section><h1>Business Portal</h1><p role="alert">Connected mode configuration is missing or invalid.</p></section> : !signedIn ?
-   <ConnectedSignIn editor={editor} resumeEnabled={wave1} email={email} password={password} busy={busy} error={error} staging={staging}
+   <ConnectedSignIn resumeEnabled={resumeEnabled} email={email} password={password} busy={busy} error={error} staging={staging}
     onEmailChange={setEmail} onPasswordChange={setPassword} onEmailSignIn={login} onGoogleSignIn={googleLogin}/> :
    <><div className="workspace-session owner-session">
     {staging?<span className="workspace-mode is-staging" role="note">Staging · Test data only</span>:<span className="workspace-mode">Connected workspace</span>}

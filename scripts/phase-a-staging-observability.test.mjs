@@ -4,7 +4,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {activeMigrationHead} from './phase-a-hosted-readiness.mjs';
 
 const target='https://booking-lumin-api-staging.onrender.com';
-const owner='https://booking-lumin-portal-staging-staging.up.railway.app';
+const owner='https://booking-lumin-portal-staging.netlify.app';
 const migrationHead=await activeMigrationHead(fileURLToPath(new URL('../',import.meta.url)));
 const sha='0123456789abcdef0123456789abcdef01234567';
 const config=()=>({optIn:true,environment:'staging',target,expectedReleaseSha:sha});
@@ -43,11 +43,12 @@ export async function runSelfTest(module){const {runObservabilityProbe,parseObse
   assert.equal(x.calls.length,3);
   checks++;
  }
- const obsoleteOrigin=fixture(({index,response,body,headers,status})=>index===3
-  ?new Response(JSON.stringify(body),{status,headers:{...headers,'access-control-allow-origin':'https://booking-lumin-portal-staging.netlify.app'}})
+ // Even while Railway accepts old callbacks, a response for that host cannot satisfy a Netlify request.
+ const mismatchedOrigin=fixture(({index,response,body,headers,status})=>index===3
+  ?new Response(JSON.stringify(body),{status,headers:{...headers,'access-control-allow-origin':'https://booking-lumin-portal-staging-staging.up.railway.app'}})
   :response);
- await rejected(()=>runObservabilityProbe(config(),{fetchImpl:obsoleteOrigin.fetchImpl}),'RESPONSE','anonymous_owner_history');
- assert.equal(obsoleteOrigin.calls.length,4);
+ await rejected(()=>runObservabilityProbe(config(),{fetchImpl:mismatchedOrigin.fetchImpl}),'RESPONSE','anonymous_owner_history');
+ assert.equal(mismatchedOrigin.calls.length,4);
  checks++;
  const invalid=[null,{}, {...config(),optIn:false},{...config(),optIn:'true'},...['production','demo','STAGING',' staging','staging\n'].map(environment=>({...config(),environment})),...['https://leadgate.example.test','https://booking-lumin-api.onrender.com',target+'/',target+'/version',target+'?query=PRIVATE',target+'#PRIVATE',target+':443','http://booking-lumin-api-staging.onrender.com','https://PRIVATE@booking-lumin-api-staging.onrender.com','https://booking-lumin-api-staging.onrender.com.evil.test','https://BOOKING-LUMIN-API-STAGING.onrender.com'].map(value=>({...config(),target:value})),...['',sha.toUpperCase(),sha.slice(1),'PRIVATE',sha+'\n',sha+'0'].map(expectedReleaseSha=>({...config(),expectedReleaseSha})),...['token','authorization','headers','path','query','tenantId','bookingId','retry','mutations'].map(key=>({...config(),[key]:'PRIVATE'}))];
  for(const bad of invalid){let requested=false;await rejected(()=>runObservabilityProbe(bad,{fetchImpl:async()=>{requested=true;throw Error('PRIVATE');}}),'CONFIGURATION','configuration');assert(!requested);checks++;}

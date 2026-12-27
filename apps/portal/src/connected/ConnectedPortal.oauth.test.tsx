@@ -20,3 +20,27 @@ it('replayed consumed callback cannot exchange again',async()=>{callback();const
 it('accepts a callback when the browser returned in a separate tab and only localStorage retained the binding',async()=>{sessionStorage.clear();localStorage.setItem('booking-lumin-google-oauth-state',state);localStorage.setItem('booking-lumin-google-oauth-verifier',verifier);window.history.replaceState(null,'','/?code=synthetic-code&state='+state);const f=fake();vi.stubGlobal('fetch',f);renderPortal();await screen.findByRole('heading',{name:'Dashboard'});expect(f.mock.calls.filter(([u])=>String(u).includes('grant_type=pkce'))).toHaveLength(1);expect(localStorage.length).toBe(0);expect(sessionStorage.length).toBe(0);});
 it('failed exchange returns usable email and Google controls, never membership reads',async()=>{callback();const f=vi.fn<typeof fetch>(async()=>json({error:'private-provider-text'},500));vi.stubGlobal('fetch',f);renderPortal();await screen.findByText('Google sign-in was not completed. Start again.');expect(screen.getByRole('button',{name:'Continue with Google'})).toBeEnabled();expect(screen.getByRole('button',{name:'Sign in'})).toBeEnabled();expect(f).toHaveBeenCalledTimes(1);expect(document.body.textContent).not.toContain('private-provider-text');});
 it('changed client config discards an in-flight callback without loading old tenant data',async()=>{callback();let finish!:(r:Response)=>void;const f=vi.fn<typeof fetch>(async()=>new Promise<Response>(r=>{finish=r}));vi.stubGlobal('fetch',f);const view=renderPortal();await waitFor(()=>expect(finish).toBeTypeOf('function'));view.rerender(<StrictMode><MemoryRouter><ConnectedPortal config={{...config,url:'https://replacement.supabase.co'}}/></MemoryRouter></StrictMode>);finish(json({access_token:'stale-private-token'}));await new Promise(r=>setTimeout(r,20));expect(f).toHaveBeenCalledTimes(1);expect(screen.getByRole('heading',{name:'Sign in to your business'})).toBeTruthy();expect(screen.queryByText('Bookings loaded')).toBeNull();});
+
+it.each(['?code=synthetic-code&code=duplicate&state='+state,'?code=synthetic-code&state='+state+'&error=denied',
+ '?code=synthetic-code&state=foreign','#access_token=untrusted&refresh_token=untrusted'])('scrubs and refuses ambiguous or unbound callbacks without cancelling the pending login %s',async query=>{
+ callback(query); const f=fake();vi.stubGlobal('fetch',f);renderPortal();
+ await screen.findByText('Google sign-in could not be verified. Start again.');
+ expect(f).not.toHaveBeenCalled();
+ expect(location.search+location.hash).toBe('');
+ expect(sessionStorage.getItem('booking-lumin-google-oauth-state')).toBe(state);
+});
+it('does not consume another tab’s different pending verification on success',async()=>{
+ callback();localStorage.setItem('booking-lumin-google-oauth-state','another-state');
+ localStorage.setItem('booking-lumin-google-oauth-verifier','x'.repeat(64));
+ vi.stubGlobal('fetch',fake());renderPortal();await screen.findByRole('heading',{name:'Dashboard'});
+ expect(sessionStorage.length).toBe(0);expect(localStorage.getItem('booking-lumin-google-oauth-state')).toBe('another-state');
+});
+it('rejects a state and verifier split across unrelated sign-in attempts',async()=>{
+ callback();sessionStorage.removeItem('booking-lumin-google-oauth-verifier');
+ localStorage.setItem('booking-lumin-google-oauth-state','other-login');
+ localStorage.setItem('booking-lumin-google-oauth-verifier',verifier);
+ const f=fake();vi.stubGlobal('fetch',f);renderPortal();
+ await screen.findByText('Google sign-in could not be verified. Start again.');
+ expect(f).not.toHaveBeenCalled();
+ expect(localStorage.getItem('booking-lumin-google-oauth-state')).toBe('other-login');
+});

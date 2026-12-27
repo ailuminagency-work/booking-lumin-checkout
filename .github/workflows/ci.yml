@@ -418,9 +418,21 @@ jobs:
         run: |
           psql -d postgres -c 'create database lumin_phase_a_catalog_ci;'
           psql -v ON_ERROR_STOP=1 -f supabase/tests/local_harness.sql
+          # Exercise the pilot's out-of-order appearance changes with saved data
+          # in this job's existing catalog fixture. lumin_test still replays in order.
+          test "$PGHOST" = localhost && test "$PGDATABASE" = lumin_phase_a_catalog_ci || exit 1
+          remaining=()
           for f in supabase/migrations/0*.sql; do
-            psql -v ON_ERROR_STOP=1 -f "$f"
+            case "$(basename "$f")" in
+              00*|01[0-3]*|0140_*|018[23]_*) psql -X -v ON_ERROR_STOP=1 -f "$f" ;;
+              *) remaining+=("$f") ;;
+            esac
           done
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/pilot_upgrade_seed.sql
+          for f in "${remaining[@]}"; do
+            psql -X -v ON_ERROR_STOP=1 -f "$f"
+          done
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/pilot_upgrade_verify.sql
           node --import tsx apps/api/src/owner-catalog.integration.ts
       - name: Explicit housekeeping scheduling and reassignment concurrency
         env:

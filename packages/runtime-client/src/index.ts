@@ -367,7 +367,9 @@ export function createRuntimeClient<Config extends RuntimeConfig&Partial<WithAss
    signal=signal?AbortSignal.any([deadline,signal]):deadline;
   }
   if(signal?.aborted)return fail('The read was cancelled.');
-  if(method!=='GET'&&path!=='/auth/v1/token?grant_type=password'&&(!!journeyFieldHoldAttempt||!!journeyFieldSessionAttempt||journeyFieldLocked()||journeyRollbackLocked()||journeyPublicationAttempts.size>0||journeyAttempts.size>0))return fail('Journey save or rollback status is pending or unverified. Do not replace this attempt with another writer.');
+  // Both sign-in grants can re-establish identity without replacing a pending journey write.
+  const signInGrant=method==='POST'&&(path==='/auth/v1/token?grant_type=password'||path==='/auth/v1/token?grant_type=pkce');
+  if(method!=='GET'&&!signInGrant&&(!!journeyFieldHoldAttempt||!!journeyFieldSessionAttempt||journeyFieldLocked()||journeyRollbackLocked()||journeyPublicationAttempts.size>0||journeyAttempts.size>0))return fail('Journey save or rollback status is pending or unverified. Do not replace this attempt with another writer.');
   if(authenticated&&!token)return fail('Please sign in again.');
   const current=generation;
   let response:Response;

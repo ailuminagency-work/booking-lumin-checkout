@@ -5,24 +5,30 @@
 | Surface | Action and authority | Failure or recovery |
 | --- | --- | --- |
 | Entry | The layered mark follows actual module, sign-in and data loading. Reduced motion keeps the mark still. | Slow startup exposes Reload. No authentication or business write is automatically repeated. |
-| Base44 editor | The designated HTTPS preview runs the same connected Portal. Email login loads verified memberships. Google sign-in opens the registered Railway Portal in a new tab with no forwarded parameters or session. | Retired bookmarks go to sign-in, Services or Booking Form. Browser drafts remain untouched. The editor has no session-resume server, so reload requires sign-in. |
+| Base44 editor | Select **Open business portal** in the embedded preview. A standalone preview opens the [signed-in staging Portal](https://booking-lumin-portal-staging.netlify.app/) directly. Start email or Google sign-in there. | Only approved owner paths carry over. Query parameters, fragments, draft IDs and credentials stay behind. The editor leaves existing browser drafts untouched. |
 | Home and Analytics | Periods, status and offering bars use the owner snapshot. Open details or drill into the underlying bookings. | Show missing counts and mixed currency explicitly. Booked value is distinct from payments collected. |
 | Payments | Add payment processor opens the same owner settings as Settings → Payments. Server actions control availability. | No external connection on unsupported platforms. A failed or stale request requires readback. |
 | Merchant setup | Owner starts a single-use handoff. The provider verifies the merchant. The server records the verified account against the scoped handoff. The SDK checks a second read before following a link or reporting completion. | Return parameters never establish account status. Return to Settings → Payments and refresh. An expired or lost link can be restarted. Stripe reuses the original merchant. |
 
 ## Operational boundary
 
-The imported Base44 branch starts in Checkout (3000) or the Business Portal tab (3001).
-Both use the exact preview origins in `base44-staging.ts`. Customer booking and payment-return routes
-remain in Checkout. The browser-public staging configuration has no pinned business.
-The staging API at migration 0140 supports the connected catalog and Booking Form.
-Only the two verified development previews use Railway staging Checkout when
-the imported branch has no Checkout setting. An invalid explicit setting blocks
-publication. Verify the Build tab and service selector after the loading heading.
-The newer inventory and Journey authoring flags stay off until their server is deployed.
-If the preview address changes, verify the new branch URL, replace its exact entry in
-the staging owner allowlist and the matching development configuration and rerun
-`Base44Portal.test.tsx` and `editor-entry.test.ts`. Never allow the entire preview domain.
+The Base44 Checkout (3000) and Business Portal (3001) tabs use the exact preview
+origins in `base44-staging.ts`. If either changes, verify its replacement and rerun
+`Base44Portal.test.tsx` and `editor-entry.test.ts`. Keep the list exact.
+
+Verify that Google sign-in starts on the Netlify Portal and returns to its root path.
+The sign-in verifier stays on the initiating site. Before retiring the previous
+Railway Portal, let pending sign-ins and processor returns finish there. If a
+sign-in expires, start again on the Netlify Portal. Never forward an authorization
+code or a session between hosts. Check sign-in, reload and sign-out separately.
+The staging observability probe checks anonymous API access from the Netlify
+origin. It cannot establish a successful owner sign-in or provider connection.
+
+Customer booking links and payment returns stay on their original Checkout
+origin. Preserve the Railway Checkout setting for new staging publications and
+the receipt origin for existing installations. An invalid explicit setting blocks
+publication. Check the Booking Form service selector after signing in. Keep
+inventory and Journey authoring gated until their server capabilities are verified.
 
 This is sandbox onboarding. It does not select a charge provider, move funds, initiate refunds or modify the confirmation allowlist. The production environment does not mount this API. The owner processor API uses the existing handoff and merchant ledgers and requires owner membership before and after provider I/O. An unrecognized existing binding is read-only. Verification times refer to stored observations and a stale observation requires another check.
 

@@ -9,6 +9,20 @@ const receipt=(revision=1)=>({schemaVersion:2,tenantId:T,flowId:F,revision});
 const loaded=(revision=1)=>({...receipt(revision),serviceId:S,form:form()});
 async function fixture(){const f=vi.fn<typeof fetch>().mockResolvedValueOnce(json({access_token:'fixture'})).mockResolvedValueOnce(json({id:U}));const c=createRuntimeClient({url:'https://example.supabase.co',publishableKey:'sb_publishable_synthetic',tenantId:T,bookingApiOrigin:'https://api.example.test'},f);await c.signIn('fixture@example.test','fixture');return {c,f};}
 describe('dedicated conditional journey draft SDK',()=>{
+ it('allows a fresh Google sign-in while an uncertain save remains protected across owner changes',async()=>{
+  const {c,f}=await fixture();
+  f.mockRejectedValueOnce(Error('lost response'));
+  await expect(c.savePaidJourneyCustomerFieldDraft(T,F,input())).rejects.toMatchObject({delivery:'unknown'});
+  for(const actor of [S,U]){
+   c.signOut();
+   f.mockResolvedValueOnce(json({access_token:'synthetic-access'})).mockResolvedValueOnce(json({id:actor}));
+   await c.finishOAuthCode('synthetic-code','v'.repeat(64));
+   expect(c.businessImportActor()).toBe(actor);
+   expect(c.paidJourneyCustomerFieldDraftState(T)).toEqual(actor===S?{phase:'ready'}:{phase:'unverified',flowId:F});
+   await expect(c.setServiceActive(T,S,false)).rejects.toThrow();
+  }
+  expect(f.mock.calls.slice(3).map(([url])=>new URL(String(url)).searchParams.get('grant_type'))).toEqual(['pkce',null,'pkce',null]);
+ });
  it('captures exact immutable body before caller mutation and sends only dedicated owner-authoring request',async()=>{const {c,f}=await fixture(),v=input();let finish!:(r:Response)=>void;f.mockImplementationOnce(()=>new Promise(done=>finish=done));const pending=c.savePaidJourneyCustomerFieldDraft(T.toUpperCase(),F.toUpperCase(),v);(v.form as any).customerFields[0].label='Changed';expect(c.paidJourneyCustomerFieldDraftState(T)).toEqual({phase:'saving',flowId:F});const request=f.mock.calls[2]!;expect(request[0]).toBe('https://api.example.test/api/paid-journey-customer-field-flows/'+F+'/draft?tenantId='+T);expect(request[1]).toMatchObject({method:'POST',credentials:'omit',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer fixture','Content-Type':'application/json'}});expect(JSON.parse(request[1]!.body as string).form.customerFields[0].label).toBe('Access');finish(json({ok:true,data:receipt()}));expect(await pending).toEqual(receipt());expect(c.paidJourneyCustomerFieldDraftState(T)).toEqual({phase:'saved',flowId:F,revision:1});});
  it('loads immutable strict form and increments only observed revision',async()=>{const {c,f}=await fixture();f.mockResolvedValueOnce(json({ok:true,data:loaded(4)}));const draft=await c.loadPaidJourneyCustomerFieldDraft(T,F);expect(Object.isFrozen(draft.form.customerFields[0])).toBe(true);f.mockResolvedValueOnce(json({ok:true,data:receipt(5)}));await c.savePaidJourneyCustomerFieldDraft(T,F,input(4));expect(c.paidJourneyCustomerFieldDraftState(T)).toEqual({phase:'saved',flowId:F,revision:5});});
  it.each(['tenant','flow','revision','schema','extra','legacy'])('uncertain %s receipt cannot be repeated or replaced',async(kind)=>{const {c,f}=await fixture(),r:any=receipt();if(kind==='tenant')r.tenantId=U;if(kind==='flow')r.flowId=U;if(kind==='revision')r.revision=2;if(kind==='schema')r.schemaVersion=1;if(kind==='extra')r.secret='must not print';if(kind==='legacy'){delete r.tenantId;delete r.schemaVersion;}f.mockResolvedValueOnce(json({ok:true,data:r}));await expect(c.savePaidJourneyCustomerFieldDraft(T,F,input())).rejects.toMatchObject({delivery:'unknown'});await expect(c.savePaidJourneyCustomerFieldDraft(T,F,input())).rejects.toMatchObject({delivery:'not_sent'});await expect(c.savePaidJourneyDraft(T,F,{schemaVersion:1,expectedRevision:0,serviceId:S,name:'Old',presentation:form().presentation,journey:form().journey})).rejects.toMatchObject({delivery:'not_sent'});expect(c.paidJourneyPaymentState()).toEqual({phase:'ready'});expect(f).toHaveBeenCalledTimes(3);});

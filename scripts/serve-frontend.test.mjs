@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createFrontendServer } from './serve-frontend.mjs';
+import portalFunction, { config as portalRoute } from '../apps/portal/netlify/functions/portal-session.mjs';
 
 async function withBuild(t, app, options) {
   const directory = await mkdtemp(join(tmpdir(), 'lumin-static-'));
@@ -63,6 +64,46 @@ test('Session wrapping keys are portal-only, same-origin, non-cacheable and shor
   const resumed=await post(portal,'resume',{cookie:cookie.split(';')[0]});
   assert.equal(await resumed.text(),await start.text());
   assert.match((await post(portal,'end')).headers.get('set-cookie'),/Max-Age=0/);
+});
+
+test('Netlify Portal shares the wrapping cookie lifecycle only on the staging origin', async () => {
+  assert.equal(portalRoute.path, '/_portal/session');
+  const origin = 'https://booking-lumin-portal-staging.netlify.app';
+  const endpoint = origin + portalRoute.path;
+  const post = (action, extra = {}, url = endpoint) => portalFunction(new Request(url, {
+    method: 'POST', headers: { origin, 'sec-fetch-site': 'same-origin', 'x-portal-session': action, ...extra },
+  }));
+  const start = await post('begin');
+  assert.equal(start.status, 200);
+  assert.equal(start.headers.get('cache-control'), 'no-store');
+  assert.equal(start.headers.get('cross-origin-resource-policy'), 'same-origin');
+  const key = await start.text();
+  assert.match(key, /^[a-f0-9]{64}$/);
+  const cookie = '__Host-lumin-resume=' + key;
+  assert.equal(start.headers.get('set-cookie'), cookie + '; Max-Age=1800; Path=/; Secure; HttpOnly; SameSite=Strict');
+  const resumed = await post('resume', { cookie: 'other=fixture; ' + cookie });
+  assert.equal(resumed.status, 200);
+  assert.equal(await resumed.text(), key);
+  assert.equal(resumed.headers.get('set-cookie'), null);
+  assert.equal((await post('resume')).status, 204);
+  assert.equal((await post('resume', { cookie: cookie + '0' })).status, 204);
+  const end = await post('end', { cookie });
+  assert.equal(end.status, 204);
+  assert.match(end.headers.get('set-cookie'), /^__Host-lumin-resume=; Max-Age=0;/);
+  assert.equal((await portalFunction(new Request(endpoint))).status, 405);
+  const preview = 'https://preview.example.test';
+  for (const response of [
+    await post('begin', { origin: preview }, preview + portalRoute.path),
+    await post('resume', { cookie, origin: preview }),
+    await post('resume', { cookie, 'sec-fetch-site': 'cross-site' }),
+    await post('resume', { cookie }, endpoint + '?extra=1'),
+    await post('unknown', { cookie }),
+  ]) {
+    assert.equal(response.status, 403);
+    assert.equal(await response.text(), '');
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+  }
 });
 
 test('Portal serves direct navigation and OAuth callback with private, frame-protected HTML', async t => {
