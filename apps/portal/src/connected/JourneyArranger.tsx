@@ -1,0 +1,169 @@
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import {arrangementNames,arrangementRequest,type ArrangementScope,type JourneyArrangement,type JourneyStep} from '@lumin/workflow';
+import {PortalIcon} from '../components/icons';
+import {JourneyArrangementPreview,type JourneyArrangementPreviewProps} from './JourneyArrangementPreview';
+import './journey-arranger.css';
+
+type Request=ReturnType<typeof arrangementRequest>;
+type Result={request:Request;answer:unknown;choices:ReturnType<Request['resolve']>};
+type Props=JourneyArrangementPreviewProps&{
+  change:(document:ArrangementScope['document'])=>void;
+  revision?:number;calendarRevision?:number;children:ReactNode;
+  live:boolean;showLive:(open:boolean)=>void;
+  rank?:(context:Request['context'],signal:AbortSignal)=>Promise<unknown>;
+};
+const suggestions=[
+  ['form','All in one card','Keep everything in one card.'],
+  ['journey','Guided steps','Guide customers through the booking step by step.'],
+  ['globe','Website preselected service',''],
+] as const;
+const tradeoffs={
+  single:'Everything stays visible. Longer forms may need scrolling.',
+  guided:'Separate the decisions so customers can focus on one group at a time.',
+  compact:'Group selection and scheduling before customer details and review.',
+};
+function ScreenList({groups}:{groups:JourneyStep[][]}){
+  return <ol className="ja-screens">{groups.map((g,i)=><li key={i}>
+    <span>{i+1}</span><div>{g.map(s=>s.label+(s.condition?' (conditional)':'')).join(' · ')}</div>
+  </li>)}</ol>;
+}
+export function JourneyArranger(props:Props){
+  const {document,service,inventory,demoService,change,rank,children,live,showLive}=props;
+  const [open,toggle]=useState(false),[preview,show]=useState(false),[busy,wait]=useState(false);
+  const [text,write]=useState(''),[prompt,remember]=useState(''),[message,announce]=useState('');
+  const [results,setResults]=useState<Result>(),[index,choose]=useState(0);
+  const [undo,setUndo]=useState<{before:typeof document;after:typeof document}>();
+  const editor=useRef<HTMLTextAreaElement>(null),trigger=useRef<HTMLButtonElement>(null);
+  const title=useRef<HTMLHeadingElement>(null),previewButton=useRef<HTMLButtonElement>(null);
+  const pending=useRef<AbortController>();
+  const scope:ArrangementScope={document,service,tenant:inventory?.tenantId??demoService?.tenantId??'demo',
+    revision:props.revision??0,calendarRevision:props.calendarRevision??0,inventoryRevision:inventory?.revision??0};
+  const current=useRef(scope);
+  const chosen=results?.choices[index];
+  const a=document.arrangement;
+  const mode=rank?'Only grouping suggestions are allowed.':'Local suggestions · AI is unavailable. No message leaves this page.';
+  const extras=document.steps.some(s=>s.kind==='addons'&&!s.required);
+  const chips=[['services',service.name],...document.steps.filter(s=>['package','vehicle','addons','location','guests','resource'].includes(s.kind))
+    .map(s=>['services',s.label]),['calendar','Availability'],['customers','Customer details'],['payments','Review & payment'],['check','Confirmation']];
+  useLayoutEffect(()=>{current.current=scope;});
+  useEffect(()=>()=>pending.current?.abort(),[]);
+  useEffect(()=>{
+    if(open)(preview||chosen?title.current:editor.current)?.focus();
+  },[open,preview,results]);
+  function cancel(){
+    pending.current?.abort();pending.current=undefined;wait(false);
+  }
+  function close(){
+    cancel();toggle(false);show(false);setResults(undefined);announce('');
+    requestAnimationFrame(()=>trigger.current?.focus());
+  }
+  function apply(){
+    if(!results||!chosen)return;
+    try{
+      const selected=results.request.resolve(results.answer,scope)[index];
+      if(!selected||selected.unchanged)return;
+      setUndo({before:document,after:selected.document});
+      change(selected.document);write('');showLive(true);close();
+    }catch{announce('This draft has changed. Ask again before applying.');setResults(undefined);}
+  }
+  async function submit(){
+    if(!text.trim()||pending.current)return;
+    const task=new AbortController();
+    pending.current=task;wait(true);announce('');
+    try{
+      const request=arrangementRequest(scope,text,chosen?.document.arrangement??a);
+      let answer:unknown=request.local;
+      if(rank){
+        try{answer=await rank(request.context,task.signal);}
+        catch{throw Error('The assistant could not rank these layouts. Retry or edit the map manually.');}
+      }
+      if(task.signal.aborted)return;
+      const choices=request.resolve(answer,current.current);
+      const verified={...request.local,layouts:choices.map(c=>c.document.arrangement.layout)};
+      choose(0);setResults({request,answer:verified,choices});remember(text.trim());write('');
+    }catch(error){
+      if(!task.signal.aborted)announce(error instanceof Error?error.message:'Check the journey and try again.');
+    }finally{if(!task.signal.aborted){pending.current=undefined;wait(false);}}
+  }
+  function manually(layout:JourneyArrangement['layout']|'legacy'){
+    cancel();setUndo(undefined);
+    const {arrangement,...rest}=document;
+    if(layout==='legacy')change(rest);
+    else change({...rest,arrangement:{...arrangement,layout,...(layout==='single'?{splitCheckout:false,separateQuestions:false}:{})}});
+  }
+  if(!open)return <>
+    <div className="ja-bar jc-panel">
+      <button ref={trigger} type="button" onClick={()=>{toggle(true);if(!text)write(prompt);}}>
+        <PortalIcon name="sparkles"/>Arrange with AI</button>
+      <small>{rank?'Compare layouts': 'Local suggestions · AI unavailable'}</small>
+      {a&&<label>Layout<select value={a.layout} onChange={e=>manually(e.target.value as JourneyArrangement['layout']|'legacy')}>
+        {Object.entries(arrangementNames).map(([key,name])=><option key={key} value={key}>{name}</option>)}
+        <option value="legacy">Original layout</option>
+      </select></label>}
+      {a&&extras&&<label><input type="checkbox" checked={!a.hideAddons}
+        onChange={e=>change({...document,arrangement:{...a,hideAddons:!e.target.checked}})}/> Show add-ons</label>}
+      {undo&&document===undo.after&&<button type="button" onClick={()=>{change(undo.before);setUndo(undefined);}}>Undo arrangement</button>}
+      <button type="button" aria-pressed={live} onClick={()=>showLive(!live)}>{live?'Hide live preview':'Live preview'}</button>
+    </div>
+    {children}
+  </>;
+  const input=<div className="ja-box">
+    <textarea ref={editor} rows={chosen?3:4} maxLength={800} value={text} readOnly={busy}
+      aria-label={chosen?'Refine arrangement':'Describe your booking journey'}
+      placeholder={chosen?'Ask a follow-up…':'For example, keep everything in one card. No add-ons.'}
+      onKeyDown={e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();void submit();}}}
+      onChange={e=>{write(e.target.value);announce('');}}/>
+    <div className="ja-row"><span className="ja-chip"><PortalIcon name="services"/>{service.name}</span>
+      {busy?<button type="button" onClick={cancel}>Cancel</button>:<button type="button" className="journey-primary"
+        disabled={!text.trim()} onClick={()=>void submit()} aria-label={chosen?'Update suggestions':'Suggest arrangements'}>→</button>}
+    </div>
+    {message&&<p role="alert">{message}</p>}
+    {busy&&<p role="status">Checking eligible arrangements…</p>}
+  </div>;
+  return <section className="ja" aria-label="Arrange journey">
+    <div className="ja-row"><span><PortalIcon name="sparkles"/>{mode}</span>
+      <button type="button" onClick={close}><PortalIcon name="journey"/>Open journey map</button>
+    </div>
+    {!chosen?<div className="ja-start">
+      <h2>How should customers book?</h2>
+      <p>Describe how you want your existing booking components arranged.</p>
+      {input}
+      <div className="ja-ideas">{suggestions.map(([icon,label,example])=>
+        <button key={label} disabled={!example||busy} type="button"
+          onClick={()=>{write(example);announce('');editor.current?.focus();}}>
+          <PortalIcon name={icon} size={27}/><span>{label}{!example&&<small>Unavailable · No verified website selection</small>}</span>
+        </button>)}</div>
+      <button className="ja-manual" type="button" onClick={close}>Edit manually in journey map</button>
+      <div className="ja-chips"><span>Available components</span>{chips.map(([icon,label],i)=>
+        <span key={i}><PortalIcon name={icon!} size={16}/>{label}</span>)}</div>
+    </div>:preview?<div className="ja-focus jc-panel">
+      <div className="ja-row"><h2 ref={title} tabIndex={-1}>{arrangementNames[chosen.document.arrangement.layout]}</h2>
+        <button type="button" onClick={()=>{show(false);requestAnimationFrame(()=>previewButton.current?.focus());}}>Close preview</button></div>
+      <JourneyArrangementPreview {...props} document={chosen.document}/>
+    </div>:<div className="ja-compare">
+      <aside className="jc-panel"><p>{prompt}</p><p>{results!.choices.length===1?'One layout matches this request.':'Compare these layouts using the same service and booking rules.'} {chosen.document.arrangement.hideAddons?'Optional add-ons will be hidden.':''}</p>
+        <small>Availability, quotes and payment keep their existing checks. Confirmation requires a verified booking.</small>
+        {input}</aside>
+      <section className="jc-panel">
+        <h2 ref={title} tabIndex={-1}>Journey arrangements</h2>
+        <div className="ja-options" role="radiogroup" aria-label="Journey arrangements">
+          {results!.choices.map(({document:candidate,groups,unchanged},i)=>
+            <article key={candidate.arrangement.layout} data-chosen={i===index}>
+              <label><input type="radio" name="journey-layout" checked={index===i} disabled={busy}
+                onChange={()=>choose(i)}/>{arrangementNames[candidate.arrangement.layout]}</label>
+              <p>{tradeoffs[candidate.arrangement.layout]}</p>
+              <JourneyArrangementPreview {...props} compact document={candidate}/>
+              <strong>{groups.some(g=>g.every(s=>s.condition))?'Up to ':''}{groups.length} {groups.length===1?'screen':'screens'}{unchanged?' · Current layout':''}</strong>
+              <ScreenList groups={groups}/>
+            </article>)}
+        </div>
+        <footer className="ja-row">
+          <small>Only the draft layout changes. Save separately in the map.</small>
+          <button type="button" ref={previewButton} disabled={busy} onClick={()=>show(true)}>Preview arrangement</button>
+          <button type="button" className="journey-primary" disabled={busy||chosen.unchanged||!!message}
+            onClick={apply}>Use selected arrangement</button>
+        </footer>
+      </section>
+    </div>}
+  </section>;
+}

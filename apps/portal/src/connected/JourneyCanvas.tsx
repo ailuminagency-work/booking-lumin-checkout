@@ -1,5 +1,5 @@
 import {useLayoutEffect,useRef} from 'react';
-import type {JourneyStep} from '@lumin/workflow';
+import {journeyScreens,type JourneyStep,type JourneyArrangement} from '@lumin/workflow';
 import {PortalIcon} from '../components/icons';
 
 export function stepType(step:JourneyStep){
@@ -36,7 +36,8 @@ export function keepStepVisible(view:HTMLElement, node:HTMLElement){
   return ()=>observer.disconnect();
 }
 
-export function JourneyCanvas({steps,active,select,jumpSelect,zoom,resize}:{steps:JourneyStep[];active:string;select:(id:string)=>void;jumpSelect:(id:string)=>void;zoom:number;resize:(n:number)=>void}){
+export function JourneyCanvas({steps,arrangement,active,select,jumpSelect,zoom,resize}:{steps:JourneyStep[];arrangement?:JourneyArrangement;active:string;select:(id:string)=>void;jumpSelect:(id:string)=>void;zoom:number;resize:(n:number)=>void}){
+  const screens=arrangement?journeyScreens(steps,arrangement):[];
   const viewport=useRef<HTMLDivElement>(null),map=useRef<HTMLDetailsElement>(null);
   const nodes=useRef(new Map<string,HTMLButtonElement>());
   useLayoutEffect(()=>{
@@ -69,13 +70,19 @@ export function JourneyCanvas({steps,active,select,jumpSelect,zoom,resize}:{step
     <div className="jc-canvas" ref={viewport} tabIndex={0} role="region" aria-label="Scrollable booking flow">
       <ol className="jc-diagram" style={{zoom:zoom/100}}>
         {steps.map((step,i)=>{
+          const start=screens.findIndex(g=>g[0]===step);
+          const status=!arrangement?'':step.kind==='addons'&&arrangement.hideAddons&&!step.required?' · Hidden':
+            ['quote','hold','review','payment','confirmation','availability'].includes(step.kind)?' · Protected':
+            ['package','catalog','addons','vehicle','resource','location'].includes(step.kind)?' · Linked':'';
           const node=<button type="button" className="jc-node" aria-current={active===step.id}
             ref={el=>{if(el)nodes.current.set(step.id,el);else nodes.current.delete(step.id);}} onClick={()=>select(step.id)}>
-            <StepIcon step={step}/><span><strong>{step.label||'Untitled step'}</strong><small>{stepType(step)}</small></span>
+            <StepIcon step={step}/><span><strong>{step.label||'Untitled step'}</strong><small>{stepType(step)}{status}</small></span>
             <span className="jc-index" aria-hidden="true">{i+1}</span>
           </button>;
           return <li key={step.id}>
             {i>0&&<span className="jc-wire" aria-hidden="true"/>}
+            {start>=0&&<div className="ja-group">{screens.length===1?'Booking card':'Screen '+(start+1)}</div>}
+            {arrangement&&step.kind==='confirmation'&&<div className="ja-group">Only after a verified booking</div>}
             {step.condition?<>
               <span className="jc-condition"><PortalIcon name="journey"/>{conditionLabel(step.condition)}?</span>
               <div className="jc-fork"><div><small>Yes · Show step</small>{node}</div>

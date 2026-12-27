@@ -6,11 +6,14 @@ import { PaymentRegister } from "../pages/platform/PaymentRegister";
 import { PaymentDetail, type PaymentDetailRow } from "../pages/platform/PaymentDetail";
 import { ConnectedPaymentAttention, type PaymentAttentionClient } from "./ConnectedPaymentAttention";
 import { instantLabel } from "./calendar-time";
+import { PaymentWorkspace, type WorkspaceClient } from "./PaymentWorkspace";
 
-export type PaymentsClient = PaymentAttentionClient & { settings: Pick<RuntimeClient["settings"], "readOwnerOperations"> };
-export function ConnectedPayments({ client, tenantId, role, recordsEnabled, attentionEnabled, acknowledgmentEnabled, providerSettings = false }: {
+export type PaymentsClient = PaymentAttentionClient & WorkspaceClient & { settings: Pick<RuntimeClient["settings"], "readOwnerOperations"> };
+export function ConnectedPayments({ client, tenantId, role, recordsEnabled, attentionEnabled, acknowledgmentEnabled, providerSettings = false,
+  assistantAvailable, canPreviewBookingForm, canOpenServices }: {
   client: PaymentsClient; tenantId: string; role?: string; recordsEnabled: boolean;
   attentionEnabled: boolean; acknowledgmentEnabled: boolean; providerSettings?: boolean;
+  assistantAvailable?:boolean; canPreviewBookingForm?:boolean; canOpenServices?:boolean;
 }) {
   const { paymentId } = useParams();
   const { search } = useLocation();
@@ -56,12 +59,14 @@ export function ConnectedPayments({ client, tenantId, role, recordsEnabled, atte
   const scope = data ? `Staging · booking-linked website records only (not a complete ledger). Snapshot: ${instantLabel(data.now, data.timezone)}.` : "Booking-linked records only, not a complete payment ledger.";
   const status = !canRead ? "Booking-linked payment records are unavailable in this workspace." : loading ? "Loading payment records…" : current?.error;
   const refresh = canRead ? () => setAttempt(value => value + 1) : undefined;
-  if (paymentId) {
-    const matches = rows?.filter(row => row.id === paymentId) ?? [];
-    return <PaymentDetail paymentId={paymentId} row={matches.length === 1 ? matches[0] : undefined} scope={scope} timezone={data?.timezone}
-      status={status ?? (matches.length > 1 ? "The payment could not be matched to a single booking." : undefined)} loading={loading} refresh={refresh} />;
-  }
-  return <PaymentRegister rows={rows} timezone={data?.timezone}
-    scope={scope} status={status} refresh={refresh} loading={loading} canReview={canReview} providerSettings={providerSettings}
-    attention={canReview ? <ConnectedPaymentAttention client={client} tenantId={tenantId} role={role} acknowledgmentEnabled={acknowledgmentEnabled} /> : undefined} />;
+  const matches = rows?.filter(row => row.id === paymentId) ?? [];
+  return <PaymentWorkspace client={client} tenantId={tenantId} role={role} enabled={providerSettings}
+    canReadRecords={canRead} snapshotAt={data?.now} hasAttention={canReview}
+    assistantAvailable={assistantAvailable} canPreviewBookingForm={canPreviewBookingForm} canOpenServices={canOpenServices}>
+    {paymentId ? <PaymentDetail embedded paymentId={paymentId} row={matches.length === 1 ? matches[0] : undefined} scope={scope} timezone={data?.timezone}
+      status={status ?? (matches.length > 1 ? "The payment could not be matched to a single booking." : undefined)} loading={loading} refresh={refresh} />
+    : <PaymentRegister embedded rows={rows} timezone={data?.timezone}
+      scope={scope} status={status} refresh={refresh} loading={loading} canReview={canReview} providerSettings={providerSettings && role==="BUSINESS_OWNER"}
+      attention={canReview ? <ConnectedPaymentAttention client={client} tenantId={tenantId} role={role} acknowledgmentEnabled={acknowledgmentEnabled} /> : undefined} />}
+  </PaymentWorkspace>;
 }

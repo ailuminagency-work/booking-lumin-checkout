@@ -1,5 +1,5 @@
 import {useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react';
-import type {JourneyContract} from '@lumin/workflow';
+import type {JourneyDisplay} from '@lumin/workflow';
 
 export type CalendarDesign = 'native' | 'month' | 'strip';
 
@@ -20,7 +20,7 @@ const nextMonth = (d:number) => firstOfMonth(firstOfMonth(d)+32);
 const previousMonth = (d:number) => firstOfMonth(firstOfMonth(d)-1);
 
 type Bounds = {today:number; min:number; max:number; step:number};
-type Clock = {now:string;website:{contract:JourneyContract}};
+type Clock = {now:string;website:{contract:Pick<JourneyDisplay,'timezone'|'periodMinutes'|'minPeriods'|'maxPeriods'>}};
 export function dateBounds(state:Clock, returnDate:boolean, pickup:unknown):Bounds {
   const {contract} = state.website;
   const parts = new Intl.DateTimeFormat('en-US',{timeZone:contract.timezone,

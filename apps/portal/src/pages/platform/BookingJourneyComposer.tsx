@@ -1,6 +1,6 @@
-import {useMemo, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import type {InventoryService, Service} from '@lumin/contracts';
-import {defaultJourney,JourneyDocument} from '@lumin/workflow';
+import {defaultJourney,JourneyDocument,journeyStructureIssues} from '@lumin/workflow';
 import {AppearanceEditor,useJourneyAppearance} from '../../connected/JourneyAppearanceEditor';
 import {JourneyEditor} from '../../connected/JourneyEditor';
 import {journeyTemplate} from '../../connected/JourneyTemplate';
@@ -34,10 +34,12 @@ function examplesForChosenService():InventoryService[]{
   return [{...appointment,name:`Example ${choice?.label??'service'}`,detailing:null}];
 }
 
-export function BookingJourneyComposerPage({services,selected,catalog}:{services?:InventoryService[];selected?:InventoryService;catalog?:Service[]}={}){
+export function BookingJourneyComposerPage({services,selected,catalog,timezone}:{services?:InventoryService[];selected?:InventoryService;catalog?:Service[];timezone?:string}={}){
   const chosenExamples=services?.length?[]:examplesForChosenService();
   const offerings=services?.length?services:services?[chosenExamples[0]??detailing]:chosenExamples;
-  const [example,choose]=useState(selected??offerings[0]??detailing);
+  const [selectedId,setSelectedId]=useState(selected?.id);
+  useEffect(()=>setSelectedId(selected?.id),[selected?.id]);
+  const example=offerings.find(s=>s.id===selectedId)??selected??offerings[0]??detailing;
   const draftPreview=!!services?.length&&!catalog?.length;
   const [drafts,store]=useState<Record<string,JourneyDocument>>(()=>{
     const saved:Record<string,JourneyDocument>={};
@@ -53,13 +55,21 @@ export function BookingJourneyComposerPage({services,selected,catalog}:{services
     for(const [id,document] of Object.entries(drafts))marks[id]=JSON.stringify(document);
     return marks;
   });
-  return <Example offerings={offerings} local={!!catalog?.length} draftPreview={draftPreview} catalog={catalog} key={example.id} example={example} choose={choose} saved={drafts[example.id]}
-    savedMark={savedIds[example.id]}
+  const unsaved=!!catalog?.length&&offerings.some(item=>drafts[item.id]&&
+    JSON.stringify(drafts[item.id])!==(savedIds[item.id]??JSON.stringify(defaultJourney(item))));
+  useEffect(()=>{
+    if(!unsaved)return;
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[unsaved]);
+  return <Example offerings={offerings} local={!!catalog?.length} draftPreview={draftPreview} catalog={catalog} key={example.id} example={example} choose={item=>setSelectedId(item.id)} saved={drafts[example.id]}
+    savedMark={savedIds[example.id]} timezone={timezone}
     save={draft=>store(previous=>({...previous,[example.id]:draft}))}
     markSaved={document=>markSaved(previous=>({...previous,[example.id]:JSON.stringify(document)}))}/>;
 }
 
-function Example({example,choose,saved,save,offerings,local,draftPreview,catalog,savedMark,markSaved}:{offerings:InventoryService[];local:boolean;draftPreview:boolean;catalog?:Service[];example:InventoryService;choose:(next:InventoryService)=>void;
+function Example({example,choose,saved,save,offerings,local,draftPreview,catalog,savedMark,markSaved,timezone}:{offerings:InventoryService[];local:boolean;draftPreview:boolean;catalog?:Service[];timezone?:string;example:InventoryService;choose:(next:InventoryService)=>void;
   saved?:JourneyDocument;savedMark?:string;save:(draft:JourneyDocument)=>void;markSaved:(document:JourneyDocument)=>void}){
   const design=useJourneyAppearance('demo/booking-journey/'+example.id);
   const [initial]=useState(()=>defaultJourney(example));
@@ -68,7 +78,7 @@ function Example({example,choose,saved,save,offerings,local,draftPreview,catalog
   const [message,announce]=useState('');
   const [bookingTick,refreshBookings]=useState(0);
   const notice=useRef<HTMLParagraphElement>(null);
-  const valid=JourneyDocument.safeParse(draft).success;
+  const valid=JourneyDocument.safeParse(draft).success&&!journeyStructureIssues(example,draft).length;
   const template=journeyTemplate(example,initial,draft);
   const dirty=local&&JSON.stringify(draft)!==(savedMark??JSON.stringify(initial));
   const portalService=catalog?.find(service=>service.id===example.id);
@@ -117,6 +127,7 @@ function Example({example,choose,saved,save,offerings,local,draftPreview,catalog
       'The local structure check found invalid labels or rules. Review the edited steps.'))}</p>
     <AppearanceEditor model={design} name={example.name} demo/>
     <JourneyEditor service={example} document={draft} change={change} validate={test} canValidate
+      demoService={portalService} timezone={timezone} appearance={design.appearance}
       validationState={!valid?'Action required':checked?'Local check passed':'Not checked'} publicationState={local?(savedMark&&!dirty?'Saved in this browser':'Not saved'):draftPreview?'Sign in to publish':'Unavailable in demo'}
       settings={<section className="jc-panel jc-full-panel"><h2>Journey settings</h2><p>{local?"This journey stays in this browser.":draftPreview?"This service draft stays in this browser.":"This example has no connected records."}</p>
         <button type="button" onClick={()=>change(initial)}>{local||draftPreview?"Reset steps":"Reset example"}</button></section>}

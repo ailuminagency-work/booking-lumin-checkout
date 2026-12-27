@@ -1,11 +1,12 @@
 import {useLayoutEffect,useRef,useState,type ReactNode} from 'react';
-import type {InventoryService,OwnerInventory} from '@lumin/contracts';
 import type {JourneyContract,JourneyDocument,JourneyStep} from '@lumin/workflow';
 import {JourneyStepDetails} from './JourneyStepDetails';
 import {JourneyCanvas,StepIcon,conditionLabel,stepType,keepStepVisible} from './JourneyCanvas';
 import {JourneyTabs,type JourneyView} from './JourneyTabs';
+import {JourneyArranger} from './JourneyArranger';
+import {JourneyArrangementPreview,type JourneyArrangementPreviewProps} from './JourneyArrangementPreview';
 
-type Props={service:InventoryService;inventory?:OwnerInventory;document:JourneyDocument;change:(next:JourneyDocument)=>void;
+type Props=JourneyArrangementPreviewProps&{change:(next:JourneyDocument)=>void;revision?:number;calendarRevision?:number;
   validate:()=>void;contract?:JourneyContract;settings:ReactNode;history:ReactNode;validationState:string;
   publicationState:string;canValidate:boolean;resource?:string;fileTools?:ReactNode};
 const custom=(s?:JourneyStep)=>s?.kind==='note'||s?.kind==='question';
@@ -13,8 +14,10 @@ const newId=()=>'custom_'+crypto.randomUUID().replaceAll('-','').slice(0,12);
 const library=[['question','Custom question','Collect a short text answer.'],
   ['note','Information note','Show an instruction without collecting an answer.']] as const;
 
-export function JourneyEditor({service,inventory,document,change,validate,contract,settings,history,validationState,publicationState,canValidate,resource,fileTools}:Props){
+export function JourneyEditor({service,inventory,document,change,validate,contract,settings,history,validationState,publicationState,canValidate,resource,fileTools,...context}:Props){
   const {steps}=document;
+  const [live,showLive]=useState(!!document.arrangement);
+  const source={service,inventory,document,...context};
   const [view,selectView]=useState<JourneyView>('builder');
   const [selected,select]=useState(steps[0]?.id??'');
   const [zoom,resize]=useState(100);
@@ -83,7 +86,7 @@ export function JourneyEditor({service,inventory,document,change,validate,contra
         </button>
       </article>)}</div>
     </section>;
-    return <>
+    const map=<>
       <section className="jc-authoring jc-panel" aria-label="Journey authoring">
         <div><strong>Edit your booking flow</strong><p>Select a step from the list or map to edit its settings. Add customer questions and notes before review.</p></div>
         <div className="jc-authoring-actions">
@@ -94,7 +97,7 @@ export function JourneyEditor({service,inventory,document,change,validate,contra
         {!canAdd&&<p>Custom step limit reached, or the required review step is missing.</p>}
         {fileTools}
       </section>
-      <div className="jc-builder" data-pane={pane}>
+      <div className="jc-builder" data-pane={pane} data-live={live}>
       <div className="jc-mobile-panes" role="group" aria-label="Builder panels">
         {([['steps','Steps'],['canvas','Canvas'],['inspector','Inspector']] as const).map(([key,name])=>
           <button type="button" key={key} aria-pressed={key===pane} onClick={()=>setPane(key)}>{name}</button>)}
@@ -119,7 +122,13 @@ export function JourneyEditor({service,inventory,document,change,validate,contra
           </button>
         </li>)}</ol>
       </section>
-      <JourneyCanvas steps={steps} active={step.id} select={inspect} jumpSelect={select} zoom={zoom} resize={resize}/>
+      <JourneyCanvas steps={steps} arrangement={document.arrangement} active={step.id} select={inspect} jumpSelect={select} zoom={zoom} resize={resize}/>
+      {live&&<section className="jc-panel ja-live">
+        <header className="ja-row"><h2>Live preview</h2>
+          <a href="/embed" target="_blank" rel="noopener noreferrer">Appearance ↗</a>
+        </header>
+        <JourneyArrangementPreview {...source}/>
+      </section>}
       <section className="jc-panel jc-inspector" aria-label="Step inspector" data-selected-step={step.id}>
         <header className="jc-panel-head"><div><h2 ref={inspectorTitle} tabIndex={-1}>Step inspector</h2><p>Step {index+1} of {steps.length}</p></div>
           <div className="jc-zoom"><button type="button" aria-label="Previous step" disabled={index===0} onClick={()=>select(steps[index-1]!.id)}>‹</button>
@@ -185,5 +194,8 @@ export function JourneyEditor({service,inventory,document,change,validate,contra
           <div><dt>Publication</dt><dd>{publicationState}</dd></div></dl></div>
       </section>
     </div></>;
+    return inventory||context.demoService?<JourneyArranger {...source} live={live} showLive={showLive} change={change}>
+      {map}
+    </JourneyArranger>:map;
   }}</JourneyTabs>;
 }

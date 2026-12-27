@@ -27,7 +27,11 @@ export function describePayment(state?: string) {
   return states.get(stateKey(state))!;
 }
 export function paymentProviderLabel(provider?: string) {
-  return provider === "mock" || provider === "staging_mock" ? "Simulated provider" : provider && (processorName(provider) ?? provider);
+  // The snapshot supplies an opaque string. Do not render arbitrary account or
+  // staff names, or substitute today's default processor for the original one.
+  const id = provider?.trim().toLowerCase();
+  if (!id) return undefined;
+  return id === "mock" || id === "staging_mock" ? "Simulated provider" : processorName(id) ?? "Unrecognized processor";
 }
 /** An empty date filter means "no bound"; anything else has to be a complete calendar date. */
 const acceptsDate = (value: string) => !value || CalendarDate.safeParse(value).success;
@@ -79,9 +83,9 @@ function recordedTotals(rows: PaymentRow[]) {
 }
 const records = (count: number) => `${count} record${count === 1 ? "" : "s"}`;
 
-export function PaymentRegister({ rows, scope, timezone, status, refresh, loading, attention, canReview, providerSettings, demoReferences = false }: {
+export function PaymentRegister({ rows, scope, timezone, status, refresh, loading, attention, canReview, providerSettings, demoReferences = false, embedded = false }: {
   rows?: PaymentRow[]; scope: string; timezone?: string; status?: string;
-  refresh?: () => void; loading?: boolean; attention?: ReactNode; canReview?: boolean; providerSettings?: boolean; demoReferences?: boolean;
+  refresh?: () => void; loading?: boolean; attention?: ReactNode; canReview?: boolean; providerSettings?: boolean; demoReferences?: boolean; embedded?: boolean;
 }) {
   // The URL holds the applied filters: the list, the counts, the row links and Back/Forward all read it. Each
   // control shows a local draft, so a URL update that arrives late never rewrites what is being typed.
@@ -186,16 +190,19 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
   const value = (row: PaymentRow) => demoReferences ? row.serviceName ?? "Unavailable"
     : row.amount ? formatMoney(row.amount, "en-US", "code") : "Unavailable";
   const unrecorded = (rows?.length ?? 0) - recorded;
+  const actions = <>
+    {refresh && <button type="button" disabled={loading} onClick={refresh}>Refresh records</button>}
+    {canReview && <button type="button" onClick={() => {
+      document.getElementById("payments-attention-heading")?.focus();
+    }}>Review attention</button>}
+    {providerSettings && !demoReferences && <Link className="payments-add-processor lx-primary" to="/settings/payments?add=processor">
+      <span aria-hidden="true">+</span> Add payment processor
+    </Link>}
+  </>;
   return <div className="owner-payments">
-    <LxHeader title="Payments" eyebrow="Management">
-      {refresh && <button type="button" disabled={loading} onClick={refresh}>Refresh records</button>}
-      {canReview && <button type="button" onClick={() => {
-        document.getElementById("payments-attention-heading")?.focus();
-      }}>Review attention</button>}
-      {providerSettings && !demoReferences && <Link className="payments-add-processor lx-primary" to="/settings/payments?add=processor">
-        <span aria-hidden="true">+</span> Add payment processor
-      </Link>}
-    </LxHeader>
+    {embedded
+      ? (refresh || canReview || (providerSettings && !demoReferences)) && <header className="lx-header"><div className="lx-header-actions">{actions}</div></header>
+      : <LxHeader title="Payments" eyebrow="Management">{actions}</LxHeader>}
     {rows && metrics.length > 0 && <section className="payments-summary" aria-labelledby="payments-summary-heading">
       <div className="payments-summary-head">
         <div className="payments-summary-title">
@@ -303,7 +310,7 @@ export function PaymentRegister({ rows, scope, timezone, status, refresh, loadin
           </li>}
           <li>
             <div><strong>Provider connection</strong>
-              <small>Current provider connection health is not reported on this screen.</small>
+              <small>{embedded ? "Booking records cannot verify current provider connection health." : "Current provider connection health is not reported on this screen."}</small>
             </div>
             {providerSettings && <Link className="payments-open" to="/settings/payments">Manage processors</Link>}
           </li>

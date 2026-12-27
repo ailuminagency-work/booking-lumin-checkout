@@ -468,7 +468,9 @@ export function ConnectedPortal({
    </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} {!inventoryEnabled&&<ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/>} {members.length === 0 ? <p>No business membership is assigned to this account.</p> : reloadRedirectPending&&location.pathname!=='/'?<section><h1>Business selection changed</h1><p role="status">Opening Dashboard to verify your selected business.</p><Link to="/">Return to Dashboard</Link></section>:<PortalRoutes mode="connected"
     payments={paymentsAvailable?<ConnectedPayments key={tenant+':'+client.authContextRevision()} client={client} tenantId={tenant} role={role}
       recordsEnabled={operationsEnabled} attentionEnabled={attentionEnabled} acknowledgmentEnabled={attentionAcknowledgmentEnabled}
-      providerSettings={operatingSettings&&role==='BUSINESS_OWNER'}/>:undefined}
+      providerSettings={operatingSettings&&role==='BUSINESS_OWNER'} assistantAvailable={assistantAccess.available}
+      canPreviewBookingForm={staging&&!!config.bookingApiOrigin&&role==='BUSINESS_OWNER'}
+      canOpenServices={inventoryEnabled&&role==='BUSINESS_OWNER'}/>:undefined}
     operator={assistantAccess.available?<Suspense fallback={<p role="status">Opening Operator AI…</p>}>
       <AssistantDestinations.Provider value={{operationsEnabled,inventoryEnabled,journeyEnabled,calendarEnabled,operatingSettings}}>
         <ConnectedAssistant key={tenant+':'+authRevision} tenant={tenant} actor={client.businessImportActor?.()} assistant={client.assistant} access={assistantAccess}/>

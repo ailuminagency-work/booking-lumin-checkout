@@ -41,6 +41,7 @@ export * from './paidJourneyCustomerFieldPaymentRecovery';
 export * from './paidJourneyCapabilities';
 export * from './orderedPaidJourneyAssurance';
 export * from './ownerJourney';
+export * from './journeyProposals';
 export * from './journeyWorkspace';
 export * from './websiteAdaptation';
 export * from './websiteAssurance';

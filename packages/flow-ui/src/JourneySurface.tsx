@@ -1,6 +1,6 @@
 import {JourneyCalendar,dateBounds,dateAttributes,validReturnDate,type CalendarDesign} from './journey-calendar';
-import {useState} from 'react';
-import {journeyVisible,type JourneyContract,type Answers} from '@lumin/workflow';
+import {Fragment,useRef,useState} from 'react';
+import {journeyScreens,journeyVisible,type JourneyDisplay,type Answers} from '@lumin/workflow';
 
 const explanations:Record<string,string>={
   availability:'Dates and times require a fresh availability check.',
@@ -14,7 +14,9 @@ const explanations:Record<string,string>={
 
 // Both owner preview and the published staging reader exercise the very same
 // conditional form. This surface never generates slots, quotes or receipts.
-export function JourneySurface({contract,versionId,showProgress=false,calendar='native'}:{calendar?:CalendarDesign;contract:JourneyContract;versionId?:string;showProgress?:boolean}){
+export function JourneySurface({contract,versionId,showProgress=false,calendar='native'}:{calendar?:CalendarDesign;contract:JourneyDisplay;versionId?:string;showProgress?:boolean}){
+  const [screen,selectScreen]=useState(0);
+  const heading=useRef<HTMLParagraphElement>(null);
   const [answers,setAnswers]=useState<Answers>(()=>Object.fromEntries(
     contract.steps.filter(s=>s.required&&s.inputType==='select'&&s.choices.length===1&&
       ['package','category','pickup_location','location'].includes(s.kind)).map(s=>[s.id,s.choices[0]!.id])));
@@ -29,35 +31,47 @@ export function JourneySurface({contract,versionId,showProgress=false,calendar='
     return next;
   });
   const visible=contract.steps.filter(s=>journeyVisible(s,answers));
+  const {arrangement}=contract;
+  const screens=arrangement?journeyScreens(visible,arrangement):[visible];
+  const index=Math.min(screen,screens.length-1);
+  const current=screens[index]??[];
+  const variable=contract.steps.some(s=>s.condition);
+  function navigate(to:number){
+    selectScreen(to);
+    heading.current?.focus();
+  }
   const fallback=visible.some(s=>s.inputType==='date')?null:dateBounds(clock,false,undefined);
-  const fields=showProgress?visible.filter(s=>s.required&&s.inputType!=='none'&&(s.inputType!=='select'||s.choices.length)).map(s=>s.id):[];
-  if (showProgress && fallback) fields.push('date');
+  const fields=showProgress&&!arrangement?visible.filter(s=>s.required&&s.inputType!=='none'&&(s.inputType!=='select'||s.choices.length)).map(s=>s.id):[];
+  if (showProgress && !arrangement && fallback) fields.push('date');
   const filled=fields.filter(id=>{
     const value=answers[id];
     return Array.isArray(value)?value.length>0:String(value??'').trim().length>0;
   }).length;
-  return <div className="journey-surface" data-testid="journey-surface" data-version={versionId}>
-    <h2>{contract.serviceName}</h2>
-    <p>{contract.timezone} · {contract.currency} · {contract.periodMinutes?
-      contract.minPeriods+'–'+contract.maxPeriods+' rental periods':contract.durationMinutes+' min'}</p>
-    <p>Test form · Use fictional details. No booking, payment or submission is made here.</p>
-    {fields.length>0&&<label className="journey-progress">
-      {filled} of {fields.length} required preview fields filled
-      <progress value={filled} max={fields.length}/>
-    </label>}
-    {fallback&&<section data-field="date">
+  const date=fallback&&<section data-field="date">
       <h3>Choose a date</h3>
       <input aria-label="Date" type="date" value={String(answers.date??'')} required
         {...dateAttributes(fallback)} onChange={e=>update('date',e.target.value)}/>
       {calendar!=='native'&&<JourneyCalendar design={calendar} label="Date"
         value={String(answers.date??'')} bounds={fallback} choose={value=>update('date',value)}/>}
       <small>Required</small>
-    </section>}
-    {visible.map(s=>{
+    </section>;
+  return <div className="journey-surface" data-testid="journey-surface" data-version={versionId}>
+    <h2>{contract.serviceName}</h2>
+    <p>{contract.timezone??'Device time'} · {contract.currency} · {contract.periodMinutes?
+      contract.minPeriods+'–'+contract.maxPeriods+' rental periods':contract.durationMinutes+' min'}</p>
+    <p>Test form · Use fictional details. No booking, payment or submission is made here.</p>
+    {fields.length>0&&<label className="journey-progress">
+      {filled} of {fields.length} required preview fields filled
+      <progress value={filled} max={fields.length}/>
+    </label>}
+    {screens.length>1&&<p ref={heading} tabIndex={-1} aria-live="polite">Screen {index+1}{!variable&&' of '+screens.length}</p>}
+    {!arrangement&&date}
+    {current.map(s=>{
+      if(arrangement&&s.kind==='service'&&s.inputType==='none'&&s.label===contract.serviceName)return null;
       const v=answers[s.id],selected=Array.isArray(v)?v:[];
       const label=s.kind==='guests'&&s.label==='Guests'?'Guest count':s.label;
       const bounds=s.inputType==='date'?dateBounds(clock,s.kind==='return_date',answers.pickup_date):null;
-      return <section key={s.id} data-field={s.id}>
+      return <Fragment key={s.id}>{arrangement&&s.kind==='availability'&&date}<section data-field={s.id}>
         <h3>{s.label}</h3>
         {s.kind==='mobile_address'&&contract.serviceArea&&<p>Service area · {contract.serviceArea}</p>}
         {s.inputType==='select'&&s.choices.length>0&&
@@ -77,7 +91,11 @@ export function JourneySurface({contract,versionId,showProgress=false,calendar='
           value={String(v??'')} choose={iso=>update(s.id,iso)}/>}
         {explanations[s.kind]?<p>{explanations[s.kind]}</p>:
           s.inputType!=='none'&&<small>{s.required?'Required':'Optional'}{s.max!==null?' · Up to '+s.max:''}</small>}
-      </section>;
+      </section></Fragment>;
     })}
+    {screens.length>1&&<div className="journey-screen-actions">
+      {index>0&&<button type="button" onClick={()=>navigate(index-1)}>Previous screen</button>}
+      {index<screens.length-1&&<button type="button" onClick={()=>navigate(index+1)}>Next screen</button>}
+    </div>}
   </div>;
 }

@@ -32,8 +32,52 @@ function identified(s:z.infer<typeof row>){
 
 export const JourneyStep=row.refine(identified,'Check the step identifier and required setting.');
 export type JourneyStep=z.infer<typeof JourneyStep>;
+// Presentation only. A proposal can choose how to display the existing rows,
+// never supply fields, transitions, prices or an alternative execution order.
+export const JourneyArrangement=z.strictObject({
+  layout:z.enum(['single','guided','compact']),
+  hideAddons:z.boolean().optional(),
+  splitCheckout:z.boolean().optional(),
+  separateQuestions:z.boolean().optional(),
+}).refine(a=>a.layout!=='single'||(!a.splitCheckout&&!a.separateQuestions),
+  'A single card cannot also split out a separate screen.');
+export type JourneyArrangement=z.infer<typeof JourneyArrangement>;
+
+/** Group a visible path, preserving order and every operation. Confirmation
+ * belongs to the verified outcome. A missing layout keeps the legacy path. */
+export function journeyScreens<T extends Pick<JourneyStep,'kind'|'required'>>(steps:readonly T[],a?:JourneyArrangement):T[][]{
+  if(!a)return steps.map(s=>[s]);
+  const groups:T[][]=[];
+  let previous='';
+  for(const step of steps){
+    const k=step.kind;
+    if(k==='confirmation'||(a.hideAddons&&k==='addons'&&!step.required))continue;
+    let group='card';
+    if(a.layout!=='single'){
+      if(k==='payment'||k==='review')group=a.splitCheckout||a.layout==='guided'?'checkout':'details';
+      else if(k==='note'||k==='question')group=a.separateQuestions?'questions':'details';
+      else if(k==='name'||k==='email'||k==='phone')group='details';
+      else if(a.layout==='compact')group='selection';
+      else if(['availability','date','time','pickup_date','pickup_time','return_date','return_time','resource','guests'].includes(k))group='schedule';
+      else if(k==='quote'||k==='hold')group=previous||'selection';
+      else group='selection';
+    }
+    if(group!==previous)groups.push([]);
+    groups[groups.length-1]!.push(step);
+    previous=group;
+  }
+  // The service already appears in the card heading. When nothing needs
+  // selecting, show the first actionable group on that same screen.
+  if(groups[0]?.length===1&&groups[0][0]?.kind==='service'&&groups[1]){
+    groups[1].unshift(groups[0][0]);
+    groups.shift();
+  }
+  return groups;
+}
+
 export const JourneyDocument=z.object({
   serviceId:uuid,steps:z.array(JourneyStep).min(1).max(56),
+  arrangement:JourneyArrangement.optional(),
 }).strict().refine(d=>new Set(d.steps.map(s=>s.id)).size===d.steps.length,'Step identifiers must be unique.')
   .refine(d=>d.steps.filter(custom).length<=10,'Use at most ten custom steps.');
 export type JourneyDocument=z.infer<typeof JourneyDocument>;
@@ -130,6 +174,7 @@ export const JourneyContract=z.object({
   serviceArea:z.string().max(300).refine(validCustomerFieldText).nullable(),durationMinutes:z.number().int().positive(),
   periodMinutes:z.number().int().positive().nullable(),minPeriods:z.number().int().positive().nullable(),maxPeriods:z.number().int().positive().nullable(),
   paymentMode:z.literal('staging_mock'),runtimeScope:z.literal('preview_only'),
+  arrangement:JourneyArrangement.optional(),
   requiredOperations:terms,requiredStates:terms,forbiddenLocalAuthority:terms,
   steps:z.array(publicStep).min(1).max(56),workflow:WorkflowConfig,
 }).strict().superRefine((contract,ctx)=>{
@@ -239,6 +284,14 @@ function inspect(calendar:OwnerCalendar,doc:JourneyDocument,structureOnly=false)
     if(resourceIssue)issues.push(resourceIssue);
     if(!checkHours(calendar,s))issues.push('Set business hours and a service policy with enough overlapping hours for the service and its buffers.');
   }
+  return [...new Set([...issues,...journeyStructureIssues(s,doc,structureOnly?s.capacity:guestLimit(s,calendar))])];
+}
+
+/** The editor and the authoritative calendar check share the same offering
+ * rules. Only the latter can verify schedule, allocation and publication. */
+export function journeyStructureIssues(s:InventoryService,doc:JourneyDocument,capacity=s.capacity):string[]{
+  if(s.id!==doc.serviceId||s.mode==='RESERVATION_GROUP')return ['Choose a supported service in this business.'];
+  const issues:string[]=[];
   const expected=defaultJourney(s);
   const core=doc.steps.filter(v=>!custom(v));
   if(core.length!==expected.steps.length||expected.steps.some((required,i)=>{
@@ -257,7 +310,7 @@ function inspect(calendar:OwnerCalendar,doc:JourneyDocument,structureOnly=false)
       issues.push('Choose a service location supported by this offering.');
     if(c.field==='category'&&(!s.rental||c.value!==s.categoryId))issues.push('Choose the current rental category.');
     if(c.field==='guests'&&(!['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'].includes(s.mode)||
-      c.value>=(structureOnly?s.capacity:guestLimit(s,calendar))))
+      c.value>=capacity))
       issues.push('Choose a guest threshold below the available guest limit.');
   }
   if(createWorkflowEngine().validate(journeyWorkflow(doc)).length)issues.push('Review the conditions and their source steps.');
@@ -283,7 +336,8 @@ export function inspectJourney(calendar:OwnerCalendar,doc:JourneyDocument):strin
 
 type Semantics=Omit<PublicStep,keyof JourneyStep|'next'>;
 type Selection=Pick<Semantics,'choices'|'min'|'max'>;
-function describe(step:JourneyStep,s:InventoryService,catalog:Service,calendar:OwnerCalendar):Semantics{
+type CatalogScope=Pick<OwnerCalendar['inventory'],'locations'|'categories'>;
+function describe(step:JourneyStep,s:InventoryService,catalog:Service,scope:CatalogScope,maxGuests:number):Semantics{
   function rule(inputType:PublicStep['inputType'],binding:string|null,operation:string,inputs:string[],
     validation:string[],failure:string[],recovery:string,source:Partial<Selection>={}):Semantics{
     return {inputType,binding,operation,inputs,validation,failure,recovery,choices:[],min:null,max:null,...source};
@@ -301,7 +355,7 @@ function describe(step:JourneyStep,s:InventoryService,catalog:Service,calendar:O
       return rule(q.kind==='quantity'?'number':q.kind==='multi_choice'?'multi':'select',step.kind==='catalog'?'selection.answers.'+q.id:q.id,'configureSelection',
         [...current,step.id],[q.kind,'current_catalog','server_pricing'],['INVALID_CHOICE','CATALOG_CHANGED'],'reviewSelection',{
           choices:q.choices.map(({id,label})=>({id,label})),min:q.minQty??null,
-          max:step.kind==='guests'?guestLimit(s,calendar):q.maxQty??null,
+          max:step.kind==='guests'?maxGuests:q.maxQty??null,
         });
     }
     case 'addons':
@@ -311,8 +365,8 @@ function describe(step:JourneyStep,s:InventoryService,catalog:Service,calendar:O
       return rule('address','mobile_address','validateServiceArea',[...configured,'mobile_address'],
         ['mobile_only','server_service_area_required'],['INVALID_ADDRESS','OUTSIDE_SERVICE_AREA','SERVICE_AREA_UNVERIFIED'],'correctAddress');
     case 'pickup_location':case 'category':{
-      const source=step.kind==='category'?calendar.inventory.categories.find(c=>c.id===s.categoryId):
-        calendar.inventory.locations.find(l=>l.id===s.locationId);
+      const source=step.kind==='category'?scope.categories.find(c=>c.id===s.categoryId):
+        scope.locations.find(l=>l.id===s.locationId);
       if(!source?.active)throw new Error('MISSING_CATALOG_BINDING');
       return rule('select',source.id,'validateRentalScope',[...current,step.id],['current_location_and_category'],
         ['RENTAL_SCOPE_CHANGED'],'reloadOffering',{choices:[{id:source.id,label:source.name}]});
@@ -358,6 +412,40 @@ function describe(step:JourneyStep,s:InventoryService,catalog:Service,calendar:O
   }
 }
 
+// Only what JourneySurface can display. No tenant, binding, workflow, price,
+// calendar revision or session data. A draft cannot stand in for a server contract.
+export type JourneyDisplay=Pick<JourneyContract,'serviceName'|'currency'|'serviceArea'|'durationMinutes'|
+  'periodMinutes'|'minPeriods'|'maxPeriods'|'arrangement'>&{
+  timezone?:string;
+  steps:(JourneyStep&Pick<PublicStep,'inputType'|'choices'|'min'|'max'>)[];
+};
+
+export function journeyDraftDisplay({document,service,inventory,demoService,timezone}:{
+  document:JourneyDocument;service:InventoryService;inventory?:OwnerCalendar['inventory'];demoService?:Service;timezone?:string;
+}):JourneyDisplay{
+  const doc=JourneyDocument.parse(document);
+  const source=inventory??demoService;
+  const s=inventory?inventory.services.find(item=>item.id===service.id):service;
+  if(!source||!s||s.id!==doc.serviceId||(demoService&&(inventory||demoService.id!==s.id)))throw new Error('INVALID_PREVIEW_SCOPE');
+  if(journeyStructureIssues(s,doc).length)throw new Error('JOURNEY_INVALID');
+  const catalog=toInventoryService(s,source.tenantId,source.currency);
+  if(!catalog)throw new Error('CAPABILITY_UNSUPPORTED');
+  return {
+    serviceName:s.name,currency:source.currency,timezone:timezone?BusinessTimezone.parse(timezone):undefined,
+    serviceArea:s.detailing?.serviceArea||null,durationMinutes:s.durationMinutes,periodMinutes:s.rental?.periodMinutes??null,
+    minPeriods:s.rental?.minPeriods??null,maxPeriods:s.rental?.maxPeriods??null,arrangement:doc.arrangement,
+    steps:doc.steps.map(step=>{
+      // Local item choices belong to the existing service row in the walkthrough.
+      if(demoService?.items.length&&step.kind==='service')return {...step,inputType:'multi',min:1,max:null,
+        choices:demoService.items.map(({id,name})=>({id,label:name}))};
+      // The browser walkthrough accepts free text for pickup. Never invent a linked location.
+      if(demoService&&step.kind==='pickup_location')return {...step,inputType:'text',min:null,max:null,choices:[]};
+      const {inputType,choices,min,max}=describe(step,s,catalog,inventory??{locations:[],categories:[]},s.capacity);
+      return {...step,inputType,choices,min,max};
+    }),
+  };
+}
+
 /** Public, versionable implementation requirements. Never serialize the owner
  * snapshot, maintenance notes, inventory costs, or a locally computed price.
  * The next pointer follows document order. Skip steps whose condition is false.
@@ -369,11 +457,13 @@ export function compileJourney(input:OwnerCalendar,document:JourneyDocument):Jou
   const s=inventory.services.find(item=>item.id===doc.serviceId)!;
   const catalog=toInventoryService(s,calendar.tenantId,inventory.currency);
   if(!catalog)throw new Error('CAPABILITY_UNSUPPORTED');
-  const steps=doc.steps.map((step,index)=>({...step,...describe(step,s,catalog,calendar),next:doc.steps[index+1]?.id??null}));
+  const maxGuests=guestLimit(s,calendar);
+  const steps=doc.steps.map((step,index)=>({...step,...describe(step,s,catalog,inventory,maxGuests),next:doc.steps[index+1]?.id??null}));
   return JourneyContract.parse({
+    ...(doc.arrangement?{arrangement:doc.arrangement}:{}),
     schemaVersion:1,tenantId:calendar.tenantId,serviceId:s.id,serviceName:s.name,businessType:inventory.businessType,
     mode:s.mode,timezone:calendar.timezone,currency:inventory.currency,inventoryRevision:inventory.revision,calendarRevision:calendar.revision,
-    categoryId:s.categoryId,fulfillment:s.detailing?.serviceMode??null,guestLimit:guestLimit(s,calendar),
+    categoryId:s.categoryId,fulfillment:s.detailing?.serviceMode??null,guestLimit:maxGuests,
     serviceArea:s.detailing?.serviceArea||null,durationMinutes:s.durationMinutes,periodMinutes:s.rental?.periodMinutes??null,
     minPeriods:s.rental?.minPeriods??null,maxPeriods:s.rental?.maxPeriods??null,paymentMode:'staging_mock',
     steps,...requirements(steps),runtimeScope:'preview_only',

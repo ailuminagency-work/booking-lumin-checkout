@@ -1,6 +1,9 @@
 import {describe,expect,it} from 'vitest';
 import {OwnerCalendar,type InventoryService,type InventoryResource} from '@lumin/contracts';
 import {createWorkflowEngine} from './engine';
+import {arrangementRequest} from './journeyProposals';
+import {JourneyArrangement,journeyScreens} from './ownerJourney';
+import {matchesJourney,JourneyVersion} from './journeyWorkspace';
 import {checkWebsitePreview} from './websiteAssurance';
 import {SiteVariant,type SiteProfile,type WebsiteWorkspace} from './websiteAdaptation';
 import {
@@ -50,6 +53,116 @@ function fixture(mode:Exclude<InventoryService['mode'],'RESERVATION_GROUP'>='CON
   return {state,doc,insert,service:state.inventory.services[0]!,resource:state.inventory.resources[0]!,
     compile:()=>compileJourney(state,doc),issues:()=>inspectJourney(state,doc)};
 }
+
+describe('journey presentation and bounded proposals',()=>{
+  function scenario(){
+    const f=fixture();
+    const rule={field:'location',op:'eq',value:'mobile'} as const;
+    f.insert(rule);
+    f.insert(rule,{id:'custom_022222222222'});
+    const scope={tenant:tenantId,service:f.service,document:f.doc,revision:4,inventoryRevision:2,calendarRevision:1};
+    return {...f,scope};
+  }
+  it.each(['TIME_SLOT_SERVICE','DATE_RANGE_RESOURCE','CONFIGURABLE_PACKAGE','EXCLUSIVE_RESOURCE_SLOT','SCHEDULED_CAPACITY'] as const)(
+    'keeps protected operations and the legacy shape for %s',mode=>{
+      const {doc,compile}=fixture(mode);
+      const previous=compile();
+      expect(previous).not.toHaveProperty('arrangement');
+      expect(journeyScreens(doc.steps)).toEqual(doc.steps.map(s=>[s]));
+      for(const layout of ['single','guided','compact'] as const){
+        doc.arrangement={layout,hideAddons:true};
+        const next=compile();
+        expect(next).toEqual({...previous,arrangement:doc.arrangement});
+        expect(matchesJourney(doc,next)).toBe(true);
+        expect(matchesJourney(doc,previous)).toBe(false);
+        const groups=journeyScreens(next.steps,next.arrangement);
+        expect(groups.flat()).toEqual(next.steps.filter(s=>!['confirmation','addons'].includes(s.kind)));
+        expect(groups.length===1).toBe(layout==='single');
+        const version={document:doc,contract:next,revision:2,publishedAt:'2026-03-03T12:00:00Z',versionId:id(6)};
+        expect(JourneyVersion.safeParse(version).success).toBe(true);
+        expect(JourneyVersion.safeParse({...version,contract:previous}).success).toBe(false);
+      }
+    });
+  it('opens guided appointments on availability when service is the only selection',()=>{
+    const {service}=fixture('TIME_SLOT_SERVICE');
+    const {steps}=defaultJourney({...service,questions:[],addons:[]});
+    const groups=journeyScreens(steps,{layout:'guided'});
+    expect(groups[0]?.map(s=>s.kind)).toEqual(['service','availability','quote','hold']);
+    expect(groups.flat()).toEqual(steps.slice(0,-1));
+  });
+  it('honors the one-card example without exposing data or dropping required, repeated or conditional inputs',()=>{
+    const {scope,doc,compile}=scenario();
+    const text='Customers choose a package, select a date and time, enter their details and pay. Keep it in one card. No add-ons.';
+    const r=arrangementRequest(scope,text);
+    const before=compile();
+    expect(r.local.layouts).toEqual(['single']);
+    const {document:next,groups}=r.resolve(r.local,scope)[0]!;
+    expect(next.steps).toBe(doc.steps);
+    expect(groups).toHaveLength(1);
+    expect(groups.flat().filter(s=>s.kind==='question')).toHaveLength(2);
+    expect(groups.flat().some(s=>s.kind==='addons')).toBe(false);
+    expect(journeyScreens([{kind:'addons',required:true}],next.arrangement).flat()).toHaveLength(1);
+    expect(doc.arrangement).toBeUndefined();
+    expect(compile()).toEqual(before);
+    for(const secret of [tenantId,scope.service.name,scope.service.description,'Optional instructions','81725',text])
+      expect(JSON.stringify(r.context)).not.toContain(secret);
+    const applied={...scope,document:next};
+    const repeat=arrangementRequest(applied,text);
+    expect(repeat.resolve(repeat.local,applied)[0]?.unchanged).toBe(true);
+  });
+  it('can split and regroup optional sections and keep earlier constraints through refinements',()=>{
+    const {scope}=scenario();
+    const select=(text:string,prior?:JourneyArrangement)=>{
+      const r=arrangementRequest(scope,text,prior);
+      return r.resolve(r.local,scope)[0]!;
+    };
+    const a=select('Remove add-ons');
+    expect(a.document.arrangement.hideAddons).toBe(true);
+    const b=select('Split checkout into its own screen',a.document.arrangement);
+    expect(b.groups.at(-1)?.map(s=>s.kind)).toEqual(['review','payment']);
+    expect(b.document.arrangement.hideAddons).toBe(true);
+    const c=select('Separate questions',b.document.arrangement);
+    expect(c.groups.at(-2)?.every(s=>s.kind==='question')).toBe(true);
+    const visible=journeyScreens(scope.document.steps.filter(s=>journeyVisible(s,{location:'shop'})),c.document.arrangement);
+    expect(visible.length).toBeLessThan(c.groups.length);
+    const d=select('Combine questions with contact details',c.document.arrangement);
+    expect(d.groups.find(g=>g.some(s=>s.kind==='name'))?.filter(s=>s.kind==='question')).toHaveLength(2);
+    expect(select('Add optional service upgrade',d.document.arrangement).groups.flat().some(s=>s.kind==='addons')).toBe(true);
+  });
+  it('rejects stale or foreign scope, unknown component IDs, broken dependencies and changed rules',()=>{
+    const {scope}=scenario();
+    const r=arrangementRequest(scope,'compare arrangements');
+    for(const change of [{tenant:id(99)},{revision:7},{inventoryRevision:3},{calendarRevision:5},
+      {service:{...scope.service,categoryId:id(5)}},{document:{...scope.document,steps:scope.document.steps.slice(1)}}]){
+      expect(()=>r.resolve(r.local,{...scope,...change})).toThrow(/changed/);
+    }
+    const {steps}=scope.document;
+    for(const edited of [steps.slice(1),steps.filter(s=>s.kind!=='hold'),[...steps].reverse(),
+      steps.map(s=>s.kind==='catalog'?{...s,id:'catalog_other'}:s),
+      steps.map(s=>s.kind==='payment'?{...s,required:false}:s)]){
+      expect(()=>arrangementRequest({...scope,document:{...scope.document,steps:edited}},'compare')).toThrow();
+    }
+    expect(()=>arrangementRequest({...scope,service:{...scope.service,id:id(99)}},'compare')).toThrow();
+  });
+  it('accepts only scoped ranks, without arbitrary configuration, unknown layout IDs or tool calls',()=>{
+    const {scope}=scenario();
+    const request=arrangementRequest(scope,'one card');
+    for(const change of [{requestId:id(5)},{serviceId:id(8)},{revision:5},{tenantId},{steps:[]},{html:'<div>'},
+      {action:'publish'},{layouts:[]},{layouts:['guided']},{layouts:['website']},{layouts:['single','single']},
+      {layouts:['guided','single','compact','single']}]){
+      expect(()=>request.resolve({...request.local,...change},scope)).toThrow();
+    }
+    for(const a of [{layout:'single',splitCheckout:true},{layout:'free'},{layout:'single',price:4},
+      {layout:'single',css:'url()'},{layout:'single',hideAddons:1}]){
+      expect(JourneyArrangement.safeParse(a).success).toBe(false);
+    }
+  });
+  it.each(['Put calendar first','Website preselected service','Skip payment','inquiry only','no online payment',
+    'Change price and use one card','single card and guided steps','<script>','', 'x'.repeat(801)])(
+    'rejects unsupported or ambiguous text (#%#)',text=>{
+      expect(()=>arrangementRequest(scenario().scope,text)).toThrow();
+    });
+});
 
 describe('independent preview assurance',()=>{
   const origin='https://site.example.test';

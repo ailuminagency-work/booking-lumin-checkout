@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { formatMoney, money, type Service, type TenantContext } from "@lumin/contracts";
-import { journeyVisible, type JourneyDocument, type JourneyStep } from "@lumin/workflow";
+import { journeyScreens, journeyVisible, type JourneyDocument, type JourneyStep } from "@lumin/workflow";
 import {
   createDemoJourneyBooking,
   getTenant,
@@ -92,35 +92,40 @@ function quantityProblem(question: Service["questions"][number], value: number |
   return "";
 }
 
-function visibleSteps(document: JourneyDocument): JourneyStep[] {
-  return document.steps.filter((step) => journeyVisible(step, {}));
-}
-
-export function JourneyWalkthrough({
-  service,
-  document,
-  ctx,
-  store,
-  saved,
-  onBooked,
-}: {
+type WalkthroughProps = {
   service: Service;
   document: JourneyDocument;
   ctx: TenantContext;
   store: PortalStore;
   saved: JourneyBookingRecord[];
   onBooked: () => void;
-}) {
+};
+
+const showsTotal = (step: JourneyStep) => ["quote", "hold", "review", "payment"].includes(step.kind);
+
+export function JourneyWalkthrough(props: WalkthroughProps) {
+  // Restart arranged demos on changes so hidden add-ons never carry over.
+  // Legacy walkthroughs keep their current step while the owner edits its rules.
+  const key = props.document.arrangement ? JSON.stringify(props.document) : props.document.serviceId;
+  return <WalkthroughSession key={key} {...props} />;
+}
+
+function WalkthroughSession({service, document, ctx, store, saved, onBooked}: WalkthroughProps) {
   const tenant = getTenant(ctx, store);
-  const steps = useMemo(() => visibleSteps(document), [document]);
+  const screens = useMemo(() => journeyScreens(
+    document.steps.filter((step) => journeyVisible(step, {})), document.arrangement,
+  ), [document]);
   const [open, setOpen] = useState(false);
   const [stepId, setStepId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Answers>(empty);
   const [error, setError] = useState("");
   const [done, setDone] = useState<JourneyBookingRecord | null>(null);
-  const found = steps.findIndex((row) => row.id === stepId);
-  const index = found >= 0 ? found : 0;
-  const step = steps[index];
+  const index = Math.max(0, screens.findIndex((screen) => screen.some((row) => row.id === stepId)));
+  const group = screens[index];
+  const payment = group?.some((row) => row.kind === "payment");
+  const summaries = group?.filter(showsTotal) ?? [];
+  // Several operations reuse the same summary. Show it once per card with all the labels.
+  const fields = group?.filter((step) => !showsTotal(step) || step === summaries.at(-1));
   const today = localDay(tenant.timezone);
   const periods = rentalPeriodsFor(service, answers.date, answers.returnDate, answers.pickupMinute, answers.returnMinute) ?? 0;
   const priced = journeyPrice(service, selectionAnswers(service, answers), answers.addons, answers.items, periods);
@@ -129,7 +134,7 @@ export function JourneyWalkthrough({
 
   function start() {
     setOpen(true);
-    setStepId(steps[0]?.id ?? null);
+    setStepId(screens[0]?.[0]?.id ?? null);
     setAnswers(empty());
     setError("");
     setDone(null);
@@ -181,20 +186,18 @@ export function JourneyWalkthrough({
   }
 
   function next() {
-    if (!step) return;
-    const problem = canContinue(step);
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    setError("");
-    if (step.kind === "payment") {
-      const missing = steps.find((row) => row.kind !== "payment" && row.kind !== "confirmation" && canContinue(row));
-      if (missing) {
-        setStepId(missing.id);
-        setError(canContinue(missing));
+    if (!group || done) return;
+    // Always recheck the earlier groups before a demo payment, including daily capacity.
+    for (const row of payment ? screens.flat() : group) {
+      const problem = canContinue(row);
+      if (problem) {
+        setStepId(row.id);
+        setError(document.arrangement ? `${row.label} — ${problem}` : problem);
         return;
       }
+    }
+    setError("");
+    if (payment) {
       const result = createDemoJourneyBooking(ctx, {
         serviceId: service.id,
         day: answers.date,
@@ -229,10 +232,9 @@ export function JourneyWalkthrough({
       rememberJourneyBooking(record);
       setDone(record);
       onBooked();
-      setStepId(steps.find((row) => row.kind === "confirmation")?.id ?? step.id);
       return;
     }
-    const nextStep = steps[Math.min(steps.length - 1, index + 1)];
+    const nextStep = screens[index + 1]?.[0];
     if (nextStep) setStepId(nextStep.id);
   }
 
@@ -265,21 +267,25 @@ export function JourneyWalkthrough({
           <p>This demo booking stays in this browser and is not saved to a server.</p>
         </div>
       )}
-      {open && !done && step && (
+      {open && !done && group && fields && (
         <div className="journey-follow-body">
-          <p className="journey-follow-progress">
-            Step {index + 1} of {steps.length}
-          </p>
-          <h3>{step.label}</h3>
-          <StepFields service={service} step={step} answers={answers} setAnswers={setAnswers} today={today} total={total} deposit={priced.deposit} ctx={ctx} store={store} />
+          {screens.length > 1 && <p className="journey-follow-progress">
+            Step {index + 1} of {screens.length}
+          </p>}
+          {fields.map((step) => (
+            <Fragment key={step.id}>
+              <h3>{showsTotal(step) ? summaries.map((row) => row.label).join(" · ") : step.label}</h3>
+              <StepFields service={service} step={step} answers={answers} setAnswers={setAnswers} today={today} total={total} deposit={priced.deposit} ctx={ctx} store={store} />
+            </Fragment>
+          ))}
           {error && <p role="alert">{error}</p>}
           <div className="journey-follow-actions">
-            <button type="button" disabled={index === 0} onClick={() => { setError(""); const previous = steps[index - 1]; if (previous) setStepId(previous.id); }}>
+            {screens.length > 1 && <button type="button" disabled={index === 0} onClick={() => { setError(""); setStepId(screens[index - 1]?.[0]?.id ?? null); }}>
               Back
-            </button>
-            {step.kind !== "confirmation" && (
+            </button>}
+            {!group.some((step) => step.kind === "confirmation") && (
               <button type="button" className="journey-primary" onClick={next}>
-                {step.kind === "payment" ? `Pay ${total}` : "Continue"}
+                {payment ? `Pay ${total}` : "Continue"}
               </button>
             )}
           </div>
@@ -511,7 +517,7 @@ function StepFields({
     return <label>{step.label}<input value={answers.text[step.id] ?? ""} onChange={(event) => setAnswers({ ...answers, text: { ...answers.text, [step.id]: event.target.value } })} /></label>;
   }
   if (step.kind === "note") return <p>{step.label}</p>;
-  if (step.kind === "quote" || step.kind === "review" || step.kind === "hold" || step.kind === "payment") {
+  if (showsTotal(step)) {
     return (
       <div>
         <p>{service.name}</p>

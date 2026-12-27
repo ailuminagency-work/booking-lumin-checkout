@@ -20,6 +20,12 @@
   color:inherit; background:inherit; font:inherit; text-align:inherit;
 }
 .adapted-journey .site-preview {padding-bottom:0}
+.adapted-journey .journey-screen-actions {display:flex; flex-wrap:wrap; gap:8px}
+.adapted-journey .journey-screen-actions button {
+  flex:1 1 8rem; min-height:44px; font:inherit; font-weight:600; cursor:pointer;
+  border:1px solid var(--site-line); border-radius:var(--site-control-radius); background:var(--site-surface); color:var(--site-text);
+}
+.adapted-journey .journey-screen-actions button:last-child {background:var(--site-primary); color:var(--site-ink); border:0}
 .adapted-journey .site-example {
   padding:var(--site-spacing); border-radius:var(--site-radius); color:inherit;
   border:1px solid var(--site-line); border-inline-start:5px solid var(--site-primary);

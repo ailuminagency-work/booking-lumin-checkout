@@ -13,9 +13,9 @@ type Processor = Catalog['processors'][number];
 type ProcessorClient = Pick<RuntimeClient['settings'],'paymentProcessors'|'changePaymentProcessor'>;
 type CatalogRead = {value?: Catalog; error?: SettingsError; busy: boolean; refresh: () => void};
 
-export function processorService(settings: RuntimeClient['settings']): ProcessorClient|undefined {
+export function processorService(settings: Partial<ProcessorClient>): ProcessorClient|undefined {
   if (typeof settings.paymentProcessors === 'function' && typeof settings.changePaymentProcessor === 'function') {
-    return settings;
+    return settings as ProcessorClient;
   }
 }
 
@@ -50,8 +50,10 @@ function message(error: SettingsError) {
   }
 }
 
-export function PaymentProcessors({tenantId,service,catalog,actor,returnJourney}: {
+export function PaymentProcessors({tenantId,service,catalog,actor,returnJourney,review,reviewActivity}: {
   tenantId:string; service:ProcessorClient; catalog:CatalogRead; actor?:string; returnJourney?:ProcessorJourney;
+  review?:Processor;
+  reviewActivity?:(pending:boolean)=>void;
 }) {
   const [params,setParams] = useSearchParams();
   const {state} = useLocation();
@@ -96,10 +98,11 @@ export function PaymentProcessors({tenantId,service,catalog,actor,returnJourney}
     setParams(next,{replace:true,state});
   }
   async function change(row: Processor, action:'begin'|'refresh'){
-    if(flight.current || !row.actions.includes(action))return;
+    if(flight.current || !row.actions.includes(action) || (review && (review!==row || action!=='begin')))return;
     const referral = row.id==='paypal' && action==='begin';
     if(referral && consent!==row)return;
     flight.current = true;
+    reviewActivity?.(true);
     const operation=++generation.current;
     setConsent(undefined);
     setPending({id:row.id,action});
@@ -117,6 +120,8 @@ export function PaymentProcessors({tenantId,service,catalog,actor,returnJourney}
     }catch(e){
       if(mounted.current&&operation===generation.current)setError(e instanceof SettingsError ? e : new SettingsError('unknown'));
     }finally{
+      // The surrounding workspace owns the lock if the dialog was dismissed.
+      reviewActivity?.(false);
       if(operation===generation.current){
         flight.current=false;
         if(mounted.current)setPending(undefined);
@@ -127,7 +132,7 @@ export function PaymentProcessors({tenantId,service,catalog,actor,returnJourney}
     const name=processorLabels[row.id];
     const current=pending?.id===row.id ? pending.action : undefined;
     const status=current==='begin'?'CONNECTING':current==='refresh'?'VERIFYING':row.status;
-    const connect=unlinked(row)?'Connect':row.status==='AUTHORIZING'?'Restart setup':'Reconnect';
+    const connect=review?'Continue to '+name:unlinked(row)?'Connect':row.status==='AUTHORIZING'?'Restart setup':'Reconnect';
     const unavailable=unlinked(row)&&!row.actions.includes('begin');
     const needsConsent=row.id==='paypal'&&row.actions.includes('begin');
     const hint=unavailable?(row.id==='stripe'||row.id==='paypal'?'Partner setup required':undefined):guidance[status];
@@ -147,13 +152,22 @@ export function PaymentProcessors({tenantId,service,catalog,actor,returnJourney}
         </label>}
       </div>
       {!!row.actions.length && <div className="processor-buttons">
-        {row.actions.includes('refresh') && <button type="button" className="btn btn-secondary" disabled={!!pending}
+        {!review && row.actions.includes('refresh') && <button type="button" className="btn btn-secondary" disabled={!!pending}
           aria-label={'Refresh status for '+name} onClick={()=>void change(row,'refresh')}>Refresh status</button>}
         {row.actions.includes('begin') && <button type="button" className="btn btn-primary" disabled={!!pending||(needsConsent&&consent!==row)}
-          aria-label={connect+' '+name} onClick={()=>void change(row,'begin')}>{connect}<PortalIcon name="arrowUpRight" size={16}/></button>}
+          aria-label={review?connect:connect+' '+name} onClick={()=>void change(row,'begin')}>{connect}<PortalIcon name="arrowUpRight" size={16}/></button>}
       </div>}
     </li>;
   }
+  // A review is valid only for the exact server offer the owner selected.
+  if(review)return <section className="processor-panel" aria-label="Provider authorization">
+    {problem ? <div role="alert">{message(problem)}
+      {!blocked&&<button className="btn btn-secondary" onClick={catalog.refresh}>Reload processors</button>}
+    </div> : rows?.includes(review) ? <>
+      {pending&&<p role="status">Contacting {processorLabels[review.id]}…</p>}
+      <ul>{entry(review)}</ul>
+    </> : <p role="status">Review the current processor status before continuing.</p>}
+  </section>;
   return <section className="processor-panel" aria-labelledby="processor-heading">
     {journey&&!blocked&&!pending&&<Link className="btn btn-secondary" to={'/booking-journey?service='+journey}>
       Back to Booking Journey

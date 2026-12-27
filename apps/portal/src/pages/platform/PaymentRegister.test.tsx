@@ -23,6 +23,28 @@ function renderRegister(props: Partial<Parameters<typeof PaymentRegister>[0]> = 
 }
 const card = (label: string) => screen.getByText(label, { selector: ".payments-metric-label" }).closest("li")!;
 
+it("keeps owner actions and the active tab when embedded in Payments", () => {
+  const refresh = vi.fn();
+  renderRegister({ embedded: true, refresh, canReview: true, providerSettings: true }, "/payments?tab=transactions&state=processing");
+  expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+  expect(screen.getByRole("heading", { level: 2, name: "Transactions" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh records" }));
+  expect(refresh).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "Review attention" }));
+  expect(screen.getByRole("heading", { name: "Payment attention" })).toHaveFocus();
+  expect(screen.getByRole("link", { name: "Add payment processor" })).toHaveAttribute("href", "/settings/payments?add=processor");
+  expect(screen.getByRole("link", { name: "Filter to succeeded records" })).toHaveAttribute("href", "/payments?tab=transactions&bucket=collected");
+});
+
+it("labels the original processor without exposing arbitrary provider strings as staff or account names", () => {
+  renderRegister({ rows: [{ ...rows[0]!, provider: "Jamie Park" }, { ...rows[1]!, provider: "stripe_connect" }] });
+  expect(screen.queryByText("Jamie Park")).toBeNull();
+  for (const view of [within(screen.getByRole("table")), within(screen.getByRole("list", { name: "Transactions" }))]) {
+    expect(view.getByText("Stripe Connect")).toBeVisible();
+    expect(view.getByText("Unrecognized processor")).toBeVisible();
+  }
+});
+
 it("summarises the loaded snapshot per currency and never adds currencies together", () => {
   renderRegister();
   expect(screen.getByRole("heading", { name: "Payment snapshot" })).toBeVisible();

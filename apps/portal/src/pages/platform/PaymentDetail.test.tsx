@@ -14,6 +14,37 @@ function renderDetail(row: PaymentDetailRow | undefined, props: Partial<Paramete
   </MemoryRouter>);
 }
 
+it("preserves filtered navigation, heading focus and refresh when embedded", () => {
+  const refresh = vi.fn();
+  renderDetail({ ...unknown, state: "processing" }, { embedded: true, refresh }, "/payments/pay-4?tab=transactions&state=processing");
+  expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+  expect(screen.getByRole("heading", { level: 2, name: "Payment details" })).toHaveFocus();
+  expect(screen.getByRole("link", { name: /Back to payments/ })).toHaveAttribute("href", "/payments?tab=transactions&state=processing");
+  fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(screen.getByText(/processing result is not final/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /retry|charge/i })).toBeNull();
+});
+
+it("cannot show another payment's facts while the detail route changes", () => {
+  renderDetail({ ...unknown, id: "pay-5" });
+  expect(screen.getByRole("status")).toHaveTextContent("This payment was not found");
+  expect(screen.queryByText("LMN-004")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Open related booking" })).toBeNull();
+});
+
+it("exposes only read-only refund and payout information without extrapolating from an original payment", () => {
+  renderDetail({ ...unknown, state: "partially_refunded" });
+  fireEvent.click(screen.getByText("Refund information"));
+  fireEvent.click(screen.getByText("Provider payouts"));
+  expect(screen.getByText(/Canceling a booking does not issue a refund/)).toBeVisible();
+  expect(screen.getByText(/recorded payment amount is the original amount/)).toBeVisible();
+  expect(screen.getAllByText(/USD\s50\.00/)).toHaveLength(1);
+  expect(screen.getByText(/Payout status, dates and destination are unavailable/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /refund|payout/i })).toBeNull();
+  expect(screen.queryByRole("link", { name: /dashboard|payout/i })).toBeNull();
+});
+
 it("shows the recorded amount, state and refund authority once, with no refund or retry action", () => {
   renderDetail(unknown);
   expect(screen.getByRole("heading", { name: "Payment record" })).toBeVisible();

@@ -219,7 +219,9 @@ describe('helpers',()=>{
     const id=business.addService({addons:[{id:'oven',name:'Oven',price:1000}]}),old=serviceIn(business.state.inventory,id);
     const mine=withExtras({...defaultJourney(old),steps:defaultJourney(old).steps.map(step=>step.kind==='addons'?{...step,label:'Anything extra?'}:step)},
       [{id:'custom_00000000000a',kind:'question',label:'Only in the shop?',required:false,condition:{field:'location',op:'eq',value:'shop'}}]);
+    mine.arrangement={layout:'guided',hideAddons:true};
     const renamed=fittedForm({...old,name:'New name'},mine,old);
+    expect(renamed.document.arrangement).toEqual(mine.arrangement);
     expect(renamed.document.steps.map(step=>step.label)).toEqual(expect.arrayContaining(['New name','Anything extra?','Only in the shop?']));
     expect(renamed.review).toEqual(['Only in the shop?']);
     expect(fittedForm(old,defaultJourney(old),old)).toEqual({document:defaultJourney(old),review:[]});

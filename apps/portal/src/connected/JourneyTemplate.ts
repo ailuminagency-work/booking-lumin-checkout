@@ -64,6 +64,6 @@ export function parseJourneyImport(value:unknown,service:InventoryService,saved:
     // Keep the owner's required-phone policy even if only its label changed.
     steps[index]={...current,label:step.label,required:current.required||step.required};
   }
-  const merged=JourneyDocument.safeParse({serviceId:service.id,steps});
+  const merged=JourneyDocument.safeParse({...saved,steps});
   return merged.success?{success:true,data:merged.data}:invalid;
 }

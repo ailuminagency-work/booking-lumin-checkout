@@ -48,7 +48,7 @@ function updatedSteps(initial:JourneyDocument,saved:JourneyDocument){
   const review=steps.findIndex(step=>step.kind==='review');
   if(review<0||steps[review-1]?.kind!=='phone')return;
   steps.splice(review,0,...custom);
-  const next=JourneyDocument.safeParse({...initial,steps});
+  const next=JourneyDocument.safeParse({...saved,steps});
   if(next.success&&!same(next.data,saved))return next.data;
 }
 const maxJourneyFileSize=64*1024;
@@ -428,6 +428,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       serviceId={service.id} editing={dirty||design.pending} disabled={unavailable}/>}
     {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">
       <JourneyEditor document={draft} inventory={inventory} service={service} change={change} contract={contract} resource={unit}
+        appearance={design.appearance} revision={snapshot.revision} timezone={snapshot.timezone} calendarRevision={snapshot.calendarRevision}
         validate={()=>void perform('validate')} canValidate={draftValid.success} settings={settings} history={versions} fileTools={fileTools}
         validationState={editorHint} publicationState={publicationState}/>
     </fieldset>}

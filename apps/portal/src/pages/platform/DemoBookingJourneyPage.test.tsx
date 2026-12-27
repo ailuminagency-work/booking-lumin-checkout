@@ -39,6 +39,56 @@ function renderJourney(serviceKey = "car-detailing") {
 }
 
 describe("owner booking journey", () => {
+  it("undoes only the grouping and allows a manual reset without losing an unsaved label", () => {
+    renderJourney();
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    const label = () => within(screen.getByRole("region", { name: "Step inspector" })).getByLabelText("Label");
+    fireEvent.change(label(), { target: { value: "My existing draft" } });
+    function apply() {
+      click("Arrange with AI");
+      click("All in one card");
+      click("Suggest arrangements");
+      click("Use selected arrangement");
+    }
+    apply();
+    click("Undo arrangement");
+    expect(label()).toHaveValue("My existing draft");
+    expect(screen.queryByRole("combobox", { name: "Layout" })).toBeNull();
+    apply();
+    const layout = screen.getByRole("combobox", { name: "Layout" });
+    fireEvent.change(layout, { target: { value: "compact" } });
+    expect(layout).toHaveDisplayValue("Compact steps");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show add-ons" }));
+    expect(screen.getByRole("checkbox", { name: "Show add-ons" })).not.toBeChecked();
+    fireEvent.change(layout, { target: { value: "legacy" } });
+    expect(label()).toHaveValue("My existing draft");
+    expect(screen.queryByRole("combobox", { name: "Layout" })).toBeNull();
+    expect(localStorage.getItem("lumin.demo.booking-journey.v1")).toBeNull();
+  });
+
+  it("retains separate unsaved drafts across service links and rejects an unknown link", () => {
+    const store = createStore();
+    const page = (serviceId?: string) => (
+      <MemoryRouter><PortalProvider ctx={demoContext} store={store}>
+        <DemoBookingJourneyPage serviceId={serviceId} />
+      </PortalProvider></MemoryRouter>
+    );
+    const view = render(page());
+    const ids = Array.from((screen.getByLabelText("Service") as HTMLSelectElement).options, item => item.value);
+    expect(ids.length).toBeGreaterThan(1);
+    const label = () => within(screen.getByRole("region", { name: "Step inspector" })).getByLabelText("Label");
+    fireEvent.change(label(), { target: { value: "Unpublished service label" } });
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    view.rerender(page(ids[1]));
+    expect(label()).not.toHaveValue("Unpublished service label");
+    view.rerender(page(ids[0]));
+    expect(label()).toHaveValue("Unpublished service label");
+    expect(localStorage.getItem("lumin.demo.booking-journey.v1")).toBeNull();
+    view.rerender(page("other-business"));
+    expect(screen.getByText(/This service is unavailable/)).toBeVisible();
+    expect(screen.queryByLabelText("Service")).toBeNull();
+  });
+
   it("uses the saved detailing service and keeps an edited journey after reload", () => {
     const { view } = renderJourney();
     expect(screen.getByLabelText("Service")).toHaveDisplayValue("Premium Detail Package");

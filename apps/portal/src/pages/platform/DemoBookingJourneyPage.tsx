@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { listServices } from "../../data/api";
+import { getTenant, listServices } from "../../data/api";
 import { usePortal } from "../../components/PortalProvider";
 import { journeyOffering, restoreJourneyBookings } from "../../demo-onboarding/demoJourney";
 import { BookingJourneyComposerPage } from "./BookingJourneyComposer";
@@ -19,13 +19,13 @@ export function DemoBookingJourneyPage({ serviceId }: { serviceId?: string } = {
     return offering ? [offering] : [];
   });
   const selected = selectedId ? services.find((service) => service.id === selectedId) : undefined;
-  if (!services.length) {
+  if (!services.length || (selectedId && !selected)) {
     return (
       <section className="owner-catalog owner-journey">
         <h1>Booking Journey Composer</h1>
-        <p>Save a service on Services before building its booking journey.</p>
+        <p>{services.length ? "This service is unavailable. Choose a service from Services." : "Save a service on Services before building its booking journey."}</p>
       </section>
     );
   }
-  return <BookingJourneyComposerPage services={services} selected={selected} catalog={catalog} />;
+  return <BookingJourneyComposerPage services={services} selected={selected} catalog={catalog} timezone={getTenant(ctx, store).timezone} />;
 }

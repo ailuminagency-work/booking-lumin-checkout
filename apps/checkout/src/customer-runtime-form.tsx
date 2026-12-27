@@ -40,6 +40,7 @@ const plain = (id: string, label: string, kind: 'date'|'number', min: number|nul
 export function configurationFields(contract: JourneyContract, answers: Configuration) {
   const fields: Field[] = [];
   for (const step of contract.steps) {
+    if (step.kind==='addons' && !step.required && contract.arrangement?.hideAddons) continue;
     if (!journeyVisible(step, answers) || customerKinds.includes(step.kind) ||
         ['none', 'time'].includes(step.inputType) || ['availability', 'resource'].includes(step.kind)) continue;
     if (step.kind === 'return_date' && hourly(contract)) {
@@ -64,8 +65,11 @@ export function updatedConfiguration(state:BookingState, answers:Configuration, 
   return next;
 }
 
-export function initialConfiguration(state: BookingState) {
+export function initialConfiguration(state: Pick<BookingState,'answers'|'website'>) {
   const result: Configuration = {...state.answers};
+  const {contract}=state.website;
+  if(contract.arrangement?.hideAddons&&contract.steps.some(s=>s.kind==='addons'&&!s.required))
+    delete result.addons;
   for (const s of configurationFields(state.website.contract, result)) {
     if (s.inputType === 'select' && s.required && s.choices.length === 1 && !Object.hasOwn(result, s.id))
       result[s.id] = s.choices[0]!.id;

@@ -6,3 +6,6 @@
 .journey-surface label{display:flex;align-items:center;gap:.6rem;min-height:44px;font-size:1rem;color:#192027}
 .journey-surface label input[type=checkbox]{width:20px;min-height:20px;margin:0}
 .journey-surface :focus-visible{outline:3px solid #4147ab;outline-offset:2px}
+.journey-screen-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.journey-screen-actions button{flex:1 1 8rem;min-height:44px;font:inherit;font-weight:600;border:1px solid currentColor;border-radius:var(--site-control-radius,.6rem);background:transparent;color:inherit;cursor:pointer}
+.journey-screen-actions button:last-child{background:var(--site-primary,#5030c5);color:var(--site-ink,#fff);border:0}

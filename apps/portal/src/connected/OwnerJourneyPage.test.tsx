@@ -132,6 +132,66 @@ it('saves a conditional draft, requires review before publication, and restores 
   expect(read().draft?.steps.find(s=>s.kind==='question')?.label).toBe('Where should we meet?');
 }, 15000);
 
+it('previews, edits and reopens an arrangement on the same service without changing the published journey',async()=>{
+  const {trace,writes,read}=await start();
+  await screen.findByRole('tab',{name:'Journey Builder'});
+  click('Save draft');await screen.findByText('Draft saved and verified.');
+  click('Publish');await screen.findByRole('dialog');click('Confirm publication');
+  await screen.findByText('Journey published and verified.');
+  const original=structuredClone(read());
+  const beforeComparison=trace.length;
+  click('Arrange with AI');
+  fireEvent.change(screen.getByLabelText('Describe your booking journey'),{target:{value:'Compare arrangements'}});
+  click('Suggest arrangements');
+  fireEvent.click(await screen.findByRole('radio',{name:'All in one card'}));
+  click('Preview arrangement');
+  const preview=screen.getByRole('region',{name:'Customer form preview'});
+  expect(within(preview).getByTestId('journey-surface')).toBeVisible();
+  expect(within(preview).queryByRole('progressbar')).toBeNull();
+  click('Close preview');
+  click('Use selected arrangement');
+  expect(screen.getByRole('combobox',{name:'Layout'})).toHaveValue('single');
+  expect(button('Publish')).toBeDisabled();
+  fill('Detailing appointment');
+  click('Arrange with AI');click('Open journey map');
+  expect(label()).toHaveValue('Detailing appointment');
+  expect(trace).toHaveLength(beforeComparison);
+  expect(read()).toEqual(original);
+
+  click('Validate journey');await screen.findByText('Validation passed.');
+  expect(trace.at(-1)).toBe('POST /api/owner-journey/validate');
+  click('Save draft');await screen.findByText('Draft saved and verified.');
+  expect(trace.slice(-2)).toEqual(['POST /api/owner-journey','GET /api/owner-journey']);
+  expect(writes.map(w=>w.action)).toEqual(['save','publish','save']);
+  expect(writes.at(-1)).toMatchObject({serviceId,revision:original.revision,document:{serviceId,arrangement:{layout:'single'}}});
+  expect(read().draft?.steps).toEqual(original.draft!.steps.map(s=>s.kind==='service'?{...s,label:'Detailing appointment'}:s));
+  expect(read().versions).toEqual(original.versions);
+  expect(read().activeVersionId).toBe(original.activeVersionId);
+  expect(read().installationId).toBe(original.installationId);
+
+  click('Refresh');
+  expect(await screen.findByRole('combobox',{name:'Layout'})).toHaveValue('single');
+  expect(screen.getByRole('combobox',{name:'Offering'})).toHaveValue(serviceId);
+  expect(label()).toHaveValue('Detailing appointment');
+  expect(trace.slice(-2)).toEqual(['GET /api/owner-inventory','GET /api/owner-journey']);
+  expect(button('Save draft')).toBeDisabled();
+},15000);
+
+it('rejects a stale arrangement save and restores the stored layout only on explicit reload',async()=>{
+  const initial:JourneyDocument={...defaultJourney(service),arrangement:{layout:'guided'}};
+  const {fail,writes,read}=await start('BUSINESS_OWNER',false,initial);
+  const layout=await screen.findByRole('combobox',{name:'Layout'});
+  fireEvent.change(layout,{target:{value:'single'}});
+  fail(409);click('Save draft');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Reload and review');
+  expect(layout).toHaveValue('single');
+  expect(button('Save draft')).toBeDisabled();
+  expect(read().draft).toEqual(initial);
+  click('Reload journey');
+  expect(await screen.findByRole('combobox',{name:'Layout'})).toHaveValue('guided');
+  expect(writes).toHaveLength(1);
+},10000);
+
 it.each([409,401] as const)('does not report success on a rejected %s save',async status=>{
   const {fail,writes,read}=await start();
   await screen.findByRole('tab',{name:'Journey Builder'});

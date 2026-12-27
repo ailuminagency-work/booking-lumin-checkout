@@ -88,28 +88,33 @@ function ObservationDetail({ children }: { children: ReactNode }) {
   </details>;
 }
 
-export function PaymentDetail({ paymentId, row, loading, status, refresh, scope, timezone }: {
+export function PaymentDetail({ paymentId, row: record, loading, status, refresh, scope, timezone, embedded = false }: {
   paymentId: string; row?: PaymentDetailRow; loading?: boolean; status?: string;
-  refresh?: () => void; scope: string; timezone?: string;
+  refresh?: () => void; scope: string; timezone?: string; embedded?: boolean;
 }) {
   const { search } = useLocation();
+  const row = record?.id === paymentId ? record : undefined;
   const page = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // A detail can be opened far down a long register. Start at its heading and keep
     // focus where the owner left it on subsequent status refreshes.
-    const heading = page.current?.querySelector("h1");
+    const heading = page.current?.querySelector<HTMLElement>(embedded ? "h2" : "h1");
     if (heading) { heading.tabIndex = -1; heading.focus(); }
-  }, [paymentId]);
+  }, [paymentId, embedded]);
   const [label, tone] = describePayment(row?.state);
   const provider = paymentProviderLabel(row?.provider);
   const day = row && timezone ? wallMinute(row.start, timezone).slice(0, 10) : undefined;
-  const note = label === undefined ? undefined : guidance[label];
+  const note = row?.bookingState || label === undefined ? undefined : guidance[label];
   const refunded = label === "Refunded" || label === "Partially refunded";
+  const actions = <>
+    <Link className="payments-open" to={`/payments${search}`}>← Back to payments</Link>
+    {refresh && <button type="button" onClick={refresh} disabled={loading}>Refresh status</button>}
+  </>;
   return <div ref={page} className="owner-records owner-payments">
-    <LxHeader title="Payment details" subtitle={scope} eyebrow="Management / Payments / Detail">
-      <Link className="payments-open" to={`/payments${search}`}>← Back to payments</Link>
-      {refresh && <button type="button" onClick={refresh} disabled={loading}>Refresh status</button>}
-    </LxHeader>
+    {embedded ? <header className="lx-header">
+      <div><h2>Payment details</h2><p className="lx-subtitle">{scope}</p></div>
+      <div className="lx-header-actions">{actions}</div>
+    </header> : <LxHeader title="Payment details" subtitle={scope} eyebrow="Management / Payments / Detail">{actions}</LxHeader>}
     {!row ? <section className="lx-panel"><div className="record-empty" role={status && !loading ? "alert" : "status"}>{status ?? "This payment was not found in the current workspace records."}</div></section> :
       <div className="owner-record-grid">
         <div>
@@ -147,6 +152,7 @@ export function PaymentDetail({ paymentId, row, loading, status, refresh, scope,
                       <div><dt>Payment reference</dt><dd><code>{paymentId}</code></dd></div>
                       <div><dt>Reservation</dt><dd>{row.bookingReference}</dd></div>
                       <div><dt>Provider</dt><dd>{provider ?? "Unavailable"}</dd></div>
+                      <div><dt>Original account and recipient</dt><dd>Unavailable in this snapshot</dd></div>
                       <div><dt>Provider receipt identifier</dt><dd>Not included in this record</dd></div>
                       <div><dt>Provider event timestamps</dt><dd>Not included in this record</dd></div>
                       <div><dt>Card or provider secret data</dt><dd>Never shown on this screen</dd></div>
@@ -155,6 +161,23 @@ export function PaymentDetail({ paymentId, row, loading, status, refresh, scope,
                 </div>
               </li>
             </ol>}
+          </section>
+          <section className="lx-panel" aria-labelledby="payment-refunds-heading">
+            <header className="record-heading"><div><h2 id="payment-refunds-heading">Refunds and payouts</h2>
+              <p>{row.bookingState ? "Demo references have no provider receipts or payout history."
+                : "Read only. This record has no verified link to the original provider account."}</p></div></header>
+            <details className="payment-observation-detail">
+              <summary>Refund information</summary>
+              <p className="record-note">Canceling a booking does not issue a refund. Booking Lumin cannot issue one here.</p>
+              {!row.bookingState && <p className="record-note">{refunded
+                ? "The recorded state indicates a refund. The recorded payment amount is the original amount."
+                : "This snapshot cannot establish whether the provider issued a refund."}</p>}
+            </details>
+            <details className="payment-observation-detail">
+              <summary>Provider payouts</summary>
+              <p className="record-note">Payout status, dates and destination are unavailable here.
+                {!row.bookingState && " Review transfers and manage bank details in the original provider account."}</p>
+            </details>
           </section>
         </div>
         <div>

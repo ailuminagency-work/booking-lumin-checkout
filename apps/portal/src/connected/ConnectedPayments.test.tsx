@@ -53,6 +53,8 @@ function signIn(role = "BUSINESS_OWNER", enabled = true, attention = true, path 
     }
     if (url.pathname === "/api/owner-operations") return status === 200 ? Response.json({ ok: true, data: snapshot }) : new Response(null, { status });
     if (url.pathname === "/api/payment-attention") return Response.json({ ok: true, data: { tenantId: tenant, items: [], nextCursor: null } });
+    if (["/api/payment-processors","/api/payment-connections","/api/operating-settings"].includes(url.pathname))
+      return new Response(null, { status: 404 });
     throw Error("Unexpected fixture request");
   }));
   render(<MemoryRouter initialEntries={[path]}><ConnectedPortal config={config} staging /></MemoryRouter>);
@@ -73,6 +75,7 @@ it("shows distinct provider states and the recorded currencies; composes filters
   expect(table.queryByText("Private fixture")).toBeNull();
   change("Provider state", "processing"); change("Booking date from", "2026-12-10"); change("Booking date to", "2026-12-10");
   change("Search payments", id(22));
+  expect(screen.getByRole("link",{name:"Overview"})).toHaveAttribute("aria-current","page");
   expect(screen.getByText("1 of 6 payment records")).toBeVisible();
   expect(table.getByRole("link", { name: "Open payment information for Fixture 2" })).toHaveAttribute("href", `/payments/${id(22)}?state=processing&from=2026-12-10&to=2026-12-10&search=${id(22)}`);
   change("Booking date from", "2026-12-11"); expect(screen.getByText(/Enter a valid date range/)).toBeVisible();
@@ -103,7 +106,8 @@ it("refreshes through a GET, withholds stale rows on failure, and clears records
   expect(screen.queryByText(/No unknown provider outcome is recorded/)).toBeNull();
   fail(200); fireEvent.click(screen.getByRole("button", { name: "Refresh records" }));
   await screen.findByText("6 of 6 payment records");
-  expect([...reads].sort()).toEqual(["/api/assistant", ...Array(3).fill("/api/owner-operations")]);
+  expect([...reads].sort()).toEqual(["/api/assistant", "/api/operating-settings", ...Array(3).fill("/api/owner-operations"),
+    "/api/payment-connections", "/api/payment-processors"]);
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await screen.findByRole("button", { name: "Sign in" });
   expect(screen.queryByRole("table")).toBeNull();

@@ -15,7 +15,8 @@ export const SaveJourney=z.discriminatedUnion('action',[
 export type SaveJourney=z.infer<typeof SaveJourney>;
 
 export function matchesJourney(doc:JourneyDocument,contract:JourneyContract){
-  return doc.serviceId===contract.serviceId&&doc.steps.length===contract.steps.length&&
+  return doc.serviceId===contract.serviceId&&JSON.stringify(doc.arrangement)===JSON.stringify(contract.arrangement)&&
+    doc.steps.length===contract.steps.length&&
     doc.steps.every((step,i)=>{
       const other=contract.steps[i];
       return !!other&&step.id===other.id&&step.label===other.label&&step.kind===other.kind&&

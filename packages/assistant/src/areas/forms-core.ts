@@ -84,7 +84,7 @@ export function fittedForm(service:InventoryService,form:JourneyDocument,previou
     review.push(step.label);
     return {...step,condition:null};
   });
-  return {document:withExtras({...next,steps},extras),review};
+  return {document:withExtras({...next,steps,...(form.arrangement?{arrangement:form.arrangement}:{})},extras),review};
 }
 
 const when=(step:JourneyStep)=>{
@@ -95,7 +95,10 @@ const when=(step:JourneyStep)=>{
 /** Every step in words. The wording of the fixed steps is on one line, everything the owner decides has its own. */
 export function describeForm(document:JourneyDocument):Description{
   const counters={question:0,note:0};
+  const a=document.arrangement;
   return [
+    ...(a?[['Customer screens',[a.layout,a.hideAddons&&'hide optional add-ons',a.separateQuestions&&'separate questions',
+      a.splitCheckout&&'separate checkout'].filter(Boolean).join(', ')] as const]:[]),
     ['Steps',document.steps.filter(step=>!custom(step)).map(step=>step.label).join(' › ')],
     ['Phone number',document.steps.find(step=>step.kind==='phone')?.required?'required':'optional'],
     ...document.steps.filter(custom).map(step=>step.kind==='question'
