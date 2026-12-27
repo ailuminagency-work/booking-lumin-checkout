@@ -10,6 +10,9 @@ import { providerStateGuidance } from "./ProviderEditor";
 import "./payment-workspace.css";
 
 const Checkout = lazy(async () => ({default:(await import("./PaymentCheckoutTest")).PaymentCheckoutTest}));
+const TestManagement = import.meta.env.VITE_PAYMENT_MANAGEMENT_PREVIEW==="true" &&
+  import.meta.env.VITE_RUNTIME_ENV==="demo" && import.meta.env.VITE_RUNTIME_MODE==="demo"
+  ? lazy(()=>import("./TestPaymentManagement")) : undefined;
 export type WorkspaceClient = PaymentOverviewClient & {
   settings: Partial<Pick<RuntimeClient["settings"],"changePaymentProcessor">>;
 };
@@ -20,7 +23,7 @@ type Props = {
   children:ReactNode;
 };
 const panels = {
-  choose:"Choose a payment provider", manage:"Manage connection", diagnostics:"Diagnostics",
+  choose:"Choose a payment provider", manage:"Manage connection", diagnostics:"Diagnostics", management:"Manage test account",
   assistant:"Lumin Assistant", checkout:"Test checkout", domains:"Payment domains", environment:"Payment environment",
 };
 type Panel = {kind:keyof typeof panels; id?:Processor["id"]} | {kind:"confirm"; offer:Processor};
@@ -114,6 +117,7 @@ function Workspace({tenantId,client,role,enabled,demo,snapshotAt,hasAttention,ca
   }
   const owner=role==="BUSINESS_OWNER";
   const access=owner&&enabled;
+  const testAccount=demo&&access&&!client&&TestManagement;
   const facts=usePaymentOverview({client,role,tenantId,enabled:access&&!demo&&tab!=="transactions"});
   const [panel,setPanel]=useState<Panel>();
   const [authorization,setAuthorization]=useState<"idle"|"pending"|"recheck">("idle");
@@ -193,6 +197,9 @@ function Workspace({tenantId,client,role,enabled,demo,snapshotAt,hasAttention,ca
         {!demo&&!!facts.catalog&&!available.length&&<p>Manage your existing connections from Overview.</p>}
         {editor}
       </>;
+      case "management":return testAccount&&TestManagement ? <Suspense fallback={<p role="status">Loading test controls…</p>}>
+        <TestManagement/>
+      </Suspense> : null;
       case "checkout":return <Suspense fallback={<p role="status">Opening checkout preview…</p>}>
         <Checkout demo={!!demo} canReadRecords={canReadRecords} canPreviewBookingForm={canPreviewBookingForm} onClose={close}/>
       </Suspense>;
@@ -262,6 +269,11 @@ function Workspace({tenantId,client,role,enabled,demo,snapshotAt,hasAttention,ca
       :facts.denied?<ReadNotice facts={facts}/>:<>
         {authorization==="pending"&&panel?.kind!=="confirm"&&<p className="pw-note" role="status">Waiting for provider setup. Saved status will be checked before another request.</p>}
         {!demo&&<ReadNotice facts={facts}/>}
+        {testAccount&&<section className="pw-provider pw-feature">
+          <span className="pw-icon" aria-hidden="true"><PortalIcon name="shield"/></span>
+          <div className="pw-grow"><strong>Test account</strong><small>Practice with sample data. No provider is contacted.</small></div>
+          <button className="btn btn-primary" onClick={()=>open("management")}>Manage test account</button>
+        </section>}
         {tab==="overview"?<>
           {(demo||facts.catalog&&!active.length)&&<section className="pw-hero">
             <div><h2>Set up payments</h2><p>{demo?"Explore payment setup and preview a booking with local demo data.":"Connect a provider to test payments for your bookings."}</p></div>
