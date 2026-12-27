@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import {createRuntimeClient,type ServiceRow} from '@lumin/runtime-client';
+import {createRuntimeClient,PaidSimpleDraftError,type ServiceRow} from '@lumin/runtime-client';
 import {defaultFormDesign,formDesignHash,readFormDesign} from '@lumin/flow-ui/src/BookingCard';
 import {PaidSimplePublisher} from './PaidSimplePublisher';
 import {GuidedInstall,StepDesign,useBookingStyle} from './BookingStudio';
@@ -124,4 +124,25 @@ it('verifies design before copying, preserves pinned links and blocks conflictin
  expect(screen.getByRole('link').getAttribute('href')).not.toBe(link);
  app.rerender(<Harness revision={2} url="https://unapproved.example.test/checkout/flow/fake"/>);
  expect(screen.queryByRole('link')).toBeNull();
+});
+
+it.each(['rejected','not_sent'] as const)('preserves step edits on a failed first save (%s) and enables safe retry',async delivery=>{
+ const client=createRuntimeClient({url:'https://example.supabase.co',publishableKey:'sb_publishable_synthetic',tenantId:tenant,bookingApiOrigin:'https://api.example.test'},async input=>String(input).includes('token')?json({access_token:'synthetic'}):json({id:flowId}));
+ await client.signIn('owner@example.test','fixture');
+ let rejectSave!:(e:unknown)=>void;
+ vi.spyOn(client,'savePaidSimpleDraft').mockImplementation(()=>new Promise((_,reject)=>{rejectSave=reject;}));
+ const design=vi.spyOn(client,'formDesign');
+ render(<PaidSimplePublisher guided client={client} tenantId={tenant} role="BUSINESS_OWNER" services={[service]} staging/>);
+ fireEvent.change(screen.getByLabelText('Draft simple service'),{target:{value:serviceId}});
+ fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Private trip'}});
+ tab('Design');
+ pick('Card style','Outline');
+ fireEvent.click(button('Save draft'));
+ await screen.findByText('Saving draft...');
+ rejectSave(new PaidSimpleDraftError(delivery,'Save did not complete.'));
+ await screen.findByText('Save did not complete.');
+ expect(button('Outline')).toHaveAttribute('aria-pressed','true');
+ expect(button('Save draft')).toBeEnabled();
+ expect(button('Save step design')).toBeDisabled();
+ expect(design).not.toHaveBeenCalled();
 });
