@@ -10,20 +10,27 @@
 }
 
 .be-shell {
+  container: booking-embed / inline-size;
+  box-sizing: border-box;
   width: min(100%, 430px);
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0 auto;
-  padding: 20px 16px 16px;
+  padding: 20px clamp(8px, 4%, 16px) 16px;
   border-radius: 36px;
   border: 1px solid rgba(255, 255, 255, 0.92);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(228, 220, 255, 0.42)),
+    radial-gradient(ellipse 75% 10rem at 0 0, #fffb, transparent),
+    linear-gradient(165deg, #ffffffa8, #e4dcff63 26%, #fff5),
     rgba(236, 228, 255, 0.62);
   box-shadow:
-    0 0 0 1px rgba(186, 168, 255, 0.35),
-    0 0 28px rgba(150, 120, 255, 0.22),
-    0 22px 48px rgba(124, 92, 214, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 0 24px rgba(255, 255, 255, 0.35);
+    0 0 0 1px #baa8ff66,
+    0 4px 8px -3px #54379d29,
+    0 18px 36px -8px #7c5cd633,
+    inset 1px 2px 0 #ffffffeb,
+    inset -1px -2px 1px #7355b82b,
+    inset 0 0 12px 4px #ffffff80;
+  -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
   color: #161616;
   font-family: Inter, "Segoe UI", sans-serif;
@@ -32,7 +39,7 @@
 .be-step {
   margin: 2px 0 12px;
   text-align: center;
-  color: #6d6d78;
+  color: #555365;
   font-size: 0.92rem;
   font-weight: 600;
 }
@@ -97,6 +104,7 @@
 }
 
 .be-hero {
+  position: relative;
   overflow: hidden;
   border-radius: 18px;
   height: 188px;
@@ -110,8 +118,22 @@
   object-fit: cover;
 }
 
+.be-hero::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 24%;
+  pointer-events: none;
+  --be-falloff: linear-gradient(transparent, #0001 20%, #0006 56%, #000c 82%, black);
+  -webkit-mask-image: var(--be-falloff);
+  mask-image: var(--be-falloff);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
 .be-title-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
@@ -123,8 +145,9 @@
 .booking-studio .be-shell .be-title-row h1,
 .booking-studio .be-shell .be-title-row h2 {
   margin: 0;
-  font-size: 1.85rem;
-  line-height: 1.05;
+  flex: 1 1 7em;
+  font-size: clamp(1.35rem, 8cqi, 1.85rem);
+  line-height: 1.12;
   letter-spacing: -0.03em;
   font-weight: 800;
   color: #111;
@@ -133,17 +156,17 @@
 .be-price {
   margin: 2px 0 0;
   color: #5b21e6;
-  font-size: 1.7rem;
+  font-size: clamp(1.25rem, 7cqi, 1.7rem);
   font-weight: 800;
   letter-spacing: -0.03em;
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .be-desc {
   margin: 6px 0 0;
-  color: #8b8b96;
+  color: #5c596c;
   font-size: 0.98rem;
-  line-height: 1.35;
+  line-height: 1.5;
 }
 
 .be-section {
@@ -160,8 +183,9 @@
 .be-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 34px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-height: var(--bl-control, 40px);
 }
 
 .be-row input[type="checkbox"],
@@ -213,7 +237,7 @@
 }
 
 .be-row .be-grow {
-  flex: 1;
+  flex: 1 1 6rem;
 }
 
 .be-row .be-addon-price {
@@ -258,8 +282,9 @@
   font-size: 1.12rem;
   font-weight: 800;
   cursor: pointer;
-  background: linear-gradient(90deg, #7a3cff 0%, #5a3dff 48%, #3f5dff 100%);
-  box-shadow: 0 10px 22px rgba(90, 60, 230, 0.28);
+  background: linear-gradient(#fff4, transparent 18%, transparent 70%, #0001),
+    linear-gradient(90deg, #7234ef, #5538f4 48%, #3b56ed);
+  box-shadow: inset 0 1px 0 #fff9, inset 0 -1px 1px #0002, 0 6px 14px -3px #5a3ce647;
 }
 
 .be-shell .be-book:disabled,
@@ -274,6 +299,7 @@
 
 .be-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -298,7 +324,10 @@
 .be-field textarea {
   font: inherit;
   font-weight: 500;
-  border: 1px solid #e4e0f4;
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #918ba8;
   border-radius: 12px;
   padding: 10px 12px;
 }
@@ -487,11 +516,31 @@
 
 .be-shell .be-qty button,
 .booking-studio .be-shell .be-qty button {
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
+  width: var(--bl-control-sm, 32px);
+  min-height: var(--bl-control-sm, 32px);
   border-radius: 8px;
   padding: 0;
+}
+
+.be-shell :is(button, input, textarea):focus-visible {
+  outline: 2px solid #4d24cf;
+  outline-offset: 2px;
+}
+
+@container booking-embed (max-width: 320px) {
+  .be-labels { font-size: .8rem; gap: 4px; }
+  .be-card { padding: 12px clamp(6px, 3cqi, 10px); border-radius: 20px; }
+  .be-hero { height: clamp(112px, 52cqi, 166px); border-radius: 14px; }
+  .be-title-row { gap: 4px 8px; }
+  .be-actions { flex-wrap: wrap; }
+  .be-actions .be-primary, .be-actions .be-secondary { flex-basis: 7rem; }
+  .be-cal-week, .be-cal-grid { gap: 2px; }
+  .be-shell .be-cal-day { min-width: 0; font-size: .85rem; }
+}
+
+@media (pointer: coarse) {
+  .be-shell .be-qty button, .booking-studio .be-shell .be-qty button { width: 44px; min-height: 44px; }
+  .be-shell .be-row { min-height: 44px; }
 }
 
 .be-alert {

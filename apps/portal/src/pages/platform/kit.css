@@ -59,19 +59,15 @@
     radial-gradient(90% 130% at 92% 0%, #7a5cff 0%, transparent 62%),
     linear-gradient(135deg, #1c1347 0%, #241a5e 58%, #2c1f72 100%);
   box-shadow: 0 24px 48px -26px rgb(28 19 71/65%), inset 0 1px 0 rgb(255 255 255/10%);
-  animation: kit-rise .6s cubic-bezier(.2,.7,.3,1) both;
+  animation: kit-rise var(--bl-panel) var(--bl-ease) backwards;
 }
 .kit-hero-glow {
   position: absolute;
   z-index: -1;
-  width: 420px;
-  height: 420px;
-  right: -80px;
-  top: -190px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgb(150 120 255/55%) 0%, transparent 68%);
-  filter: blur(6px);
-  animation: kit-drift 18s ease-in-out infinite;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(ellipse 48% 130% at 95% 0%, rgb(150 120 255/55%), transparent);
 }
 .kit-hero::after {
   content: "";
@@ -184,16 +180,16 @@
   box-shadow: 0 1px 2px rgb(27 23 71/5%), 0 10px 26px -18px rgb(27 23 71/22%);
   scroll-margin-top: 24px;
   transition: box-shadow .25s ease, border-color .25s ease, transform .25s ease;
-  animation: kit-rise .5s cubic-bezier(.2,.7,.3,1) both;
-  animation-delay: calc(var(--kit-i, 0) * 70ms);
+  animation: kit-rise var(--bl-panel) var(--bl-ease) backwards;
 }
 .kit-card::before {
   content: "";
   position: absolute;
-  inset: 0 0 auto;
-  height: 3px;
-  border-radius: 16px 16px 0 0;
-  background: linear-gradient(90deg, #6f52ff, #a78bfa 55%, transparent);
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 2px 0 #8064ef;
+  mask-image: linear-gradient(90deg, #000, transparent 90%);
   opacity: 0;
   transition: opacity .25s ease;
 }
@@ -285,7 +281,7 @@
   border-color: #6040e9;
 }
 .kit-hint { margin: 0; font-size: 12px; line-height: 1.5; color: #5f6389 }
-.kit-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px }
+.kit-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 14px }
 .kit-name-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap }
 .kit-name-row .kit-field { flex: 1 1 260px }
 .kit-name-row :is(.kit-btn, .btn) { min-height: 40px; border-radius: 11px; font-weight: 600 }
@@ -393,18 +389,24 @@
 .kit-switch-main { flex: 1; min-width: 0 }
 .kit-switch-main strong { display: block; font-size: 13.3px; font-weight: 650; color: #1b1747 }
 .kit-switch-main small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: #5f6389 }
-.kit-switch {
+.booking-studio .kit-switch {
   position: relative;
   width: 46px;
   height: 27px;
+  min-height: 27px;
   flex: none;
   padding: 0;
   border-radius: 999px;
-  border: 1px solid #dfe1f0;
-  background: #e8eaf5;
+  border: 1px solid #737996;
+  background: #767d99;
   box-shadow: inset 0 1px 2px rgb(27 23 71/8%);
   cursor: pointer;
   transition: background .24s ease, border-color .24s ease, box-shadow .24s ease;
+}
+.kit-switch::before {
+  content: '';
+  position: absolute;
+  inset: -9px 0;
 }
 .kit-switch span {
   position: absolute;
@@ -575,12 +577,7 @@
   from { opacity: 0; transform: translateY(10px) }
   to { opacity: 1; transform: none }
 }
-@keyframes kit-drift {
-  0% { transform: translate3d(-4%, -6%, 0) scale(1) }
-  50% { transform: translate3d(6%, 4%, 0) scale(1.08) }
-  100% { transform: translate3d(-4%, -6%, 0) scale(1) }
-}
-.settings-nav { animation: kit-rise .5s cubic-bezier(.2,.7,.3,1) both }
+.settings-nav { animation: kit-rise var(--bl-panel) var(--bl-ease) backwards }
 /* Reduced motion is handled once, at the end of this file. */
 
 /* ---------- Responsive ---------- */
@@ -588,7 +585,7 @@
   .settings-layout { grid-template-columns: 196px minmax(0, 1fr) }
   .settings-aside {
     grid-column: 1 / -1;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
     gap: 16px;
   }
 }
@@ -639,8 +636,7 @@
   background: #fff;
   box-shadow: 0 1px 2px rgb(27 23 71/5%), 0 10px 26px -20px rgb(27 23 71/22%);
   transition: box-shadow .24s ease, border-color .24s ease, transform .24s ease;
-  animation: kit-rise .5s cubic-bezier(.2,.7,.3,1) both;
-  animation-delay: calc(var(--kit-i, 0) * 60ms);
+  animation: kit-rise var(--bl-panel) var(--bl-ease) backwards;
 }
 .kit-stat:hover {
   border-color: #dcd7f8;

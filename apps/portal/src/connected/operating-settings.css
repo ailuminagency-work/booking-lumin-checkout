@@ -31,12 +31,12 @@
 .operating-settings .settings-heading {justify-content:space-between}
 .settings-actions {margin-top:18px}
 .operating-settings .settings-actions a {padding-block:10px;margin-right:10px}
-.operating-settings .settings-fields label {display:block;font-size:14px;font-weight:600}
+.operating-settings .settings-fields label {display:block;min-width:0;font-size:14px;font-weight:600}
 .booking-studio .operating-settings .settings-fields :is(input,select) {
-  display:block;width:100%;min-width:0;min-height:46px;max-width:100%;padding:10px 12px;
-  border:1px solid #989da3;border-radius:12px;background:white;color:var(--ops-ink);font:inherit;font-size:16px;font-weight:400;margin-top:6px
+  display:block;width:100%;min-width:0;min-height:var(--bl-control-lg);max-width:100%;padding:10px 12px;
+  border:1px solid #989da3;border-radius:var(--bl-radius-control);background:white;color:var(--ops-ink);font:inherit;font-size:16px;font-weight:400;margin-top:6px
 }
-.operating-settings .settings-check {display:flex;gap:10px;align-items:center}
+.operating-settings .settings-check {display:flex;gap:10px;align-items:center;min-height:44px}
 .operating-settings .settings-check input {width:20px;min-width:20px;height:20px}
 .booking-studio .operating-settings :is(button,summary) {min-height:44px;max-width:100%;white-space:normal;cursor:pointer}
 .booking-studio .operating-settings button:disabled {cursor:wait}

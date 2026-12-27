@@ -41,11 +41,16 @@
 .payments-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; min-width:0; padding:0; border:0; margin:0 0 8px; }
 .payments-filters legend { font-size:.84rem; font-weight:700; margin-bottom:8px; }
 .payments-filters label { display:grid; gap:4px; margin:0; min-width:0; font-size:.82rem; }
-.payments-filters :is(input,select) { width:100%; min-width:0; min-height:44px; }
+.payments-filters :is(input,select) { width:100%; min-width:0; min-height:44px; border-radius:var(--bl-radius-control); }
+@container (min-width:76rem) {
+  .payments-filters { grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)); align-items:end; }
+}
 .payments-results { display:flex; flex-wrap:wrap; min-height:48px; align-items:center; justify-content:space-between; gap:8px; margin:8px 0; }
 .payments-results p { margin:0; font-size:.84rem; }
 .payments-results [role=alert] { color:#a12727; }
-.owner-payments .lx-table .data-table { width:100%; min-width:0; table-layout:fixed; }
+/* Let the register scroll locally rather than splitting states and amounts into narrow fragments. */
+.owner-payments .payments-table .lx-table { overflow-x:auto; overscroll-behavior-inline:contain; }
+.owner-payments .lx-table .data-table { width:100%; min-width:42rem; table-layout:fixed; }
 .owner-payments .lx-table .data-table thead th { white-space:normal; overflow-wrap:anywhere; }
 .owner-payments .lx-table thead th:nth-child(1) { width:28%; }
 .owner-payments .lx-table thead th:nth-child(2) { width:24%; }
@@ -80,7 +85,7 @@
 .payment-observation-detail { margin-top:2px; font-size:.8rem; }
 .payment-observation-detail > summary { display:inline-flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; font-weight:650; color:#5030c5; list-style:none; }
 .payment-observation-detail > summary::-webkit-details-marker { display:none; }
-.payment-observation-detail > summary::before { content:""; flex:none; width:0; height:0; border-block:5px solid transparent; border-left:7px solid currentColor; transition:transform .15s ease; }
+.payment-observation-detail > summary::before { content:""; flex:none; width:0; height:0; border-block:5px solid transparent; border-left:7px solid currentColor; transition:transform var(--bl-fast) var(--bl-ease); }
 .payment-observation-detail[open] > summary::before { transform:rotate(90deg); }
 /* Each evidence pair is one grid item (term above value), so the columns are the pairs, never a term and its value. */
 .payment-observation-detail dl { display:grid; grid-template-columns:minmax(0,1fr); gap:8px 16px; margin:4px 0 0; }
@@ -104,6 +109,7 @@
   .payments-table { display:none; }
   .payments-mobile-list { display:grid; gap:8px; list-style:none; padding:0; margin:0; }
   .payments-mobile-list li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 10px; align-items:start; border:1px solid #e4e4f1; border-radius:10px; padding:12px; }
+  .payments-mobile-list :is(.lx-pill,.badge) { max-width:100%; white-space:normal; }
   .payments-mobile-list code { grid-column:1/-1; }
   .payments-mobile-list .payments-open { justify-self:end; }
   .owner-payments .lx-panel { padding:12px; }
@@ -112,5 +118,7 @@
 }
 @container (max-width:400px) {
   .payments-summary { padding:12px; }
+  .payments-mobile-list li { grid-template-columns:minmax(0,1fr); }
+  .payments-mobile-list .payments-open { justify-self:start; }
   .payments-metrics { grid-template-columns:minmax(0,1fr); }
 }

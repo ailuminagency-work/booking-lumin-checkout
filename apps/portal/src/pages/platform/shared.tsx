@@ -56,10 +56,15 @@ export function initials(name: string) {
   return name.split(" ").filter(Boolean).slice(0, 2).map(part => firstCharacter(part)).join("").toUpperCase();
 }
 
-export function LxAvatar({ name, size = 32 }: { name: string; size?: number }) {
+// Cap lightness across the full hue wheel, including yellow and green initials.
+export function avatarStyle(name: string, size: number) {
   const hue = [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360;
+  return { width: size, height: size, background: `hsl(${hue} 72% 95%)`, color: `hsl(${hue} 52% 27%)` };
+}
+
+export function LxAvatar({ name, size = 32 }: { name: string; size?: number }) {
   return (
-    <span className="lx-avatar" aria-hidden="true" style={{ width: size, height: size, background: `hsl(${hue} 70% 94%)`, color: `hsl(${hue} 55% 34%)` }}>
+    <span className="lx-avatar" aria-hidden="true" style={avatarStyle(name, size)}>
       {initials(name)}
     </span>
   );

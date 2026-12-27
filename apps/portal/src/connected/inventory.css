@@ -1,5 +1,6 @@
-.owner-inventory .catalog-body{margin-bottom:1.25rem}
-.owner-inventory .inventory-quick-access{display:flex;gap:12px;flex-wrap:wrap;padding:8px 0 0}
+.owner-inventory .catalog-body{margin-bottom:1.25rem;container:inventory / inline-size}
+.owner-inventory .inventory-quick-access{display:flex;gap:.35rem;flex-wrap:wrap;flex-basis:100%;padding-top:.5rem;border-top:1px solid var(--catalog-line)}
+.owner-inventory .inventory-quick-access a:hover{text-decoration:underline;text-underline-offset:.2em}
 .owner-inventory .is-maintenance{background:#ffefba;color:#66420a}
 .owner-inventory .inventory-existing>section:not(.owner-catalog) :is(h2,h3,label){color:var(--ops-text)}
 .owner-inventory .catalog-heading [aria-disabled=true]{opacity:.65;cursor:wait}
@@ -31,7 +32,7 @@
 .owner-inventory .catalog-message[role=status]{font-weight:650;color:var(--ops-ink)}
 .owner-inventory .owner-catalog{--catalog-ink:var(--ops-ink);--catalog-line:var(--ops-paper-line);--catalog-quiet:var(--ops-soft-ink)}
 .owner-inventory .owner-catalog>h2{color:var(--ops-text);margin:1.5rem 0 .6rem}
-@media(max-width:560px){
+@container inventory (max-width:35rem){
   .owner-inventory nav.catalog-heading{gap:.2rem;justify-content:space-between}
   .owner-inventory nav a{padding:0 .45rem;font-size:.8rem}
   .owner-inventory .inventory-actions button{flex:1 1 auto}
@@ -77,7 +78,7 @@
 .owner-inventory .inventory-detail-view>a{display:inline-flex;min-height:44px;align-items:center;font-weight:650}
 .owner-inventory .inventory-detail-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(14rem,1fr);gap:1.25rem;align-items:start}
 .owner-inventory .inventory-boundary{color:var(--catalog-quiet);font-size:.85rem;line-height:1.5;margin:1.1rem 0 0;border-top:1px solid var(--catalog-line);padding-top:.9rem}
-@media(max-width:900px){
+@container inventory (max-width:45rem){
   .owner-inventory .inventory-editor-workspace,.owner-inventory .inventory-detail-grid{grid-template-columns:minmax(0,1fr)}
   .owner-inventory .inventory-readiness{position:static}
 }

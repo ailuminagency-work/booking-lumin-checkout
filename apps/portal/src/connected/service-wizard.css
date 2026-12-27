@@ -12,7 +12,7 @@
 .owner-inventory .service-wizard .service-steps li>span{display:grid;place-items:center;min-width:1.7rem;min-height:1.7rem;border-radius:50%;background:#efedf5;color:#565465;font-weight:700}
 .owner-inventory .service-wizard .service-steps li[aria-current=step]{font-weight:700;color:var(--catalog-ink)}
 .owner-inventory .service-wizard .service-steps li[aria-current=step]>span{background:var(--ops-ink);color:var(--ops-paper)}
-.owner-inventory .service-wizard .service-steps li[data-complete=true]>span{background:var(--ops-accent);color:var(--ops-ink)}
+.owner-inventory .service-wizard .service-steps li[data-complete=true]>span{background:var(--ops-accent);color:var(--ops-on-accent)}
 .owner-inventory .service-wizard .inventory-editor .service-sections{margin:1.15rem 0 0}
 .owner-inventory .service-wizard .inventory-editor .service-sections .inventory-box{border:1px solid var(--catalog-line);padding:.35rem .75rem;border-radius:.7rem;cursor:pointer;color:var(--catalog-ink);margin-bottom:.45rem}
 .owner-inventory .service-wizard .inventory-editor .service-sections .inventory-box:hover{background:#f8f7fb}
@@ -37,28 +37,31 @@
 .owner-inventory .service-wizard .service-card .service-card-line{display:flex;gap:.5rem;justify-content:space-between;margin:.35rem 0}
 .owner-inventory .service-wizard .service-card .service-card-line strong{text-align:right}
 .owner-inventory .service-wizard .service-card-question{margin:.7rem 0 0;font-size:.85rem}
+@container inventory-editor (min-width:44rem){
+  .owner-inventory .service-wizard .inventory-editor .service-sections{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:.75rem}
+}
 @container inventory-editor (max-width:30rem){
   .owner-inventory .inventory-editor-workspace.service-wizard .inventory-editor .inventory-actions{position:static}
   .owner-inventory .service-wizard .inventory-editor .inventory-actions button{flex:1 1 auto}
   .owner-inventory .service-wizard .service-steps{gap:.6rem}
 }
-@media(max-width:960px){
+@container inventory (max-width:49rem){
   .owner-inventory .inventory-editor-workspace.service-wizard{grid-template-columns:minmax(0,1fr)}
   .owner-inventory .service-wizard .service-card,.owner-inventory .service-wizard .inventory-readiness{position:static;max-height:none}
 }
 @media(prefers-reduced-motion:no-preference){
-  .owner-inventory .service-wizard [data-step]:not([hidden]),.owner-inventory .service-wizard .service-review{animation:service-step-in 160ms ease-out}
+  .owner-inventory .service-wizard [data-step]:not([hidden]),.owner-inventory .service-wizard .service-review{animation:service-step-in var(--bl-fast) var(--bl-ease)}
   @keyframes service-step-in{from{opacity:.45;transform:translateY(3px)}to{opacity:1;transform:none}}
 }
 .owner-inventory .service-wizard .service-preview-jump{display:none}
 .owner-inventory .service-wizard .service-card:focus-visible{outline:3px solid var(--ops-focus);outline-offset:2px}
 .owner-inventory .service-wizard :is(h2,.service-card){scroll-margin-top:1rem}
-@media(max-width:960px){
+@container inventory (max-width:49rem){
   .owner-inventory .service-wizard .service-preview-jump{display:block;width:100%;margin:.5rem 0 1rem}
 }
 @media(max-width:680px){
   .owner-inventory .inventory-editor-workspace.service-wizard .inventory-editor .inventory-actions{position:static}
 }
-.owner-inventory .service-wizard .service-cover .service-cover-picker{display:flex;position:relative;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;background:var(--ops-paper);border:1px dashed var(--catalog-quiet);border-radius:.65rem;min-height:46px;color:var(--catalog-ink);font-size:.9rem}
+.owner-inventory .service-wizard .service-cover .service-cover-picker{display:flex;position:relative;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;background:var(--ops-paper);border:1px dashed var(--catalog-quiet);border-radius:var(--bl-radius-control);min-height:var(--bl-control-lg);color:var(--catalog-ink);font-size:.9rem}
 .owner-inventory .service-wizard .service-cover-picker input[type=file]{position:absolute;top:0;left:0;height:100%;width:100%;opacity:0;cursor:pointer}
 .owner-inventory .service-wizard .service-cover-picker:focus-within{outline:3px solid var(--ops-focus);outline-offset:2px}

@@ -60,14 +60,20 @@
 .v5-appearance[data-theme=glass] [data-v5=shell] {
   --v5-pane:color-mix(in srgb,color-mix(in srgb,var(--v5-accent) 30%,#f4efff) var(--v5-glass),transparent);
   --v5-surface:color-mix(in srgb,var(--v5-accent) 2%,white);
-  background:linear-gradient(172deg,#fff5,transparent 18%,#54004808 53%,#fff4),var(--v5-pane);
+  /* Inset reflections follow the owner's corner radius. Only the cast shadow
+     disappears when shadows are off. Keep a light backing behind step text. */
+  --v5-rim:inset 0 0 0 1px #ffffffed,inset 1px 2px 0 1px #ffffffaa,
+    inset -1px -2px 1px 1px color-mix(in srgb,var(--v5-ink) 14%,transparent),inset 0 0 10px 4px #ffffff80;
+  background:
+    radial-gradient(ellipse 75% 10rem at 0 0,#ffffffa8,transparent),
+    linear-gradient(180deg,#ffffffbf,transparent 10rem,#ffffff38),var(--v5-pane);
+  -webkit-backdrop-filter:blur(18px);
   backdrop-filter:blur(18px);
   border-color:color-mix(in srgb,var(--v5-accent) 40%,#fff);
-  box-shadow:inset 0 0 0 2px #ffffffed,inset 0 0 0 4px #916ec82e,inset 0 0 0 6px #ffffff60,inset 0 0 12px 5px #ffffff66;
+  box-shadow:var(--v5-rim);
 }
 .v5-appearance[data-theme=glass][data-shadow=true] [data-v5=shell] {
-  box-shadow:inset 0 0 0 2px #ffffffed,inset 0 0 0 4px #916ec82e,inset 0 0 0 6px #ffffff60,inset 0 0 12px 5px #ffffff66,
-    4px 10px 0 -1px color-mix(in srgb,var(--v5-ink) 14%,transparent),var(--v5-shadow);
+  box-shadow:var(--v5-rim),0 3px 4px -2px color-mix(in srgb,var(--v5-ink) 20%,transparent),var(--v5-shadow);
 }
 .v5-appearance[data-theme=classic] [data-v5=shell] {
   border-radius:8px;
@@ -116,7 +122,11 @@
   position:absolute;
   inset:auto 0 0;
   height:var(--v5-blur);
-  mask-image:linear-gradient(transparent,black);
+  /* Blend into the sharp original only within the configured bottom band. */
+  --v5-falloff:linear-gradient(transparent,#0001 20%,#0006 56%,#000c 82%,black);
+  -webkit-mask-image:var(--v5-falloff);
+  mask-image:var(--v5-falloff);
+  -webkit-backdrop-filter:blur(var(--v5-softness));
   backdrop-filter:blur(var(--v5-softness));
   pointer-events:none;
 }
@@ -141,6 +151,11 @@
 }
 .v5-appearance[data-fill=gradient] [data-v5=button] {
   background:linear-gradient(180deg,color-mix(in srgb,var(--v5-accent) 82%,white),var(--v5-ink) 38%,color-mix(in srgb,var(--v5-ink) 85%,black));
+}
+.v5-appearance[data-theme=glass][data-fill=gradient] [data-v5=button] {
+  background:linear-gradient(180deg,#fff5,transparent 18%,#0000 68%,#0002),var(--v5-ink);
+  box-shadow:inset 0 1px 0 #ffffff70,inset 0 -1px 1px #0002,
+    0 5px 13px -3px color-mix(in srgb,var(--v5-ink) var(--v5-button-shadow),transparent);
 }
 .v5-appearance[data-fill=outline] [data-v5=button] {border-color:var(--v5-ink);background:white;color:var(--v5-ink)}
 .v5-appearance[data-hover=shade] [data-v5=button]:enabled:hover {filter:brightness(.93)}

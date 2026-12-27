@@ -6,6 +6,13 @@ import { PortalIcon } from "./icons";
 import { LuminMark } from "./PortalStart";
 import "./portal-entry-navigation.css";
 import "./portal-shell.css";
+import "./portal-rail.css";
+
+const pinKey = 'lumin:sidebar:pinned';
+function readPin() {
+  try { return localStorage.getItem(pinKey) === '1'; }
+  catch { return false; }
+}
 
 export { PortalIcon };
 
@@ -92,9 +99,30 @@ export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false
   connectedCapabilities?:ConnectedNavigationCapabilities
 }) {
   const [navOpen, setNavOpen] = useState(false);
+  const [pinned, setPinned] = useState(readPin);
+  const [hoverDismissed, setHoverDismissed] = useState(false);
+  function togglePin() {
+    setPinned(!pinned);
+    try {
+      if (pinned) localStorage.removeItem(pinKey);
+      else localStorage.setItem(pinKey, '1');
+    } catch { /* Storage can be unavailable in an embedded workspace. */ }
+  }
   const toggle = useRef<HTMLButtonElement>(null);
   const masthead = useRef<HTMLElement>(null);
   const path = useLocation().pathname;
+  useEffect(() => { setNavOpen(false); }, [path]);
+  useEffect(() => {
+    if (!showNavigation || navOpen) return;
+    const active = masthead.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    const nav = active?.closest('nav');
+    if (!active || !nav || !active.offsetHeight) return;
+    // Only scroll the rail: scrollIntoView also moves the browser's initial Tab target.
+    const link = active.getBoundingClientRect();
+    const bounds = nav.getBoundingClientRect();
+    if (link.top < bounds.top) nav.scrollTop += link.top - bounds.top;
+    if (link.bottom > bounds.bottom) nav.scrollTop += link.bottom - bounds.bottom;
+  }, [path, showNavigation, navOpen]);
   useEffect(() => {
     if (!navOpen) return;
     function dismissOutside(event: Event) {
@@ -127,25 +155,39 @@ export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false
   const current = currentDestination(alias !== undefined && items.some(item => item.target === alias) ? alias : screen, items);
   function closeNavigation() {
     setNavOpen(false);
-    toggle.current?.focus();
+    if (navOpen) toggle.current?.focus();
+    else {
+      setHoverDismissed(true);
+      document.getElementById('main-content')?.focus({ preventScroll: true });
+    }
   }
   function navigateFromDrawer() {
     if (!navOpen) return;
     setNavOpen(false);
-    requestAnimationFrame(() => document.getElementById("main-content")?.focus());
+    requestAnimationFrame(() => {
+      document.getElementById('main-content')?.focus({ preventScroll: true });
+      if (window.scrollY) window.scrollTo({ top: 0, behavior: 'instant' });
+    });
   }
   function toggleNavigation() {
     setNavOpen(!navOpen);
     if (!navOpen) requestAnimationFrame(() => {
       if (toggle.current?.getAttribute("aria-expanded") === "true") {
-        document.querySelector<HTMLAnchorElement>("#portal-nav a")?.focus();
+        const nav = masthead.current;
+        const active = nav?.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
+        (active ?? nav?.querySelector<HTMLAnchorElement>('a'))?.focus();
       }
     });
   }
   return <div className={showNavigation ? "booking-studio" : "booking-studio portal-entry"}>
-    <a className="skip-link" href="#main-content">Skip to content</a>
-    <div className="portal-frame">
-      {showNavigation && <header ref={masthead} className="portal-masthead">
+    <a className="skip-link" href="#main-content" onClick={event => {
+      event.preventDefault();
+      document.getElementById('main-content')?.focus();
+    }}>Skip to content</a>
+    <div className="portal-frame" data-pinned={pinned}>
+      {showNavigation && <header ref={masthead} className="portal-masthead"
+        data-hover-dismissed={hoverDismissed} onPointerLeave={() => setHoverDismissed(false)}
+        onKeyDown={event => { if (event.key === 'Escape') closeNavigation(); }}>
         <div className="portal-brand"><LuminMark /> <span>Booking Lumin<sup>®</sup></span></div>
         <button ref={toggle} type="button" className="nav-toggle" aria-expanded={navOpen}
           aria-label="Menu" aria-controls="portal-nav" onClick={toggleNavigation}>
@@ -154,19 +196,23 @@ export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false
           </svg>
         </button>
         <nav id="portal-nav" className={navOpen ? "portal-primary open" : "portal-primary"}
-          aria-label="Portal sections" onKeyDown={event => {if(event.key === "Escape") closeNavigation();}}>
+          aria-label="Portal sections">
           <button type="button" className="nav-close" onClick={closeNavigation}>Close menu <span aria-hidden="true">×</span></button>
           <ul>{items.flatMap((item, i) => {
             const group = item.group !== items[i - 1]?.group ? item.group : undefined;
             const active = item.target === current;
             const link = <li key={item.to}><Link to={item.target} aria-current={active ? "page" : undefined}
-            onClick={navigateFromDrawer} title={mode === "demo" ? item.label : undefined}
+            onClick={navigateFromDrawer} title={mode === 'connected' && item.to === '/' ? 'Home' : item.label}
             className={active ? "nav-link active" : "nav-link"}>
             <PortalIcon name={item.glyph}/><span>{mode === "connected" && item.to === "/" ? "Home" : item.label}</span>
           </Link></li>;
             return group ? [<li key={"g-" + group} className="nav-group" aria-hidden="true">{group}</li>, link] : [link];
           })}</ul>
         </nav>
+        <button type="button" className="portal-pin" aria-label="Pin sidebar" aria-pressed={pinned}
+          title={pinned ? 'Unpin sidebar' : 'Pin sidebar'} onClick={togglePin}>
+          <PortalIcon name="pin" /><span>{pinned ? 'Unpin sidebar' : 'Pin sidebar'}</span>
+        </button>
         <div className="portal-account">
           <span className="portal-account-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg></span>
           <span className="portal-account-label"><strong title={tenantName}>{tenantName}</strong><small>{roleLabel ?? "Signed out"}</small></span>

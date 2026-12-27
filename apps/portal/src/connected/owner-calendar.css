@@ -41,13 +41,18 @@
 /* Schedule workspace: grid with a time axis plus a contextual inspector. */
 .owner-calendar .calendar-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-items:start;padding:0 clamp(.9rem,2.5vw,1.5rem) 1rem}
 .owner-calendar .calendar-layout.has-inspector{grid-template-columns:minmax(0,1fr) minmax(16rem,17.5rem)}
-.owner-calendar .calendar-schedule{min-width:0;display:grid;gap:.9rem}
+.owner-calendar .calendar-workspace .catalog-tools label{flex:1 1 12rem}
+.owner-calendar .calendar-workspace .catalog-tools :is(input,select){margin-top:0}
+.owner-calendar .calendar-schedule{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:.9rem}
 .owner-calendar .calendar-gridview{border:1px solid var(--catalog-line);border-radius:.85rem;background:var(--ops-paper);overflow-x:auto}
-.owner-calendar .calendar-grid-inner{display:grid;min-width:min(100%,44rem);padding-block:.7rem}
+.owner-calendar .calendar-grid-inner{display:grid;padding-block:.7rem}
+/* Only the week needs horizontal travel: keep the 4rem clock visible beside seven readable lanes. */
+.owner-calendar .calendar-grid-inner:has(.calendar-day-head ~ .calendar-day-head){min-width:60rem}
+.owner-calendar .calendar-gridview{scroll-padding-inline-start:4.4rem;overscroll-behavior-inline:contain}
 /* Row 1 holds the date of each day column. Row 2 holds the time axis and the columns. The cell above the
    axis stays empty, so the first hour label, which is centred on the top line, is never covered or clipped. */
 .owner-calendar .calendar-day-head{grid-row:1;min-width:0;padding:0 .3rem .5rem;text-align:center;text-wrap:balance;font-size:.74rem;font-weight:650;line-height:1.3;color:var(--catalog-ink);font-variant-numeric:tabular-nums}
-.owner-calendar .calendar-axis{grid-row:2;grid-column:1;position:relative;border-right:1px solid var(--catalog-line);font-size:.72rem;color:var(--catalog-quiet);font-variant-numeric:tabular-nums}
+.owner-calendar .calendar-axis{grid-row:2;grid-column:1;position:sticky;inset-inline-start:0;z-index:1;background:var(--ops-paper);border-right:1px solid var(--catalog-line);font-size:.72rem;color:var(--catalog-quiet);font-variant-numeric:tabular-nums}
 .owner-calendar .calendar-tick{position:absolute;right:.35rem;transform:translateY(-50%);padding-left:.2rem}
 .owner-calendar .calendar-day-col{grid-row:2;position:relative;min-width:0;border-right:1px solid var(--catalog-line);background:
  linear-gradient(to bottom,var(--catalog-line) 1px,transparent 1px) 0 0/100% 3.25rem}
@@ -56,7 +61,7 @@
 /* The line is translucent, not the element, so its 'Snapshot time' label keeps full colour. */
 .owner-calendar .calendar-now{position:absolute;left:0;right:0;height:2px;background:rgb(180 35 24/75%)}
 .owner-calendar .calendar-now::after{content:'Snapshot time';position:absolute;left:.3rem;top:.15rem;font-size:.65rem;color:#b42318;background:var(--ops-paper);padding:0 .25rem;border-radius:.25rem}
-.owner-calendar button.calendar-block{position:absolute;text-align:left;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;gap:.1rem;padding:.3rem .45rem;border-radius:.45rem;min-height:0;border:1px solid var(--catalog-line);box-shadow:none;white-space:normal;line-height:1.25;font-size:.72rem}
+.owner-calendar .calendar-gridview button.calendar-block{position:absolute;text-align:left;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;gap:.1rem;padding:.3rem .45rem;border-radius:.45rem;min-height:0;border:1px solid var(--catalog-line);box-shadow:none;white-space:normal;line-height:1.25;font-size:.72rem}
 .owner-calendar button.calendar-block strong{font-size:.76rem}
 .owner-calendar button.calendar-block span{font-weight:500;font-variant-numeric:tabular-nums;color:var(--catalog-quiet)}
 .owner-calendar button.calendar-block.tone-confirmed{border-color:#9ec98a;background:#e8f7ed;color:#187a43}
@@ -87,7 +92,8 @@
  .owner-calendar .calendar-inspector{position:static}
 }
 @media(max-width:520px){
- .owner-calendar .calendar-gridview{font-size:.8rem}
+ .owner-calendar .calendar-workspace .calendar-actions{width:100%;gap:.4rem}
+ .owner-calendar .calendar-workspace .calendar-actions button{flex:1 1 auto;padding-inline:.5rem}
 }
 
 .owner-calendar .calendar-grid-day{margin:0;padding:.5rem .25rem;border-bottom:1px solid var(--catalog-line);border-right:1px solid var(--catalog-line);text-align:center;font-size:.72rem;overflow-wrap:anywhere;line-height:1.3;font-weight:650;color:var(--catalog-ink)}

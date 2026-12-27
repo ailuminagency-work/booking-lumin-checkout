@@ -656,7 +656,8 @@ select:focus-visible,
   gap: 0.4rem;
 }
 .service-inactive {
-  opacity: 0.65;
+  background: #f7f8fd;
+  color: var(--text-muted);
 }
 .service-card-top {
   display: flex;
@@ -701,17 +702,19 @@ select:focus-visible,
   position: absolute;
   opacity: 0;
   width: 36px;
-  height: 20px;
+  height: var(--bl-control-sm, 32px);
   margin: 0;
   cursor: pointer;
 }
+.booking-studio .toggle { min-height:var(--bl-control-sm) }
+.booking-studio .toggle:has(input:disabled) { opacity:.6; cursor:not-allowed }
 .toggle-track {
   width: 34px;
   height: 19px;
   border-radius: 999px;
-  background: #cbd5e1;
+  background: #767d99;
   position: relative;
-  transition: background 0.15s ease;
+  transition: background-color var(--bl-fast, 150ms) ease;
   flex-shrink: 0;
   pointer-events: none;
 }
@@ -724,7 +727,10 @@ select:focus-visible,
   height: 15px;
   border-radius: 50%;
   background: #fff;
-  transition: transform 0.15s ease;
+  transition: transform var(--bl-fast, 150ms) ease;
+}
+@media (prefers-reduced-motion:reduce) {
+  .toggle-track::after { transition:none }
 }
 .toggle input:checked + .toggle-track {
   background: var(--accent);
@@ -1334,7 +1340,7 @@ fieldset.form-stack > button:disabled {
   .stat-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .stat-card-wide { grid-column:1/-1 }
 }
-@media (max-width:840px) {
+@media (max-width:840px), (pointer:coarse) {
   .portal-masthead { grid-template-columns:1fr auto auto; gap:10px }
   .portal-masthead .nav-toggle,.portal-masthead .nav-close { display:inline-flex; align-items:center; justify-content:center; min-height:42px }
   .portal-primary { display:none; position:absolute; inset:100% 10px auto; z-index:5; padding:10px; border-radius:20px; box-shadow:0 16px 32px #0005; justify-self:stretch }
