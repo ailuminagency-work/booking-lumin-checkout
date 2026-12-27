@@ -29,6 +29,7 @@ async function read(signal:AbortSignal):Promise<Snapshot>{
 }
 
 export default function TestPaymentManagement(){
+  const root=useRef<HTMLDivElement>(null);
   const [snapshot,setSnapshot]=useState<Snapshot>();
   const [section,setSection]=useState<ManagementSection>("account");
   const [busy,setBusy]=useState(false);
@@ -71,9 +72,22 @@ export default function TestPaymentManagement(){
     return ()=>{running.current?.abort();running.current=undefined;};
   },[]);
   useEffect(()=>{heading.current?.focus();},[section]);
+  useEffect(()=>{
+    // Local review steps replace their own buttons without re-rendering the parent sheet.
+    const body=root.current!;
+    const dialog=body.closest("dialog");
+    if(!dialog)return;
+    const observer=new MutationObserver(()=>{
+      if(!dialog.open||dialog.contains(document.activeElement)&&!document.activeElement?.matches(":disabled"))return;
+      const target=body.querySelector<HTMLElement>('[role="alert"] button:enabled')??heading.current??dialog.querySelector("h2");
+      target?.focus({preventScroll:true});
+    });
+    observer.observe(body,{childList:true,subtree:true,attributeFilter:["disabled"]});
+    return ()=>observer.disconnect();
+  },[]);
   function onSection(next:ManagementSection){setSection(next);setNotice("");}
   const state=snapshot?.state;
-  return <div className="pw-list pm">
+  return <div className="pw-list pm" ref={root}>
     <div className="pw-note"><strong>Development · Test only</strong>
       <p>Sample account data stays in this preview session for up to two hours. No funds move.</p></div>
     {error&&<div role="alert" className="pw-note pw-warning">{error}
@@ -129,7 +143,7 @@ function Section(props:ManagementProps&{section:ManagementSection}){
     const blocked=state.inFlight>0||state.domains.length>0;
     return <div className="pw-list">
       <div className="pw-note pw-warning"><strong>Disconnect {state.account}?</strong>
-        <p>New test payments will be disabled. Historical payments and payout records stay linked.</p>
+        <p>This disconnects the sample account only. Payout history stays available and the checkout simulation runs independently.</p>
         <p>Payments in progress · {state.inFlight}</p>
         {state.domains.length>0&&<p>Remove all wallet domains before disconnecting.</p>}
         {state.inFlight>0&&<p>Resolve outstanding test payments first.</p>}</div>
@@ -163,7 +177,7 @@ function Routing({state,busy,submit}:ManagementProps){
   const route=state.routes.find(r=>r.country===draft.country&&r.currency===draft.currency);
   const changed=draft.country!==state.routing.country||draft.currency!==state.routing.currency||draft.primary!==state.routing.primary;
   return <div className="pw-list">
-    <p>Try routing for new test attempts using the existing processor rules. This leaves service pricing and existing payments unchanged.</p>
+    <p>Check which processor is eligible for this sample account. Saving a route leaves checkout simulations and existing payments unchanged.</p>
     <label className="pm-field">Test market
       <select disabled={busy||review} value={draft.country} onChange={e=>{
         const next=state.routes.find(r=>r.country===e.target.value);
@@ -177,7 +191,7 @@ function Routing({state,busy,submit}:ManagementProps){
       </select>
     </label>
     <div className="pw-note"><strong>Fallback unavailable</strong><p>There is no eligible second processor. Pending and unknown payments never retry automatically.</p></div>
-    {review&&<p>Use {draft.primary==="auto"?"automatic selection":draft.primary} for {draft.country} · {draft.currency} test attempts?</p>}
+    {review&&<p>Save {draft.primary==="auto"?"automatic selection":draft.primary} for {draft.country} · {draft.currency} on this sample account?</p>}
     <div className="pw-actions">
       <button className="btn btn-secondary" disabled={busy} onClick={()=>{setReview(false);setDraft(state.routing);}}>Cancel</button>
       {review?<button className="btn btn-primary" disabled={busy} onClick={async()=>{

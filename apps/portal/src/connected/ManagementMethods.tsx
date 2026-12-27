@@ -34,7 +34,6 @@ export function Methods({state,busy,submit,onSection}: ManagementProps) {
     </div>
   </section>;
   return <section className="pw-list">
-    <h3>Payment methods</h3>
     <p className="pw-note">Wallet eligibility is simulated. Actual availability also depends on the provider, device, browser and wallet setup.</p>
     {methods.map(({id,label})=>{
       const locked = id!=="card"&&!verified;
@@ -160,7 +159,6 @@ export function WalletDomains({state,busy,submit,onSection}: ManagementProps) {
   }
   const free = (["hosted","embedded"] as const).find(c=>state.ownedHosts.includes(hostByChannel[c])&&!state.domains.some(d=>d.channel===c&&d.host===hostByChannel[c]));
   return <section className="pw-list">
-    <h3>Wallet domains</h3>
     <p>Hosted and embedded checkouts require separate checks. A verified test domain only demonstrates wallet eligibility in this demo.</p>
     {state.domains.length===0&&<p className="pw-note">No test domains added yet.</p>}
     {state.domains.map(d=><div className="pw-box" key={d.channel+d.host}>
