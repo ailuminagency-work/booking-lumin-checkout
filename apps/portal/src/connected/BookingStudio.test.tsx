@@ -46,6 +46,22 @@ it('previews all six stages with the service, order and styling, without sending
  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+it.each([true,false])('keeps unsaved design only when creating, never on opening another draft (creating=%s)',async creating=>{
+ const client={formDesign:vi.fn(async()=>({revision:0,design:null}))};
+ function Harness({id,revision}:{id:string;revision?:number}){
+  const studio=useBookingStyle({client,tenantId:tenant,flowId:id,revision,creating:!!id&&creating});
+  return <StepDesign studio={studio} blocked={false}/>;
+ }
+ const app=render(<Harness id=""/>);
+ pick('Card style','Plain');
+ app.rerender(<Harness id={flowId}/>);
+ app.rerender(<Harness id={flowId} revision={1}/>);
+ await screen.findByText(creating?'Unsaved step design':'Default design');
+ expect(button(creating?'Plain':'Elevated')).toHaveAttribute('aria-pressed','true');
+ expect(button('Save step design').hasAttribute('disabled')).toBe(!creating);
+ expect(client.formDesign).toHaveBeenCalledTimes(1);
+});
+
 it('only offers a guided embed for the matching verified revision and installation',async()=>{
  const client=createRuntimeClient({url:'https://example.supabase.co',publishableKey:'sb_publishable_synthetic',tenantId:tenant,bookingApiOrigin:'https://api.example.test'},async input=>{
    const path=new URL(String(input)).pathname;

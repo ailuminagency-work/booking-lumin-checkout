@@ -147,7 +147,7 @@ function PaidSimpleDraftEditor({guided,guidedUrl,client,tenantId,services,catalo
   finally{if(at===generation.current){inFlight.current=false;onPublicationChange();}}
  }
  const simple=guided&&fields.schemaVersion===1;
- const studio=useBookingStyle({client,tenantId,flowId:fields.flowId,revision:simple?revision:undefined});
+ const studio=useBookingStyle({client,tenantId,flowId:state.phase==='ready'?'':state.flowId,creating:state.phase==='saving'||state.phase==='saved',revision:simple?revision:undefined});
  const canvas=simple?<GuidedCanvas studio={studio} name={fields.name} presentation={fields.presentation}
    service={services.find(item=>item.id===fields.serviceId)} loading={catalogLoading}/>:undefined;
  const matchingInstall=simple&&pristine&&verifiedLoaded&&studio.available&&!publicationLocked&&!legacyLocked&&

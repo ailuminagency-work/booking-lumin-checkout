@@ -7,10 +7,10 @@ import {CopyInstallationSnippet} from './CopyInstallationSnippet';
 import {RAILWAY_STAGING_CHECKOUT_ORIGIN} from './stagingCheckoutOrigin';
 import './booking-studio.css';
 
-type Source={client:Partial<Pick<RuntimeClient,'formDesign'|'authContextRevision'>>; tenantId:string;flowId:string;revision?:number};
+type Source={client:Partial<Pick<RuntimeClient,'formDesign'|'authContextRevision'>>; tenantId:string;flowId:string;revision?:number;creating?:boolean};
 type Stored={key:string;revision:number;hash:string|null;phase:'ready'|'reading'|'writing'|'uncertain'};
 const empty:Stored={key:'',revision:0,hash:null,phase:'ready'};
-export function useBookingStyle({client,tenantId,flowId,revision}:Source){
+export function useBookingStyle({client,tenantId,flowId,revision,creating=false}:Source){
  const auth=client.authContextRevision?.();
  const key=flowId?tenantId+'/'+auth+'/'+flowId:'';
  const [saved,remember]=useState(empty);
@@ -50,14 +50,14 @@ export function useBookingStyle({client,tenantId,flowId,revision}:Source){
    const prev=last.current;
    const same=prev.client===client&&prev.auth===auth&&prev.tenantId===tenantId;
    // A first save allocates a flow id. Preserve the design made before it.
-   const preserve=same&&(!prev.key||prev.key===key);
+   const preserve=same&&(prev.key===key||(!prev.key&&creating));
    last.current={client,tenantId,auth,key};
    operation.current=false;
    if(!preserve){setDraft(defaultFormDesign);go('service');}
    if(!key||!client.formDesign||!preserve)remember(empty);
    if(revision&&key&&client.formDesign)void sync(false,preserve);
    return ()=>{seq.current++;operation.current=false;};
- },[key,revision,client,tenantId,auth]);
+ },[key,revision,client,tenantId,auth,creating]);
  return {draft,setDraft,step,go,locked,dirty,saved:current,available:!!revision&&!!key&&current.key===key&&!!client.formDesign,
    save:()=>void sync(true),reload:()=>void sync(false),reset:()=>setDraft(readFormDesign(current.hash??'')??defaultFormDesign)};
 }
