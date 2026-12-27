@@ -73,7 +73,7 @@
   border-radius:8px;
   border-color:#bcbacf;
   --v5-surface:#fff;
-  background:#f6f6fa;
+  background:#f6f2ea;
 }
 .v5-appearance[data-theme=minimal] [data-v5=shell] {padding:8px;border-color:transparent}
 .v5-appearance [data-v5=card] {

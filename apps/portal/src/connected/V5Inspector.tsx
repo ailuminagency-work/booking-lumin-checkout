@@ -57,7 +57,7 @@ const keys=<T extends object>(items:T)=>Object.keys(items) as (keyof T & string)
 function preset(theme:Appearance['theme']):Appearance{
   if(theme==='minimal')return {...defaultAppearance,theme,shadow:false,radius:14,imageRadius:10,imageShadow:false,blur:0,
     buttonFill:'solid',buttonShadow:0,indicator:'thin',glow:0,motion:'none'};
-  if(theme==='classic')return {...defaultAppearance,theme,shadow:false,radius:5,imageRadius:5,imageShadow:false,blur:0,
+  if(theme==='classic')return {...defaultAppearance,theme,accent:'#665848',shadow:false,radius:5,imageRadius:5,imageShadow:false,blur:0,
     buttonFill:'solid',buttonRadius:4,buttonShadow:0,indicator:'flat',trackHeight:10,glow:0,motion:'none',fieldRadius:4};
   return defaultAppearance;
 }

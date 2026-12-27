@@ -233,7 +233,7 @@ export function HostedFlow({installationId,apiUrl,localHarness=false,onUnsupport
   const phaseText=paymentReceipt?'Confirmation':paymentAttempted?'Payment result unverified':
     holdExpired?'Reservation expired':hold?'Temporary reservation':reference?'Request saved, unconfirmed':'Complete your request';
   return <InstalledFrame value={appearance} index={0} phaseText={phaseText}
-    steps={[{id:'request',kind:'request',label:publication?.name??'Request form'}]}>
+    steps={[{id:'request',kind:'request',label:'Request details'}]}>
     {contents}
   </InstalledFrame>;
  }

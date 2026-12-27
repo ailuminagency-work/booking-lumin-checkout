@@ -24,6 +24,11 @@ const choose=(name:string,value:string)=>fireEvent.change(screen.getByRole('comb
 const slide=(name:string,value:number)=>fireEvent.change(screen.getByRole('slider',{name}),{target:{value}});
 const advanced=()=>click('Advanced appearance');
 
+it('uses the approved warm Classic palette and restores the violet Glass palette',()=>{
+  render(<Studio/>);
+  click('Classic');expect(current().accent).toBe('#665848');
+  click('Glass');expect(current().accent).toBe('#7A5CFF');
+});
 it('keeps presentation changes out of saved service and layout rules',()=>{
   const onLogo=vi.fn();
   render(<Studio onLogo={onLogo} initials="BL"/>);
