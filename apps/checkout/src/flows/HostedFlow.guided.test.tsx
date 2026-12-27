@@ -2,6 +2,8 @@ import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {defaultFormDesign,formDesignHash} from '@lumin/flow-ui/src/BookingCard';
 import {HostedFlow} from './HostedFlow';
+import {defaultAppearance} from '@lumin/flow-ui/src/v5-appearance';
+import {encodeAppearance,installationFragment} from '@lumin/flow-ui/src/v5-codec';
 
 const id='11111111-1111-4111-8111-111111111111';
 const reference='LMN-'+id.replaceAll('-','').toUpperCase();
@@ -120,6 +122,88 @@ it.each([false,true])('walks the configured order, then explicitly requests, hol
  expect(payments).toEqual(['{}']);
  expect(document.body.textContent).not.toContain(token);
 });
+
+it('uses a pinned V5 appearance with the original guided order, validation, retry and server receipt',async()=>{
+ const legacy=formDesignHash({...defaultFormDesign,contactFirst:true});
+ const hash=installationFragment({...defaultAppearance,accent:'#0f766e',calendar:'strip',checkout:'split',paymentSurface:'tint'},legacy);
+ const {requests,holds,payments,transport}=open({hash,lost:true});
+ await screen.findByRole('heading',{name:'Your service'});
+ const root=document.querySelector<HTMLElement>('.v5-appearance')!;
+ expect(root.style.getPropertyValue('--v5-accent')).toBe('#0f766e');
+ expect(root.querySelector('[data-v5="shell"]')).toBeTruthy();
+ expect(root.querySelector('[data-v5="phase"]')).toHaveTextContent('Service selection');
+ expect(root).toHaveAttribute('data-checkout','split');
+ expect(root).toHaveAttribute('data-payment-surface','tint');
+ expect(root.querySelector('[data-v5="payment"]')).toBeNull();
+ expect(screen.getByText('Step 1 of 6')).toBeVisible();
+ expect(transport).toHaveBeenCalledTimes(1);
+ // Changing the URL after the session started cannot replace its layout or state.
+ vi.stubGlobal('location',{protocol:'https:',hash:''});
+ next();
+ expect(screen.getByRole('heading',{name:'Your details'})).toHaveFocus();
+ next();expect(screen.getByLabelText('Your name')).toBeInvalid();
+ contact();
+ expect(root.querySelector('[data-view="strip"]')).toBeTruthy();
+ expect(button('Continue')).toBeDisabled();
+ enter('Requested date',day);
+ await waitFor(()=>expect(screen.getByLabelText('Available time')).toBeEnabled());
+ const choices=screen.getByRole('group',{name:'Time choices'});
+ fireEvent.click(choices.querySelector('button')!);
+ expect(screen.getByLabelText('Available time')).toHaveValue(slot);
+ next();
+ expect(screen.getByText('Step 4 of 6')).toBeVisible();
+ click('Send unconfirmed request');
+ await screen.findByText('Retry the same request');
+ expect(holds).toHaveLength(0);
+ click('Retry the same request');
+ await screen.findByText('Reserve selected time');
+ expect(requests[0]).toBe(requests[1]);
+ click('Reserve selected time');
+ await screen.findByText('Make staging test payment');
+ expect(root.querySelector('[data-v5="checkout"] > [data-v5="summary"]')).toHaveTextContent(reference);
+ expect(root.querySelector('[data-v5="checkout"] > [data-v5="payment"]')).toContainElement(button('Make staging test payment'));
+ click('Make staging test payment');
+ await screen.findByText('Retry the same test payment');
+ expect(screen.queryByText('Test booking confirmed')).toBeNull();
+ click('Retry the same test payment');
+ await screen.findByRole('heading',{name:'Test booking confirmed'});
+ expect(root.querySelector('[data-v5="payment"]')).toBeNull();
+ expect(screen.getByText('Step 6 of 6')).toBeVisible();
+ expect(payments).toEqual(['{}','{}']);
+ expect(holds).toEqual(['{}']);
+ expect(transport.mock.calls.every(([url])=>!url.includes('bl5-'))).toBe(true);
+});
+
+it('keeps a combined request in one view with its published questions, time and contact controls',async()=>{
+ const config={versionId:id,service:{id,name:'Published offer',durationMinutes:30,
+   questions:[{id:'topic',prompt:'Topic',kind:'single_choice',required:true,choices:[{id:'first',label:'First option'}]}]},
+   config:{key:'request',steps:[{key:'topic',questionKey:'topic',kind:'question',required:true}]}};
+ const {requests,payments,holds}=open({hash:installationFragment(defaultAppearance),config});
+ await screen.findByLabelText('Topic');
+ expect(document.querySelector('.v5-appearance')).toBeTruthy();
+ expect(screen.queryByRole('progressbar')).toBeNull();
+ expect(screen.getByLabelText('Email')).toBeVisible();
+ expect(screen.getByLabelText('Requested date')).toBeVisible();
+ expect(button('Send unconfirmed request')).toBeDisabled();
+ enter('Topic','first');enter('Your name','Synthetic Guest');enter('Email','guest@example.test');
+ enter('Requested date',day);
+ await waitFor(()=>expect(screen.getByLabelText('Available time')).toBeEnabled());
+ enter('Available time',slot); click('Send unconfirmed request');
+ await screen.findByRole('heading',{name:'Request saved'});
+ expect(JSON.parse(requests[0]!).answers).toEqual({topic:{choiceIds:['first']}});
+ expect(holds).toHaveLength(0);
+ expect(payments).toHaveLength(0);
+ expect(screen.queryByText('Test booking confirmed')).toBeNull();
+});
+
+it.each([encodeAppearance(defaultAppearance,id),installationFragment(defaultAppearance)+'~invalid','#bl5-invalid'])(
+ 'ignores private or invalid appearance fragments and keeps original controls',async hash=>{
+  open({hash});
+  await screen.findByLabelText('Requested date');
+  expect(document.querySelector('.v5-appearance')).toBeNull();
+  expect(document.querySelector('img')).toBeNull();
+  expect(screen.queryByText('Test booking confirmed')).toBeNull();
+ });
 
 it('keeps invalid fields and a replaced slot out of review',async()=>{
  const {requests}=open({contactFirst:true});

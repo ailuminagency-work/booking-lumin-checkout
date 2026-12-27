@@ -2,10 +2,10 @@ import {useEffect, useState, type ComponentProps} from 'react';
 import {ConnectedDetailingBookingForm, type DetailingBookingFormClient} from './ConnectedDetailingBookingForm';
 import {PaidSimplePublisher} from './PaidSimplePublisher';
 
-import {RequestFormEditor} from './RequestFormEditor';
+import {V5Studio} from './V5Studio';
 import type {RuntimeClient} from '@lumin/runtime-client';
 
-type Props = ComponentProps<typeof PaidSimplePublisher>;
+type Props = ComponentProps<typeof PaidSimplePublisher> & {mediaEnabled?:boolean};
 type Profile = 'checking' | 'other' | 'detailing' | 'unavailable';
 
 function detailingClient(client: Props['client']): client is Props['client'] & DetailingBookingFormClient {
@@ -14,27 +14,6 @@ function detailingClient(client: Props['client']): client is Props['client'] & D
     'saveDetailingBookingFormDraft', 'publishDetailingBookingForm', 'readDetailingBookingFormPublication',
   ] as const;
   return methods.every(method => method in client && typeof (client as unknown as Record<string, unknown>)[method] === 'function');
-}
-
-function BookingTypes(props: Props) {
-  const [mode, choose] = useState<'paid'|'request'>('paid');
-  const [visited, open] = useState(false);
-  const {client, tenantId} = props;
-  const requests = !!client.requestForms && !!client.authContextRevision;
-  const active = requests && mode === 'request';
-  return <>
-    {requests && <div className="bs-mode" role="group" aria-label="Booking type">
-      <button type="button" aria-pressed={!active} onClick={()=>choose('paid')}>Booking with payment</button>
-      <button type="button" aria-pressed={active} onClick={()=>{open(true);choose('request');}}>Request only</button>
-    </div>}
-    <div className="bs-workspace" hidden={active}>
-      <PaidSimplePublisher {...props} guided />
-    </div>
-    {visited && requests && <section hidden={!active} className="portal-form-editor bs-request">
-      <h1>Booking Form</h1>
-      <RequestFormEditor client={client as RuntimeClient} tenantId={tenantId}/>
-    </section>}
-  </>;
 }
 
 export function ConnectedOwnerBookingForm(props: Props) {
@@ -61,8 +40,10 @@ export function ConnectedOwnerBookingForm(props: Props) {
   }, [client, tenantId, currentAuth, role, staging, retry]);
 
   if (!staging || role !== 'BUSINESS_OWNER') return <PaidSimplePublisher {...props} />;
-  if (profile === 'other') return <BookingTypes {...props} key={tenantId+':'+currentAuth}/>;
-  if (profile === 'detailing' && detailingClient(client)) return <ConnectedDetailingBookingForm client={client} tenantId={tenantId} />;
+  const editor = profile==='other'?<PaidSimplePublisher {...props} guided/>:
+    profile==='detailing'&&detailingClient(client)?<ConnectedDetailingBookingForm client={client} tenantId={tenantId}/>:null;
+  if(editor)return <V5Studio key={tenantId+':'+currentAuth} initial={profile==='detailing'?'detailing':'guided'}
+    client={client as RuntimeClient} tenantId={tenantId} mediaEnabled={props.mediaEnabled}>{editor}</V5Studio>;
   return <section aria-label="Booking Form status">
     <h1>Booking Form</h1>
     {profile === 'checking' ? <p role="status">Checking this business type…</p> : <>

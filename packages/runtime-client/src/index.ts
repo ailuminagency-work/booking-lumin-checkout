@@ -1,6 +1,8 @@
 import {createOwnerSetupClient} from './owner-setup';
 import {createSettingsClient} from './settings';
 import {createRequestForms} from './request-forms';
+import {createBookingAppearance} from './booking-appearance';
+export type {BookingAppearance,BookingAppearanceWrite,BookingAppearanceTheme} from './booking-appearance';
 import type {AssistantClient,createAssistantClient} from './assistant';
 export {SettingsError} from './settings';
 import {rememberPortal,restorePortal} from './portal-resume';
@@ -2653,6 +2655,7 @@ export function createRuntimeClient<Config extends RuntimeConfig&Partial<WithAss
   paidSimpleSavedDraftPublicationState(tenantId:string):PaidSimpleSavedDraftPublicationState{if(!uuid(tenantId))return fail('Invalid business selection.');const state=savedDraftPublications.get(tenantId);return state?.phase==='published'?{...state,receipt:{...state.receipt,publication:{...state.receipt.publication}}}:state?{...state}:{phase:'ready'};},
   paidSimpleDraftState(tenantId:string):PaidSimpleDraftState{if(!uuid(tenantId))return fail('Invalid business selection.');const state=ownerDrafts.get(tenantId.toLowerCase());return state?.phase==='loaded'?{...state,draft:{...state.draft,presentation:{...state.draft.presentation},...(state.draft.schemaVersion===2?{customerFields:state.draft.customerFields.map(field=>({...field}))}:{})}}:state?{...state}:{phase:'ready'};},
   paidSimplePublicationState(tenantId:string):PaidSimplePublicationState{if(!uuid(tenantId))return fail('Invalid business selection.');const state=publications.get(tenantId);return state?.phase==='published'?{...state,receipt:{...state.receipt}}:state?{...state}:{phase:'ready'};},
+  bookingAppearance:createBookingAppearance(request,()=>generation),
   async formDesign(tenantId:string,flowId:string,draftRevision:number,change?:{revision:number;design:string}){
    const current=generation;
    const valid=(v:unknown):v is string=>typeof v==='string'&&v.length===23&&/^#bl1-[01][012]{3}[01][012]{13}$/.test(v);

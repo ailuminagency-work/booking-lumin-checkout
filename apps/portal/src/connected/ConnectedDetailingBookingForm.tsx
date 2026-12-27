@@ -9,6 +9,7 @@ import {
 } from '@lumin/contracts';
 import {DetailingBookingFormError, type RuntimeClient} from '@lumin/runtime-client';
 import {ConnectedBookingFormWorkspace} from './ConnectedBookingFormWorkspace';
+import {detailingPath, useStudioSource} from './V5Sources';
 import {DetailingPreview} from './DetailingPreview';
 import {configuredStagingCheckoutOrigin, RAILWAY_STAGING_CHECKOUT_ORIGIN} from './stagingCheckoutOrigin';
 
@@ -177,6 +178,13 @@ function DetailingEditor({client, tenantId, scope, checkoutOrigin}: {
     saved.presentation.accentColor !== editor.presentation.accentColor || saved.presentation.layout !== editor.presentation.layout);
   const readyForPublish = !busy && !attempt && !!saved && !!offer && !edited && !!checkoutOrigin;
   const existing = workspace?.installations.some(item => item.flowId === saved?.flowId && item.draftRevision === saved?.revision);
+  useStudioSource('detailing',workspace?{
+    services:workspace.offers.map(o=>({id:o.serviceId,name:o.name,locations:o.locations})),
+    selected:editor?.serviceId,steps:detailingPath,flowId:editor?.flowId,
+    revision:!edited&&offer?saved?.revision:undefined,pending:!!attempt||busy,
+    url:!edited&&!attempt&&!busy&&offer&&saved&&link?.receipt.flowId===saved.flowId&&link.receipt.draftRevision===saved.revision
+      ? link.origin+link.receipt.publication.hostedPath : undefined,
+  }:undefined);
 
   function retainDraft(draft: DetailingDraft) {
     setEditor(draft);

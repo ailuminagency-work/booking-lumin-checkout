@@ -1,6 +1,9 @@
 import {useEffect,useMemo,useRef,useState,type FormEvent,type CSSProperties} from 'react';
 import {CustomerDetails,formatMoney} from '@lumin/contracts';
 import {BookingCard,readFormDesign,type FormStep} from '@lumin/flow-ui/src/BookingCard';
+import {V5ServiceTitle} from '@lumin/flow-ui/src/V5Preview';
+import {installationAppearance} from '@lumin/flow-ui/src/v5-codec';
+import {InstalledCalendar,InstalledFrame,InstalledGuided,InstalledPanel,InstalledSlots} from './V5Hosted';
 import './guided-booking.css';
 import {ConditionalCustomerFieldForm,isPaidConditionalCustomerFieldRender,validatePaidConditionalCustomerFieldAnswers,type PaidConditionalCustomerFieldRender,createFlowClient,isPaidCustomerFieldRender,validatePaidCustomerFieldAnswers,type PaidCustomerFieldRender,isPaidSimpleRender,isPaidOptionRender,canonicalPaidOptionAnswers,type PaidSimpleRender,type PaidOptionRender,FlowError,FlowSessionStartupTimeout,QuestionForm,ConfigurableQuestionForm,isConfigurable,canonicalConfigurableAnswers,answersValid,type FlowClient,type Answers} from '@lumin/flow-ui';
 type Session=Awaited<ReturnType<FlowClient['conditionalCustomerFieldSession']>>;
@@ -15,7 +18,11 @@ export function HostedFlow({installationId,apiUrl,localHarness=false,onUnsupport
  const client=useMemo(()=>{try{return createFlowClient(apiUrl,localHarness);}catch{return null;}},[apiUrl,localHarness]);
  // Snapshot the visual preset once per installation. Fragment changes cannot
  // advance the customer or replace the session during an in-flight action.
- const design=useMemo(()=>readFormDesign(window.location.hash??''),[installationId]);
+ const {design,appearance}=useMemo(()=>{
+  const fragment=window.location.hash??'';
+  const installed=installationAppearance(fragment);
+  return {design:installed?.guided??readFormDesign(fragment),appearance:installed?.value};
+ },[installationId]);
  const [inputStep,setInputStep]=useState<InputStep>('service');
  const [session,setSession]=useState<Session>(),[answers,setAnswers]=useState<Answers>({}),[customerAnswers,setCustomerAnswers]=useState<Record<string,string>>({}),[name,setName]=useState(''),[email,setEmail]=useState(''),[date,setDate]=useState(''),[time,setTime]=useState(''),[availability,setAvailability]=useState<Availability>(),[loadingSlots,setLoadingSlots]=useState(false),[slotError,setSlotError]=useState(''),[retry,setRetry]=useState(0),[expired,setExpired]=useState(false),[pending,setPending]=useState<RequestBody>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[reference,setReference]=useState(''),[requestedStart,setRequestedStart]=useState(''),[hold,setHold]=useState<Hold>(),[holdExpired,setHoldExpired]=useState(false),[holdAttempted,setHoldAttempted]=useState(false),[paidRender,setPaidRender]=useState<PaidSimpleRender|PaidOptionRender|PaidCustomerFieldRender|PaidConditionalCustomerFieldRender>(),[paymentReceipt,setPaymentReceipt]=useState<Payment>(),[paymentAttempted,setPaymentAttempted]=useState(false),[selectedOption,setSelectedOption]=useState<{prompt:string;label:string}>();
  const [startupRetry,setStartupRetry]=useState(0),[startupTimedOut,setStartupTimedOut]=useState(false);
@@ -98,40 +105,47 @@ export function HostedFlow({installationId,apiUrl,localHarness=false,onUnsupport
  const paidDetails=paidRender?<><p>Service: {paidRender.service.name}</p><p>Published service price: {formatMoney(paidRender.service.price)}</p><p>Staging test mode. Payments are simulated; no real money is charged.</p>{selectedOption&&<p>Selected option ({selectedOption.prompt}): {selectedOption.label}</p>}</>:null;
  const guided=design&&paidRender&&isPaidSimpleRender(paidRender)&&publication;
  // Keep the same inputs, recovery actions and authority checks in both layouts.
+ const chooseDate=(stamp:string)=>{slotGeneration.current++;setTime('');setAvailability(undefined);setDate(stamp);};
+ const formatSlot=(stamp:string)=>new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(stamp));
  const contactFields=<>
-   <label>Your name<input style={fieldStyle} required maxLength={200} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label>
-   <label>Email<input style={fieldStyle} type="email" required maxLength={254} autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>
+   <label data-v5={appearance?'field':undefined}>Your name<input style={fieldStyle} required maxLength={200} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label>
+   <label data-v5={appearance?'field':undefined}>Email<input style={fieldStyle} type="email" required maxLength={254} autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>
  </>;
  const timeFields=<>
-   <label>Requested date<input style={fieldStyle} type="date" required min={localDate(new Date())} value={date} onChange={e=>{slotGeneration.current++;setTime('');setAvailability(undefined);setDate(e.target.value);}}/></label>
+   <label data-v5={appearance?'field':undefined}>Requested date<input style={fieldStyle} type="date" required min={localDate(new Date())} value={date} onChange={e=>chooseDate(e.target.value)}/></label>
+   {appearance&&<InstalledCalendar value={appearance} date={date} today={localDate(new Date())} choose={chooseDate}/>}
+   {appearance&&availability&&<InstalledSlots slots={availability.slots} selected={time} choose={setTime} format={formatSlot}/>}
    <p id="slot-timezone">Times shown in {timezone}. No payment is taken and no time is reserved by this request.</p>
-   <label>Available time<select style={fieldStyle} required aria-describedby="slot-timezone" disabled={loadingSlots||!availability?.slots.length} value={time} onChange={e=>setTime(e.target.value)}><option value="">Choose an available time</option>{availability?.slots.map(slot=><option key={slot.start} value={slot.start}>{new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(slot.start))}</option>)}</select></label>
+   <label data-v5={appearance?'field':undefined}>Available time<select style={fieldStyle} required aria-describedby="slot-timezone" disabled={loadingSlots||!availability?.slots.length} value={time} onChange={e=>setTime(e.target.value)}><option value="">Choose an available time</option>{availability?.slots.map(slot=><option key={slot.start} value={slot.start}>{formatSlot(slot.start)}</option>)}</select></label>
    {loadingSlots&&<p role="status">Loading available times…</p>}
    {availability&&!availability.slots.length&&<p role="status">No available times on this date. Choose another date.</p>}
-   {slotError&&<><p role="alert">{slotError}</p><button type="button" onClick={()=>setRetry(value=>value+1)}>Retry available times</button></>}
+   {slotError&&<><p role="alert">{slotError}</p><button data-v5={appearance?'button':undefined} type="button" onClick={()=>setRetry(value=>value+1)}>Retry available times</button></>}
  </>;
  const receiptMessage=paymentReceipt?'Test booking confirmed':'Request saved';
  const receiptTitle=guided?<h3 ref={receiptHeading} tabIndex={-1}>{receiptMessage}</h3>:<h1 ref={receiptHeading} tabIndex={-1}>{receiptMessage}</h1>;
- const receipt=paymentReceipt?<section>
+ const receipt=paymentReceipt?<section data-v5={appearance?'summary':undefined}>
    {receiptTitle}
    <p>Reference: <strong>{reference}</strong></p>
    {paidDetails}
    <p>Selected time: {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(requestedStart))} ({timezone}).</p>
-   <p>The server confirmed this booking with a simulated staging payment. No real payment was taken.</p></section>:reference?<section>
+   <p>The server confirmed this booking with a simulated staging payment. No real payment was taken.</p></section>:reference?<section data-v5={appearance?hold?'checkout':'summary':undefined}>
+   <InstalledPanel part={appearance&&hold?'summary':undefined}>
    {receiptTitle}
    {paidDetails}
    <p>Reference: <strong>{reference}</strong></p>
    <p>Selected time: {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(requestedStart))} ({timezone}).</p>
-   <p>{paymentAttempted?'Your request is unconfirmed here. Test payment status is unverified. No real payment was taken.':'Your request is unconfirmed. No payment was taken.'}</p>{hold?<>{paymentAttempted?
+   <p>{paymentAttempted?'Your request is unconfirmed here. Test payment status is unverified. No real payment was taken.':'Your request is unconfirmed. No payment was taken.'}</p>
+   </InstalledPanel>
+   {hold?<InstalledPanel part={appearance?'payment':undefined}>{paymentAttempted?
    <p role="status">Reservation was reported until {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(hold.expiresAt))} ({timezone}). Current reservation and confirmation status are unverified.</p>:holdExpired?
    <p role="status">The temporary reservation's reported expiry has passed. Your request remains saved and unconfirmed.</p>:
    <p role="status">Selected time temporarily reserved until {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(hold.expiresAt))} ({timezone}). This is an active hold, not a confirmed booking.</p>}{paidRender&&!expired&&session&&<>
-   <button type="button" className={guided?'bl-next':undefined} disabled={busy||(!paymentAttempted&&(holdExpired||Date.parse(hold.expiresAt)<=Date.now()))} onClick={testPayment}>{busy?'Processing test payment…':paymentAttempted?'Retry the same test payment':'Make staging test payment'}</button>{paymentAttempted&&
+   <button data-v5={appearance?'button':undefined} type="button" className={guided?'bl-next':undefined} disabled={busy||(!paymentAttempted&&(holdExpired||Date.parse(hold.expiresAt)<=Date.now()))} onClick={testPayment}>{busy?'Processing test payment…':paymentAttempted?'Retry the same test payment':'Make staging test payment'}</button>{paymentAttempted&&
    <p>Test payment and confirmation status are unverified. Retry safely using the same saved request.</p>}</>}{paidRender&&expired&&
-   <p role="alert">Your session expired. Your request remains saved. {paymentAttempted?'Test payment and confirmation status are unverified. Contact the business to check your saved request.':'Contact the business for help with your saved request.'}</p>}</>:<>
+   <p role="alert">Your session expired. Your request remains saved. {paymentAttempted?'Test payment and confirmation status are unverified. Contact the business to check your saved request.':'Contact the business for help with your saved request.'}</p>}</InstalledPanel>:<>
    <p>{holdAttempted?'Reservation status is unverified. Retry safely to check the same reservation.':'No reservation has been requested. Availability is not guaranteed until a reservation succeeds.'}</p>{expired?
    <p role="alert">Your session expired. Your request remains saved. {holdAttempted?'Reservation status is unverified. Contact the business to check your saved request.':'Contact the business for help with your saved request.'}</p>:
-   <button type="button" className={guided?'bl-next':undefined} disabled={busy||!session} onClick={reserve}>{busy?'Reserving…':holdAttempted?'Retry reservation of selected time':'Reserve selected time'}</button>}</>}</section>:null;
+   <button data-v5={appearance?'button':undefined} type="button" className={guided?'bl-next':undefined} disabled={busy||!session} onClick={reserve}>{busy?'Reserving…':holdAttempted?'Retry reservation of selected time':'Reserve selected time'}</button>}</>}</section>:null;
  if(secure&&client&&design&&guided&&paidRender){
   // Payment and confirmation are reached only via a verified hold and receipt.
   const step:FormStep=paymentReceipt?'confirmation':hold?'payment':reference?'review':inputStep;
@@ -171,18 +185,17 @@ export function HostedFlow({installationId,apiUrl,localHarness=false,onUnsupport
    if(inputStep==='review'){void submit(event);return;}
    show(inputStep===first?second:'review');
   }
-  return <div className="checkout-root">
-   <main className="guided-booking">
-    <h1>{guided.name}</h1>
-    <BookingCard design={design} step={step} accent={guided.presentation.accentColor} compact={guided.presentation.layout==='compact'}>
+  const contents=<>
      {receipt??(expired?<p role="alert">Your session expired. Reload this page to start again.</p>:
       <form key={inputStep} onSubmit={advance}>
        {(inputStep==='service'||inputStep==='review')&&<>
-        <div className="guided-offer">
+        {appearance&&inputStep==='service'?<V5ServiceTitle level="h3" title={paidRender.service.name}
+          price={formatMoney(paidRender.service.price)+' '+paidRender.service.price.currency}
+          duration={paidRender.service.durationMinutes}/>:<div className="guided-offer" data-v5={appearance?'summary':undefined}>
          <strong>{paidRender.service.name}</strong>
          <span>{paidRender.service.durationMinutes} min</span>
-         <strong>{formatMoney(paidRender.service.price)} {paidRender.service.price.currency}</strong>
-        </div>
+         <strong data-v5={appearance?'price':undefined}>{formatMoney(paidRender.service.price)} {paidRender.service.price.currency}</strong>
+        </div>}
         {inputStep==='review'&&<>
          <p>{new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(time))} ({timezone})</p>
          <p>{name.trim()}<br/>{email.trim()}</p>
@@ -193,16 +206,38 @@ export function HostedFlow({installationId,apiUrl,localHarness=false,onUnsupport
        {inputStep==='schedule'&&<fieldset disabled={busy}>{timeFields}</fieldset>}
        {inputStep==='customer'&&<fieldset disabled={busy}>{contactFields}</fieldset>}
        <div className="bl-controls">
-        {inputStep!=='service'&&!pending&&<button type="button" className="bl-back" disabled={busy} onClick={()=>show(previous)}>Back</button>}
-        <button type="submit" className="bl-next" disabled={busy||(inputStep==='schedule'&&(loadingSlots||!time))}>
+        {inputStep!=='service'&&!pending&&<button data-v5={appearance?'back':undefined} type="button" className="bl-back" disabled={busy} onClick={()=>show(previous)}>Back</button>}
+        <button data-v5={appearance?'button':undefined} type="submit" className="bl-next" disabled={busy||(inputStep==='schedule'&&(loadingSlots||!time))}>
          {inputStep!=='review'?'Continue':busy?'Saving…':pending?'Retry the same request':'Send unconfirmed request'}
         </button>
        </div>
       </form>)}
      {error&&<p role="alert">{error}</p>}
+  </>;
+  if(appearance)return <InstalledGuided value={appearance} step={step} design={design} name={guided.name}>
+    {contents}
+  </InstalledGuided>;
+  return <div className="checkout-root">
+   <main className="guided-booking">
+    <h1>{guided.name}</h1>
+    <BookingCard design={design} step={step} accent={guided.presentation.accentColor} compact={guided.presentation.layout==='compact'}>
+      {contents}
     </BookingCard>
    </main>
   </div>;
  }
- return <div className="checkout-root"><main className={`checkout-card hosted-flow-card ${publication ? `paid-form-layout-${publication.presentation.layout}` : ''}`} style={{minWidth:0,overflowWrap:'anywhere',...(publication ? {'--accent':publication.presentation.accentColor} : {})} as CSSProperties}><p>Request form{localHarness?' · Local harness':''}</p>{!secure?<section><h1>Secure customer page required</h1><p>This request form must open on its published HTTPS site. Local HTTP does not demonstrate a customer session.</p></section>:!client?<p role="alert">The request service is not configured.</p>:receipt?receipt:session?<form onSubmit={submit}><h1>{publication?.name ?? session.render.service.name}</h1>{paidDetails}<p>{paidRender?isPaidOptionRender(paidRender)?'Choose an option and an available time to request. Reserve it before making an explicit staging test payment.':'Choose an available time to request. Reserve it before making an explicit staging test payment.':'Answer the questions and choose an available time to request. The business must confirm your request.'}</p>{expired&&<p role="alert">Your session expired. Reload this page to start again.</p>}{isPaidSimpleRender(session.render)||isPaidCustomerFieldRender(session.render)||isPaidConditionalCustomerFieldRender(session.render)?null:isPaidOptionRender(session.render)?<fieldset disabled={busy||!!pending||expired} style={{minWidth:0}}><label>{session.render.service.questions[0].prompt}<select style={fieldStyle} required value={answers[session.render.service.questions[0].id]?.choiceIds?.[0]??''} onChange={event=>{if(!isPaidOptionRender(session.render))return;const question=session.render.service.questions[0];if(event.target.value==='')setAnswers({});else if(question.choices.some(choice=>choice.id===event.target.value))setAnswers({[question.id]:{choiceIds:[event.target.value]}});}}><option value="">Choose an option</option>{session.render.service.questions[0].choices.map(choice=><option key={choice.id} value={choice.id}>{choice.label}</option>)}</select></label></fieldset>:isConfigurable(session.render)?<ConfigurableQuestionForm render={session.render} answers={answers} onChange={setAnswers} disabled={busy||!!pending||expired}/>:<QuestionForm service={session.render.service} config={session.render.config} answers={answers} onChange={setAnswers} disabled={busy||!!pending||expired}/>}<fieldset disabled={busy||!!pending||expired} style={{minWidth:0}}>{contactFields}{isPaidConditionalCustomerFieldRender(session.render)&&<ConditionalCustomerFieldForm configuration={{schemaVersion:3,customerFields:session.render.customerFields}} answers={customerAnswers} onChange={setCustomerAnswers} disabled={busy||!!pending||expired}/>} {isPaidCustomerFieldRender(session.render)&&session.render.customerFields.map(field=><label key={field.id}>{field.label}{!field.required&&<span> (optional)</span>}<input style={fieldStyle} type="text" autoComplete="off" required={field.required} maxLength={field.maxLength} value={customerAnswers[field.id]??''} onChange={event=>setCustomerAnswers(current=>({...current,[field.id]:event.target.value}))}/></label>)}{timeFields}</fieldset><button disabled={busy||expired||(!pending&&(!time||loadingSlots))}>{busy?'Saving…':pending?'Retry the same request':'Send unconfirmed request'}</button>{pending&&!busy&&<p>Your original answers are kept for a safe retry.</p>}</form>:null}{expired&&!session&&!reference&&<p role="alert">Your session expired. Reload this page to start again.</p>}{busy&&!session&&!reference&&<p role="status">Opening request form…</p>}{error&&<p role="alert">{error}</p>}{startupTimedOut&&!session&&!reference&&<section><p>A temporary session may have been issued. Opening the form does not submit a booking, reserve a time or take payment. Retry only if you want to open a new temporary session.</p><button type="button" disabled={busy} onClick={()=>{if(!busy)setStartupRetry(value=>value+1);}}>Retry opening form</button></section>}</main></div>;
+ const contents=<><p>Request form{localHarness?' · Local harness':''}</p>{!secure?<section><h1>Secure customer page required</h1><p>This request form must open on its published HTTPS site. Local HTTP does not demonstrate a customer session.</p></section>:!client?<p role="alert">The request service is not configured.</p>:receipt?receipt:session?<form onSubmit={submit}><h1 data-v5={appearance?'title':undefined}>{publication?.name ?? session.render.service.name}</h1>{paidDetails}<p>{paidRender?isPaidOptionRender(paidRender)?'Choose an option and an available time to request. Reserve it before making an explicit staging test payment.':'Choose an available time to request. Reserve it before making an explicit staging test payment.':'Answer the questions and choose an available time to request. The business must confirm your request.'}</p>{expired&&<p role="alert">Your session expired. Reload this page to start again.</p>}{isPaidSimpleRender(session.render)||isPaidCustomerFieldRender(session.render)||isPaidConditionalCustomerFieldRender(session.render)?null:isPaidOptionRender(session.render)?<fieldset disabled={busy||!!pending||expired} style={{minWidth:0}}><label data-v5={appearance?'field':undefined}>{session.render.service.questions[0].prompt}<select style={fieldStyle} required value={answers[session.render.service.questions[0].id]?.choiceIds?.[0]??''} onChange={event=>{if(!isPaidOptionRender(session.render))return;const question=session.render.service.questions[0];if(event.target.value==='')setAnswers({});else if(question.choices.some(choice=>choice.id===event.target.value))setAnswers({[question.id]:{choiceIds:[event.target.value]}});}}><option value="">Choose an option</option>{session.render.service.questions[0].choices.map(choice=><option key={choice.id} value={choice.id}>{choice.label}</option>)}</select></label></fieldset>:isConfigurable(session.render)?<ConfigurableQuestionForm render={session.render} answers={answers} onChange={setAnswers} disabled={busy||!!pending||expired}/>:<QuestionForm service={session.render.service} config={session.render.config} answers={answers} onChange={setAnswers} disabled={busy||!!pending||expired}/>}<fieldset disabled={busy||!!pending||expired} style={{minWidth:0}}>{contactFields}{isPaidConditionalCustomerFieldRender(session.render)&&<ConditionalCustomerFieldForm configuration={{schemaVersion:3,customerFields:session.render.customerFields}} answers={customerAnswers} onChange={setCustomerAnswers} disabled={busy||!!pending||expired}/>} {isPaidCustomerFieldRender(session.render)&&session.render.customerFields.map(field=><label data-v5={appearance?'field':undefined} key={field.id}>{field.label}{!field.required&&<span> (optional)</span>}<input style={fieldStyle} type="text" autoComplete="off" required={field.required} maxLength={field.maxLength} value={customerAnswers[field.id]??''} onChange={event=>setCustomerAnswers(current=>({...current,[field.id]:event.target.value}))}/></label>)}{timeFields}</fieldset><button data-v5={appearance?'button':undefined} disabled={busy||expired||(!pending&&(!time||loadingSlots))}>{busy?'Saving…':pending?'Retry the same request':'Send unconfirmed request'}</button>{pending&&!busy&&<p>Your original answers are kept for a safe retry.</p>}</form>:null}{expired&&!session&&!reference&&<p role="alert">Your session expired. Reload this page to start again.</p>}{busy&&!session&&!reference&&<p role="status">Opening request form…</p>}{error&&<p role="alert">{error}</p>}{startupTimedOut&&!session&&!reference&&<section><p>A temporary session may have been issued. Opening the form does not submit a booking, reserve a time or take payment. Retry only if you want to open a new temporary session.</p><button data-v5={appearance?'button':undefined} type="button" disabled={busy} onClick={()=>{if(!busy)setStartupRetry(value=>value+1);}}>Retry opening form</button></section>}</>;
+ if(appearance&&secure&&client&&(session||reference)){
+  // Questions, contact and time are a single form here. A request receipt
+  // cannot advance the payment phase or claim a confirmed appointment.
+  const phaseText=paymentReceipt?'Confirmation':paymentAttempted?'Payment result unverified':
+    holdExpired?'Reservation expired':hold?'Temporary reservation':reference?'Request saved, unconfirmed':'Complete your request';
+  return <InstalledFrame value={appearance} index={0} phaseText={phaseText}
+    steps={[{id:'request',kind:'request',label:publication?.name??'Request form'}]}>
+    {contents}
+  </InstalledFrame>;
+ }
+ return <div className="checkout-root"><main className={`checkout-card hosted-flow-card ${publication ? `paid-form-layout-${publication.presentation.layout}` : ''}`} style={{minWidth:0,overflowWrap:'anywhere',...(publication ? {'--accent':publication.presentation.accentColor} : {})} as CSSProperties}>
+   {contents}
+ </main></div>;
 }

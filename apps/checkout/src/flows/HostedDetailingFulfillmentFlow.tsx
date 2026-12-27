@@ -1,5 +1,8 @@
 import {useEffect, useRef, useState, type CSSProperties} from 'react';
 import '../../../../packages/flow-ui/src/detailing-cards.css';
+import {V5ServiceTitle} from '@lumin/flow-ui/src/V5Preview';
+import {installationAppearance} from '@lumin/flow-ui/src/v5-codec';
+import {InstalledCalendar,InstalledFrame,InstalledPanel,InstalledSlots} from './V5Hosted';
 import {
   DetailingFulfillmentReservationInput,
   formatMoney,
@@ -117,6 +120,7 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
   apiUrl: string;
   localHarness?: boolean;
 }) {
+  const [appearance] = useState(() => installationAppearance(window.location.hash ?? '')?.value);
   const paymentKey = 'lumin:detailing-test-payment:v2:' + JSON.stringify([apiUrl, installationId]);
   const [previousPayment] = useState(() => storedPaymentAttempt(paymentKey));
   const previousPaymentUnverified = previousPayment.pending;
@@ -396,15 +400,27 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
   const catalog = session?.render.catalog;
   const formEditable = attempt.kind === 'editing' && !sessionExpired;
   const saved = 'request' in attempt ? attempt.request : undefined;
+  const paymentLayout = appearance && (attempt.kind === 'held' || attempt.kind === 'payment-unknown');
   const accent = session ? {'--accent': session.render.publication.presentation.accentColor} : {};
   const availableTimes = timesExpired ? [] : availability?.slots.filter(time => Date.parse(time.start) > Date.now()) ?? [];
 
-  return <div className="checkout-root"><main className="checkout-card detailing-fulfillment detailing-cards" data-layout={session?.render.publication.presentation.layout} style={{minWidth: 0, overflowWrap: 'anywhere', ...accent} as CSSProperties}>
-    <h1>{session?.render.publication.name ?? 'Auto Detailing booking'}</h1>
+  function chooseDate(stamp:string) {
+    setDate(stamp);
+    setAvailability(undefined);
+    setSlot('');
+    setReview(false);
+  }
+  function chooseSlot(stamp:string) {
+    setSlot(stamp);
+    setReview(false);
+  }
+
+  const contents = <>
+    <h1 data-v5={appearance?'title':undefined}>{session?.render.publication.name ?? 'Auto Detailing booking'}</h1>
     {previousPaymentUnverified && attempt.kind !== 'confirmed' ? <section aria-label="Check earlier test payment">
       <p role="alert">A previous test payment in this tab needs verification. Keep this booking before starting another.</p>
       {recovery && !recoveryExpired ?
-        <button type="button" disabled={busy} onClick={checkPaymentResult}>Check test payment result</button>
+        <button data-v5={appearance?'button':undefined} type="button" disabled={busy} onClick={checkPaymentResult}>Check test payment result</button>
         : <p>The online recovery check is unavailable. Contact the business about the earlier booking.</p>}
     </section> : !client && <p role="alert">{location.protocol === 'https:' ? 'This Detailing service is unavailable.' : 'Open this Detailing form on its published HTTPS site.'}</p>}
     {opening && <p role="status">Opening Detailing form…</p>}
@@ -413,54 +429,53 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
       Your session expired. {attempt.kind === 'editing' ? 'Open the business’s booking link again.' : 'Check this attempt with the business before starting another.'}
     </p>}
     {catalog && formEditable && <>
-      <p>{catalog.description}</p>
+      {appearance?<V5ServiceTitle title={catalog.name} description={catalog.description}
+        duration={catalog.durationMinutes}/>:<p>{catalog.description}</p>}
       <fieldset disabled={busy} style={{minWidth: 0}}>
         <legend>Your Detailing choices</legend>
-        <label>Detail package
+        <label data-v5={appearance?'field':undefined}>Detail package
           <select value={selection.packageId} onChange={event => changeChoices({...selection, packageId: event.target.value})}>
             <option value="">Choose a package</option>
             {catalog.packages.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </label>
-        <label>Vehicle type
+        <label data-v5={appearance?'field':undefined}>Vehicle type
           <select value={selection.vehicleId} onChange={event => changeChoices({...selection, vehicleId: event.target.value})}>
             <option value="">Choose a vehicle</option>
             {catalog.vehicles.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </label>
-        {catalog.addons.map(item => <label key={item.id}>
+        {catalog.addons.map(item => <label data-v5={appearance?'choice':undefined} key={item.id}>
           <input type="checkbox" checked={selection.addonIds.includes(item.id)} onChange={event => changeChoices({
             ...selection,
             addonIds: event.target.checked ? [...selection.addonIds, item.id] : selection.addonIds.filter(id => id !== item.id),
           })} />{item.name}
         </label>)}
-        <label>Service location
+        <label data-v5={appearance?'field':undefined}>Service location
           <select value={selection.locationId} onChange={event => changeChoices({...selection, locationId: event.target.value})}>
             <option value="">Choose a location</option>
             {catalog.locations.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </label>
-        <button type="button" disabled={!selection.packageId || !selection.vehicleId || !selection.locationId} onClick={getQuote}>Get server quote</button>
+        <button data-v5={appearance?'button':undefined} type="button" disabled={!selection.packageId || !selection.vehicleId || !selection.locationId} onClick={getQuote}>Get server quote</button>
       </fieldset>
       {quote && requirement && <>
-        <section aria-label="Server quote">
+        <section data-v5={appearance?'summary':undefined} aria-label="Server quote">
           <h2>Server quote</h2>
           <ul>{quote.pricing.lines.map((line, index) => <li key={index}>{line.label}: {formatMoney(line.amount)} × {line.quantity}</li>)}</ul>
-          <p>Total: <strong>{formatMoney(quote.pricing.total)}</strong></p>
+          <p data-v5={appearance?'total':undefined}>Total: <strong>{formatMoney(quote.pricing.total)}</strong></p>
           {quoteExpired && <p role="status">The quote expired. Get a fresh server quote to continue.</p>}
         </section>
         {!quoteExpired && <>
           <fieldset disabled={busy} style={{minWidth: 0}}>
             <legend>Schedule</legend>
-            <label>Availability date (UTC)<input type="date" value={date} onChange={event => {
-              setDate(event.target.value);
-              setAvailability(undefined);
-              setSlot('');
-              setReview(false);
-            }} /></label>
-            <button type="button" disabled={!date} onClick={getTimes}>Check availability</button>
-            {availability && (availableTimes.length > 0 ? <label>Available time ({timeZone})
-              <select value={slot} onChange={event => {setSlot(event.target.value); setReview(false);}}>
+            <label data-v5={appearance?'field':undefined}>Availability date (UTC)<input type="date" value={date} onChange={event => chooseDate(event.target.value)} /></label>
+            {appearance&&<InstalledCalendar value={appearance} date={date} today={new Date().toISOString().slice(0,10)} choose={chooseDate}/>}
+            <button data-v5={appearance?'button':undefined} type="button" disabled={!date} onClick={getTimes}>Check availability</button>
+            {appearance&&availability&&<InstalledSlots slots={availableTimes} selected={slot} choose={chooseSlot}
+              format={stamp=>formatTime(stamp,timeZone)}/>}
+            {availability && (availableTimes.length > 0 ? <label data-v5={appearance?'field':undefined}>Available time ({timeZone})
+              <select value={slot} onChange={event => chooseSlot(event.target.value)}>
                 <option value="">Choose a time</option>
                 {availableTimes.map(time => <option key={time.start} value={time.start}>{formatTime(time.start, timeZone)}</option>)}
               </select>
@@ -468,11 +483,11 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
           </fieldset>
           <fieldset disabled={busy} style={{minWidth: 0}}>
             <legend>Customer information</legend>
-            <label>Your name<input autoComplete="name" required maxLength={200} value={customer.name} onChange={event => {
+            <label data-v5={appearance?'field':undefined}>Your name<input autoComplete="name" required maxLength={200} value={customer.name} onChange={event => {
               setCustomer({...customer, name: event.target.value});
               setReview(false);
             }} /></label>
-            <label>Email<input type="email" autoComplete="email" required maxLength={254} value={customer.email} onChange={event => {
+            <label data-v5={appearance?'field':undefined}>Email<input type="email" autoComplete="email" required maxLength={254} value={customer.email} onChange={event => {
               setCustomer({...customer, email: event.target.value});
               setReview(false);
             }} /></label>
@@ -486,15 +501,15 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
               ['region', 'State or region', 'address-level1', 100, false],
               ['postalCode', 'Postal code', 'postal-code', 30, false],
               ['country', 'Two-letter country code', 'country', 2, true],
-            ] as const).map(([key, label, autoComplete, maxLength, required]) => <label key={key}>{label}
+            ] as const).map(([key, label, autoComplete, maxLength, required]) => <label data-v5={appearance?'field':undefined} key={key}>{label}
               <input autoComplete={'section-service ' + autoComplete} required={required} maxLength={maxLength} value={address[key]} onChange={event => {
                 setAddress({...address, [key]: event.target.value});
                 setReview(false);
               }} />
             </label>)}
           </fieldset> : <p>Bring the vehicle to the business for this appointment.</p>}
-          <button type="button" disabled={busy || !canReview} onClick={() => setReview(true)}>Review request</button>
-          {review && canReview && <section aria-label="Review request">
+          <button data-v5={appearance?'button':undefined} type="button" disabled={busy || !canReview} onClick={() => setReview(true)}>Review request</button>
+          {review && canReview && <section data-v5={appearance?'summary':undefined} aria-label="Review request">
             <h2>Review your request</h2>
             <p>{customer.name.trim()} · {customer.email.trim()}</p>
             <p>{catalog.packages.find(item => item.id === selection.packageId)?.label} · {catalog.vehicles.find(item => item.id === selection.vehicleId)?.label}</p>
@@ -503,7 +518,7 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
             {addressRequired && <p>{Object.values(address).map(value => value.trim()).filter(Boolean).join(', ')}</p>}
             <p>Requested time: {formatTime(slot, timeZone)} ({timeZone})</p>
             <p>Server total: {formatMoney(quote.pricing.total)}</p>
-            <button type="button" disabled={busy} onClick={sendRequest}>Send unconfirmed request</button>
+            <button data-v5={appearance?'button':undefined} type="button" disabled={busy} onClick={sendRequest}>Send unconfirmed request</button>
           </section>}
         </>}
       </>}
@@ -511,38 +526,40 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
     {attempt.kind === 'request' && <section>
       <h2>{busy ? 'Sending your request…' : 'Request result unverified'}</h2>
       {!busy && <><p>Do not start a new request. Only this exact request can be retried in the current session.</p>
-        {!sessionExpired && <button type="button" onClick={sendRequest}>Retry the same request</button>}
+        {!sessionExpired && <button data-v5={appearance?'button':undefined} type="button" onClick={sendRequest}>Retry the same request</button>}
       </>}
     </section>}
     {attempt.kind === 'existing-request' && <p role="alert">A request was already attempted in this session. Check it with the business before starting another.</p>}
-    {saved && <section aria-label="Saved request">
+    {saved && <section data-v5={appearance?paymentLayout?'checkout':'summary':undefined} aria-label="Saved request">
+      <InstalledPanel part={paymentLayout?'summary':undefined}>
       <h2 ref={receiptHeading} tabIndex={-1}>{attempt.kind === 'payment-unknown' ? 'Saved request' : 'Request saved, unconfirmed'}</h2>
       <p>Reference: <strong>{saved.reference}</strong></p>
       <p>Requested time: {formatTime(saved.slot.start, timeZone)} ({timeZone})</p>
-      <p>Server total: <strong>{formatMoney(saved.pricing.total)}</strong></p>
+      <p data-v5={appearance?'total':undefined}>Server total: <strong>{formatMoney(saved.pricing.total)}</strong></p>
+      </InstalledPanel>
       {attempt.kind === 'hold-unknown' && <p role="status">{busy ? 'Verifying the reservation…' : 'The hold result is unverified.'}</p>}
       {(attempt.kind === 'saved' || attempt.kind === 'hold-unknown') && !sessionExpired &&
-        <button type="button" disabled={busy} onClick={reserve}>{attempt.kind === 'hold-unknown' ? 'Retry the same reservation' : 'Reserve requested time'}</button>}
-      {attempt.kind === 'held' && <>
+        <button data-v5={appearance?'button':undefined} type="button" disabled={busy} onClick={reserve}>{attempt.kind === 'hold-unknown' ? 'Retry the same reservation' : 'Reserve requested time'}</button>}
+      {attempt.kind === 'held' && <InstalledPanel part={paymentLayout?'payment':undefined}>
         <p role="status">{holdExpired ? 'The temporary reservation expired.' : sessionExpired
           ? 'The reservation status cannot be verified after session expiry.'
           : 'Time temporarily reserved until ' + formatTime(attempt.hold.expiresAt, timeZone) + ' (' + timeZone + ').'}</p>
         {!holdExpired && !sessionExpired && <>
-          <button type="button" disabled={busy} onClick={checkPayment}>Check test payment availability</button>
+          <button data-v5={appearance?'button':undefined} type="button" disabled={busy} onClick={checkPayment}>Check test payment availability</button>
           {readiness && <>
             <p>Test mode. No real payment will be taken.</p>
-            <button type="button" disabled={busy} onClick={pay}>Complete test payment</button>
+            <button data-v5={appearance?'button':undefined} type="button" disabled={busy} onClick={pay}>Complete test payment</button>
           </>}
         </>}
-      </>}
-      {attempt.kind === 'payment-unknown' && <section aria-label="Test payment status">
+      </InstalledPanel>}
+      {attempt.kind === 'payment-unknown' && <section data-v5={paymentLayout?'payment':undefined} aria-label="Test payment status">
         <h3>{busy ? 'Verifying test payment…' : 'Test payment result unverified'}</h3>
         <p>Keep this booking and your reference while the result is unverified. If the online check expires, contact the business.</p>
-        {recovery && !recoveryExpired && <button type="button" disabled={busy} onClick={checkPaymentResult}>Check test payment result</button>}
-        {!sessionExpired && <button type="button" disabled={busy} onClick={pay}>Retry this same test payment</button>}
+        {recovery && !recoveryExpired && <button data-v5={appearance?'button':undefined} type="button" disabled={busy} onClick={checkPaymentResult}>Check test payment result</button>}
+        {!sessionExpired && <button data-v5={appearance?'button':undefined} type="button" disabled={busy} onClick={pay}>Retry this same test payment</button>}
       </section>}
     </section>}
-    {attempt.kind === 'confirmed' && <section aria-label="Verified test confirmation">
+    {attempt.kind === 'confirmed' && <section data-v5={appearance?'summary':undefined} aria-label="Verified test confirmation">
       <h2 ref={receiptHeading} tabIndex={-1}>Booking confirmed (test)</h2>
       <p>Reference: <strong>{attempt.payment.reference}</strong></p>
       <p>Scheduled time: {formatTime(attempt.payment.slot.start, timeZone)} ({timeZone})</p>
@@ -550,5 +567,21 @@ function DetailingFulfillmentSession({installationId, apiUrl, localHarness = fal
       <p>No real payment was taken.</p>
     </section>}
     {busy && attempt.kind !== 'request' && attempt.kind !== 'payment-unknown' && <p role="status">Checking with the booking server…</p>}
+  </>;
+  if(appearance && (session||previousPaymentUnverified||attempt.kind==='confirmed')) {
+    // Several controls can coexist in one view. Report the current phase
+    // rather than counting the server operations as separate screens.
+    const phase=attempt.kind==='confirmed'?'Confirmation':
+      previousPaymentUnverified||attempt.kind==='payment-unknown'?'Verify test payment':
+      sessionExpired?'Session expired':attempt.kind==='held'?holdExpired?'Reservation expired':'Test payment':
+      saved?'Reservation':attempt.kind!=='editing'?'Request status':review&&canReview?'Review':
+      !quote?'Service selection':quoteExpired?'Refresh quote':slot?'Customer information':'Scheduling';
+    return <InstalledFrame value={appearance} index={0} phaseText={phase}
+      steps={[{id:'detailing',kind:'service',label:'Detailing'}]}>
+      {contents}
+    </InstalledFrame>;
+  }
+  return <div className="checkout-root"><main className="checkout-card detailing-fulfillment detailing-cards" data-layout={session?.render.publication.presentation.layout} style={{minWidth: 0, overflowWrap: 'anywhere', ...accent} as CSSProperties}>
+    {contents}
   </main></div>;
 }
