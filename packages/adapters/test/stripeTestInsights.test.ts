@@ -94,6 +94,20 @@ describe("Stripe test observations", () => {
     ];
     for (const edit of changes) await expect(harness(edit).read(account)).rejects.toMatchObject({code:"PROVIDER_UNAVAILABLE"});
   });
+  it.each([
+    ["isk",500,5],["ugx",12500,125],["huf",1000,1000],["twd",80000,80000],
+    ["jpy",510,510],["eur",1250,1250],
+  ] as const)("maps %s payout units to the shared currency scale",async (currency,amount,amountMinor)=>{
+    const {read}=harness(p=>{if(p.url.endsWith("payouts"))Object.assign(p.data[0]!,{currency,amount})});
+    expect((await read(account)).payouts[0]).toMatchObject({amountMinor,currency:currency.toUpperCase()});
+  });
+  it("rejects unsupported scales, negative and fractional whole-unit payouts",async ()=>{
+    for(const [currency,amount] of [["zzz",200],["clf",200],["mga",200],["usd",-1],["isk",501],
+      ["ugx",205],["huf",105],["twd",345]]) {
+      const {read}=harness(p=>{if(p.url.endsWith("payouts"))Object.assign(p.data[0]!,{currency,amount})});
+      await expect(read(account)).rejects.toMatchObject({code:"PROVIDER_UNAVAILABLE"});
+    }
+  });
   it("redacts credential-bearing failures and never retries",async ()=>{
     for(const failure of [new Error("Transport: "+key),new Response("not JSON"),Response.json({error:key},{status:403}),
       Response.json({error:key},{status:429}),Response.json({error:key},{status:500}),Response.redirect("https://example.test")]){

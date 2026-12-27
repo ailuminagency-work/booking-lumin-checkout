@@ -1,4 +1,4 @@
-import { assertHeaderSafeAccountId, PaymentError } from "@lumin/contracts";
+import { assertHeaderSafeAccountId, hasDefinedMinorUnits, minorUnitFactor, PaymentError } from "@lumin/contracts";
 
 type DomainStatus = "active" | "inactive" | "unknown";
 export type StripeInsights = {
@@ -63,13 +63,20 @@ function domain(row:Row): StripeInsights["domains"][number] {
 }
 function payout(row:Row): StripeInsights["payouts"][number] {
   const {amount, currency, status, arrival_date:seconds} = row;
-  if (typeof amount !== "number" || !Number.isSafeInteger(amount) ||
+  if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0 ||
       typeof currency !== "string" || !/^[a-z]{3}$/i.test(currency) ||
       typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 253402300799 ||
       (status !== "paid" && status !== "pending" && status !== "in_transit" && status !== "canceled" && status !== "failed")) {
     return unavailable();
   }
-  return {amountMinor:amount, currency:currency.toUpperCase(), status, arrival:new Date(seconds*1000).toISOString().slice(0,10)};
+  const code = currency.toUpperCase();
+  // https://docs.stripe.com/currencies#special-cases
+  // Stripe encodes whole ISK and UGX in hundredths. The shared Money contract uses whole units.
+  // HUF and TWD payouts have the same divisibility constraint but keep their two-digit scale.
+  if (!hasDefinedMinorUnits(code) || code === "MGA" || minorUnitFactor(code) > 1000) return unavailable();
+  if (["HUF","TWD","ISK","UGX"].includes(code) && amount % 100 !== 0) return unavailable();
+  const amountMinor = code === "ISK" || code === "UGX" ? amount / 100 : amount;
+  return {amountMinor, currency:code, status, arrival:new Date(seconds*1000).toISOString().slice(0,10)};
 }
 
 // Server only. The authenticated owner service supplies the stored tenant binding.
