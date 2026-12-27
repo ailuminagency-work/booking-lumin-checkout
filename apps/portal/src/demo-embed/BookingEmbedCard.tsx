@@ -125,7 +125,10 @@ function restoredCardState(draft: EmbedDraft, restored: ServiceCardSelection | n
     };
   }
   const selected: Record<string, number> = {};
-  for (const id of restored.optionIds?.length ? restored.optionIds : [restored.option.id]) selected[id] = 1;
+  for (const id of restored.optionIds?.length ? restored.optionIds : [restored.option.id]) {
+    const qty = restored.optionQtys?.[id];
+    selected[id] = typeof qty === "number" && qty > 0 ? qty : 1;
+  }
   const addonOn: Record<string, boolean> = {};
   for (const id of restored.addonIds ?? []) addonOn[id] = true;
   const answersOn: Record<string, boolean> = {};
@@ -135,10 +138,10 @@ function restoredCardState(draft: EmbedDraft, restored: ServiceCardSelection | n
   return {
     selected,
     addonOn,
-    addonQty: {},
+    addonQty: { ...(restored.addonQtys ?? {}) },
     answersOn,
     textAnswers: { ...(restored.textAnswers ?? {}) },
-    ownPrice: {},
+    ownPrice: { ...(restored.ownPrices ?? {}) },
     notes: restored.notes,
     photoName: restored.photoName,
   };
@@ -606,6 +609,13 @@ export function BookingEmbedCard({
                 photoName: state.photoName,
                 addonIds: draft.groups.slice(1).flatMap((group) => group.items.filter((item) => state.addonOn[item.id]).map((item) => item.id)),
                 optionIds: chosenBaseOptions.map((item) => item.id),
+                optionQtys: Object.fromEntries(chosenBaseOptions.map((item) => [item.id, quantityOf(item, base)])),
+                addonQtys: Object.fromEntries(
+                  draft.groups.slice(1).flatMap((group) =>
+                    group.items.filter((item) => state.addonOn[item.id]).map((item) => [item.id, quantityOf(item, group)]),
+                  ),
+                ),
+                ownPrices: { ...state.ownPrice },
                 textAnswers: { ...state.textAnswers },
                 choiceAnswers: Object.fromEntries(
                   draft.questions

@@ -36,6 +36,12 @@ export interface ServiceCardSelection {
   photoName: string;
   addonIds?: string[];
   optionIds?: string[];
+  /** Base-option quantities collected on the glass card. */
+  optionQtys?: Record<string, number>;
+  /** Add-on quantities collected on the glass card. */
+  addonQtys?: Record<string, number>;
+  /** Customer-set prices collected on the glass card. */
+  ownPrices?: Record<string, string>;
   /** Written answers collected on the glass card. */
   textAnswers?: Record<string, string>;
   /** Choice answers collected on the glass card, keyed by question id. */

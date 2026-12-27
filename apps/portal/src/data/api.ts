@@ -270,7 +270,8 @@ export function journeyDayIsFull(
   if (ownEmbed && ownEmbed.serviceId === serviceId && ownEmbed.date === day) {
     shared = Math.max(0, shared - 1);
   }
-  const countedInShare = journey.filter((row) => row.dailyCounted).length;
+  // Journey bookings increment the shared cookie only on the start day.
+  const countedInShare = journey.filter((row) => row.dailyCounted && row.date === day).length;
   const checkoutOnly = Math.max(0, shared - countedInShare - embedHeld);
   return portalOnly + checkoutOnly + journey.length + embedHeld >= limit;
 }

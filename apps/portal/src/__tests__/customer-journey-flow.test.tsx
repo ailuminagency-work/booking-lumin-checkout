@@ -463,4 +463,94 @@ describe("customer tours journey", () => {
     continueStep();
     expect(screen.getByRole("button", { name: "Pay $249.00" })).toBeInTheDocument();
   });
+
+  it("keeps a card add-on quantity after Back", () => {
+    const service = appStore.services.find((row) => row.id === FAMILY_TOUR)!;
+    saveJourney(tourVacationJourney(service)!);
+    const saved = getSavedEmbedService(FAMILY_TOUR)!;
+    const lunch = {
+      ...saved.draft.groups[0]!.items[0]!,
+      id: "addon-lunch",
+      name: "Harbor lunch",
+      price: "20",
+      durationMinutes: "0",
+      needsStaff: false,
+    };
+    publishEmbedService({
+      ...saved,
+      draft: {
+        ...saved.draft,
+        groups: [saved.draft.groups[0]!, { id: "extra", name: "Add-ons", mode: "qty", items: [lunch] }],
+        enabled: { ...saved.draft.enabled, extras: true },
+      },
+    });
+    renderBook();
+    fireEvent.click(screen.getByRole("button", { name: "More Harbor lunch" }));
+    fireEvent.click(screen.getByRole("button", { name: "More Harbor lunch" }));
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("button", { name: "Fewer Harbor lunch" }).parentElement).toHaveTextContent("2");
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.click(screen.getByLabelText("4 travelers"));
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Pickup hotel" }), { target: { value: "Harbor Hotel" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation start", { selector: "input" }), { target: { value: "2026-12-22" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation end", { selector: "input" }), { target: { value: "2026-12-24" } });
+    continueStep();
+    fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
+    continueStep();
+    continueStep();
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Full name" }), { target: { value: "Riley Family" } });
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Email address" }), { target: { value: "riley.family@example.test" } });
+    continueStep();
+    continueStep();
+    continueStep();
+    expect(screen.getByRole("button", { name: "Pay $289.00" })).toBeInTheDocument();
+  });
+
+  it("keeps a customer-set card price after Back", () => {
+    const saved = getSavedEmbedService(FAMILY_TOUR)!;
+    publishEmbedService({
+      ...saved,
+      draft: {
+        ...saved.draft,
+        groups: [
+          {
+            ...saved.draft.groups[0]!,
+            items: saved.draft.groups[0]!.items.map((item, index) => (index === 0 ? { ...item, pricing: "ask" as const } : item)),
+          },
+          ...saved.draft.groups.slice(1),
+        ],
+      },
+    });
+    renderBook();
+    fireEvent.change(screen.getByLabelText("Your price for Family Tour Bus"), { target: { value: "300" } });
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByLabelText("Your price for Family Tour Bus")).toHaveValue("300");
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.click(screen.getByLabelText("4 travelers"));
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Pickup hotel" }), { target: { value: "Harbor Hotel" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation start", { selector: "input" }), { target: { value: "2026-12-22" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation end", { selector: "input" }), { target: { value: "2026-12-24" } });
+    continueStep();
+    fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
+    continueStep();
+    continueStep();
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Full name" }), { target: { value: "Riley Family" } });
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Email address" }), { target: { value: "riley.family@example.test" } });
+    continueStep();
+    continueStep();
+    continueStep();
+    expect(screen.getByRole("button", { name: "Pay $300.00" })).toBeInTheDocument();
+  });
 });
