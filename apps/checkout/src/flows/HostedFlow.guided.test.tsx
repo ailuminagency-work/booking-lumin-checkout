@@ -181,6 +181,7 @@ it('keeps a combined request in one view with its published questions, time and 
  const {requests,payments,holds}=open({hash:installationFragment(defaultAppearance),config});
  await screen.findByLabelText('Topic');
  expect(document.querySelector('.v5-appearance')).toBeTruthy();
+ expect(screen.getByText('Request details')).toBeVisible();
  expect(screen.queryByRole('progressbar')).toBeNull();
  expect(screen.getByLabelText('Email')).toBeVisible();
  expect(screen.getByLabelText('Requested date')).toBeVisible();
@@ -285,10 +286,15 @@ it('cannot initiate a new payment on an expired hold',async()=>{
  expect(screen.queryByText('Step 6 of 6')).toBeNull();
 });
 
-it('preserves required custom fields when the design fragment accompanies a V5 installation',async()=>{
- open({config:{...checkout,renderSchemaVersion:5,submissionMode:'paid_customer_field_request',
+it.each([formDesignHash(defaultFormDesign),installationFragment(defaultAppearance)])('preserves required fields and the published name on combined paid forms',async hash=>{
+ open({hash,config:{...checkout,renderSchemaVersion:5,submissionMode:'paid_customer_field_request',
   customerFields:[{id:'custom_access',kind:'text',label:'Entry instructions',required:true,maxLength:20}]}});
  expect(await screen.findByLabelText('Entry instructions')).toBeRequired();
+ expect(screen.getByRole('heading',{name:publication.name})).toBeVisible();
+ if(hash.startsWith('#bl5-')){
+  expect(document.querySelector('.v5p-progress')).toHaveTextContent(publication.name);
+  expect(screen.queryByText('Request details')).toBeNull();
+ }
  expect(screen.getByLabelText('Requested date')).toBeVisible();
  expect(screen.queryByRole('button',{name:'Continue'})).toBeNull();
 });

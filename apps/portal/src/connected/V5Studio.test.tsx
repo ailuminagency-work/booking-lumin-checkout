@@ -14,7 +14,8 @@ const installation='33333333-3333-4333-8333-333333333333';
 const url=RAILWAY_STAGING_CHECKOUT_ORIGIN+'/checkout/flow/'+installation;
 const legacy=formDesignHash({...defaultFormDesign,contactFirst:true});
 const source:StudioSource={
-  kind:'guided',services:[{id:service,name:'Studio verification',currency:'USD',price:5000,duration:90}],
+  kind:'guided',services:[{id:service,name:'Studio verification',currency:'USD',price:5000,duration:90},
+    {id:'44444444-4444-4444-8444-444444444444',name:'Alternate service',currency:'USD',price:2500,duration:45}],
   selected:service,steps:guidedPath(defaultFormDesign),revision:3,url,legacy,
 };
 function Source(){
@@ -47,6 +48,18 @@ it('preserves occurrences, merged forms and protected unknown operations. Sample
   expect(screenChoices(path).filter(s=>s.sample).map(s=>s.kind)).toEqual(['service','options','confirmation']);
   expect(screenChoices(requestPath).some(s=>s.kind==='schedule')).toBe(false);
   expect(requestPath.at(-1)?.kind).toBe('request');
+});
+it('keeps the sample disclosure in both test and full preview for an alternate service',async()=>{
+  const rpc=fixture();
+  const get=(name:string|RegExp)=>screen.getByRole('button',{name});
+  await waitFor(()=>expect(get(/Save design/)).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('Service'),{target:{value:source.services[1]!.id}});
+  expect(screen.getByText(/Service sample/)).toBeVisible();
+  fireEvent.click(get(/Test journey/));
+  expect(screen.getByText(/Service sample/)).toHaveTextContent(/No real booking/);
+  fireEvent.click(get('Preview'));
+  expect(screen.getByRole('dialog')).toHaveTextContent(/Service sample/);
+  expect(rpc).toHaveBeenCalledTimes(1);
 });
 it('keeps design, test mode, unpublished copy gates and the existing editor separate',async()=>{
   const rpc=fixture();

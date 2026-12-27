@@ -94,7 +94,7 @@ export function V5Studio({client,tenantId,initial,children,mediaEnabled}:Props){
   const value=compatible?form.value:{...form.value,layout:'centered' as const};
   const persisted=!!source?.revision&&!source.pending&&source.selected===serviceId;
   const link=saved&&compatible?verifiedLink(source,serviceId,value):'';
-  const status=testing?(partial?'Test preview · Options unverified':'Test preview · No real booking'):steps[current]?.sample?'Component sample · Outside journey':
+  const status=testing?(differentService?'Service sample · No real booking':partial?'Test preview · Options unverified':'Test preview · No real booking'):steps[current]?.sample?'Component sample · Outside journey':
     differentService?'Service sample · No saved path':partial?'Service preview · Options unverified':(persisted?'Saved journey':'Preview')+(variable?' · Variable path':' · '+path.length+' screens');
   const testCases=[['default','Standard'],['conditional','Variable progress']];
   if(path.some(s=>s.kind==='service'))testCases.push(['no-image','No service image']);
@@ -245,7 +245,7 @@ export function V5Studio({client,tenantId,initial,children,mediaEnabled}:Props){
       </div>
     </StudioDialog>}
     {(dialog==='preview'||dialog==='embed'||dialog==='hosted')&&<StudioDialog large title={dialog==='embed'?'Embed preview':'Booking preview'} close={close}>
-      <div className="vs-line"><p>Test preview only. No booking or payment will be made.</p>{sizes}</div>{stage(true)}
+      <div className="vs-line"><p>{differentService?'Service sample. No saved path.':partial?'Test preview. Options unverified.':'Test preview only.'} No booking or payment will be made.</p>{sizes}</div>{stage(true)}
     </StudioDialog>}
     {feedback&&<div className="vs-feedback" role="status">{feedback}</div>}
   </div></StudioSources.Provider>;
