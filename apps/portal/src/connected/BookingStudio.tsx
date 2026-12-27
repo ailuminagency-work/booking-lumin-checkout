@@ -136,7 +136,17 @@ export function GuidedCanvas({studio,service,name,presentation,loading}:Props){
  useEffect(()=>{if(step!=='review')reserve(false);},[step]);
  const order=orderedSteps(d),index=order.indexOf(step);
  const [replay,play]=useState(0);
- const jump=(id:FormStep)=>{reserve(false);go(id);};
+ const frame=useRef<HTMLDivElement>(null);
+ const focusAfterJump=useRef(false);
+ const jump=(id:FormStep)=>{
+   focusAfterJump.current=id!==step&&!!frame.current?.contains(document.activeElement);
+   reserve(false);
+   go(id);
+ };
+ useEffect(()=>{
+   if(focusAfterJump.current)frame.current?.querySelector('h2')?.focus();
+   focusAfterJump.current=false;
+ },[step]);
  const price=service&&!loading?formatMoney({amount:service.base_price,currency:service.currency}):null;
  const action=step==='confirmation'?'Start over':step==='payment'?'Preview confirmation':
    step==='review'?hold?'Preview payment':'Preview hold':'Continue';
@@ -149,7 +159,7 @@ export function GuidedCanvas({studio,service,name,presentation,loading}:Props){
      <button type="button" key={label} aria-pressed={width===pixels} onClick={()=>size(pixels)}>{label}</button>)}
   </div></header>
   <div className="bs-viewport">
-   <div className="bs-frame" style={{width}} data-phone={width===390}>
+   <div ref={frame} className="bs-frame" style={{width}} data-phone={width===390}>
     <div className="bs-sheet">
      <div className="bs-cap"><span>Preview only</span><span>Test payment</span></div>
      <h3>{name.trim()||service?.name||'Your booking form'}</h3>

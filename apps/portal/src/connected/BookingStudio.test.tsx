@@ -33,8 +33,11 @@ it('previews all six stages with the service, order and styling, without sending
  expect(panel().getByText(/125/)).toBeVisible();
  for(const [action,title] of [['Continue','Your details'],['Continue','Date & time'],['Continue','Review your request'],
  ['Preview hold','Review your request'],['Preview payment','Test payment'],['Preview confirmation','Booking confirmed']] as const){
-  fireEvent.click(panel().getByRole('button',{name:action}));
+  const navigation=panel().getByRole('button',{name:action});
+  navigation.focus();
+  fireEvent.click(navigation);
   const h=panel().getByRole('heading',{name:title});
+  if(action!=='Preview hold')expect(h).toHaveFocus();
   expect(h.closest('article')).toHaveAttribute('data-card','outline');
   expect(h.closest('.bl-panel')).toHaveAttribute('data-motion','fade');
  }
