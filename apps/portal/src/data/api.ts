@@ -37,7 +37,7 @@ import { DAY_MS, appStore } from "./mockTenant";
 import { publishDemoDailyLimit, readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking } from "../demo-onboarding/dailyAvailabilityShare";
 import { journeyBookingCountedInShare, journeyBookingsOnDay, rememberDemoBookingEvents, syncJourneyBooking } from "../demo-onboarding/demoJourney";
 import { rememberDemoPanelBooking, syncDemoPanelBooking } from "../demo-onboarding/demoPanelBookings";
-import { embedBookingReferences, embedBookingsHoldingDay, getEmbedBooking, syncEmbedBookingState } from "../demo-embed/catalog";
+import { calendarDaysInclusive, embedBookingReferences, embedBookingsHoldingDay, getEmbedBooking, syncEmbedBookingState } from "../demo-embed/catalog";
 
 interface TenantScoped {
   tenantId: string;
@@ -244,21 +244,47 @@ export function journeyDayIsFull(
   serviceId: string,
   day: string,
   store: PortalStore = appStore,
+  exceptId?: string,
 ): boolean {
   const limit = serviceAvailablePerDay(ctx, serviceId, store);
   if (limit == null) return false;
-  const journey = journeyBookingsOnDay(serviceId, day);
+  const journey = journeyBookingsOnDay(serviceId, day).filter(
+    (row) => row.bookingId !== exceptId && row.reference !== exceptId,
+  );
   const journeyIds = new Set(journey.map((row) => row.bookingId));
   const embedRefs = embedBookingReferences();
   // Restored customer bookings are already in the checkout cookie. Count them once.
   const portalOnly = serviceBookingsOnDay(ctx, serviceId, day, store).filter(
-    (booking) => !journeyIds.has(booking.id) && !embedRefs.has(booking.reference),
+    (booking) =>
+      booking.id !== exceptId &&
+      booking.reference !== exceptId &&
+      !journeyIds.has(booking.id) &&
+      !embedRefs.has(booking.reference),
   ).length;
-  const embedHeld = embedBookingsHoldingDay(serviceId, day);
-  const shared = readDemoDailyShare().booked[`${serviceId}:${day}`] ?? 0;
+  const embedHeld = embedBookingsHoldingDay(serviceId, day, exceptId);
+  let shared = readDemoDailyShare().booked[`${serviceId}:${day}`] ?? 0;
+  const ownEmbed = exceptId ? getEmbedBooking(exceptId) : null;
+  if (ownEmbed && ownEmbed.serviceId === serviceId) {
+    const end = ownEmbed.returnDate && ownEmbed.returnDate >= ownEmbed.date ? ownEmbed.returnDate : ownEmbed.date;
+    if (ownEmbed.date <= day && day <= end) shared = Math.max(0, shared - 1);
+  }
   const countedInShare = journey.filter((row) => row.dailyCounted).length;
   const checkoutOnly = Math.max(0, shared - countedInShare - embedHeld);
   return portalOnly + checkoutOnly + journey.length + embedHeld >= limit;
+}
+
+/** True when any day from start through end is at its daily limit. */
+export function journeyRangeIsFull(
+  ctx: TenantContext,
+  serviceId: string,
+  start: string,
+  end: string | undefined,
+  store: PortalStore = appStore,
+  exceptId?: string,
+): boolean {
+  return calendarDaysInclusive(start, end && end >= start ? end : start).some((day) =>
+    journeyDayIsFull(ctx, serviceId, day, store, exceptId),
+  );
 }
 
 /** Round an integer amount at a basis-point rate, resolving halves away from zero. */
@@ -474,7 +500,8 @@ export function createDemoJourneyBooking(
       return { ok: false, message: "Choose a vacation end on or after the start date." };
     }
   }
-  if (journeyDayIsFull(ctx, service.id, input.day, store)) {
+  const lastDay = input.returnDay && input.returnDay >= input.day ? input.returnDay : input.day;
+  if (journeyRangeIsFull(ctx, service.id, input.day, lastDay, store)) {
     return { ok: false, message: "This service is fully booked for that day." };
   }
   const tenant = getTenant(ctx, store);

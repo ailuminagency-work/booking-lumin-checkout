@@ -452,4 +452,55 @@ describe("owner booking journey", () => {
     expect(Date.parse(booking!.slotEnd) - Date.parse(booking!.slotStart)).toBeGreaterThan(24 * 60 * 60 * 1000);
     expect(listJourneyBookings()[0]?.returnDate).toBe("2026-12-24");
   });
+
+  it("blocks a tours vacation when a later day in the range is full", () => {
+    saveDemoOnboarding({
+      ownerName: "Jonathan Wong",
+      email: "jonathan.wong@example.test",
+      serviceKey: "tours-experiences",
+    });
+    const { store } = renderJourney("tours-experiences");
+    const serviceId = "5e601001-0000-4000-a000-00000000000d";
+    setServiceAvailablePerDay(demoContext, serviceId, 1, store);
+    const created = createDemoJourneyBooking(demoContext, {
+      serviceId,
+      day: "2026-12-23",
+      minuteOfDay: 9 * 60,
+      customer: { name: "Casey Hold", email: "casey.hold@example.test" },
+      addonIds: [],
+      answers: { "q-family": { choiceIds: ["c-four"] } },
+    }, store);
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    rememberJourneyBooking({
+      bookingId: created.booking.id,
+      reference: created.booking.reference,
+      serviceId,
+      serviceName: "Family Tour Bus",
+      date: "2026-12-23",
+      time: "09:00",
+      customerName: "Casey Hold",
+      email: "casey.hold@example.test",
+      phone: "",
+      totalLabel: "$249.00",
+      answers: {},
+      booking: created.booking,
+      dailyCounted: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Follow journey" }));
+    const follow = screen.getByRole("region", { name: "Follow booking journey" });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByLabelText("4 travelers"));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Pickup hotel"), { target: { value: "Harbor Hotel" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Vacation start"), { target: { value: "2026-12-22" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Vacation end"), { target: { value: "2026-12-24" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    expect(within(follow).getByText("This day is fully booked.")).toBeInTheDocument();
+    fireEvent.click(within(follow).getByRole("button", { name: "9:00 AM" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    expect(within(follow).getByRole("alert")).toHaveTextContent("fully booked");
+  });
 });

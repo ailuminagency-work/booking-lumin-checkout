@@ -1,12 +1,22 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appStore, demoContext } from "../data/mockTenant";
-import { resetDemoEmbedCatalogMemory, syncEmbedCatalogFromStore } from "../demo-embed/catalog";
+import { setServiceAvailablePerDay } from "../data/api";
+import { appStore, createStore, demoContext } from "../data/mockTenant";
+import {
+  getEmbedBooking,
+  getSavedEmbedService,
+  holdEmbedBooking,
+  listEmbedBookings,
+  publishEmbedService,
+  resetDemoEmbedCatalogMemory,
+  syncEmbedCatalogFromStore,
+} from "../demo-embed/catalog";
 import { clearEmbedCatalogShare } from "../demo-embed/catalogShare";
-import { DEMO_ONBOARDING_KEY, saveDemoOnboarding } from "../demo-onboarding/choice";
-import { saveJourney, tourVacationJourney } from "../demo-onboarding/demoJourney";
-import { resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
+import { saveDemoOnboarding } from "../demo-onboarding/choice";
+import { listJourneyBookings, saveJourney, tourVacationJourney } from "../demo-onboarding/demoJourney";
+import { restoreEmbedBookings } from "../demo-onboarding/demoEmbedBookings";
+import { readDemoDailyShare, resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
 import { applyDemoServiceScope } from "../demo-onboarding/scopeStore";
 import { CustomerEmbedPage } from "../pages/CustomerEmbed";
 
@@ -30,6 +40,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   appStore.services = seededServices.slice();
+  setServiceAvailablePerDay(demoContext, FAMILY_TOUR, null, appStore);
   localStorage.clear();
   resetDemoEmbedCatalogMemory();
   document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
@@ -55,9 +66,11 @@ function continueStep() {
 describe("customer tours journey", () => {
   it("walks the saved vacation steps and keeps the date range", () => {
     renderBook();
+    expect(screen.getByText("Step 1 of 14")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Family Tour Bus" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Book now" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    expect(screen.getByText("Step 2 of 14")).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("4 travelers"));
     continueStep();
     fireEvent.change(screen.getByRole("textbox", { name: "Pickup hotel" }), { target: { value: "Harbor Hotel" } });
@@ -78,7 +91,59 @@ describe("customer tours journey", () => {
     continueStep();
     fireEvent.click(screen.getByRole("button", { name: /^Pay / }));
     expect(screen.getByRole("heading", { name: "Booking confirmed" })).toBeInTheDocument();
+    expect(screen.getByText("Step 14 of 14")).toBeInTheDocument();
     expect(screen.getByText(/2026-12-22 to 2026-12-24/)).toBeInTheDocument();
+    const saved = listEmbedBookings().find((row) => row.customerName === "Riley Family");
+    expect(saved?.journeyAnswers?.["Pickup hotel"]).toBe("Harbor Hotel");
+    expect(saved?.journeyAnswers?.["Family size"]).toBe("4 travelers");
+  });
+
+  it("keeps a custom question answer on the restored owner booking", () => {
+    const service = appStore.services.find((row) => row.id === FAMILY_TOUR)!;
+    const document = tourVacationJourney(service)!;
+    const steps = [...document.steps];
+    const phoneAt = steps.findIndex((step) => step.kind === "phone");
+    steps.splice(phoneAt + 1, 0, {
+      id: "custom_a1b2c3d4e5f6",
+      kind: "question",
+      label: "Hotel room number",
+      required: true,
+      condition: null,
+    });
+    saveJourney({ ...document, steps });
+    renderBook();
+    expect(screen.getByText("Step 1 of 15")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.click(screen.getByLabelText("4 travelers"));
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Pickup hotel" }), { target: { value: "Harbor Hotel" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation start", { selector: "input" }), { target: { value: "2026-12-22" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation end", { selector: "input" }), { target: { value: "2026-12-24" } });
+    continueStep();
+    fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
+    continueStep();
+    continueStep();
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Full name" }), { target: { value: "Riley Family" } });
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Email address" }), { target: { value: "riley.family@example.test" } });
+    continueStep();
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Hotel room number" }), { target: { value: "412" } });
+    continueStep();
+    continueStep();
+    fireEvent.click(screen.getByRole("button", { name: /^Pay / }));
+    expect(screen.getByRole("heading", { name: "Booking confirmed" })).toBeInTheDocument();
+    const saved = listEmbedBookings().find((row) => row.customerName === "Riley Family");
+    expect(saved?.id).toBeTruthy();
+    expect(getEmbedBooking(saved!.id)?.journeyAnswers?.["Hotel room number"]).toBe("412");
+
+    const store = createStore();
+    applyDemoServiceScope(store, "tours-experiences");
+    restoreEmbedBookings(store);
+    expect(listJourneyBookings().find((row) => row.reference === saved!.id)?.answers["Hotel room number"]).toBe("412");
   });
 
   it("follows a customized saved journey label", () => {
@@ -113,5 +178,198 @@ describe("customer tours journey", () => {
     continueStep();
     expect(screen.queryByLabelText("Vacation end", { selector: "input" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Check availability" })).toBeInTheDocument();
+  });
+
+  it("keeps a required written card question and its answer", () => {
+    const saved = getSavedEmbedService(FAMILY_TOUR)!;
+    publishEmbedService({
+      ...saved,
+      draft: {
+        ...saved.draft,
+        questions: [
+          ...saved.draft.questions,
+          { id: "written-pickup-notes", name: "Pickup notes", kind: "text", required: true, answers: [] },
+        ],
+        enabled: { ...saved.draft.enabled, questions: true },
+      },
+    });
+    renderBook();
+    expect(screen.getByLabelText("Pickup notes")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Book now" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Pickup notes"), { target: { value: "Meet at the lobby" } });
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.click(screen.getByLabelText("4 travelers"));
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Pickup hotel" }), { target: { value: "Harbor Hotel" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation start", { selector: "input" }), { target: { value: "2026-12-22" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation end", { selector: "input" }), { target: { value: "2026-12-24" } });
+    continueStep();
+    fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
+    continueStep();
+    continueStep();
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Full name" }), { target: { value: "Riley Family" } });
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Email address" }), { target: { value: "riley.family@example.test" } });
+    continueStep();
+    continueStep();
+    continueStep();
+    fireEvent.click(screen.getByRole("button", { name: /^Pay / }));
+    const savedBooking = listEmbedBookings().find((row) => row.customerName === "Riley Family");
+    expect(savedBooking?.journeyAnswers?.["Pickup notes"]).toBe("Meet at the lobby");
+    const store = createStore();
+    applyDemoServiceScope(store, "tours-experiences");
+    restoreEmbedBookings(store);
+    expect(listJourneyBookings().find((row) => row.reference === savedBooking!.id)?.answers["Pickup notes"]).toBe("Meet at the lobby");
+  });
+
+  it("charges a card-only add-on in the journey total", () => {
+    const service = appStore.services.find((row) => row.id === FAMILY_TOUR)!;
+    saveJourney(tourVacationJourney(service)!);
+    const saved = getSavedEmbedService(FAMILY_TOUR)!;
+    const lunch = {
+      ...saved.draft.groups[0]!.items[0]!,
+      id: "addon-lunch",
+      name: "Harbor lunch",
+      price: "20",
+      durationMinutes: "0",
+      needsStaff: false,
+    };
+    publishEmbedService({
+      ...saved,
+      draft: {
+        ...saved.draft,
+        groups: [saved.draft.groups[0]!, { id: "extra", name: "Add-ons", mode: "many", items: [lunch] }],
+        enabled: { ...saved.draft.enabled, extras: true },
+      },
+    });
+    renderBook();
+    fireEvent.click(screen.getByLabelText("Harbor lunch"));
+    expect(screen.getByRole("button", { name: "Book now" }).closest(".be-card") ?? document.body).toHaveTextContent("$269");
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.click(screen.getByLabelText("4 travelers"));
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Pickup hotel" }), { target: { value: "Harbor Hotel" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation start", { selector: "input" }), { target: { value: "2026-12-22" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation end", { selector: "input" }), { target: { value: "2026-12-24" } });
+    continueStep();
+    fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
+    continueStep();
+    continueStep();
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Full name" }), { target: { value: "Riley Family" } });
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Email address" }), { target: { value: "riley.family@example.test" } });
+    continueStep();
+    continueStep();
+    continueStep();
+    expect(screen.getByRole("button", { name: "Pay $269.00" })).toBeInTheDocument();
+  });
+
+  it("blocks a vacation range when a later day is full", () => {
+    setServiceAvailablePerDay(demoContext, FAMILY_TOUR, 1, appStore);
+    holdEmbedBooking({
+      id: "LMN-FULL23",
+      serviceId: FAMILY_TOUR,
+      date: "2026-12-23",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Casey Hold",
+      email: "casey.hold@example.test",
+      state: "confirmed",
+    });
+    renderBook();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.click(screen.getByLabelText("4 travelers"));
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Pickup hotel" }), { target: { value: "Harbor Hotel" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation start", { selector: "input" }), { target: { value: "2026-12-22" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation end", { selector: "input" }), { target: { value: "2026-12-24" } });
+    continueStep();
+    expect(screen.getByText(/Daily availability for this service is used up/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("fully booked");
+  });
+
+  it("lets a held vacation booking finish when daily availability is one", () => {
+    setServiceAvailablePerDay(demoContext, FAMILY_TOUR, 1, appStore);
+    renderBook();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.click(screen.getByLabelText("4 travelers"));
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Pickup hotel" }), { target: { value: "Harbor Hotel" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation start", { selector: "input" }), { target: { value: "2026-12-22" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation end", { selector: "input" }), { target: { value: "2026-12-24" } });
+    continueStep();
+    fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
+    continueStep();
+    continueStep();
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Full name" }), { target: { value: "Riley Family" } });
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Email address" }), { target: { value: "riley.family@example.test" } });
+    continueStep();
+    continueStep();
+    continueStep();
+    fireEvent.click(screen.getByRole("button", { name: /^Pay / }));
+    expect(screen.getByRole("heading", { name: "Booking confirmed" })).toBeInTheDocument();
+    expect(listEmbedBookings().find((row) => row.customerName === "Riley Family")?.state).toBe("confirmed");
+  });
+
+  it("moves the daily count when a held vacation start changes", () => {
+    setServiceAvailablePerDay(demoContext, FAMILY_TOUR, 1, appStore);
+    renderBook();
+    fireEvent.click(screen.getByRole("button", { name: "Book now" }));
+    fireEvent.click(screen.getByLabelText("4 travelers"));
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Pickup hotel" }), { target: { value: "Harbor Hotel" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation start", { selector: "input" }), { target: { value: "2026-12-22" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation end", { selector: "input" }), { target: { value: "2026-12-23" } });
+    continueStep();
+    fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
+    continueStep();
+    continueStep();
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Full name" }), { target: { value: "Riley Family" } });
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Email address" }), { target: { value: "riley.family@example.test" } });
+    continueStep();
+    continueStep();
+    continueStep();
+    expect(screen.getByRole("button", { name: /^Pay / })).toBeInTheDocument();
+    expect(readDemoDailyShare().booked[`${FAMILY_TOUR}:2026-12-22`]).toBe(1);
+    for (let step = 0; step < 12; step += 1) {
+      if (screen.queryByLabelText("Vacation start", { selector: "input" })) break;
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    }
+    fireEvent.change(screen.getByLabelText("Vacation start", { selector: "input" }), { target: { value: "2026-12-26" } });
+    continueStep();
+    fireEvent.change(screen.getByLabelText("Vacation end", { selector: "input" }), { target: { value: "2026-12-27" } });
+    continueStep();
+    fireEvent.click(screen.getByRole("button", { name: "9:00 AM" }));
+    continueStep();
+    continueStep();
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Full name" }), { target: { value: "Riley Family" } });
+    continueStep();
+    fireEvent.change(screen.getByRole("textbox", { name: "Email address" }), { target: { value: "riley.family@example.test" } });
+    continueStep();
+    continueStep();
+    continueStep();
+    expect(screen.getByRole("button", { name: /^Pay / })).toBeInTheDocument();
+    expect(readDemoDailyShare().booked[`${FAMILY_TOUR}:2026-12-22`] ?? 0).toBe(0);
+    expect(readDemoDailyShare().booked[`${FAMILY_TOUR}:2026-12-26`]).toBe(1);
   });
 });

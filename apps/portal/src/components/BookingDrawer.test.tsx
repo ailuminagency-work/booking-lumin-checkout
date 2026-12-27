@@ -2,10 +2,14 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { getBookingHistory, listBookings } from "../data/api";
 import { createStore, demoContext } from "../data/mockTenant";
+import { rememberJourneyBooking } from "../demo-onboarding/demoJourney";
 import { BookingDrawer } from "./BookingDrawer";
 import { PortalProvider } from "./PortalProvider";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 function renderDrawer() {
   const store = createStore();
@@ -99,5 +103,36 @@ describe("BookingDrawer focus after answering the confirmation", () => {
     expect(screen.getByText(/No manual actions are available/)).toBeInTheDocument();
     expect(document.body).not.toHaveFocus();
     expect(screen.getByRole("dialog", { name: `Booking ${first.reference}` })).toHaveFocus();
+  });
+});
+
+describe("BookingDrawer journey answers", () => {
+  it("shows saved custom answers on the owner booking", () => {
+    const store = createStore();
+    const [booking] = listBookings(demoContext, { state: "confirmed" }, store);
+    if (!booking) throw new Error("The seeded demo data needs a confirmed booking");
+    rememberJourneyBooking({
+      bookingId: booking.id,
+      reference: booking.reference,
+      serviceId: booking.selection.serviceId,
+      serviceName: "Family Tour Bus",
+      date: "2026-12-28",
+      time: "09:00",
+      customerName: booking.customer.name,
+      email: booking.customer.email,
+      phone: "",
+      totalLabel: "$249.00",
+      answers: { "Hotel room number": "412", "Pickup hotel": "Harbor Hotel" },
+      booking,
+    });
+    render(
+      <PortalProvider ctx={demoContext} store={store}>
+        <BookingDrawer bookingId={booking.id} onClose={() => {}} />
+      </PortalProvider>,
+    );
+    expect(screen.getByRole("heading", { name: "Booking answers" })).toBeInTheDocument();
+    expect(screen.getByText("Hotel room number")).toBeInTheDocument();
+    expect(screen.getByText("412")).toBeInTheDocument();
+    expect(screen.getByText("Harbor Hotel")).toBeInTheDocument();
   });
 });

@@ -105,6 +105,8 @@ export interface EmbedBooking {
   email: string;
   pickupHotel?: string;
   returnDate?: string;
+  /** Saved journey answers the owner can read after the customer finishes. */
+  journeyAnswers?: Record<string, string>;
   state?: "pending_payment" | "confirmed" | "failed" | "cancelled" | "completed";
 }
 
@@ -135,6 +137,21 @@ export function localDay(timeZone: string): string {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+}
+
+/** Inclusive calendar days from start through end. Invalid ends collapse to the start day. */
+export function calendarDaysInclusive(start: string, end = start): string[] {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return [];
+  const last = /^\d{4}-\d{2}-\d{2}$/.test(end) && end >= start ? end : start;
+  const days: string[] = [];
+  let cursor = start;
+  while (cursor <= last && days.length < 366) {
+    days.push(cursor);
+    const next = new Date(`${cursor}T00:00:00.000Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    cursor = next.toISOString().slice(0, 10);
+  }
+  return days;
 }
 
 export function parseAmount(value: string, currency: CurrencyCode): number | null {
@@ -347,8 +364,8 @@ export function embedBookingReferences(): Set<string> {
 }
 
 /** Customer checkout bookings that still occupy this service day. */
-export function embedBookingsHoldingDay(serviceId: string, date: string): number {
-  return bookingsOnDay(serviceId, date).length;
+export function embedBookingsHoldingDay(serviceId: string, date: string, exceptId?: string): number {
+  return bookingsOnDay(serviceId, date, exceptId).length;
 }
 
 /** Write an owner cancel or completion back onto the customer checkout record. */
@@ -361,12 +378,17 @@ export function syncEmbedBookingState(bookingId: string, state: "cancelled" | "c
   return next;
 }
 
-export function bookingsOnDay(serviceId: string, date: string): EmbedBooking[] {
+export function bookingsOnDay(serviceId: string, date: string, exceptId?: string): EmbedBooking[] {
   return listEmbedBookings().filter((row) => {
-    if (row.serviceId !== serviceId || !bookingHoldsDay(row)) return false;
+    if (row.serviceId !== serviceId || !bookingHoldsDay(row) || row.id === exceptId) return false;
     const end = row.returnDate && row.returnDate >= row.date ? row.returnDate : row.date;
     return row.date <= date && date <= end;
   });
+}
+
+function bookingCoversDay(booking: EmbedBooking, date: string): boolean {
+  const end = booking.returnDate && booking.returnDate >= booking.date ? booking.returnDate : booking.date;
+  return booking.date <= date && date <= end;
 }
 
 export function getEmbedBooking(id: string): EmbedBooking | null {
@@ -390,16 +412,24 @@ export function dailyLimit(service: SavedEmbedService, date = localDay(service.t
   return null;
 }
 
-function bookedOnDay(service: SavedEmbedService, date: string): number {
-  const local = bookingsOnDay(service.id, date).length;
-  const remembered = readDemoDailyShare().booked[`${service.id}:${date}`] ?? 0;
+function bookedOnDay(service: SavedEmbedService, date: string, exceptId?: string): number {
+  const local = bookingsOnDay(service.id, date, exceptId).length;
+  let remembered = readDemoDailyShare().booked[`${service.id}:${date}`] ?? 0;
+  const own = exceptId ? getEmbedBooking(exceptId) : null;
+  // A hold already counted for this booking must not block that same customer from paying.
+  if (own && bookingHoldsDay(own) && bookingCoversDay(own, date)) remembered = Math.max(0, remembered - 1);
   return Math.max(local, remembered);
 }
 
-export function remainingOnDay(service: SavedEmbedService, date: string): number | null {
+export function remainingOnDay(service: SavedEmbedService, date: string, exceptId?: string): number | null {
   const limit = dailyLimit(service, date);
   if (limit == null) return null;
-  return Math.max(0, limit - bookedOnDay(service, date));
+  return Math.max(0, limit - bookedOnDay(service, date, exceptId));
+}
+
+/** True when any day from start through end has no remaining daily capacity. */
+export function remainingOnRange(service: SavedEmbedService, start: string, end = start, exceptId?: string): boolean {
+  return calendarDaysInclusive(start, end).some((day) => remainingOnDay(service, day, exceptId) === 0);
 }
 
 export function recordEmbedBooking(booking: EmbedBooking): void {
@@ -409,6 +439,11 @@ export function recordEmbedBooking(booking: EmbedBooking): void {
 /** A pending demo booking holds the day until payment succeeds or the booking fails. */
 export function holdEmbedBooking(booking: EmbedBooking): void {
   const next = { ...booking, state: booking.state ?? "pending_payment" };
+  const previous = listEmbedBookings().find((row) => row.id === next.id);
+  // Going back and changing the vacation start reuses this id. Move the daily count with it.
+  if (previous && bookingHoldsDay(previous) && previous.date !== next.date) {
+    releaseDemoDailyBooking(previous.serviceId, previous.date, previous.id);
+  }
   writeEmbedBookings([...listEmbedBookings().filter((row) => row.id !== next.id), next]);
   if (bookingHoldsDay(next)) rememberDemoDailyBooking(next.serviceId, next.date, next.id);
 }

@@ -10,6 +10,8 @@ import {
   transitionBooking,
 } from "../data/api";
 import { fmtDateTime, fmtSlot } from "../data/i18n";
+import { getEmbedBooking } from "../demo-embed/catalog";
+import { listJourneyBookings } from "../demo-onboarding/demoJourney";
 import { usePortal } from "./PortalProvider";
 import { STATE_LABELS, StateBadge } from "./ui";
 import { useDrawerFocus } from "./useDrawerFocus";
@@ -50,6 +52,11 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
   const service = getService(ctx, booking.selection.serviceId, store);
   const history = getBookingHistory(ctx, bookingId, store);
   const nextStates = legalNextStates(booking.state);
+  const journeyAnswers =
+    listJourneyBookings().find((row) => row.bookingId === booking.id || row.reference === booking.reference)?.answers ??
+    getEmbedBooking(booking.reference)?.journeyAnswers ??
+    {};
+  const answerRows = Object.entries(journeyAnswers).filter(([, value]) => value.trim());
 
   return (
     <aside
@@ -92,6 +99,20 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
           <dd>{fmtDateTime(tenant, booking.createdAt)}</dd>
         </div>
       </dl>
+
+      {answerRows.length > 0 ? (
+        <section aria-labelledby={`bd-answers-${booking.id}`}>
+          <h3 id={`bd-answers-${booking.id}`}>Booking answers</h3>
+          <dl className="drawer-meta">
+            {answerRows.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ) : null}
 
       <section aria-labelledby={`bd-breakdown-${booking.id}`}>
         <h3 id={`bd-breakdown-${booking.id}`}>Price breakdown</h3>

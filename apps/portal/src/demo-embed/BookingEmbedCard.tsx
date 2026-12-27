@@ -113,16 +113,27 @@ function initialSelection(draft: EmbedDraft): Record<string, number> {
 
 export function BookingEmbedFrame({
   step,
+  journeyStep,
+  journeyTotal,
   children,
 }: {
   step: 1 | 2 | 3;
+  journeyStep?: number;
+  journeyTotal?: number;
   children: ReactNode;
 }) {
   const labels = ["Service", "Schedule", "Checkout"] as const;
-  const fill = step === 1 ? "33.33%" : step === 2 ? "66.66%" : "100%";
+  const countingJourney = typeof journeyStep === "number" && typeof journeyTotal === "number" && journeyTotal > 0;
+  const fill = countingJourney
+    ? `${Math.min(100, Math.max(0, (journeyStep / journeyTotal) * 100))}%`
+    : step === 1
+      ? "33.33%"
+      : step === 2
+        ? "66.66%"
+        : "100%";
   return (
     <div className="be-shell" data-testid="booking-embed-widget">
-      <p className="be-step">Step {step} of 3</p>
+      <p className="be-step">{countingJourney ? `Step ${journeyStep} of ${journeyTotal}` : `Step ${step} of 3`}</p>
       <div className="be-track" aria-hidden="true">
         <span style={{ width: fill }} />
         <i />
@@ -569,6 +580,16 @@ export function BookingEmbedCard({
                 photoName: state.photoName,
                 addonIds: draft.groups.slice(1).flatMap((group) => group.items.filter((item) => state.addonOn[item.id]).map((item) => item.id)),
                 optionIds: chosenBaseOptions.map((item) => item.id),
+                textAnswers: { ...state.textAnswers },
+                choiceAnswers: Object.fromEntries(
+                  draft.questions
+                    .filter((question) => question.kind !== "text")
+                    .map((question) => [
+                      question.id,
+                      question.answers.filter((answer) => state.answersOn[answer.id]).map((answer) => answer.id),
+                    ])
+                    .filter(([, ids]) => (ids as string[]).length > 0),
+                ),
               })
           }
         >

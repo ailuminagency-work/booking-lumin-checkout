@@ -5,13 +5,14 @@ import {
   getSchedulingPolicy,
   getService,
   getTenant,
-  journeyDayIsFull,
   journeyPrice,
+  journeyRangeIsFull,
   serviceAvailablePerDay,
 } from "../data/api";
 import { appStore, demoContext } from "../data/mockTenant";
 import {
   defaultJourneyFor,
+  journeyDisplayAnswers,
   journeyUsesVacationDates,
   questionIdForStep,
   readSavedJourney,
@@ -28,7 +29,7 @@ import {
   getSavedEmbedService,
   holdEmbedBooking,
   localDay,
-  remainingOnDay,
+  remainingOnRange,
   type SavedEmbedService,
 } from "./catalog";
 import { BookingEmbedCard, BookingEmbedFrame, selectionBlockedOnDate } from "./BookingEmbedCard";
@@ -86,18 +87,59 @@ function visibleSteps(document: JourneyDocument): JourneyStep[] {
 function cardForJourney(service: SavedEmbedService, document: JourneyDocument): SavedEmbedService {
   const catalogLater = document.steps.some((step) => step.kind === "catalog");
   const addonsLater = document.steps.some((step) => step.kind === "addons");
+  // Catalog steps ask choice and quantity questions later. Written questions stay on the card.
+  const questions = catalogLater ? service.draft.questions.filter((question) => question.kind === "text") : service.draft.questions;
   return {
     ...service,
     draft: {
       ...service.draft,
-      questions: catalogLater ? [] : service.draft.questions,
+      questions,
       enabled: {
         ...service.draft.enabled,
-        questions: catalogLater ? false : service.draft.enabled.questions,
+        questions: questions.some((question) => question.name.trim()) ? service.draft.enabled.questions : false,
         extras: addonsLater ? false : service.draft.enabled.extras,
       },
     },
   };
+}
+
+function cardWrittenAnswers(service: SavedEmbedService, answers: Answers, selection: ServiceCardSelection | null): Record<string, string> {
+  const shown: Record<string, string> = {};
+  for (const question of service.draft.questions) {
+    if (question.kind !== "text" || !question.name.trim()) continue;
+    const value = (answers.text[question.id] ?? selection?.textAnswers?.[question.id] ?? "").trim();
+    if (value) shown[question.name] = value;
+  }
+  return shown;
+}
+
+function seededCardAnswers(portal: Service, document: JourneyDocument, selection: ServiceCardSelection): Answers {
+  const catalogLater = document.steps.some((step) => step.kind === "catalog");
+  const addonsLater = document.steps.some((step) => step.kind === "addons");
+  const seeded = emptyAnswers("");
+  seeded.text = { ...(selection.textAnswers ?? {}) };
+  if (!catalogLater) seeded.choices = { ...(selection.choiceAnswers ?? {}) };
+  if (!addonsLater) seeded.addons = [...(selection.addonIds ?? [])];
+  const items: Record<string, number> = {};
+  for (const id of selection.optionIds ?? []) {
+    if (portal.items.some((item) => item.id === id)) items[id] = (items[id] ?? 0) + 1;
+  }
+  seeded.items = items;
+  return seeded;
+}
+
+function journeyTotalMinor(
+  portal: Service,
+  document: JourneyDocument,
+  answers: Answers,
+  selection: ServiceCardSelection | null,
+): number {
+  const priced = journeyPrice(portal, selectionAnswers(portal, answers), answers.addons, answers.items, 0).total;
+  if (!selection) return priced;
+  const seeded = seededCardAnswers(portal, document, selection);
+  const cardBase = journeyPrice(portal, selectionAnswers(portal, seeded), seeded.addons, seeded.items, 0).total;
+  // Keep the card amount, including quantities and customer-set prices, then add later journey price changes.
+  return Math.max(0, selection.totalMinor + (priced - cardBase));
 }
 
 function selectionAnswers(service: Service, answers: Answers) {
@@ -154,9 +196,10 @@ export function CustomerJourneyFlow({ serviceId }: { serviceId?: string }) {
   const index = found >= 0 ? found : 0;
   const step = steps[index];
   const vacation = journeyUsesVacationDates(document, portal);
-  const priced = journeyPrice(portal, selectionAnswers(portal, answers), answers.addons, answers.items, 0);
-  const total = formatMoney(money(priced.total, portal.currency));
-  const remaining = remainingOnDay(embed, answers.date);
+  const rangeEnd = vacation && answers.returnDate ? answers.returnDate : answers.date;
+  const totalMinor = journeyTotalMinor(portal, document, answers, selection);
+  const total = formatMoney(money(totalMinor, portal.currency));
+  const remainingFull = remainingOnRange(embed, answers.date, rangeEnd, reference || undefined);
   const leadTimeMinutes = getSchedulingPolicy(demoContext, appStore).leadTimeMinutes;
   const times = bookableSlotTimes(
     selection?.durationMinutes ?? portal.durationMinutes,
@@ -189,13 +232,17 @@ export function CustomerJourneyFlow({ serviceId }: { serviceId?: string }) {
     if (current.kind === "return_date" && vacation && answers.returnDate < answers.date) {
       return "Choose a vacation end on or after the start date.";
     }
+    if (
+      current.kind === "availability" &&
+      answers.date &&
+      (remainingFull || journeyRangeIsFull(demoContext, portal!.id, answers.date, rangeEnd, appStore, reference || undefined))
+    ) {
+      return "This service is fully booked for that day.";
+    }
     if (current.kind === "availability" && vacation && (!answers.date || !answers.returnDate || !chosenTime)) {
       return "Choose the vacation dates and a time.";
     }
     if (current.kind === "availability" && !vacation && (!answers.date || !chosenTime)) return "Choose a day and a time.";
-    if (current.kind === "availability" && (remaining === 0 || journeyDayIsFull(demoContext, portal!.id, answers.date, appStore))) {
-      return "This service is fully booked for that day.";
-    }
     if (current.kind === "name" && !answers.name.trim()) return "Enter the customer name.";
     if (current.kind === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answers.email.trim())) return "Enter a valid email.";
     if (current.kind === "phone" && current.required && !answers.phone.trim()) return "Enter a phone number.";
@@ -220,6 +267,10 @@ export function CustomerJourneyFlow({ serviceId }: { serviceId?: string }) {
       email: answers.email.trim(),
       ...(answers.pickupLocation.trim() ? { pickupHotel: answers.pickupLocation.trim() } : {}),
       ...(vacation && answers.returnDate ? { returnDate: answers.returnDate } : {}),
+      journeyAnswers: {
+        ...journeyDisplayAnswers(portal!, document!, answers),
+        ...cardWrittenAnswers(embed, answers, selection),
+      },
       state: "pending_payment",
     });
     setReference(id);
@@ -263,7 +314,7 @@ export function CustomerJourneyFlow({ serviceId }: { serviceId?: string }) {
 
   return (
     <main className="be-page">
-      <BookingEmbedFrame step={visualStep(step)}>
+      <BookingEmbedFrame step={visualStep(step)} journeyStep={index + 1} journeyTotal={steps.length}>
         {error ? (
           <p className="be-alert" role="alert">
             {error}
@@ -285,7 +336,15 @@ export function CustomerJourneyFlow({ serviceId }: { serviceId?: string }) {
             date={answers.date}
             actionLabel="Book now"
             onAction={(nextSelection) => {
+              const seeded = seededCardAnswers(portal, document, nextSelection);
               setSelection(nextSelection);
+              setAnswers({
+                ...answers,
+                text: { ...answers.text, ...seeded.text },
+                choices: { ...answers.choices, ...seeded.choices },
+                addons: seeded.addons.length ? seeded.addons : answers.addons,
+                items: { ...answers.items, ...seeded.items },
+              });
               setError("");
               const upcoming = steps[index + 1];
               if (upcoming) setStepId(upcoming.id);
@@ -294,9 +353,6 @@ export function CustomerJourneyFlow({ serviceId }: { serviceId?: string }) {
         ) : step ? (
           <section className="be-panel" aria-labelledby="embed-journey-heading">
             <h2 id="embed-journey-heading">{step.label}</h2>
-            <p className="journey-follow-progress">
-              Step {index + 1} of {steps.length}
-            </p>
             <JourneyStepFields
               embed={embed}
               portal={portal}
@@ -309,7 +365,7 @@ export function CustomerJourneyFlow({ serviceId }: { serviceId?: string }) {
               viewMonth={viewMonth}
               setViewMonth={setViewMonth}
               times={times}
-              remaining={remaining}
+              remainingFull={remainingFull}
               dateBlock={dateBlock}
               total={total}
             />
@@ -369,7 +425,7 @@ function JourneyStepFields({
   viewMonth,
   setViewMonth,
   times,
-  remaining,
+  remainingFull,
   dateBlock,
   total,
 }: {
@@ -384,7 +440,7 @@ function JourneyStepFields({
   viewMonth: string;
   setViewMonth: (month: string) => void;
   times: string[];
-  remaining: number | null;
+  remainingFull: boolean;
   dateBlock: string;
   total: string;
 }) {
@@ -524,7 +580,7 @@ function JourneyStepFields({
         ) : null}
         {dateBlock ? (
           <p role="status">{dateBlock}</p>
-        ) : remaining === 0 ? (
+        ) : remainingFull ? (
           <p role="status">No times available. Daily availability for this service is used up.</p>
         ) : times.length === 0 ? (
           <p role="status">No times left on this date.</p>

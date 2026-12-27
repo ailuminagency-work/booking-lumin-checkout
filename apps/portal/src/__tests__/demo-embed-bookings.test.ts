@@ -3,6 +3,7 @@ import { confirmEmbedBooking, failEmbedBooking, holdEmbedBooking } from "../demo
 import { createStore, demoContext } from "../data/mockTenant";
 import { journeyDayIsFull, listBookings, listCustomers, setServiceAvailablePerDay, transitionBooking } from "../data/api";
 import { restoreEmbedBookings } from "../demo-onboarding/demoEmbedBookings";
+import { listJourneyBookings } from "../demo-onboarding/demoJourney";
 import { applyDemoServiceScope } from "../demo-onboarding/scopeStore";
 import { readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking, resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
 
@@ -59,6 +60,34 @@ describe("demo embed booking restore", () => {
     const booking = listBookings(demoContext, {}, store).find((row) => row.reference === "LMN-TOUR01");
     expect(booking).toBeTruthy();
     expect(Date.parse(booking!.slotEnd) - Date.parse(booking!.slotStart)).toBeGreaterThan(24 * 60 * 60 * 1000);
+  });
+
+  it("keeps custom journey answers on the restored owner booking", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "tours-experiences");
+    holdEmbedBooking({
+      id: "LMN-TOUR02",
+      serviceId: "5e601001-0000-4000-a000-00000000000d",
+      date: "2026-12-28",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Riley Family",
+      email: "riley.family@example.test",
+      pickupHotel: "Harbor Hotel",
+      returnDate: "2026-12-30",
+      journeyAnswers: {
+        "Family size": "4 travelers",
+        "Pickup hotel": "Harbor Hotel",
+        "Hotel room number": "412",
+      },
+      state: "confirmed",
+    });
+
+    restoreEmbedBookings(store);
+
+    expect(listJourneyBookings().find((row) => row.reference === "LMN-TOUR02")?.answers["Hotel room number"]).toBe("412");
   });
 
   it("keeps Pressure Washing in the pressure washing demo catalog", () => {
@@ -217,5 +246,37 @@ describe("demo embed booking restore", () => {
     expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
     releaseDemoDailyBooking(serviceId, "2026-12-29", "LMN-RETRY");
     expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(0);
+  });
+
+  it("moves the daily count when a held booking changes day", () => {
+    const serviceId = "5e601001-0000-4000-a000-00000000000d";
+    holdEmbedBooking({
+      id: "LMN-MOVE",
+      serviceId,
+      date: "2026-12-22",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Riley Family",
+      email: "riley.family@example.test",
+      state: "pending_payment",
+    });
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-22`]).toBe(1);
+    holdEmbedBooking({
+      id: "LMN-MOVE",
+      serviceId,
+      date: "2026-12-26",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Riley Family",
+      email: "riley.family@example.test",
+      returnDate: "2026-12-27",
+      state: "pending_payment",
+    });
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-22`] ?? 0).toBe(0);
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-26`]).toBe(1);
   });
 });

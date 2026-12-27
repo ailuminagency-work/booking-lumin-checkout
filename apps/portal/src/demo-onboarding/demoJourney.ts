@@ -323,6 +323,43 @@ export function journeyBookingCountedInShare(bookingId: string): boolean {
   return listJourneyBookings().some((row) => row.bookingId === bookingId && row.dailyCounted === true);
 }
 
+export function journeyDisplayAnswers(
+  service: Service,
+  document: JourneyDocument,
+  answers: {
+    choices: Record<string, string[]>;
+    quantities: Record<string, number>;
+    text: Record<string, string>;
+    addons: string[];
+    pickupLocation: string;
+    date: string;
+    returnDate: string;
+  },
+): Record<string, string> {
+  const shown: Record<string, string> = {};
+  for (const step of document.steps) {
+    if (step.kind === "catalog") {
+      const questionId = questionIdForStep(service, step.id);
+      const question = service.questions.find((row) => row.id === questionId);
+      if (!question) continue;
+      shown[step.label] =
+        question.kind === "quantity"
+          ? answers.quantities[question.id] === undefined
+            ? ""
+            : String(answers.quantities[question.id])
+          : (answers.choices[question.id] ?? []).map((id) => question.choices.find((choice) => choice.id === id)?.label ?? id).join(", ");
+    }
+    if (step.kind === "question") shown[step.label] = answers.text[step.id] ?? "";
+    if (step.kind === "pickup_location") shown[step.label] = answers.pickupLocation;
+    if (step.kind === "pickup_date") shown[step.label] = answers.date;
+    if (step.kind === "return_date") shown[step.label] = answers.returnDate;
+  }
+  if (answers.addons.length) {
+    shown["Add-ons"] = answers.addons.map((id) => service.addons.find((addon) => addon.id === id)?.name ?? id).join(", ");
+  }
+  return shown;
+}
+
 export function questionIdForStep(service: Service, stepId: string): string | null {
   if (!stepId.startsWith("catalog_")) return null;
   const questionIds = new Set<string>();

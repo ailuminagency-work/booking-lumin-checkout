@@ -36,6 +36,10 @@ export interface ServiceCardSelection {
   photoName: string;
   addonIds?: string[];
   optionIds?: string[];
+  /** Written answers collected on the glass card. */
+  textAnswers?: Record<string, string>;
+  /** Choice answers collected on the glass card, keyed by question id. */
+  choiceAnswers?: Record<string, string[]>;
 }
 
 function money(service: SavedEmbedService, minor: number): string {

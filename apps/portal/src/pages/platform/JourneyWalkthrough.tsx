@@ -4,13 +4,13 @@ import { journeyVisible, type JourneyDocument, type JourneyStep } from "@lumin/w
 import {
   createDemoJourneyBooking,
   getTenant,
-  journeyDayIsFull,
+  journeyRangeIsFull,
   journeyPrice,
   serviceAvailablePerDay,
 } from "../../data/api";
 import type { PortalStore } from "../../data/mockTenant";
 import { localDay } from "../../demo-embed/catalog";
-import { journeyUsesVacationDates, questionIdForStep, rememberJourneyBooking, type JourneyBookingRecord } from "../../demo-onboarding/demoJourney";
+import { journeyDisplayAnswers, journeyUsesVacationDates, questionIdForStep, rememberJourneyBooking, type JourneyBookingRecord } from "../../demo-onboarding/demoJourney";
 
 const TIMES = [
   { label: "9:00 AM", minute: 9 * 60 },
@@ -173,13 +173,17 @@ export function JourneyWalkthrough({
     if (current.kind === "availability" && rental && !rentalPeriodsFor(service, answers.date, answers.returnDate, answers.pickupMinute, answers.returnMinute)) {
       return "Choose a pickup date and a return date.";
     }
+    if (
+      current.kind === "availability" &&
+      answers.date &&
+      journeyRangeIsFull(ctx, service.id, answers.date, vacation ? answers.returnDate : answers.date, store)
+    ) {
+      return "This service is fully booked for that day.";
+    }
     if (current.kind === "availability" && vacation && (!answers.date || !answers.returnDate || !answers.time)) {
       return "Choose the vacation dates and a time.";
     }
     if (current.kind === "availability" && !rental && !vacation && (!answers.date || !answers.time)) return "Choose a day and a time.";
-    if (current.kind === "availability" && journeyDayIsFull(ctx, service.id, answers.date, store)) {
-      return "This service is fully booked for that day.";
-    }
     if (current.kind === "name" && !answers.name.trim()) return "Enter the customer name.";
     if (current.kind === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answers.email.trim())) return "Enter a valid email.";
     if (current.kind === "phone" && current.required && !answers.phone.trim()) return "Enter a phone number.";
@@ -233,7 +237,7 @@ export function JourneyWalkthrough({
         email: result.booking.customer.email,
         phone: answers.phone,
         totalLabel: total,
-        answers: displayAnswers(service, document, answers),
+        answers: journeyDisplayAnswers(service, document, answers),
         booking: result.booking,
         dailyCounted: true,
       };
@@ -263,6 +267,9 @@ export function JourneyWalkthrough({
           {saved.filter((row) => row.serviceId === service.id).map((row) => (
             <li key={row.bookingId}>
               <strong>{row.reference}</strong> · {row.customerName} · {row.date} · {row.time} · {row.totalLabel}
+              {Object.entries(row.answers).filter(([, value]) => value.trim()).map(([label, value]) => (
+                <span key={label}> · {label}: {value}</span>
+              ))}
             </li>
           ))}
         </ul>
@@ -311,28 +318,6 @@ function selectionAnswers(service: Service, answers: Answers) {
     else next[question.id] = { choiceIds: answers.choices[question.id] ?? [] };
   }
   return next;
-}
-
-function displayAnswers(service: Service, document: JourneyDocument, answers: Answers): Record<string, string> {
-  const shown: Record<string, string> = {};
-  for (const step of document.steps) {
-    if (step.kind === "catalog") {
-      const questionId = questionIdForStep(service, step.id);
-      const question = service.questions.find((row) => row.id === questionId);
-      if (!question) continue;
-      shown[step.label] = question.kind === "quantity"
-        ? (answers.quantities[question.id] === undefined ? "" : String(answers.quantities[question.id]))
-        : (answers.choices[question.id] ?? []).map((id) => question.choices.find((choice) => choice.id === id)?.label ?? id).join(", ");
-    }
-    if (step.kind === "question") shown[step.label] = answers.text[step.id] ?? "";
-    if (step.kind === "pickup_location") shown[step.label] = answers.pickupLocation;
-    if (step.kind === "pickup_date") shown[step.label] = answers.date;
-    if (step.kind === "return_date") shown[step.label] = answers.returnDate;
-  }
-  if (answers.addons.length) {
-    shown["Add-ons"] = answers.addons.map((id) => service.addons.find((addon) => addon.id === id)?.name ?? id).join(", ");
-  }
-  return shown;
 }
 
 function StepFields({
@@ -491,7 +476,7 @@ function StepFields({
         {(rentalService || vacation) && <p>{answers.date && answers.returnDate ? `${answers.date} to ${answers.returnDate}` : vacation ? "Choose the vacation start and end dates." : "Choose the pickup and return dates."}</p>}
         {answers.date && (
           <p>
-            {journeyDayIsFull(ctx, service.id, answers.date, store)
+            {journeyRangeIsFull(ctx, service.id, answers.date, vacation ? answers.returnDate : answers.date, store)
               ? "This day is fully booked."
               : limit == null
                 ? "No daily limit is set for this service."
