@@ -656,8 +656,10 @@ const customerSuggestedPrices = new Map<string, number>();
 const customerSetItems = new Set<string>();
 const subscriptionPeriods = new Map<string, "week" | "month" | "year">();
 const itemSubscriptionPeriods = new Map<string, "week" | "month" | "year">();
-const writtenQuestions = new Map<string, string[]>();
-const questionOrder = new Map<string, ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[]>();
+type WrittenQuestion = { prompt: string; required: boolean };
+type QuestionOrderEntry = { kind: "written"; prompt: string; required: boolean } | { kind: "choice"; id: string };
+const writtenQuestions = new Map<string, WrittenQuestion[]>();
+const questionOrder = new Map<string, QuestionOrderEntry[]>();
 const adoptedTemplates = new WeakMap<PortalStore, Map<string, string>>();
 
 function adoptionKey(tenantId: string, templateKey: string): string {
@@ -693,10 +695,14 @@ export function serviceItemSubscriptionPeriod(itemId: string): "week" | "month" 
 }
 
 export function serviceWrittenQuestions(serviceId: string): string[] {
+  return (writtenQuestions.get(serviceId) ?? []).map((question) => question.prompt);
+}
+
+export function serviceWrittenQuestionRecords(serviceId: string): WrittenQuestion[] {
   return writtenQuestions.get(serviceId) ?? [];
 }
 
-export function serviceQuestionOrder(serviceId: string): ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] {
+export function serviceQuestionOrder(serviceId: string): QuestionOrderEntry[] {
   return questionOrder.get(serviceId) ?? [];
 }
 
@@ -738,14 +744,15 @@ export function createService(
     (draft.question
       ? [{ prompt: draft.question.prompt, kind: "many" as const, required: false, answers: draft.question.answers }]
       : []);
-  const written: string[] = [];
-  const order: ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] = [];
+  const written: WrittenQuestion[] = [];
+  const order: QuestionOrderEntry[] = [];
   const questions = questionDrafts.flatMap((question) => {
     const prompt = question.prompt.trim();
     if (!prompt) return [];
     if (question.kind === "text") {
-      written.push(prompt);
-      order.push({ kind: "written", prompt });
+      const required = Boolean(question.required);
+      written.push({ prompt, required });
+      order.push({ kind: "written", prompt, required });
       return [];
     }
     const choices = question.answers
@@ -887,8 +894,8 @@ export function updateService(
     (draft.question
       ? [{ prompt: draft.question.prompt, kind: "many" as const, answers: draft.question.answers }]
       : []);
-  const written: string[] = [];
-  const order: ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] = [];
+  const written: WrittenQuestion[] = [];
+  const order: QuestionOrderEntry[] = [];
   const previousChoices = previousQuestions.filter((question) => question.kind !== "quantity");
   const usedQuestions = new Set<string>();
   let previousChoiceIndex = 0;
@@ -896,8 +903,9 @@ export function updateService(
     const prompt = question.prompt.trim();
     if (!prompt) return [];
     if (question.kind === "text") {
-      written.push(prompt);
-      order.push({ kind: "written", prompt });
+      const required = Boolean(question.required);
+      written.push({ prompt, required });
+      order.push({ kind: "written", prompt, required });
       return [];
     }
     const previous = question.id

@@ -7,6 +7,7 @@ import {
   serviceItemSubscriptionPeriod,
   serviceQuestionOrder,
   serviceSubscriptionPeriod,
+  serviceWrittenQuestionRecords,
   serviceWrittenQuestions,
 } from "../data/api";
 import type { PortalStore } from "../data/mockTenant";
@@ -82,12 +83,12 @@ export function emptyBuilderDraft(): BuilderDraft {
 
 function questionsFromService(service: Service): EmbedQuestion[] {
   const currency = service.currency;
-  const written = new Set(serviceWrittenQuestions(service.id));
+  const written = serviceWrittenQuestionRecords(service.id);
   const order = serviceQuestionOrder(service.id);
   if (order.length > 0) {
     return order.flatMap((entry): EmbedQuestion[] => {
       if (entry.kind === "written") {
-        return [{ id: crypto.randomUUID(), name: entry.prompt, kind: "text", answers: [] }];
+        return [{ id: crypto.randomUUID(), name: entry.prompt, kind: "text", required: Boolean(entry.required), answers: [] }];
       }
       const question = service.questions.find((row) => row.id === entry.id);
       if (!question || question.kind === "quantity") return [];
@@ -116,7 +117,13 @@ function questionsFromService(service: Service): EmbedQuestion[] {
         price: moneyText(choice.priceDelta, currency),
       })),
     })),
-    ...[...written].map((prompt) => ({ id: crypto.randomUUID(), name: prompt, kind: "text" as const, answers: [] })),
+    ...written.map((question) => ({
+      id: crypto.randomUUID(),
+      name: question.prompt,
+      kind: "text" as const,
+      required: question.required,
+      answers: [],
+    })),
   ];
 }
 
