@@ -111,6 +111,7 @@ jobs:
           cp scripts/ci/detailing-browser/{package.json,package-lock.json} "$fixture/"
           npm ci --prefix "$fixture" --ignore-scripts --no-audit --no-fund
           node scripts/test-onboarding-profiles.mjs
+          node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-booking-appearance.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave1-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave2-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave3-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
@@ -188,6 +189,8 @@ jobs:
           python3 scripts/payment-intent-association-concurrency.py
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/payment_source_binding_tests.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/payment_intent_association_tests.sql
+      - name: Verify Booking Form appearance ownership, revision and theme isolation
+        run: psql -X -v ON_ERROR_STOP=1 -d lumin_test -f supabase/tests/booking_appearance_tests.sql
       - name: Verify migration attestation and incomplete-schema fail-closed
         run: |
           psql -v ON_ERROR_STOP=1 -d lumin_test -f supabase/tests/migration_attestation_tests.sql

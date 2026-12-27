@@ -21,7 +21,7 @@ const messages = {
 };
 
 // The runtime client checks the envelope. Validate each record before requesting a private file.
-function validateLibrary(library: Awaited<ReturnType<Settings["saveMedia"]>>, tenantId: string) {
+export function validateLibrary(library: Awaited<ReturnType<Settings["saveMedia"]>>, tenantId: string) {
   if (library.tenantId !== tenantId) throw new SettingsError("forbidden");
   const seen = new Set<string>();
   for (const item of library.assets) {

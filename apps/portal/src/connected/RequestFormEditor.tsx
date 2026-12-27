@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {requestPath,serviceQuestion,useStudioSource} from './V5Sources';
 import {QuestionForm,type Answers} from '@lumin/flow-ui';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {configuredStagingCheckoutOrigin as checkout} from './stagingCheckoutOrigin';
@@ -85,6 +86,15 @@ function RequestWorkspace({client,tenantId}:Props){
     JSON.stringify(baseline.order)!==JSON.stringify(draft.order));
   const locked=!!busy||!!recovery;
   const valid=!!draft&&!!draft.name.trim()&&draft.name.length<=200;
+  useStudioSource('request',catalog?{
+    selected:draft?.service.id, steps:requestPath, flowId:draft?.flowId,
+    revision:!dirty?baseline?.revision:undefined,pending:locked,
+    services:catalog.services.map(service=>({id:service.id,name:service.name,duration:service.durationMinutes,
+      questions:(draft?.service.id===service.id?draft.order:service.questions.map(q=>q.id))
+        .flatMap(id=>service.questions.filter(q=>q.id===id).map(serviceQuestion))
+    })),
+    url:receipt&&!dirty&&!locked&&baseline?checkout+receipt.hostedPath:undefined,
+  }:undefined);
   async function run(action:Action,operation:(current:()=>boolean)=>Promise<void>){
     if(pending.current)return;
     pending.current=true;

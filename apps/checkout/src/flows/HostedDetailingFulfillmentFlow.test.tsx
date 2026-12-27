@@ -3,6 +3,8 @@ import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library
 import {afterEach, expect, it, vi} from 'vitest';
 import type {DetailingFulfillmentReservationInput} from '@lumin/contracts';
 import {HostedDetailingFulfillmentFlow} from './HostedDetailingFulfillmentFlow';
+import {installationFragment} from '@lumin/flow-ui/src/v5-codec';
+import {defaultAppearance} from '@lumin/flow-ui/src/v5-appearance';
 
 const versionId = '13131313-1313-4313-8313-131313131313';
 const serviceId = '14141414-1414-4414-8414-141414141414';
@@ -125,8 +127,8 @@ function fillAddress() {
   change('Two-letter country code', 'ca');
 }
 
-async function open(api: ReturnType<typeof backingApi>, locationId = 'driveway') {
-  vi.stubGlobal('location', {protocol: 'https:'});
+async function open(api: ReturnType<typeof backingApi>, locationId = 'driveway', hash = '') {
+  vi.stubGlobal('location', {protocol: 'https:',hash});
   vi.stubGlobal('fetch', api.fetcher);
   vi.stubGlobal('crypto', webcrypto);
   const view = render(<HostedDetailingFulfillmentFlow installationId={api.installationId} apiUrl={apiUrl} />);
@@ -203,6 +205,38 @@ it('requires the server-authoritative Mobile address, then reports the actual te
   expect(document.body.textContent).not.toContain(sessionToken);
   expect(document.body.textContent).not.toContain('10 Example Road');
   expect(api.payments).toHaveLength(1);
+});
+
+it('applies a V5 frame without changing the verified quote, address, hold or payment sequence', async () => {
+  const api=backingApi();
+  await open(api,'driveway',installationFragment({...defaultAppearance,theme:'minimal',calendar:'month'}));
+  await screen.findByRole('heading',{name:'Server quote'});
+  const frame=document.querySelector('.v5-appearance');
+  expect(frame).toHaveAttribute('data-theme','minimal');
+  expect(frame?.querySelector('[data-view="month"]')).toBeTruthy();
+  expect(screen.getByRole('region',{name:'Server quote'})).toHaveTextContent('$85.00');
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(api.requests).toHaveLength(0);
+  await completeChoices(api);
+  expect(screen.getByRole('button',{name:'Review request'})).toBeDisabled();
+  fillAddress();
+  click('Review request');click('Send unconfirmed request');
+  await screen.findByRole('heading',{name:'Request saved, unconfirmed'});
+  expect(api.requests).toHaveLength(1);
+  expect(api.payments).toHaveLength(0);
+  expect(screen.queryByText('Booking confirmed (test)')).toBeNull();
+  click('Reserve requested time');
+  await screen.findByText(/Time temporarily reserved until/);
+  expect(frame?.querySelector('[data-v5="checkout"] > [data-v5="summary"]')).toHaveTextContent('$85.00');
+  expect(frame?.querySelector('[data-v5="checkout"] > [data-v5="payment"]')).toHaveTextContent('Check test payment availability');
+  click('Check test payment availability');
+  await screen.findByRole('button',{name:'Complete test payment'});
+  click('Complete test payment');
+  const confirmed=await screen.findByRole('region',{name:'Verified test confirmation'});
+  expect(confirmed).toHaveTextContent(reference);
+  expect(confirmed).toHaveTextContent('$85.00');
+  expect(api.payments).toHaveLength(1);
+  expect(api.fetcher.mock.calls.every(([url])=>!String(url).includes('bl5-'))).toBe(true);
 });
 
 it('resets Mobile address and sends no address for an authoritative Shop selection', async () => {

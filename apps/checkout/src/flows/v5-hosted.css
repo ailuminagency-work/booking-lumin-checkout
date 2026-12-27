@@ -1,0 +1,31 @@
+.checkout-root.v5-installed {background:linear-gradient(175deg,#f5f2ff,#ebe6f7);padding:clamp(10px,3.5vw,44px) clamp(10px,2vw,22px);align-items:start}
+.v5-installed > main {width:100%;min-width:0}
+.v5-installed .v5-live {--accent:var(--v5-ink);overflow-wrap:anywhere}
+.v5-installed .v5-live,
+.v5-installed .v5-live :where(form,section,fieldset,form > div:not([data-v5])) {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-content:start;
+  gap:var(--v5-gap);
+  min-width:0;
+}
+.v5-installed .v5-live :where(p,h1,h2,h3,ul,fieldset,form) {margin:0;min-width:0}
+.v5-installed .v5-live :where(p,li) {font-size:var(--v5-descriptionSize);line-height:var(--v5-line)}
+.v5-installed .v5-live fieldset {border:none;padding:0}
+.v5-installed .v5-live legend {padding:0;margin-bottom:7px;color:var(--v5-ink);font-weight:700}
+.v5-installed .v5-live .v5-form-name {font-size:var(--v5-descriptionSize);color:var(--v5-muted)}
+.v5-installed .v5-live [role=alert] {color:var(--v5-error);font-weight:600}
+.v5-installed .v5-live [role=status] {padding:9px 12px;border-radius:var(--v5-fieldRadius);background:var(--v5-tint)}
+.v5-installed .v5-live .guided-offer {gap:4px;display:grid}
+.v5-installed .v5-live label:not([data-v5]) {display:grid;gap:4px;min-width:0;font-size:var(--v5-labelSize);font-weight:600}
+.v5-installed .v5-live label:not([data-v5]):has(input[type=checkbox]) {display:flex;align-items:center;gap:8px;min-height:44px}
+.v5-installed .v5-live input[type=checkbox] {width:18px;height:18px;accent-color:var(--v5-ink)}
+.v5-installed .v5-live form .bl-controls {display:flex;gap:8px;flex-wrap:wrap}
+.v5-installed .v5-live .bl-controls [data-v5=button] {flex:1 1 120px}
+.v5-installed .v5-live [data-v5=slots] button {cursor:pointer}
+.v5-installed [data-v5=checkout] > div {
+  display:grid;
+  min-width:0;
+  align-content:start;
+  gap:var(--v5-gap);
+}

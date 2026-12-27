@@ -85,6 +85,10 @@ it('uses authenticated memberships and real catalog reads, and clears data on si
   expect(screen.getByText('Staging · Test data only')).toBeVisible();
   fireEvent.click(screen.getByRole('link',{name:'Booking Form'}));
   await screen.findByRole('heading',{name:'Booking Form'});
+  await screen.findByRole('tablist',{name:'Booking Form views'},{timeout:6000});
+  expect(screen.getByRole('tab',{name:'Design'})).toHaveAttribute('aria-selected','true');
+  expect(await screen.findByRole('heading',{name:'Live preview'})).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Form setup'}));
   const editor=await screen.findByRole('tablist',{name:'Booking Form workspace'},{timeout:6000});
   expect(editor).toBeVisible();
   expect(screen.getByRole('tab',{name:'Build'})).toHaveAttribute('aria-selected','true');
