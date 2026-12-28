@@ -84,12 +84,13 @@ export function splitCatalogText(text: string, { csv = false, size = ASSISTANT_L
 /**
  * The files as parts, in the order they were chosen. Short texts stay together, so that a price list and its opening hours
  * are read at once. The names of files are only for the owner: they can say something private, so the texts have numbers.
+ * What is `known` as read never comes together with what is not, or it would be read a second time.
  */
-export function catalogParts(files: readonly CatalogFileText[]): CatalogPart[] {
+export function catalogParts(files: readonly CatalogFileText[], known: ReadonlySet<string> = new Set()): CatalogPart[] {
   const parts: { label: string; text: string; of: string[] }[] = [];
   for (const { name, text, print } of files) {
     const own = splitCatalogText(text, { csv: /\.csv$/i.test(name) }), before = parts.at(-1);
-    if (own.length === 1 && before && before.text.length + text.length + 20 <= ASSISTANT_LIMITS.filePartCharacters) {
+    if (own.length === 1 && before && known.has(print) === before.of.every(piece => known.has(piece)) && before.text.length + text.length + 20 <= ASSISTANT_LIMITS.filePartCharacters) {
       before.text = (before.of.length > 1 ? "" : "File 1\n") + before.text + "\n\nFile " + (before.of.push(print)) + "\n" + text;
       before.label += ", " + name;
       continue;

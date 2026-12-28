@@ -1,27 +1,37 @@
-import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
 import { ASSISTANT_LIMITS, AssistantCatalogSource, filePartNote, quotedFromFile, type AssistantProposal, type AssistantTurn } from "@lumin/contracts";
 import { catalogParts, readCatalogFile, type CatalogPart } from "./catalog-files";
 import { linesWithoutCard } from "./left-out-lines";
+import { usePicture } from "./AssistantPicture";
 
+type FileName = { name: string; print: string };
 /**
  * Reviewed files and how far they are read. Each part goes with one question. It stays while the assistant has a question
  * about it, and the next one follows by itself. Only this page has the files.
  */
 export type Material = {
-  parts: CatalogPart[]; at: number;
+  /** `asked` is the last question it went along with. */
+  parts: (CatalogPart & { asked?: string })[]; at: number;
   /** The owner's words that began it. They are said again with each part. */
   words: string;
-  files: { name: string; print: string }[];
+  files: FileName[];
   /** The question that has this part, while it is not known how it ended. */
   turnId?: string;
+  /** Where the last part was asked. In another conversation nothing follows by itself. */
+  conversationId?: string;
   /** Sent as soon as the conversation is ready for it. */
   go?: boolean;
   why?: "question" | "stopped";
   finished?: boolean;
+  /** What is left of files that were being read before a reload and have not been chosen again. */
+  rest?: MaterialPlace;
 };
-/** What a reload leaves of it: which files they were and what comes next, never what is in them. `pieces` are those of each part up to the next one. */
-export type MaterialPlace = Pick<Material, "at" | "words" | "files" | "turnId"> & { total: number; pieces: string[][] };
-export const placeOf = ({ parts, files, at, words, turnId }: Material): MaterialPlace => ({ files, at, words, turnId, total: parts.length, pieces: parts.slice(0, at + 1).map(part => part.of) });
+/** What a reload leaves of it: which files they were, which pieces of them were read in which answer, and what comes next. Never what is in them. */
+export type MaterialPlace = Pick<Material, "words" | "files" | "turnId" | "conversationId"> & { total: number; read: { of: string[]; asked?: string }[]; next: string[] };
+export const placeOf = ({ parts, files, at, words, turnId, conversationId, rest }: Material): MaterialPlace => ({
+  files: [...files, ...rest?.files ?? []], words, turnId, conversationId, total: parts.length + (rest?.total ?? 0),
+  read: [...parts.slice(0, at).map(({ of, asked }) => ({ of, asked })), ...rest?.read ?? []], next: parts[at]?.of ?? [],
+});
 
 /** More parts than this follow only after the owner has pressed once more. */
 const MOST = ASSISTANT_LIMITS.fileParts * 5;
@@ -34,18 +44,31 @@ const moved = (material: Material, go: boolean): Material => {
 export const afterTurn = (material: Material, turn: AssistantTurn): Material => material.turnId !== turn.id ? material
   : isRead(turn) ? moved(material, (material.at + 1) % ASSISTANT_LIMITS.fileParts !== 0)
   : { ...material, turnId: undefined, go: false, why: turn.question ? "question" : "stopped" };
-/** Where to go on after a reload. An answer that came meanwhile counts. */
-export const placeAfterReload = (place: MaterialPlace, turns: readonly AssistantTurn[]): MaterialPlace | undefined => {
-  const at = place.at + (turns.some(turn => turn.id === place.turnId && isRead(turn)) ? 1 : 0);
-  return at < place.total ? { ...place, at } : undefined;
+/** Where to go on after a reload, once it is known how the answer to the last part ended. The same place while that is open. `all`: a question that is not among these turns never arrived. */
+export const placeAfterReload = (place: MaterialPlace, turns: readonly AssistantTurn[], all = false): MaterialPlace | undefined => {
+  const turn = place.turnId ? turns.find(({ id }) => id === place.turnId) : undefined;
+  if (turn ? turn.status === "running" : !all || !place.turnId) return place;
+  const known = { ...place, turnId: undefined, conversationId: undefined };
+  if (!turn || !isRead(turn)) return known;
+  return place.read.length + 1 < place.total ? { ...known, read: [...place.read, { of: place.next, asked: turn.id }], next: [] } : undefined;
 };
 /** What is in the storage of the browser can be anything. */
 export function readPlace(value: unknown): MaterialPlace | undefined {
-  const { at, total, words, files, turnId, pieces } = (value ?? {}) as Partial<Record<keyof MaterialPlace, unknown>>;
-  const known = Array.isArray(files) && files.length > 0 && files.every(file => typeof file?.name === "string" && typeof file.print === "string");
-  return known && Number.isInteger(at) && Number.isInteger(total) && (at as number) >= 0 && (at as number) < (total as number) && typeof words === "string" && (turnId === undefined || typeof turnId === "string")
-    && Array.isArray(pieces) && pieces.length === (at as number) + 1 && pieces.every(of => Array.isArray(of) && of.every(piece => typeof piece === "string"))
-    ? { at, total, words, turnId, pieces, files: files.map(({ name, print }) => ({ name, print })) } as MaterialPlace : undefined;
+  const { total, words, files, turnId, conversationId, read, next } = (value ?? {}) as Partial<Record<keyof MaterialPlace, unknown>>;
+  const texts = (list: unknown): list is string[] => Array.isArray(list) && list.every(item => typeof item === "string"), maybe = (id: unknown) => id === undefined || typeof id === "string";
+  return Array.isArray(files) && files.length > 0 && files.every(file => typeof file?.name === "string" && typeof file.print === "string")
+    && Array.isArray(read) && read.every(part => texts(part?.of) && maybe(part.asked)) && texts(next) && Number.isInteger(total) && read.length < (total as number)
+    && typeof words === "string" && maybe(turnId) && maybe(conversationId)
+    ? { total, words, turnId, conversationId, next, read: read.map(({ of, asked }) => ({ of, asked })), files: files.map(({ name, print }) => ({ name, print })) } as MaterialPlace : undefined;
+}
+/** The pieces of one file have its print and, when there are several, "2 of 5" behind it. */
+const isOf = (piece: string, print: string) => piece === print || piece.startsWith(print + ", ");
+/** What is still left of the files that were being read, without those that are chosen by now. */
+export function restOf(place: MaterialPlace, chosen: readonly FileName[]): MaterialPlace | undefined {
+  const pieces = place.read.flatMap(({ of }) => of), many = (print: string) => Number(/ of (\d+)$/.exec([...pieces, ...place.next].find(piece => isOf(piece, print)) ?? "")?.[1] ?? 1);
+  const files = place.files.filter(({ print }) => !chosen.some(file => file.print === print) && pieces.filter(piece => isOf(piece, print)).length < many(print));
+  const read = place.read.filter(({ of }) => of.some(piece => files.some(({ print }) => isOf(piece, print))));
+  return files.length ? { files, words: place.words, read, next: [], total: Math.max(read.length + 1, files.reduce((sum, { print }) => sum + many(print), 0)) } : undefined;
 }
 export const partNote = ({ parts, at }: Pick<Material, "parts" | "at">) => filePartNote(at + 1, parts.length);
 const partOf = ({ parts, at }: Pick<Material, "parts" | "at">) => parts.length > 1 ? "part " + (at + 1) + " of " + parts.length : "the file";
@@ -68,7 +91,7 @@ export function ReadingProgress({ material }: { material: Material }) {
 }
 
 /** Reviewed files that go with the next message. */
-export function AttachedFiles({ material, change, waiting }: { material: Material; change: (next: Material | undefined) => void; /** Cards that have to be decided on first. */ waiting: number }) {
+export function AttachedFiles({ material, change, waiting, stuck }: { material: Material; change: (next: Material | undefined) => void; /** Cards that have to be decided on first. */ waiting: number; /** The words are too long for this part. */ stuck: boolean }) {
   const { parts, at, why, words, go } = material, part = parts[at]!, many = parts.length > 1, begun = many && (at > 0 || !!words);
   return <div className="assistant-files" role="group" aria-label="Reviewed files">
     {many && <p><strong>{partOf(material).replace(/^p/, "P")}</strong> · <bdi dir="auto">{part.label}</bdi></p>}
@@ -76,7 +99,9 @@ export function AttachedFiles({ material, change, waiting }: { material: Materia
     {why === "question" ? <p>It goes along with your answer.</p>
       : why === "stopped" ? <p>This was not read to its end. What is on a card stays there.</p>
       : many && !begun && <p>Each part is a question of its own, with your words. The next one follows by itself.</p>}
-    {go && waiting > 0 && <p role="status">{waiting} cards wait for your decision. The next part follows when there are fewer.</p>}
+    {begun && !!words && <p>{why === "question" ? "The next parts go with" : "Goes with"} your words: <q dir="auto">{words.length > 200 ? words.slice(0, 200) + "…" : words}</q>{!go && why !== "question" && " Write others and send them to change that."}</p>}
+    {stuck ? <p role="alert">Your words are too long to go along with this part. Write shorter ones and send them with it.</p>
+      : go && waiting > 0 && <p role="status">{waiting} cards wait for your decision. The next part follows when there are fewer.</p>}
     {many ? <details><summary>Show this part</summary><ReferencePreview source={part.source} /></details> : <ReferencePreview source={part.source} />}
     {why === "stopped" && words && <button type="button" onClick={() => change({ ...material, go: true, why: undefined })}>Read {partOf(material)} again</button>}
     {begun && !go && (why ? at + 1 < parts.length && <button type="button" onClick={() => change(moved(material, true))}>Go on with part {at + 2} of {parts.length}</button>
@@ -86,12 +111,13 @@ export function AttachedFiles({ material, change, waiting }: { material: Materia
   </div>;
 }
 
-/** After the last part: what a script finds on no card. */
-export function ReadFiles({ material, cards, ask, close }: { material: Material; cards: readonly AssistantProposal[]; ask: (words: string) => void; close: () => void }) {
-  const lines = linesWithoutCard(material.parts, cards), shown = lines.slice(0, 20);
-  if (material.parts.length < 2 && !lines.length) return null;
+/** After the last part: what a script finds on no card. It only compares the parts whose answers and cards are on the page. */
+export function ReadFiles({ material: { parts }, turns, cards, ask, close }: { material: Material; turns: readonly AssistantTurn[]; cards: readonly AssistantProposal[]; ask: (words: string) => void; close: () => void }) {
+  const compared = useMemo(() => parts.filter(({ asked }) => turns.some(({ id }) => id === asked)), [parts, turns]);
+  const lines = useMemo(() => linesWithoutCard(compared, cards), [compared, cards]), shown = lines.slice(0, 20);
+  if (!compared.length || parts.length < 2 && !lines.length) return null;
   return <div className="assistant-files" role="group" aria-label="Files that are read">
-    <p role="status">{material.parts.length > 1 ? "All " + material.parts.length + " parts are read." : "The file is read."}</p>
+    <p role="status">{parts.length > 1 ? "All " + parts.length + " parts are read." : "The file is read."}{compared.length < parts.length && " " + (parts.length - compared.length) + " of them in another conversation or further back, so their rows are not compared here."}</p>
     {!!lines.length && <details>
       <summary>{lines.length === 1 ? "1 line of it is on no card" : lines.length + " lines of it are on no card"}</summary>
       <p>They can be notes, or things you already have. Ask about them if something is missing.</p>
@@ -114,32 +140,39 @@ export function useOpenedFiles() {
     version.current++;
     setParts([]); setFiles([]); setProblem(""); setNotes([]); setReading(""); setOpening(false);
   }
-  async function review(chosen: readonly File[], image: boolean) {
+  /** A file whose parts are all left out makes room for another one. */
+  const held = files.filter(({ print }) => parts.some(({ of }) => of.some(piece => isOf(piece, print))));
+  /** `known` are the pieces that were read before a reload. */
+  async function review(chosen: readonly File[], image: boolean, known?: ReadonlySet<string>) {
     const serial = ++version.current, here = () => serial === version.current, printOf = ({ name, size, lastModified }: File) => [name, size, lastModified].join(":");
     setProblem(""); setOpening(true);
     try {
-      if (files.length + chosen.length > ASSISTANT_LIMITS.files) throw new Error("Choose up to " + ASSISTANT_LIMITS.files + " files at once.");
-      const added: CatalogPart[] = [], read: Awaited<ReturnType<typeof readCatalogFile>>[] = [], said: string[] = [];
+      if (held.length + chosen.length > ASSISTANT_LIMITS.files) throw new Error("Choose up to " + ASSISTANT_LIMITS.files + " files at once.");
+      const added: CatalogPart[] = [], read: Awaited<ReturnType<typeof readCatalogFile>>[] = [], said: string[] = [], pictures: FileName[] = [], have = new Set(held.map(({ print }) => print));
+      const twice = ({ name }: File, print: string) => { if (!have.has(print)) { have.add(print); return false; } said.push(name + " is here already."); return true; };
       for (const [index, file] of chosen.entries()) {
         if (chosen.length > 1) setReading("Opening file " + (index + 1) + " of " + chosen.length + "…");
         else if (/\.(?:docx|pdf)$/i.test(file.name)) setReading("Opening the file…");
         const which = (error: unknown) => new Error((chosen.length > 1 ? file.name + ": " : "") + (error as Error).message);
         if (image) {
+          if (twice(file, printOf(file))) continue;
           const { preparePhoto } = await import("./JourneyAppearanceEditor");
           const photo = await preparePhoto(file).catch(() => { throw which(new Error("Choose a readable JPG, PNG or WebP image up to 8 MB. Try a smaller image if needed.")); });
+          pictures.push({ name: file.name, print: printOf(file) });
           added.push({ label: file.name, of: [printOf(file)], source: { kind: "image", src: photo.src } });
         } else {
           const text = await readCatalogFile(file).catch(error => { throw which(error); });
+          if (twice(file, text.print)) continue;
           read.push(text);
           if (text.note) said.push((chosen.length > 1 ? file.name + ": " : "") + text.note);
         }
         if (!here()) return;
       }
-      added.push(...catalogParts(read));
+      added.push(...catalogParts(read, known));
       if (parts.length + added.length > MOST) throw new Error("This list is too long to be read at once. Choose a file that only has your services.");
       setParts(old => [...old, ...added.map(part => ({ ...part, id: ++ids.current }))]);
-      setFiles(old => [...old, ...image ? chosen.map(file => ({ name: file.name, print: printOf(file) })) : read.map(({ name, print }) => ({ name, print }))]);
-      setNotes(old => [...old, ...said]);
+      setFiles(old => [...old, ...pictures, ...read.map(({ name, print }) => ({ name, print }))]);
+      setNotes(old => [...new Set([...old, ...said])]);
     } catch (error) {
       if (!here()) return;
       setProblem((error as Error).message);
@@ -148,17 +181,39 @@ export function useOpenedFiles() {
   }
   const edit = (id: number, text: string) => setParts(old => old.map(part => part.id === id ? { ...part, source: { kind: "text", text } } : part));
   const drop = (id: number) => { if (parts.length === 1) reset(); else setParts(old => old.filter(part => part.id !== id)); };
-  return { parts, files, problem, notes, reading, opening, unfolded, unfold, review, edit, drop, reset };
+  return { parts, files, held, problem, notes, reading, opening, unfolded, unfold, review, edit, drop, reset };
 }
-export function CatalogFile({ question, attach, opened, resume, forget }: {
-  question: string; attach: (material: Pick<Material, "parts" | "files" | "at" | "words">) => void; opened: ReturnType<typeof useOpenedFiles>;
+/**
+ * What the owner has chosen and not sent yet: files that are looked at or read part by part, and a picture for the library.
+ * It outlives a change of conversation. Of the files a reload leaves only the place.
+ */
+export function useAtHand(draft: { files?: MaterialPlace }) {
+  const [material, setMaterial] = useState<Material>(), [left, setLeft] = useState(draft.files), opened = useOpenedFiles();
+  const saved = useRef<(name: string) => void>(), picture = usePicture(name => saved.current?.(name));
+  const settle = (place?: MaterialPlace) => { draft.files = place; setLeft(place); };
+  useEffect(() => {
+    if (!material) return;
+    draft.files = !material.finished && material.words ? placeOf(material) : material.rest;
+    setLeft(material.finished ? material.rest : undefined);
+  }, [material]);
+  return { material, setMaterial, left, settle, opened, picture, saved,
+    remove() { settle(material?.rest); setMaterial(undefined); },
+    /** How the answer ended can never be known when its conversation is gone. */
+    deleted(id: string) {
+      setMaterial(old => old?.conversationId === id ? { ...old, turnId: undefined, conversationId: undefined, go: false, why: old.turnId || old.why ? "stopped" : undefined } : old);
+      if (left?.conversationId === id) settle({ ...left, turnId: undefined, conversationId: undefined });
+    } };
+}
+export type AtHand = ReturnType<typeof useAtHand>;
+export function CatalogFile({ question, attach, opened, resume, forget, openOther }: {
+  question: string; attach: (material: Material) => void; opened: ReturnType<typeof useOpenedFiles>;
   /** Files that were being read before a reload. */
-  resume?: MaterialPlace; forget: () => void;
+  resume?: MaterialPlace; forget: () => void; openOther: (conversationId: string) => void;
 }) {
-  const { parts, files, problem, notes, reading, opening, unfolded, unfold, review, edit, drop, reset } = opened;
+  const { parts, files, held, problem, notes, reading, opening, unfolded, unfold, review, edit, drop, reset } = opened;
   // Where to go on follows from what was read, not from its number: the same files can be chosen together this time, or without a part.
-  const known = new Set(resume?.pieces.slice(0, resume.at).flat()), before = parts.filter(part => part.of.every(piece => known.has(piece)));
-  const again = !!resume && (before.length > 0 || files.length === resume.files.length && files.every(file => resume.files.some(({ print }) => print === file.print)));
+  const known = new Map(resume?.read.flatMap(({ of, asked }) => of.map(piece => [piece, asked] as const))), before = parts.filter(part => part.of.every(piece => known.has(piece)));
+  const rest = resume && restOf(resume, files), again = !!resume && files.some(file => resume.files.some(({ print }) => print === file.print));
   const from = before.length, left = parts.filter(part => !before.includes(part)), many = parts.length > 1;
   const tooLong = left.some(({ source }) => source.kind === "text" && source.text.length + question.length + (many ? 60 : 0) + 2 > ASSISTANT_LIMITS.message);
   const valid = left.length > 0 && left.every(({ source }) => AssistantCatalogSource.safeParse(source).success), blank = left.some(({ source }) => source.kind === "text" && !source.text.trim());
@@ -167,14 +222,16 @@ export function CatalogFile({ question, attach, opened, resume, forget }: {
   const chose = (image: boolean) => (event: ChangeEvent<HTMLInputElement>) => {
     const chosen = [...event.currentTarget.files ?? []];
     event.currentTarget.value = "";
-    if (chosen.length && !opening) void review(chosen, image);
+    if (chosen.length && !opening) void review(chosen, image, new Set(known.keys()));
   };
   const editor = ({ id, source }: Draft, label: string) => source.kind === "text"
     ? <label>{label}<textarea dir="auto" value={source.text} onChange={event => edit(id, event.target.value)} /></label> : <ReferencePreview source={source} />;
   return <details open={unfolded || !!resume} onToggle={event => unfold(event.currentTarget.open)}>
     <summary>Add service or package details from a file</summary>
-    {resume && !parts.length && <p role="status">Part {resume.at + 1} of {resume.total} is next: <bdi dir="auto">{resume.files.map(({ name }) => name).join(", ")}</bdi>. Files are never kept, so choose the same {resume.files.length > 1 ? "files" : "file"} again to go on there.{" "}
+    {resume && !parts.length && <p role="status">{resume.total > 1 ? "Part " + (resume.read.length + 1) + " of " + resume.total + " is next: " : "Not read yet: "}<bdi dir="auto">{resume.files.map(({ name }) => name).join(", ")}</bdi>. Files are never kept, so choose the same {resume.files.length > 1 ? "files" : "file"} again to go on there. What you changed in them or left out has to be changed again.{" "}
+      {resume.turnId && resume.conversationId && <>This part was asked in another conversation. <button type="button" onClick={() => openOther(resume.conversationId!)}>Open it</button>{" "}</>}
       <button type="button" onClick={forget}>Forget it</button></p>}
+    {again && rest && !!parts.length && <p role="status">Not chosen again: <bdi dir="auto">{rest.files.map(({ name }) => name).join(", ")}</bdi>. {rest.files.length > 1 ? "They were" : "It was"} not read to the end. Choose {rest.files.length > 1 ? "them" : "it"} as well, or go on without {rest.files.length > 1 ? "them" : "it"} and come back to {rest.files.length > 1 ? "them" : "it"} later.</p>}
     <p>Remove private details first. Send shares the reviewed file with the AI provider for this question. Your conversation and proposals can include details from it. You approve changes separately.</p>
     <label>Service list (.txt, .md, .csv, .docx or .pdf)<input type="file" multiple accept=".txt,.md,.csv,.docx,.pdf" {...wait} onChange={chose(false)} /></label>
     <label>Service image (JPG, PNG or WebP)<input type="file" multiple accept="image/jpeg,image/png,image/webp" {...wait} onChange={chose(true)} /></label>
@@ -195,7 +252,7 @@ export function CatalogFile({ question, attach, opened, resume, forget }: {
       {tooLong ? <p role="alert">Shorten your question or file to fit {ASSISTANT_LIMITS.message} characters in total.</p>
         : left.length > 0 && !valid && <p role="alert">{!blank ? "This text has characters that cannot be added. Write it again without them." : many ? "Write something in every part, or leave it out." : "There is nothing to add. Write something, or discard the file."}</p>}
       {!left.length ? <button type="button" onClick={forget}>Read {many ? "all of it" : "it"} again</button>
-        : <button type="button" disabled={tooLong || !valid || opening} onClick={() => { attach({ parts: [...before, ...left].map(({ label, source, of }) => ({ label, source, of })), files, at: from, words: again ? resume.words : "" }); reset(); }}>
+        : <button type="button" disabled={tooLong || !valid || opening} onClick={() => { attach({ parts: [...before, ...left].map(({ label, source, of }) => ({ label, source, of, asked: known.get(of[0]!) })), files: held, at: from, words: again ? resume.words : "", rest }); reset(); }}>
           Add reviewed {many ? left.length + (left.length === 1 ? " part" : " parts") : left[0]!.source.kind} to question</button>}
       <button type="button" onClick={reset}>{many ? "Discard files" : "Discard file"}</button>
     </>}

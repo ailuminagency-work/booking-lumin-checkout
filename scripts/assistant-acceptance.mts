@@ -243,6 +243,13 @@ await withWaveOneDatabase(async(pool,postgres)=>{
         work.script.push(every,say('Part one is ready.'),new ModelProblem('unavailable'));
         await ask(root,'Add our offices','act',owner);
         await root.getByText('This was not read to its end.',{exact:false}).waitFor({timeout:30000});
+        // Another conversation takes nothing away, and nothing goes along with it by itself.
+        const questions=async()=>(await pool.query('select count(*)::int as n from lumin.assistant_turns where tenant_id=$1',[owner.tenant])).rows[0].n,before=await questions();
+        await root.getByRole('button',{name:'New conversation'}).click();
+        await root.getByText('Ask about your business or prepare a change.',{exact:false}).waitFor();
+        await root.getByRole('group',{name:'Reviewed files'}).getByText('Part 2 of 2').first().waitFor();
+        await page.waitForTimeout(300);
+        assert.equal(await questions(),before);
         await page.reload();
         root=panel(page);
         await answered(root);
@@ -260,7 +267,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
         assert.deepEqual((await saved()).filter(name=>name.startsWith('Office')),long.map(row=>row.split(';')).map(([name,price,time])=>[name,price,time!.split(' ')[0]].join(' ')).sort(),'every row once');
         const kept=(await pool.query("select count(*)::int as n from lumin.assistant_messages where tenant_id=$1 and (content::text like '%untrustedCatalogText%' or content::text like '%Mrs Miller%')",[owner.tenant])).rows[0].n;
         assert.equal(kept,0,'no file is kept in a conversation');
-        pass('A list of 76 rows is read in parts. After a failure and a reload it goes on with the next part, and every row is saved exactly once');
+        pass('A list of 76 rows is read in parts. After a failure, in another conversation and after a reload it is still there and goes on with the next part, and every row is saved exactly once');
         await page.context().close();
       }finally{work.model.kind='simulated';}
     }

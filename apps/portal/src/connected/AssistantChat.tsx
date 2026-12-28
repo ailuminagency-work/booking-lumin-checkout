@@ -1,7 +1,7 @@
-import {Fragment,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
-import {AssistantPictures} from './AssistantDestinations';
+import {Fragment,useEffect,useRef,useState,type ReactNode} from 'react';
 import {ProposalCard} from './AssistantProposalCard';
-import {AttachedFiles,CatalogFile,ReadFiles,ReadingProgress,ReferencePreview,afterTurn,partNote,placeAfterReload,placeOf,useOpenedFiles,type Material,type MaterialPlace} from './AssistantFiles';
+import {AttachedFiles,CatalogFile,ReadFiles,ReadingProgress,ReferencePreview,afterTurn,partNote,placeAfterReload,type AtHand,type Material} from './AssistantFiles';
+import {LibraryPicture} from './AssistantPicture';
 import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,type AssistantPlace,type StartAssistantTurn,type AssistantOverview,assistantReplyBlocks,type AssistantDecision,type AssistantProposal,type AssistantReplySpan,type AssistantTurn,type AssistantTurnInput} from '@lumin/contracts';
 import {mergeById,type AssistantClient,type AssistantError,type FollowOptions,type LiveTurn} from '@lumin/runtime-client';
 
@@ -9,30 +9,39 @@ export type PendingQuestion=StartAssistantTurn&{requiresFile?:true};
 type Props={
   assistant:AssistantClient;tenant:string;id?:string;changed:()=>void;overview:AssistantOverview;
   refresh:number;pending?:PendingQuestion;remember:(question:StartAssistantTurn)=>void;resolve:(turnId:string)=>void;
-  draft:{current:string;files?:MaterialPlace};onPanel:(name:'notes'|'messages')=>void;
+  draft:{current:string};onPanel:(name:'notes'|'messages')=>void;
+  /** Files and a picture that are chosen and not sent yet. They stay when another conversation is opened. */
+  atHand:AtHand;openOther:(conversationId:string)=>void;
   /** The page and record that go with the next question, what is said about them above the field, and questions to begin with. */
   place?:AssistantPlace;about?:ReactNode;hints?:string[];
   applied?:()=>void;
 };
-export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh,pending,remember,resolve,place,about,hints,applied}:Props){
-  // Files that were being read before a reload go on where proposals are written.
-  const [mode,setMode]=useState<'act'|'explain'>(()=>draft.files?'act':'explain');
+export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh,pending,remember,resolve,place,about,hints,applied,atHand,openOther}:Props){
+  const {material,setMaterial,left,settle,opened,picture}=atHand,reviewing=opened.opening||opened.parts.length>0;
+  // Files and pictures go on where proposals are written.
+  const [mode,setMode]=useState<'act'|'explain'>(()=>left||material&&!material.finished||reviewing||picture?.src?'act':'explain');
   const [earlier,setEarlier]=useState(false),[reading,setReading]=useState(false);
   const [loaded,setLoaded]=useState(!id),[stopping,setStopping]=useState(false);
   const [turns,setTurns]=useState<AssistantTurn[]>([]),[cards,setCards]=useState<AssistantProposal[]>([]),[link,setLink]=useState<LiveTurn['link']|null>(null);
   const [text,setText]=useState(()=>draft.current),[said,setSaid]=useState<string>(),[error,setError]=useState<AssistantError|null>(null);
   const [lost,setLost]=useState<PendingQuestion|null>(null),[deciding,setDeciding]=useState(false),[full,setFull]=useState(false),page=useRef(new AbortController());
-  const [material,setMaterial]=useState<Material>(),[left,setLeft]=useState(draft.files),opened=useOpenedFiles(),reviewing=opened.opening||opened.parts.length>0;
   const catalogAllowed=overview.status==='ready'&&overview.connections.model==='connected'&&overview.capabilities.some(c=>c.area==='catalog'&&c.change);
-  // Which files these are and how far they are read outlives a reload. What is in them does not.
-  useEffect(()=>{
-    if(!material)return;
-    draft.files=material.finished||!material.words?undefined:placeOf(material);
-    setLeft(undefined);
-  },[material]);
-  const part=material&&!material.finished?material.parts[material.at]:undefined,goes=mode==='act'?part:undefined,sent=material?.turnId&&turns.find(({id})=>id===material.turnId);
-  useEffect(()=>{if(sent&&sent.status!=='running'&&!link)setMaterial(old=>old&&afterTurn(old,sent));},[sent,link]);
   const last=turns.at(-1),running=last?.status==='running',conversationId=last?.conversationId??id??lost?.conversationId,waiting=cards.filter(({status})=>status==='waiting').length;
+  // A part that was asked in another conversation has its answer there, and nothing follows by itself here. A new one is known by its first question before it answers.
+  const begins=useRef<string>(),here=!material?.conversationId||[conversationId,begins.current].includes(material.conversationId),away=!!material?.turnId&&!here,asks=here&&material?.why==='question';
+  const part=material&&!material.finished?material.parts[material.at]:undefined,goes=mode==='act'&&!away?part:undefined,sent=material?.turnId&&turns.find(({id})=>id===material.turnId);
+  useEffect(()=>{if(sent&&sent.status!=='running'&&!link)setMaterial(old=>old&&afterTurn(old,sent));},[sent,link]);
+  // The last part before a reload counts as soon as it is known how its answer ended, here or in the conversation it was asked in.
+  // A question that is not there never arrived, unless that is just what the owner has to decide about.
+  const arrived=(turns:readonly AssistantTurn[],all:boolean)=>{const next=left&&placeAfterReload(left,turns,all&&pending?.turnId!==left.turnId);if(next!==left)settle(next);};
+  useEffect(()=>arrived(turns,loaded&&!earlier&&left?.conversationId===conversationId),[turns,left,loaded,earlier,pending]);
+  useEffect(()=>{
+    if(!loaded||!left?.turnId||!left.conversationId||left.conversationId===conversationId)return;
+    let shown=true;
+    void assistant.conversation(tenant,left.conversationId).then(({turns,hasEarlier})=>{if(shown)arrived(turns,!hasEarlier);},
+      (error:AssistantError)=>{/* It stays where it was, unless that is gone. */if(shown&&error.reason==='NOT_FOUND')arrived([],true);});
+    return ()=>{shown=false;};
+  },[loaded,left?.turnId]);
   const onChange=(live:LiveTurn)=>{
     if(live.link==='live')resolve(live.turn.id);
     setTurns(old=>mergeById(old,[live.turn]));setCards(old=>mergeById(old,live.proposals));setLoaded(true);setLink(live.link);setFull(live.conversation.state==='full');};
@@ -63,7 +72,7 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     setTurns(old=>old.filter(turn=>turn.id!==question.turnId));
     const words=typed.current?.turnId===question.turnId?typed.current.text:asked;
     if(words)write(words);
-    setMaterial(old=>old?.turnId===question.turnId?{...old,turnId:undefined}:old);
+    setMaterial(old=>old?.turnId===question.turnId?{...old,turnId:undefined,conversationId:undefined}:old);
   }
   /** Continue sends no text, so what is in the field stays there. */
   const send=(question:StartAssistantTurn)=>{
@@ -81,10 +90,12 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     askWith(input,input.kind==='message'?input.text:null);
   };
   function askWith(input:AssistantTurnInput,own:string|null){
-    const turnId=crypto.randomUUID(),files=goes&&catalogAllowed&&input.kind==='message'?material:undefined;
+    const turnId=crypto.randomUUID(),to=conversationId??crypto.randomUUID(),files=goes&&catalogAllowed&&input.kind==='message'?material:undefined;
     typed.current={turnId,text:own};
-    if(files&&input.kind==='message')setMaterial({...files,turnId,go:false,why:undefined,words:files.words||input.text});
-    send({mode,input:files&&input.kind==='message'?{...input,text:input.text+partNote(files)}:input,conversationId:conversationId??crypto.randomUUID(),turnId,
+    begins.current=to;
+    if(files&&input.kind==='message')setMaterial({...files,turnId,conversationId:to,go:false,why:undefined,words:own===null||aside?files.words||input.text:input.text,
+      parts:files.parts.map((item,n)=>n===files.at?{...item,asked:turnId}:item)});
+    send({mode,input:files&&input.kind==='message'?{...input,text:input.text+partNote(files)}:input,conversationId:to,turnId,
       ...(place&&input.kind==='message'?{place}:{}),
       ...(files?{catalogSource:goes!.source}:{})});
   }
@@ -94,10 +105,15 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
       const check=pending?.conversationId===conversationId?pending:undefined;
       setLink('reconnecting');setLoaded(false);setCards([]);setEarlier(false);
       // A first question that has not arrived leaves no conversation behind.
-      const found=await assistant.conversation(tenant,conversationId).catch((error:AssistantError)=>{if((id&&!check)||error.reason!=='NOT_FOUND')throw error;return null;});
+      const found=await assistant.conversation(tenant,conversationId).catch((error:AssistantError)=>{
+        if(error.reason!=='NOT_FOUND')throw error;
+        // Deleted in another window.
+        if(!check)atHand.deleted(conversationId);
+        if(id&&!check)throw error;
+        return null;
+      });
       if(options.signal.aborted)return;
       const turns=found?.turns??[],open=turns.find(turn=>turn.status==='running');
-      setLeft(old=>old&&placeAfterReload(old,turns));
       setLoaded(true);setEarlier(!!found?.hasEarlier);setTurns(turns);setCards(found?.proposals??[]);setFull(found?.conversation.state==='full');setLost(null);
       if(check){
         if(turns.some(turn=>turn.id===check.turnId))resolve(check.turnId);
@@ -150,20 +166,32 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
   const approveAll=()=>press(async()=>(await assistant.approveAll(tenant,cards,onDecision)).at(-1)?.message);
 
   const ready=!pending&&overview.status==='ready'&&loaded&&!lost&&!link&&!running&&!deciding&&!full;
-  const withFile=(words:string)=>words.length+(goes?partNote(material!).length+(goes.source.kind==='text'?goes.source.text.length+2:0):0);
-  const tooLong=withFile(text)>ASSISTANT_LIMITS.message;
+  const withPart=(words:string,at:number)=>{const {source}=material!.parts[at]!;return words.length+partNote({parts:material!.parts,at}).length+(source.kind==='text'?source.text.length+2:0);};
+  const stuck=!!goes&&!!material!.go&&here&&withPart(material!.words,material!.at)>ASSISTANT_LIMITS.message;
+  // An answer to a question, and a word in between while the next part waits, are not what the later parts go with.
+  const aside=asks||!!material?.go&&here&&!stuck;
+  const tooLong=(goes?Math.max(...material!.parts.map((_,at)=>at<material!.at||aside&&at>material!.at?0:withPart(text,at))):text.length)>ASSISTANT_LIMITS.message;
   // Files only go along where proposals are written. A question that only wants an explanation leaves them where they are.
   const canSend=ready&&!!text.trim()&&!tooLong&&!(mode==='act'&&reviewing)&&(!goes||catalogAllowed);
   // One part can need several cards, and only so many may wait.
   const tooMany=waiting>ASSISTANT_LIMITS.waitingProposals-10;
-  const goesOn=!!goes&&!!material!.go&&ready&&catalogAllowed&&!tooMany&&withFile(material!.words)<=ASSISTANT_LIMITS.message;
+  const goesOn=!!goes&&!!material!.go&&here&&ready&&catalogAllowed&&!tooMany&&!stuck;
   // What lets a part go, lets it go once. The page can be drawn again before it knows that the part has gone.
   const gone=useRef<Material>();
   useEffect(()=>{if(goesOn&&gone.current!==material){gone.current=material;ask('next part');}},[goesOn]);
   const writable=loaded&&!lost&&!running&&!link&&!full,field=useRef<HTMLTextAreaElement>(null);
-  const picture=usePicture(name=>{if(!draft.current.trim())write('Use "'+name+'" as the cover of ');field.current?.focus();});
-  // Just opened beside a page: go on to the question once it can be written, unless the owner is somewhere else by then.
-  useEffect(()=>{if(writable&&document.activeElement?.hasAttribute('data-assistant-panel'))field.current?.focus({preventScroll:true});},[writable]);
+  /** The keyboard is nowhere, or only at the panel itself. An owner who types somewhere else by now goes on there. */
+  const free=(element=document.activeElement)=>!element||element===document.body||element.hasAttribute('data-assistant-panel');
+  atHand.saved.current=name=>{
+    if(!draft.current.trim())write('Use "'+name+'" as the cover of ');
+    if(free()||document.activeElement!.closest('[data-picture]'))field.current?.focus();
+  };
+  // Just opened beside a page, or asked something: go on to the question once it can be written.
+  useEffect(()=>{
+    if(!writable||!free())return;
+    if(document.activeElement?.hasAttribute('data-assistant-panel'))field.current?.focus({preventScroll:true});
+    else if(last?.question)field.current?.focus();
+  },[writable]);
   const show=(card:AssistantProposal)=><ProposalCard key={card.id} card={card} busy={deciding||reading} onPanel={onPanel} timezone={overview.business.timezone} now={overview.now} decide={decision=>decide(card,decision)}
     again={ready&&['stale','failed'].includes(card.status)&&card.decidedAt!>(last?.startedAt??'')&&assistant.mayContinue(turns,[card])?()=>ask({kind:'continue'}):undefined}/>;
   return <>
@@ -182,7 +210,7 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     <Announced turn={last} waiting={waiting}/>
     {error&&<p role="alert">{error.message}</p>}
     {link==='sending'?<p role="status">Sending …</p>:link==='reconnecting'&&<p role="status">Connecting …</p>}
-    {material?.turnId&&!lost&&(running||link)&&<ReadingProgress material={material}/>}
+    {material?.turnId&&here&&!lost&&(running||link)&&<ReadingProgress material={material}/>}
     {running&&link&&<button data-answering="" disabled={stopping||last.stopRequested} onClick={()=>{setStopping(true);void assistant.stop(tenant,last.id).catch(setError).finally(()=>setStopping(false));}}>{stopping||last.stopRequested?'Stopping …':'Stop'}</button>}
     {!link&&loaded&&lost&&<>
       <p role="status">{lost.requiresFile?'Delivery is uncertain. The file was not saved. Check the conversation before dismissing this request and attaching the file again.':'Delivery is uncertain. Check the conversation or retry the same request.'}</p>
@@ -193,9 +221,9 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     </>}
     {pending&&!lost&&!link&&loaded&&pending.conversationId!==conversationId&&<p role="status">Check the pending question before sending another one.</p>}
     {!link&&conversationId&&(error||running)&&<button onClick={load}>Load again</button>}
-    {ready&&!(part&&material!.words&&last?.mode==='act')&&assistant.mayContinue(turns,cards)&&<button onClick={()=>ask({kind:'continue'})}>{last!.status==='failed'?'Try again':'Continue'}</button>}
+    {ready&&!(part&&here&&material!.words&&last?.mode==='act')&&assistant.mayContinue(turns,cards)&&<button onClick={()=>ask({kind:'continue'})}>{last!.status==='failed'?'Try again':'Continue'}</button>}
     {full&&<p>This conversation is full. Start a new one to carry on.</p>}
-    {ready&&material?.finished&&<ReadFiles material={material} cards={cards} ask={words=>{setMaterial(undefined);write(words);field.current?.focus();}} close={()=>setMaterial(undefined)}/>}
+    {ready&&material?.finished&&<ReadFiles material={material} turns={turns} cards={cards} ask={words=>{atHand.remove();write(words);field.current?.focus();}} close={atHand.remove}/>}
     {writable&&about}
     {ready&&!text&&!part&&!reviewing&&!!hints?.length&&<div className="assistant-hints" role="group" aria-label="Questions to begin with">{hints.map(hint=>
       <button type="button" key={hint} onClick={()=>{setMode(hint.endsWith('?')?'explain':'act');write(hint);field.current?.focus();}}>{hint}</button>)}</div>}
@@ -203,14 +231,16 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
       <label>Mode<select value={mode} onChange={event=>setMode(event.target.value==='act'?'act':'explain')}>
         <option value="explain">{ASSISTANT_CONTROLS.explain}</option><option value="act">{ASSISTANT_CONTROLS.act}</option>
       </select></label>
-      {goes?<AttachedFiles material={material!} waiting={tooMany?waiting:0} change={next=>{if(!next)draft.files=undefined;setMaterial(next);}}/>
+      {goes?<AttachedFiles material={here?material!:{...material!,go:false,why:material!.why&&'stopped'}} waiting={tooMany?waiting:0} stuck={stuck} change={next=>next?setMaterial({...next,conversationId}):atHand.remove()}/>
+        :away?<div className="assistant-files" role="group" aria-label="Reviewed files"><p>Part {material!.at+1} of {material!.parts.length} of your files was asked in another conversation. Its answer is there.</p>
+          <button type="button" onClick={()=>openOther(material!.conversationId!)}>Open it to go on</button> <button type="button" onClick={atHand.remove}>Remove files</button></div>
         :mode==='act'?null:part||reviewing?<p role="status">Your {part?'reviewed ':''}files are still here. This question goes without them. Choose {ASSISTANT_CONTROLS.act} to go on with them.</p>
         :catalogAllowed&&<small>Choose {ASSISTANT_CONTROLS.act} to propose services or packages from your description, text file or image.</small>}
       {goes&&!catalogAllowed&&overview.status==='ready'&&<p role="alert">Files cannot be read at the moment. Remove them to send your question without them.</p>}
-      {mode==='act'&&catalogAllowed&&!part&&<CatalogFile question={text} opened={opened} resume={left} forget={()=>{draft.files=undefined;setLeft(undefined);}} attach={setMaterial}/>}
+      {mode==='act'&&catalogAllowed&&!part&&<CatalogFile question={text} opened={opened} resume={left} forget={()=>settle(undefined)} attach={(files:Material)=>setMaterial(files)} openOther={openOther}/>}
       {mode==='act'&&overview.status==='ready'&&picture&&<LibraryPicture picture={picture}/>}
-      <label>Question<textarea ref={field} dir="auto" autoFocus={last?.question} value={text} onChange={event=>write(event.target.value)}/></label>
-      {tooLong&&<p role="alert">Use up to {ASSISTANT_LIMITS.message} characters{goes?' including the file':''}.</p>}
+      <label>Question<textarea ref={field} dir="auto" value={text} onChange={event=>write(event.target.value)}/></label>
+      {tooLong&&<p role="alert">Use up to {ASSISTANT_LIMITS.message} characters{!goes?'':aside||material!.parts.length-material!.at<2?' including the file':' including the longest part of your files, because your words go with each of them'}.</p>}
       <button disabled={!canSend}>Send</button>
     </form>}
   </>;
@@ -233,53 +263,6 @@ function Announced({turn,waiting}:{turn?:AssistantTurn;waiting:number}){
     turn.status!=='completed'?'The answer has ended.':'The answer is there.'+(waiting?' '+waiting+(waiting===1?' proposal waits':' proposals wait')+' for your decision.':'')}</p>;
 }
 
-/** A new picture for the media library, until it is saved there. Its place on the page comes and goes with the question field, it stays. */
-function usePicture(saved:(name:string)=>void){
-  const library=useContext(AssistantPictures),serial=useRef(0);
-  const [src,setSrc]=useState<string>(),[name,setName]=useState(''),[state,setState]=useState<'saving'|'saved'>(),[problem,setProblem]=useState(''),[unfolded,unfold]=useState(false);
-  useEffect(()=>()=>{serial.current++;},[]);
-  function clear(){serial.current++;setSrc(undefined);setState(undefined);setProblem('');}
-  async function choose(file:File){
-    clear();
-    const run=serial.current;
-    try{
-      const {preparePhoto}=await import('./JourneyAppearanceEditor'),photo=await preparePhoto(file);
-      if(run===serial.current)setSrc(photo.src);
-    }catch{if(run===serial.current)setProblem('Choose a readable JPG, PNG or WebP image up to 8 MB. Try a smaller image if needed.');}
-  }
-  async function save(){
-    const run=serial.current,description=name.trim();
-    if(!src||!description||state==='saving')return;
-    setState('saving');setProblem('');
-    try{
-      await library!.add(src,description);
-      if(run!==serial.current)return;
-      setSrc(undefined);setState('saved');saved(description);
-    }catch(error){if(run===serial.current){setState(undefined);setProblem((error as Error).message);}}
-  }
-  return library&&{src,name,state,problem,unfolded,unfold,setName,choose,save,clear};
-}
-/** It goes to the business's own storage and never to the AI provider, which only reads the description. */
-function LibraryPicture({picture:{src,name,state,problem,unfolded,unfold,setName,choose,save,clear}}:{picture:NonNullable<ReturnType<typeof usePicture>>}){
-  return <details open={unfolded} onToggle={event=>unfold(event.currentTarget.open)}>
-    <summary>Add a picture for a service</summary>
-    <p>It is saved in your Media library and not sent to the AI provider. The assistant only reads your description.</p>
-    <label>Picture for the Media library (JPG, PNG or WebP)<input type="file" accept="image/jpeg,image/png,image/webp" disabled={state==='saving'} onChange={e=>{
-      const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void choose(file);
-    }}/></label>
-    {src&&<>
-      <img alt="Picture to save" style={{display:'block',maxWidth:'100%',maxHeight:300}} src={src}/>
-      <label>What it shows<input dir="auto" maxLength={200} value={name} disabled={state==='saving'} onChange={e=>setName(e.target.value)} onKeyDown={e=>{
-        // Here Enter belongs to the picture. The browser would send the question instead.
-        if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();void save();}
-      }}/></label>
-      <button type="button" disabled={!name.trim()||state==='saving'} onClick={()=>void save()}>{state==='saving'?'Saving…':'Save to Media library'}</button>
-      <button type="button" disabled={state==='saving'} onClick={clear}>Discard picture</button>
-    </>}
-    {state==='saved'&&<p role="status">Saved in your Media library. Now say which service it is for.</p>}
-    {problem&&<p role="alert">{problem}</p>}
-  </details>;
-}
 const words=(spans:AssistantReplySpan[])=>spans.map(({text,style},n)=>style==='bold'?<strong key={n}>{text}</strong>:style==='code'?<code key={n}>{text}</code>:text);
 export const Reply=({text}:{text:string})=><div dir="auto" style={{whiteSpace:'pre-line'}}>{assistantReplyBlocks(text).map((block,n)=>{
   if(block.type!=='list')return block.type==='heading'?<h4 key={n}>{words(block.spans)}</h4>:<p key={n}>{words(block.spans)}</p>;

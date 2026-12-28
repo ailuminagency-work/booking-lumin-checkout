@@ -3,7 +3,7 @@ import {StartAssistantTurn,ASSISTANT_LIMITS,ASSISTANT_RISK,type AssistantConvers
 import {mergeById,type AssistantClient} from '@lumin/runtime-client';
 import {Receipt,Review} from './AssistantProposalCard';
 import {Chat,type PendingQuestion} from './AssistantChat';
-import {readPlace,type MaterialPlace} from './AssistantFiles';
+import {readPlace,useAtHand,type MaterialPlace} from './AssistantFiles';
 import {assistantDraftKey} from './assistant-draft';
 import {openRecord} from './assistant-place';
 import {AssistantTools} from './AssistantTools';
@@ -79,7 +79,7 @@ export function ConnectedAssistant({assistant,tenant,access,actor,compact=false,
   const [manage,setManage]=useState<{thread:AssistantConversation;name:string;remove:boolean}>();
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const [draft]=useState(()=>draftFor(tenant,actor));
-  const [pending,setPending]=useState(draft.pending);
+  const [pending,setPending]=useState(draft.pending),atHand=useAtHand(draft);
   const [refresh,setRefresh]=useState(0);
   function remember(question:StartAssistantTurn){
     draft.pending=question;
@@ -129,7 +129,7 @@ export function ConnectedAssistant({assistant,tenant,access,actor,compact=false,
       if(remove)await assistant.deleteConversation(tenant,thread.id);
       else await assistant.renameConversation(tenant,thread.id,name.trim());
       if(!mounted.current)return;
-      if(remove){setChosen(undefined);setThreads(undefined);}
+      if(remove){atHand.deleted(thread.id);setChosen(undefined);setThreads(undefined);}
       setManage(undefined);changed();
     }catch(err){
       setBusy(false);setError((err as Error).message);setManage(undefined);
@@ -186,7 +186,7 @@ export function ConnectedAssistant({assistant,tenant,access,actor,compact=false,
           <section className="lx-panel assistant-talk" aria-label="Conversation">
             {!compact&&<h2 className="visually-hidden">Conversation</h2>}
             {compact&&!threads&&!error&&<p role="status">Loading the conversation …</p>}
-            {chosen&&threads&&<Chat key={chosen.key} assistant={assistant} tenant={tenant} id={chosen.id} refresh={refresh} pending={pending} remember={remember} resolve={resolve} changed={changed} draft={draft} overview={overview} onPanel={onPanel}
+            {chosen&&threads&&<Chat key={chosen.key} assistant={assistant} tenant={tenant} id={chosen.id} refresh={refresh} pending={pending} remember={remember} resolve={resolve} changed={changed} draft={draft} atHand={atHand} openOther={open} overview={overview} onPanel={onPanel}
               place={told?place:undefined} hints={hints} applied={applied} about={known&&place&&<div className="assistant-place">
                 <p>{told?<>Knows this page: <strong>{known.title}</strong>{place.record?', '+openRecord[place.record.type]:''}{' '}
                   <button type="button" onClick={()=>leaveOut(placeKey)}>Leave out</button></>:

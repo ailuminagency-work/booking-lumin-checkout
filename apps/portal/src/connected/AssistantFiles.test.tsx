@@ -1,59 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { ASSISTANT_LIMITS as LIMIT, type AssistantOverview, type AssistantTurn } from "@lumin/contracts";
-import type { AssistantClient, LiveTurn } from "@lumin/runtime-client";
-import { createAssistantFixture, FIXTURE_TENANT } from "@lumin/runtime-client/src/assistant-fixture";
-import { afterTurn, partNote, placeAfterReload, placeOf, readPlace, type Material } from "./AssistantFiles";
-import { AssistantPictures } from "./AssistantDestinations";
-import { ConnectedAssistant } from "./ConnectedAssistant";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { ASSISTANT_LIMITS as LIMIT, type AssistantTurn } from "@lumin/contracts";
+import { afterTurn, partNote, placeAfterReload, placeOf, readPlace, restOf, type Material, type MaterialPlace } from "./AssistantFiles";
+import { assistantWith, choose, csv, press, write } from "../test-utils/assistant-page";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 beforeEach(() => sessionStorage.clear());
 const id = (n: number) => "83000000-0000-4000-8000-" + String(n).padStart(12, "0");
-const csv = (count: number) => ["Name,Price,Duration", ...Array.from({ length: count }, (_, n) => `Package number ${n + 1} with everything that is in it,${n + 20},${(n + 1) * 5} min`)].join("\n");
-
-/** An assistant that answers each question as the test says. `busy`: the machine stands still for a moment after every question, so the answer is there before the page has been drawn. */
-async function assistantWith(answers: (Partial<AssistantTurn> | Error)[], busy = false) {
-  const fixture = createAssistantFixture("new-business", { pace: 0 }), overview: AssistantOverview = await fixture.overview(FIXTURE_TENANT);
-  const asked: Parameters<AssistantClient["send"]>[1][] = [], turns: AssistantTurn[] = [];
-  const conversation = (conversationId: string) => ({ id: conversationId, title: "Prices", state: "idle" as const, createdAt: overview.now, updatedAt: overview.now, turnCount: turns.length });
-  const assistant: AssistantClient = { ...fixture,
-    conversations: async () => ({ tenantId: FIXTURE_TENANT, conversations: turns.length ? [conversation(turns[0]!.conversationId)] : [], nextCursor: null }),
-    conversation: async (_, conversationId) => ({ tenantId: FIXTURE_TENANT, conversation: conversation(conversationId), turns: [...turns], proposals: [], hasEarlier: false }),
-    send: async (_, question, { onChange } = {}) => {
-      asked.push(question);
-      const answer = answers.shift() ?? {};
-      if (answer instanceof Error) throw answer;
-      const turn: AssistantTurn = { id: question.turnId!, conversationId: question.conversationId!, number: turns.length + 1, mode: "act", status: "completed", request: question.input.kind === "message" ? question.input.text : null,
-        reply: "Read.", question: false, activities: [], proposalIds: [], problem: null, stopRequested: false, startedAt: overview.now, finishedAt: overview.now, ...answer };
-      turns.push(turn);
-      const live: LiveTurn = { conversation: conversation(turn.conversationId), turn, proposals: [], link: "live" };
-      onChange?.({ ...live, turn: { ...turn, status: "running", finishedAt: null, problem: null, question: false } });
-      const answered = new Promise(done => setTimeout(done, 5)), until = performance.now() + (busy ? 12 : 0);
-      while (performance.now() < until);
-      await answered;
-      onChange?.(live);
-      return live;
-    } } as AssistantClient;
-  const access = { data: { ...overview, connections: { ...overview.connections, model: "connected" as const } }, error: undefined, loading: false, available: true, refresh: vi.fn() };
-  const pictures = { open: async () => "", add: vi.fn(async () => {}) };
-  const page = (status: AssistantOverview["status"]) => <MemoryRouter><AssistantPictures.Provider value={pictures}>
-    <ConnectedAssistant assistant={assistant} tenant={FIXTURE_TENANT} actor="owner" access={{ ...access, data: { ...access.data, status } }} /></AssistantPictures.Provider></MemoryRouter>;
-  let shown: ReturnType<typeof render>;
-  const open = () => { shown = render(page("ready")); };
-  open();
-  return { asked, turns, open, pictures, status: (status: AssistantOverview["status"]) => shown.rerender(page(status)), texts: () => asked.map(({ input }) => input.kind === "message" ? input.text : null), files: () => asked.map(({ catalogSource: file }) => file?.kind === "text" ? file.text : file?.kind) };
-}
-async function choose(...files: File[]) {
-  fireEvent.change(await screen.findByLabelText("Mode"), { target: { value: "act" } });
-  const section = screen.getByText("Add service or package details from a file");
-  if (!section.closest("details")!.open) fireEvent.click(section);
-  fireEvent.change(screen.getByLabelText(/^Service list/), { target: { files } });
-}
-const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-const write = (words: string) => fireEvent.change(screen.getByRole("textbox", { name: "Question" }), { target: { value: words } });
-
 it("reads a long list part by part with one press, each with the owner's words, and says when it is done", async () => {
   const { texts, files } = await assistantWith([]);
   await choose(new File([csv(160)], "Prices for Mr Smith.csv"));
@@ -93,7 +46,7 @@ it("waits with the next part while the assistant has a question, and sends the s
 }, 15000);
 
 it("sends every part once, also on a machine that is busy at that moment", async () => {
-  const { texts, files } = await assistantWith([], true);
+  const { texts, files } = await assistantWith([], { busy: true });
   await choose(new File([csv(160)], "list.csv"));
   await screen.findByText(/^4 parts\./);
   press("Add reviewed 4 parts to question");
@@ -134,7 +87,7 @@ it("keeps only the names of files and the place over a reload, and goes on there
   press("Send");
   await screen.findByText(/^This was not read to its end\./);
   const stored = Object.entries({ ...sessionStorage }).map(([key, value]) => key + "=" + value).join("\n");
-  expect(stored).toContain('"at":1');
+  expect(stored).toMatch(/"read":\[\{[^{}]*\}\]/);
   expect(stored).not.toMatch(/Package number|Name,Price/);
   cleanup(); open();
   await choose(new File(["Something else,5"], "other.csv"));
@@ -365,12 +318,21 @@ it("asks for one more press after many parts, and knows every other end of an an
     expect(afterTurn(at(3), turn(over))).toMatchObject({ at: 3, go: false, why: "stopped" });
   expect(afterTurn(at(3), turn({ id: id(2) }))).toEqual(at(3));
   expect([partNote({ parts: parts.slice(0, 1), at: 0 }), partNote(at(13))]).toEqual(["", "\n\n(Part 14 of 14 of my files. This is the last one.)"]);
-  const place = { at: 2, total: 4, words: "Add", files: [{ name: "a.csv", print: "p" }], pieces: [["f0"], ["f1"], ["f2"]], turnId: id(1) };
-  expect(placeOf(at(2))).toEqual({ ...place, total: 14 });
-  expect(placeAfterReload(place, [])).toEqual(place);
-  expect(placeAfterReload(place, [turn({})])).toMatchObject({ at: 3 });
-  expect(placeAfterReload({ ...place, at: 3 }, [turn({})])).toBeUndefined();
-  expect(placeAfterReload(place, [turn({ question: true })])).toMatchObject({ at: 2 });
+  const place: MaterialPlace = { total: 14, words: "Add", files: [{ name: "a.csv", print: "p" }], read: [{ of: ["f0"], asked: undefined }, { of: ["f1"], asked: undefined }], next: ["f2"], turnId: id(1), conversationId: id(9) };
+  expect(placeOf(at(2, { conversationId: id(9) }))).toEqual(place);
+  // As long as nobody knows how the answer ended, it is the same place.
+  for (const turns of [[], [turn({ id: id(2) })], [turn({ status: "running" })]]) expect(placeAfterReload(place, turns)).toBe(place);
+  expect(placeAfterReload(place, [turn({})])).toMatchObject({ read: [{ of: ["f0"] }, { of: ["f1"] }, { of: ["f2"], asked: id(1) }], next: [], turnId: undefined, conversationId: undefined });
+  expect(placeAfterReload({ ...place, total: 3 }, [turn({})])).toBeUndefined();
+  expect(placeAfterReload(place, [turn({ question: true })])).toEqual({ ...place, turnId: undefined, conversationId: undefined });
   expect(readPlace(JSON.parse(JSON.stringify(place)))).toEqual(place);
-  for (const broken of [null, 5, "x", {}, { ...place, at: 4 }, { ...place, at: -1 }, { ...place, files: [] }, { ...place, files: [{ name: 1 }] }, { ...place, words: undefined }, { ...place, turnId: 5 }, { ...place, pieces: undefined }, { ...place, pieces: [["f0"]] }, { ...place, pieces: [["f0"], ["f1"], [2]] }]) expect(readPlace(broken)).toBeUndefined();
+  for (const broken of [null, 5, "x", {}, { ...place, total: 2 }, { ...place, total: "x" }, { ...place, files: [] }, { ...place, files: [{ name: 1 }] }, { ...place, words: undefined }, { ...place, turnId: 5 }, { ...place, conversationId: {} },
+    { ...place, read: undefined }, { ...place, read: ["f0"] }, { ...place, read: [{ of: [2] }] }, { ...place, read: [{ of: ["f0"], asked: 5 }] }, { ...place, next: undefined }]) expect(readPlace(broken), JSON.stringify(broken)).toBeUndefined();
+});
+it("knows what is left of the files that are not chosen again", () => {
+  const files = ["a", "b", "c", "d"].map(print => ({ name: print + ".csv", print })), read = [["a, 1 of 2"], ["a, 2 of 2", "b"], ["c, 1 of 3"]].map(of => ({ of })), place: MaterialPlace = { files, words: "Add", read, next: ["c, 2 of 3"], total: 7 };
+  // Two of them were read to their end.
+  expect(restOf(place, [])).toMatchObject({ files: files.slice(2), words: "Add", read: [{ of: ["c, 1 of 3"] }], next: [], total: 4 });
+  expect(restOf(place, files.slice(2, 3))).toMatchObject({ files: files.slice(3), read: [], total: 1 });
+  expect(restOf(place, files.slice(2))).toBeUndefined();
 });

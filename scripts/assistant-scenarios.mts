@@ -240,18 +240,22 @@ export function scenarios({work,built,viewports,pass,open,openPanel,answered,ask
     work.model.reply=usual;
     await page.context().close();
 
-    const phone=await open(owner,[390,844],{hasTouch:true,isMobile:true});
-    await phone.goto(built.portal+'/services');
-    await openPanel(phone);
-    assert.deepEqual(await phone.locator('.owner-assistant form :is(textarea,select)').evaluateAll((all:Element[])=>[...new Set(all.map(node=>getComputedStyle(node).fontSize))]),['16px'],'large enough that a phone does not enlarge the page');
-    // The menu of the Portal opens above the panel. Closed again, it leaves all of the panel free.
-    await phone.getByRole('button',{name:'Menu',exact:true}).tap();
-    await phone.getByRole('navigation',{name:'Portal sections'}).getByRole('link',{name:'Calendar',exact:true}).tap();
-    await phone.waitForURL('**/calendar');
-    await phone.getByRole('button',{name:'Close Operator AI'}).tap();
-    await phone.getByRole('button',{name:/^Open Operator AI/}).waitFor();
-    pass('On a phone the menu of the Portal can be used while the assistant is open');
-    await phone.context().close();
+    // Upright, on its side, and a tablet on its side.
+    await Promise.all(([[390,844],[568,320],[740,360],[932,430],[1133,744]] as const).map(async screen=>{
+      const phone=await open(owner,screen,{hasTouch:true,isMobile:true}),name=screen.join('x');
+      await phone.goto(built.portal+'/services');
+      const root=await openPanel(phone);
+      assert.deepEqual(await phone.locator('.owner-assistant form :is(textarea,select)').evaluateAll((all:Element[])=>[...new Set(all.map(node=>getComputedStyle(node).fontSize))]),['16px'],'large enough that a phone does not enlarge the page at '+name);
+      // The panel leaves the menu button of the Portal free, and the menu opens above it. Closed again, it leaves all of the panel free.
+      await phone.getByRole('button',{name:'Menu',exact:true}).tap();
+      await phone.getByRole('navigation',{name:'Portal sections'}).getByRole('link',{name:'Calendar',exact:true}).tap();
+      await phone.waitForURL('**/calendar');
+      assert.ok(await root.isVisible(),'the assistant is still open at '+name);
+      await phone.getByRole('button',{name:'Close Operator AI'}).tap();
+      await phone.getByRole('button',{name:/^Open Operator AI/}).waitFor();
+      await phone.context().close();
+    }));
+    pass('On phones, upright and on their side, and on a tablet the menu of the Portal can be used while the assistant is open');
   }
   return {edit,comfort};
 }
