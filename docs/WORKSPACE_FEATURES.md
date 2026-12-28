@@ -2,6 +2,12 @@
 
 Use this guide with [the route and component registry](PORTAL_REGISTRY.md). The implementation of an action belongs to its business operation. A shortcut opens that action with the same service, business, permissions and pending-change checks. A missing capability stays unavailable. Demo data never fills a connected view.
 
+## Selection and publication
+
+- `offering-selection.ts` selects the existing tenant service. `V5Inventory` converts the matching inventory and Journey into a display model. Read the offering again after edits. A missing or stale record requires a refresh. The earlier forms editor retains its own publication contracts.
+- `WebsiteAdaptation` proposes supported saved appearance properties for owner review. Apply and install explicitly. A local cover file remains browser-scoped until transferred with the existing design export. Preview and payment use the published service and version. The Netlify staging test page loads the Railway module under the registered website origin.
+- Assistant preparation can include owner-reviewed UTF-8 text with an available model and catalog permission. Approval remains mandatory. A saved booking form links to the same service in the existing arrangement editor. Never infer a payment or a booking from a chat response.
+
 ## Authoritative surfaces
 
 | Operation | Owner and shared implementation | Contracts to preserve |

@@ -2,7 +2,9 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {OwnerCalendar,type InventoryService,type OwnerInventory} from '@lumin/contracts';
-import {compileJourney,defaultJourney,inspectJourney,type JourneyDocument,type OwnerJourney} from '@lumin/workflow';
+import {ChangeWebsite,compileJourney,defaultJourney,inspectJourney,type JourneyDocument,type OwnerJourney,type WebsiteWorkspace} from '@lumin/workflow';
+import {encodeAppearance} from '@lumin/flow-ui/src/v5-codec';
+import {defaultAppearance} from '@lumin/flow-ui/src/v5-appearance';
 import {createRuntimeClient} from '@lumin/runtime-client';
 import {OwnerJourneyPage} from './OwnerJourneyPage';
 
@@ -29,20 +31,26 @@ const calendar=OwnerCalendar.parse({tenantId:tenant,timezone:'UTC',revision:7,la
 const button=(name:string)=>screen.getByRole('button',{name});
 const tab=(name:string)=>screen.getByRole('tab',{name});
 const combobox=(name:string)=>screen.getByRole('combobox',{name});
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
+afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllEnvs();});
 
 /** The composer for an offering whose saved draft is published, so every control under test can be reached. */
-async function start(){
+async function start(link=false,design:string|null=null,appearanceTenant=tenant){
   const published:JourneyDocument=defaultJourney(service);
   const version={versionId:id(12),revision:2,publishedAt:'2030-06-19T11:00:00Z',contract:compileJourney(calendar,published),document:published};
   const snapshot:OwnerJourney={tenantId:tenant,serviceId,timezone:'UTC',inventoryRevision:4,calendarRevision:7,revision:2,
     checkoutOrigin:origin,lastMutationId:null,draft:published,versions:[version],activeVersionId:version.versionId,installationId:id(9),
     issues:[],publishedIssues:[]};
   const ok=(data:unknown)=>Response.json({ok:true,data});
+  const reads:unknown[]=[],writes:ChangeWebsite[]=[];
+  let website:WebsiteWorkspace={tenantId:tenant,serviceId,revision:0,lastMutationId:null,profile:null,installation:null,health:'UNKNOWN',issues:[]};
   const transport:typeof fetch=async (input,opts)=>{
     const url=new URL(String(input));
     if(url.pathname==='/auth/v1/token')return Response.json({access_token:'synthetic-owner-token'});
     if(url.pathname==='/auth/v1/user')return Response.json({id:id(3)});
+    if(url.pathname==='/rest/v1/rpc/booking_appearance'){
+      reads.push(JSON.parse(String(opts?.body)));
+      return Response.json({tenantId:appearanceTenant,revision:design?1:0,design,themes:[],mutationId:design?id(14):null});
+    }
     expect(url.searchParams.get('tenantId')).toBe(tenant);
     if(url.pathname==='/api/owner-inventory')return ok(inventory);
     if(url.pathname==='/api/owner-journey/validate'){
@@ -50,18 +58,28 @@ async function start(){
       const issues=inspectJourney(calendar,doc);
       return ok({tenantId:tenant,serviceId,issues,contract:issues.length?null:compileJourney(calendar,doc)});
     }
-    // The website view reads its own settings; this fixture has none to give, which leaves the view's controls in place.
-    if(url.pathname==='/api/website-adaptation')return new Response(null,{status:503});
+    if(url.pathname==='/api/website-adaptation'){
+      if(opts?.method==='POST'){
+        const change=ChangeWebsite.parse(JSON.parse(String(opts.body)));
+        writes.push(change);
+        website={...website,revision:website.revision+1,lastMutationId:change.idempotencyKey,
+          ...(change.action==='save'?{profile:change.profile}:{installation:{installationId:change.installationId,
+            versionId:change.versionId,siteId:id(20),origin:website.profile!.origin,compatibility:1}})};
+      }else expect(url.searchParams.get('serviceId')).toBe(serviceId);
+      return ok(website);
+    }
     if(url.pathname==='/api/owner-journey'&&opts?.method==='GET')return ok(snapshot);
     throw Error('Unexpected fixture request');
   };
   const client=createRuntimeClient({url:'https://identity.example.test',publishableKey:'sb_publishable_fixture',tenantId:tenant,
     bookingApiOrigin:'https://api.example.test'},transport);
   await client.signIn('owner@example.test','fixture');
-  render(<MemoryRouter initialEntries={['/embed?service='+serviceId]}>
+  render(<MemoryRouter initialEntries={[link?'/booking-journey?view=website&service='+serviceId:'/embed?service='+serviceId]}>
     <OwnerJourneyPage client={client.settings} tenantId={tenant} role="BUSINESS_OWNER" edits={new Map()}/>
   </MemoryRouter>);
-  await screen.findByRole('tab',{name:'Journey Builder'});
+  if(link&&import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true')await screen.findByLabelText('Website origin');
+  else await screen.findByRole('tab',{name:'Journey Builder'});
+  return {reads,writes};
 }
 
 /** The select carries the exact name itself; its label's own text would not give that name (it includes the options). */
@@ -98,4 +116,59 @@ it('names the Offering select of the website view itself',async()=>{
     expect(select).toBeDisabled();
     expectOwnName(select,'Offering');
   }finally{vi.unstubAllEnvs();}
+});
+
+it('applies only supported V5 style fields on explicit review, then installs the exact published version',async()=>{
+  vi.stubEnv('VITE_WEBSITE_ADAPTATION_STAGING','true');
+  const style=encodeAppearance({...defaultAppearance,font:'Lato',accent:'#005533',buttonRadius:26,fieldStyle:'filled'},id(22));
+  const {reads,writes}=await start(true,style);
+  expect(combobox('Offering')).toHaveValue(serviceId);
+  expect(reads).toEqual([]);
+  const host='https://pilot.example.test';
+  fireEvent.change(screen.getByLabelText('Website origin'),{target:{value:host}});
+  fireEvent.click(button('Use saved Booking Form style'));
+  await screen.findByText(/Review the proposed color/);
+  expect(reads).toEqual([{p_tenant:tenant,p_expected_revision:null,p_design:null,p_name:null,p_mutation:null}]);
+  expect(screen.getByLabelText('Primary color')).toHaveValue('#005533');
+  expect(screen.getByLabelText('Body font')).toHaveValue('Lato');
+  expect(screen.getByLabelText('Website origin')).toHaveValue(host);
+  expect(writes).toEqual([]);
+  expect(button('Install preview')).toBeDisabled();
+  fireEvent.click(button('Save style'));
+  await screen.findByText('Style saved.');
+  expect(writes).toEqual([expect.objectContaining({action:'save',serviceId,profile:expect.objectContaining({
+    origin:host,primary:'#005533',radius:24,button:'pill',input:'filled',headingFont:'Lato',card:'raised',motion:'subtle',
+  })})]);
+  expect(JSON.stringify(writes)).not.toContain(id(22));
+  fireEvent.click(button('Install preview'));
+  const code=await screen.findByLabelText('Installation code') as HTMLTextAreaElement;
+  expect(writes[1]).toMatchObject({action:'install',serviceId,installationId:id(9),versionId:id(12)});
+  expect(code.value).toContain(origin+'/journey-embed.js');
+  expect(code.value).toContain(id(20));
+  expect(code.value).not.toContain(style);
+  expect(screen.queryByLabelText('Test booking installation code')).toBeNull();
+  fireEvent.click(button('Back to journey'));
+  expect(await screen.findByRole('link',{name:'Booking Form'})).toHaveAttribute('href','/embed?service='+serviceId);
+});
+
+it.each([
+  [null,tenant,/Save a design in Booking Form first/],
+  ['#bl5-invalid',tenant,/Could not verify the saved Booking Form style/],
+  [encodeAppearance(defaultAppearance),id(30),/Could not verify the saved Booking Form style/],
+] as const)('keeps website values on missing, invalid or cross-business appearance %#',async(design,owner,message)=>{
+  vi.stubEnv('VITE_WEBSITE_ADAPTATION_STAGING','true');
+  const {writes}=await start(true,design,owner);
+  fireEvent.click(button('Use saved Booking Form style'));
+  await screen.findByText(message);
+  expect(screen.getByLabelText('Primary color')).toHaveValue('#203451');
+  expect(writes).toEqual([]);
+});
+
+it('honors the website feature gate on a direct installation link',async()=>{
+  vi.stubEnv('VITE_WEBSITE_ADAPTATION_STAGING','false');
+  const {reads,writes}=await start(true);
+  expect(screen.queryByRole('region',{name:'Website adaptation'})).toBeNull();
+  expect(combobox('Offering')).toHaveValue(serviceId);
+  expect(reads).toEqual([]);
+  expect(writes).toEqual([]);
 });

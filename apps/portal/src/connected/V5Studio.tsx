@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
+import {Link} from 'react-router-dom';
 import type {RuntimeClient} from '@lumin/runtime-client';
 import {V5Preview,type PreviewService} from '@lumin/flow-ui/src/V5Preview';
 import {defaultFormDesign} from '@lumin/flow-ui/src/BookingCard';
@@ -9,10 +10,11 @@ import {readServiceCovers} from './JourneyAppearanceEditor';
 import {DeviceButtons,screenChoices,StudioDialog,V5Share,verifiedLink} from './V5Presentation';
 import {StudioSources,guidedPath,serviceQuestion,type SourceType,type StudioSource} from './V5Sources';
 import {RequestFormEditor} from './RequestFormEditor';
+import {useInventoryStudio} from './V5Inventory';
 import './v5-studio.css';
 
-const names={guided:'Booking with payment',detailing:'Auto Detailing',request:'Request only',ordered:'Ordered journey',fields:'Journey with questions'};
-type Props={client:RuntimeClient;tenantId:string;initial:'guided'|'detailing';children:ReactNode;mediaEnabled?:boolean};
+const names={inventory:'Services',guided:'Booking with payment',detailing:'Auto Detailing',request:'Request only',ordered:'Ordered journey',fields:'Journey with questions'};
+type Props={client:RuntimeClient;tenantId:string;initial:'guided'|'detailing';children:ReactNode;mediaEnabled?:boolean;inventoryEnabled?:boolean;journeyEnabled?:boolean};
 type Dialog='save'|'reload'|'leave'|'preview'|'hosted'|'embed'|'logo';
 
 function useServiceMedia(client:RuntimeClient,tenantId:string,kind:SourceType,source:StudioSource|undefined,serviceId:string){
@@ -46,7 +48,14 @@ function useServiceMedia(client:RuntimeClient,tenantId:string,kind:SourceType,so
   return {image,services,partial:kind==='detailing'&&!record};
 }
 
-export function V5Studio({client,tenantId,initial,children,mediaEnabled}:Props){
+export function V5Studio(props:Props){
+  return props.inventoryEnabled?<InventoryStudio {...props}/>:<Studio {...props}/>;
+}
+function InventoryStudio(props:Props){
+  const catalog=useInventoryStudio(props.client,props.tenantId,!!props.journeyEnabled);
+  return <Studio {...props} catalog={catalog}/>;
+}
+function Studio({client,tenantId,initial,children,mediaEnabled,catalog}:Props&{catalog?:ReturnType<typeof useInventoryStudio>}){
   const form=useV5Appearance(client,tenantId);
   const [sources,setSources]=useState<Partial<Record<SourceType,StudioSource>>>({});
   const report=useCallback((kind:SourceType,data?:StudioSource)=>setSources(s=>({...s,[kind]:data})),[]);
@@ -70,19 +79,22 @@ export function V5Studio({client,tenantId,initial,children,mediaEnabled}:Props){
   const id=useId();
   const requests=initial==='guided'&&!!client.requestForms&&!!client.authContextRevision;
   const modes:SourceType[]=[initial];
+  if(catalog&&(catalog.active||catalog.offerings.length||catalog.error))modes.unshift('inventory');
   if(requests)modes.push('request');
   if(sources.ordered)modes.push('ordered');
   if(sources.fields)modes.push('fields');
-  const kind=modes.includes(mode)?mode:initial;
-  const source=sources[kind];
-  const serviceId=source?.services.find(s=>s.id===choice)?.id||source?.services.find(s=>s.id===source.selected)?.id||source?.services[0]?.id||'';
+  const inventory=catalog?.active?catalog:undefined;
+  const kind=inventory?'inventory':modes.includes(mode)?mode:initial;
+  const source=inventory?inventory.source:sources[kind];
+  const serviceId=inventory?inventory.selected?.id??'':source?.services.find(s=>s.id===choice)?.id||source?.services.find(s=>s.id===source.selected)?.id||source?.services[0]?.id||'';
+  const journeyPath=inventory?.journeyEnabled&&serviceId?'/booking-journey?service='+encodeURIComponent(serviceId):'';
   const {services,image,partial}=useServiceMedia(client,tenantId,kind,source,serviceId);
   const differentService=kind==='guided'&&!!source?.selected&&serviceId!==source.selected;
   const path=differentService?guidedPath(defaultFormDesign):source?.steps??[];
   const variable=!differentService&&!!source?.variable;
   const steps=screenChoices(path),current=index<steps.length?index:0;
   const available=!!serviceId&&path.length>0;
-  const managing=setup||!available&&!share;
+  const managing=!inventory&&(setup||!available&&!share);
   const activeLogo=form.logoId===logo?.id?logo:undefined;
   const locked=form.loading||form.saving||!!form.error;
   const saved=form.saved&&!form.dirty&&!locked;
@@ -90,21 +102,35 @@ export function V5Studio({client,tenantId,initial,children,mediaEnabled}:Props){
   // Current connected installations bind a single service. A business list alone
   // is insufficient evidence that a guest can change it within this installation.
   const canCatalog=false;
-  const compatible=(form.value.layout!=='calendar'||canCalendar)&&form.value.layout!=='catalog';
+  const compatible=(!inventory||available)&&(form.value.layout!=='calendar'||canCalendar)&&form.value.layout!=='catalog';
   const value=compatible?form.value:{...form.value,layout:'centered' as const};
   const persisted=!!source?.revision&&!source.pending&&source.selected===serviceId;
-  const link=saved&&compatible?verifiedLink(source,serviceId,value):'';
+  const link=!inventory&&saved&&compatible?verifiedLink(source,serviceId,value):'';
   const status=testing?(differentService?'Service sample · No real booking':partial?'Test preview · Options unverified':'Test preview · No real booking'):steps[current]?.sample?'Component sample · Outside journey':
-    differentService?'Service sample · No saved path':partial?'Service preview · Options unverified':(persisted?'Saved journey':'Preview')+(variable?' · Variable path':' · '+path.length+' screens');
+    differentService?'Service sample · No saved path':partial?'Service preview · Options unverified':(persisted?'Saved journey':'Preview')+(variable?' · Variable path':' · '+path.length+(path.length===1?' screen':' screens'));
   const testCases=[['default','Standard'],['conditional','Variable progress']];
   if(path.some(s=>s.kind==='service'))testCases.push(['no-image','No service image']);
-  if(path.some(s=>s.kind==='questions'))testCases.push(['required','Required field']);
+  if(path.some(s=>s.kind==='questions'||s.questions?.some(q=>q.required)))testCases.push(['required','Required field']);
   if(path.some(s=>s.kind==='schedule'||s.schedule))testCases.push(['no-availability','No availability']);
-  if(path.some(s=>s.kind==='payment'||s.combinedPayment))testCases.push(['declined','Failed payment'],['expired','Expired time']);
+  if(path.some(s=>s.kind==='payment'||s.combinedPayment)){
+    testCases.push(['declined','Failed payment']);
+    if(path.some(s=>s.kind==='schedule'||s.schedule))testCases.push(['expired','Expired time']);
+  }
 
   function reset(){setTesting(false);setScenario('default');setIndex(0);setContext('');}
-  function selectService(next:string){setChoice(next);reset();}
-  function changeMode(next:SourceType){if(next==='request')setVisited(true);setMode(next);setSetup(false);setChoice('');reset();}
+  function selectService(next:string){
+    if(catalog&&(inventory||kind===initial)){
+      const current=catalog.offerings.some(s=>s.id===next);
+      if(inventory||current)catalog.select(current?next:null);
+      setMode(initial);
+    }
+    setChoice(next);reset();
+  }
+  function changeMode(next:SourceType){
+    if(next==='request')setVisited(true);
+    if(catalog)catalog.select(next==='inventory'?catalog.selected?.id??'':null);
+    setMode(next==='inventory'?initial:next);setSetup(false);setChoice('');reset();
+  }
   function open(which:Dialog){setFullIndex(0);setDialog(which);}
   function close(){if(!form.saving)setDialog(undefined);}
   function inspect(part:string){
@@ -169,8 +195,14 @@ export function V5Studio({client,tenantId,initial,children,mediaEnabled}:Props){
     setDialog(undefined);if(success)setFeedback('✓ Design saved for this business');
   }
   function tab(next:boolean){setSetup(false);setShare(next);reset();}
-  const serviceSelector=<label className="vs-select">Service<select value={serviceId} disabled={!services.length||testing} onChange={e=>selectService(e.target.value)}>
-    {!services.length&&<option value="">No eligible service</option>}{services.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>;
+  const offerings=catalog&&(inventory||kind===initial)?catalog.offerings:[];
+  const earlier=(inventory?sources[initial]?.services??[]:services).filter(s=>!offerings.some(o=>o.id===s.id));
+  const earlierOptions=earlier.map(s=><option key={s.id} value={s.id}>{s.name}</option>);
+  const serviceSelector=<label className="vs-select">Service<select value={serviceId} disabled={(!offerings.length&&!earlier.length)||testing} onChange={e=>selectService(e.target.value)}>
+    {!serviceId&&<option value="" disabled>{inventory?'Select a service':'No eligible service'}</option>}
+    {!!offerings.length&&<optgroup label="Services">{offerings.map(s=><option key={s.id} value={s.id}>{s.name}{!s.active&&' (inactive)'}</option>)}</optgroup>}
+    {offerings.length&&earlier.length?<optgroup label="Earlier forms">{earlierOptions}</optgroup>:earlierOptions}
+  </select></label>;
   function stage(full:boolean){
     return <div className="vs-stage" data-theme={value.theme} data-device={device}>
       <div className="vs-size">
@@ -200,8 +232,10 @@ export function V5Studio({client,tenantId,initial,children,mediaEnabled}:Props){
       </div>
       <div className="vs-actions">{modes.length>1&&<select aria-label="Booking type" value={kind} onChange={e=>changeMode(e.target.value as SourceType)}>
         {modes.map(m=><option key={m} value={m}>{names[m]}</option>)}</select>}
-        <button type="button" className="vs-link" disabled={managing&&!available} aria-expanded={managing} aria-controls={id+'setup'} onClick={()=>{setSetup(!managing);reset();}}>
-          {managing&&available?'Back to design':managing?'Setting up form':'Form setup'}</button></div>
+        {inventory&&available&&<button type="button" className="vs-link" disabled={testing||form.saving} onClick={()=>{reset();inventory.reload();}}>Refresh services</button>}
+        {inventory?<Link className="vs-link" to={journeyPath||'/services'}>{journeyPath?'Booking Journey':'Services'}</Link>:
+          <button type="button" className="vs-link" disabled={managing&&!available} aria-expanded={managing} aria-controls={id+'setup'} onClick={()=>{setSetup(!managing);reset();}}>
+            {managing&&available?'Back to design':managing?'Setting up form':'Form setup'}</button>}</div>
     </div>
     <div role="tabpanel" id={id+'panel'} aria-labelledby={id+(share?'share':'design')}>
       <div id={id+'setup'} hidden={!managing} className="vs-original" onClickCapture={()=>setSetup(true)} onChangeCapture={()=>setSetup(true)}>
@@ -209,8 +243,24 @@ export function V5Studio({client,tenantId,initial,children,mediaEnabled}:Props){
         {visited&&requests&&<section hidden={kind!=='request'} className="portal-form-editor bs-request"><RequestFormEditor client={client} tenantId={tenantId}/></section>}
       </div>
       {!managing&&form.error&&<div className="vs-warning" role="alert">{form.error} <button type="button" className="vs-link" onClick={()=>form.dirty?open('reload'):void form.reload()}>Reload design</button></div>}
-      {!managing&&!compatible&&<p className="vs-warning">This layout needs a different journey. Select Centered card or Split layout to save.</p>}
-      {!managing&&(share?<V5Share link={link} selector={serviceSelector} saved={saved} canPreview={available} setup={()=>{setSetup(true);setShare(false);}} open={open}/>:
+      {inventory&&!available&&<div className="vs-line">{serviceSelector}
+        {inventory.error?<p role="alert">{inventory.error} <button className="vs-link" onClick={inventory.reload}>Retry</button></p>:
+          <p role="status">Loading the selected offering…</p>}</div>}
+      {!managing&&available&&!compatible&&<p className="vs-warning">This layout needs a different journey. Select Centered card or Split layout to save.</p>}
+      {inventory&&available&&(!inventory.selected?.active||!!inventory.workspace?.issues.length)&&<p className="vs-warning">
+        {!inventory.selected?.active?'Inactive service. Activate it in Services before publishing.':'Review the outstanding issues in Booking Journey before publishing.'}</p>}
+      {!managing&&(!inventory||available)&&(share&&inventory?<div className="vs-share">
+        <section><h2>Hosted booking</h2>{serviceSelector}
+          <p>{inventory.workspace?.activeVersionId?'An earlier publication stays in place until you publish changes.':'No published journey verified.'}</p>
+          {journeyPath?<Link className="vs-link" to={journeyPath}>Review and publish Booking Journey →</Link>:<p>Booking Journey is unavailable in this workspace.</p>}
+        </section>
+        <section><h2>Website embed</h2>
+          <p>Review the published version, approved website and supported appearance settings before installing. Saving a design leaves existing installations unchanged.</p>
+          {journeyPath&&inventory.workspace?.activeVersionId&&import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true'?
+            <Link className="vs-link" to={journeyPath+'&view=website'}>Website &amp; installation →</Link>:
+            <p>Website setup requires a published journey and an enabled website connection.</p>}
+        </section></div>:
+        share?<V5Share link={link} selector={serviceSelector} saved={saved} canPreview={available} setup={()=>{setSetup(true);setShare(false);}} open={open}/>:
         <div className="vs-grid">
           <aside className="vs-editor" aria-label="Appearance controls">
             <div className="vs-fields" {...(locked?{inert:''}:{})}><V5Inspector value={form.value} onChange={v=>form.change(v)}

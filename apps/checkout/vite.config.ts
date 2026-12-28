@@ -2,13 +2,22 @@ import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { build, type Plugin, type ResolvedConfig } from "vite";
+import {testWebsiteEnabled} from "./src/installation-test-gate";
 
 function stagingJourneyEmbed(): Plugin {
   let config: ResolvedConfig;
   return {
     name: "staging-journey-embed",
     apply: "build",
-    configResolved(resolved) { config = resolved; },
+    configResolved(resolved) {
+      config = resolved;
+      if (testWebsiteEnabled(resolved.env)) {
+        resolved.build.rollupOptions.input = {
+          main: resolve(resolved.root, "index.html"),
+          installation: resolve(resolved.root, "installation-test.html"),
+        };
+      }
+    },
     async writeBundle(output) {
       if (config.env.VITE_WEBSITE_ADAPTATION_STAGING !== "true") return;
       // One independently importable ES module. Embedding sites need no

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="robots" content="noindex,nofollow">
+    <meta name="referrer" content="no-referrer">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://booking-lumin-checkout-staging-staging.up.railway.app/journey-embed.js; connect-src https://booking-lumin-api-staging.onrender.com/api/website-session https://booking-lumin-api-staging.onrender.com/api/website-booking; img-src data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    <title>Booking Lumin · Staging website test</title>
+    <style>
+      body{max-width:68rem;margin:2rem auto;padding:0 1rem;font:1rem/1.5 system-ui;color:#161438}
+      button,input{font:inherit;max-width:100%}button{min-height:44px;padding:0 1rem;margin:1rem .5rem 0 0}
+      p{overflow-wrap:anywhere}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Staging website test</h1>
+      <p id="status" role="status">This installation is unavailable.</p>
+      <div id="tools" hidden>
+        <p>Use fictional details only. A test booking creates a staging reservation with a simulated payment.</p>
+        <label>Optional photos and calendar from Download design JSON
+          <input type="file" id="design" accept=".json,application/json">
+        </label>
+        <div><button id="preview">Load preview</button><button id="book" disabled>Open test booking</button></div>
+      </div>
+      <div id="installation"></div>
+    </main>
+    <script type="module" src="/src/installation-test.ts"></script>
+  </body>
+</html>

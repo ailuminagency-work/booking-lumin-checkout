@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { OperationBooking, OwnerOperations } from "@lumin/contracts";
+import { createAssistantFixture, FIXTURE_TENANT } from "@lumin/runtime-client/src/assistant-fixture";
 import { ConnectedPortal } from "./ConnectedPortal";
 
 // The connected workspace of an owner with owner operations on: which screens the sidebar offers, that Home and
@@ -86,6 +87,10 @@ function signIn(path: string, { operations = true, role = "BUSINESS_OWNER", coun
       return new Response("{}", { status: 404 });
     }
     if (url.origin !== config.bookingApiOrigin || (init?.method ?? "GET") !== "GET") return new Response("{}", { status: 500 });
+    if (url.pathname === "/api/assistant") {
+      const overview = await createAssistantFixture("new-business", { pace: 0 }).overview(FIXTURE_TENANT);
+      return Response.json({ ok: true, data: { ...overview, tenantId: tenant } });
+    }
     if (url.pathname === "/api/owner-operations") return Response.json({ ok: true, data: ops() });
     if (url.pathname === "/api/profile") return profileAnswer();
     if (url.pathname === "/api/bookings/dashboard-counts") return counts();

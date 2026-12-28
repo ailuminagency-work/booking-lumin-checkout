@@ -162,7 +162,18 @@ it("keeps fallback screens and local panels while gating each optional connected
   expect(links()).toEqual([...scheduling, "/leads/" + id]);
   rerender(show({ ...calendar, journeyEnabled: true }));
   const journey = "/booking-journey?service=" + id;
-  expect(links()).toEqual([...scheduling, journey, journey]);
+  expect(links()).toEqual([...scheduling, journey, journey, journey + "&view=arrange"]);
+});
+
+it("opens the existing arrangement builder with the approved form's service ID, without sending the transcript", async () => {
+  const props = await sample("decided", 3);
+  const form = props.card.receipt!.objects.find(({type}) => type === "booking_form")!;
+  const { rerender } = render(view(props));
+  const link = screen.getByRole("link", {name: "Arrange booking journey for " + form.name});
+  expect(link).toHaveAttribute("href", "/booking-journey?service=" + form.id + "&view=arrange");
+  expect(props.decide).not.toHaveBeenCalled();
+  rerender(view(await sample("decided", 2)));
+  expect(screen.queryByRole("link", {name:/Arrange booking journey/})).toBeNull();
 });
 
 it("keeps receipt lines, names and next steps readable in conversations and decisions without a journey editor", async () => {

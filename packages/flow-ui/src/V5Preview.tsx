@@ -10,14 +10,14 @@ export type PreviewOption = {
 type Condition = {id:string; value:string|number; op?:'eq'|'gt'};
 export type PreviewQuestion = {
   id:string; label:string;
-  type?:'text'|'email'|'tel'|'number'|'select'|'multi'|'radio'|'textarea'|'note'|'file'|'date';
+  type?:'text'|'email'|'tel'|'number'|'select'|'multi'|'radio'|'textarea'|'note'|'file'|'date'|'time';
   required?:boolean; choices?:PreviewOption[]; min?:number; max?:number; when?:Condition;
 };
 export type PreviewStep = {
   id:string; label:string;
   kind:'service'|'options'|'questions'|'schedule'|'quote'|'review'|'hold'|'payment'|'confirmation'|'request'|'unknown';
   questions?:PreviewQuestion[]; options?:PreviewOption[]; multiple?:boolean; required?:boolean;
-  when?:Condition; sample?:boolean; noContact?:boolean; combinedPayment?:boolean; schedule?:boolean;
+  when?:Condition; sample?:boolean; noContact?:boolean; combinedPayment?:boolean; schedule?:boolean; calendarBefore?:string;
 };
 export type PreviewService = {
   id:string; name:string; description?:string; image?:string; duration?:number;
@@ -385,12 +385,12 @@ function PreviewSession({value,services,serviceId,onService,steps,index,onIndex,
   const date=String(answers[schedule?.dateKey??'']??iso(today+1));
   const time=String(answers[schedule?.timeKey??'']??'');
   const unavailable=scenario==='no-availability' && date===iso(today+1);
-  const checkout=kind==='payment'||kind==='review'||kind==='hold'||kind==='quote'||kind==='request';
+  const checkout=kind==='payment'||kind==='review'||kind==='hold'||kind==='quote'||kind==='request'||!!step?.combinedPayment;
   const hasPayment=path.some(row=>row.step.kind==='payment'||row.step.combinedPayment);
   const request=kind==='request'||path.some(row=>row.step.kind==='request')&&!hasPayment&&!sample;
   const payment=kind==='payment'||!!step?.combinedPayment||(sample&&kind==='review'&&hasPayment);
   const declined=scenario==='declined'&&!recovered&&(payment||(kind==='review'&&!hasPayment&&!request));
-  const expired=scenario==='expired'&&!recovered&&(kind==='review'||kind==='hold'||kind==='payment');
+  const expired=scenario==='expired'&&!recovered&&(kind==='review'||kind==='hold'||payment);
   const catalog=value.layout==='catalog' && kind==='service';
   const image=kind==='service'&&!catalog&&service?.image&&scenario!=='no-image'&&service.image!==broken?service.image:undefined;
   const split=!!image&&value.layout==='split';
@@ -422,7 +422,7 @@ function PreviewSession({value,services,serviceId,onService,steps,index,onIndex,
     const current={...answers,...changes};
     const clean=resolve(steps,service,current).kept;
     // A service change or an option affecting duration invalidates later selections.
-    if (kind==='service'||kind==='options'||fields.some(field=>field.key in changes && ['number','multi','select','radio'].includes(field.type??''))) {
+    if ((!scheduling&&(kind==='service'||kind==='options'))||fields.some(field=>field.key in changes&&['number','multi','select','radio'].includes(field.type??''))) {
       for (const row of schedules) if (row.index>=index) delete clean[row.timeKey];
     }
     answer(clean);
@@ -473,6 +473,8 @@ function PreviewSession({value,services,serviceId,onService,steps,index,onIndex,
     value={answers[field.key]} issue={issues[field.key]??(errorField===field?issueFor(field):'')}
     change={v=>update({[field.key]:v})} inspect={inspect} currency={service?.currency}
     standalone={kind==='options'&&i===0&&field.id===step?.id} showImage={value.optionImage}/>);
+  const calendarAt=fields.findIndex(field=>field.id===step?.calendarBefore);
+  const beforeCalendar=calendarAt<0?fieldViews.length:calendarAt;
   const hint=kind==='service'&&!catalog?service?.description:kind==='questions'&&testing?'Use fictional details in this test.':
     kind==='options'?'Choose the options for your service.':kind==='schedule'?'Sample dates and times only. No appointment is reserved.':
     summary?stamp:'';
@@ -515,7 +517,7 @@ function PreviewSession({value,services,serviceId,onService,steps,index,onIndex,
         </div>:<>
           {catalog&&<Catalog services={services} serviceId={serviceId} onService={onService} inspect={inspect}/>}
           {kind==='service'&&!fields.length&&!catalog&&next&&<p className="v5p-next">Continue to {next.step.label}.</p>}
-          {fieldViews}
+          {fieldViews.slice(0,beforeCalendar)}
           {kind==='options'&&!fields.length&&<div className="v5p-stack">
             <p className="v5p-notice">Component sample · No saved options are available here.</p>
             <Inspectable inspect={inspect} part="choice">
@@ -528,6 +530,7 @@ function PreviewSession({value,services,serviceId,onService,steps,index,onIndex,
             zone={service?.timezone} unavailable={unavailable} inspect={inspect}
             chooseDate={stamp=>stage&&update({[stage.dateKey]:stamp,[stage.timeKey]:''})}
             chooseTime={stamp=>stage&&update({[stage.timeKey]:stamp})}/>}
+          {fieldViews.slice(beforeCalendar)}
           {checkout&&<div data-v5="checkout">
             <SelectionSummary service={service} path={path} answers={answers} compact={value.summary==='compact'} inspect={inspect}/>
             {expired?<p role="alert" className="v5p-notice" data-caution="">The example hold expired. Choose another appointment time. No payment or booking was made.</p>:<>

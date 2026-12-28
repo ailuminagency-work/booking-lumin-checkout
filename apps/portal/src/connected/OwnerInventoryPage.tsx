@@ -4,6 +4,7 @@ import {BusinessTypeLabels,formatMoney,inventoryMatches,inventoryScopeError,Save
   type InventoryResource,type InventoryCategory} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {InventoryForm,modeNames,ServiceReadiness,type EditTarget} from './InventoryForms';
+import {bookingFormPath} from './offering-selection';
 import './service-catalog.css';
 import './inventory.css';
 import {readServiceCovers,saveServiceCover} from './JourneyAppearanceEditor';
@@ -382,6 +383,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
           {detail?<><nav className="catalog-heading" aria-label="Selected service">
             <Link to={'/services/'+detail.id} aria-current={!journeyTab&&!previewTab?'page':undefined}>Setup</Link>
             {journeyEnabled&&detail.mode!=='RESERVATION_GROUP'?<Link to={journeyPath(detail.id)} aria-current={journeyTab?'page':undefined}>Booking Journey</Link>:null}
+            {role==='BUSINESS_OWNER'&&journeyEnabled&&detail.mode!=='RESERVATION_GROUP'&&!journeyTab&&!previewTab&&<Link to={bookingFormPath(detail.id)}>Booking Form</Link>}
             <Link to={'/services/'+detail.id+'?preview=1'} aria-current={previewTab?'page':undefined}>Preview</Link>
           </nav>
           {previewTab?<section className="inventory-detail" aria-label="Read-only preview">
@@ -389,7 +391,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
             <div className="inventory-detail">{thumbnail(detail)}
               {covers.has(detail.id)&&<p className="catalog-cover-label">Cover saved in this browser</p>}
               <Summary data={data} item={detail} detail/></div>
-            <p><Link to="/embed">Open Booking Form</Link>
+            <p><Link to={journeyEnabled&&detail.mode!=='RESERVATION_GROUP'?bookingFormPath(detail.id):'/embed'}>Open Booking Form</Link>
               {journeyEnabled&&detail.mode!=='RESERVATION_GROUP'?<> · <Link to={journeyPath(detail.id)}>Open Booking Journey</Link></>:null}</p>
             <p>Booking Form keeps the glass customer card. {journeyEnabled&&detail.mode!=='RESERVATION_GROUP'?'Open Booking Journey to preview the saved steps for this service.':''}</p>
           </section>:

@@ -2,6 +2,14 @@
 
 The accepted source during consolidation is [PR #362](https://github.com/ailuminagency-work/booking-lumin-checkout/pull/362). The [workspace inventory](docs/WORKSPACE_FEATURES.md) records the input comparison. The [generated registry](docs/PORTAL_REGISTRY.md) lists implementation locations. An entry in the registry establishes source presence only. A connected capability needs verified permissions, a compatible server and a working data source.
 
+## Connected offering and website checks
+
+The inventory service ID is the selection key for a signed-in owner. Both the service detail and the Journey map open `/embed?service=<id>`. V5 reads the selected business inventory and the matching Journey revision. It derives display data only. Keep draft previews, site design proposals and published versions distinct. An unknown selection or mismatched revision must never display a substitute offering. Earlier contracts are reachable through `/embed?view=legacy`. A combined reservation group has no standalone booking screen.
+
+Only the canonical staging owner portal may resume a second top-level tab from a verified single-business owner. Share an encrypted reload envelope only. Validate the server cookie, Supabase user, role and membership again. Signing out or switching account invalidates the other tabs.
+
+The staging checkout may emit `/installation-test.html#<site-id>` only for the explicitly enabled Netlify staging test website. Set `VITE_TEST_WEBSITE_ORIGIN` to that exact origin alongside the existing website and customer runtime flags. Load the approved Railway module, check the site and version, and restrict simulated checkout to explicitly enabled site IDs. The owner portal and Command Center are never customer embed hosts.
+
 ## One location per operation
 
 | Surface | Canonical implementation and data | Compatibility and limits |

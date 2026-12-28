@@ -87,7 +87,7 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="pricing/*" element={demo ? <Navigate replace to="/services/new" /> : <UnavailablePage title="Pricing" />} />
     <Route path="invoices/*" element={<UnavailablePage title="Invoices"><Link to="/documents">Go to documents</Link></UnavailablePage>} />
     <Route path="embed" element={demo ? <CheckoutConfigPage /> : embed ?? <UnavailablePage title="Embed Builder" />} />
-    <Route path="embed/legacy" element={<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}} />} />
+    <Route path="embed/legacy" element={<Navigate replace to={{pathname:"/embed",search:location.search||(demo?'':'?view=legacy'),hash:location.hash}} />} />
     <Route path="embed/*" element={<UnavailablePage title="Embed Builder" />} />
     <Route path="media" element={demo?<MediaLibraryPage/>:media??<UnavailablePage title="Media library"><p>Connected file storage, uploads and asset usage are not supported by the current runtime contract.</p></UnavailablePage>} />
     <Route path="integrations" element={!demo&&connectedIntegrations?<Navigate replace to={{pathname:"/settings/integrations",search:location.search,hash:location.hash}}/>:page("Integrations", <IntegrationsPage />)} />

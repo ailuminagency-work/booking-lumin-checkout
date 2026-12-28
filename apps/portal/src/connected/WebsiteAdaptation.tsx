@@ -4,6 +4,7 @@ import {SiteProfile,SiteVariant,WebsiteOrigin,siteContrast,type OwnerJourney,typ
 import {AppearanceEditor,FramerAppearance,type useJourneyAppearance} from './JourneyAppearanceEditor';
 import {installationAppearance,type JourneyAppearance,basicAppearance} from '@lumin/flow-ui/src/JourneyPresentation';
 import {AdaptedJourney} from '@lumin/flow-ui';
+import {decodeAppearance} from '@lumin/flow-ui/src/v5-codec';
 import '@lumin/flow-ui/src/adapted-journey.css';
 import './website-adaptation.css';
 
@@ -25,6 +26,21 @@ const errors={
 type Props={design?:ReturnType<typeof useJourneyAppearance>;client:RuntimeClient['settings'];journey:OwnerJourney;version:JourneyVersion;close:()=>void;reload:()=>void};
 const proposed='Review the proposed style before saving.';
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+
+// Project only fields the existing website runtime understands. A V5 design is
+// private to the business. Neither its serialized token nor its private logo
+// reference belongs in an installation, and photos stay scoped to the offering.
+function websiteStyle(encoded:string):Partial<SiteProfile>|undefined{
+  const style=decodeAppearance(encoded)?.value;
+  if(!style)return;
+  const font=style.font==='System Sans'?'system-ui':style.font;
+  return {
+    primary:style.accent,headingFont:font,bodyFont:font,radius:style.radius,
+    button:style.buttonRadius===0?'solid':style.buttonRadius*2>=style.buttonHeight?'pill':'rounded',
+    ...(style.fieldStyle==='underline'?{}:{input:style.fieldStyle}),
+    card:style.shadow?'raised':'flat',motion:style.motion==='none'?'none':'subtle',
+  };
+}
 
 function snippet(checkout:string,siteId:string,mode:'preview'|'test-booking'='preview',design:JourneyAppearance=basicAppearance){
   const options=design.photos.length||design.calendar!=='native' ? ','+installationAppearance(design):'';
@@ -148,12 +164,21 @@ export function WebsiteAdaptation({client,journey,version,close,reload,design}:P
     setTimeout(()=>URL.revokeObjectURL(url),1000);
     notify('Framer style prepared for download. The website origin is excluded.');
   }
-  async function execute(action:'save'|'install'|'analyze'|'import'|'refresh',file?:File){
+  async function execute(action:'save'|'install'|'analyze'|'import'|'refresh'|'bookingStyle',file?:File){
     if(pending.current||!current||locked)return;
     pending.current=true;fail('');notify('');
     setBusy(({save:'Verifying saved style…',install:'Verifying installation…',analyze:'Analyzing website…',
-      import:'Reading style…',refresh:'Checking status…'})[action]);
+      import:'Reading style…',refresh:'Checking status…',bookingStyle:'Reading the saved Booking Form style…'})[action]);
     try{
+      if(action==='bookingStyle'){
+        const encoded=await client.savedBookingAppearance(tenantId);
+        if(encoded===null){fail('Save a design in Booking Form first. Your website style is unchanged.');return;}
+        const proposal=websiteStyle(encoded);
+        if(!proposal)throw new Error();
+        edit(proposal);
+        notify('Review the proposed color, fonts, corners, supported field style, shadow and motion. Save style to apply them. Photos and calendar stay with this offering.');
+        return;
+      }
       if(action==='refresh'){
         const next=await client.website(tenantId,serviceId);
         if(apply(next,await client.journey(tenantId,serviceId)))notify('Status refreshed.');
@@ -181,7 +206,8 @@ export function WebsiteAdaptation({client,journey,version,close,reload,design}:P
       }
     }catch(e){
       const kind=e instanceof SettingsError?e.kind:'dependency';
-      if(action==='import')fail('Choose a valid Framer style JSON file with presentation fields only.');
+      if(action==='bookingStyle')fail('Could not verify the saved Booking Form style. Your website style is unchanged.');
+      else if(action==='import')fail('Choose a valid Framer style JSON file with presentation fields only.');
       else if(action==='analyze'&&!['forbidden','session'].includes(kind))
         fail('No usable website styles were found. Enter them manually or try again.');
       else{
@@ -229,6 +255,8 @@ export function WebsiteAdaptation({client,journey,version,close,reload,design}:P
           <label>Platform<select value={draft.platform} onChange={e=>edit({platform:e.target.value==='framer'?'framer':'generic',componentRefs:[]})}>
             <option value="generic">Website</option><option value="framer">Framer</option>
           </select></label>
+          {typeof client.savedBookingAppearance==='function'&&
+            <button type="button" onClick={()=>void execute('bookingStyle')}>Use saved Booking Form style</button>}
           {draft.platform==='generic'?<button disabled={!urlOK} onClick={()=>void execute('analyze')}>Analyze website</button>:
             <><label>Import Framer style<input type="file" accept=".json" disabled={!urlOK} onChange={e=>{
               const file=e.target.files?.[0];e.target.value='';if(file)void execute('import',file);

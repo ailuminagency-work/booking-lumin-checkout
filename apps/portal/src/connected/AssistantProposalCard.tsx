@@ -54,6 +54,9 @@ function Lines({ items }: { items: string[] }) {
 
 export function Receipt({ receipt, onPanel, timezone }: Pick<Props, "onPanel"> & { receipt: AssistantReceipt; timezone: string }) {
   const screens = useContext(AssistantDestinations);
+  // Form receipts identify an individual offering that supports a journey.
+  // Service-only receipts can also describe non-bookable group outlines.
+  const forms = screens.journeyEnabled ? receipt.objects.filter(item => item.type === "booking_form") : [];
   function open(type: AssistantObjectType, id: string | null, name?: string, next = false) {
     const target = <>{destinations[type]}{name && <> · <bdi dir="auto">{name}</bdi></>}</>;
     const label = <>{next && "Open "}{target}</>;
@@ -69,6 +72,10 @@ export function Receipt({ receipt, onPanel, timezone }: Pick<Props, "onPanel"> &
     <Lines items={receipt.lines} />
     {!!receipt.objects.length && <ul className="proposal-links">{receipt.objects.map(({ type, id, name }, i) =>
       <li key={i}>{open(type, id, name)}</li>)}</ul>}
+    {forms.map(({id, name}) => <Link key={id} className="kit-btn"
+      to={"/booking-journey?service=" + encodeURIComponent(id) + "&view=arrange"}>
+      Arrange booking journey for <bdi dir="auto">{name}</bdi>
+    </Link>)}
     {!!receipt.nextSteps.length && <>
       <h4>Your next steps</h4>
       <ol className="proposal-next">{receipt.nextSteps.map(({ text, open: type, id }, i) => {

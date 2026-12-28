@@ -6,8 +6,8 @@ Counts describe static JSX sites. A mapped control can render many times and a c
 
 | App | Modules | Components | Actions | Fields | Tab sites | Overlays | Links | Editors | Settings sites | Review |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| portal | 186 | 365 | 783 | 714 | 21 | 41 | 261 | 49 | 136 | 0 |
-| checkout | 47 | 71 | 104 | 89 | 0 | 2 | 1 | 6 | 12 | 0 |
+| portal | 188 | 368 | 788 | 718 | 21 | 41 | 267 | 52 | 136 | 0 |
+| checkout | 49 | 71 | 104 | 89 | 0 | 2 | 1 | 6 | 12 | 0 |
 | command-center | 22 | 25 | 26 | 28 | 0 | 0 | 43 | 0 | 0 | 0 |
 
 ## Owner portal
@@ -153,7 +153,7 @@ The signed-in Command Center uses [ConnectedCommandCenter](../apps/command-cente
 | [portal/src/connected/OwnerOperationsPage.tsx](../apps/portal/src/connected/OwnerOperationsPage.tsx) | `OwnerOperationsPage` |
 | [portal/src/connected/PaymentWorkspace.tsx](../apps/portal/src/connected/PaymentWorkspace.tsx) | `Checkout`, `Sheet`, `Domains`, `PaymentWorkspace`, `Workspace` |
 | [portal/src/connected/V5Inspector.tsx](../apps/portal/src/connected/V5Inspector.tsx) | `Hint`, `Range`, `Toggle`, `Select`, `Accent`, `ThemeDialog`, `Responsive`, `V5Inspector` |
-| [portal/src/connected/V5Studio.tsx](../apps/portal/src/connected/V5Studio.tsx) | `V5Studio` |
+| [portal/src/connected/V5Studio.tsx](../apps/portal/src/connected/V5Studio.tsx) | `V5Studio`, `InventoryStudio`, `Studio` |
 | [portal/src/pages/ServiceBuilder.tsx](../apps/portal/src/pages/ServiceBuilder.tsx) | `ServiceBuilderPage` |
 | [portal/src/pages/Settings.tsx](../apps/portal/src/pages/Settings.tsx) | `SettingsPage` |
 | [portal/src/pages/platform/BookingJourneyComposer.tsx](../apps/portal/src/pages/platform/BookingJourneyComposer.tsx) | `BookingJourneyComposerPage`, `Example`, `OwnerWalkthrough` |

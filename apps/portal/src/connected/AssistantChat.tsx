@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {ProposalCard} from './AssistantProposalCard';
-import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,type StartAssistantTurn,type AssistantOverview,assistantReplyBlocks,type AssistantDecision,type AssistantProposal,type AssistantReplySpan,type AssistantTurn,type AssistantTurnInput} from '@lumin/contracts';
+import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,type StartAssistantTurn,type AssistantOverview,assistantReplyBlocks,type AssistantDecision,type AssistantProposal,type AssistantReplySpan,type AssistantTurn,AssistantTurnInput} from '@lumin/contracts';
 import {mergeById,type AssistantClient,type AssistantError,type FollowOptions,type LiveTurn} from '@lumin/runtime-client';
 
 type Props={
@@ -117,6 +117,7 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
 
   const ready=!pending&&overview.status==='ready'&&loaded&&!lost&&!link&&!running&&!deciding&&!full;
   const tooLong=text.length>ASSISTANT_LIMITS.message;
+  const canPrepareCatalog=ready&&overview.connections.model==='connected'&&overview.capabilities.some(c=>c.area==='catalog'&&c.change);
   return <>
     {earlier&&<button disabled={reading||deciding||!!link} onClick={previous}>{reading?'Loading…':'Earlier turns'}</button>}
     {loaded&&!lost&&!turns.length&&<p>Ask about your business or prepare a change. You review proposals before anything changes.</p>}
@@ -147,11 +148,55 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
       <label>Mode<select value={mode} onChange={event=>setMode(event.target.value==='act'?'act':'explain')}>
         <option value="explain">{ASSISTANT_CONTROLS.explain}</option><option value="act">{ASSISTANT_CONTROLS.act}</option>
       </select></label>
+      {canPrepareCatalog&&(mode==='act'?<CatalogText question={text} write={write}/>:
+        <small>Choose {ASSISTANT_CONTROLS.act} to propose services or packages from your description or a text file.</small>)}
       <label>Question<textarea dir="auto" autoFocus={last?.question} value={text} onChange={event=>write(event.target.value)}/></label>
       {tooLong&&<p role="alert">Use up to {ASSISTANT_LIMITS.message} characters.</p>}
       <button disabled={!ready||!text.trim()||tooLong}>Send</button>
     </form>}
   </>;
+}
+
+// No upload endpoint. Only reviewed text joins the existing owner-scoped
+// draft. Sending that draft and approving any resulting proposal stay separate.
+function CatalogText({question,write}:{question:string;write:(value:string)=>void}){
+  const reader=useRef<FileReader>();
+  const [preview,setPreview]=useState(''),[problem,fail]=useState('');
+  useEffect(()=>()=>reader.current?.abort(),[]);
+  function review(file:File){
+    reader.current?.abort();setPreview('');fail('');
+    const invalid='Choose a non-empty UTF-8 text, Markdown or CSV file with no binary content.';
+    if(!/\.(txt|md|csv)$/i.test(file.name)||!file.size)return fail(invalid);
+    if(file.size>ASSISTANT_LIMITS.message*4)return fail('Choose a shorter service list.');
+    const task=new FileReader();
+    reader.current=task;
+    task.onerror=()=>fail('Could not read this file. Choose it again.');
+    task.onload=()=>{
+      try{
+        const text=new TextDecoder('utf-8',{fatal:true}).decode(task.result as ArrayBuffer);
+        const parsed=AssistantTurnInput.safeParse({kind:'message',text});
+        if(!parsed.success||parsed.data.kind!=='message')return fail(text.length>ASSISTANT_LIMITS.message?'Choose a shorter service list.':invalid);
+        setPreview(parsed.data.text);
+      }catch{fail(invalid);}
+    };
+    task.readAsArrayBuffer(file);
+  }
+  const combined=[question,preview].filter(Boolean).join('\n\n');
+  const tooLong=combined.length>ASSISTANT_LIMITS.message;
+  return <details>
+    <summary>Add service or package details from a file</summary>
+    <p>Check the text for private details or unwanted instructions. Only the question is shared with the assistant when you press Send.</p>
+    <label>Service list (.txt, .md or .csv)<input type="file" accept=".txt,.md,.csv" onChange={e=>{
+      const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)review(file);
+    }}/></label>
+    {problem&&<p role="alert">{problem}</p>}
+    {preview&&<>
+      <label>Text to add<textarea dir="auto" readOnly value={preview}/></label>
+      {tooLong&&<p role="alert">Shorten your question or file to fit {ASSISTANT_LIMITS.message} characters in total.</p>}
+      <button type="button" disabled={tooLong} onClick={()=>{write(combined);setPreview('');}}>Add reviewed text to question</button>
+      <button type="button" onClick={()=>setPreview('')}>Discard file</button>
+    </>}
+  </details>;
 }
 const words=(spans:AssistantReplySpan[])=>spans.map(({text,style},n)=>style==='bold'?<strong key={n}>{text}</strong>:style==='code'?<code key={n}>{text}</code>:text);
 export const Reply=({text}:{text:string})=><div dir="auto" style={{whiteSpace:'pre-line'}}>{assistantReplyBlocks(text).map((block,n)=>{
