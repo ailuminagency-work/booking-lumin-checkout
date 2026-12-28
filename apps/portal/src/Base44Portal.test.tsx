@@ -34,9 +34,10 @@ it('restricts the staging profile to the two verified preview servers',()=>{
 });
 
 it.each([['/','/'],['/portal-preview/payments?service=stale#draft','/'],
-  ['/booking-journey?service=stale','/'],['/settings/payments','/settings/payments'],
+  ['/booking-journey?service=stale','/booking-journey'],['/settings/payments','/settings/payments'],
   ['/services','/services'],['/bookings','/bookings'],['/services/new','/services'],
-  ['/services/old-draft?service=stale','/services'],['/services/resources','/services'],
+  ['/services/old-draft?service=stale','/services'],['/services/resources','/services/resources'],
+  ['/media?code=stale','/media'],['/settings/availability#private','/calendar/availability'],
   ['/?code=stale&state=stale#access_token=old','/'],['/settings?_preview_token=expired','/settings'],['/settings/%2F%2Fevil.test?redirect_to=x','/']
 ])('opens only the corresponding pilot destination for %s',async(path,destination)=>{
   window.history.replaceState(null,'',path);
