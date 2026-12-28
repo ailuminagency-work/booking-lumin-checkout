@@ -3,10 +3,10 @@ import {randomUUID} from 'node:crypto';
 import {Pool} from 'pg';
 import {createSimulatedModel,type AssistantModel,type StoredMessage} from '@lumin/assistant';
 import {ownerSetupQuestions,type AssistantEvent,type AssistantProposal,type BusinessType,type OwnerSetupDocument} from '@lumin/contracts';
-import {BookingRequest,BookingState} from '@lumin/workflow';
+import {assistedArrangement,BookingRequest,BookingState,type ArrangementQuestion} from '@lumin/workflow';
 import {composeAssistant} from './assistant-composition';
 import {createRuntimeApi} from './customer-runtime';
-import {CHECKOUT_ORIGIN} from './owner-areas';
+import {CHECKOUT_ORIGIN,ownerAreas} from './owner-areas';
 import {createOwnerSetupApi} from './owner-setup';
 
 /**
@@ -117,7 +117,7 @@ async function book(owner:Owner,serviceId:string,answers:(date:string)=>Record<s
 }
 
 const TYPES:BusinessType[]=['HOUSEKEEPING','JUNK_REMOVAL','AUTO_DETAILING','VEHICLE_RENTAL','TOURS_EXPERIENCES','EQUIPMENT_RENTAL','EVENT_RENTAL'];
-const only=process.env.ONLY?.split(','),done:{owner:Owner;serviceId:string;reference:string|null}[]=[];
+const only=process.env.ONLY?.split(','),done:{owner:Owner;serviceId:string;reference:string|null}[]=[],arranged=new Map<string,ArrangementQuestion>();
 assert.deepEqual(only?.filter(name=>!TYPES.includes(name as BusinessType))??[],[],'every name in ONLY is a kind of business');
 /** A time the server offers for this booking on another day. */
 async function freeTime(owner:Owner,booking:string,day:string){
@@ -149,6 +149,15 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   assert.deepEqual(priced.steps.map(step=>step.kind),['inventory.service','journey.publish','website.install'],type);
   assert.deepEqual((await use(owner,'get_booking_form',{})).services.filter((item:{id:string})=>item.id===serviceId).map((item:{form:string;website:string})=>[item.form,item.website]),[['published',SITE]]);
   await change(owner,'propose_automatic_messages',{confirmation_email:'on',reminders:[{before:'1 day',email:'on'}]});
+  // The page of the form asks how to arrange it. The answer is a choice for the editor: the saved form, its versions and the website stay as they are.
+  const areas=ownerAreas(env,pool,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds}),read=async()=>areas.journey!.read(owner.actor,owner.tenant,serviceId),form=await read();
+  const inventory=await areas.inventory!.read(owner.actor,owner.tenant),used=()=>row('select units,model_calls,turns from lumin.assistant_usage where tenant_id=$1',[owner.tenant]),cost=await used();
+  const scope={service:inventory.services.find(({id})=>id===serviceId)!,document:form.draft!,revision:form.revision,tenant:owner.tenant,inventoryRevision:inventory.revision,calendarRevision:form.calendarRevision};
+  const request=assistedArrangement(scope,'My customers are in a hurry, so one card'),answer=await service.arrange(owner.actor,owner.tenant,request.question,new AbortController().signal);
+  assert.deepEqual(request.resolve(answer,scope)[0]!.document,{...form.draft,arrangement:{layout:'single'}},type);
+  assert.deepEqual(await read(),form);
+  assert.deepEqual(await used(),{units:String(Number(cost.units)+1100),model_calls:String(Number(cost.model_calls)+1),turns:cost.turns});
+  arranged.set(owner.tenant,request.question);
   // Out of service and back again. Its service, its form and its website come back with it.
   const online=async()=>(await use(owner,'get_booking_form',{})).services.map((item:{form:string;website:string})=>[item.form,item.website]),before=await online();
   const unit={unit_id:String((await use(owner,'get_catalog',{})).units[0].id)};
@@ -205,6 +214,9 @@ if(done.length>1){
   await assert.rejects(service.proposal(mine.owner.actor,mine.owner.tenant,proposal!.id),{reason:'NOT_FOUND'});
   await assert.rejects(service.decide(mine.owner.actor,mine.owner.tenant,{decision:'approve',proposalId:proposal!.id,digest:proposal!.digest}),{reason:'NOT_FOUND'});
   await use(mine.owner,'propose_service_changes',{changes:[{service_id:other.serviceId,price:'1'}]},/There is no service/);
+  const foreign=arranged.get(other.owner.tenant)!,still=new AbortController().signal;
+  await assert.rejects(service.arrange(mine.owner.actor,other.owner.tenant,foreign,still),{code:'FORBIDDEN'});
+  await assert.rejects(service.arrange(mine.owner.actor,mine.owner.tenant,foreign,still),{reason:'NOT_FOUND'});
   await use(mine.owner,'get_booking',{booking:other.reference},/no booking|not found|cannot find/i);
   console.log('PASS '+done.length+' businesses side by side, nobody reaches another one');
 }
@@ -225,6 +237,6 @@ assert.deepEqual((await row('select lumin.due_automatic_messages(100) as due',[]
 await runtime.stop();
 assert.deepEqual(await outbox(),sent);
 console.log('PASS '+booked*4+' emails and texts left once, as they were approved');
-assert.deepEqual(reports.filter(event=>!['assistant_turn_finished','outbound_message'].includes((event as {event:string}).event)),[]);
+assert.deepEqual(reports.filter(event=>!['assistant_turn_finished','assistant_arrangement_finished','outbound_message'].includes((event as {event:string}).event)),[]);
 if(!only)console.log('PASS the assistant runs all seven kinds of business on a real database');
 await pool.end();

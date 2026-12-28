@@ -35,6 +35,27 @@ function useNewest(box:RefObject<HTMLElement>,active:boolean){
   },[box,active]);
 }
 
+/** A button that is gone after it was pressed takes the focus with it. Then the panel has it, so that Escape and Tab go on from there. */
+function useKeptFocus(box:RefObject<HTMLElement>,active:boolean){
+  useEffect(()=>{
+    const panel=box.current;
+    if(!panel||!active)return;
+    let last:Element|null=null;
+    const inside=(event:FocusEvent)=>{last=event.target as Element;};
+    const outside=(event:Event)=>{if(!panel.contains(event.target as Node))last=null;};
+    const changes=new MutationObserver(()=>{
+      if(!last||last.isConnected||document.activeElement!==document.body)return;
+      last=null;
+      panel.focus({preventScroll:true});
+    });
+    changes.observe(panel,{childList:true,subtree:true});
+    panel.addEventListener('focusin',inside);
+    document.addEventListener('pointerdown',outside);
+    document.addEventListener('focusin',outside);
+    return ()=>{changes.disconnect();panel.removeEventListener('focusin',inside);document.removeEventListener('pointerdown',outside);document.removeEventListener('focusin',outside);};
+  },[box,active]);
+}
+
 /**
  * The one assistant of the workspace. It stays mounted while the owner moves
  * through the Portal, so a conversation, an answer that is being written and
@@ -56,6 +77,7 @@ export function AssistantDock({assistant,tenant,actor,access,reloadPage}:{
   const used=useRef(false),panel=useRef<HTMLDivElement>(null),launcher=useRef<HTMLButtonElement>(null);
   used.current||=page||open;
   useNewest(panel,open&&!page);
+  useKeptFocus(panel,open&&!page);
   // Leaving the full page forgets where the owner came from.
   useEffect(()=>{if(!page)keep(undefined);},[page]);
   useEffect(()=>setStale(false),[pathname,search]);

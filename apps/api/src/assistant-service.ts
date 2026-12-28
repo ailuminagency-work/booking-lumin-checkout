@@ -5,15 +5,16 @@ import type {
   ChangeAssistantNote,DecideAssistantProposal,OutboundMessage,OutboundMessages,SaveAssistantSettings,StartAssistantTurn,
 } from '@lumin/contracts';
 import {
-  BUSINESS_WORDS,capabilitiesHere,checkedPlace,instantLabel,leastUnits,localDate,modelTools,realView,runTurn,setupSteps,SYSTEM_PROMPT,TURN_LIMITS,
-  text,type AreaModule,type AssistantModel,type Block,type Kinds,type StoredMessage,type TurnInterruption,type TurnOutcome,
+  arrange,ARRANGE_LIMITS,BUSINESS_WORDS,capabilitiesHere,checkedPlace,instantLabel,leastUnits,localDate,ModelProblem,modelTools,realView,runTurn,setupSteps,SYSTEM_PROMPT,
+  TURN_LIMITS,text,type AreaModule,type AssistantModel,type Block,type Kinds,type ModelUsage,type StoredMessage,type TurnInterruption,type TurnOutcome,
 } from '@lumin/assistant';
+import {checkedArrangement,type ArrangementAnswer,type ArrangementQuestion} from '@lumin/workflow';
 import {decodeImage} from './owner-media';
 import {FlowError} from './repository';
 import {describe,type ApprovalEvent,type Messaging} from './assistant-approvals';
 import {readOnly} from './assistant-port';
 import type {OwnerRecords} from './assistant-records';
-import {AssistantRefused,LeaseLost,type AssistantBusiness,type TurnRun,type TurnView,type UsageLimits} from './assistant-store';
+import {AssistantRefused,LeaseLost,type AssistantBusiness,type SmallReservation,type TurnRun,type TurnView,type UsageLimits} from './assistant-store';
 
 // Files never enter the transcript, owner-typed contacts, URL allowlist, or
 // approval input. Only a private copy of the current model request gets them.
@@ -41,6 +42,7 @@ const HEARTBEAT=10000,LEASE_IN_DOUBT=45000,OTHER_PROCESS=2000;
 export type AssistantReport=ApprovalEvent
   |{event:'assistant_turn_finished';turnId:string;status:string;problem:string|null;modelCalls:number;units:number;milliseconds:number}
   |{event:'assistant_turn_broken';turnId:string;error:string}
+  |{event:'assistant_arrangement_finished';requestId:string;status:'completed'|'failed'|'stopped';modelCalls:number;units:number;milliseconds:number}
   |{event:'assistant_request_failed';route:string;error:string};
 
 /** The live state of a turn that runs in this process, and everybody who watches it. */
@@ -101,6 +103,7 @@ export interface AssistantServiceOptions {
   now?:()=>Date;
 }
 const NOBODY='00000000-0000-4000-8000-000000000000';
+const NOTHING_USED:ModelUsage={input:0,output:0,cacheRead:0,cacheWrite:0,units:0};
 
 export function createAssistantService(options:AssistantServiceOptions){
   const {records,model,messaging,kinds}=options,now=options.now??(()=>new Date()),report=options.report??(()=>{}),live=new Map<string,Live>();
@@ -111,6 +114,8 @@ export function createAssistantService(options:AssistantServiceOptions){
   const hasBusiness=!!(probe.settings||probe.inventory||probe.calendar||probe.operations),limits:UsageLimits={...options.limits,question:leastUnits(SYSTEM_PROMPT,schemas)};
   /** Ends every stream before a restart. The browser connects again, to another process. */
   const following=new Set<()=>void>();
+  /** Small questions outside every conversation that are being answered. */
+  const asking=new Set<AbortController>();
   let open=true,starting=0,leaving=false;
 
   const capabilities=():AssistantCapability[]=>(Object.keys(AREAS) as AssistantArea[]).map(area=>{
@@ -267,7 +272,7 @@ export function createAssistantService(options:AssistantServiceOptions){
       }
       const reference=catalogSource?referenceBlock(catalogSource):undefined;
       // Those that wait for the database count as well, or many at the same moment would all pass.
-      if(!open||live.size+starting>=RUNNING_HERE)throw new AssistantRefused('BUSINESS_BUSY');
+      if(!open||live.size+asking.size+starting>=RUNNING_HERE)throw new AssistantRefused('BUSINESS_BUSY');
       const own=records(actor,tenant),time=now();
       starting++;
       try{
@@ -281,6 +286,55 @@ export function createAssistantService(options:AssistantServiceOptions){
         }
         return {tenantId:tenant,...view};
       }finally{starting--;}
+    },
+    /**
+     * Which grouping of the screens of one form fits the owner's words. Apart from every conversation and without tools:
+     * the answer is a choice from what the form allows, and nothing is saved. The draft comes from the editor, so it is
+     * checked against the service of this business first.
+     */
+    async arrange(actor:string,tenant:string,question:ArrangementQuestion,gone:AbortSignal):Promise<ArrangementAnswer>{
+      if(!model||!tools.some(tool=>tool.name==='propose_booking_form'))throw new AssistantRefused('NOT_CONNECTED');
+      if(!open||live.size+asking.size+starting>=RUNNING_HERE)throw new AssistantRefused('BUSINESS_BUSY');
+      const own=records(actor,tenant),controller=new AbortController(),{signal}=controller,started=now().getTime();
+      const stop=(reason:TurnInterruption)=>{if(!signal.aborted)controller.abort(reason);},leave=()=>stop('stopped');
+      const deadline=setTimeout(()=>stop('time_limit'),ARRANGE_LIMITS.milliseconds),reserved:SmallReservation[]=[];
+      let usage=NOTHING_USED,modelCalls=0,status:'completed'|'failed'|'stopped'='failed';
+      asking.add(controller);
+      if(gone.aborted)leave();else gone.addEventListener('abort',leave,{once:true});
+      try{
+        const {settings,label}=await own.profile();
+        if(!settings.enabled)throw new AssistantRefused('DISABLED');
+        const inventory=await readOnly(own.port()).inventory!.read(),service=inventory.services.find(({id})=>id===question.serviceId);
+        if(!service)throw new AssistantRefused('NOT_FOUND');
+        if(inventory.revision!==question.inventoryRevision)throw new AssistantRefused('STALE');
+        try{checkedArrangement(service,question.document,question.text);}catch{throw new FlowError('INVALID_REQUEST');}
+        const chosen=await arrange({model,service,question,label,signal,
+          reserve:async units=>{
+            const reservation=await own.reserveSmall(units,limits);
+            if(!reservation)throw new AssistantRefused('LIMIT_REACHED');
+            reserved.push(reservation);
+          },
+          spent:cost=>{
+            modelCalls++;
+            usage={input:usage.input+cost.input,output:usage.output+cost.output,cacheRead:usage.cacheRead+cost.cacheRead,cacheWrite:usage.cacheWrite+cost.cacheWrite,units:usage.units+cost.units};
+          }});
+        status='completed';
+        return {requestId:question.requestId,serviceId:question.serviceId,revision:question.revision,...chosen};
+      }catch(error){
+        if(signal.aborted){
+          if(signal.reason==='stopped')status='stopped';
+          throw new AssistantRefused('BUSINESS_BUSY');
+        }
+        if(error instanceof ModelProblem&&error.code==='busy')throw new AssistantRefused('BUSINESS_BUSY');
+        throw error;
+      }finally{
+        clearTimeout(deadline);gone.removeEventListener('abort',leave);
+        // What was reserved for each attempt makes room for what all of them have cost together.
+        for(const [index,reservation] of reserved.entries())
+          await own.settleSmall(reservation,index?{usage:NOTHING_USED,modelCalls:0}:{usage,modelCalls}).catch(error=>report({event:'assistant_request_failed',route:'/api/assistant/arrangement',error:describe(error)}));
+        if(reserved.length)report({event:'assistant_arrangement_finished',requestId:question.requestId,status,modelCalls,units:usage.units,milliseconds:now().getTime()-started});
+        asking.delete(controller);
+      }
     },
     turn:async(actor:string,tenant:string,turnId:string):Promise<AssistantTurnState>=>({tenantId:tenant,...await records(actor,tenant).turn(turnId)}),
     /** Follows a turn until it ends, wherever it runs. Checks the owner before the first word. */
@@ -322,9 +376,12 @@ export function createAssistantService(options:AssistantServiceOptions){
       open=false;
       // A question that is being stored right now is answered by this process, or by nobody.
       for(let waited=0;starting&&waited<2000;waited+=20)await new Promise(resolve=>setTimeout(resolve,20));
+      asking.forEach(controller=>{if(!controller.signal.aborted)controller.abort('shutdown' satisfies TurnInterruption);});
       const running=[...live.values()];
       running.forEach(({controller})=>{if(!controller.signal.aborted)controller.abort('shutdown' satisfies TurnInterruption);});
       await Promise.race([Promise.allSettled(running.map(({finished})=>finished)),new Promise(resolve=>setTimeout(resolve,7000).unref())]);
+      // They end at once and only have to write down what they have cost.
+      for(let waited=0;asking.size&&waited<3000;waited+=20)await new Promise(resolve=>setTimeout(resolve,20));
       leaving=true;
       for(const leave of following)leave();
     },

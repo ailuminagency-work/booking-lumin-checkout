@@ -1,9 +1,10 @@
-import {useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import {useContext,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {canPromotePrice,formatMoney,minorUnitFactor,SeasonalPromotion} from '@lumin/contracts';
 import type {JourneyContract,JourneyDocument,JourneyStep} from '@lumin/workflow';
 import {JourneyStepDetails} from './JourneyStepDetails';
 import {JourneyCanvas,StepIcon,conditionLabel,stepType,keepStepVisible} from './JourneyCanvas';
 import {JourneyTabs,type JourneyView} from './JourneyTabs';
+import {ArrangementAssistant} from './AssistantDestinations';
 import {JourneyArranger} from './JourneyArranger';
 import {JourneyArrangementPreview,type JourneyArrangementPreviewProps} from './JourneyArrangementPreview';
 
@@ -64,6 +65,8 @@ function TourPromotion({service,document,change,currency,timezone}:
 
 export function JourneyEditor({service,inventory,document,change,validate,contract,settings,history,validationState,publicationState,canValidate,resource,fileTools,demoSchedule,startInComposer,...context}:Props){
   const {steps}=document;
+  // Only the saved offering of a connected business goes to its assistant, never the browser demo.
+  const reader=useContext(ArrangementAssistant),assistant=inventory?reader:undefined;
   const [live,showLive]=useState(!!document.arrangement);
   const [promptFirst,setPromptFirst]=useState(!!startInComposer);
   // Only the validated offering participates in proposals. The map and
@@ -264,7 +267,7 @@ export function JourneyEditor({service,inventory,document,change,validate,contra
           <div><dt>Publication</dt><dd>{publicationState}</dd></div></dl></div>
       </section>
     </div></>;
-    return inventory||context.demoService?<JourneyArranger {...source}
+    return inventory||context.demoService?<JourneyArranger {...source} rank={assistant?.rank} simulated={assistant?.simulated}
       startInComposer={promptFirst} onCloseComposer={()=>setPromptFirst(false)}
       live={live} showLive={showLive} change={next=>change(schedule?.withFields(next)??next)}>
       {map}

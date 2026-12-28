@@ -3,6 +3,7 @@ import {
   AssistantRefusal,AssistantSettings,AssistantSetup,AssistantTranscript,AssistantTurnState,OutboundMessage,OutboundMessages,receiptMessage,StartAssistantTurn,
   type AssistantConversation,type AssistantNote,type AssistantProposal,type AssistantTurn,type SaveAssistantSettings,
 } from '@lumin/contracts';
+import {ArrangementAnswer,type ArrangementQuestion} from '@lumin/workflow';
 
 /**
  * Everything a screen needs to talk to the assistant of a business. It streams
@@ -251,10 +252,15 @@ export function createAssistantClient(origin:string|undefined,transport:typeof f
   const client={
     /** Status, settings, usage and what the assistant can do. Cheap, load it again after every answer and decision. */
     overview:(tenant:string,signal?:AbortSignal)=>call(AssistantOverview,'',tenant,{},undefined,signal),
-    /** The setup checklist. Looks at the whole business, so load it after the chat is usable. */
     /** What it can do for each part of the product here, and questions to begin with. It does not change while the owner is signed in, so once is enough. */
     capabilities:(tenant:string,signal?:AbortSignal)=>call(AssistantCapabilities,'/capabilities',tenant,{},undefined,signal),
+    /** The setup checklist. Looks at the whole business, so load it after the chat is usable. */
     setup:(tenant:string,signal?:AbortSignal)=>call(AssistantSetup,'/setup',tenant,{},undefined,signal),
+    /**
+     * Which grouping of the screens of one booking form fits the owner's words. It only chooses from what the form allows and saves
+     * nothing. Check the answer with `resolve` of `assistedArrangement`, which also made the question. Safe to repeat.
+     */
+    arrange:(tenant:string,question:ArrangementQuestion,signal?:AbortSignal)=>call(ArrangementAnswer,'/arrangement',tenant,{},question,signal),
     /** Pass the settings from the overview with the changed fields. `STALE`: somebody else has changed them, load them again. */
     saveSettings:(tenant:string,settings:Omit<SaveAssistantSettings,'idempotencyKey'>)=>{
       const {enabled,name,tone,instructions,shareContactDetails,revision}=settings;

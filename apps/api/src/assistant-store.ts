@@ -110,11 +110,16 @@ export const dayIsFull=async({client}:Scope,{day,question}:Pick<UsageLimits,'day
  * not allow it. The turn remembers how much is open and on which day it was
  * booked. So midnight changes nothing, and a turn whose process dies gives it back.
  */
-export async function reserveUsage({client,tenant}:Scope,run:Pick<TurnRun,'turnId'|'lease'>,units:number,limits:UsageLimits):Promise<UsageRefusal|null>{
-  const row=(await client.query(`select coalesce(reserved_on,(clock_timestamp() at time zone 'UTC')::date)::text as day from lumin.assistant_turns
+export async function reserveUsage(scope:Scope,run:Pick<TurnRun,'turnId'|'lease'>,units:number,limits:UsageLimits):Promise<UsageRefusal|null>{
+  const {client}=scope,row=(await client.query(`select coalesce(reserved_on,(clock_timestamp() at time zone 'UTC')::date)::text as day from lumin.assistant_turns
     where id=$1 and lease_token=$2 and status='running' for no key update`,[run.turnId,run.lease])).rows[0];
   if(!row)throw new LeaseLost();
-  const day=row.day as string,month=day.slice(0,8)+'01';
+  const refusal=await book(scope,row.day,units,limits);
+  if(!refusal)await client.query('update lumin.assistant_turns set reserved=reserved+$2,reserved_on=$3 where id=$1',[run.turnId,units,row.day]);
+  return refusal;
+}
+async function book({client,tenant}:Scope,day:string,units:number,limits:UsageLimits):Promise<UsageRefusal|null>{
+  const month=day.slice(0,8)+'01';
   await client.query('insert into lumin.assistant_usage(tenant_id,period) values($1,$2) on conflict do nothing',[tenant,month]);
   await client.query('insert into lumin.assistant_platform_usage(day) values($1) on conflict do nothing',[day]);
   const own=(await client.query('select units from lumin.assistant_usage where period=$1 for update',[month])).rows[0];
@@ -122,20 +127,34 @@ export async function reserveUsage({client,tenant}:Scope,run:Pick<TurnRun,'turnI
   // One row for all businesses, so it is locked last and only for a moment.
   if(!(await client.query('update lumin.assistant_platform_usage set units=units+$2 where day=$1 and units+$2<=$3',[day,units,limits.day])).rowCount)return 'DAILY_LIMIT';
   await client.query('update lumin.assistant_usage set units=units+$2 where period=$1',[month,units]);
-  await client.query('update lumin.assistant_turns set reserved=reserved+$2,reserved_on=$3 where id=$1',[run.turnId,units,day]);
   return null;
 }
 /** Puts what it has really cost in the place of what was reserved. */
-async function settleUsage({client}:Scope,turnId:string,{usage,modelCalls}:Pick<TurnStep,'usage'|'modelCalls'>){
-  const open=(await client.query('select reserved,reserved_on::text as day from lumin.assistant_turns where id=$1',[turnId])).rows[0];
+async function settleUsage(scope:Scope,turnId:string,cost:Cost){
+  const open=(await scope.client.query('select reserved,reserved_on::text as day from lumin.assistant_turns where id=$1',[turnId])).rows[0];
   if(!open.day)return;
-  const difference=usage.units-Number(open.reserved);
-  await client.query('update lumin.assistant_turns set reserved=0,reserved_on=null where id=$1',[turnId]);
+  await scope.client.query('update lumin.assistant_turns set reserved=0,reserved_on=null where id=$1',[turnId]);
+  await settle(scope,open.day,Number(open.reserved),cost);
+}
+type Cost=Pick<TurnStep,'usage'|'modelCalls'>;
+async function settle({client}:Scope,day:string,reserved:number,{usage,modelCalls}:Cost){
+  const difference=usage.units-reserved;
   await client.query(`update lumin.assistant_usage set units=greatest(0,units+$2),model_calls=model_calls+$3,input_tokens=input_tokens+$4,
     output_tokens=output_tokens+$5,cache_read_tokens=cache_read_tokens+$6,cache_write_tokens=cache_write_tokens+$7 where period=$1`,
-    [open.day.slice(0,8)+'01',difference,modelCalls,usage.input,usage.output,usage.cacheRead,usage.cacheWrite]);
-  if(difference)await client.query('update lumin.assistant_platform_usage set units=greatest(0,units+$2) where day=$1',[open.day,difference]);
+    [day.slice(0,8)+'01',difference,modelCalls,usage.input,usage.output,usage.cacheRead,usage.cacheWrite]);
+  if(difference)await client.query('update lumin.assistant_platform_usage set units=greatest(0,units+$2) where day=$1',[day,difference]);
 }
+/**
+ * The same for one small question outside every conversation. No turn remembers
+ * what is open, so the caller keeps it. What a process that dies had reserved
+ * stays counted, which is a fraction of a question.
+ */
+export interface SmallReservation {day:string;units:number}
+export async function reserveSmall(scope:Scope,units:number,limits:UsageLimits):Promise<SmallReservation|null>{
+  const {day}=(await scope.client.query("select (clock_timestamp() at time zone 'UTC')::date::text as day")).rows[0];
+  return await book(scope,day,units,limits)?null:{day,units};
+}
+export const settleSmall=(scope:Scope,{day,units}:SmallReservation,cost:Cost):Promise<void>=>settle(scope,day,units,cost);
 
 const noteOf=(row:Record<string,any>)=>AssistantNote.parse({id:row.id,revision:row.revision,title:row.title,body:row.body,source:row.source,updatedAt:iso(row.updated_at)});
 export const listNotes=async({client}:Scope):Promise<AssistantNote[]>=>

@@ -7,7 +7,7 @@ import type {OwnerSetupDocument,StartAssistantTurn} from '@lumin/contracts';
 import {completePort,createApprovals,type Messaging} from './assistant-approvals';
 import {
   AssistantRefused,cancelOutbound,deleteConversation,finishTurn,LeaseLost,listConversations,listNotes,listOutbound,listProposals,messagesLeft,proposalRows,readProfile,readProposal,readTranscript,
-  queueOutbound,readTurn,readUsage,recordStep,renewLease,requestStop,reserveUsage,RUN_LIMITS,saveNote,saveSettings,scoped,startTurn,stateOf,storeProposal,withdrawProposal,
+  queueOutbound,readTurn,readUsage,recordStep,renewLease,requestStop,reserveSmall,reserveUsage,RUN_LIMITS,saveNote,saveSettings,scoped,settleSmall,startTurn,stateOf,storeProposal,withdrawProposal,
   type Scope,type TurnRun,
 } from './assistant-store';
 import {createOperatingSettingsApi} from './operating-settings';
@@ -163,6 +163,24 @@ await check('the monthly and the daily limit are reserved before anything is spe
   // The last units that no question can use are not offered.
   await assert.rejects(begin({},B.actors[0]!,B.tenant,{month:249,day:5000000,question:100}),refused('LIMIT_REACHED'));
   await assert.rejects(begin({},B.actors[0]!,B.tenant,{month:1000000,day:day!+499,question:100}),refused('LIMIT_REACHED'));
+});
+
+await check('a small question outside every conversation has the same limits, and makes room for what it has really cost',async()=>{
+  const other=<T>(work:(scope:Scope)=>Promise<T>)=>scoped(pool,B.actors[0]!,B.tenant,work);
+  const used=async()=>{
+    const [own,day]=[(await sql('select units,model_calls,turns from lumin.assistant_usage where tenant_id=$1 order by period desc limit 1',[B.tenant]))[0],(await sql(`select units from lumin.assistant_platform_usage where day=(clock_timestamp() at time zone 'UTC')::date`))[0]];
+    return [Number(own.units),Number(day.units),Number(own.model_calls),own.turns];
+  };
+  const [own,day,calls,turns]=await used(),limits={month:own!+1000,day:5000000,question:100};
+  const results=await Promise.all(Array.from({length:10},()=>other(scope=>reserveSmall(scope,300,limits)))),open=results.filter(result=>result!==null);
+  assert.equal(open.length,3);
+  assert.deepEqual(await used(),[own!+900,day!+900,calls,turns]);
+  await other(scope=>settleSmall(scope,open[0]!,{usage:USAGE,modelCalls:1}));
+  for(const reservation of open.slice(1))await other(scope=>settleSmall(scope,reservation,{usage:NONE,modelCalls:0}));
+  assert.deepEqual(await used(),[own!+150,day!+150,calls!+1,turns]);
+  assert.equal(await other(scope=>reserveSmall(scope,100,{month:1e9,day:day!+249,question:100})),null);
+  // It belongs to no turn, so nothing of it is in a conversation.
+  assert.deepEqual(await used(),[own!+150,day!+150,calls!+1,turns]);
 });
 
 await check('a dead process loses its turn, and the conversation goes on with what it had done',async()=>{

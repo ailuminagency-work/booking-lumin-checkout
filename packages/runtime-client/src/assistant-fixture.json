@@ -1918,6 +1918,7 @@
     "state": "test",
     "note": "Drafts and versions are saved. On a website it is a preview.",
     "cannot": [
+     "In the editor, \"Arrange with AI\" only groups the steps that exist.",
      "Price, contact, review and payment cannot be removed.",
      "Publishing cannot be taken back, only replaced."
     ],

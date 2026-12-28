@@ -1,3 +1,4 @@
+import {ARRANGE_PROMPT,scriptedChoice} from './arrange';
 import {CARRY_ON} from './prompt';
 import type {StoredMessage} from './history';
 import {ModelProblem,type AssistantModel,type ModelReply} from './model';
@@ -117,6 +118,11 @@ export function createSimulatedModel(options:{/** Milliseconds between two words
   return {
     kind:'simulated',version:'script-1',
     async reply(request,listener,signal){
+      if(request.system===ARRANGE_PROMPT){
+        if(pace)await pause(pace*20,signal);
+        const choice=scriptedChoice(JSON.parse(String(request.messages.at(-1)?.content[0]?.text)));
+        return {stop:'done',usage:{...usage,input:600,units:1100},contextTokens:700,content:[{type:'text',text:JSON.stringify(choice)}]};
+      }
       const {words,state}=stateOf(request.messages),script=words===CARRY_ON?GO_ON:byWords.get(plain(words))??OTHER;
       const answer=script(state),calls=request.final?[]:answer.calls??[];
       if(answer.say){

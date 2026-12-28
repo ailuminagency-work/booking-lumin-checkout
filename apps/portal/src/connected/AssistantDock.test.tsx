@@ -180,3 +180,16 @@ it('is found open again after a reload by the same owner only, and by nobody aft
   cleanup();start(client,{actor:'one'});
   expect(await screen.findByRole('button',{name:/^Open Operator AI/})).toBeVisible();
 });
+
+it('keeps the focus when the button that was pressed is gone, so that Escape still closes it',async()=>{
+  const client=createAssistantFixture('set-up',{pace:0});
+  start(client);
+  const root=await open();
+  const all=await within(root).findByRole('button',{name:'Approve all'},{timeout:5000});
+  all.focus();
+  fireEvent.click(all);
+  await waitFor(()=>expect(within(root).queryByRole('button',{name:'Approve all'})).toBeNull(),{timeout:5000});
+  await waitFor(()=>expect(root).toHaveFocus());
+  fireEvent.keyDown(document.activeElement!,{key:'Escape'});
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

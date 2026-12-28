@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {OwnerCalendar,type InventoryService,type InventoryResource} from '@lumin/contracts';
 import {createWorkflowEngine} from './engine';
-import {arrangementRequest} from './journeyProposals';
+import {ArrangementQuestion,arrangementRequest,assistedArrangement,eligibleArrangements} from './journeyProposals';
 import {JourneyArrangement,journeyScreens} from './ownerJourney';
 import {matchesJourney,JourneyVersion} from './journeyWorkspace';
 import {checkWebsitePreview} from './websiteAssurance';
@@ -172,6 +172,48 @@ describe('journey presentation and bounded proposals',()=>{
       {layout:'single',css:'url()'},{layout:'single',hideAddons:1}]){
       expect(JourneyArrangement.safeParse(a).success).toBe(false);
     }
+  });
+  it('lets the assistant choose among everything this draft allows, and nothing else',()=>{
+    const {scope,doc}=scenario(),text='Families should decide in small steps, and nobody needs the upsells';
+    // The fixed patterns do not understand these words.
+    expect(()=>arrangementRequest(scope,text)).toThrow(/Would you like/);
+    const request=assistedArrangement(scope,text),{question}=request;
+    expect(ArrangementQuestion.parse(question)).toEqual({requestId:question.requestId,serviceId:doc.serviceId,revision:scope.revision,inventoryRevision:scope.inventoryRevision,text,document:doc});
+    expect(request.rule).toBeNull();
+    const about={requestId:question.requestId,serviceId:question.serviceId,revision:question.revision,answer:'Small steps.'};
+    const [first,second]=request.resolve({...about,arrangements:[{layout:'guided',hideAddons:true},{layout:'single'}]},scope);
+    expect([first!.document.arrangement,second!.document.arrangement]).toEqual([{layout:'guided',hideAddons:true},{layout:'single'}]);
+    expect(first!.document.steps).toBe(doc.steps);
+    expect(first!.groups.flat().some(step=>step.kind==='addons')).toBe(false);
+    // Guided steps have the payment on its own screen anyway, so this is the same grouping.
+    expect(request.resolve({...about,arrangements:[{layout:'guided',splitCheckout:true}]},scope)[0]!.document.arrangement).toEqual({layout:'guided'});
+    expect(request.resolve({...about,arrangements:[]},scope)).toEqual([]);
+    for(const change of [{requestId:id(5)},{serviceId:id(8)},{revision:5},{tenantId},{steps:[]},{html:'<div>'},{action:'publish'},{answer:'x'.repeat(401)},{answer:undefined},
+      {arrangements:[{layout:'website'}]},{arrangements:[{layout:'single',splitCheckout:true}]},{arrangements:[{layout:'guided',price:4}]},
+      {arrangements:[{layout:'guided'},{layout:'guided',splitCheckout:true}]},{arrangements:[{layout:'single'},{layout:'guided'},{layout:'compact'},{layout:'compact',hideAddons:true}]}])
+      expect(()=>request.resolve({...about,arrangements:[{layout:'guided'}],...change},scope),JSON.stringify(change)).toThrow(/verify/);
+    for(const change of [{tenant:id(99)},{revision:7},{inventoryRevision:3},{calendarRevision:5}])
+      expect(()=>request.resolve({...about,arrangements:[{layout:'guided'}]},{...scope,...change})).toThrow(/changed/);
+  });
+  it('never offers the assistant a grouping without the add-ons or questions that a form does not have',()=>{
+    const {scope}=scenario(),bare={...scope.service,addons:[],questions:[]},document=defaultJourney(bare);
+    expect(eligibleArrangements(document).every(a=>!a.hideAddons&&!a.separateQuestions)).toBe(true);
+    const request=assistedArrangement({...scope,service:bare,document},'small steps please'),{requestId,serviceId,revision}=request.question;
+    for(const arrangement of [{layout:'guided' as const,hideAddons:true}])
+      // Hiding what is not there changes no screen, so it counts as the plain layout.
+      expect(request.resolve({requestId,serviceId,revision,answer:'',arrangements:[arrangement]},{...scope,service:bare,document})[0]!.document.arrangement).toEqual({layout:'guided'});
+  });
+  it('says which rule stands in the way, whatever the assistant makes of the words',()=>{
+    const {scope}=scenario();
+    for(const [text,rule] of [['Skip the payment',/required steps stay/],['Inquiry only please',/requires a reservation/],['Put the calendar first',/needs a selection before scheduling/],
+      ['Keep it short and friendly',null],['one card and also guided steps',null],['Keep everything in one card',null]] as const){
+      const {rule:said,question}=assistedArrangement(scope,text);
+      if(rule)expect(said,text).toMatch(rule);else expect(said,text).toBeNull();
+      expect(question.text).toBe(text);
+    }
+    // What no assistant can work with is not sent at all.
+    for(const text of ['','<script>','x'.repeat(801)])expect(()=>assistedArrangement(scope,text)).toThrow(/plain text/);
+    expect(()=>assistedArrangement({...scope,document:{...scope.document,steps:scope.document.steps.filter(step=>step.kind!=='payment')}},'one card')).toThrow(/Restore/);
   });
   it.each(['Put calendar first','Website preselected service','Skip payment','inquiry only','no online payment',
     'Change price and use one card','single card and guided steps','<script>','', 'x'.repeat(801)])(

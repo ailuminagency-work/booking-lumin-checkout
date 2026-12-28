@@ -53,7 +53,7 @@ export interface TurnHost {
 export type UsageRefusal='USAGE_LIMIT'|'DAILY_LIMIT';
 class UsageFull extends Error {constructor(readonly which:UsageRefusal){super(which);}}
 /** A generous guess: no language needs more than one word piece for three bytes. */
-const weigh=(value:unknown)=>Math.ceil(new TextEncoder().encode(typeof value==='string'?value:JSON.stringify(value)).length/3);
+export const weigh=(value:unknown)=>Math.ceil(new TextEncoder().encode(typeof value==='string'?value:JSON.stringify(value)).length/3);
 /** What has to be free before a question makes sense, because its first request reserves that much. */
 export const leastUnits=(system:string,schemas:readonly ModelTool[])=>worstCase(weigh(system)+weigh(schemas)+2000);
 export type TurnUpdate=

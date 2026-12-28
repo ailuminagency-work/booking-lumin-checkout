@@ -102,7 +102,7 @@ export const CAPABILITIES:Readonly<Record<AssistantDomain,Capability>>={
     title:'Booking form: steps and publishing',path:'/booking-journey',looks:['get_booking_form'],prepares:['propose_booking_form','propose_earlier_form'],
     changes:['journey.save','journey.publish','journey.rollback'],through:JOURNEY,flags:JOURNEY_FLAGS,state:'test',
     note:'Drafts and versions are saved. On a website it is a preview.',
-    cannot:['Price, contact, review and payment cannot be removed.','Publishing cannot be taken back, only replaced.'],
+    cannot:['In the editor, "Arrange with AI" only groups the steps that exist.','Price, contact, review and payment cannot be removed.','Publishing cannot be taken back, only replaced.'],
     recovery:AGAIN,ask:['Show all choices on one card.','Which questions does this form ask?'],
   },
   form_design:{

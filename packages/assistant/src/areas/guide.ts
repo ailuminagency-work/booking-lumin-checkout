@@ -316,12 +316,12 @@ Why is a time not offered? check_availability says it. In the Portal: "Check a t
   },
   booking_form:{
     title:'The booking form: steps, questions, publishing, versions, and why a change takes it offline',
-    portal:['Booking Journey','Offering','Save draft','Publish','Confirm publication','Test Journey','Version History','Rollback'],
+    portal:['Booking Journey','Offering','Save draft','Publish','Confirm publication','Test Journey','Version History','Rollback','Arrange with AI','Use selected arrangement'],
     text:`Every service has its own booking form. The steps for date, price, contact details and payment are fixed. Their wording can change.
 Name and email are required. Phone can be optional. Customers need no account.
 Add up to 10 questions or notes after phone. Answers are free text. Show them to everyone or only for mobile work, shop work or groups above a guest count.
-To group steps, read get_booking_form and use propose_booking_form with arrange_steps, one saved service and publish false.
-Group the existing choices in one card, guided or compact steps. An inquiry cannot replace checkout. Review the draft before publishing.
+To group the steps as one card, guided or compact, use propose_booking_form with arrange_steps, one saved service and publish false.
+Or with a preview: "Booking Journey", "Arrange with AI", "Use selected arrangement", "Save draft". An inquiry cannot replace checkout.
 In the Portal: "Booking Journey", choose the service under "Offering", then "Save draft", "Publish", "Confirm publication".
 "Test Journey" shows the form and books nothing.
 Saving, publishing and the website are three things. Nobody sees a saved draft. Publishing makes it the current form.

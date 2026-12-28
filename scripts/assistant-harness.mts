@@ -76,7 +76,8 @@ export async function serveWorkspace(pool:Pool,built:Built){
   const demo=createSimulatedModel({pace:0});
   const model:AssistantModel&{kind:'simulated'|'claude';/** Answers by the script of the demo, which sets up a whole business. */demo:boolean}={kind:'simulated',version:'acceptance',demo:false,async reply(request,listener,signal){
     requests.push(JSON.stringify(request.messages));
-    if(model.demo)return demo.reply(request,listener,signal);
+    // The small question of the booking form editor has its own script in test mode.
+    if(model.demo||request.answer&&!script.length)return demo.reply(request,listener,signal);
     return scriptedModel(script.shift()??say('That is all for now.')).reply(request,listener,signal);
   }};
   const {user,password,database,port}=pool.options as {user:string;password:string;database:string;port:number};

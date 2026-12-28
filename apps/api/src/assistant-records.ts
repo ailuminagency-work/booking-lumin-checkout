@@ -6,8 +6,8 @@ import type {Kinds,PreparedProposal,ProposalState,TurnOutcome,TurnStep,WritePort
 import {completePort,createApprovals,type ApprovalEvent,type Messaging,type OwnerPort} from './assistant-approvals';
 import {
   cancelOutbound,changeNote,countWaiting,dayIsFull,deleteConversation,failTurn,finishTurn,listConversations,listNotes,listOutbound,listProposals,proposalRows,readProfile,
-  readProposal,readTranscript,readTurn,readUsage,recordStep,renameConversation,renewLease,requestStop,reserveUsage,saveSettings,scoped,startTurn,stateOf,
-  storeProposal,withdrawProposal,type Scope,type StartOptions,type TurnRun,type UsageLimits,
+  readProposal,readTranscript,readTurn,readUsage,recordStep,renameConversation,renewLease,requestStop,reserveSmall,reserveUsage,saveSettings,scoped,settleSmall,
+  startTurn,stateOf,storeProposal,withdrawProposal,type Scope,type SmallReservation,type StartOptions,type TurnRun,type UsageLimits,
 } from './assistant-store';
 
 /**
@@ -55,6 +55,10 @@ export function databaseRecords(options:{
       summary:(limits:UsageLimits)=>own(async scope=>
         ({business:scope.business,profile:await readProfile(scope),usage:await readUsage(scope,limits.month),dayIsFull:await dayIsFull(scope,limits),waiting:await countWaiting(scope)})),
       saveSettings:(input:SaveAssistantSettings)=>own(scope=>saveSettings(scope,input)),
+      profile:()=>own(readProfile),
+      /** For one small question outside every conversation. Null when a limit does not allow it. */
+      reserveSmall:(units:number,limits:UsageLimits)=>own(scope=>reserveSmall(scope,units,limits)),
+      settleSmall:(reservation:SmallReservation,cost:Pick<TurnStep,'usage'|'modelCalls'>)=>own(scope=>settleSmall(scope,reservation,cost)),
 
       conversations:(cursor:string|null)=>own(scope=>listConversations(scope,cursor)),
       transcript:(id:string,before:number|null)=>own(scope=>readTranscript(scope,id,before)),

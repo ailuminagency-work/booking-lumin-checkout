@@ -19,6 +19,7 @@ Rules for the panel:
 
 - **The page is a hint.** `place` goes with a question only when the server has answered `client.assistant.capabilities`, because an older server refuses a question with a field it does not know. The owner sees "Knows this page" and can leave it out. The server looks the record up itself and forgets an id that is not there. Never send a name, a text or anything else from a page.
 - **Nothing happens by itself.** A suggested question is only written into the field. A page is read again only when the owner presses "Show the change", because what was typed there would be lost.
+- **The booking form editor asks a small question of its own** (`client.assistant.arrange`), outside every conversation. `ConnectedPortal` offers it through `ArrangementAssistant` only while the overview says `ready`. `assistedArrangement` in the workflow package makes the question and checks the answer, and `JourneyArranger` applies it to the draft only. Without an answer the owner can go on with the fixed patterns, and a scripted answer is called one.
 - **A new page** needs an entry in `assistant-place.ts` and, if it is a new part of the product, in `packages/assistant/src/capabilities.ts`.
 - A connection that breaks later leaves the conversation open and offers to load again. Lost access closes it.
 

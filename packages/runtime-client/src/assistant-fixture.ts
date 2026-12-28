@@ -3,6 +3,7 @@ import {
   type AssistantConversation,type AssistantDecision,type AssistantDomainView,type AssistantEvent,type AssistantNote,type AssistantOverview,type AssistantProposal,
   type AssistantSetup,type AssistantSetupStep,type AssistantTurn,type OutboundMessage,
 } from '@lumin/contracts';
+import {ArrangementQuestion,eligibleArrangements} from '@lumin/workflow';
 import recordings from './assistant-fixture.json';
 import {createAssistantClient,titleOf,TRIES,type AssistantClient} from './assistant';
 
@@ -211,6 +212,10 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
           return {tenantId,...stateOf(chatOf(turn.conversationId),turn)};
         }
         case '/decision':return decide(body);
+        case '/arrangement':{
+          const {requestId,serviceId,revision,document}=ArrangementQuestion.parse(body),[one,...more]=eligibleArrangements(document);
+          return {requestId,serviceId,revision,arrangements:[more.find(({layout})=>layout==='guided')??one],answer:'Sample answer: customers decide one thing after the other.'};
+        }
         case '/notes':return changeNote(body);
         case '/conversations':return changeConversation(body);
         case '/outbound-messages':return cancelMessage(body);

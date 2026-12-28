@@ -21,7 +21,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-03 | P1 | Business operations | NOT STARTED | KEEP, gaps EXTEND |
 | AI-04 | P1 | Media | NOT STARTED | EXTEND |
 | AI-05 | P1 | Documents and images | NOT STARTED | EXTEND |
-| AI-06 | P0/P1 | Booking Journey suggestions | NOT STARTED | EXTEND |
+| AI-06 | P0/P1 | Booking Journey suggestions | PASS | EXTEND |
 | AI-07 | P1 | Booking Form V5 | NOT STARTED | EXTEND |
 | AI-08 | P1 | Travel and packages | NOT STARTED | FIX, EXTEND |
 | AI-09 | P1 | Capability registry | PASS | EXTEND |
@@ -97,4 +97,18 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test commands:** `npm test --workspace=@lumin/portal`, `npm test --workspace=@lumin/assistant -- src/place.test.ts`, `node --import tsx scripts/assistant-acceptance.mts <playwright module>` with a local PostgreSQL 16.
 - **Test results:** Portal 2,489 of 2,489, offline. Acceptance 8 of 8, simulated: real Portal build, real API and a disposable database, with the scripted assistant.
 - **Known limitation:** the panel knows the page and the selected record, never unsaved words in a form. A change made by a card shows on the page behind after "Show the change", because the owner may be typing there.
+- **Git revision:** `c093777`.
 - **Next exact action:** AI-06.
+
+## AI-06 Booking Journey suggestions
+
+- **Status:** PASS
+- **Existing implementation:** `JourneyArranger` with fixed patterns, comparison, preview, refinement, undo and a ranking interface without a source; `journeyProposals.ts`; the chat's `propose_booking_form` with `arrange_steps`, which saves a draft after approval. All of it stays.
+- **Verified gap:** no page passed a ranking, so "Arrange with AI" never reached an AI. Ordinary words, such as the example of the directive, were not understood at all.
+- **Files modified:** `packages/workflow/src/journeyProposals.ts` (`eligibleArrangements`, `assistedArrangement`, the contract of question and answer; the parser is unchanged), `packages/assistant/src/arrange.ts` (new: prompt, facts, check of the answer, script for test mode), `model.ts` (`ModelRequest.answer`: one short structured question), `simulated.ts`, `assistant-service.ts` (`arrange`), `assistant-http.ts` (`POST /api/assistant/arrangement`), `assistant-store.ts` (reservation outside a conversation), `packages/runtime-client/src/assistant.ts` (`arrange`), `JourneyArranger.tsx`, `JourneyEditor.tsx`, `AssistantDestinations.tsx`, `ConnectedPortal.tsx`, JOURNEY_ARRANGEMENTS.md. Beside it: the button of the panel became small, and the panel keeps the focus after a button has gone.
+- **Dependencies:** the assistant of the business is `ready`. Without it the fixed patterns answer as before.
+- **Acceptance:** one card, guided, compact, without and with add-ons, and follow-ups by words; every suggestion is one that the form allows, with every required step in its order; nothing is saved or published by a suggestion; a rule of the service is always said; another business, another service, an outdated catalog, a form without its payment and an answer outside the list are refused; costs are reserved, settled and limited.
+- **Test commands:** `npm test --workspace=@lumin/workflow -- ownerJourney`, `npm test --workspace=@lumin/assistant -- arrange model`, `npm test --workspace=@lumin/api -- assistant-http`, `npm test --workspace=@lumin/portal -- JourneyArranger`, `apps/api/src/assistant.integration.ts` and `assistant-store.integration.ts` on a disposable database, `scripts/assistant-acceptance.mts … arrangeForm layouts`.
+- **Test results:** workflow 427, assistant 1,422, API (assistant, journey, http) 215, Portal (journey, V5, assistant, shell) 572, all pass, offline. Both database runs pass for all seven kinds of business. Acceptance 11 of 11, simulated, including scenario F and five screen sizes.
+- **Known limitation:** no live model has answered yet. The draft of an unsaved edit is sent to the own server, never to the provider. Confirmation is no screen, so it cannot be arranged.
+- **Next exact action:** AI-04.

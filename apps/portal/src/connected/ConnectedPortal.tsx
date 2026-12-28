@@ -4,7 +4,7 @@ import {forgetPortal,hasPortalResume,requestPortalPeer,answerPortalPeer,type Por
 import {useNavigate} from 'react-router-dom';
 import {ConnectedOverview} from './ConnectedOverview';
 import {ConnectedDashboard} from './ConnectedDashboard';
-import {AssistantDestinations} from './AssistantDestinations';
+import {ArrangementAssistant,AssistantDestinations,type ArrangementReader} from './AssistantDestinations';
 import {AssistantDock} from './AssistantDock';
 import {useAssistantAccess} from './useAssistantAccess';
 import {clearAssistantDrafts} from './assistant-draft';
@@ -423,6 +423,10 @@ export function ConnectedPortal({
  // The finished sidebar lists a screen only when its connected screen is live for this owner.
  // Owner operations is the last link of the capability chain, so it implies settings, catalog, calendar and journey.
  const assistantAccess=useAssistantAccess(!savedOnly&&signedIn&&!needsType&&role==='BUSINESS_OWNER'&&config.bookingApiOrigin?client?.assistant:undefined,tenant,verifiedAuth.current);
+ // The booking form editor asks the same assistant. When it cannot answer now, the editor keeps to its own fixed patterns.
+ const assistantClient=client?.assistant,assistantReady=journeyEnabled&&assistantAccess.data?.status==='ready',assistantSimulated=assistantAccess.data?.connections.model==='simulated';
+ const arrangementReader=useMemo<ArrangementReader|undefined>(()=>assistantReady&&assistantClient?{simulated:assistantSimulated,
+   rank:(question,signal)=>assistantClient.arrange(tenant,question,signal)}:undefined,[assistantReady,assistantSimulated,assistantClient,tenant]);
  const connectedDestinations=[
   ...(operationsEnabled?['/customers','/leads','/analytics']:[]),
   ...(role==='BUSINESS_OWNER'&&inventoryEnabled?['/services/resources']:[]),
@@ -537,7 +541,7 @@ export function ConnectedPortal({
  const workspaceName=tenant?(wave1?membershipLabel(tenant):businessName??`Business ${tenant}`):"Business Portal";
  const draftActor=signedIn&&inventoryEnabled&&role==='BUSINESS_OWNER'&&client?.authContextRevision()===verifiedAuth.current?
    client?.businessImportActor?.():undefined;
- return <ServiceDraftContext.Provider value={draftActor?{actor:draftActor,recovery:serviceDraft}:undefined}>
+ return <ServiceDraftContext.Provider value={draftActor?{actor:draftActor,recovery:serviceDraft}:undefined}><ArrangementAssistant.Provider value={arrangementReader}>
  <PortalShell key={signedIn?'workspace':'entry'} mode="connected" sessionBar={!!client} showNavigation={signedIn} showPayments={paymentsAvailable} connectedDestinations={connectedDestinations} connectedCapabilities={{journey:journeyEnabled&&role==='BUSINESS_OWNER'}} tenantName={workspaceName} roleLabel={signedIn ? friendlyRole(role) : "Signed out"}>
 
   {!client ? <section><h1>Business Portal</h1><p role="alert">Connected mode configuration is missing or invalid.</p></section> : !signedIn ?
@@ -573,5 +577,5 @@ export function ConnectedPortal({
   {signedIn&&reloadNotice&&<p role="status">{reloadNotice}</p>}
   {signedIn && error && <p role="alert">{error}</p>}
   {signedIn&&resumeUnavailable&&<p role="status">This browser will require sign-in again after a refresh.</p>}
- </PortalShell></ServiceDraftContext.Provider>;
+ </PortalShell></ArrangementAssistant.Provider></ServiceDraftContext.Provider>;
 }

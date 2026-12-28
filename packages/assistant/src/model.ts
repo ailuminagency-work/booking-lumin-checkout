@@ -13,6 +13,11 @@ export interface ModelRequest {
   label:string;
   /** The answer has to come now, without another tool. */
   final?:boolean;
+  /**
+   * One question outside a conversation, answered by a JSON object of this shape and nothing else, in at most so many
+   * tokens. Every such question is different and short, so nothing of it is kept for the next one.
+   */
+  answer?:{schema:{[key:string]:Json};tokens:number};
 }
 export interface ModelUsage {
   input:number;output:number;cacheRead:number;cacheWrite:number;
@@ -57,12 +62,12 @@ export const MAX_OUTPUT_TOKENS=16000;
 const units=(input:number,output:number,cacheRead:number,shortWrite:number,longWrite:number)=>
   Math.ceil(input+output*5+cacheRead*0.1+shortWrite*1.25+longWrite*2);
 /** The most one request can cost, to reserve it before it is sent. */
-export const worstCase=(contextTokens:number)=>units(0,MAX_OUTPUT_TOKENS,0,0,contextTokens);
+export const worstCase=(contextTokens:number,outputTokens=MAX_OUTPUT_TOKENS)=>units(0,outputTokens,0,0,contextTokens);
 const ATTEMPTS=3;
 /** A provider that asks to wait longer than this is busy. The owner is better off with an answer now and a button to try again. */
 const LONGEST_WAIT=8000;
 
-function usageOf(usage:BetaUsage,seconds?:number):ModelUsage{
+function usageOf(usage:BetaUsage,seconds?:number,most=MAX_OUTPUT_TOKENS):ModelUsage{
   // After a hand-over the total covers only the last model, so every step is counted.
   const steps=usage.iterations?.length?usage.iterations:[usage];
   const total={input:0,output:0,cacheRead:0,cacheWrite:0,units:0};
@@ -74,7 +79,7 @@ function usageOf(usage:BetaUsage,seconds?:number):ModelUsage{
   }
   if(seconds!==undefined){
     // The provider reports output only at the end. A stopped answer is counted by time, faster than any model writes.
-    const written=Math.min(MAX_OUTPUT_TOKENS,Math.ceil(seconds*150));
+    const written=Math.min(most,Math.ceil(seconds*150));
     if(written>total.output){total.units+=(written-total.output)*5;total.output=written;}
   }
   return total;
@@ -114,14 +119,16 @@ export function createClaudeModel(options:{
   }));
 
   function body(request:ModelRequest,plain:boolean):MessageCreateParamsBase{
+    const {answer}=request;
+    // Kept for an hour: the first part is the same for every business, and owners read proposals for longer than five minutes.
+    const kept=answer?{}:{cache_control:{type:'ephemeral' as const,ttl:'1h' as const}};
     return {
-      model:options.model,max_tokens:MAX_OUTPUT_TOKENS,
-      // Kept for an hour: the first part is the same for every business, and owners read proposals for longer than five minutes.
-      system:[{type:'text',text:request.system,cache_control:{type:'ephemeral',ttl:'1h'}}],
-      tools:request.tools.map(tool=>({name:tool.name,description:tool.description,eager_input_streaming:true,input_schema:tool.schema})),
+      model:options.model,max_tokens:answer?.tokens??MAX_OUTPUT_TOKENS,
+      system:[{type:'text',text:request.system,...kept}],
+      ...(answer?{}:{tools:request.tools.map(tool=>({name:tool.name,description:tool.description,eager_input_streaming:true,input_schema:tool.schema}))}),
       messages:echo(request.messages,plain) as unknown as MessageCreateParamsBase['messages'],
-      cache_control:{type:'ephemeral',ttl:'1h'},
-      thinking:{type:'adaptive'},output_config:{effort:'medium'},metadata:{user_id:request.label},
+      ...kept,
+      thinking:{type:'adaptive'},output_config:answer?{effort:'low',format:{type:'json_schema',schema:answer.schema}}:{effort:'medium'},metadata:{user_id:request.label},
       ...(request.final?{tool_choice:{type:'none' as const}}:{}),
       // When a safety check stops the model by mistake, the provider asks another one.
       ...(plain||!handOver?{}:{betas:['server-side-fallback-2026-07-01'],fallbacks:'default' as const}),
@@ -152,7 +159,7 @@ export function createClaudeModel(options:{
       if(stop)return {message,stop};
       throw new Error('UNUSABLE_REPLY');
     }catch(error){
-      if(usage)listener.spent(usageOf(usage,(Date.now()-started)/1000));
+      if(usage)listener.spent(usageOf(usage,(Date.now()-started)/1000,request.answer?.tokens));
       throw error;
     }
   }

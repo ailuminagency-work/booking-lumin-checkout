@@ -652,7 +652,7 @@ export function createFlowHttpServer(options:FlowHttpOptions){
     signIns.accept(req.headers.authorization);
     if(!options.assistant)throw new FlowError('UNSUPPORTED_CONFIG');
     countAssistant(actor);
-    await handleAssistantRoute({req,res,url,actor,service:options.assistant,body:()=>jsonBody(req,url.pathname==='/api/assistant/turns'?350000:undefined),countTurn:()=>countTurns(actor)});
+    await handleAssistantRoute({req,res,url,actor,service:options.assistant,body:()=>jsonBody(req,({'/api/assistant/turns':350000,'/api/assistant/arrangement':65536} as Record<string,number>)[url.pathname]),countTurn:()=>countTurns(actor)});
     return;
    }
    if(url.pathname==='/api/owner-media'||url.pathname==='/api/owner-media/content'){

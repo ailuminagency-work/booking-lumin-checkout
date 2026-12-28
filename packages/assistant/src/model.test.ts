@@ -71,6 +71,20 @@ describe('the request',()=>{
     expect(t.sent[1]!.body.tool_choice).toEqual({type:'none'});
     expect(t.sent[1]!.body.tools).toEqual(body.tools);
   });
+  it('asks one small question for an object of a given shape, without tools and without keeping anything',async()=>{
+    const schema={type:'object',properties:{numbers:{type:'array',items:{type:'integer'}}},required:['numbers'],additionalProperties:false};
+    const t=setup(stream(start(),...said(0,'{"numbers":[2]}'),...stop('end_turn')),stream(start(),...said(0,'{"numbers"'),...stop('schema_enforcement_failed')),
+      stream(start(),...said(0,'{"numbers":[1]}'),...stop('end_turn')));
+    const small={tools:[],answer:{schema,tokens:3000}},reply=await t.ask(undefined,small);
+    expect(reply.content).toEqual([{type:'text',text:'{"numbers":[2]}',citations:null}]);
+    expect(t.sent[0]!.body).toEqual({
+      model:'test-model',max_tokens:3000,stream:true,system:[{type:'text',text:request.system}],messages:request.messages,metadata:{user_id:request.label},
+      output_config:{effort:'low',format:{type:'json_schema',schema}},thinking:{type:'adaptive'},fallbacks:'default',
+    });
+    // An answer that never came to fit is thrown away, counted, and asked for once more.
+    expect((await t.ask(undefined,small)).content[0]!.text).toBe('{"numbers":[1]}');
+    expect([t.sent.length,t.spent.length,t.again]).toEqual([3,1,1]);
+  });
 });
 
 describe('the reply',()=>{

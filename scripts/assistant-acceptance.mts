@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {buildPortal,say,serveWorkspace,use,type Owner,type Workspace} from './assistant-harness.mts';
+import {buildPortal,call,say,serveWorkspace,use,type Owner,type Workspace} from './assistant-harness.mts';
 import {withWaveOneDatabase} from './wave1-postgres.mjs';
 
 assert.ok(process.execArgv.some((arg,index,args)=>args[index-1]==='--import'&&resolve(arg)===resolve('apps/api/scripts/deny-external-network.mjs')),'Use network denial guard');
@@ -38,14 +38,14 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     return page;
   }
   try{
-    const stories={setUp,besidePages,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
+    const stories={setUp,besidePages,arrangeForm,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
     const tour=await work.signUp('TOURS_EXPERIENCES','Island Tours');
     const panel=(page:any)=>page.getByRole('dialog',{name:'Operator AI'});
     const openPanel=async(page:any)=>{await page.getByRole('button',{name:/^Open Operator AI/}).click();await panel(page).getByRole('textbox',{name:'Question'}).waitFor();return panel(page);};
     /** Until the answer is complete. */
     const answered=(root:any)=>root.getByRole('textbox',{name:'Question'}).waitFor({timeout:30000});
-    const ask=async(root:any,words:string,mode:'act'|'explain'='act')=>{
-      await work.rest(tour);
+    const ask=async(root:any,words:string,mode:'act'|'explain'='act',owner=tour)=>{
+      await work.rest(owner);
       await root.getByLabel('Mode').selectOption(mode);
       await root.getByRole('textbox',{name:'Question'}).fill(words);
       await root.getByRole('button',{name:'Send',exact:true}).click();
@@ -117,6 +117,78 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       pass('The full page shows the same conversation, without a second assistant beside it');
       await page.context().close();
     }
+    /** One question that prepares all of this, approved with one button. */
+    async function carryOut(page:any,owner:Owner,words:string,calls:[name:string,input:object,ref?:string][]){
+      const root=await openPanel(page);
+      work.script.push({content:calls.map(([name,input,ref],index)=>call('call_'+index+'_'+Date.now(),name,{...input,...(ref?{ref}:{})}))},say('It is all prepared.'));
+      await ask(root,words,'act',owner);
+      await root.getByText('It is all prepared.').waitFor({timeout:30000});
+      const button=calls.length>1?root.getByRole('button',{name:'Approve all'}):root.getByRole('button',{name:'Approve',exact:true});
+      await button.click();
+      await root.locator('.assistant-proposal[data-state=applied]').nth(calls.length-1).waitFor({timeout:30000});
+      await page.keyboard.press('Escape');
+    }
+    /** The booking form of a trip is arranged by words: the assistant chooses, the owner applies, saves and publishes. */
+    async function arrangeForm(){
+      const owner=await work.signUp('TOURS_EXPERIENCES','Family Getaways'),page=await open(owner),days=Object.fromEntries(['monday','tuesday','wednesday','thursday','friday','saturday','sunday'].map(day=>[day,'08:00-18:00']));
+      await carryOut(page,owner,'We take families out to the island on our catamaran for 12 people, 75 dollars each, with snorkeling and lunch as extras',[
+        ['propose_location',{name:'Harbour',address:'1 Main Street',type:'shop'},'place'],['propose_new_units',{units:[{name:'Catamaran',type:'boat',shared:true,capacity:12,location_id:'ref:place'}]},'boat'],
+        ['propose_new_services',{services:[{name:'Family getaway',kind:'shared_tour',price:'75',duration_minutes:180,unit_id:'ref:boat',location_id:'ref:place',extras:[{name:'Snorkeling',price:'25'},{name:'Island lunch',price:'18'}]}]},'trip'],
+        ['propose_hours',{for:'business',days}],['propose_hours',{for:'services',service_ids:['ref:trip'],notice:'2 hours',book_ahead_days:60,start_every_minutes:60}],
+        ['propose_booking_form',{service_ids:['ref:trip'],publish:true}]]);
+      const service=(await catalog(owner)).services[0]!,form=()=>work.areas.journey!.read(owner.actor,owner.tenant,service.id),before=await form();
+      assert.equal(before.versions.length,1);
+      await page.goto(built.portal+'/booking-journey?view=arrange&service='+service.id);
+      await page.getByRole('heading',{name:'How should customers book?'}).waitFor();
+      await page.getByText('A script answers instead of the AI').waitFor();
+      let asked='';
+      const words=async(text:string,first=false)=>{
+        asked=text;
+        await page.getByLabel(first?'Describe your booking journey':'Refine arrangement').fill(text);
+        await page.getByRole('button',{name:first?'Suggest arrangements':'Update suggestions'}).click();
+      };
+      /** The one suggestion that is shown for these words: its name and its screens. */
+      const shown=async(layout:string,screens:number,extras:boolean)=>{
+        await page.locator('.ja-compare aside > p').first().filter({hasText:asked}).waitFor();
+        await page.locator('.ja-options article strong',{hasText:new RegExp('^'+screens+' screens?')}).waitFor();
+        assert.deepEqual(await page.getByRole('radio').evaluateAll((all:any[])=>all.map(item=>item.labels[0].textContent)),[layout]);
+        assert.equal(/Add-ons/.test(await page.locator('.ja-screens').innerText()),extras,layout+(extras?' shows':' hides')+' the add-ons');
+        for(const step of ['Departure date','Guests','Check availability','Email address','Review booking','Test payment'])assert.match(await page.locator('.ja-screens').innerText(),new RegExp(step));
+      };
+      await words('I want customers to select travel dates, choose a family package, add attractions, enter their information and complete payment.',true);
+      await shown('Guided steps',4,true);
+      await words('Put it all in one card');await shown('All in one card',1,true);
+      await words('Make it compact');await shown('Compact steps',2,true);
+      await words('Without the add-ons');await shown('Compact steps',2,false);
+      await words('Bring back the add-ons');await shown('Compact steps',2,true);
+      await words('The payment gets its own screen');await shown('Compact steps',3,true);
+      pass('Words arrange a booking form as one card, guided or compact, without and with the add-ons, one request after the other');
+      await words('Skip the payment');
+      await page.getByRole('alert').getByText('required steps stay under the service rules').waitFor();
+      await page.getByRole('button',{name:'Use selected arrangement'}).and(page.locator(':disabled')).waitFor();
+      work.script.push(new Error('the provider is away'));
+      await words('Guided again');
+      await page.getByRole('alert').getByText('The assistant could not rank these layouts').waitFor();
+      await words('Guided steps');
+      await shown('Guided steps',4,true);
+      assert.deepEqual(await form(),before,'suggestions never reach the server');
+      pass('A request against the rules of the service is refused, and a silent AI leaves everything as it was');
+      await page.getByRole('button',{name:'Preview arrangement'}).click();
+      await page.getByRole('region',{name:'Customer form preview'}).waitFor();
+      await page.getByRole('button',{name:'Close preview'}).click();
+      await page.getByRole('button',{name:'Use selected arrangement'}).click();
+      assert.equal(await page.getByRole('combobox',{name:'Layout'}).inputValue(),'guided');
+      assert.deepEqual(await form(),before);
+      await page.getByRole('button',{name:'Save draft'}).click();
+      await page.getByText('Draft saved and verified.').waitFor();
+      const after=await form();
+      assert.deepEqual(after.draft,{...before.draft,arrangement:{layout:'guided'}});
+      assert.deepEqual([after.versions,after.activeVersionId,after.installationId],[before.versions,before.activeVersionId,before.installationId]);
+      await page.goto(built.portal+'/booking-journey?service='+service.id);
+      assert.equal(await page.getByRole('combobox',{name:'Layout'}).inputValue(),'guided');
+      pass('The owner applies it to the draft and saves it, and what is published stays as it was until the owner publishes again');
+      await page.context().close();
+    }
     /** Nothing is wider than the screen, hidden behind the panel for good, or out of reach. */
     async function layouts(){
       await Promise.all(VIEWPORTS.map(async viewport=>{
@@ -153,13 +225,19 @@ await withWaveOneDatabase(async(pool,postgres)=>{
         await page.goto(built.portal+'/operator');
         await page.locator('.assistant-proposal').first().waitFor();
         await check('operator');
+        await page.goto(built.portal+'/booking-journey?view=arrange&service='+(await catalog(tour)).services[0]!.id);
+        await page.getByLabel('Describe your booking journey').fill('Compare the options');
+        await page.getByRole('button',{name:'Suggest arrangements'}).click();
+        await page.getByRole('radio').nth(2).waitFor();
+        await check('arrange');
         await page.context().close();
       }));
-      pass('Button, panel and full page fit on five screens from 390 to 5120 points');
+      pass('Button, panel, full page and the suggestions for a booking form fit on five screens from 390 to 5120 points');
     }
     for(const [name,story] of Object.entries(stories))if(!only.length||only.includes(name))await story(work);
     assert.deepEqual(errors,[],'no page may break');
-    assert.deepEqual(work.reports.filter((event:any)=>/broken|failed/.test(event.event)),[]);
+    // Only what a story breaks on purpose.
+    assert.deepEqual(work.reports.filter((event:any)=>/broken|failed/.test(event.event)&&event.route!=='/api/assistant/arrangement'),[]);
     proof.status=only.length?'PARTIAL':'PASS';
   }catch(error){
     // What the owner would have seen.

@@ -1,6 +1,8 @@
 import {describe,expect,it} from 'vitest';
 import {ASSISTANT_SCENARIOS,createAssistantFixture,FIXTURE_TENANT as T,type AssistantFault} from './assistant-fixture';
 import type {AssistantError,LiveTurn} from './assistant';
+import {defaultJourney,assistedArrangement} from '@lumin/workflow';
+import type {InventoryService} from '@lumin/contracts';
 
 /** The client checks every answer against the contract, so whatever it returns here is what a server could send. */
 const words=(text:string)=>({mode:'act' as const,input:{kind:'message' as const,text}});
@@ -177,5 +179,13 @@ describe('the sample data',()=>{
     expect(await kept.decide(T,proposals[0]!,'approve')).toMatchObject({outcome:'already_decided',others:[]});
     expect((await assistant.saveNote(T,{...note!,body:'New'})).notes[0]).toMatchObject({body:'New',revision:note!.revision+1});
     expect((await assistant.deleteNote(T,{id:note!.id,revision:note!.revision+1})).notes.some(item=>item.id===note!.id)).toBe(false);
+  });
+  it('answers how to arrange a booking form with something that the form allows',async()=>{
+    const service:InventoryService={id:'b0000000-0000-4000-8000-00000000000a',name:'Deep clean',description:'',active:true,mode:'TIME_SLOT_SERVICE',price:12000,taxRateBp:0,capacity:1,durationMinutes:120,
+      turnaroundMinutes:0,locationId:null,categoryId:null,resourceId:null,addons:[],questions:[],rental:null,detailing:null};
+    const scope={service,document:defaultJourney(service),revision:1,tenant:T,inventoryRevision:1,calendarRevision:1},request=assistedArrangement(scope,'In small steps');
+    const [choice]=request.resolve(await open('new-business').arrange(T,request.question),scope);
+    expect(choice!.document).toEqual({...scope.document,arrangement:{layout:'guided'}});
+    await expect(open('new-business','LIMIT_REACHED').arrange(T,request.question)).rejects.toMatchObject({reason:'LIMIT_REACHED'});
   });
 });

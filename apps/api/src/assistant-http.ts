@@ -6,6 +6,7 @@ import {
   AssistantSettings,AssistantSetup,AssistantTranscript,AssistantTurnState,CancelOutboundMessage,ChangeAssistantConversation,ChangeAssistantNote,
   DecideAssistantProposal,OutboundMessage,OutboundMessages,SaveAssistantSettings,StartAssistantTurn,StopAssistantTurn,
 } from '@lumin/contracts';
+import {ArrangementAnswer,ArrangementQuestion} from '@lumin/workflow';
 import {AssistantRefused} from './assistant-refusal';
 import type {AssistantService} from './assistant-service';
 import {postgresV2Strings,Uuid} from './contracts';
@@ -103,6 +104,13 @@ async function answer(input:AssistantRoute):Promise<void>{
       input.countTurn();openStream();
       const {turn}=await service.start(actor,tenant,question);
       return follow(actor,tenant,turn.id);
+    }
+    case '/api/assistant/arrangement':{
+      const question=await read(ArrangementQuestion),gone=new AbortController();
+      input.countTurn();
+      if(res.destroyed)gone.abort();
+      res.once('close',()=>gone.abort());
+      return send(ArrangementAnswer,await service.arrange(actor,tenant,question,gone.signal));
     }
     case '/api/assistant/stop':return send(AssistantTurnState,await service.stop(actor,tenant,(await read(StopAssistantTurn)).turnId));
     case '/api/assistant/decision':return send(AssistantDecision,await service.decide(actor,tenant,await read(DecideAssistantProposal)));

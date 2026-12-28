@@ -77,6 +77,9 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
       port,
       verify:async()=>undefined,
       summary:async()=>({business:own(),profile:{settings:demo.settings,label:tenant},usage:usage(),dayIsFull:false,waiting:proposalsOf().filter(({row})=>row.status==='waiting'&&!isExpired(row,clock().getTime())).length}),
+      profile:async()=>({settings:demo.settings,label:tenant}),
+      async reserveSmall(units){if(demo.used+units>month)return null;demo.used+=units;return {day:now().slice(0,10),units};},
+      async settleSmall({units},{usage}){demo.used=Math.max(0,demo.used+usage.units-units);},
       async saveSettings(input){
         if(input.revision!==demo.settings.revision){
           if(assistantSettingsMatch(demo.settings,input))return demo.settings;
