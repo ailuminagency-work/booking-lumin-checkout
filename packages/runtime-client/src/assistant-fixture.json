@@ -1885,15 +1885,18 @@
     "domain": "media",
     "title": "Pictures of services",
     "path": "/media",
-    "look": false,
-    "prepare": false,
-    "state": "manual",
-    "note": "Added and chosen in the media library.",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "The owner adds pictures. The assistant only knows their descriptions.",
     "cannot": [
-     "The assistant does not make or change pictures.",
+     "The assistant cannot see, add, edit or delete pictures.",
      "A cover is shown in the Portal and in previews, not on a website."
     ],
-    "ask": []
+    "ask": [
+     "Which services have no picture?",
+     "Choose a cover for each of my services."
+    ]
    },
    {
     "domain": "workforce",

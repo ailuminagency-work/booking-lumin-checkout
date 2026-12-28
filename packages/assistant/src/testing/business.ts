@@ -12,7 +12,7 @@ import {bindingOf} from '../binding';
 import {canonical} from '../changes';
 import {maskContact} from '../text';
 import {addDays,dateLabel,durationLabel,instantLabel,localDate,timeLabel,toInstant,toLocal,toMinute,fromMinute} from '../time';
-import type {BusinessSnapshot,OutgoingMessage,WebsiteFacts,WritePort} from '../types';
+import type {BusinessSnapshot,MediaLibrary,OutgoingMessage,WebsiteFacts,WritePort} from '../types';
 
 /**
  * A business that lives in memory and follows the same contracts as the real
@@ -30,7 +30,7 @@ interface Site {revision:number;profile:SiteProfile|null;site:{id:string;version
 interface State {
   settings:OperatingSettings;inventory:OwnerInventory;calendar:Pick<OwnerCalendar,'revision'|'lastMutationId'|'schedules'|'blocks'>;
   bookings:OperationBooking[];leads:OperationLead[];customers:OwnerOperations['customers'];
-  forms:Record<string,Form>;sites:Record<string,Site>;planner:NotificationPlannerReceipt|null;
+  forms:Record<string,Form>;sites:Record<string,Site>;media:MediaLibrary;planner:NotificationPlannerReceipt|null;
   notes:AssistantNote[];outbox:(OutgoingMessage&{from:string;replyTo:string|null})[];
   /** The record of all messages, the newest first. */
   sent:OutboundMessage[];
@@ -61,7 +61,7 @@ export class PracticeBusiness {
       inventory:OwnerInventory.parse({tenantId,businessType:type,currency:over.currency??'USD',revision:0,lastMutationId:null,lastObjectId:null,
         locations:[],services:[],resources:[],categories:[]}),
       calendar:{revision:0,lastMutationId:null,schedules:[],blocks:[]},
-      bookings:[],leads:[],customers:[],forms:{},sites:{},planner:null,notes:[],outbox:[],sent:[],loaded:[],
+      bookings:[],leads:[],customers:[],forms:{},sites:{},media:{assets:[],covers:[]},planner:null,notes:[],outbox:[],sent:[],loaded:[],
     };
   }
   id(){return uuid(this.next++);}
@@ -410,6 +410,18 @@ export class PracticeBusiness {
             bookingId,leadId,automatic:null,channel,recipient:{name,addressHint:maskContact(address)},subject,body,status:'queued',problem:null,createdAt:this.now,sendBefore,sentAt:null});
         },
       },
+      media:{
+        read:async()=>structuredClone(this.state.media),
+        // Like the server: compared once more under a lock, and an outline of a trip gets no cover.
+        write:async({serviceId,assetId,expectedAssetId})=>{
+          refuse('media');
+          const {assets,covers}=this.state.media,service=this.state.inventory.services.find(s=>s.id===serviceId);
+          if(!service||assetId&&(service.mode==='RESERVATION_GROUP'||!assets.some(a=>a.id===assetId)))fail('NOT_AVAILABLE');
+          if((covers.find(c=>c.serviceId===serviceId)?.assetId??null)!==expectedAssetId)fail('CONFLICT');
+          this.state.media.covers=[...covers.filter(c=>c.serviceId!==serviceId),...(assetId?[{serviceId,assetId}]:[])];
+          return structuredClone(this.state.media);
+        },
+      },
       notes:{
         list:async()=>structuredClone(this.state.notes),
         save:async note=>{
@@ -499,6 +511,12 @@ export class PracticeBusiness {
     const id=this.id();
     this.state.settings.locations.push({id,name,address,type,active:true});
     this.state.inventory.locations.push({id,name,active:true});
+    return id;
+  }
+  /** Puts a picture into the media library, like the owner does it in the Portal. */
+  addPicture(altText:string|null,over:Partial<MediaLibrary['assets'][number]>={}){
+    const id=over.id??this.id();
+    this.state.media.assets.unshift({mimeType:'image/webp',bytes:80000,altText,createdAt:this.now,updatedAt:this.now,...over,id});
     return id;
   }
   addCategory(name:string){const id=this.id();this.state.inventory.categories.push({id,name,description:'',active:true});return id;}

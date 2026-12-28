@@ -1,4 +1,4 @@
-import type {ReadPort,WebsiteFacts,WritePort} from '@lumin/assistant';
+import type {MediaLibrary,ReadPort,WebsiteFacts,WritePort} from '@lumin/assistant';
 import {CalendarCheck,ownerSetupFactLabels} from '@lumin/contracts';
 import type {OwnerJourneyApi,StyleProposal,WebsiteApi} from '@lumin/workflow';
 import {calendarDepartures,calendarObstacle,withOccupancy} from './calendar-allocation';
@@ -6,6 +6,7 @@ import type {NotificationPlannerConfigApi} from './notification-planner-config';
 import type {OperatingSettingsApi} from './operating-settings';
 import type {OwnerCalendarApi} from './owner-calendar';
 import type {OwnerInventoryApi} from './owner-inventory';
+import type {OwnerMediaApi} from './owner-media';
 import type {OwnerOperationsApi} from './owner-operations';
 import {FlowError} from './repository';
 import {createOwnerSetupDiscovery,createStyleDiscovery} from './website-discovery';
@@ -13,7 +14,7 @@ import {createOwnerSetupDiscovery,createStyleDiscovery} from './website-discover
 /** The owner functions this deployment has switched on. */
 export type AssistantAreas={
   settings?:OperatingSettingsApi;inventory?:OwnerInventoryApi;calendar?:OwnerCalendarApi;operations?:OwnerOperationsApi;
-  journey?:OwnerJourneyApi;website?:WebsiteApi;notifications?:NotificationPlannerConfigApi;
+  journey?:OwnerJourneyApi;website?:WebsiteApi;notifications?:NotificationPlannerConfigApi;media?:Pick<OwnerMediaApi,'read'|'write'>;
 };
 /** What the assistant needs besides the owner functions. Made once, because it counts how often an owner looks at websites. */
 export type PortExtras={
@@ -37,7 +38,7 @@ async function looked<T>(work:()=>Promise<T>):Promise<T>{try{return await work()
  * opened or kept here, and two calls never run at once, whatever the caller does.
  */
 export function ownerPort(areas:AssistantAreas,actor:string,tenant:string,extras:PortExtras):Omit<WritePort,'notes'|'snapshot'|'messages'>{
-  const {settings,inventory,calendar,operations,journey,website,notifications}=areas,{pages,switches}=extras,business=tenant.toLowerCase();
+  const {settings,inventory,calendar,operations,journey,website,notifications,media}=areas,{pages,switches}=extras,business=tenant.toLowerCase();
   let last:Promise<unknown>=Promise.resolve();
   const call=<T extends {tenantId:string}|null>(work:()=>Promise<T>):Promise<T>=>{
     const result=last.then(work).then(value=>{
@@ -86,12 +87,21 @@ export function ownerPort(areas:AssistantAreas,actor:string,tenant:string,extras
       ...(pages?{style:(url:string)=>looked(()=>pages.style(url,actor)),facts:(url:string)=>looked(()=>pages.facts(url,actor))}:{}),
       originEnabled:origin=>switches.originEnabled(origin),siteEnabled:siteId=>switches.siteEnabled(siteId),
     }}:{}),
+    ...(media?{media:{
+      read:()=>call(()=>media.read(actor,tenant)).then(aboutPictures),
+      // The library can also add, replace and delete pictures. None of that can be reached from here.
+      write:({serviceId,assetId,expectedAssetId})=>call(()=>media.write(actor,tenant,{action:'setCover',serviceId,assetId,expectedAssetId})).then(aboutPictures),
+    }}:{}),
     ...(notifications?{notifications:{
       read:()=>call(()=>notifications.read(actor,tenant)),
       save:input=>call(()=>notifications.save(actor,tenant,input)),
     }}:{}),
   };
 }
+
+/** Without the place where a picture is stored. */
+const aboutPictures=({assets,covers}:Awaited<ReturnType<OwnerMediaApi['read']>>):MediaLibrary=>({covers:covers??[],
+  assets:assets.map(({id,mimeType,bytes,altText,createdAt,updatedAt})=>({id,mimeType,bytes,altText,createdAt,updatedAt}))});
 
 type Added={[P in keyof WritePort]-?:Exclude<keyof NonNullable<WritePort[P]>,keyof NonNullable<ReadPort[P]>>}[keyof WritePort];
 /** Everything a WritePort can do that a ReadPort cannot. The compiler refuses this list as soon as one is missing. */

@@ -267,6 +267,9 @@ it('is right about the three places for pictures',()=>{
   expect(text).toContain('They are kept only in the browser of that computer');
   expect(PORTAL).toContain('Changing a cover does not publish a booking form.');
   expect(text).toContain('Changing it changes no published form.');
+  // The library calls them so as well, and neither the assistant nor its provider ever gets to see one.
+  expect(PORTAL).toContain('item.altText ?? "Image " + item.id.slice(0, 8)');
+  expect(text).toContain('never what a picture shows');
 });
 it('is right that a trip can last several days, and says so in plain words when it is too long',async()=>{
   const business=new PracticeBusiness('TOURS_EXPERIENCES'),unit_id=business.addUnit({kind:'vessel',mode:'exclusive'}),conversation=new PracticeConversation(business,AREAS);

@@ -19,7 +19,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-01 | P0 | Platform knowledge | PASS | FIX |
 | AI-02 | P0 | Assistant on every page | PASS | EXTEND |
 | AI-03 | P1 | Business operations | NOT STARTED | KEEP, gaps EXTEND |
-| AI-04 | P1 | Media | NOT STARTED | EXTEND |
+| AI-04 | P1 | Media | PASS | EXTEND |
 | AI-05 | P1 | Documents and images | NOT STARTED | EXTEND |
 | AI-06 | P0/P1 | Booking Journey suggestions | PASS | EXTEND |
 | AI-07 | P1 | Booking Form V5 | NOT STARTED | EXTEND |
@@ -131,4 +131,21 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test commands:** `npm test --workspace=@lumin/assistant -- schedule forms bookings guide capabilities`, `npm test --workspace=@lumin/api -- calendar-allocation`, and on a disposable database `apps/api/src/assistant.integration.ts` and `assistant-port.integration.ts`.
 - **Test results:** offline: assistant 1,450, API (assistant, journey, http) 215 and calendar 84, workflow 427, contracts 654, client 57, Portal (assistant, journey) 126, all pass, types clean. Simulated, in a browser: 11 of 11. On the real server and database (simulated payments): all seven kinds of business pass. A customer is quoted 10% less on the departures of the season and the full price on the others, a new price keeps the season, a visitor's request arrives as an enquiry with nothing booked, held or sent, and the published version and the website code are untouched by new package dates.
 - **Known limitation:** a website takes requests only after support has enabled the connection. Nobody is told about a new request. No price for a weekday, no second season in one form, no discount for booking early or for groups. **Dependency:** one booking that reserves several services together needs an extension of the reservation domain (`RESERVATION_GROUP` is a plan only). It is not simulated.
+- **Git revision:** `32049f2`, on top of `c07d516` from the other contributor. Their handoff in RELEASE_LEDGER asked to keep request-only forms out of the ranking: `checkedArrangement` refuses them, pinned by tests in the workflow package and on the route.
 - **Next exact action:** AI-04.
+
+## AI-04 Media
+
+- **Status:** PASS
+- **Existing implementation:** `createOwnerMediaApi` with the private library, one cover for each service and a comparison before every change (0184), `OwnerMediaPage`, covers on the service page and in the preview. All of it stays. No second library and no new table.
+- **Verified gap:**
+  1. The assistant could neither find a picture nor choose one, and the guide said so.
+  2. A file replaced within one second kept the same `updatedAt`, because a Date was cut to whole seconds on its way out (`rowAsset`). An approval could not tell the new file from the one on the card. Found by the run on the real database.
+  3. At the end of an answer the panel scrolled to the question field, and the top of a new card went out of sight.
+- **Files modified:** `packages/assistant/src/areas/media.ts` (new: `list_pictures`, `propose_service_pictures`, `media.cover`), `types.ts`, `kinds.ts`, `state.ts`, `plan.ts`, `capabilities.ts`, `areas/guide.ts`, `testing/business.ts`; `packages/contracts/src/assistant.ts` (the kind, and `picture` on a step); `apps/api/src/owner-areas.ts` (media is now in the one list of owner areas), `main.ts`, `assistant-port.ts`, `assistant-records.ts`, `owner-media.ts` (milliseconds); Portal: `AssistantDestinations.tsx` (`AssistantPictures`), `OwnerMediaPage.tsx` (`pictureLibrary`), `AssistantProposalCard.tsx`, `AssistantChat.tsx` ("Add a picture for a service"), `AssistantDock.tsx`, `ConnectedPortal.tsx`.
+- **Dependencies:** `BOOKING_LUMIN_OWNER_MEDIA` and owner inventory are switched on, in the Portal `VITE_OWNER_MEDIA_STAGING`.
+- **Acceptance:** finds pictures by description and by service, names services without a cover, chooses, replaces and takes off a cover for one or many services on one card; never guesses; the owner sees the picture before approving; outdated when the cover or the file has changed; another business's picture or service is refused; the published version, its draft and the website stay as they are; what a picture shows, its address and its place never reach the AI; the library itself cannot be changed by the assistant.
+- **Test commands:** `npm test --workspace=@lumin/assistant -- media guide capabilities`, `npm test --workspace=@lumin/api -- assistant-port owner-media production-owner`, `npm test --workspace=@lumin/portal -- AssistantProposalCard ConnectedAssistant OwnerMediaPage AssistantDock`, `apps/api/src/assistant.integration.ts` on a disposable database, `scripts/assistant-acceptance.mts … setUp pictures`.
+- **Test results:** offline: assistant 1,461, API 3,210 (all of it), workflow 427, contracts 654, client 57, Portal 2,528 (all of it), all pass, types clean. Simulated: all seven kinds of business on a disposable database, and 13 of 13 in a browser, with scenario D from a file on the owner's computer to the cover on the service after a reload. The choice of the model is scripted.
+- **Known limitation:** a cover never appears on a website. Pictures without a description can only be told apart by the owner. The assistant cannot look at a picture of the library, on purpose.
+- **Next exact action:** AI-07.

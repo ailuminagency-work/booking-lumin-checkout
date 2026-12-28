@@ -1,4 +1,5 @@
-import {Fragment,useEffect,useRef,useState,type ReactNode} from 'react';
+import {Fragment,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
+import {AssistantPictures} from './AssistantDestinations';
 import {ProposalCard} from './AssistantProposalCard';
 import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,AssistantCatalogSource,type AssistantPlace,type StartAssistantTurn,type AssistantOverview,assistantReplyBlocks,type AssistantDecision,type AssistantProposal,type AssistantReplySpan,type AssistantTurn,AssistantTurnInput} from '@lumin/contracts';
 import {mergeById,type AssistantClient,type AssistantError,type FollowOptions,type LiveTurn} from '@lumin/runtime-client';
@@ -174,6 +175,7 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
       {canPrepareCatalog&&(mode==='act'?source?<><ReferencePreview source={source}/><button type="button" onClick={()=>setSource(undefined)}>Remove file</button></>:
         <CatalogFile question={text} attach={setSource} reviewPending={setReviewing}/>:
         <small>Choose {ASSISTANT_CONTROLS.act} to propose services or packages from your description, text file or image.</small>)}
+      {ready&&mode==='act'&&<LibraryPicture saved={name=>{if(!text.trim())write('Use "'+name+'" as the cover of ');field.current?.focus();}}/>}
       <label>Question<textarea ref={field} dir="auto" autoFocus={last?.question} value={text} onChange={event=>write(event.target.value)}/></label>
       {tooLong&&<p role="alert">Use up to {ASSISTANT_LIMITS.message} characters{source?' including the file':''}.</p>}
       <button disabled={!canSend}>Send</button>
@@ -241,6 +243,47 @@ function CatalogFile({question,attach,reviewPending}:{question:string;attach:(so
       <button type="button" disabled={tooLong||!AssistantCatalogSource.safeParse(preview).success} onClick={()=>attach(preview)}>Add reviewed {preview.kind} to question</button>
       <button type="button" onClick={reset}>Discard file</button>
     </>}
+  </details>;
+}
+/** A new picture for the media library. It goes to the business's own storage and never to the AI provider, which only reads the description. */
+function LibraryPicture({saved}:{saved:(name:string)=>void}){
+  const library=useContext(AssistantPictures),serial=useRef(0);
+  const [src,setSrc]=useState<string>(),[name,setName]=useState(''),[state,setState]=useState<'saving'|'saved'>(),[problem,setProblem]=useState('');
+  useEffect(()=>()=>{serial.current++;},[]);
+  if(!library)return null;
+  function clear(){serial.current++;setSrc(undefined);setState(undefined);setProblem('');}
+  async function choose(file:File){
+    clear();
+    const run=serial.current;
+    try{
+      const {preparePhoto}=await import('./JourneyAppearanceEditor'),photo=await preparePhoto(file);
+      if(run===serial.current)setSrc(photo.src);
+    }catch{if(run===serial.current)setProblem('Choose a readable JPG, PNG or WebP image up to 8 MB. Try a smaller image if needed.');}
+  }
+  async function save(){
+    const run=serial.current,description=name.trim();
+    if(!src||!description||state==='saving')return;
+    setState('saving');setProblem('');
+    try{
+      await library!.add(src,description);
+      if(run!==serial.current)return;
+      setSrc(undefined);setState('saved');saved(description);
+    }catch(error){if(run===serial.current){setState(undefined);setProblem((error as Error).message);}}
+  }
+  return <details>
+    <summary>Add a picture for a service</summary>
+    <p>It is saved in your Media library and not sent to the AI provider. The assistant only reads your description.</p>
+    <label>Picture for the Media library (JPG, PNG or WebP)<input type="file" accept="image/jpeg,image/png,image/webp" disabled={state==='saving'} onChange={e=>{
+      const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void choose(file);
+    }}/></label>
+    {src&&<>
+      <img alt="Picture to save" style={{display:'block',maxWidth:'100%',maxHeight:300}} src={src}/>
+      <label>What it shows<input dir="auto" maxLength={200} value={name} disabled={state==='saving'} onChange={e=>setName(e.target.value)}/></label>
+      <button type="button" disabled={!name.trim()||state==='saving'} onClick={()=>void save()}>{state==='saving'?'Saving…':'Save to Media library'}</button>
+      <button type="button" disabled={state==='saving'} onClick={clear}>Discard picture</button>
+    </>}
+    {state==='saved'&&<p role="status">Saved in your Media library. Now say which service it is for.</p>}
+    {problem&&<p role="alert">{problem}</p>}
   </details>;
 }
 const words=(spans:AssistantReplySpan[])=>spans.map(({text,style},n)=>style==='bold'?<strong key={n}>{text}</strong>:style==='code'?<code key={n}>{text}</code>:text);

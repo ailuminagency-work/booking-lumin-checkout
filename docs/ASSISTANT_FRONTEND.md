@@ -20,6 +20,7 @@ Rules for the panel:
 - **The page is a hint.** `place` goes with a question only when the server has answered `client.assistant.capabilities`, because an older server refuses a question with a field it does not know. The owner sees "Knows this page" and can leave it out. The server looks the record up itself and forgets an id that is not there. Never send a name, a text or anything else from a page.
 - **Nothing happens by itself.** A suggested question is only written into the field. A page is read again only when the owner presses "Show the change", because what was typed there would be lost.
 - **The booking form editor asks a small question of its own** (`client.assistant.arrange`), outside every conversation. `ConnectedPortal` offers it through `ArrangementAssistant` only while the overview says `ready`. `assistedArrangement` in the workflow package makes the question and checks the answer, and `JourneyArranger` applies it to the draft only. Without an answer the owner can go on with the fixed patterns, and a scripted answer is called one.
+- **Pictures are shown by the Portal, never by the assistant.** A step with `picture` names private pictures of the media library by their id. `AssistantPictures` opens them with the owner's own session and also saves a new one from the composer. Neither the assistant's server nor the AI provider ever gets what a picture shows, only the description. A picture that cannot be opened is said so on the card, next to its name.
 - **A new page** needs an entry in `assistant-place.ts` and, if it is a new part of the product, in `packages/assistant/src/capabilities.ts`.
 - A connection that breaks later leaves the conversation open and offers to load again. Lost access closes it.
 
@@ -166,7 +167,7 @@ declare function ProposalCard(props:{card:AssistantProposal;busy:boolean;decide:
 | Field | On the card |
 |---|---|
 | `number`, `title` | `#3 Change price of "Deep clean"`. The assistant refers to cards by this number. `turnId` is the answer it belongs to. |
-| `steps[]` | One block per step: `target.name`, then `changes` as rows: field, before, after. `before: null` is new, `after: null` is removed. All steps are applied together or not at all. |
+| `steps[]` | One block per step: `target.name`, then `changes` as rows: field, before, after. `before: null` is new, `after: null` is removed. All steps are applied together or not at all. `picture`, if there is one, has the ids of private pictures before and after the change: show them, so that the owner approves what they see. |
 | `message` | From, reply address, and every message: name, address, `detail`, subject, body. Null on an old card with a step `messages.send`: show "The text was erased after 90 days." |
 | `consequences`, `warnings`, `risk` | Two lists, where warnings stand out, and `ASSISTANT_RISK[risk].label` while it waits |
 | `evidence`, `expiresAt` | Small print: when the business was read, and what the card is based on. When it expires, only if that is close. |

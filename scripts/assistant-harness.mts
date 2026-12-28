@@ -21,7 +21,6 @@ import {createFlowHttpServer} from '../apps/api/src/http';
 import {CHECKOUT_ORIGIN,ownerAreas} from '../apps/api/src/owner-areas';
 import {createOwnerBookingPeriodCountsReader} from '../apps/api/src/owner-booking-period-counts';
 import {createOwnerBookingDetailReader} from '../apps/api/src/owner-bookings';
-import {createOwnerMediaApi} from '../apps/api/src/owner-media';
 import {createOwnerPaymentConnectionsReader} from '../apps/api/src/owner-payment-connections';
 import {createOwnerSetupApi} from '../apps/api/src/owner-setup';
 import {createFlowRepository,createTenantProfileReader} from '../apps/api/src/repository';
@@ -90,7 +89,7 @@ export async function serveWorkspace(pool:Pool,built:Built){
     ownerOrigins:[built.portal],customerOrigins:[CHECKOUT_ORIGIN],businessOnboarding:true,businessCreate:business.create,businessProfile:business.read,ownerSetup:setup,
     ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),tenantProfile:createTenantProfileReader(pool),notificationAuthoring:true,notificationPlannerConfig:areas.notifications!,
     operatingSettings:areas.settings,ownerInventory:areas.inventory,ownerCalendar:areas.calendar,ownerJourney:areas.journey,ownerOperations:areas.operations,website:areas.website,
-    ownerMedia:createOwnerMediaApi(pool),ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),assistant:runtime.service!});
+    ownerMedia:areas.media!,ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),assistant:runtime.service!});
   const identities=new Map<string,Server>();
   /** One address for the sign-in of all owners. Each has the fixture of the other browser runs behind it. */
   const identity=createServer((request,response)=>{
@@ -145,7 +144,7 @@ export async function serveWorkspace(pool:Pool,built:Built){
     identities.set(owner.token,own);
     return owner;
   }
-  return {script,requests,reports,siteIds,model,areas,service:runtime.service!,signUp,media:createOwnerMediaApi(pool),
+  return {script,requests,reports,siteIds,model,areas,service:runtime.service!,signUp,
     /** The harness asks faster than any person. */
     rest:(owner:Owner)=>pool.query(`update lumin.assistant_turns set started_at=started_at-interval '2 minutes' where tenant_id=$1`,[owner.tenant]),
     async close(){

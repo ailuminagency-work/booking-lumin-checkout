@@ -26,6 +26,12 @@ export interface BusinessSnapshot {
   /** Every address on which a form of the business has ever loaded. Support has enabled those. */
   loadedOrigins:string[];
 }
+/** What is known about the private pictures of the business. The pictures themselves are not among it and cannot be asked for. */
+export interface MediaLibrary {
+  /** The newest first. `altText` is the owner's own description. `updatedAt` changes when another picture takes its place. */
+  assets:{id:string;mimeType:string;bytes:number;altText:string|null;createdAt:string;updatedAt:string}[];
+  covers:{serviceId:string;assetId:string}[];
+}
 /** What a public page says about the business. Every value is a quote from the page, never a verified fact. */
 export interface WebsiteFacts {url:string;facts:{key:string;label:string;value:string}[]}
 
@@ -58,6 +64,7 @@ export interface ReadPort {
     originEnabled(origin:string):boolean|null;
     siteEnabled(siteId:string):boolean|null;
   };
+  media?:{read():Promise<MediaLibrary>};
   /** The owner's own message settings: which automatic messages go out, and their texts. */
   notifications?:{read():Promise<NotificationPlannerReceipt|null>};
   messages?:{
@@ -98,6 +105,8 @@ export interface WritePort extends ReadPort {
   operations?:NonNullable<ReadPort['operations']>&{write(input:SaveOwnerOperation):Promise<OwnerOperations>};
   journey?:NonNullable<ReadPort['journey']>&{write(input:SaveJourney):Promise<OwnerJourney>};
   website?:NonNullable<ReadPort['website']>&{write(input:ChangeWebsite):Promise<WebsiteWorkspace>};
+  /** Only chooses the cover of a service. Refused when it is no longer the expected one. */
+  media?:NonNullable<ReadPort['media']>&{write(input:{serviceId:string;assetId:string|null;expectedAssetId:string|null}):Promise<MediaLibrary>};
   notifications?:NonNullable<ReadPort['notifications']>&{save(input:SaveNotificationPlannerConfig):Promise<NotificationPlannerReceipt>};
   messages?:NonNullable<ReadPort['messages']>&{
     /** Adds the messages to the outbox in the approval's own transaction. */

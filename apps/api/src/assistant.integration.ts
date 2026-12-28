@@ -21,7 +21,7 @@ assert.equal(process.env.PGHOST,'127.0.0.1');assert.match(process.env.PGDATABASE
 const pool=new Pool({max:8}),SITE='https://www.sample-business.example',siteIds:string[]=[];
 await pool.query("insert into public.confirmable_payment_providers(provider,note) values('staging_mock','assistant integration') on conflict do nothing");
 const env:Record<string,string>={BOOKING_LUMIN_ENV:'staging'};
-for(const name of ['OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_CALENDAR','OWNER_OPERATIONS','OWNER_JOURNEY','WEBSITE_ADAPTATION','NOTIFICATION_AUTHORING',
+for(const name of ['OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_CALENDAR','OWNER_OPERATIONS','OWNER_JOURNEY','WEBSITE_ADAPTATION','NOTIFICATION_AUTHORING','OWNER_MEDIA',
   'ASSISTANT','ASSISTANT_SIMULATED','MESSAGING','MESSAGING_SIMULATED'])env['BOOKING_LUMIN_'+name]='1';
 const scripted=createSimulatedModel({pace:0});
 const row=async(text:string,values:unknown[])=>(await pool.query(text,values)).rows[0];
@@ -140,6 +140,35 @@ async function requests(owner:Owner,serviceId:string){
   assert.deepEqual(await counts(),before,'nothing is booked, held or sent');
   await change(owner,'propose_enquiry_action',{enquiry_id:lead.id,action:'mark_contacted'});
 }
+/** A cover for a service, from the owner's private library to the saved assignment. The published form, its code on the website and other businesses never see it. */
+async function pictures(owner:Owner,serviceId:string){
+  const {journey,media}=ownerAreas(env,pool,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds}),dot='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const add=async(altText:string)=>(await media!.write(owner.actor,owner.tenant,{action:'upload',mimeType:'image/png',contentBase64:dot,altText})).assets.find(asset=>asset.altText===altText)!.id;
+  const covers=async()=>(await media!.read(owner.actor,owner.tenant)).covers,form=async()=>{const {activeVersionId,draft,versions,revision}=await journey!.read(owner.actor,owner.tenant,serviceId);return {activeVersionId,draft,versions,revision};};
+  const published=await form(),old=await add('Old picture'),fresh=await add('New picture'),list=await use(owner,'list_pictures',{});
+  assert.deepEqual([list.total,list.services_without_cover.map((item:{id:string})=>item.id).includes(serviceId)],[2,true]);
+  assert.doesNotMatch(JSON.stringify(list),/storage|base64|iVBORw|assets\//i,'only what the owner wrote about them');
+  const choose=(picture_id:string|null)=>({changes:[{service_id:serviceId,picture_id}]});
+  const card=(await use(owner,'propose_service_pictures',choose(old))).card as AssistantProposal;
+  assert.deepEqual([card.steps[0]!.picture,await covers()],[{before:null,after:old},[]],'nothing before the approval');
+  const receipt=(await approve(owner,card)).receipt!;
+  assert.deepEqual([receipt.objects.map(({type,id})=>[type,id]),await covers()],[[['service',serviceId]],[{serviceId,assetId:old}]]);
+  // The owner chooses another one in the Portal while a card waits. The card is outdated and changes nothing.
+  const late=(await use(owner,'propose_service_pictures',choose(null))).card as AssistantProposal;
+  await media!.write(owner.actor,owner.tenant,{action:'setCover',serviceId,expectedAssetId:old,assetId:fresh});
+  assert.equal((await service.decide(owner.actor,owner.tenant,{decision:'approve',proposalId:late.id,digest:late.digest})).outcome,'stale');
+  assert.deepEqual(await covers(),[{serviceId,assetId:fresh}]);
+  // Another file under the same id is another picture than the one on the card.
+  const swapped=(await use(owner,'propose_service_pictures',choose(old))).card as AssistantProposal;
+  await media!.write(owner.actor,owner.tenant,{action:'replace',assetId:old,mimeType:'image/png',contentBase64:dot});
+  assert.equal((await service.decide(owner.actor,owner.tenant,{decision:'approve',proposalId:swapped.id,digest:swapped.digest})).outcome,'stale');
+  await change(owner,'propose_service_pictures',choose(old));
+  await change(owner,'propose_service_pictures',choose(null));
+  assert.deepEqual([await covers(),(await media!.read(owner.actor,owner.tenant)).assets.length],[[],2],'the pictures stay in the library');
+  await change(owner,'propose_service_pictures',choose(fresh));
+  assert.deepEqual(await form(),published,'no version and no draft of the form knows about it');
+  return fresh;
+}
 /** What only tours have: the dates of a package and a price for one season. A real customer is asked for the lower price, on these departures only. */
 async function packages(owner:Owner,serviceId:string,booking:{reference:string;start:string},answers:(date:string)=>Record<string,unknown>){
   const plus=(date:string,days:number)=>new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10),{journey}=ownerAreas(env,pool,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds});
@@ -185,7 +214,7 @@ async function packages(owner:Owner,serviceId:string,booking:{reference:string;s
 }
 
 const TYPES:BusinessType[]=['HOUSEKEEPING','JUNK_REMOVAL','AUTO_DETAILING','VEHICLE_RENTAL','TOURS_EXPERIENCES','EQUIPMENT_RENTAL','EVENT_RENTAL'];
-const only=process.env.ONLY?.split(','),done:{owner:Owner;serviceId:string;reference:string|null}[]=[],arranged=new Map<string,ArrangementQuestion>();
+const only=process.env.ONLY?.split(','),done:{owner:Owner;serviceId:string;picture:string;reference:string|null}[]=[],arranged=new Map<string,ArrangementQuestion>();
 assert.deepEqual(only?.filter(name=>!TYPES.includes(name as BusinessType))??[],[],'every name in ONLY is a kind of business');
 /** A time the server offers for this booking on another day. */
 async function freeTime(owner:Owner,booking:string,day:string){
@@ -233,9 +262,11 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   await change(owner,'propose_unit_changes',{changes:[{...unit,maintenance:false}]});
   assert.deepEqual(await online(),before,type);
 
+  const picture=await pictures(owner,serviceId);
+
   // Customers, except where the product itself cannot take a booking on a website.
   // Their form can still collect requests.
-  if(!onWebsite){await requests(owner,serviceId);done.push({owner,serviceId,reference:null});console.log('PASS '+type+' set up, and a request came in from the website');continue;}
+  if(!onWebsite){await requests(owner,serviceId);done.push({owner,serviceId,picture,reference:null});console.log('PASS '+type+' set up, and a request came in from the website');continue;}
   const extra=(await row(`select key from public.website_adaptations a,lateral(select s->>'id' as key from public.owner_journeys j,jsonb_array_elements(j.draft->'steps') s
     where j.tenant_id=a.tenant_id and j.service_id=a.service_id and s->>'kind'='question') q where a.tenant_id=$1 and a.service_id=$2 limit 1`,[owner.tenant,serviceId]))?.key as string|undefined;
   const [location,category]=await Promise.all(['locations','inventory_categories'].map(async table=>(await row('select id from public.'+table+' where tenant_id=$1 limit 1',[owner.tenant]))?.id as string|undefined));
@@ -278,7 +309,7 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   }
   const sales=await use(owner,'get_sales',{from:'2026-01-01',to:'2027-12-31'});
   assert.match(JSON.stringify(sales),/simulated/i);
-  done.push({owner,serviceId,reference:second.reference});
+  done.push({owner,serviceId,picture,reference:second.reference});
   console.log('PASS '+type+' set up, booked, moved, cancelled, closed and written to');
 }
 // All of them live in one database. Nobody gets into another business, neither by its address nor by an id or a reference from there.
@@ -290,6 +321,9 @@ if(done.length>1){
   await assert.rejects(service.proposal(mine.owner.actor,mine.owner.tenant,proposal!.id),{reason:'NOT_FOUND'});
   await assert.rejects(service.decide(mine.owner.actor,mine.owner.tenant,{decision:'approve',proposalId:proposal!.id,digest:proposal!.digest}),{reason:'NOT_FOUND'});
   await use(mine.owner,'propose_service_changes',{changes:[{service_id:other.serviceId,price:'1'}]},/There is no service/);
+  // A picture of another business is none, and neither is a service from there.
+  await use(mine.owner,'propose_service_pictures',{changes:[{service_id:mine.serviceId,picture_id:other.picture}]},/no picture with the id/);
+  await use(mine.owner,'propose_service_pictures',{changes:[{service_id:other.serviceId,picture_id:mine.picture}]},/There is no service/);
   const foreign=arranged.get(other.owner.tenant)!,still=new AbortController().signal;
   await assert.rejects(service.arrange(mine.owner.actor,other.owner.tenant,foreign,still),{code:'FORBIDDEN'});
   await assert.rejects(service.arrange(mine.owner.actor,mine.owner.tenant,foreign,still),{reason:'NOT_FOUND'});

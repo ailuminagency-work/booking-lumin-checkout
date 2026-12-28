@@ -1,11 +1,11 @@
-import { useContext, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ASSISTANT_RISK, type AssistantMessagePreview, type AssistantObjectType,
   type AssistantProposal, type AssistantProposalStatus, type AssistantReceipt,
 } from "@lumin/contracts";
 import { KitPill } from "../pages/platform/kit";
-import { AssistantDestinations, type AssistantScreens } from "./AssistantDestinations";
+import { AssistantDestinations, AssistantPictures, type AssistantScreens } from "./AssistantDestinations";
 import { instantLabel } from "./calendar-time";
 import "./assistant-proposal-card.css";
 
@@ -102,11 +102,25 @@ function MessagePreview({ message }: { message: AssistantMessagePreview }) {
   </div>;
 }
 
+/** A private picture of the business, read with the owner's own access. The name says which one it is when it cannot be shown. */
+function Picture({ id, name }: { id: string; name: string }) {
+  const library = useContext(AssistantPictures);
+  const [src, setSrc] = useState<string | null>();
+  useEffect(() => {
+    let current = true;
+    setSrc(undefined);
+    library?.open(id).then(value => { if (current) setSrc(value); }, () => { if (current) setSrc(null); });
+    return () => { current = false; };
+  }, [library, id]);
+  if (!library || src === null) return <p>This picture cannot be shown here. <Link to="/media">Open Media library</Link></p>;
+  return src ? <img src={src} alt={name} /> : <p role="status">Loading picture…</p>;
+}
+
 export function Review({ card, timezone, now }: Pick<Props, "card" | "now"> & { timezone: string }) {
   // Expiry is informational. Only the server decides whether the proposal is still waiting.
   const close = now && card.status === "waiting" && Date.parse(card.expiresAt) - Date.parse(now) <= 86_400_000;
   return <div className="proposal-review">
-    {card.steps.map(({ target, changes }, i) => <div key={i} className="proposal-step">
+    {card.steps.map(({ target, changes, picture }, i) => <div key={i} className="proposal-step">
       <h4><bdi dir="auto">{target.name}</bdi></h4>
       {!!changes.length && <dl>{changes.map(({ field, before, after }, j) =>
         <div key={j}>
@@ -115,6 +129,10 @@ export function Review({ card, timezone, now }: Pick<Props, "card" | "now"> & { 
           <dd><small>After</small><span dir="auto">{after ?? "Removed"}</span></dd>
         </div>
       )}</dl>}
+      {picture && <div className="proposal-pictures">{(["before", "after"] as const).map(side => picture[side] && <figure key={side}>
+        {picture.before && picture.after && <figcaption>{side === "before" ? "Before" : "After"}</figcaption>}
+        <Picture id={picture[side]} name={changes.map(change => change[side]).find(Boolean) ?? target.name} />
+      </figure>)}</div>}
     </div>)}
     {card.message && <MessagePreview message={card.message} />}
     <div><h4>Consequences</h4><Lines items={card.consequences} /></div>

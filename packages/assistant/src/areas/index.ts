@@ -5,6 +5,7 @@ import {catalog} from './catalog';
 import {forms} from './forms';
 import {general} from './general';
 import {guide} from './guide';
+import {media} from './media';
 import {messages} from './messages';
 import {notes} from './notes';
 import {schedule} from './schedule';
@@ -14,4 +15,4 @@ import {schedule} from './schedule';
  * reads the tools, and it is part of what the provider keeps in its cache, so
  * new ones go to the end of their own area.
  */
-export const AREAS:readonly AreaModule[]=[business,catalog,schedule,forms,bookings,messages,notes,guide,general];
+export const AREAS:readonly AreaModule[]=[business,catalog,schedule,forms,bookings,messages,notes,guide,general,media];

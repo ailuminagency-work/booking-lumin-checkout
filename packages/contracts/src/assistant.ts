@@ -265,7 +265,7 @@ export type AssistantTurn=z.infer<typeof AssistantTurn>;
 
 export const AssistantProposalKind=z.enum([
   'settings.identity','settings.location',
-  'inventory.category','inventory.resource','inventory.service',
+  'inventory.category','inventory.resource','inventory.service','media.cover',
   'calendar.schedule','calendar.block','calendar.unblock','calendar.dates',
   'bookings.action','leads.action',
   'journey.save','journey.publish','journey.rollback','website.profile','website.install',
@@ -300,6 +300,8 @@ export const AssistantProposalStep=z.strictObject({
     /** Null for something that does not exist yet. */
     id:id.nullable(),name:words}),
   changes:z.array(AssistantChange),
+  /** Private pictures of the business that belong to the change, by their id in the media library. Show them, so that the owner approves what they see. */
+  picture:z.strictObject({before:id.nullable(),after:id.nullable()}).optional(),
 });
 export type AssistantProposalStep=z.infer<typeof AssistantProposalStep>;
 export const AssistantMessagePreview=z.strictObject({

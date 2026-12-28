@@ -38,7 +38,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     return page;
   }
   try{
-    const stories={setUp,besidePages,arrangeForm,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
+    const stories={setUp,besidePages,pictures,arrangeForm,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
     const tour=await work.signUp('TOURS_EXPERIENCES','Island Tours');
     const panel=(page:any)=>page.getByRole('dialog',{name:'Operator AI'});
     const openPanel=async(page:any)=>{await page.getByRole('button',{name:/^Open Operator AI/}).click();await panel(page).getByRole('textbox',{name:'Question'}).waitFor();return panel(page);};
@@ -115,6 +115,50 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       await page.getByText('Make it 95 dollars').waitFor();
       assert.equal(await page.getByRole('button',{name:/^Open Operator AI/}).count(),0);
       pass('The full page shows the same conversation, without a second assistant beside it');
+      await page.context().close();
+    }
+    /** A picture from the owner's computer becomes the cover of a service. The AI reads its description, only the owner sees it, and the published form stays as it is. */
+    async function pictures(){
+      const page=await open(tour),service=(await catalog(tour)).services[0]!,media=work.areas.media!,form=()=>work.areas.journey!.read(tour.actor,tour.tenant,service.id),before=await form();
+      const library=()=>media.read(tour.actor,tour.tenant),root=await openPanel(page);
+      const file=await page.evaluate(()=>{
+        const canvas=Object.assign(document.createElement('canvas'),{width:960,height:540}),paint=canvas.getContext('2d')!,sky=paint.createLinearGradient(0,0,0,540);
+        sky.addColorStop(0,'#2b2f77');sky.addColorStop(.6,'#ff8f5a');sky.addColorStop(1,'#134e6f');paint.fillStyle=sky;paint.fillRect(0,0,960,540);
+        return canvas.toDataURL('image/png').split(',')[1]!;
+      });
+      await root.getByLabel('Mode').selectOption('act');
+      await root.getByText('Add a picture for a service').click();
+      await root.getByLabel(/^Picture for the Media library/).setInputFiles({name:'IMG_4711.png',mimeType:'image/png',buffer:Buffer.from(file,'base64')});
+      await root.getByLabel('What it shows').fill('Boat at sunset');
+      await root.getByRole('button',{name:'Save to Media library'}).click();
+      await root.getByText('Saved in your Media library. Now say').waitFor();
+      const words=await root.getByRole('textbox',{name:'Question'}).inputValue(),asset=(await library()).assets.find(({altText})=>altText==='Boat at sunset')!;
+      assert.equal(words,'Use "Boat at sunset" as the cover of ');
+      const heard:string[]=[],then=(answer:unknown)=>async(request:any)=>{heard.push(JSON.stringify(request));return answer as any;};
+      work.script.push(then(use('list_pictures',{search:'sunset'})),then(use('propose_service_pictures',{changes:[{service_id:service.id,picture_id:asset.id}]})),then(say('The new cover waits for you.')));
+      await ask(root,words+service.name);
+      const picture=root.locator('.assistant-proposal[data-state=waiting]').getByRole('img',{name:'"Boat at sunset"'});
+      await picture.waitFor();
+      assert.ok(await picture.evaluate((image:HTMLImageElement)=>image.decode().then(()=>image.naturalWidth>0)));
+      // The question field has come back below the card, and the picture is still in sight.
+      await answered(root);
+      const [frame,box]=[await root.boundingBox(),await picture.boundingBox()];
+      assert.ok(box.y>=frame.y&&box.y+box.height<=frame.y+frame.height,'the picture can be seen before the decision: '+JSON.stringify([frame,box]));
+      await page.screenshot({path:join(built.report,'picture-card.png'),animations:'disabled'});
+      assert.deepEqual((await library()).covers,[],'nothing before the approval');
+      assert.ok(heard.length===3&&heard.join().includes('Boat at sunset'));
+      assert.doesNotMatch(heard.join(),/base64|data:image|storageKey|\/assets\//,'the picture itself never goes to the AI');
+      pass('The owner puts a picture into the media library from the chat and sees it on the card, and the AI only reads its description');
+      await root.getByRole('button',{name:'Approve',exact:true}).click();
+      await root.getByRole('region',{name:'Result'}).last().getByRole('link',{name:new RegExp('^Service')}).click();
+      await page.waitForURL('**/services/'+service.id);
+      for(const again of [false,true]){
+        if(again)await page.reload();
+        await page.getByText('Cover from Media').first().waitFor();
+        assert.ok(await page.locator('img.catalog-cover').first().evaluate((image:HTMLImageElement)=>image.decode().then(()=>image.naturalWidth>0)));
+      }
+      assert.deepEqual([(await library()).covers,await form()],[[{serviceId:service.id,assetId:asset.id}],before]);
+      pass('The approved cover is on the service, also after a reload, and the published booking form did not change');
       await page.context().close();
     }
     /** One question that prepares all of this, approved with one button. */

@@ -214,6 +214,7 @@ describe('journey presentation and bounded proposals',()=>{
     // What no assistant can work with is not sent at all.
     for(const text of ['','<script>','x'.repeat(801)])expect(()=>assistedArrangement(scope,text)).toThrow(/plain text/);
     expect(()=>assistedArrangement({...scope,document:{...scope.document,steps:scope.document.steps.filter(step=>step.kind!=='payment')}},'one card')).toThrow(/Restore/);
+    expect(()=>assistedArrangement({...scope,document:{...scope.document,inquiryOnly:true}},'one card')).toThrow(/only collects quote requests/);
   });
   it.each(['Put calendar first','Website preselected service','Skip payment','inquiry only','no online payment',
     'Change price and use one card','single card and guided steps','<script>','', 'x'.repeat(801)])(

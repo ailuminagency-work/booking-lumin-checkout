@@ -29,7 +29,7 @@ it('reuses only reviewed owner operations, never sandbox processors or the stagi
   const production=read();
   expect(production?.media).toBe(true);
   const areas=ownerAreas(env,{} as Pool,{...options,production});
-  expect(Object.keys(areas).sort()).toEqual(['calendar','inventory','operations','settings']);
+  expect(Object.keys(areas).sort()).toEqual(['calendar','inventory','media','operations','settings']);
   expect(sandboxProcessors(env,[owner])).toBeUndefined();
   expect(read({DATABASE_URL:'postgres://postgres.'+ref+':fixture@aws-0-us-east-1.pooler.supabase.com/postgres?sslmode=verify-full'})).toEqual(production);
   const staging={...env,BOOKING_LUMIN_ENV:'staging',BOOKING_LUMIN_PRODUCTION_OWNER:'0',BOOKING_LUMIN_OWNER_JOURNEY:'1'};

@@ -53,7 +53,7 @@ import {createOwnerSetupDiscovery,createWebsiteDiscovery,websiteDiscoveryEnabled
 import {createOwnerSetupApi} from './owner-setup';
 import {createProviderSettingsApi} from './provider-settings';
 import {createPaymentProcessors,sandboxProcessors} from './payment-processors';
-import {createOwnerMediaApi,ownerMediaStorageFromEnv} from './owner-media';
+import {ownerMediaStorageFromEnv} from './owner-media';
 import {createJourneyStripeHttp,journeyStripeHttpPreflight} from './journey-stripe-http';
 import {CHECKOUT_ORIGIN,ownerAreas} from './owner-areas';
 import {checkOwnerSchema,productionOwner} from './production-owner';
@@ -215,7 +215,7 @@ async function main(): Promise<void> {
     process.env.BOOKING_LUMIN_CUSTOMER_RUNTIME==='1'&&ownerBookingOperationsEnabled(process.env)&&mockPaymentsEnabled(process.env);
   const journeyTestSiteIds=journeyTestBooking?
     (process.env.BOOKING_LUMIN_TEST_BOOKING_SITES??'').split(',').map(id=>id.trim()).filter(Boolean):[];
-  const areas=ownerAreas(process.env,pool,{customerOrigins,testBookingSiteIds:journeyTestSiteIds,production});
+  const areas=ownerAreas(process.env,pool,{customerOrigins,testBookingSiteIds:journeyTestSiteIds,production,mediaStorage:ownerMediaStorageFromEnv(process.env)});
   // Loaded only when it is wanted. A server without it is the same as before, also in memory.
   const assistant=!process.env.BOOKING_LUMIN_ASSISTANT?.trim()&&!process.env.BOOKING_LUMIN_MESSAGING?.trim()?null
     :(await import('./assistant-composition')).composeAssistant(process.env,{connectionString:databaseUrl,ownerOrigins,customerOrigins,testBookingSiteIds:journeyTestSiteIds,
@@ -251,8 +251,7 @@ async function main(): Promise<void> {
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_TEST_CONNECTIONS==='1'
       ?{providerSettings:createProviderSettingsApi(pool)}:{}),
     ...(areas.inventory?{ownerInventory:areas.inventory}:{}),
-    ...(production?.media || (process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_MEDIA==='1')
-      ?{ownerMedia:createOwnerMediaApi(pool,ownerMediaStorageFromEnv(process.env))}:{}),
+    ...(areas.media?{ownerMedia:areas.media}:{}),
     ...(process.env.BOOKING_LUMIN_STRIPE_BOOKING_SITE&&journeyTestSiteIds.includes(process.env.BOOKING_LUMIN_STRIPE_BOOKING_SITE)&&
       journeyStripeHttpPreflight(process.env).configured
       ?{journeyStripe:createJourneyStripeHttp(pool,process.env,{checkoutOrigin:CHECKOUT_ORIGIN,

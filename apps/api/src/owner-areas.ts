@@ -5,6 +5,7 @@ import {createOperatingSettingsApi} from './operating-settings';
 import {createOwnerCalendarApi} from './owner-calendar';
 import {createOwnerInventoryApi} from './owner-inventory';
 import {createOwnerJourneyApi} from './owner-journey';
+import {createOwnerMediaApi} from './owner-media';
 import {createOwnerOperationsApi} from './owner-operations';
 import {createWebsiteApi} from './website-adaptation';
 
@@ -16,7 +17,9 @@ export const CHECKOUT_ORIGIN='https://booking-lumin-checkout-staging-staging.up.
  * connections. The Portal's routes and the assistant are built from this one
  * list, so the assistant can never do more than the Portal can.
  */
-export function ownerAreas(env:Readonly<Record<string,string|undefined>>,db:Pool,options:{customerOrigins:readonly string[];testBookingSiteIds:readonly string[];production?:OwnerCapabilities}){
+export function ownerAreas(env:Readonly<Record<string,string|undefined>>,db:Pool,options:{customerOrigins:readonly string[];testBookingSiteIds:readonly string[];production?:OwnerCapabilities;
+  /** Where the bytes of pictures are kept, if not in the database. Choosing a picture does not need them. */
+  mediaStorage?:Parameters<typeof createOwnerMediaApi>[1]}){
   const on=(flag:string)=>env.BOOKING_LUMIN_ENV==='staging'&&env['BOOKING_LUMIN_'+flag]==='1';
   const production=env.BOOKING_LUMIN_ENV==='production'?options.production:undefined;
   const inventory=production?.inventory??on('OWNER_INVENTORY');
@@ -29,6 +32,7 @@ export function ownerAreas(env:Readonly<Record<string,string|undefined>>,db:Pool
     ...(calendar&&(production?.operations??on('OWNER_OPERATIONS'))?{operations:createOwnerOperationsApi(db)}:{}),
     ...(journey?{journey:createOwnerJourneyApi(db,CHECKOUT_ORIGIN)}:{}),
     ...(journey&&on('WEBSITE_ADAPTATION')?{website:createWebsiteApi(db,CHECKOUT_ORIGIN,{testBookingSiteIds:[...options.testBookingSiteIds]})}:{}),
+    ...((production?.media??on('OWNER_MEDIA'))?{media:createOwnerMediaApi(db,options.mediaStorage)}:{}),
     ...(on('NOTIFICATION_AUTHORING')?{notifications:createNotificationPlannerConfigApi(db)}:{}),
   };
 }

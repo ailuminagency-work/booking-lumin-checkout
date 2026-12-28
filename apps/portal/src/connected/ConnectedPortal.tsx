@@ -4,7 +4,7 @@ import {forgetPortal,hasPortalResume,requestPortalPeer,answerPortalPeer,type Por
 import {useNavigate} from 'react-router-dom';
 import {ConnectedOverview} from './ConnectedOverview';
 import {ConnectedDashboard} from './ConnectedDashboard';
-import {ArrangementAssistant,AssistantDestinations,type ArrangementReader} from './AssistantDestinations';
+import {ArrangementAssistant,AssistantDestinations,AssistantPictures,type ArrangementReader} from './AssistantDestinations';
 import {AssistantDock} from './AssistantDock';
 import {useAssistantAccess} from './useAssistantAccess';
 import {clearAssistantDrafts} from './assistant-draft';
@@ -12,7 +12,7 @@ import {ConnectedAnalytics} from './ConnectedAnalytics';
 import {useBusinessName} from './useBusinessName';
 import {ConnectedBookingList} from './ConnectedBookingList';
 import {OwnerCalendarPage} from './OwnerCalendarPage';
-import {OwnerMediaPage} from './OwnerMediaPage';
+import {OwnerMediaPage,pictureLibrary} from './OwnerMediaPage';
 import type {PendingJourney} from './OwnerJourneyPage';
 import {ConnectedRouteLoader} from './ConnectedRouteLoader';
 import {rememberRouteReloadTenant,takeRouteReloadTenant,takeProcessorJourney,type ProcessorJourney} from './route-reload-hint';
@@ -427,6 +427,8 @@ export function ConnectedPortal({
  const assistantClient=client?.assistant,assistantReady=journeyEnabled&&assistantAccess.data?.status==='ready',assistantSimulated=assistantAccess.data?.connections.model==='simulated';
  const arrangementReader=useMemo<ArrangementReader|undefined>(()=>assistantReady&&assistantClient?{simulated:assistantSimulated,
    rank:(question,signal)=>assistantClient.arrange(tenant,question,signal)}:undefined,[assistantReady,assistantSimulated,assistantClient,tenant]);
+ // Cards of the assistant name a picture by its id. The owner's own session shows it.
+ const pictures=useMemo(()=>client&&mediaEnabled&&role==='BUSINESS_OWNER'?pictureLibrary(client.settings,tenant):undefined,[client,mediaEnabled,role,tenant]);
  const connectedDestinations=[
   ...(operationsEnabled?['/customers','/leads','/analytics']:[]),
   ...(role==='BUSINESS_OWNER'&&inventoryEnabled?['/services/resources']:[]),
@@ -570,10 +572,10 @@ export function ConnectedPortal({
         periodCounts={!savedOnly&&config.bookingApiOrigin?currentPeriodCounts:undefined} periodCountsStatus={periodCountsStatus}
         refreshPeriodCounts={config.bookingApiOrigin?refreshPeriodCounts:undefined} analyticsHref="/analytics"/>:
       <ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={!savedOnly&&config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>}{attentionEnabled&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage productionOwner={!!production} returnJourney={returnJourney} paymentsAvailable={paymentsAvailable} key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role} onIdentityVerified={()=>refreshIdentity(value=>value+1)}/>:<ConnectedSettings paymentsAvailable={paymentsAvailable} nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<ConnectedRouteLoader title="Services & Resources" load={loadInventory} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{client:client.settings,tenantId:tenant,role,journeyEnabled,calendarEnabled,mediaEnabled,journeyEdits,legacy:serviceList}}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader inventoryEnabled={inventoryEnabled} journeyEnabled={journeyEnabled} mediaEnabled={mediaEnabled} key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
-  {client&&assistantAccess.available&&<AssistantDestinations.Provider value={{operationsEnabled,inventoryEnabled,journeyEnabled,calendarEnabled,operatingSettings}}>
+  {client&&assistantAccess.available&&<AssistantDestinations.Provider value={{operationsEnabled,inventoryEnabled,journeyEnabled,calendarEnabled,operatingSettings}}><AssistantPictures.Provider value={pictures}>
     <AssistantDock key={tenant+':'+authRevision} tenant={tenant} actor={client.businessImportActor?.()} assistant={client.assistant} access={assistantAccess}
       reloadPage={()=>{setPageSerial(serial=>serial+1);void load(tenant);}}/>
-  </AssistantDestinations.Provider>}
+  </AssistantPictures.Provider></AssistantDestinations.Provider>}
   {signedIn&&reloadNotice&&<p role="status">{reloadNotice}</p>}
   {signedIn && error && <p role="alert">{error}</p>}
   {signedIn&&resumeUnavailable&&<p role="status">This browser will require sign-in again after a refresh.</p>}

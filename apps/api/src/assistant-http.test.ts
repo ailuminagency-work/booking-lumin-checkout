@@ -289,8 +289,9 @@ describe('how a booking form should be arranged',()=>{
     expect(await refused({serviceId:foreign,document:{...question.document,serviceId:foreign}})).toBe('NOT_FOUND');
     expect(await refused({document:{...question.document,serviceId:foreign}})).toBe('invalid');
     expect(await refused({inventoryRevision:question.inventoryRevision+1})).toBe('STALE');
-    // A form without its payment is none that could be arranged.
+    // A form without its payment is none that could be arranged, and one that only takes quote requests shows none of its steps.
     expect(await refused({document:{...question.document,steps:question.document.steps.filter(({kind})=>kind!=='payment')}})).toBe('invalid');
+    expect(await refused({document:{...question.document,inquiryOnly:true}})).toBe('invalid');
     for(const over of [{text:''},{text:'<b>one card</b>'},{text:'x'.repeat(801)},{tenantId:T},{publish:true},{current:{layout:'website'}}])expect(await refused(over as object),JSON.stringify(over)).toBe('invalid');
     expect([demo.used,reports]).toEqual([0,[]]);
     // Of another business, and without a sign-in, there is nothing to be had either.

@@ -394,12 +394,14 @@ If the form cannot load, the page shows a short message instead.`,
   },
   photos_and_logo:{
     title:'Photos, the cover of a service, logo, colours, fonts and the calendar style of the form',
-    portal:['Resources','Media library','Add asset','Use as cover','Services','Add image','Save to business Media','Booking Journey','Photos & calendar','Add photos',
+    portal:['Resources','Media library','Add asset','Add a picture for a service','Add image','Save to business Media','Booking Journey','Photos & calendar','Add photos',
       'Apply design','Date field','Month','Week','Website & installation','Booking Form'],
     text:`There are three separate places for pictures. JPG, PNG and WebP work in all of them.
 1. The cover of a service: one for each service, kept for the business under "Resources", "Media library".
-   Add it there ("Add asset", up to 1.5 MB, then "Use as cover"), or while editing a service under "Services" ("Add image", "Save to business Media", up to 8 MB).
-   The Portal and the preview of the form show it, a website does not. Changing it changes no published form.
+   You can choose, change or take it off (propose_service_pictures). You only know the descriptions (list_pictures), never what a picture shows.
+   The owner adds pictures with a description: there with "Add asset" (up to 1.5 MB), here with "Add a picture for a service",
+   or while editing a service with "Add image", "Save to business Media" (both up to 8 MB).
+   The Portal and the preview of the form show the cover, a website does not. Changing it changes no published form.
    A picture can be deleted only after it was removed as the cover of every service.
 2. Photos above the form on the website: up to four for each service, up to 8 MB each.
    In the Portal: "Booking Journey", choose the service, "Photos & calendar", "Add photos", "Apply design".
@@ -407,7 +409,7 @@ If the form cannot load, the page shows a short message instead.`,
    They are kept only in the browser of that computer and inside the code for the website. On another computer they are missing.
    After a change the owner copies the code again ("Website & installation") and replaces it on the page.
 3. The logo: chosen in "Booking Form" from the pictures of the business. Only the preview shows it. On a website the owner puts it on the page around the form.
-You cannot see or change these pictures, so say where they are. A picture sent in this chat is only read for that question.
+A picture sent with a question is only read for that question and not kept.
 Colours and fonts: you can set them (propose_website) and read them from the website, if you have read_website.
 The text and the main colour have to stand out clearly from the background, or the look is refused.
 A photo cannot be added to a unit, an extra or a message. Customers cannot upload photos.`,

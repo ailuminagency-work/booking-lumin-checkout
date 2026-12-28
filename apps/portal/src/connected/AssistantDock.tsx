@@ -12,21 +12,27 @@ const ConnectedAssistant=lazy(()=>import('./ConnectedAssistant').then(m=>({defau
 const touch=()=>typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;
 const isCard=(node:Node):node is Element=>node instanceof Element&&node.matches('.assistant-proposal');
 
-/** Keeps the newest words in sight while an answer is written. A new card is shown from its top, and whoever scrolls up to read is left alone. */
+/**
+ * Keeps the newest words in sight while an answer is written, but never scrolls past the top of a new card: the owner has to see what
+ * they decide about, also when the question field comes back below it. Whoever scrolls up to read is left alone.
+ */
 function useNewest(box:RefObject<HTMLElement>,active:boolean){
   useEffect(()=>{
     const panel=box.current;
     if(!panel||!active)return;
-    let follow=true;
-    const toEnd=()=>{panel.scrollTop=panel.scrollHeight;};
+    let follow=true,first:Element|undefined;
+    const toEnd=()=>{
+      const top=first?.isConnected?panel.scrollTop+first.getBoundingClientRect().top-panel.getBoundingClientRect().top-(panel.querySelector('.assistant-bar')?.clientHeight??0)-8:Infinity;
+      panel.scrollTop=Math.min(panel.scrollHeight,top);
+    };
     const scrolled=()=>{follow=panel.scrollHeight-panel.scrollTop-panel.clientHeight<48;};
     const changes=new MutationObserver(records=>{
       const outside=records.filter(({target})=>!(target instanceof Element?target:target.parentElement)?.closest('.assistant-proposal'));
-      if(!follow||!outside.length)return;
-      const card=panel.querySelector('[data-answering]')?outside.flatMap(({addedNodes})=>[...addedNodes]).find(isCard):undefined;
-      if(!card)return toEnd();
-      follow=false;
-      panel.scrollTop+=card.getBoundingClientRect().top-panel.getBoundingClientRect().top-(panel.querySelector('.assistant-bar')?.clientHeight??0)-8;
+      const added=outside.flatMap(({addedNodes})=>[...addedNodes]);
+      // The next question begins below the cards of the last one.
+      if(added.some(node=>node instanceof Element&&!!node.querySelector('.assistant-request')))first=undefined;
+      if(panel.querySelector('[data-answering]')&&!first?.isConnected)first=added.find(isCard);
+      if(follow&&outside.length)toEnd();
     });
     changes.observe(panel,{childList:true,subtree:true,characterData:true});
     panel.addEventListener('scroll',scrolled,{passive:true});

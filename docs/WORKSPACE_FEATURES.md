@@ -4,7 +4,7 @@
 
 | Surface | Authoritative operation | Limits |
 |---|---|---|
-| Services and Media | Owner inventory saves the offering first. Owner Media stores and verifies the image and assignment. A second save cannot silently replace another tab's cover. | Browser galleries and public installation photos remain separate. A failed photo does not recreate the service. |
+| Services and Media | Owner inventory saves the offering first. Owner Media stores and verifies the image and assignment. A second save cannot silently replace another tab's cover. The assistant proposes covers from the existing library (`media.cover`) through the same `setCover`. | Browser galleries and public installation photos remain separate. A failed photo does not recreate the service. |
 | Service recovery | Portal session handoff plus current authenticated membership and inventory revision | Ten minutes, explicit restore, no selected files or automatic submissions |
 | Global assistant | Existing assistant tools and approvals. `AssistantDock` keeps the one `ConnectedAssistant` mounted: a panel beside every authorized page, the page itself on /operator | Review uploaded material separately. Apply only after approval. Hosted inference requires a configured model and credential. |
 | Journey | Shared arrangement validator in the workflow package, and `POST /api/assistant/arrangement` for the words of the owner | Service eligibility controls date and package order. The assistant only chooses from the eligible groupings. No automatic publishing or inquiry conversion. |

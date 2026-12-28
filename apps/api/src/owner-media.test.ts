@@ -2,7 +2,7 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {Pool} from 'pg';
-import {afterEach, describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createPersistentMediaStorageProvider} from '@lumin/media/src/persistent-storage';
 import {createOwnerMediaApi} from './owner-media';
 
@@ -138,6 +138,14 @@ describe('owner media library', () => {
     await expect(api.content(owner, tenant, assetId)).rejects.toMatchObject({code: 'NOT_AVAILABLE'});
   });
 
+  it('tells two files apart that took the same place within one second', async () => {
+    // The database driver gives a Date, not a text.
+    const at = new Date('2026-12-20T17:46:01.804Z');
+    const query = vi.fn(async (sql: string) => ({rowCount: 1, rows: sql.includes('tenant_members') ? [{role: 'BUSINESS_OWNER'}] :
+      sql.includes('order by created_at') ? [{id: other, tenant_id: tenant, kind: 'image', storage_key: 'k', mime_type: 'image/png', bytes: 9, alt_text: null, created_at: at, updated_at: at}] : []}));
+    const [asset] = (await createOwnerMediaApi({connect: async () => ({query, release: () => {}})} as unknown as Pool).read(owner, tenant)).assets;
+    expect([asset?.createdAt, asset?.updatedAt]).toEqual(['2026-12-20T17:46:01.804Z', '2026-12-20T17:46:01.804Z']);
+  });
   it('rejects staff, a foreign tenant, and bytes that are not the declared image', async () => {
     const staffApi = database('STAFF').api;
     await expect(staffApi.read(staff, tenant)).rejects.toMatchObject({code: 'FORBIDDEN'});

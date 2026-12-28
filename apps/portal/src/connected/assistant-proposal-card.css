@@ -32,6 +32,10 @@
 .proposal-step dt { font-weight:650; }
 .proposal-step dd { min-width:0; }
 .proposal-step small { display:block; }
+.proposal-pictures { display:flex; flex-wrap:wrap; gap:12px; margin-top:8px; }
+.proposal-pictures figure { flex:1 1 140px; min-width:0; max-width:320px; margin:0; }
+.proposal-pictures figcaption { color:#5a5f7a; font-size:.8rem; }
+.proposal-pictures img { display:block; width:100%; max-height:200px; margin-top:4px; object-fit:cover; border-radius:10px; background:#e9e7f6; }
 .proposal-preview h5,.proposal-preview p:last-child { margin-top:8px; }
 .proposal-preview li + li,.proposal-next li + li { margin-top:12px; }
 .proposal-next p { margin-bottom:6px; }

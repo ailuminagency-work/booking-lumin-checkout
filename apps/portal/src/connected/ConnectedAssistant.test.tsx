@@ -2,6 +2,7 @@ import {cleanup,fireEvent,render,renderHook,screen,waitFor,within} from "@testin
 import {MemoryRouter} from "react-router-dom";
 import {afterEach,expect,it,vi} from "vitest";
 import {createAssistantFixture,FIXTURE_TENANT as tenant} from "@lumin/runtime-client/src/assistant-fixture";
+import {AssistantPictures,type PictureLibrary} from "./AssistantDestinations";
 import {ConnectedAssistant} from "./ConnectedAssistant";
 import * as photos from "./JourneyAppearanceEditor";
 import {useAssistantAccess} from "./useAssistantAccess";
@@ -114,6 +115,39 @@ it("rejects incompatible or oversized material and keeps previews out of the rec
   expect(question).toHaveValue("Services");
   expect(send).not.toHaveBeenCalled();
 });
+
+it("saves a new picture in the Media library, never in the question, and only with a description",async()=>{
+  const client=createAssistantFixture("new-business",{pace:0}),send=vi.spyOn(client,"send"),src="data:image/webp;base64,UklGRg==";
+  const add=vi.fn<PictureLibrary["add"]>().mockRejectedValueOnce(new Error("The media change could not be verified. Reload and check the library.")).mockResolvedValue(undefined);
+  vi.spyOn(photos,"preparePhoto").mockResolvedValue({src,alt:""});
+  const page=(library?:PictureLibrary)=><AssistantPictures.Provider value={library}><Owner assistant={client} actor="owner"/></AssistantPictures.Provider>;
+  const {rerender}=render(page({open:vi.fn(),add}));
+  const question=await screen.findByRole("textbox",{name:"Question"});
+  expect(screen.queryByText("Add a picture for a service")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Mode"),{target:{value:"act"}});
+  fireEvent.click(screen.getByText("Add a picture for a service"));
+  fireEvent.change(screen.getByLabelText(/^Picture for the Media library/),{target:{files:[new File(["boat"],"IMG_4711.png",{type:"image/png"})]}});
+  expect(await screen.findByRole("img",{name:"Picture to save"})).toHaveAttribute("src",src);
+  const store=screen.getByRole("button",{name:"Save to Media library"});
+  expect(store).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("What it shows"),{target:{value:" Boat at sunset "}});
+  fireEvent.click(store);
+  // Nobody knows whether it arrived, so the picture stays and nothing is said to be saved.
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not be verified");
+  expect(question).toHaveValue("");
+  fireEvent.click(screen.getByRole("button",{name:"Save to Media library"}));
+  expect(await screen.findByText(/Saved in your Media library/)).toBeVisible();
+  expect(add.mock.calls).toEqual([[src,"Boat at sunset"],[src,"Boat at sunset"]]);
+  expect(question).toHaveValue('Use "Boat at sunset" as the cover of ');
+  expect(question).toHaveFocus();
+  expect(screen.queryByRole("img",{name:"Picture to save"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Send"}));
+  await waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
+  expect(send.mock.calls[0]![1]).not.toHaveProperty("catalogSource");
+  expect(JSON.stringify(send.mock.calls)).not.toContain("UklGRg");
+  rerender(page());
+  expect(screen.queryByText("Add a picture for a service")).toBeNull();
+},10000);
 
 it("hides file preparation when model answers are scripted or the catalog is read only",async()=>{
   const client=createAssistantFixture("new-business",{pace:0}),data=await client.overview(tenant);

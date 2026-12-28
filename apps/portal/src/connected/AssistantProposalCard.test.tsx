@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { ASSISTANT_RISK, type AssistantObjectType, type AssistantProposal } from "@lumin/contracts";
 import { createAssistantFixture, FIXTURE_TENANT, type AssistantScenario } from "@lumin/runtime-client/src/assistant-fixture";
 import { instantLabel } from "./calendar-time";
-import { AssistantDestinations } from "./AssistantDestinations";
+import { AssistantDestinations, AssistantPictures, type PictureLibrary } from "./AssistantDestinations";
 import { ConnectedAssistant } from "./ConnectedAssistant";
 import { ProposalCard } from "./AssistantProposalCard";
 
@@ -42,6 +42,32 @@ it("lists dependencies, blocks approval and disables both decisions while busy",
   expect(button("Approve")).toHaveAttribute("type", "button");
   fireEvent.click(button("Approve"));
   expect(props.decide).toHaveBeenLastCalledWith("approve");
+});
+
+it("shows the pictures of a change with the owner's own access, and names those that cannot be shown", async () => {
+  const props = await sample("set-up"), [before, after] = ["a0000000-0000-4000-8000-000000000001", "a0000000-0000-4000-8000-000000000002"] as const;
+  const card: AssistantProposal = { ...props.card, steps: [
+    { kind: "media.cover", target: { type: "service", id: before, name: "Sunset tour" }, picture: { before, after },
+      changes: [{ field: "Cover", before: '"Old boat"', after: '"New boat"' }] },
+    { kind: "media.cover", target: { type: "service", id: after, name: "Charter" }, picture: { before: null, after },
+      changes: [{ field: "Cover", before: null, after: '"New boat"' }] },
+  ] };
+  const open = vi.fn<PictureLibrary["open"]>(id => id === before ? Promise.resolve("data:image/webp;base64,UklGRg==") : Promise.reject(new Error("gone")));
+  const shown = (library?: PictureLibrary) => <AssistantPictures.Provider value={library}>{view({ ...props, card })}</AssistantPictures.Provider>;
+  const library = { open, add: vi.fn() }, { rerender } = render(shown(library));
+  expect(screen.getAllByText("Loading picture…")).toHaveLength(3);
+  expect(await screen.findByRole("img", { name: '"Old boat"' })).toHaveAttribute("src", "data:image/webp;base64,UklGRg==");
+  const missing = await screen.findAllByText(/This picture cannot be shown here/);
+  expect(missing).toHaveLength(2);
+  expect(within(missing[0]!).getByRole("link", { name: "Open Media library" })).toHaveAttribute("href", "/media");
+  expect(open.mock.calls.map(([id]) => id)).toEqual([before, after, after]);
+  expect(library.add).not.toHaveBeenCalled();
+  // Without Media the words of the card still say which picture it is, and the decision stays with the owner.
+  rerender(shown());
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.getAllByText(/This picture cannot be shown here/)).toHaveLength(3);
+  expect(screen.getAllByText('"New boat"')).toHaveLength(2);
+  expect(button("Approve")).toBeEnabled();
 });
 
 it("shows all 25 texts before any decision, requires a second press and invalidates old confirmation", async () => {

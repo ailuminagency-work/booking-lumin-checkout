@@ -1,7 +1,7 @@
 import {SettingsError} from "@lumin/runtime-client";
 import {afterEach, expect, it, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
-import {OwnerMediaPage,linkedCovers,validateLibrary} from './OwnerMediaPage';
+import {OwnerMediaPage,linkedCovers,pictureLibrary,validateLibrary} from './OwnerMediaPage';
 
 afterEach(cleanup);
 
@@ -122,6 +122,31 @@ it("uploads, verifies the reloaded bytes, replaces the same record and deletes o
   await screen.findByText("Asset deleted.");
   expect(client.saveMedia).toHaveBeenCalledWith(tenant,{action:"delete",assetId});
   expect(screen.queryByAltText("Small cover")).toBeNull();
+});
+
+it("gives the assistant's cards a picture of this business only, and checks what the composer saves", async () => {
+  const asset = {id:"a0000000-0000-4000-8000-000000000001", tenantId:tenant, mimeType:"image/png", bytes:8, altText:"Boat at sunset"}, src = "data:image/png;base64," + firstPng;
+  const content = vi.fn(), media = vi.fn(async () => ({tenantId:tenant, assets:[] as unknown[]})), saveMedia = vi.fn();
+  const library = pictureLibrary({mediaContent:content, media, saveMedia} as never, tenant);
+  const file = {tenantId:tenant, assetId:asset.id, mimeType:"image/png", contentBase64:firstPng};
+  content.mockResolvedValueOnce(file);
+  expect(await library.open(asset.id)).toBe(src);
+  expect(content).toHaveBeenLastCalledWith(tenant, asset.id);
+  for (const wrong of [{tenantId:"b0000000-0000-4000-8000-000000000002"}, {assetId:"b0000000-0000-4000-8000-000000000002"}, {contentBase64:btoa("<svg onload=alert(1)>")}]) {
+    content.mockResolvedValueOnce({...file, ...wrong});
+    await expect(library.open(asset.id)).rejects.toBeInstanceOf(SettingsError);
+  }
+  saveMedia.mockResolvedValueOnce({tenantId:tenant, assets:[asset]});
+  await library.add(src, asset.altText);
+  expect(saveMedia).toHaveBeenCalledExactlyOnceWith(tenant, {action:"upload", mimeType:"image/png", contentBase64:firstPng, altText:asset.altText});
+  // The answer does not have it, or never came: nobody may say that it is saved, and nothing is sent twice.
+  saveMedia.mockResolvedValueOnce({tenantId:tenant, assets:[]});
+  await expect(library.add(src, asset.altText)).rejects.toThrow("could not be verified");
+  saveMedia.mockRejectedValueOnce(new SettingsError("dependency"));
+  await expect(library.add(src, asset.altText)).rejects.toThrow("could not be verified");
+  media.mockRejectedValueOnce(new SettingsError("dependency"));
+  await expect(library.add(src, asset.altText)).rejects.toThrow("Media could not be loaded");
+  expect(saveMedia).toHaveBeenCalledTimes(3);
 });
 
 it("does not replay a write or show success when a saved image cannot be verified", async () => {

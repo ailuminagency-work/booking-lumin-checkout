@@ -85,11 +85,11 @@ export const CAPABILITIES:Readonly<Record<AssistantDomain,Capability>>={
     recovery:AGAIN,ask:['Which services use this unit?','Add another crew.'],
   },
   media:{
-    title:'Pictures of services',path:'/media',looks:[],prepares:[],
-    changes:[],through:[],flags:['OWNER_MEDIA'],state:'manual',
-    note:'Added and chosen in the media library.',
-    cannot:['The assistant does not make or change pictures.','A cover is shown in the Portal and in previews, not on a website.'],
-    recovery:'Nothing is changed by the assistant.',ask:[],
+    title:'Pictures of services',path:'/media',looks:['list_pictures'],prepares:['propose_service_pictures'],
+    changes:['media.cover'],through:['createOwnerMediaApi'],flags:[...CATALOG_FLAGS,'OWNER_MEDIA'],state:'real',
+    note:'The owner adds pictures. The assistant only knows their descriptions.',
+    cannot:['The assistant cannot see, add, edit or delete pictures.','A cover is shown in the Portal and in previews, not on a website.'],
+    recovery:AGAIN,ask:['Which services have no picture?','Choose a cover for each of my services.'],
   },
   workforce:{
     title:'Staff',path:null,looks:[],prepares:[],

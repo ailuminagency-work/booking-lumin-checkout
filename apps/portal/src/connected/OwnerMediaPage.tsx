@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from "react";
 import {SettingsError, type RuntimeClient} from "@lumin/runtime-client";
 import {MediaAssets, MediaError, safeImage, type Asset, type AssetChange} from "../pages/MediaAssets";
+import type {PictureLibrary} from "./AssistantDestinations";
 
 type Settings = RuntimeClient["settings"];
 type Props = {
@@ -66,6 +67,34 @@ export async function linkedCovers(client:Partial<Pick<Settings,"media"|"mediaCo
     }
   }
   return result;
+}
+
+/** The same library beside the page, for the assistant's cards and composer. Every answer is checked like on the page. */
+export function pictureLibrary(client: Pick<Settings, "media" | "mediaContent" | "saveMedia">, tenant: string): PictureLibrary {
+  return {
+    async open(id) {
+      const file = await client.mediaContent(tenant, id);
+      if (file.tenantId !== tenant || file.assetId !== id) throw new SettingsError("forbidden");
+      if (!safeImage(file.mimeType, file.contentBase64)) throw new SettingsError("dependency");
+      return "data:" + file.mimeType + ";base64," + file.contentBase64;
+    },
+    async add(src, description) {
+      let sent = false;
+      try {
+        const before = await client.media(tenant), [header = "", contentBase64] = src.split(",");
+        validateLibrary(before, tenant);
+        sent = true;
+        const receipt = await client.saveMedia(tenant, {action:"upload", mimeType:header.slice(5, -7), contentBase64, altText:description});
+        validateLibrary(receipt, tenant);
+        if (receipt.assets.filter(a => a.altText === description && !before.assets.some(old => old.id === a.id)).length !== 1)
+          throw new SettingsError("unknown");
+      } catch (e) {
+        const kind = e instanceof SettingsError ? e.kind : "unknown";
+        // Once it has left, a failure says nothing about whether it arrived.
+        throw new MediaError(messages[sent && kind === "dependency" ? "unknown" : kind]);
+      }
+    },
+  };
 }
 
 export function OwnerMediaPage(props: Props) {

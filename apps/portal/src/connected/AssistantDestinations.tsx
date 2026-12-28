@@ -20,3 +20,15 @@ export type ArrangementReader = {
   rank: (question: ArrangementQuestion, signal: AbortSignal) => Promise<unknown>;
 };
 export const ArrangementAssistant = createContext<ArrangementReader | undefined>(undefined);
+
+/**
+ * The owner's own access to the private media library. A card names a picture only by its id, and what it shows comes from
+ * here. The assistant and its provider never get it. Missing where Media is not switched on for this owner.
+ */
+export type PictureLibrary = {
+  /** The picture as a data address. */
+  open: (id: string) => Promise<string>;
+  /** Saves a prepared picture under this description, and checks that it is there. */
+  add: (src: string, description: string) => Promise<void>;
+};
+export const AssistantPictures = createContext<PictureLibrary | undefined>(undefined);

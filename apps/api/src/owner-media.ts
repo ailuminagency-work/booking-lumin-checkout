@@ -102,6 +102,9 @@ async function requireOwner(client: PoolClient, actor: string, tenant: string) {
   return scope.data;
 }
 
+// Writing a Date as text first would cut it to whole seconds, and a file replaced within one second would look unchanged.
+const instant = (value: unknown) => (value instanceof Date ? value : new Date(String(value))).toISOString();
+
 function rowAsset(row: Record<string, unknown>): OwnerMediaAsset {
   return OwnerMediaAsset.parse({
     id: row.id,
@@ -111,8 +114,8 @@ function rowAsset(row: Record<string, unknown>): OwnerMediaAsset {
     bytes: row.bytes,
     altText: row.alt_text,
     storageKey: row.storage_key,
-    createdAt: new Date(String(row.created_at)).toISOString(),
-    updatedAt: new Date(String(row.updated_at)).toISOString(),
+    createdAt: instant(row.created_at),
+    updatedAt: instant(row.updated_at),
   });
 }
 

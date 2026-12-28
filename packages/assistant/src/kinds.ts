@@ -4,7 +4,7 @@ import type {
   NotificationPlannerReceipt,OperatingSettings,OwnerCalendar,OwnerInventory,OwnerOperations,
 } from '@lumin/contracts';
 import type {BusinessView,JourneyView,WebsiteView} from './state';
-import type {AssistantTool,Json,WritePort} from './types';
+import type {AssistantTool,Json,MediaLibrary,WritePort} from './types';
 
 /** How the business looks once a command has been applied. `id` stands for what the command creates. */
 export interface Projection<C> {
@@ -16,11 +16,14 @@ export interface Projection<C> {
   operations?(value:OwnerOperations,command:C,id:string):OwnerOperations;
   journey?(value:JourneyView,command:C,id:string):JourneyView;
   website?(value:WebsiteView,command:C,id:string):WebsiteView;
+  media?(value:MediaLibrary,command:C,id:string):MediaLibrary;
   notifications?(value:NotificationPlannerReceipt|null,command:C,id:string):NotificationPlannerReceipt|null;
   notes?(value:AssistantNote[],command:C,id:string):AssistantNote[];
 }
 export interface Shown {
   target:{id:string|null;name:string};changes:AssistantChange[];message?:AssistantMessagePreview;
+  /** Private pictures of the business that the Portal shows next to the change, by their id. */
+  picture?:{before:string|null;after:string|null};
 }
 export interface Applied {
   /** What was created or changed, for the receipt. */
