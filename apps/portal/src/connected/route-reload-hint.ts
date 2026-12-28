@@ -15,6 +15,13 @@ export function takeRouteReloadTenant(){
  }catch{return undefined;}
 }
 
+/** Each hint is for one use. When nobody could answer whether the page may be opened, the next try gets back what this one has taken. */
+export function holdReloadHints():()=>void{
+ const names=[key,processorKey];
+ const held=names.map(name=>{try{return sessionStorage.getItem(name);}catch{return null;}});
+ return ()=>held.forEach((value,index)=>{try{if(value!==null)sessionStorage.setItem(names[index]!,value);}catch{/* Navigation convenience only. */}});
+}
+
 // An external processor returns to /settings/payments in a new document,
 // without React Router state. Preserve only the navigation IDs in this tab.
 const processorKey='booking-lumin:processor-journey:v1';

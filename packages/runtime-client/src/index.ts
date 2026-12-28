@@ -6,8 +6,10 @@ export type {BookingAppearance,BookingAppearanceWrite,BookingAppearanceTheme} fr
 import type {AssistantClient,createAssistantClient} from './assistant';
 export {SettingsError} from './settings';
 import {rememberPortal,restorePortal} from './portal-resume';
+import {isUnavailable,withoutAnswer} from './no-answer';
 export {OwnerSetupError} from './owner-setup';
 export {hasPortalResume,forgetPortal,requestPortalPeer,answerPortalPeer,type PortalPeer} from './portal-resume';
+export {gotNoAnswer} from './no-answer';
 export type PaymentAttentionAcknowledgment=Readonly<{tenantId:string;receiptId:string;reviewedAt:string}>;
 export function validPaymentAttentionAcknowledgment(value:unknown,tenantId:string,receiptId:string):value is PaymentAttentionAcknowledgment {
  if(!value||typeof value!=='object'||Array.isArray(value))return false;const x=value as Record<string,unknown>;
@@ -373,13 +375,14 @@ export function createRuntimeClient<Config extends RuntimeConfig&Partial<WithAss
   if(authenticated&&!token)return fail('Please sign in again.');
   const current=generation;
   let response:Response;
-  try{response=await transport(base.origin+path,{method,headers:{apikey:config.publishableKey,...(token?{Authorization:`Bearer ${token}`}:{ }), 'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),...(signal?{signal}:{})})}catch{return fail('Connection unavailable. Check your connection and retry.')}
-  if(signal?.aborted)return fail('The read was cancelled.');
+  try{response=await transport(base.origin+path,{method,headers:{apikey:config.publishableKey,...(token?{Authorization:`Bearer ${token}`}:{ }), 'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),...(signal?{signal}:{})})}catch{throw withoutAnswer(new Error('Connection unavailable. Check your connection and retry.'))}
+  if(signal?.aborted)throw withoutAnswer(new Error('The read was cancelled.'));
   if(current!==generation)return fail('Session changed. Please sign in again.');
+  if(isUnavailable(response.status))throw withoutAnswer(new Error('The request was not accepted. Please check your details and retry.'));
   if(!response.ok){if(response.status===401){if(authenticated)invalidateAuthenticatedSession();else signOut();return fail('Please sign in again.')}return fail(response.status===403?'Access denied for this account.':'The request was not accepted. Please check your details and retry.')}
   if(response.status===204)return null;
-  let parsed:unknown;try{parsed=await response.json()}catch{return fail('The server returned an invalid response.')}
-  if(signal?.aborted)return fail('The read was cancelled.');
+  let parsed:unknown;try{parsed=await response.json()}catch{throw withoutAnswer(new Error('The server returned an invalid response.'))}
+  if(signal?.aborted)throw withoutAnswer(new Error('The read was cancelled.'));
   if(current!==generation)return fail('Session changed. Please sign in again.');
   return parsed;
  }
@@ -2428,8 +2431,9 @@ export function createRuntimeClient<Config extends RuntimeConfig&Partial<WithAss
  async function businessProfile(tenantId:string,signal?:AbortSignal):Promise<BusinessProfileRead>{
   if(signal?.aborted||!token||!userId||!bookingApiOrigin)throw new BusinessOnboardingError('not_sent','Sign in with the configured business profile service.');
   if(!uuid(tenantId))throw new BusinessOnboardingError('not_sent','Choose a valid business.');const at=generation,credential=token;let response:Response,value:unknown;
-  try{response=await transport(bookingApiOrigin+'/api/business-profile?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`},...(signal?{signal}:{})});value=await response.json();}catch{throw new BusinessOnboardingError('not_sent','The current business type could not be checked.');}
-  if(signal?.aborted||at!==generation)throw new BusinessOnboardingError('not_sent','The signed-in account changed. Check this business again.');
+  try{response=await transport(bookingApiOrigin+'/api/business-profile?tenantId='+encodeURIComponent(tenantId),{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{Authorization:`Bearer ${credential}`},...(signal?{signal}:{})});value=await response.json();}catch{throw withoutAnswer(new BusinessOnboardingError('not_sent','The current business type could not be checked.'));}
+  if(at!==generation)throw new BusinessOnboardingError('not_sent','The signed-in account changed. Check this business again.');
+  if(signal?.aborted||isUnavailable(response.status))throw withoutAnswer(new BusinessOnboardingError('not_sent','The current business type could not be checked.'));
   const result=exact(value,['ok','data'])&&value.ok===true&&response.status===200?BusinessProfile.safeParse(value.data):undefined;
   if(result?.success&&result.data.tenantId===tenantId.toLowerCase())return Object.freeze({status:'initialized',profile:Object.freeze({...result.data})});
   if(exact(value,['ok','code'])&&value.ok===false){

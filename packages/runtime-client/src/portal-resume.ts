@@ -1,3 +1,4 @@
+import {isUnavailable,withoutAnswer} from './no-answer';
 // A portal tab can resume an unexpired access token. No refresh
 // token is accepted. A fresh /auth/v1/user and membership read are mandatory.
 const storageKey='booking-lumin:portal-reload:v1';
@@ -46,11 +47,16 @@ export function hasPortalResume(){
   try{return !!sessionStorage.getItem(storageKey);}catch{return false;}
 }
 async function key(action:'begin'|'resume'|'end'){
-  const response=await fetch('/_portal/session',{method:'POST',credentials:'same-origin',
-    headers:{'X-Portal-Session':action},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});
-  if(action==='end')return;
-  const raw=await response.text();
-  if(response.status!==200||!/^[a-f0-9]{64}$/.test(raw))throw Error('Session unavailable.');
+  const unavailable=Error('Session unavailable.');
+  let status:number,raw:string;
+  try{
+    const response=await fetch('/_portal/session',{method:'POST',credentials:'same-origin',
+      headers:{'X-Portal-Session':action},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});
+    if(action==='end')return;
+    status=response.status;raw=await response.text();
+  }catch{throw withoutAnswer(unavailable);}
+  if(isUnavailable(status))throw withoutAnswer(unavailable);
+  if(status!==200||!/^[a-f0-9]{64}$/.test(raw))throw unavailable;
   return crypto.subtle.importKey('raw',Uint8Array.from(raw.match(/../g)!,v=>parseInt(v,16)),'AES-GCM',false,['encrypt','decrypt']);
 }
 const context=(authority:string)=>new TextEncoder().encode(authority);

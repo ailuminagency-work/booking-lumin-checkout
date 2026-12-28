@@ -1,13 +1,13 @@
 import {OwnerSetup} from './OwnerSetup';
 import {ConnectedBusinessProfileInitializer} from './ConnectedBusinessProfileInitializer';
-import {forgetPortal,hasPortalResume,requestPortalPeer,answerPortalPeer,type PortalPeer} from '@lumin/runtime-client';
+import {forgetPortal,gotNoAnswer,hasPortalResume,requestPortalPeer,answerPortalPeer,type PortalPeer} from '@lumin/runtime-client';
 import {useNavigate} from 'react-router-dom';
 import {ConnectedOverview} from './ConnectedOverview';
 import {ConnectedDashboard} from './ConnectedDashboard';
 import {ArrangementAssistant,AssistantDestinations,AssistantPictures,type ArrangementReader} from './AssistantDestinations';
 import {AssistantDock} from './AssistantDock';
 import {useAssistantAccess} from './useAssistantAccess';
-import {clearAssistantDrafts} from './assistant-draft';
+import {clearAllAssistantDrafts,clearAssistantDrafts} from './assistant-draft';
 import {ConnectedAnalytics} from './ConnectedAnalytics';
 import {useBusinessName} from './useBusinessName';
 import {ConnectedBookingList} from './ConnectedBookingList';
@@ -15,7 +15,7 @@ import {OwnerCalendarPage} from './OwnerCalendarPage';
 import {OwnerMediaPage,pictureLibrary} from './OwnerMediaPage';
 import type {PendingJourney} from './OwnerJourneyPage';
 import {ConnectedRouteLoader} from './ConnectedRouteLoader';
-import {rememberRouteReloadTenant,takeRouteReloadTenant,takeProcessorJourney,type ProcessorJourney} from './route-reload-hint';
+import {holdReloadHints,rememberRouteReloadTenant,takeRouteReloadTenant,takeProcessorJourney,type ProcessorJourney} from './route-reload-hint';
 import {ConnectedPaymentAttention} from './ConnectedPaymentAttention';
 import {ConnectedPayments} from './ConnectedPayments';
 import {ConnectedSettings} from './ConnectedSettings';
@@ -26,7 +26,7 @@ import {stagingPortal} from '../base44-staging';
 import type {productionPortal} from '../production-owner';
 import {ConnectedSignIn} from './ConnectedSignIn';
 import {ServiceDraftContext,ServiceDraftRecovery} from './service-draft';
-import {PortalStart} from '../components/PortalStart';
+import {PortalStart,PortalUnreachable} from '../components/PortalStart';
 import {ConnectedServiceCatalog} from './ConnectedServiceCatalog';
 import {ConnectedDetailingCatalog} from './ConnectedDetailingCatalog';
 import {Fragment,useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
@@ -147,9 +147,11 @@ export function ConnectedPortal({
  const verifiedActor=useRef<string>();
  useEffect(()=>{verifiedActor.current=undefined;},[client]);
  useEffect(()=>()=>periodRead.current?.abort(),[client]);
- useEffect(()=>{generation.current++;sessionGeneration.current++;verifiedAuth.current=undefined;setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setReadFailures(noReadFailures);setEmail('');setPassword('');setError('');setBusy(false);return()=>{generation.current++;sessionGeneration.current++;client?.signOut();}},[client]);
+ useEffect(()=>{generation.current++;sessionGeneration.current++;verifiedAuth.current=undefined;setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setReadFailures(noReadFailures);setEmail('');setPassword('');setError('');setBusy(false);setUnreachable(false);return()=>{generation.current++;sessionGeneration.current++;client?.signOut();}},[client]);
  const canShare=resumeEnabled&&!!canonical&&window.top===window&&typeof BroadcastChannel!=='undefined';
  const [restoring,setRestoring]=useState(()=>resumeEnabled&&(hasPortalResume()||canShare));
+ // Nobody has answered whether this sign-in still holds. The next try asks for everything again.
+ const [unreachable,setUnreachable]=useState(false),[resumeTries,setResumeTries]=useState(0);
  const [needsType,setNeedsType]=useState(false);
  const [resumeUnavailable,setResumeUnavailable]=useState(false);
  const [reloadNotice,setReloadNotice]=useState('');
@@ -239,13 +241,22 @@ export function ConnectedPortal({
     const ask=canShare&&channel.current&&checkedPeer.current!==client&&!hasPortalResume()&&!query.has('state')&&!query.has(googleOAuthRedirectStateParam);
     checkedPeer.current=client;
     if(!ask&&!hasPortalResume()){setRestoring(false);return;}
-    const at=++sessionGeneration.current;
+    const at=++sessionGeneration.current,putBackHints=holdReloadHints();
     const peer=ask&&channel.current?await requestPortalPeer(channel.current,pendingPeer.signal):undefined;
     if(!active||at!==sessionGeneration.current)return;
     if(!hasPortalResume()){setRestoring(false);return;}
     setBusy(true);
-    void client.resumePortalSession().then(()=>authenticated(at,true,peer)).catch(()=>{
-     if(at===sessionGeneration.current){takeRouteReloadTenant();client.signOut();forgetPortal(false);setError(sessionExpiredMessage);}
+    void client.resumePortalSession().then(()=>authenticated(at,true,peer)).catch(error=>{
+     if(at!==sessionGeneration.current)return;
+     client.signOut();
+     if(gotNoAnswer(error)){
+      // A lost connection or a busy server has not refused this sign-in, so this tab keeps its sealed envelope. One that
+      // came from another tab has to be asked for and checked against that tab once more, like the first time.
+      if(peer){forgetPortal(false);checkedPeer.current=undefined;}
+      putBackHints();setUnreachable(true);
+      return;
+     }
+     takeRouteReloadTenant();forgetPortal(false);setError(sessionExpiredMessage);
     }).finally(()=>{if(at===sessionGeneration.current){setRestoring(false);setBusy(false);}});
     return;
    }
@@ -265,7 +276,7 @@ export function ConnectedPortal({
    }).catch(()=>{if(active&&at===sessionGeneration.current){client.signOut();setError('Google sign-in was not completed. Start again.');}}).finally(()=>{if(at===sessionGeneration.current)setBusy(false);});
   });
   return()=>{active=false;pendingPeer.abort();};
- },[client,signedIn,staging,config.bookingApiOrigin,canShare,resumeEnabled]);
+ },[client,signedIn,staging,config.bookingApiOrigin,canShare,resumeEnabled,resumeTries]);
  function hasReadSession(session:number,auth:number|undefined){
   if(!client||session!==sessionGeneration.current)return false;
   if(auth===client.authContextRevision())return true;
@@ -361,7 +372,10 @@ export function ConnectedPortal({
   }catch{if(at===sessionGeneration.current){removeGoogleOAuthValue(googleOAuthStateKey);removeGoogleOAuthValue(googleOAuthVerifierKey);setError('Google sign-in is unavailable.');setBusy(false);}}
  }
  const endSession=useCallback((message='',clearClient=true,notify=true)=>{
-  clearAssistantDrafts(verifiedActor.current);verifiedActor.current=undefined;
+  if(verifiedActor.current)clearAssistantDrafts(verifiedActor.current);
+  // This tab still waits for an answer about the sign-in it has kept.
+  else if(hasPortalResume())clearAllAssistantDrafts();
+  verifiedActor.current=undefined;
   if(message===sessionExpiredMessage&&verifiedAuth.current!==undefined)serviceDraft.expire();
   else serviceDraft.clear();
   generation.current++;
@@ -375,7 +389,7 @@ export function ConnectedPortal({
   removeGoogleOAuthValue(googleOAuthStateKey);removeGoogleOAuthValue(googleOAuthVerifierKey);
   if(resumeEnabled){
    if(notify)channel.current?.postMessage('changed');
-   forgetPortal(notify);setRestoring(false);setNeedsType(false);setResumeUnavailable(false);
+   forgetPortal(notify);setRestoring(false);setUnreachable(false);setNeedsType(false);setResumeUnavailable(false);
   }
   setSignedIn(false);
   setMembers([]);
@@ -494,10 +508,11 @@ export function ConnectedPortal({
   };
  },[client,tenant,role,config.bookingApiOrigin,authRevision]);
  const firstBusinessEligible=members.length===0&&tenant==='';
- if(resumeEnabled&&client&&(restoring||wave1&&signedIn&&(firstBusinessEligible||needsType))){
+ if(resumeEnabled&&client&&(restoring||unreachable||wave1&&signedIn&&(firstBusinessEligible||needsType))){
   return <PortalShell mode="connected" showNavigation={false} tenantName="Business Portal">
    {resumeUnavailable&&<p role="status">Your changes are saved on the server when you save a draft. Sign in again after refreshing this browser.</p>}
-   {restoring?<PortalStart label="Checking your sign-in…"/>:needsType?
+   {restoring?<PortalStart label="Checking your sign-in…"/>:unreachable?
+    <PortalUnreachable retry={()=>{setUnreachable(false);setRestoring(true);setResumeTries(tries=>tries+1);}} signOut={()=>endSession()}/>:needsType?
     <section><h1>Set up your business</h1>
      <ConnectedBusinessProfileInitializer key={tenant} client={client} tenantId={tenant} role={role} uninitialized blocked={busy}
        onStateChange={()=>setCreationRevision(value=>value+1)}

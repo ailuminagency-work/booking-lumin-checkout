@@ -21,6 +21,19 @@ export function useSlowStart(pending: boolean) {
   return pending && slow;
 }
 
+/** Nobody has answered whether the owner may come in. That is no sign-out, so there is nothing to type again. */
+export function PortalUnreachable({ retry, signOut }: { retry: () => void; signOut: () => void }) {
+  return (
+    <div className="lumin-start">
+      <LuminMark />
+      <strong>Booking Lumin</strong>
+      <span role="alert">Your workspace could not be reached. This has not signed you out. Check your connection, then try again.</span>
+      <button type="button" onClick={retry}>Try again</button>
+      <button type="button" className="lumin-quiet" onClick={signOut}>Sign out</button>
+    </div>
+  );
+}
+
 export function PortalStart({ label }: { label: string }) {
   const slow = useSlowStart(true);
   return (

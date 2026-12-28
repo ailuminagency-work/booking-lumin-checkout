@@ -30,6 +30,9 @@ body:has(> #root > .lumin-start) { margin:0 }
   cursor:pointer;
 }
 .lumin-start :is(button,a):focus-visible { outline:3px solid white; outline-offset:4px }
+/* The workspace could not be reached. Calm words, because nothing is lost: one clear way on, and a quiet one out. */
+.booking-studio .lumin-start > [role=alert] { max-width:30em; margin-bottom:10px; padding:0; border:0; font-size:15px; color:inherit; background:none }
+.lumin-start .lumin-quiet { border-color:transparent; color:inherit; background:none; text-decoration:underline; text-underline-offset:4px }
 /* A broken entry script must still leave an actionable link. This is a
    visibility switch, independent of the optional motion effects. */
 .lumin-start .lumin-reload { visibility:hidden; margin-bottom:-54px; animation:lumin-reveal 0s 20s forwards }

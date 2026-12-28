@@ -325,6 +325,28 @@ export function dangers({work,built,pass,open,openPanel,answered,ask,carryOut}:T
       assert.equal((await work.pool.query("select count(*)::int as n from lumin.assistant_proposals where tenant_id=$1 and status='applied' and view->>'title' like '%price%'",[owner.tenant])).rows[0].n,2);
       pass('A connection that breaks in the middle leaves nothing half done and does not stop the server. The same card still waits, and approving it again changes the price once');
     }finally{work.model.reply=usual;}
+
+    // The page is loaded again while nobody can say whether its owner is still signed in: the connection is gone, the server has too many requests, the sign-in service is down.
+    await page.goto(built.portal+'/services');
+    const there=page.getByRole('heading',{level:1,name:'Services'}),again=page.getByRole('button',{name:'Try again'});
+    await there.waitFor();
+    for(const [address,fails] of [['**/api/business-profile*',(route:any)=>route.abort('connectionreset')],['**/api/business-profile*',(route:any)=>route.fulfill({status:429,contentType:'application/json',body:'{"ok":false,"code":"RATE_LIMITED"}'})],
+      ['**/auth/v1/user',(route:any)=>route.fulfill({status:503,contentType:'application/json',headers:{'Access-Control-Allow-Origin':built.portal},body:'{}'})]] as const){
+      let asked=0;
+      await page.route(address,(route:any)=>{asked++;return fails(route);});
+      await page.reload();
+      await page.getByRole('alert').getByText('This has not signed you out.',{exact:false}).waitFor();
+      assert.deepEqual([asked,await page.getByLabel('Email',{exact:true}).count(),(await page.locator('body').innerText()).includes('Home clean')],[1,0,false]);
+      await again.click();
+      while(asked<2)await page.waitForTimeout(20);
+      await again.waitFor();
+      await page.unroute(address);
+      await again.click();
+      await there.waitFor();
+      await page.getByText('Home clean').first().waitFor();
+      assert.deepEqual([new URL(page.url()).pathname,asked],['/services',2]);
+    }
+    pass('Loading a page again signs nobody out while the connection, the server or the sign-in service gives no answer: one press, and the owner is back where they were');
     await page.context().close();
   }
   return {security,recovery};

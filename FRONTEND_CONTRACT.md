@@ -14,6 +14,8 @@ The inventory service ID is the selection key for a signed-in owner. Both the se
 
 Only the canonical staging owner portal may resume a second top-level tab from a verified single-business owner. Share an encrypted reload envelope only. Validate the server cookie, Supabase user, role and membership again. Signing out or switching account invalidates the other tabs.
 
+A reloaded page asks for the server cookie, the Supabase user, the memberships and the business type before it shows anything. A refusal, an unreadable envelope or another account ends the sign-in. No answer does not: after a lost connection, a time-out or HTTP 408, 425, 429 and 5xx (`gotNoAnswer` in the runtime client) the tab keeps its sealed envelope, the chosen business and the way back from a payment, shows no business data, and offers Try again, which asks for everything once more. A tab that was let in by another one keeps nothing and asks that tab again. The request limit of the API is unchanged.
+
 The staging checkout may emit `/installation-test.html#<site-id>` only for the explicitly enabled Netlify staging test website. Set `VITE_TEST_WEBSITE_ORIGIN` to that exact origin alongside the existing website and customer runtime flags. Load the approved Railway module, check the site and version, and restrict simulated checkout to explicitly enabled site IDs. The owner portal and Command Center are never customer embed hosts.
 
 ## One location per operation
