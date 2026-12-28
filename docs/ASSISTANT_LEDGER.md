@@ -20,7 +20,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-02 | P0 | Assistant on every page | PASS | EXTEND |
 | AI-03 | P1 | Business operations | NOT STARTED | KEEP, gaps EXTEND |
 | AI-04 | P1 | Media | PASS | EXTEND |
-| AI-05 | P1 | Documents and images | NOT STARTED | EXTEND |
+| AI-05 | P1 | Documents and images | PASS | EXTEND |
 | AI-06 | P0/P1 | Booking Journey suggestions | PASS | EXTEND |
 | AI-07 | P1 | Booking Form V5 | PASS | EXTEND |
 | AI-08 | P1 | Travel and packages | PASS | FIX, EXTEND |
@@ -165,4 +165,24 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test commands:** `npm test --workspace=@lumin/assistant -- look guide capabilities`, `npm test --workspace=@lumin/api -- booking-appearance assistant-port`, `npm test --workspace=@lumin/portal -- AssistantProposalCard JourneyArrangementPreview V5`, `apps/api/src/assistant.integration.ts` on a disposable database, `scripts/assistant-acceptance.mts … handoff`.
 - **Test results:** offline: assistant 1,473, API 3,219 (all of it), workflow 427, contracts 654, client 57, flow-ui 273, checkout 849 (all of it), Portal 2,536 (all of it), all pass, types clean. Simulated: all seven kinds of business on a disposable database through a login without rights of its own, and 17 of 17 in a browser, where the drawing on the card is compared with the Booking Form page part by part. The choice of the model is scripted.
 - **Known limitation:** the logo is chosen by the owner, because it is a private picture. "Calendar first" and "Service catalog" fit none of the forms of today, so the assistant refuses them. The preview on the card shows an example service without prices. A website takes over a saved look only by the owner's own decision.
+- **Git revision:** `d0a2c02`.
 - **Next exact action:** AI-05.
+
+## AI-05 Documents and images
+
+- **Status:** PASS
+- **Existing implementation:** one reviewed reference with one question: a text of up to 4,000 characters or one picture, kept apart from the owner's words, never stored, with only the tools for services and hours. The contract, the route and its limits stay exactly as they were.
+- **Verified gap:**
+  1. A list of more than 4,000 characters was refused, and only one file was possible.
+  2. After a question of the assistant ("How long does each take?") the file was gone, so the answer led nowhere.
+  3. Nobody but the AI itself said whether a price, a duration or a whole service was in the file, and a row that was left out went unnoticed.
+  4. Locations, units and categories could not be proposed from a file, so a fleet or a rental could not be prepared.
+  5. No PDF and no Word file.
+- **Files modified:** Portal: `catalog-files.ts` (new: reading, splitting between rows, several files, rows without a card), `document-text.ts` and `document-text.worker.ts` (new: Word and PDF), `AssistantFiles.tsx` (new: review, parts, progress, going on after a reload; the reader moved out of `AssistantChat.tsx`), `AssistantChat.tsx`, `ConnectedAssistant.tsx`, `assistant.css`, `vite.config.ts`, `package.json` (`unpdf` 1.4.0); `packages/assistant/src/reference.ts` (new: what a file does not say), `engine.ts`, `areas/guide.ts`; `packages/contracts/src/assistant.ts` (limits); `apps/api/src/assistant-service.ts` (tools and rules for a file).
+- **Evaluation of PDF and Word:** both are read in the owner's browser, in a worker without access to the page, with limits for size, pages, unpacked size and time. Word needs no dependency. PDF uses `unpdf` 1.4.0 (MIT, Mozilla's PDF.js inside, no dependency of its own, no known advisory on 2026-12-28), loaded only for a PDF. Reading PDFs at the provider was rejected: the owner could not see and shorten what is sent, and the cost would be unknown before. A scanned PDF has no text, so the owner is asked for a picture. Excel files are not read, the owner is told how to save a CSV.
+- **Dependencies:** a connected model. With the script of the test mode no file is offered, as before.
+- **Acceptance:** several files at once; short ones together, long ones in parts between their rows with the names of the columns; each part a question of its own with the same limits as before; one press for up to 12 parts; stops at a question or a problem and sends the part again with the answer; goes on after a reload with the same file; a card names every value that is neither in the row of its service nor in the owner's words; rows without a card are listed; no file, no text and no file name is stored or sent without review; orders inside a file have no effect.
+- **Test commands:** `npm test --workspace=@lumin/portal -- document-text catalog-files AssistantFiles ConnectedAssistant`, `npm test --workspace=@lumin/assistant -- reference guide`, `npm test --workspace=@lumin/api -- assistant-demo`, `scripts/assistant-acceptance.mts … files`.
+- **Test results:** offline: assistant 1,481, API 3,220 (all of it), workflow 427, contracts 654, client 57, Portal 2,562 (all of it), all pass, types clean. Simulated: 20 of 20 in a browser. There a PDF printed by the browser, a Word file and a list of 76 rows become services in the database, with a failing provider and a reload in between, and every row is there once. A script stands in for the AI, but it only gets what the browser has read. The run in the browser found that the PDF library sends messages of its own inside a worker, which no offline test could show.
+- **Known limitation:** the check knows English number words and the units of time of seven languages, so it can name something that the file says in another way. How well a real model reads a list is unknown until one is connected (AI-11).
+- **Next exact action:** AI-03.

@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {ModelProblem} from '@lumin/assistant';
+import {pricePage,rowsOf,wordFile} from './assistant-files.mts';
 import {buildPortal,call,say,serveWorkspace,use,type Owner,type Workspace} from './assistant-harness.mts';
 import {withWaveOneDatabase} from './wave1-postgres.mjs';
 
@@ -38,7 +40,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     return page;
   }
   try{
-    const stories={setUp,besidePages,pictures,arrangeForm,handoff,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
+    const stories={setUp,besidePages,pictures,files,arrangeForm,handoff,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
     const tour=await work.signUp('TOURS_EXPERIENCES','Island Tours');
     const panel=(page:any)=>page.getByRole('dialog',{name:'Operator AI'});
     const openPanel=async(page:any)=>{await page.getByRole('button',{name:/^Open Operator AI/}).click();await panel(page).getByRole('textbox',{name:'Question'}).waitFor();return panel(page);};
@@ -160,6 +162,94 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       assert.deepEqual([(await library()).covers,await form()],[[{serviceId:service.id,assetId:asset.id}],before]);
       pass('The approved cover is on the service, also after a reload, and the published booking form did not change');
       await page.context().close();
+    }
+    /** A price list as PDF, Word and CSV becomes services. A script stands in for the AI, but it only gets what the browser has read from the files. */
+    async function files(){
+      const owner=await work.signUp('HOUSEKEEPING','Bright Homes');
+      work.model.kind='claude';
+      try{
+        const page=await open(owner);
+        let root=await openPanel(page);
+        const pdf=[['Service','Price','Time'],['Standard clean','$120.00','120 min'],['Deep clean & polish','$240','240 min'],['Window cleaning','$60','on request'],['Move-out clean','$310','300 min']],
+          word=[['Service','Price','Time'],['Ironing','$35','60 min'],['Oven cleaning','$45','45 min'],['Balcony','$25','30 min']];
+        const paper=await page.context().newPage();
+        await paper.setContent(pricePage('Bright Homes price list',pdf));
+        const printed=await paper.pdf({format:'A4'});
+        await paper.close();
+        const input=()=>root.getByLabel(/^Service list/),choose=(...list:{name:string;data:Buffer|string}[])=>input().setInputFiles(list.map(({name,data})=>({name,mimeType:'application/octet-stream',buffer:Buffer.from(data as string)})));
+        const openFiles=async()=>{await root.getByLabel('Mode').selectOption('act');if(!await input().isVisible())await root.getByText('Add service or package details from a file').click();};
+        await openFiles();
+        const letter=wordFile('More of our work',word);
+        for(const [name,data,words] of [['prices.xlsx','PK','CSV UTF-8'],['photo.pdf','JFIF','readable PDF'],['cut.pdf',printed.subarray(0,90),'readable PDF'],['cut.docx',letter.subarray(0,200),'readable PDF'],
+          ['old.docx',Buffer.from([0xd0,0xcf,0x11,0xe0,0,0,0,0]),'end in .docx'],['bytes.csv',Buffer.from([0x57,0xfc]),'UTF-8'],['empty.txt','','readable PDF']] as const){
+          await choose({name,data:data as Buffer});
+          await root.getByRole('alert').filter({hasText:words}).waitFor();
+          assert.equal(await root.getByLabel('Text to add').count(),0,name);
+        }
+        pass('Broken, protected, unsupported and empty files are refused with a way out, and nothing of them is sent');
+
+        await choose({name:'Bright Homes.pdf',data:printed},{name:'more.docx',data:letter},{name:'note.txt',data:'Gate code of Mrs Miller 4711'});
+        const text=root.getByLabel('Text to add');
+        await text.waitFor();
+        const shown=await text.inputValue();
+        for(const row of [...pdf,...word])assert.ok(shown.includes(row.join(' | ')),row.join(' | ')+' in '+shown);
+        assert.ok(shown.includes('4711'));
+        // The owner takes out what is nobody's business.
+        await text.fill(shown.replace(/\n+File 3\n.*$/s,''));
+        await root.getByRole('button',{name:'Add reviewed text to question'}).click();
+        const heard:string[]=[],propose=async(request:any)=>{
+          heard.push(JSON.stringify(request.messages));
+          // It forgets the last row and makes up the duration that is not there, like an AI could.
+          const rows=rowsOf(request.messages).slice(0,-1);
+          return {content:[call('call_'+Date.now(),'propose_new_services',{services:rows,jobs_at_the_same_time:1})]};
+        };
+        work.script.push(propose,say('Six services wait for you.'));
+        await ask(root,'Add these services','act',owner);
+        await root.getByText('Six services wait for you.').waitFor({timeout:30000});
+        await answered(root);
+        assert.ok(heard[0]!.includes('Oven cleaning | $45 | 45 min')&&!heard[0]!.includes('4711')&&!heard[0]!.includes('Bright Homes.pdf'),'only what the owner has reviewed');
+        await root.getByText('Not found in your file or in what you wrote: Duration 1 hour of "Window cleaning".',{exact:false}).waitFor();
+        await root.getByText('1 line of it is on no card').click();
+        await root.getByText('Balcony | $25 | 30 min').waitFor();
+        await page.screenshot({path:join(built.report,'file-card.png'),animations:'disabled'});
+        assert.deepEqual((await catalog(owner)).services,[],'nothing before the approval');
+        await root.getByRole('button',{name:'Approve',exact:true}).click();
+        await root.locator('.assistant-proposal[data-state=applied]').waitFor({timeout:30000});
+        const saved=async()=>(await catalog(owner)).services.map(service=>service.name+' '+service.price/100+' '+service.durationMinutes).sort();
+        assert.deepEqual(await saved(),['Deep clean & polish 240 240','Ironing 35 60','Move-out clean 310 300','Oven cleaning 45 45','Standard clean 120 120','Window cleaning 60 60']);
+        pass('A PDF and a Word file are read in the browser, reviewed and proposed. A made-up value and a forgotten row are named, and the approved services are saved as they are in the files');
+
+        // A long list, interrupted in the middle by the provider and by a reload.
+        const long=Array.from({length:76},(_,n)=>['Office '+(n+1)+' with kitchen, meeting room and both bathrooms',String(200+n),String(60+n*5)+' min'].join(';')),list={name:'offices.csv',data:'Service;Price;Time\n'+long.join('\n')};
+        const every=async(request:any)=>{const rows=rowsOf(request.messages);return {content:Array.from({length:Math.ceil(rows.length/10)},(_,n)=>call('call_'+n+'_'+Date.now(),'propose_new_services',{services:rows.slice(n*10,n*10+10)}))};};
+        await root.getByRole('button',{name:'Close',exact:true}).click();
+        await openFiles();
+        await choose(list);
+        await root.getByText(/^2 parts\. Look at each one\./).waitFor();
+        await root.getByRole('button',{name:'Add reviewed 2 parts to question'}).click();
+        work.script.push(every,say('Part one is ready.'),new ModelProblem('unavailable'));
+        await ask(root,'Add our offices','act',owner);
+        await root.getByText('This was not read to its end.',{exact:false}).waitFor({timeout:30000});
+        await page.reload();
+        root=panel(page);
+        await answered(root);
+        await openFiles();
+        await root.getByText('Part 2 of 2 is next: offices.csv',{exact:false}).waitFor();
+        await choose(list);
+        await root.getByText('The first 1 was read before.',{exact:false}).waitFor();
+        await root.getByRole('button',{name:'Add reviewed 1 parts to question'}).click();
+        await work.rest(owner);
+        work.script.push(every,say('That was all.'));
+        await root.getByRole('button',{name:'Go on with part 2 of 2'}).click();
+        await root.getByText('All 2 parts are read.').waitFor({timeout:30000});
+        await root.getByRole('button',{name:'Approve all'}).click();
+        await root.locator('.assistant-proposal[data-state=waiting]').first().waitFor({state:'detached',timeout:60000});
+        assert.deepEqual((await saved()).filter(name=>name.startsWith('Office')),long.map(row=>row.split(';')).map(([name,price,time])=>[name,price,time!.split(' ')[0]].join(' ')).sort(),'every row once');
+        const kept=(await pool.query("select count(*)::int as n from lumin.assistant_messages where content::text like '%untrustedCatalogText%' or content::text like '%4711%'")).rows[0].n;
+        assert.equal(kept,0,'no file is kept in a conversation');
+        pass('A list of 76 rows is read in parts. After a failure and a reload it goes on with the next part, and every row is saved exactly once');
+        await page.context().close();
+      }finally{work.model.kind='simulated';}
     }
     /** One question that prepares all of this, approved with one button. */
     async function carryOut(page:any,owner:Owner,words:string,calls:[name:string,input:object,ref?:string][]){

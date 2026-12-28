@@ -1,14 +1,15 @@
 import {Fragment,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {AssistantPictures} from './AssistantDestinations';
 import {ProposalCard} from './AssistantProposalCard';
-import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,AssistantCatalogSource,type AssistantPlace,type StartAssistantTurn,type AssistantOverview,assistantReplyBlocks,type AssistantDecision,type AssistantProposal,type AssistantReplySpan,type AssistantTurn,AssistantTurnInput} from '@lumin/contracts';
+import {AttachedFiles,CatalogFile,ReadFiles,ReadingProgress,ReferencePreview,afterTurn,partNote,placeAfterReload,type Material,type MaterialPlace} from './AssistantFiles';
+import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,type AssistantPlace,type StartAssistantTurn,type AssistantOverview,assistantReplyBlocks,type AssistantDecision,type AssistantProposal,type AssistantReplySpan,type AssistantTurn,type AssistantTurnInput} from '@lumin/contracts';
 import {mergeById,type AssistantClient,type AssistantError,type FollowOptions,type LiveTurn} from '@lumin/runtime-client';
 
 export type PendingQuestion=StartAssistantTurn&{requiresFile?:true};
 type Props={
   assistant:AssistantClient;tenant:string;id?:string;changed:()=>void;overview:AssistantOverview;
   refresh:number;pending?:PendingQuestion;remember:(question:StartAssistantTurn)=>void;resolve:(turnId:string)=>void;
-  draft:{current:string};onPanel:(name:'notes'|'messages')=>void;
+  draft:{current:string;files?:MaterialPlace};onPanel:(name:'notes'|'messages')=>void;
   /** The page and record that go with the next question, what is said about them above the field, and questions to begin with. */
   place?:AssistantPlace;about?:ReactNode;hints?:string[];
   applied?:()=>void;
@@ -20,9 +21,18 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
   const [turns,setTurns]=useState<AssistantTurn[]>([]),[cards,setCards]=useState<AssistantProposal[]>([]),[link,setLink]=useState<LiveTurn['link']|null>(null);
   const [text,setText]=useState(()=>draft.current),[said,setSaid]=useState<string>(),[error,setError]=useState<AssistantError|null>(null);
   const [lost,setLost]=useState<PendingQuestion|null>(null),[deciding,setDeciding]=useState(false),[full,setFull]=useState(false),page=useRef(new AbortController());
-  const [source,setSource]=useState<AssistantCatalogSource>(),[reviewing,setReviewing]=useState(false);
+  const [material,setMaterial]=useState<Material>(),[left,setLeft]=useState(draft.files),[reviewing,setReviewing]=useState(false);
   const catalogAllowed=overview.status==='ready'&&overview.connections.model==='connected'&&overview.capabilities.some(c=>c.area==='catalog'&&c.change);
-  useEffect(()=>{if(!catalogAllowed||mode!=='act')setSource(undefined);},[catalogAllowed,mode]);
+  useEffect(()=>{if(!catalogAllowed||mode!=='act')setMaterial(undefined);},[catalogAllowed,mode]);
+  // Which files these are and how far they are read outlives a reload. What is in them does not.
+  useEffect(()=>{
+    if(!material)return;
+    const {parts,files,at,words,turnId,finished}=material;
+    draft.files=finished||!words?undefined:{files,at,words,turnId,total:parts.length};
+    setLeft(undefined);
+  },[material]);
+  const part=material&&!material.finished?material.parts[material.at]:undefined,sent=material?.turnId&&turns.find(({id})=>id===material.turnId);
+  useEffect(()=>{if(sent&&sent.status!=='running'&&!link)setMaterial(old=>old&&afterTurn(old,sent));},[sent,link]);
   const last=turns.at(-1),running=last?.status==='running',conversationId=last?.conversationId??id??lost?.conversationId,waiting=cards.filter(({status})=>status==='waiting').length;
   const onChange=(live:LiveTurn)=>{
     if(live.link==='live')resolve(live.turn.id);
@@ -34,7 +44,7 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
   };
 
   /** Shows an answer until it ends, one way or the other. */
-  const watched=useRef(false);
+  const watched=useRef(false),typed=useRef<{turnId:string;text:string|null}>();
   async function follow(work:(options:Required<FollowOptions>)=>Promise<unknown>,loading=false){
     const {signal}=page.current;
     setError(null);setSaid(undefined);
@@ -52,23 +62,33 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     resolve(question.turnId);
     // It was refused, so it is not in the conversation, and its text goes back into the field.
     setTurns(old=>old.filter(turn=>turn.id!==question.turnId));
-    if(asked)write(asked);
+    const words=typed.current?.turnId===question.turnId?typed.current.text:asked;
+    if(words)write(words);
+    setMaterial(old=>old?.turnId===question.turnId?{...old,turnId:undefined}:old);
   }
   /** Continue sends no text, so what is in the field stays there. */
   const send=(question:StartAssistantTurn)=>{
     // Record the exact request before dispatch. A remount must never turn an
     // uncertain question into an editable draft with a different identity.
     remember(question);
-    if(question.catalogSource)setSource(undefined);
-    if(question.input.kind==='message'&&!lost)write('');
+    if(question.input.kind==='message'&&!lost&&!(typed.current?.turnId===question.turnId&&typed.current.text===null))write('');
     setLost(null);
     void follow(options=>assistant.send(tenant,question,options));
   };
-  const ask=(input:AssistantTurnInput)=>{
-    if(!pending)send({mode,input,conversationId:conversationId??crypto.randomUUID(),turnId:crypto.randomUUID(),
-      ...(place&&input.kind==='message'?{place}:{}),
-      ...(source&&catalogAllowed&&mode==='act'&&input.kind==='message'?{catalogSource:source}:{})});
+  /** Without words from the field, the next part of the owner's files follows with the words that began them. */
+  const ask=(input:AssistantTurnInput|'next part')=>{
+    if(pending)return;
+    if(input==='next part')return askWith({kind:'message',text:material!.words},null);
+    askWith(input,input.kind==='message'?input.text:null);
   };
+  function askWith(input:AssistantTurnInput,own:string|null){
+    const turnId=crypto.randomUUID(),files=part&&catalogAllowed&&mode==='act'&&input.kind==='message'?material:undefined;
+    typed.current={turnId,text:own};
+    if(files&&input.kind==='message')setMaterial({...files,turnId,go:false,why:undefined,words:files.words||input.text});
+    send({mode,input:files&&input.kind==='message'?{...input,text:input.text+partNote(files)}:input,conversationId:conversationId??crypto.randomUUID(),turnId,
+      ...(place&&input.kind==='message'?{place}:{}),
+      ...(files?{catalogSource:part!.source}:{})});
+  }
   function load(){
     page.current.abort();page.current=new AbortController();
     if(conversationId)void follow(async options=>{
@@ -78,6 +98,7 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
       const found=await assistant.conversation(tenant,conversationId).catch((error:AssistantError)=>{if((id&&!check)||error.reason!=='NOT_FOUND')throw error;return null;});
       if(options.signal.aborted)return;
       const turns=found?.turns??[],open=turns.find(turn=>turn.status==='running');
+      setLeft(old=>old&&placeAfterReload(old,turns));
       setLoaded(true);setEarlier(!!found?.hasEarlier);setTurns(turns);setCards(found?.proposals??[]);setFull(found?.conversation.state==='full');setLost(null);
       if(check){
         if(turns.some(turn=>turn.id===check.turnId))resolve(check.turnId);
@@ -130,8 +151,13 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
   const approveAll=()=>press(async()=>(await assistant.approveAll(tenant,cards,onDecision)).at(-1)?.message);
 
   const ready=!pending&&overview.status==='ready'&&loaded&&!lost&&!link&&!running&&!deciding&&!full;
-  const tooLong=text.length+(source?.kind==='text'?source.text.length+2:0)>ASSISTANT_LIMITS.message;
-  const canSend=ready&&!!text.trim()&&!tooLong&&!reviewing&&(!source||catalogAllowed&&mode==='act');
+  const withFile=(words:string)=>words.length+(part?partNote(material!).length+(part.source.kind==='text'?part.source.text.length+2:0):0);
+  const tooLong=withFile(text)>ASSISTANT_LIMITS.message;
+  const canSend=ready&&!!text.trim()&&!tooLong&&!reviewing&&(!part||catalogAllowed&&mode==='act');
+  // One part can need several cards, and only so many may wait.
+  const tooMany=waiting>ASSISTANT_LIMITS.waitingProposals-10;
+  const goesOn=!!part&&!!material!.go&&ready&&catalogAllowed&&!tooMany&&withFile(material!.words)<=ASSISTANT_LIMITS.message;
+  useEffect(()=>{if(goesOn)ask('next part');},[goesOn]);
   const canPrepareCatalog=ready&&catalogAllowed;
   const writable=loaded&&!lost&&!running&&!link&&!full,field=useRef<HTMLTextAreaElement>(null);
   // Just opened beside a page: go on to the question once it can be written, unless the owner is somewhere else by then.
@@ -153,18 +179,20 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     {said&&<p role="status">{said}</p>}
     {error&&<p role="alert">{error.message}</p>}
     {link==='sending'?<p role="status">Sending …</p>:link==='reconnecting'&&<p role="status">Connecting …</p>}
+    {material?.turnId&&!lost&&(running||link)&&<ReadingProgress material={material}/>}
     {running&&link&&<button data-answering="" disabled={stopping||last.stopRequested} onClick={()=>{setStopping(true);void assistant.stop(tenant,last.id).catch(setError).finally(()=>setStopping(false));}}>{stopping||last.stopRequested?'Stopping …':'Stop'}</button>}
     {!link&&loaded&&lost&&<>
       <p role="status">{lost.requiresFile?'Delivery is uncertain. The file was not saved. Check the conversation before dismissing this request and attaching the file again.':'Delivery is uncertain. Check the conversation or retry the same request.'}</p>
       {lost.input.kind==='message'&&last?.id!==lost.turnId&&<blockquote dir="auto">{lost.input.text}</blockquote>}
       {lost.catalogSource&&catalogAllowed&&<ReferencePreview source={lost.catalogSource}/>}
       {!lost.requiresFile&&<button disabled={reading||deciding||overview.status!=='ready'||(lost.catalogSource&&!catalogAllowed)||(running&&last?.id!==lost.turnId)} onClick={()=>send(lost)}>Send again</button>}
-      <button disabled={reading} onClick={()=>{resolve(lost.turnId);setLost(null);setTurns(old=>old.filter(turn=>turn.id!==lost.turnId));setError(null);}}>Dismiss retry</button>
+      <button disabled={reading} onClick={()=>{resolve(lost.turnId);setLost(null);setMaterial(old=>old?.turnId===lost.turnId?{...old,turnId:undefined,why:'stopped'}:old);setTurns(old=>old.filter(turn=>turn.id!==lost.turnId));setError(null);}}>Dismiss retry</button>
     </>}
     {pending&&!lost&&!link&&loaded&&pending.conversationId!==conversationId&&<p role="status">Check the pending question before sending another one.</p>}
     {!link&&conversationId&&(error||running)&&<button onClick={load}>Load again</button>}
-    {ready&&assistant.mayContinue(turns,cards)&&<button onClick={()=>ask({kind:'continue'})}>{last!.status==='failed'?'Try again':'Continue'}</button>}
+    {ready&&!(part&&material!.words)&&assistant.mayContinue(turns,cards)&&<button onClick={()=>ask({kind:'continue'})}>{last!.status==='failed'?'Try again':'Continue'}</button>}
     {full&&<p>This conversation is full. Start a new one to carry on.</p>}
+    {ready&&material?.finished&&<ReadFiles material={material} cards={cards} ask={words=>{setMaterial(undefined);write(words);field.current?.focus();}} close={()=>setMaterial(undefined)}/>}
     {writable&&about}
     {ready&&!text&&!!hints?.length&&<div className="assistant-hints" role="group" aria-label="Questions to begin with">{hints.map(hint=>
       <button type="button" key={hint} onClick={()=>{setMode(hint.endsWith('?')?'explain':'act');write(hint);field.current?.focus();}}>{hint}</button>)}</div>}
@@ -172,79 +200,18 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
       <label>Mode<select value={mode} onChange={event=>setMode(event.target.value==='act'?'act':'explain')}>
         <option value="explain">{ASSISTANT_CONTROLS.explain}</option><option value="act">{ASSISTANT_CONTROLS.act}</option>
       </select></label>
-      {canPrepareCatalog&&(mode==='act'?source?<><ReferencePreview source={source}/><button type="button" onClick={()=>setSource(undefined)}>Remove file</button></>:
-        <CatalogFile question={text} attach={setSource} reviewPending={setReviewing}/>:
+      {canPrepareCatalog&&(mode==='act'?part?<AttachedFiles material={material!} waiting={tooMany?waiting:0} change={next=>{if(!next)draft.files=undefined;setMaterial(next);}}/>:
+        <CatalogFile question={text} resume={left} forget={()=>{draft.files=undefined;setLeft(undefined);}} reviewPending={setReviewing}
+          attach={setMaterial}/>:
         <small>Choose {ASSISTANT_CONTROLS.act} to propose services or packages from your description, text file or image.</small>)}
       {ready&&mode==='act'&&<LibraryPicture saved={name=>{if(!text.trim())write('Use "'+name+'" as the cover of ');field.current?.focus();}}/>}
       <label>Question<textarea ref={field} dir="auto" autoFocus={last?.question} value={text} onChange={event=>write(event.target.value)}/></label>
-      {tooLong&&<p role="alert">Use up to {ASSISTANT_LIMITS.message} characters{source?' including the file':''}.</p>}
+      {tooLong&&<p role="alert">Use up to {ASSISTANT_LIMITS.message} characters{part?' including the file':''}.</p>}
       <button disabled={!canSend}>Send</button>
     </form>}
   </>;
 }
 
-function ReferencePreview({source}:{source:AssistantCatalogSource}){
-  return <div>
-    <small>Reference for this question only</small>
-    {source.kind==='text'?<p dir="auto" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{source.text}</p>:
-      <img alt="Service list preview" style={{display:'block',maxWidth:'100%',maxHeight:300}} src={source.src}/>}
-  </div>;
-}
-
-function CatalogFile({question,attach,reviewPending}:{question:string;attach:(source:AssistantCatalogSource)=>void;reviewPending:(pending:boolean)=>void}){
-  const reader=useRef<FileReader>(),version=useRef(0);
-  const [preview,setPreview]=useState<AssistantCatalogSource>(),[problem,setProblem]=useState('');
-  useEffect(()=>()=>{version.current++;reader.current?.abort();reviewPending(false);},[reviewPending]);
-  function reset(){
-    version.current++;reader.current?.abort();setPreview(undefined);setProblem('');reviewPending(false);
-  }
-  async function review(file:File,image:boolean){
-    reset();reviewPending(true);
-    const serial=version.current;
-    const fail=(message:string)=>{if(serial===version.current){setProblem(message);reviewPending(false);}};
-    if(image){
-      try{
-        const {preparePhoto}=await import('./JourneyAppearanceEditor');
-        const photo=await preparePhoto(file);
-        if(serial===version.current)setPreview({kind:'image',src:photo.src});
-      }catch{fail('Choose a readable JPG, PNG or WebP image up to 8 MB. Try a smaller image if needed.');}
-      return;
-    }
-    const invalid='Choose a non-empty UTF-8 text, Markdown or CSV file with no binary content.';
-    if(!/\.(txt|md|csv)$/i.test(file.name)||!file.size)return fail(invalid);
-    if(file.size>ASSISTANT_LIMITS.message*4)return fail('Choose a shorter service list.');
-    const task=new FileReader();
-    reader.current=task;
-    task.onerror=()=>fail('Could not read this file. Choose it again.');
-    task.onload=()=>{
-      try{
-        const text=new TextDecoder('utf-8',{fatal:true}).decode(task.result as ArrayBuffer);
-        const parsed=AssistantTurnInput.safeParse({kind:'message',text});
-        if(!parsed.success||parsed.data.kind!=='message')return fail(text.length>ASSISTANT_LIMITS.message?'Choose a shorter service list.':invalid);
-        if(serial===version.current)setPreview({kind:'text',text:parsed.data.text});
-      }catch{fail(invalid);}
-    };
-    task.readAsArrayBuffer(file);
-  }
-  const tooLong=preview?.kind==='text'&&question.length+preview.text.length+2>ASSISTANT_LIMITS.message;
-  return <details>
-    <summary>Add service or package details from a file</summary>
-    <p>Remove private details first. Send shares the reviewed file with the AI provider for this question. Your conversation and proposals can include details from it. You approve changes separately.</p>
-    <label>Service list (.txt, .md or .csv)<input type="file" accept=".txt,.md,.csv" onChange={e=>{
-      const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void review(file,false);
-    }}/></label>
-    <label>Service image (JPG, PNG or WebP)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{
-      const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void review(file,true);
-    }}/></label>
-    {problem&&<p role="alert">{problem}</p>}
-    {preview&&<>
-      {preview.kind==='text'?<label>Text to add<textarea dir="auto" value={preview.text} onChange={e=>setPreview({kind:'text',text:e.target.value})}/></label>:<ReferencePreview source={preview}/>}
-      {tooLong&&<p role="alert">Shorten your question or file to fit {ASSISTANT_LIMITS.message} characters in total.</p>}
-      <button type="button" disabled={tooLong||!AssistantCatalogSource.safeParse(preview).success} onClick={()=>attach(preview)}>Add reviewed {preview.kind} to question</button>
-      <button type="button" onClick={reset}>Discard file</button>
-    </>}
-  </details>;
-}
 /** A new picture for the media library. It goes to the business's own storage and never to the AI provider, which only reads the description. */
 function LibraryPicture({saved}:{saved:(name:string)=>void}){
   const library=useContext(AssistantPictures),serial=useRef(0);

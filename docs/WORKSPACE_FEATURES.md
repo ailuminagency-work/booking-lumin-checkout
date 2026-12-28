@@ -19,7 +19,7 @@ Use this guide with [the route and component registry](PORTAL_REGISTRY.md). The 
 
 - `offering-selection.ts` selects the existing tenant service. `V5Inventory` converts the matching inventory and Journey into a display model. Read the offering again after edits. A missing or stale record requires a refresh. The earlier forms editor retains its own publication contracts.
 - `WebsiteAdaptation` proposes supported saved appearance properties for owner review. Apply and install explicitly. A local cover file remains browser-scoped until transferred with the existing design export. Preview and payment use the published service and version. The Netlify staging test page loads the Railway module under the registered website origin.
-- Assistant preparation can include owner-reviewed UTF-8 text with an available model and catalog permission. Approval remains mandatory. A saved booking form links to the same service in the existing arrangement editor. Never infer a payment or a booking from a chat response.
+- Assistant preparation can include owner-reviewed text, Word and PDF files and pictures with an available model and catalog permission. A long list is read in parts, one question after the other. Approval remains mandatory. A saved booking form links to the same service in the existing arrangement editor. Never infer a payment or a booking from a chat response.
 
 ## Authoritative surfaces
 

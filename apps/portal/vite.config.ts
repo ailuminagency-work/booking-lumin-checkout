@@ -11,6 +11,8 @@ export default defineConfig({
       "@lumin/templates": fileURLToPath(new URL("./src/demo-onboarding/lumin-templates.ts", import.meta.url)),
     },
   },
+  // The reader of PDF files is only loaded for one, also inside its worker.
+  worker: { format: "es" },
   server: {
     port: 5174,
     allowedHosts: true,

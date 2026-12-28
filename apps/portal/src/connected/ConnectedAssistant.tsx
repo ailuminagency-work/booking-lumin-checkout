@@ -3,6 +3,7 @@ import {StartAssistantTurn,ASSISTANT_LIMITS,ASSISTANT_RISK,type AssistantConvers
 import {mergeById,type AssistantClient} from '@lumin/runtime-client';
 import {Receipt,Review} from './AssistantProposalCard';
 import {Chat,type PendingQuestion} from './AssistantChat';
+import {readPlace,type MaterialPlace} from './AssistantFiles';
 import {assistantDraftKey} from './assistant-draft';
 import {openRecord} from './assistant-place';
 import {AssistantTools} from './AssistantTools';
@@ -30,7 +31,15 @@ function draftFor(tenant:string,actor?:string){
       if(parsed.success&&!parsed.data.catalogSource)pending=requiresFile?{...parsed.data,requiresFile:true}:parsed.data;
     }
   }catch{/* Ignore invalid or inaccessible data, never submit it. */}
+  const reading=key&&key+':files';
   return {
+    /** How far the owner's files are read. Their names and a fingerprint, never a word from them. */
+    get files(){
+      try{return reading?readPlace(JSON.parse(sessionStorage.getItem(reading)??'null')):undefined;}catch{return undefined;}
+    },
+    set files(value:MaterialPlace|undefined){
+      try{if(reading){if(value)sessionStorage.setItem(reading,JSON.stringify(value));else sessionStorage.removeItem(reading);}}catch{/* Then a reload begins with the first part. */}
+    },
     get pending(){return pending;},
     set pending(value:PendingQuestion|undefined){
       pending=value;

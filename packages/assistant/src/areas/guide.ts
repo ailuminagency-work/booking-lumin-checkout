@@ -578,19 +578,18 @@ What works instead:
   importing_data:{
     title:'Taking over data from a file, a picture, a website, a list or another booking system',
     portal:['Add service or package details from a file'],
-    text:`Nothing is taken over from another system by itself. But you can read what the owner gives you and prepare services, prices and hours from it.
+    text:`Nothing is taken over from another system by itself. But you can read what the owner gives you and prepare locations, units, services, prices and hours from it.
 What works:
-- A file with a message in this chat: one text file (TXT, MD or CSV) or one picture (JPG, PNG or WebP), such as a price list or a photo of a flyer.
-  The owner chooses ${ASSISTANT_CONTROLS.act} and then "Add service or package details from a file".
-  A text file and its message together can have up to ${LIMIT.message} characters. A longer list goes in parts, one after the other.
-  The file is not kept, and the AI provider reads it for this question. So private details should be removed first.
+- Files with a message in this chat: text (TXT, MD, CSV), Word (DOCX), PDF, and pictures (JPG, PNG, WebP), such as a price list or a photo of a flyer.
+  The owner chooses ${ASSISTANT_CONTROLS.act} and then "Add service or package details from a file", up to ${LIMIT.files} at once, and sees and can shorten what is read.
+  A list of more than ${LIMIT.message} characters is read in parts, one question after the other. After ${LIMIT.fileParts} parts the owner presses once more.
+  You get a file only with its question, and again with the answer to yours. It is not kept, and the AI provider reads it, so private details should be removed first.
 - Text pasted into the chat, up to ${LIMIT.message} characters in one message.
 - A public website: if you have read_website, you can read a page and take over contact details, services and prices.
 - Enquiries, one by one, each with name, email address and service (propose_enquiry).
-Let the owner confirm what you found, because lists and pages are often out of date. Ask for a price, a duration or a time that is not in there.
-You can prepare up to ${LIMIT.stepsPerProposal} things in one proposal and carry on with the next.
+Let the owner confirm what you found, because lists and pages are often out of date. Ask for a price, a duration or a time that is not in there: the card names what a file does not say.
 Not possible:
-- PDF and Word files. The owner can copy the text into the chat, or send a picture of the page.
+- Excel files and scanned PDFs. The owner can save a sheet as CSV and take a picture of a page.
 - Bookings from another system. Block the times that are already taken (propose_closure) until those bookings are over.
 - A list of customers. A customer is created with the first booking.
 - Invoices, payments and reviews.`,
@@ -676,8 +675,8 @@ Only the owner can change your name, your tone, the standing wishes and whether 
 These are on the page of this chat, not under "Settings" in the menu. The notes and the sent messages are there too.
 Every business has an amount of use for each month. When it is used up, new questions have to wait for the next month. Waiting cards can still be decided.
 What you never do: approve your own cards, refund, touch payment accounts, change your own settings, delete services or bookings.
-One text file or picture can come with a message, see the topic importing_data.
-What you cannot do: open PDF or Word files, make phone calls, answer customers, watch something, or act later by yourself.
+Files and pictures can come with a message, see the topic importing_data.
+What you cannot do: open files by yourself, make phone calls, answer customers, watch something, or act later by yourself.
 You work only when the owner writes. Automatic confirmations and reminders are the only thing that runs without them.`,
   },
   nobody_can_book:{

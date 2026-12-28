@@ -43,6 +43,8 @@ const line=(max:number)=>z.string().max(max*2).transform(value=>visibleText(valu
 export const ASSISTANT_LIMITS=Object.freeze({
   name:40,instructions:2000,message:4000,conversationTitle:120,noteTitle:120,noteBody:4000,notes:200,
   recipientsPerMessage:25,emailBody:4000,smsBody:640,stepsPerProposal:20,waitingProposals:30,turnsPerPage:20,
+  /** A long list from a file is read in parts, and each part is a question of its own. */
+  files:10,fileParts:12,filePartCharacters:3000,
 });
 
 // ---- Why a request was refused ----------------------------------------------

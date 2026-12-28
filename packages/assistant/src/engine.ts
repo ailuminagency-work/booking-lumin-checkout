@@ -5,6 +5,7 @@ import {closing,fromServer,ReplyText,toolCalls,toolResult,type Block,type Stored
 import type {Kinds} from './kinds';
 import {ModelProblem,worstCase,type AssistantModel,type ModelTool,type ModelUsage} from './model';
 import {alreadyWaiting,createdObjects,followersOf,leftOut,outdatedAfter,prepareProposal,references,sameThings,unfitWithout,untrueMessages,waitingOf,type PreparedProposal,type ProposalCard,type ProposalState} from './plan';
+import {notInReference} from './reference';
 import {plannedView,realView,type BusinessView} from './state';
 import {cleanResult,contactsIn,maskContact,maskContacts,ReplyFilter,untrusted} from './text';
 import {CannotPropose,type AssistantTool,type Json,type ProposalDraft,type ReadPort,type ToolContext} from './types';
@@ -139,6 +140,8 @@ export async function runTurn(input:{
   withholdGuestText:boolean;
   /** Whose words are in the look-ups that are sent again, from earlier turns. */
   sources:readonly string[];
+  /** The file of the owner that this question is about. Its text is null for a picture, which only the owner can compare. */
+  reference?:{text:string|null}|undefined;
   /** Addresses that may appear in an answer. */
   linkOrigins:readonly string[];
   now:()=>Date;newId:()=>string;deadline:number;signal:AbortSignal;
@@ -211,6 +214,9 @@ export async function runTurn(input:{
     }
     const real=lookAt(proposals),prepared=await prepareProposal({...draft,steps},{real,waiting,kinds,now:input.now(),newId:input.newId});
     if(sources.size)prepared.card.evidence.items.push('Written after reading '+[...sources].join(' and ')+'. Check that this is what you asked for.');
+    const assumed=input.reference?.text?notInReference(prepared.card.steps,call.input,input.reference.text,input.ownerText):[];
+    if(input.reference?.text===null)prepared.card.warnings.push('This was read from a picture. Compare every name, price and time with it before you approve.');
+    if(assumed.length)prepared.card.warnings.push('Not found in your file or in what you wrote: '+assumed.join('; ')+'. The assistant may have assumed it, so check it before you approve.');
     const untrue=await untrueMessages(prepared,waiting,real,kinds);
     if(untrue.length)prepared.card.warnings.push('What '+untrue.map(number=>'#'+number).join(' and ')+' would tell the customer is no longer true after this. Reject '+(untrue.length>1?'them':'it')+', or have '+(untrue.length>1?'them':'it')+' written again.');
     const twin=alreadyWaiting(prepared,all);
@@ -228,6 +234,7 @@ export async function runTurn(input:{
     return proposalResult({...prepared,number:stored.number,title:draft.title,ref:ref??null},{
       ...(first.length?{decidedAfter:first}:{}),
       ...(untrue.length?{untrueAfterThis:untrue}:{}),
+      ...(assumed.length?{notInTheFile:assumed,ask:'Neither the file nor the owner says this. Say so in your answer and ask for the right values.'}:{}),
       ...(old?{replaces:old.number}:{}),...(missing.length?{noLongerOnTheCard:missing}:{}),...(stored.withdrawn.length?{alsoTakenBack:stored.withdrawn,note:'Those were written for the old version. Propose them again now if they are still wanted.'}:{}),
       steps:JSON.stringify(shown).length>8000?shown.map(step=>step.target.name):shown.map(step=>({target:step.target.name,changes:step.changes})),
       // The finished words, without the addresses: only the owner sees those on the card.
