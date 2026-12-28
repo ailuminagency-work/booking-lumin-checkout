@@ -33,7 +33,7 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
   useEffect(()=>{if(sent&&sent.status!=='running'&&!link)setMaterial(old=>old&&afterTurn(old,sent));},[sent,link]);
   // The last part before a reload counts as soon as it is known how its answer ended, here or in the conversation it was asked in.
   // A question that is not among the newest there never arrived, unless that is just what the owner has to decide about.
-  const arrived=(turns:readonly AssistantTurn[],all:boolean)=>{const next=left&&placeAfterReload(left,turns,all&&pending?.turnId!==left.turnId,reviewing);if(next!==left)settle(next);};
+  const arrived=(turns:readonly AssistantTurn[],all:boolean)=>{const next=left&&placeAfterReload(left,turns,all&&!(left.turnId&&pending?.turnId===left.turnId),reviewing);if(next!==left)settle(next);};
   useEffect(()=>arrived(turns,loaded&&left?.conversationId===conversationId),[turns,left,loaded,pending]);
   useEffect(()=>{
     if(!loaded||!left?.turnId||!left.conversationId||left.conversationId===conversationId)return;
@@ -188,17 +188,19 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     if(material!.held===undefined&&at?.matches('textarea,input:not([type=file])')&&(at as HTMLInputElement).form===field.current?.form&&(at as HTMLInputElement).value.trim())return setMaterial({...material!,held:true});
     gone.current=material;ask('next part');
   },[goesOn]);
+  /** Behind what stands there already. A field that is new on the page would have the cursor in front of it. */
+  const toField=(options?:FocusOptions)=>{const at=field.current;at?.focus(options);at?.setSelectionRange(at.value.length,at.value.length);};
   /** The keyboard is nowhere, or only at the panel itself. An owner who types somewhere else by now goes on there. */
   const free=(element=document.activeElement)=>!element||element===document.body||element.hasAttribute('data-assistant-panel');
   atHand.saved.current=name=>{
     if(!draft.current.trim())write('Use "'+name+'" as the cover of ');
-    if(free()||document.activeElement!.closest('[data-picture]'))field.current?.focus();
+    if(free()||document.activeElement!.closest('[data-picture]'))toField();
   };
   // Just opened beside a page, or asked something: go on to the question once it can be written.
   useEffect(()=>{
     if(!writable||!free())return;
-    if(document.activeElement?.hasAttribute('data-assistant-panel'))field.current?.focus({preventScroll:true});
-    else if(last?.question||atHand.toField.current)field.current?.focus();
+    if(document.activeElement?.hasAttribute('data-assistant-panel'))toField({preventScroll:true});
+    else if(last?.question||atHand.toField.current)toField();
     atHand.toField.current=false;
   },[writable]);
   const show=(card:AssistantProposal)=><ProposalCard key={card.id} card={card} busy={deciding||reading} onPanel={onPanel} timezone={overview.business.timezone} now={overview.now} decide={decision=>decide(card,decision)}
@@ -234,11 +236,11 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     {full&&<p>This conversation is full. Start a new one to carry on.</p>}
     {idle&&material?.finished&&<ReadFiles material={material} turns={turns} cards={cards} full={full} ask={words=>{
       atHand.remove();setMode('act');write([text.trim(),words].filter(Boolean).join('\n\n'));
-      if(full){atHand.toField.current=true;openOther();}else field.current?.focus();
+      if(full){atHand.toField.current=true;openOther();}else toField();
     }} close={atHand.remove}/>}
     {writable&&about}
     {ready&&!text&&!part&&!reviewing&&!!hints?.length&&<div className="assistant-hints" role="group" aria-label="Questions to begin with">{hints.map(hint=>
-      <button type="button" key={hint} onClick={()=>{setMode(hint.endsWith('?')?'explain':'act');write(hint);field.current?.focus();}}>{hint}</button>)}</div>}
+      <button type="button" key={hint} onClick={()=>{setMode(hint.endsWith('?')?'explain':'act');write(hint);toField();}}>{hint}</button>)}</div>}
     {writable&&<form onSubmit={event=>{event.preventDefault();if(canSend)ask({kind:'message',text});}}>
       <label>Mode<select value={mode} onChange={event=>setMode(event.target.value==='act'?'act':'explain')}>
         <option value="explain">{ASSISTANT_CONTROLS.explain}</option><option value="act">{ASSISTANT_CONTROLS.act}</option>

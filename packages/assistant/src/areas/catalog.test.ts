@@ -124,6 +124,18 @@ describe('from nothing to something customers can book',()=>{
     expect(await warned('Make it better','Third')).toEqual([]);
     expect(await warned(asked+'\nIroning is $75 now and takes 3 hours','Fourth')).toEqual([]);
   });
+  it('is compared with those lines as well when the assistant asks something first, until the owner asks something else',async()=>{
+    const asks=(question:string,reply:string)=>talk.ask(question,scriptedModel({content:[text(reply)]})),answered=async(question:string,description:string)=>{
+      await talk.ask(question,scriptedModel({content:[call('call_'+description,'propose_new_services',{services:[{name:'Ironing',description,price:'75',duration_minutes:180}],jobs_at_the_same_time:2,ref:'list'})]},{content:[text('Done.')]}));
+      return card().warnings.filter(line=>/file/.test(line)).length;
+    };
+    talk.ownerText='We do two jobs at the same time';
+    await asks(askAboutLines(['Ironing | $35 | 60 min','Balcony | $25 | 30 min']),'These two are not in your services yet. Shall I add them?');
+    await asks('Yes, please','How many jobs can you do at the same time?');
+    expect(await answered('Two','First')).toBe(1);
+    // The answer before was no question.
+    expect(await answered('Now make it better','Second')).toBe(0);
+  });
   it('is one tool call for ten services, with everything the owner said on the card',async()=>{
     await propose('propose_new_services',{services:[{...clean,description:'Kitchen,\nbathrooms and floors.',tax_percent:'7.25',extras:[{name:'Inside windows',price:'30'},{name:'Oven',price:'0'}],
       questions:[{text:'How many bedrooms?',kind:'number',min:1,max:8,unit_price:'15'},{text:'Any pets?',kind:'choose_one',required:false,choices:[{label:'Yes',extra_price:'10.50'},{label:'No'}]},

@@ -145,6 +145,11 @@ describe('what a card says and the file does not',()=>{
     swapped('Standard home clean | $120 | 2 h\nDeep home clean | $220 | 4 h',['Standard home clean','120',120],['Deep home clean','220',240]);
     // Nobody can say that a paragraph is about something else when only one of the two is known.
     swapped('Sunset sail\nA relaxing trip along the coast.\nDrinks are included.\nPrice: $75\nDuration: 3 hours\n\nPrivate charter\nThe whole boat for you.\nDrinks are included.\nPrice: $600\nDuration: 4 hours',['Sunset sail','75',180],['Private charter','600',240],false);
+    // "min.", "ca." and "ex." are no beginning of a name, as "Zi." is one of "Zimmer".
+    for(const [file,right,wrong] of [['Mini valet - $35 (min. 1 hour)\nFull valet - $85 (min. 3 hours)',service('Full valet','85',180),service('Mini valet','85',180)],['Camper Innenreinigung 120 $ ca. 3 Std.\nPKW Innenreinigung 79 $ ca. 2 Std.',service('PKW Innenreinigung','79',120),service('Camper Innenreinigung','79',120)],
+      ['Express wash $12 ex. tax, 20 min\nInterior wash $25 ex. tax, 45 min',service('Interior wash','25',45),service('Express wash','25',45)]] as const)
+      expect(missing(file,'',right,wrong).map(line=>line.replace(/ of ".*/,'')+' of '+wrong.input.name),file).toEqual(expect.arrayContaining(['Price USD '+wrong.input.price+'.00 of '+wrong.input.name]));
+    expect(missing('Full valet - $85 (min. 3 hours)','',service('Mini valet','85',180))[0]).toBe('the name "Mini valet"');
     // The numbers that the server gives to several of one kind are in no file.
     const kayak=(n:number)=>({target:{type:'unit' as const,id:null,name:'Kayak '+n},changes:[{field:'Name',before:null,after:'Kayak '+n}]});
     expect(notInReference([kayak(1),kayak(2),kayak(3)],{units:[{name:'Kayak',count:3}]},'3 kayaks, $15 per hour','')).toEqual([]);

@@ -155,7 +155,8 @@ export function ReadFiles({ material: { parts }, turns, cards, full, ask, close 
       <p>They can be notes, or things you already have. Ask about them if something is missing.</p>
       <ul>{shown.map(line => <li key={line} dir="auto">{line}</li>)}</ul>
       {lines.length > shown.length && <p>And {lines.length - shown.length} more.</p>}
-      <button type="button" onClick={() => ask(askAboutLines(shown))}>Ask about these lines{full && " in a new conversation"}</button>
+      {/* What the owner goes on with stands in a line of its own, not in the last one of the file. */}
+      <button type="button" onClick={() => ask(askAboutLines(shown) + "\n")}>Ask about these lines{full && " in a new conversation"}</button>
     </details>}
     <button type="button" onClick={close}>Close</button>
   </div>;

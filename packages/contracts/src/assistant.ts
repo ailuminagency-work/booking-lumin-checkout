@@ -48,7 +48,7 @@ export const ASSISTANT_LIMITS=Object.freeze({
 });
 /** Said to the assistant with the owner's words when files are read in parts, so that it neither waits for the rest nor asks for it. */
 export const filePartNote=(part:number,of:number)=>of<2?'':`\n\n(Part ${part} of ${of} of my files. ${part<of?'The next one follows by itself.':'This is the last one.'})`;
-const ABOUT_LINES='These lines of my file are on no card. What about them?',ASKED=new RegExp('^'+ABOUT_LINES.replace(/[.?]/g,'\\$&')+'\\n((?:> .*(?:\\n|$))+)','gm');
+const ABOUT_LINES='These lines of my file are on no card. What about them?',ASKED=new RegExp(ABOUT_LINES.replace(/[.?]/g,'\\$&')+'(.*)\\n((?:> .*(?:\\n|$))+)','g');
 /**
  * What the page asks about lines of a file that no card has. They stand below the question, each behind "> ", so that nobody takes
  * them for the owner's own words. Only whole lines, as many as fit into `most` characters: half of one could end in half a price.
@@ -58,11 +58,11 @@ export function askAboutLines(lines:readonly string[],most=1500):string{
   return [ABOUT_LINES,...fit===0?[quoted[0]!.slice(0,most).replace(/\s+\S*$/,'')]:quoted.slice(0,fit<0?quoted.length:fit)].join('\n');
 }
 /** Those lines, or null when a text asks about none. */
-export const linesAskedAbout=(text:string):string|null=>[...text.matchAll(ASKED)].map(([,lines])=>lines!.trimEnd().replace(/^> /gm,'')).join('\n')||null;
+export const linesAskedAbout=(text:string):string|null=>[...text.matchAll(ASKED)].map(([,,lines])=>lines!.trimEnd().replace(/^> /gm,'')).join('\n')||null;
 /** A question as it stood in the field. */
 export const withoutPartNote=(text:string)=>text.replace(/\n\n\(Part \d+ of \d+ of my files\. (?:The next one follows by itself|This is the last one)\.\)/g,'');
-/** Only what the owner has written. The numbers of the parts, and those in lines of a file, are no prices or times that somebody has confirmed. */
-export const ownWords=(text:string)=>withoutPartNote(text).replace(ASKED,'');
+/** Only what the owner has written, also in front of the page's question about lines and right behind it. The numbers of the parts, and those in lines of a file, are no prices or times that somebody has confirmed. */
+export const ownWords=(text:string)=>withoutPartNote(text).replace(ASKED,(_,said:string)=>said.trim()&&said.trim()+'\n');
 
 // ---- Why a request was refused ----------------------------------------------
 

@@ -119,8 +119,8 @@ export const TIMED=UNITS.map(([,names])=>'(?:(?<![$€£¥₹]\\s?)(?<![\\d.,])'
 
 /** How many people. */
 export const COUNTED=[N+'\\s*-?\\s*'+PEOPLE+'\\b','(?:max\\.?|maximum|massimo|maximal|hochstens|up to|bis zu|hasta|ate|jusqu.a|tot|fino a)\\s*'+N];
-/** A size or a distance: neither a price nor a time nor a number of people. */
-export const MEASURED=N+'\\s*-?\\s*(?:sqm|cbm|qm|mq|sq\\.?\\s*(?:ft|feet|m)|ft|feet|foot|km|cm|mm|miles?|kg|lbs?|kw|hp)\\b';
+/** A size or a distance: neither a price nor a time nor a number of people. "5,20 m" are metres, no minutes, and "4x5" are two sides. */
+export const MEASURED='(?:'+N+'\\s*-?\\s*(?:sqm|cbm|qm|mq|sq\\.?\\s*(?:ft|feet|m)|ft|feet|foot|km|cm|mm|miles?|kg|lbs?|kw|hp)|\\d+[.,]\\d+\\s*m|\\d+(?:[.,]\\d+)?\\s*[\'"″′]?\\s*[x×]\\s*\\d+(?:[.,]\\d+)?)\\b';
 export const counts=(text:string)=>new Set(COUNTED.flatMap(source=>all(text,source)).map(([,amount])=>value(amount!)));
 
 const AMOUNT='('+LARGE.source+'|\\d+(?:[.,]\\d+)?)',NAMED='usd|eur|gbp|chf|awg';
@@ -161,8 +161,20 @@ const RANGE=pattern(ALONE+TIME+'\\s*(?:-|–|—|to|till?|until|through|bis|tot|
 /** Words in front of a number that are no name: "Duration: 6 hours", "Half day $90", "Mon-Fri 89,00". */
 const LABEL='(?:price|cost|duration|max\\.?|maximum|min\\.?|minimum|up to|from|each|half day|full day|half-day|full-day|preis|dauer|ab|bis zu|je|halbtags|ganztags|precio|duracion|desde|hasta|medio dia|dia completo|prix|duree|a partir de|demi-journee|prijs|duur|vanaf|tot|halve dag|hele dag|preco|duracao|meio dia|prezzo|durata|da|fino a|mezza giornata|'+[HOUR,DAY,WEEK].join('|')+'|months?|monate?|mois|mes(?:es)?|maand(?:en)?|mes[ei]|per \\p{L}+|pro \\p{L}+|por \\p{L}+|par \\p{L}+|(?:(?:'+[...DAYS,...SHORT].map(([names])=>names).join('|')+')\\b\\.?\\s*[-–/&+]?\\s*){1,3})',START='^[^\\p{L}\\d$€£¥₹]*';
 const DETAIL=new RegExp(START+'(?:(?:[$€£¥₹]|(?:'+NAMED+')\\b)?\\s*\\d|\\p{L}[\\p{L}.\'/-]*(?:\\s+\\p{L}[\\p{L}.\'/-]*){0,2}\\s*:\\s*(?:[$€£¥₹]|(?:'+NAMED+')\\b)?\\s*\\d|'+LABEL+'\\b[^\\p{L}\\d]{0,8}(?:(?:'+NAMED+')\\b\\s*)?\\d)','u');
-/** A line that says something about the name above it: it begins with a number, or with a short label in front of one, as in "Small: $180" and "Max 12 guests". */
-export const isDetail=(text:string)=>DETAIL.test(text);
+/** A line that says something about the name above it: it begins with a number, or with a short label in front of one, as in "Small: $180" and "Max 12 guests". "2. City tour" is the next item of a list. */
+export const isDetail=(text:string)=>DETAIL.test(text)&&!/^\W{0,3}\d{1,2}[.)]\s+\p{L}/u.test(text);
+/** Words behind a number, or behind "2 hours", that go on about something instead of naming it: "60 minutes of bliss", "2 hours with a guide". */
+const GOES_ON=/^(?:of|on|in|at|to|by|with|without|for|from|and|or|per|each|a|an|the|your|our|only|plus|extra|more|free|long|total|max\p{L}*|min\p{L}*|incl\p{L}*|includ\p{L}*|mit|ohne|fur|von|vom|im|am|auf|bei|und|oder|pro|je|lang|inkl\p{L}*|de|del|con|sin|para|por|en|y|o|avec|sans|pour|par|et|ou|du|des|van|met|zonder|voor|op|com|sem|da|do|di|senza|al|e)$/u;
+const UNIT_OF=new RegExp('^1 (?:'+UNIT+'|'+PEOPLE+')$|^'+MEASURED+'$');
+/**
+ * Whether a line begins with a number and is a name all the same: "2 bedroom apartment", "2. City tour", "2-hour reef trip". It is
+ * none when it goes on about that number, as in "2 hours of fun", "30 minutes, hand wash" and "8 people". The line comes from `digits`.
+ */
+export function isNumbered(line:string):boolean{
+  const [,first='',second='']=/^[^\p{L}\d$€£¥₹]*\d[\d.,/]*(?:\s*[x×]\s*\d[\d.,]*)*[.):]?\s*-?\s*(\p{L}+)(?:-(?=\p{L})|\.?:?\s*)(\p{L}*)/u.exec(line)??[];
+  // Behind a unit it takes a name.
+  return !!first&&!GOES_ON.test(UNIT_OF.test('1 '+first)?second||'of':first);
+}
 /** What a deposit is called. */
 export const DEPOSIT=/\b(?:deposits?|kaution|caution|fianza|deposito|borg|waarborg|caucao|cauzione)\b/;
 

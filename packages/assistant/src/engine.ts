@@ -128,6 +128,15 @@ export function proposalResult(proposal:{number:number;title:string;ref:string|n
   });
 }
 const endsWithQuestion=(reply:string)=>/[?？؟]["'”’)\]]*$/u.test(reply.trim());
+/** The lines of a file that the page has asked about, in the newest question or in the one before when the owner only answers what the assistant has asked back. */
+function linesOf(history:readonly StoredMessage[]):string|null{
+  const said=history.flatMap(({role,content})=>role==='system'?[]:content.flatMap(block=>block.type==='text'&&block.text!==CARRY_ON?[{role,text:String(block.text)}]:[]));
+  for(let at=said.length-1;at>=0;at--)if(said[at]!.role==='user'){
+    const lines=linesAskedAbout(said[at]!.text),before=said[at-1];
+    if(lines||before?.role!=='assistant'||!endsWithQuestion(before.text))return lines;
+  }
+  return null;
+}
 
 export async function runTurn(input:{
   model:AssistantModel;system:string;tools:readonly AssistantTool[];schemas:readonly ModelTool[];kinds:Kinds;
@@ -178,9 +187,8 @@ export async function runTurn(input:{
   }
 
   const ownerText=ownWords(input.ownerText);
-  /** What the owner's file says: the one that came with this question, or the lines of one that the question is about, also after Continue. */
-  const fileSays=input.reference?input.reference.text:linesAskedAbout(input.history.flatMap(message=>message.role==='user'?message.content:[])
-    .flatMap(block=>block.type==='text'&&block.text!==CARRY_ON?[String(block.text)]:[]).at(-1)??'');
+  /** What the owner's file says: the one that came with this question, or the lines of one that the conversation is about, also after Continue. */
+  const fileSays=input.reference?input.reference.text:linesOf(input.history);
   let mine:Promise<string[]>|undefined;
   /** Contacts the model may read although those of customers are hidden: the business's own with its addresses, those of our sender, and what the owner typed. */
   const ownContacts=()=>mine??=(async()=>{

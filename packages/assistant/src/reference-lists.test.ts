@@ -77,6 +77,20 @@ const LISTS:Record<string,List>={
     [{name:'Entrümpelung Keller',price:'490',minutes:240},{name:'Haushaltsauflösung 2 Zimmer',price:'1290',minutes:1440},{name:'Haushaltsauflösung 4 Zimmer',price:'2490',minutes:2880}],'EUR'],
   'square metres, and colons behind the names':['Grundreinigung bis 60 m²: 180,00 EUR (4 h)\nGrundreinigung bis 100 m²: 260,00 EUR (6 h)\nUnterhaltsreinigung: 32,50 EUR je Stunde, mind. 2 h',
     [{name:'Grundreinigung bis 60 m²',price:'180',minutes:240},{name:'Grundreinigung bis 100 m²',price:'260',minutes:360},{name:'Unterhaltsreinigung',price:'32.50',minutes:120}],'EUR'],
+  'a length of time in the title':['Deep clean (4 hours)\nStudio: $160\n1 bedroom: $210\n2 bedrooms: $260',[{name:'Deep clean studio',price:'160',minutes:240},{name:'Deep clean 1 bedroom',price:'210',minutes:240},{name:'Deep clean 2 bedrooms',price:'260',minutes:240}]],
+  'a number of people in the title':['Private boat charter, up to 8 guests\nHalf day (4 hours): $600\nFull day (8 hours): $1,000',[{name:'Private boat charter half day',price:'600',minutes:240,guests:8},{name:'Private boat charter full day',price:'1000',minutes:480,guests:8}]],
+  'titles above two tables':['Interior detailing\nSedan | $120 | 2 h\nSUV | $150 | 3 h\n\nExterior detailing\nSedan | $80 | 1 h\nSUV | $100 | 1.5 h',
+    [{name:'Interior detailing sedan',price:'120',minutes:120},{name:'Interior detailing SUV',price:'150',minutes:180},{name:'Exterior detailing sedan',price:'80',minutes:60},{name:'Exterior detailing SUV',price:'100',minutes:90}]],
+  'titles above two lists':['KIDS\nHaircut $18, 20 min\nBraids $25, 45 min\n\nADULTS\nHaircut $35, 40 min\nBraids $60, 90 min',
+    [{name:'Kids haircut',price:'18',minutes:20},{name:'Kids braids',price:'25',minutes:45},{name:'Adults haircut',price:'35',minutes:40},{name:'Adults braids',price:'60',minutes:90}]],
+  'a printed menu with two columns':['Swedish massage\nLong strokes and warm oil\n60 min | $90\n\nDeep tissue massage\nFor sore muscles\n75 min | $120',[{name:'Swedish massage',price:'90',minutes:60},{name:'Deep tissue massage',price:'120',minutes:75}]],
+  'names that begin with a number':['1 bedroom apartment\n$90\n2 bedroom apartment\n$120\n3 bedroom apartment\n$150',[{name:'1 bedroom apartment',price:'90'},{name:'2 bedroom apartment',price:'120'},{name:'3 bedroom apartment',price:'150'}]],
+  'words between a name with a number and its price':['Cleaning prices\n1 bedroom apartment\nKitchen and bath\n$90\n2 bedroom apartment\nKitchen and bath\n$120\n3 bedroom house\nKitchen and two baths\n$160',[{name:'1 bedroom apartment',price:'90'},{name:'2 bedroom apartment',price:'120'},{name:'3 bedroom house',price:'160'}]],
+  'a numbered list with the prices below':['1. Airport transfer\n$35, 30 min\n2. City tour\n$55, 3 hours\n3. Beach shuttle\n$15, 20 min',[{name:'Airport transfer',price:'35',minutes:30},{name:'City tour',price:'55',minutes:180},{name:'Beach shuttle',price:'15',minutes:20}]],
+  'names with a plus':['Wash $20\nWax $40\nWash + wax $55\nWash + wax + interior $99',[{name:'Wash',price:'20'},{name:'Wax',price:'40'},{name:'Wash + wax',price:'55'},{name:'Wash + wax + interior',price:'99'}]],
+  'the price above names with a number':['$90\n1 bedroom apartment\n2 hours\n\n$120\n2 bedroom apartment\n3 hours',[{name:'1 bedroom apartment',price:'90',minutes:120},{name:'2 bedroom apartment',price:'120',minutes:180}]],
+  'the price above each name, without empty lines':['$39\nWash and Vacuum\n$79\nWash and Wax\n$129\nClay Bar',[{name:'Wash and Vacuum',price:'39'},{name:'Wash and Wax',price:'79'},{name:'Clay Bar',price:'129'}]],
+  'sizes that are no price':['22 ft pontoon, 8 people\n$450\n26 ft center console, 6 people\n$650\nTent 5,20 m\n$80',[{name:'22 ft pontoon',price:'450',guests:8},{name:'26 ft center console',price:'650',guests:6},{name:'Tent 5,20 m',price:'80'}]],
   'Chinese':['深层清洁 300元 2小时\n擦窗 80元 1小时',[{name:'深层清洁',price:'300',minutes:120},{name:'擦窗',price:'80',minutes:60}],'CNY'],
 };
 describe('price lists of all kinds',()=>{
@@ -103,5 +117,20 @@ describe('price lists of all kinds',()=>{
     // Where a row has several bare numbers, nobody can say which of them is meant.
     expect(tried).toBeGreaterThan(1500);
     expect(unnoticed.length/tried,unnoticed.join('\n')).toBeLessThan(.015);
+  });
+  it('tell on the card about the price of another row, also when a service is alone on it',()=>{
+    let tried=0;
+    const unnoticed:string[]=[],made:string[]=[];
+    for(const [list,[file,entries,currency]] of Object.entries(LISTS))for(const entry of entries){
+      made.push(...missing(file,[entry],currency).map(line=>list+': '+line));
+      for(const price of new Set(entries.filter(other=>other.price!==entry.price).map(other=>other.price))){
+        tried++;
+        if(!missing(file,[{...entry,price}],currency).some(line=>line.startsWith('Price')))unnoticed.push(list+': '+entry.name+' for '+price);
+      }
+    }
+    expect(made).toEqual([]);
+    // Only where one row has the prices of several sizes or lengths, which nobody can tell apart.
+    expect(tried).toBeGreaterThan(400);
+    expect([...new Set(unnoticed.map(line=>line.split(':')[0]))],unnoticed.join('\n')).toEqual(['CSV with a price for each size','machines']);
   });
 });

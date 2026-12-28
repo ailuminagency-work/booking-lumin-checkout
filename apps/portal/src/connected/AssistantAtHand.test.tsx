@@ -178,6 +178,27 @@ describe("a reload while the answer to a part is still written", () => {
     // The answers of before the reload are on the page as well, so all of it is compared.
     expect(screen.getByText("160 lines of it are on no card")).toBeInTheDocument();
   }, 20000);
+  it("asks for the part again when its question was answered without the file", async () => {
+    const page = await assistantWith([{}, { question: true, reply: "How long does each take?" }]);
+    await attached([list()], 4);
+    press("Send");
+    await screen.findByText("It goes along with your answer.");
+    page.reload();
+    await screen.findByText(/^Part 2 of 4 is next:/);
+    // The owner answers at once, before the file is chosen again.
+    write("Two hours each");
+    press("Send");
+    await waitFor(() => expect(page.asked).toHaveLength(3));
+    await screen.findByRole("textbox", { name: "Question" });
+    await choose(list());
+    await screen.findByText(/^4 parts\./);
+    press("Add reviewed 3 parts to question");
+    await waitFor(() => expect(group()).toHaveTextContent(/^Part 2 of 4/));
+    expect(group()).not.toHaveTextContent("It goes along with your answer.");
+    press(/^Go on with part/);
+    await screen.findByText(/^All 4 parts are read\./);
+    expect(rows(page.files())).toEqual(["1-51", "52-101", undefined, "52-101", "102-149", "150-160"]);
+  }, 20000);
   it("leaves nothing behind when that was the last part", async () => {
     const { files, finish, open } = await assistantWith([{}, "hold"]);
     await attached([list(100)], 2);
@@ -470,6 +491,9 @@ describe("after the last part", () => {
     await screen.findByText(/^Ask about your business/);
     expect(question().value).toMatch(lines);
     expect(question()).toHaveFocus();
+    // The owner goes on behind it, in a line of their own, which is no line of the file.
+    expect(question().value.endsWith("\n")).toBe(true);
+    expect([question().selectionStart, question().selectionEnd]).toEqual([question().value.length, question().value.length]);
     expect(screen.getByLabelText("Mode")).toHaveValue("act");
     press("Send");
     await waitFor(() => expect(texts()).toHaveLength(5));

@@ -72,6 +72,8 @@ it('lines of a file that the page asks about are not what the owner says, and on
   const asked=(AssistantTurnInput.parse({kind:'message',text:'Please look\n\n'+words+'\nThey take an hour'}) as {text:string}).text;
   expect(ownWords(asked+'\nIt is > 5 km')).toBe('Please look\n\nThey take an hour\nIt is > 5 km');
   expect([linesAskedAbout(asked),linesAskedAbout('What about these?')]).toEqual(['Ironing | $75 | 90 min\n> Balcony $25\nTwo lines $9',null]);
+  // Wherever the owner goes on in the field: in front of the question, right behind it or below the lines.
+  for(const [text,own] of [['They take an hour. '+words,'They take an hour. '],[words.replace(question,question+' They take an hour.'),'They take an hour.\n'],[words+'\n- They take an hour','- They take an hour']] as const)expect([ownWords(text),linesAskedAbout(text)],text).toEqual([own,linesAskedAbout(words)]);
   // Somebody can begin a line like that.
   const own='Our boat trip:\n> 10 people cost $50 each\n< 10 people cost $80 each';
   expect([ownWords(own),linesAskedAbout(own)]).toEqual([own,null]);
