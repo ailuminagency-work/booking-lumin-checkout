@@ -1098,6 +1098,47 @@ describe('a change to a service',()=>{
     departures(round,11,1,12);departures(id,9,4,15);
     expect((await warned({duration_minutes:180}))[0]).toEqual([gone,overlap('"Snorkel trip" and "Harbour round"')]);
   });
+  it('that takes longer names single dates with other hours as well, and says first what is lost on every day',async()=>{
+    business.openWeekdays(id);
+    const shop=business.state.calendar.schedules[0]!;
+    shop.special=[{date:'2026-12-31',startMinute:540,endMinute:720},{date:'2027-01-05',startMinute:540,endMinute:840}];
+    const warned=async()=>{await propose('propose_service_changes',change({duration_minutes:240}));return card().warnings;};
+    expect(await warned()).toEqual(['"Standard clean" can then no longer start at 2:00 PM and 3:00 PM, because it would not fit into its hours.',
+      '"Standard clean" can then no longer start on Thu, Dec 31, 2026, because it would not fit into its hours.',
+      '"Standard clean" can then no longer start on Tue, Jan 5, 2027 at 11:00 AM, 12:00 PM, because it would not fit into its hours.']);
+    // Each of these sentences has to be true still when it is approved. What the card does not speak about can change.
+    shop.special[1]!.endMinute=1020;
+    expect(await talk.approve(1)).toMatchObject({outcome:'stale'});
+    shop.special[1]!.endMinute=840;
+    await warned();
+    business.state.inventory.services[0]!.description='New words';
+    expect(await talk.approve(2)).toMatchObject({outcome:'applied'});
+    // Noon is only lost on one of the days that have it. Half past eleven is only one of the start times of Tuesday, and lost there.
+    business.state.inventory.services[0]!.durationMinutes=120;
+    business.state.calendar.schedules[0]!.special=[];
+    business.state.calendar.schedules.find(item=>item.targetId===id)!.windows=[{weekday:1,startMinute:540,endMinute:1020},{weekday:2,startMinute:570,endMinute:900},{weekday:3,startMinute:540,endMinute:900}];
+    expect(await warned()).toEqual(['"Standard clean" can then no longer start at 11:30 AM, 12:30 PM, 2:00 PM and 3:00 PM and at 12:00 PM and 1:00 PM on Wednesdays, because it would not fit into its hours.']);
+  });
+  it('that is rented for longer at least names the pickup times that no allowed length fits, and nothing when it is less',async()=>{
+    start('VEHICLE_RENTAL');
+    const locationId=business.addLocation(),resourceId=business.addUnit({name:'Kia',kind:'vehicle',locationId,vehicle:{make:'Kia',model:'Rio',year:2024,plate:'A-1',odometer:100,maintenanceNote:''}});
+    const rent=(name:string,periodMinutes:number,minPeriods:number,maxPeriods:number)=>business.addService({name,mode:'DATE_RANGE_RESOURCE',durationMinutes:periodMinutes,locationId,resourceId,rental:{periodMinutes,minPeriods,maxPeriods,depositAmount:0}});
+    const van=rent('Van',60,2,8),car=rent('Car',1440,1,2),truck=rent('Truck',1440,1,7),bus=rent('Bus',60,2,48);
+    business.openWeekdays(van,car,truck,bus);
+    business.state.calendar.schedules[0]!.windows=[1,2,3,4,5,6].map(weekday=>({weekday,startMinute:540,endMinute:1020}));
+    business.state.calendar.schedules[0]!.special=[{date:'2026-12-31',startMinute:540,endMinute:780}];
+    const warned=async(service_id:string,rental:object)=>{await propose('propose_service_changes',{changes:[{service_id,rental}]});talk.reject(talk.proposals.length);return card().warnings;};
+    expect(await warned(van,{minimum:6})).toEqual(['"Van" can then no longer be picked up on Thu, Dec 31, 2026, because it could not be brought back within its hours.',
+      '"Van" can then no longer be picked up on Mondays, Tuesdays, Wednesdays, Thursdays, Fridays and Saturdays at 12:00 PM, 1:00 PM, 2:00 PM, 3:00 PM, because it could not be brought back within its hours.']);
+    // On a Friday it would have to come back on the closed Sunday. A longer one can be back on Monday.
+    expect(await warned(car,{minimum:2})).toEqual(['"Car" cannot be picked up on Friday, because Sunday is closed.',
+      '"Car" can then no longer be picked up on Tue, Dec 29, 2026 at 2:00 PM, 3:00 PM, 4:00 PM, because it could not be brought back within its hours.']);
+    expect(await warned(truck,{minimum:2})).toEqual(['"Truck" cannot be picked up on Friday for less than 3 days, because Sunday is closed.']);
+    // Over night it can stay out, so every pickup time is still possible.
+    expect(await warned(bus,{minimum:6})).toEqual([]);
+    expect(await warned(van,{minimum:1})).toEqual([]);
+    expect(await warned(van,{maximum:4})).toEqual([]);
+  });
   it.each(['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'] as const)('that takes less time names the new start times of a tour whose hours were cut to its departures: %s',async mode=>{
     start('TOURS_EXPERIENCES');
     const warned=async(duration_minutes:number)=>{
@@ -1114,8 +1155,8 @@ describe('a change to a service',()=>{
       :{windows,policy:{...schedule.policy!,slotIntervalMinutes:1440}});
     const until=expect.stringContaining('set those times with departures in propose_hours. Until now it could start at ["08:00"].');
     const crossing=mode==='SCHEDULED_CAPACITY'?['Trips of "Island package" then overlap, for the same boat or guide. While seats are free, guests can still book them.']:[];
-    expect(await warned(2880)).toEqual([['"Island package" can then also start on Saturday: 12:00 AM.',...crossing],until]);
-    expect(await warned(1440)).toEqual([['"Island package" can then also start on Saturday and Sunday: 12:00 AM.',...crossing],until]);
+    expect(await warned(2880)).toEqual([['"Island package" can then also start on Saturdays at 12:00 AM.',...crossing],until]);
+    expect(await warned(1440)).toEqual([['"Island package" can then also start on Saturdays and Sundays at 12:00 AM.',...crossing],until]);
     expect(await warned(5760)).toEqual([['"Island package" then no longer fits into its hours, so nobody can book it.'],until]);
   });
   it('from one crew to another with the same name can be seen',async()=>{

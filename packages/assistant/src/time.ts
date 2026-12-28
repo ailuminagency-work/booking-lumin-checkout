@@ -28,7 +28,17 @@ function wallClock(zone:string){
 }
 /** The one instant at which this business's clock shows `local`, or null if there is none or there are two. */
 export function toInstant(local:string,zone:string):string|null{
-  if(!LOCAL_DATE_TIME.test(local)||!CalendarDate.safeParse(local.slice(0,10)).success)return null;
+  if(!LOCAL_DATE_TIME.test(local))return null;
+  const key=local+zone,known=moments.get(key);
+  if(known!==undefined)return known;
+  // A card about hours asks for the same moments for every service of a business, and a time zone is slow to ask.
+  if(moments.size>19999)moments.clear();
+  const instant=CalendarDate.safeParse(local.slice(0,10)).success?momentOf(local,zone):null;
+  moments.set(key,instant);
+  return instant;
+}
+const moments=new Map<string,string|null>();
+function momentOf(local:string,zone:string):string|null{
   const wall=wallClock(zone),nominal=Date.parse(local+':00Z'),matches=new Set<number>();
   for(const hours of [-36,0,36]){
     const sample=nominal+hours*3600000;

@@ -12,7 +12,7 @@ import {percentLabel,priceLabel} from '../money';
 import type {BusinessView} from '../state';
 import {durationLabel,instantLabel,pause} from '../time';
 import {StaleProposal,type Json} from '../types';
-import {fitsItsHours,startsLost} from './schedule';
+import {fitsItsHours,startsTold,stillSo,type StartsTold} from './schedule';
 
 /** Services, units (cars, boats, crews, bays, equipment) and categories: how they read, what the server allows, and their commands. */
 
@@ -366,6 +366,7 @@ type Links=Partial<Pick<InventoryService,'locationId'|'resourceId'|'categoryId'>
 type Fields=Links&Partial<Pick<InventoryService,'mode'|'active'|'capacity'|'durationMinutes'|'turnaroundMinutes'>>&{rental?:object|null};
 /** What decides at which times a service can start. */
 const TIMING=['durationMinutes','turnaroundMinutes','rental','active','resourceId','categoryId'] as const;
+type Parts={twins?:number;frozen?:boolean;starts?:StartsTold;rest:object};
 /** The three kinds differ in their words and rules. How they are shown, compared, foreseen and saved is the same. */
 function catalogKind<T extends Item>(spec:{
   action:'service'|'resource'|'category';object:'service'|'unit'|'category';list:'services'|'resources'|'categories';command:z.ZodType;
@@ -420,9 +421,9 @@ function catalogKind<T extends Item>(spec:{
     // The bookings that a warning was about may be over by now. One that has come in since has to be on the card. And one more of
     // the same thing means that somebody has added it by hand meanwhile, or that it was on another card.
     holds(before,after){
-      const {twins:known=Infinity,...then}=before as {twins?:number;told?:object},{twins=0,...now}=after as {twins?:number},{told,...rest}=then;
-      if(twins>known)return 'There is a '+spec.object+' like this now that was not there when the proposal was written.';
-      return same(then,now)||same({...rest,told:{...told,frozen:false}},now);
+      const [then,now]=([before,after] as {twins?:number;told?:{frozen?:boolean;starts?:StartsTold}}[]).map(({twins,told:{frozen,starts,...told}={},...rest})=>({twins,frozen,starts,rest:{...rest,told}})) as [Parts,Parts];
+      if((now.twins??0)>(then.twins??Infinity))return 'There is a '+spec.object+' like this now that was not there when the proposal was written.';
+      return same(then.rest,now.rest)&&(then.frozen===now.frozen||!now.frozen)&&(then.starts&&now.starts?stillSo(then.starts,now.starts):!then.starts===!now.starts);
     },
     async show(command,_facts,view){
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command);
@@ -485,12 +486,12 @@ export const services=catalogKind<InventoryService>({
   async told(view,before,after):Promise<Json>{
     const frozen=(await frozenBookings(view,before,after)).length>0;
     if(!after.active||!view.has('calendar')||TIMING.every(key=>same(before[key],after[key])))return {frozen};
-    // The card says which start times are lost, or that nobody can book it any more. Without hours there is nothing to say yet.
+    // The card says which start times are lost on which days, or that nobody can book it any more. Without hours there is nothing to say yet.
     const calendar=await view.calendar(),opens=[null,before.id].every(target=>calendar.schedules.some(item=>item.targetId===target));
-    if(!opens)return {frozen,fits:true,lost:{}};
+    if(!opens)return {frozen,fits:true};
     await pause();
     const then={...after,id:before.id};
-    return {frozen,fits:fitsItsHours(calendar,then),lost:startsLost(calendar,before,then)};
+    return {frozen,fits:fitsItsHours(calendar,then),starts:startsTold(calendar,calendar.inventory.services.find(item=>item.id===before.id)??before,then)};
   },
 });
 export const units=catalogKind<InventoryResource>({

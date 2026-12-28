@@ -453,14 +453,14 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 
 | # | Weight | Where | Defect | State |
 |---|---|---|---|---|
-| E1 | high | `schedule.ts` `startNotes` | New rules (cleanup, preparation, distance) take departures away on weekdays that the card does not name | OPEN |
-| E2 | high | `schedule.ts` `preview` | The row "Start times" counts services as shown that it does not show: "none", or "and 2 more services" | OPEN |
-| E3 | high | `schedule.ts` `timesAfter` | A longer service does not say what it loses on dates with special hours, a longer shortest rental says nothing | OPEN |
-| E4 | medium | `schedule.ts` `usualDays` | Special hours on one date are told as a change of every week | OPEN |
-| E5 | medium | `schedule.ts` `startNotes` | Rentals by the day: what holds for the shortest rental is said about all of them | OPEN |
-| E6 | medium | `propose_closure` | Taking out the last free unit does not say that a service cannot be booked then | OPEN |
-| E7 | medium | `propose_hours` | Three hints do harm or are refused when they are followed | OPEN |
-| E8 | medium | `schedule.ts` `daysAhead` | Special hours take the start at midnight away on the next day, unsaid | OPEN |
+| E1 | high | `schedule.ts` `startNotes` | New rules (cleanup, preparation, distance) take departures away on weekdays that the card does not name | Repaired: every weekday and date of the coming year is compared before and after. One that the row does not stand for is named, with the times it loses or gains |
+| E2 | high | `schedule.ts` `preview` | The row "Start times" counts services as shown that it does not show: "none", or "and 2 more services" | Repaired: a service only counts as shown when the row shows a change for it. All others are named below, each by its name |
+| E3 | high | `schedule.ts` `timesAfter` | A longer service does not say what it loses on dates with special hours, a longer shortest rental says nothing | Repaired: the same comparison for a changed service or unit. A rental whose shortest length changes names the pickup times that no allowed length fits any more |
+| E4 | medium | `schedule.ts` `usualDays` | Special hours on one date are told as a change of every week | Repaired: a day that only one special date touches is told as that date |
+| E5 | medium | `schedule.ts` `startNotes` | Rentals by the day: what holds for the shortest rental is said about all of them | Repaired: the row and the sentences say for which length they hold, and the card says that a rental of any length has to be back by closing time |
+| E6 | medium | `propose_closure` | Taking out the last free unit does not say that a service cannot be booked then | Repaired: closures count in the comparison, also one that only waits. The card names the service, the days and the unit that cannot take it either |
+| E7 | medium | `propose_hours` | Three hints do harm or are refused when they are followed | Repaired: each hint is tried out before it is given. Once a day stays once a day, dates that are closed are left out, and different departures are kept by the hours of each day |
+| E8 | medium | `schedule.ts` `daysAhead` | Special hours take the start at midnight away on the next day, unsaid | Repaired: the day after special hours is compared like any other |
 | F1 | medium | `left-out-lines.ts` | Left-out rows are not named when names differ only by a size, a number of people or a length of time | OPEN |
 | F2 | medium | `reference.ts` | A description with two commas counts as a row of a table | OPEN |
 | F3 | medium | `engine.ts` | After "Ask about these lines" the new cards are not compared with those lines | OPEN |
@@ -482,6 +482,10 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | H3 | medium | `guide.ts` | The page of a booking has no test invoice | OPEN |
 | H4 | low | documents | A moved file, a check outside the repository and two numbers | OPEN |
 
+- **E1 to E8:** the cards looked at samples, and each round of reviewers found another day that was no sample. Now `schedule.ts` compares all of them, and closures and the clocks count as well. 14 new tests hold what the reviewers found. `schedule-year.test.ts` plays an owner who only has the card: businesses made up at random change hours, rules, units, terms and closures, and every start time that the server then offers differently has to be on the card, and everything on the card has to be so. While it was written it found more gaps of the same sort, among them a day on which nothing is left although its weekday still has something, a unit switched off while the other one is in maintenance, and times of several days that were told as if all of them had each. 1,942 cards of 480 businesses are clean now, and breaking the code on purpose in one of eight places is noticed. The two random tests of the reviewers only report a night on which the clocks change, which is left out on purpose.
+- **An approval** used to compare one day. Now it looks at every date that the card speaks about, and at nothing else: another day can change meanwhile, and time can pass.
+- **Speed:** a card for 100 services, 40 boats and 99 special dates, open day and night, takes 1.5 seconds instead of 9, its approval 0.02, and nothing else waits longer than 0.06 seconds.
+
 - **Remaining blockers.** None of them is work on the assistant. Each needs somebody who may decide it:
 
 | Blocker | Kind | What it needs |
@@ -493,4 +497,4 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | `BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS` on the hosted servers | operator | The networks of the proxy in front of them. Without it the production build stops |
 | Emails and texts have never left for a real person | authorization | Accounts, registered senders and the approval in GOVERNANCE.md |
 | Real payments, and forms that take real bookings on a website | product, release | Outside this assignment. The assistant says what holds |
-- **Next exact action:** repair the third round. For E, compare every day of the next year before and after instead of samples. Then the final checks and the report.
+- **Next exact action:** repair F, G and H of the third round. Then one short look at what is new, the final checks and the report.

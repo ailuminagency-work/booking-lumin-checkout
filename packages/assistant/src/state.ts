@@ -128,7 +128,7 @@ export function plannedView(real:BusinessView,steps:readonly PlannedStep[],kinds
   const calendar=async(date?:string|null,days?:1|7)=>{
     const value=await real.calendar(date,days),key=date+':'+days,kept=calendars.get(key);
     if(kept?.of===value)return kept.then;
-    const then=fold(fold(Promise.resolve(value.inventory),'inventory').then(inventory=>({...value,inventory})),'calendar');
+    const then=fold(fold(Promise.resolve(value.inventory),'inventory').then(inventory=>inventory===value.inventory?value:{...value,inventory}),'calendar');
     calendars.set(key,{of:value,then});
     return then;
   };
