@@ -55,7 +55,7 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Files inspected:** AGENTS.md, CLAUDE.md, FRONTEND_CONTRACT.md, docs/WORKSPACE_FEATURES.md, docs/PORTAL_REGISTRY.md, docs/RELEASE_LEDGER.md, docs/ASSISTANT*.md, docs/BOOKING_FORM_V5.md, docs/JOURNEY_ARRANGEMENTS.md, docs/JOURNEY_PROCESSOR_ACCEPTANCE.md, `packages/assistant`, the assistant files of `apps/api` and `apps/portal`.
 - **Files modified:** this ledger.
 - **Acceptance:** exact revision known, others' changes kept, order of work written down.
-- **Known limitation:** the hosted staging API runs an older revision, and its database lacks the assistant's migrations (0177, 0178), see RELEASE_LEDGER.md. So nothing in this ledger is hosted evidence unless it says so.
+- **Known limitation:** the hosted staging environment runs the starting revision `c7b70648` (last deployment on GitHub's list: 2026-12-28, 04:13 UTC, and REL-04 in RELEASE_LEDGER.md for the API), and its database has the migrations through 0184 (REL-02). Nothing of this assignment is deployed there. It adds no migration. So nothing in this ledger is hosted evidence unless it says so.
 
 ## AI-01 Platform knowledge
 
@@ -245,7 +245,7 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | Pictures | One JPEG or WebP of up to 230 kB with a question, checked before it is sent | offline |
 
 - **Files modified:** `packages/assistant/src/model.ts` (`check`, `trouble`), `history.ts` (`unreasoned`), `arrange.ts` (exports its schema), `testing/provider.ts` (new: a stand-in at the edge of the network that refuses what the documentation of the provider says is refused); `apps/api/src/assistant-service.ts`, `assistant-composition.ts`, `assistant-provider.test.ts` (new), `assistant.integration.ts` (the real client in front of the stand-in for all seven kinds of business); `scripts/assistant-eval.mts` (looks for free before it asks for money); docs/ASSISTANT.md.
-- **Dependencies:** none for this. The hosted part needs a key, its owner's word that it may cost money, and a staging server with this revision and the migrations 0177 to 0184.
+- **Dependencies:** none for this. The hosted part needs a key, its owner's word that it may cost money, and a staging server with this revision. Its database already has the migrations through 0184 (REL-02 in RELEASE_LEDGER.md).
 - **Test commands:** `npm test --workspace=@lumin/assistant -- model history`, `npm test --workspace=@lumin/api -- assistant`, `assistant.integration.ts` and `assistant-store.integration.ts` on a disposable PostgreSQL.
 - **Test results:** offline: assistant 1,536, API (assistant, messages, forms, HTTP) 227, workflow 427, contracts 654, client 57, all pass, types clean. PostgreSQL: seven kinds of business, more than 800 requests through the real client, none that the stand-in refuses. Before the repair it refused the first request after every question with a file.
 - **Evidence by category:** offline implementation verified: yes. Simulated provider verified: yes. Real hosted model verified: no. Real hosted model: blocked by the missing key.
@@ -408,4 +408,40 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 
   Smaller ones, repaired as well: a list that would leave no room for the question is cut between two lines, "Tent" with a count twice in one list is refused, and the hint after a copy of a tour names the package dates.
 - **How:** every row has a test that failed before. 8 and 14 are also checked in Chromium (stories `pictures` and `comfort`).
-- **Next exact action:** have the repairs attacked once more by reviewers who did not write them, then the final checks and the report.
+- **Second round:** four reviewers who had written none of it attacked the repairs and compared the directive with what is there. What they could not break: 7,000 days of start times, 1,300 changed price lists, 33 random runs with reloads, the registry, the approvals, the pictures. What they found, all reproduced:
+
+| # | Weight | Where | Defect | State |
+|---|---|---|---|---|
+| A1 | high | `schedule.ts` `preview` | The card shows start times of one date only. Departures that are lost on another weekday or date are not named | OPEN |
+| A2 | high | `schedule.ts` `offersAfter` | With five or more services, one whose start times change can be missing from the card | OPEN |
+| A3 | medium | `check_availability` | A rental by the day "does not start on Saturdays", although a longer one can | OPEN |
+| A4 | medium | `check_availability` | An untrue reason when only the cleaning after a trip passes midnight | OPEN |
+| A5 | medium | `schedule.ts` `alongWith` | The hint that keeps the present hours of a service drops its special dates | OPEN |
+| A6 | medium | `schedule.ts` `clockNights` | When the clocks go back a late trip can also be booked at midnight of the next day, unsaid. The notes stop after five services | OPEN |
+| A7 | medium | `propose_package_dates` | Taking package dates away makes two trips on one boat overlap, unsaid | OPEN |
+| A8 | low | `schedule.ts` `overlapping` | A season that is over, or seasons that share one day, are still said to overlap | OPEN |
+| B1 | medium | `reference.ts` | Durations and guests in words of other languages are called made up | OPEN |
+| B2 | medium | `business.ts` `bookingsStep` | A form that only takes quote requests waits for support, a price or an address as if it took bookings | OPEN |
+| B3 | medium | `reference.ts` `withCells` | A cell that begins with a space, or a single inch mark, switches the reading of CSV rows off | OPEN |
+| B4 | medium | `reference.ts` | Swapped values of names that differ by one digit ("2 bedroom", "3 bedroom") are not noticed | OPEN |
+| B5 | medium | `reference.ts` | Made-up opening hours and rental lengths are confirmed by any small number | OPEN |
+| B6 | medium | `catalog.ts` `propose_new_units` | The same unit at two places is refused as a double | OPEN |
+| B7 | low | `AssistantFiles.tsx` | Lines of a file that the page puts into the question count as words of the owner | OPEN |
+| B8 | low | `business.ts` | The checklist reads every enabled form each time | OPEN |
+| C1 | high | `catalog-files.ts` | Left-out rows are not named when names differ by one letter or digit, share their words, are Chinese or Hindi, or stand in a heading | OPEN |
+| C2 | high | `AssistantChat.tsx` | Corrected words go with one part, all later parts go with the old ones | OPEN |
+| C3 | medium | `AssistantChat.tsx` | A part that is read while the page is reloaded is sent again | OPEN |
+| C4 | medium | `ConnectedAssistant.tsx` | "New conversation" throws chosen files and pictures away without a word | OPEN |
+| C5 | medium | `AssistantFiles.tsx` | A file that is not chosen again after a reload is forgotten, and short files are sent twice | OPEN |
+| C6 | medium | `AssistantChat.tsx` | The question field takes the focus while the owner types elsewhere | OPEN |
+| C7 | medium | `AssistantChat.tsx` | With long words the next part never goes, and the page does not say why | OPEN |
+| C8 | low | `assistant-dock.css` | On a phone in landscape the panel covers the menu button | OPEN |
+| D1 | high | docs, this ledger | The production owner profile forbids the assistant: with both switched on the API does not start. No document of the assistant says so | OPEN |
+| D2 | medium | `capabilities.ts`, `guide.ts`, `prompt.ts` | "Nobody can book on the website", also where test bookings work | OPEN |
+| D3 | medium | `guide.ts` | One topic denies the seasonal price that another one explains | OPEN |
+| D4 | low | `assistant-place.ts` | On Availability and in Media the assistant does not learn what is selected | OPEN |
+| D5 | low | this ledger | The hosted staging database is said to lack migrations it has | OPEN |
+| D6 | low | this ledger | AI-05 does not say why file contents are not reused | OPEN |
+| D7 | low | this ledger | AI-11 counts 41 tools instead of 45 | OPEN |
+
+- **Next exact action:** repair them in this order, each with a test that fails before, then the final checks and the report.
