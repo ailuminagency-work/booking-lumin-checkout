@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {formatMoney} from '@lumin/contracts';
 import {body,link,heading,shown} from './wave8-browser-host.mts';
 
 // Fixture businesses are in Aruba (UTC-04 all year), browser timezone is UTC.
@@ -53,9 +54,35 @@ export async function checkDetail(page,item,status){
   for(const expected of [item.contact.name,item.contact.email,item.contact.phone,item.site.service.name,'Succeeded','Activity',
     (item.quote.due/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})])
     assert.ok(content.includes(expected),'Detail missing '+expected);
-  await detail.locator('summary').click();
+  const references=detail.getByText('Payment and Journey references',{exact:true});
+  await references.click();
   for(const id of [item.paymentId,item.quote.id,item.site.initial.activeVersionId])await shown(detail,id);
-  await detail.locator('summary').click();
+  await references.click();
+}
+
+export async function checkReceipt(page,item){
+  const detail=body(page),title=detail.getByText('Receipts and confirmations',{exact:true});
+  await title.click();
+  await shown(detail,'Simulated payment');
+  const [file]=await Promise.all([
+    page.waitForEvent('download',{timeout:8000}),
+    detail.getByRole('button',{name:'Download test receipt',exact:true}).click(),
+  ]);
+  assert.equal(file.suggestedFilename(),'booking-test-receipt-'+item.id+'.txt');
+  const chunks=[];
+  for await(const chunk of await file.createReadStream())chunks.push(chunk);
+  const receipt=Buffer.concat(chunks).toString('utf8');
+  for(const line of ['BOOKING TEST RECEIPT','STAGING / SIMULATED PAYMENT','Booking ID: '+item.id,
+    'Recorded simulated payment: '+formatMoney({amount:item.quote.due,currency:'USD'})])
+    assert.ok(receipt.split('\n').includes(line),'Receipt missing '+line);
+  for(const privateValue of [item.contact.email,item.contact.phone])assert.ok(!receipt.includes(privateValue));
+  await detail.getByRole('button',{name:'Refresh confirmation receipts',exact:true}).click();
+  const table=detail.getByRole('table',{name:'Recorded confirmation receipts for this booking',exact:true});
+  await table.waitFor();
+  assert.equal(await table.getByText('No successful-send receipt recorded',{exact:true}).count(),2);
+  await detail.getByRole('button',{name:'Refresh recorded-send history',exact:true}).click();
+  await shown(detail,'No successful-send receipt history is recorded for this booking.');
+  await title.click();
 }
 
 export async function projections(page,item,state){

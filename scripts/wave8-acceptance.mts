@@ -26,6 +26,10 @@ import {withWaveOneDatabase} from './wave1-postgres.mjs';
 
 import {createOwnerOperationsApi} from '../apps/api/src/owner-operations';
 import {createOwnerBookingDetailReader} from '../apps/api/src/owner-bookings';
+import {createOwnerBookingPaymentSummaryReader} from '../apps/api/src/owner-booking-payment-summary';
+import {createOwnerBookingTestReceiptReader} from '../apps/api/src/owner-booking-test-receipt';
+import {createConfirmationReceiptStatusReader} from '../apps/api/src/confirmation-receipt-status';
+import {createConfirmationReceiptHistoryReader} from '../apps/api/src/confirmation-receipt-history';
 import {createWebsiteHost,syntheticSites} from './wave6-host.mts';
 import {createRuntimeApi} from '../apps/api/src/customer-runtime';
 import {openPaymentFixture} from './wave7-provider.mts';
@@ -106,6 +110,10 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       tenantProfile:createTenantProfileReader(pool),notificationAuthoring:true,notificationPlannerConfig:createNotificationPlannerConfigApi(pool),
       operatingSettings:createOperatingSettingsApi(pool),ownerInventory:createOwnerInventoryApi(pool),ownerCalendar:calendar,
       ownerJourney:createOwnerJourneyApi(pool,checkoutOrigin),website,ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool),
+      ownerBookingPaymentSummary:createOwnerBookingPaymentSummaryReader(pool),
+      ownerBookingTestReceipt:createOwnerBookingTestReceiptReader(pool),
+      confirmationReceiptStatus:createConfirmationReceiptStatusReader(pool),
+      confirmationReceiptHistory:createConfirmationReceiptHistoryReader(pool),
       ownerBookingDetail:createOwnerBookingDetailReader(pool),ownerOperations:createOwnerOperationsApi(pool)};
     // Different businesses each use their own local server and synthetic
     // identity. All tabs of an owner hit the same listener and the same DB.

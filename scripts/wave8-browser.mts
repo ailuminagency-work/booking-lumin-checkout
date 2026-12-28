@@ -3,7 +3,7 @@ import {wallMinute} from '../apps/portal/src/connected/calendar-time';
 import {formatMoney} from '@lumin/contracts';
 import {alertContrast,body,button,dialog,field,heading,keyboard,link,nav,ownerBrowser,shown} from './wave8-browser-host.mts';
 import {contacts} from './wave8-contacts.mts';
-import {checkDetail,projections,record} from './wave8-reconciliation.mts';
+import {checkDetail,checkReceipt,projections,record} from './wave8-reconciliation.mts';
 import {rentalStory} from './wave8-rental.mts';
 
 const saved='Saved and verified.';
@@ -43,6 +43,8 @@ async function detailing(test,harness){
   await field(list,'Search bookings').fill(detail.contact.email);
   await keyboard(page,link(list,detail.reference));
   await checkDetail(page,detail,'Confirmed · Upcoming');
+  await checkReceipt(page,detail);
+  check('Downloaded the simulated payment receipt and verified no email or SMS send receipt or history.');
   assert.match(await body(page).innerText(),/Paint Protection/);
   await inspect('detailing-booking');
   await keyboard(page,button(page,'Add note'));
@@ -224,7 +226,8 @@ async function paymentReconciliation(test,harness){
   await shown(page,'1 of 2 payment records');
   const open=page.getByRole('link',{name:'Open payment information for '+rental.reference,exact:true});
   await keyboard(page,open);
-  await heading(page,'Payment details');
+  await page.getByRole('heading',{name:'Payment details',level:2,exact:true}).waitFor();
+  assert.equal(new URL(page.url()).pathname,'/payments/'+rental.paymentId);
   await page.getByText(/Matches recorded booking total plus deposit.*does not establish settlement/).waitFor();
   const pairs=page.getByRole('region',{name:'Reconciliation'});
   await shown(pairs,formatMoney(record.pricing.deposit,'en-US','code'));
@@ -378,7 +381,9 @@ async function journeyInstallation(test,harness,site,allowlisted){
     check('Browser downloaded the applied design, reset it and restored the file through the reviewed import.');
     await page.reload();
     await heading(page,'Booking Journey Composer');
-    await button(page,'Website & installation').click();
+    const reopened=new URL(page.url()).searchParams;
+    assert.equal(reopened.get('view'),'website');
+    assert.equal(reopened.get('service'),site.service.id);
     await preview.waitFor();
     await root.locator('.journey-look summary').first().click();
     await root.getByRole('button',{name:/Month/}).and(root.locator('[aria-pressed=true]')).waitFor();

@@ -5,7 +5,8 @@ import {OwnerOperations,MovePreview} from '@lumin/contracts';
 import {BookingRequest,BookingState,WebsiteSession,JourneyDocument,SaveJourney} from '@lumin/workflow';
 
 const endpoint='/api/owner-operations';
-const widths=[320,390,768,1280,1920];
+const widths=[320,390,768,1280,1920,5120];
+const viewports=widths.map(width=>({width,height:width===5120?1440:width<768?780:960}));
 const saved='Saved and verified.';
 export const button=(root,name)=>root.getByRole('button',{name,exact:true});
 export const link=(root,name)=>root.getByRole('link',{name,exact:true});
@@ -148,8 +149,9 @@ export async function ownerBrowser(harness,site,run){
   const inspect=async id=>{
     const initial=page.viewportSize();
     for(const value of await page.evaluate(()=>[location.href,document.body.innerText,JSON.stringify(localStorage),JSON.stringify(sessionStorage)]))safe(value);
-    for(const width of widths){
-      await page.setViewportSize({width,height:width<768?780:960});
+    for(const {width,height} of viewports){
+      await page.setViewportSize({width,height});
+      assert.deepEqual(await page.evaluate(()=>[window.innerWidth,window.innerHeight]),[width,height]);
       const problems=await page.evaluate(async()=>{
         await document.fonts.ready;
         await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
@@ -164,7 +166,7 @@ export async function ownerBrowser(harness,site,run){
       if(width===320||width===1280)await page.screenshot({path:join(report,id+'-'+width+'.png'),animations:'disabled',fullPage:true});
       assert.deepEqual(problems,[],id+' at '+width+' '+JSON.stringify(problems));
     }
-    proof.layouts.push({id,widths});
+    proof.layouts.push({id,widths,viewports});
     await page.setViewportSize(initial);
   };
   const save=async(label,action,keys=false)=>{
