@@ -1,6 +1,6 @@
 import { Component, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { readPublicRuntimeConfig, readWebsiteSession } from '@lumin/runtime-client';
+import { readPublicRuntimeConfig, readWebsiteSession, WEBSITE_PREVIEW_TIMEOUT_MS } from '@lumin/runtime-client';
 import { WebsiteOrigin, type SiteVariant, type WebsiteSession } from '@lumin/workflow';
 import { AdaptedJourney } from '@lumin/flow-ui';
 import css from '@lumin/flow-ui/src/adapted-journey.css?inline';
@@ -46,14 +46,22 @@ class PreviewBoundary extends Component<{children: ReactNode; retry: () => void}
 type PreviewProps={siteId:string;appearance:JourneyAppearance;onVerified?:(versionId:string)=>void};
 function Reader({siteId, api, retry,appearance,onVerified}:PreviewProps & {api:string; retry:()=>void}) {
   const [session, setSession] = useState<WebsiteSession | 'failed'>();
+  const [waiting, setWaiting] = useState(false);
   const [variant, change] = useState<SiteVariant>('READY');
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
+    // Keep one read in flight when the staging server is starting. Never
+    // advance to booking until the existing site and contract checks pass.
+    const slow = window.setTimeout(() => setWaiting(true), 12_000);
     const timeout = window.setTimeout(() => {
       controller.abort();
       setSession('failed');
-    }, 12000);
+    }, WEBSITE_PREVIEW_TIMEOUT_MS);
+    const clearTimers = () => {
+      window.clearTimeout(slow);
+      window.clearTimeout(timeout);
+    };
     const transport: typeof fetch = (input, init) => fetch(input, {
       ...init, credentials: 'omit', referrerPolicy: 'no-referrer', signal,
     });
@@ -67,9 +75,9 @@ function Reader({siteId, api, retry,appearance,onVerified}:PreviewProps & {api:s
       setSession(value);
     }).catch(() => {
       if (!signal.aborted) setSession('failed');
-    }).finally(() => window.clearTimeout(timeout));
+    }).finally(clearTimers);
     return () => {
-      window.clearTimeout(timeout);
+      clearTimers();
       controller.abort();
     };
   }, [api, siteId]);
@@ -77,7 +85,9 @@ function Reader({siteId, api, retry,appearance,onVerified}:PreviewProps & {api:s
     if(session&&session!=='failed')onVerified?.(session.versionId);
   },[session,onVerified]);
   if (session === 'failed') return <Notice retry={retry}/>;
-  if (!session) return <div className="journey-start" role="status">Checking the staging preview…</div>;
+  if (!session) return <div className="journey-start" role="status">
+    {waiting ? 'Still checking the staging preview. This can take up to a minute. No booking or payment has been made.' : 'Checking the staging preview…'}
+  </div>;
   return <AdaptedJourney appearance={appearance} contract={session.contract} versionId={session.versionId} profile={session.profile}
     variant={variant} onVariantChange={change}/>;
 }

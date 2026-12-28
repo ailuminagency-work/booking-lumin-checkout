@@ -1,13 +1,17 @@
 import {JourneySession,JourneySessionRequest} from '@lumin/workflow';
 import {WebsiteSession} from '@lumin/workflow';
 
+// The public staging preview may have to wait for the API process to start.
+// This budget applies only to that single presentation read.
+export const WEBSITE_PREVIEW_TIMEOUT_MS = 60_000;
+
 /** Public presentation only. No secrets, owner session, payment or booking methods. */
 export async function readWebsiteSession(apiOrigin:string,siteId:string,transport:typeof fetch=fetch){
   const key=WebsiteSession.shape.siteId.parse(siteId);
   if(!URL.canParse(apiOrigin)||new URL(apiOrigin).origin!==apiOrigin||
      (!apiOrigin.startsWith('https://')&&!/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(apiOrigin)))
     throw new Error('Unavailable');
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),WEBSITE_PREVIEW_TIMEOUT_MS);
   try{
     const response=await transport(apiOrigin+'/api/website-session',{
       method:'POST',headers:{'Content-Type':'text/plain'},credentials:'omit',cache:'no-store',

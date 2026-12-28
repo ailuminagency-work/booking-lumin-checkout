@@ -78,6 +78,21 @@ it.each([
   expect(shadow().querySelector('.journey-surface')).toBeTruthy();
 });
 
+it('lets a slow preview finish with one read and no booking or payment attempts', async () => {
+  vi.useFakeTimers();
+  const transport = vi.fn().mockImplementation(() =>
+    new Promise<Response>(done => setTimeout(() => done(response()), 53000)));
+  vi.stubGlobal('fetch', transport);
+  await show();
+  await act(async () => { await vi.advanceTimersByTimeAsync(12001); });
+  expect(shadow().querySelector('[role=status]')?.textContent).toContain('Still checking');
+  expect(shadow().querySelector('.journey-surface')).toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(41000); });
+  expect(shadow().querySelector('.journey-surface')?.getAttribute('data-version')).toBe(session.versionId);
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(transport.mock.calls[0]![0]).toBe('https://api.example.test/api/website-session');
+});
+
 it('bounds nonresponsive reads and ignores late data after remount', async () => {
   vi.useFakeTimers();
   let resolve!: (r: Response) => void;
@@ -86,7 +101,7 @@ it('bounds nonresponsive reads and ignores late data after remount', async () =>
   await show();
   const first = dispose;
   expect(shadow().querySelector('[role=status]')).toBeTruthy();
-  await act(async () => { await vi.advanceTimersByTimeAsync(12001); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(60001); });
   expect(shadow().querySelector('[role=alert]')).toBeTruthy();
   await show();
   await act(async () => {
