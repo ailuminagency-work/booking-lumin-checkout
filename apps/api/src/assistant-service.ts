@@ -1,11 +1,11 @@
 import {createHash} from 'node:crypto';
 import type {
-  AssistantArea,AssistantCapability,AssistantConversationChanged,AssistantConversations,AssistantDecision,AssistantEvent,AssistantNotes,
+  AssistantArea,AssistantCapabilities,AssistantCapability,AssistantConversationChanged,AssistantConversations,AssistantDecision,AssistantEvent,AssistantNotes,
   AssistantOverview,AssistantProposals,AssistantProposalView,AssistantSettings,AssistantSetup,AssistantTranscript,AssistantTurnState,ChangeAssistantConversation,
   ChangeAssistantNote,DecideAssistantProposal,OutboundMessage,OutboundMessages,SaveAssistantSettings,StartAssistantTurn,
 } from '@lumin/contracts';
 import {
-  BUSINESS_WORDS,instantLabel,leastUnits,localDate,modelTools,realView,runTurn,setupSteps,SYSTEM_PROMPT,TURN_LIMITS,
+  BUSINESS_WORDS,capabilitiesHere,checkedPlace,instantLabel,leastUnits,localDate,modelTools,realView,runTurn,setupSteps,SYSTEM_PROMPT,TURN_LIMITS,
   text,type AreaModule,type AssistantModel,type Block,type Kinds,type StoredMessage,type TurnInterruption,type TurnOutcome,
 } from '@lumin/assistant';
 import {decodeImage} from './owner-media';
@@ -239,6 +239,12 @@ export function createAssistantService(options:AssistantServiceOptions){
         connections:{model:!model?'not_connected':model.kind==='simulated'?'simulated':'connected',...(messaging?.status()??{email:'not_connected',sms:'not_connected'})},
       };
     },
+    /** What it can do for each part of the product here. Only the owner of the business gets an answer. */
+    async capabilities(actor:string,tenant:string):Promise<AssistantCapabilities>{
+      await records(actor,tenant).verify();
+      const sending=Object.values(messaging?.status()??{});
+      return {tenantId:tenant,domains:capabilitiesHere(hasBusiness?tools:[],sending.includes('connected')?'connected':sending.includes('simulated')?'simulated':'not_connected')};
+    },
     async setup(actor:string,tenant:string):Promise<AssistantSetup>{
       const port=records(actor,tenant).port();
       return {tenantId:tenant,checkedAt:now().toISOString(),steps:await setupSteps(realView(port),{
@@ -254,7 +260,7 @@ export function createAssistantService(options:AssistantServiceOptions){
     /** Stores the question and answers it in the background. The answer goes on when the browser leaves. */
     async start(actor:string,tenant:string,input:StartAssistantTurn):Promise<AssistantTurnState>{
       if(!model||!hasBusiness)throw new AssistantRefused('NOT_CONNECTED');
-      const {catalogSource,...question}=input;
+      const {catalogSource,place,...question}=input;
       if(catalogSource){
         if(input.mode!=='act'||input.input.kind!=='message')throw new FlowError('INVALID_REQUEST');
         if(model.kind!=='claude'||!capabilities().some(c=>c.area==='catalog'&&c.change))throw new AssistantRefused('NOT_CONNECTED');
@@ -265,7 +271,8 @@ export function createAssistantService(options:AssistantServiceOptions){
       const own=records(actor,tenant),time=now();
       starting++;
       try{
-        const {business,view,run}=await own.start(question,{limits,promptVersion,context:({name,timezone,currency,type},settings)=>({
+        const where=await checkedPlace(readOnly(own.port()),place);
+        const {business,view,run}=await own.start(question,{limits,promptVersion,context:({name,timezone,currency,type},settings)=>({place:where,
           now:instantLabel(time,timezone),date:localDate(time,timezone),mode:input.mode,business:{name,timezone,currency,kind:type&&BUSINESS_WORDS[type]},assistant:settings})});
         if(run){
           const feed=new Feed(structuredClone(view)),controller=new AbortController(),key=liveKey(actor,tenant,run.turnId);

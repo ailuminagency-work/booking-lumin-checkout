@@ -1,5 +1,5 @@
 import {
-  ASSISTANT_RISK,AssistantConversationChanged,AssistantConversations,AssistantDecision,AssistantEvent,AssistantNotes,AssistantOverview,AssistantProposals,AssistantProposalView,
+  ASSISTANT_RISK,AssistantCapabilities,AssistantConversationChanged,AssistantConversations,AssistantDecision,AssistantEvent,AssistantNotes,AssistantOverview,AssistantProposals,AssistantProposalView,
   AssistantRefusal,AssistantSettings,AssistantSetup,AssistantTranscript,AssistantTurnState,OutboundMessage,OutboundMessages,receiptMessage,StartAssistantTurn,
   type AssistantConversation,type AssistantNote,type AssistantProposal,type AssistantTurn,type SaveAssistantSettings,
 } from '@lumin/contracts';
@@ -252,6 +252,8 @@ export function createAssistantClient(origin:string|undefined,transport:typeof f
     /** Status, settings, usage and what the assistant can do. Cheap, load it again after every answer and decision. */
     overview:(tenant:string,signal?:AbortSignal)=>call(AssistantOverview,'',tenant,{},undefined,signal),
     /** The setup checklist. Looks at the whole business, so load it after the chat is usable. */
+    /** What it can do for each part of the product here, and questions to begin with. It does not change while the owner is signed in, so once is enough. */
+    capabilities:(tenant:string,signal?:AbortSignal)=>call(AssistantCapabilities,'/capabilities',tenant,{},undefined,signal),
     setup:(tenant:string,signal?:AbortSignal)=>call(AssistantSetup,'/setup',tenant,{},undefined,signal),
     /** Pass the settings from the overview with the changed fields. `STALE`: somebody else has changed them, load them again. */
     saveSettings:(tenant:string,settings:Omit<SaveAssistantSettings,'idempotencyKey'>)=>{

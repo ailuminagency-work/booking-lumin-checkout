@@ -24,7 +24,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-06 | P0/P1 | Booking Journey suggestions | NOT STARTED | EXTEND |
 | AI-07 | P1 | Booking Form V5 | NOT STARTED | EXTEND |
 | AI-08 | P1 | Travel and packages | NOT STARTED | FIX, EXTEND |
-| AI-09 | P1 | Capability registry | NOT STARTED | EXTEND |
+| AI-09 | P1 | Capability registry | PASS | EXTEND |
 | AI-10 | P1 | Website connection | NOT STARTED | KEEP |
 | AI-11 | P0 | Provider readiness | NOT STARTED | KEEP |
 | AI-12 | P1 | Payments, communications, documents | NOT STARTED | KEEP |
@@ -69,4 +69,18 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test result:** 151 of 151 pass, offline.
 - **Evidence:** the test compares the guide's menu with `Layout.tsx`, its limits with the contracts, and its statements about designs and pictures with the sentences of the pages themselves.
 - **Known limitation:** the texts describe the connected Portal of this revision. A new screen has to be added here, and the test fails when the menu grows without it.
+- **Git revision:** `3a62d9c`.
 - **Next exact action:** AI-09.
+
+## AI-09 Capability registry
+
+- **Status:** PASS
+- **Existing implementation:** `AssistantOverview.capabilities` says for ten technical areas whether the assistant can read or change. It stays as it is.
+- **Verified gap:** nothing said for each part of the product what is looked up, prepared and changed, through which owner function and switch, on which page, how real it is, what is impossible, and what happens when something fails.
+- **Files modified:** `packages/assistant/src/capabilities.ts` (20 parts in one table), `areas/guide.ts` (topic `what_works_today` comes from it), `packages/contracts/src/assistant.ts` (`AssistantDomain`, `AssistantCapabilities`), `apps/api/src/assistant-service.ts` and `assistant-http.ts` (`GET /api/assistant/capabilities`), `packages/runtime-client/src/assistant.ts` (`capabilities`), the sample data, the table in ASSISTANT.md.
+- **Dependencies:** none. AI-02 uses it. Every new tool and kind has to be entered, or its test fails.
+- **Acceptance:** every tool and every kind of change is in it, every named owner function, switch and page exists, nothing is called real that is a test, a deployment without a switch says so, and only the owner of the business gets an answer.
+- **Test commands:** `npm test --workspace=@lumin/assistant -- src/capabilities.test.ts`, `npm test --workspace=@lumin/api -- assistant-http assistant-configuration`
+- **Test results:** 29 of 29, 31 of 31 and 22 of 22 pass, offline.
+- **Known limitation:** it describes the deployment, not the single business. What one business has set up is in the checklist.
+- **Next exact action:** AI-02.

@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS as LIMIT} from '@lumin/contracts';
+import {todayLines} from '../capabilities';
 import type {AreaModule} from '../kinds';
 import {defineTool} from '../types';
 import {WAY_OUT} from './business';
@@ -38,6 +39,12 @@ export const GUIDE={
 - "Operator AI": this chat on a page of its own, with your settings, your notes, the decisions and the sent messages.
 An owner sees only what is switched on for the business. A page that says "This section is not available yet." is not finished. Nothing can be done there.
 The owner can do nearly everything in the Portal that you can prepare. Writing to customers and reminders are possible only with you.`,
+  },
+  what_works_today:{
+    title:'What is real today, what is only a test, what only the owner can do, and what does not exist',
+    portal:[],
+    text:`Say it plainly when something is only a test. What is switched on for this business is in get_setup_checklist.
+${todayLines()}`,
   },
   first_steps:{
     title:'Setting up a business: the right order, and what each of the seven kinds of business needs',

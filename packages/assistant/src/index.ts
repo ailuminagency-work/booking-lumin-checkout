@@ -25,4 +25,8 @@ export {general} from './areas/general';
 export {defineKind} from './kinds';
 export {BUSINESS_WORDS,setupSteps} from './areas/business';
 export {AREAS} from './areas';
+export {CAPABILITIES,capabilitiesHere} from './capabilities';
+export type {Capability} from './capabilities';
+export {checkedPlace} from './place';
+export type {CheckedPlace} from './place';
 export {createSimulatedModel,DEMO_QUESTIONS} from './simulated';

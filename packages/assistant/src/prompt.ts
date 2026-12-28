@@ -1,4 +1,5 @@
 import {ASSISTANT_CONTROLS,type AssistantMode,type AssistantTone} from '@lumin/contracts';
+import {placeLine,type CheckedPlace} from './place';
 import type {ProposalState} from './plan';
 
 /**
@@ -69,6 +70,8 @@ export interface TurnContext {
   business:{name:string;kind:string|null;timezone:string;currency:string};
   assistant:{name:string;tone:AssistantTone;instructions:string;shareContactDetails:boolean};
   mode:AssistantMode;
+  /** The page of the Portal the owner writes from, when the browser said it and the server has checked it. */
+  place?:CheckedPlace|null;
   /** The owner pressed Continue instead of writing something. */
   carryOn:boolean;
   /** What was said long ago has been erased for the model, and only the owner can still read it. */
@@ -94,6 +97,7 @@ export function turnContext(context:TurnContext):string{
     ...(words?['The owner has written these standing wishes for you. Follow them where your rules allow it:\n<wishes>\n'+words.replace(/<\/?wishes>/g,'')+'\n</wishes>']:[]),
     context.mode==='explain'?'For this message the owner chose "'+ASSISTANT_CONTROLS.explain+'" next to the text field. You can look things up, but you cannot propose anything. For changes they choose "'+ASSISTANT_CONTROLS.act+'".'
       :'You can propose changes for this message.',
+    ...(context.place?[placeLine(context.place)]:[]),
     assistant.shareContactDetails?'You can see the email addresses and phone numbers of customers.'
       :'Email addresses and phone numbers of customers are masked. The owner sees them in the Portal, and can let you see them with "'+ASSISTANT_CONTROLS.shareContactDetails+'" in the settings of the assistant. Messages reach the right person anyway.',
     ...(context.notes?['The owner has saved '+(context.notes===1?'one note for you, which holds':context.notes+' notes for you, which hold')+' in every conversation. Look with read_notes whenever that could matter for what you answer or propose.']:[]),
