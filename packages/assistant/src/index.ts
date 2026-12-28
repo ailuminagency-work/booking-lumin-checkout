@@ -2,12 +2,12 @@
 export {alreadyWaiting,applyProposal,blockersOf,BusyBusiness,createdObjects,dependentsOf,prepareProposal,unfitWithout,waitingOf} from './plan';
 export type {AppliedProposal,PreparedProposal,ProposalCard,ProposalState,StoredStep} from './plan';
 export {canonical,same} from './changes';
-export {closing,recall,text,toolCalls,toolResult,fromServer} from './history';
+export {closing,recall,text,toolCalls,toolResult,fromServer,unreasoned} from './history';
 export type {Block,StoredMessage} from './history';
 export {leastUnits,modelTools,proposalResult,runTurn,TURN_LIMITS} from './engine';
 export type {TurnHost,TurnInterruption,TurnOutcome,TurnStep,TurnUpdate,UsageRefusal} from './engine';
 export {createClaudeModel,ModelProblem} from './model';
-export {arrange,ARRANGE_LIMITS,ARRANGE_PROMPT,scriptedChoice} from './arrange';
+export {arrange,ARRANGE_LIMITS,ARRANGE_PROMPT,ARRANGE_SCHEMA,scriptedChoice} from './arrange';
 export type {AssistantModel,ModelEvent,ModelTool,ModelUsage} from './model';
 export {kindOf,kindsOf} from './kinds';
 export type {AreaModule,Kind,Kinds} from './kinds';

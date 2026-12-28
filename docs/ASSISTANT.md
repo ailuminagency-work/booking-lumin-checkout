@@ -49,6 +49,7 @@ browser ── POST /api/assistant/decision ► assistant-approvals.ts  one tran
 browser ── POST /api/assistant/arrangement ► packages/assistant/src/arrange.ts  one small question, no tools, no conversation
 ```
 
+- What was said is only ever added to, because the provider takes reasoning back only after exactly the same words. Where something has to be left out (a file after its question, old look-ups, contacts that may not be seen any more), the reasoning after it is left out as well.
 - The answer goes on when the browser leaves, and survives in the database when a process dies. Whoever looks next closes a dead answer, and the owner can press Continue.
 - The model gets only functions that read. It drafts; code writes the card from the draft, so a card can never say something else than what will be done.
 - A proposal has 1 to 20 steps that are applied together or not at all. It stores the facts it relied on. On approval they are read again: if one has changed, the proposal is outdated and nothing happens.
@@ -80,7 +81,7 @@ Everything is off unless it is switched on, in every environment. A switch takes
 | Variable | Meaning |
 |---|---|
 | `BOOKING_LUMIN_ASSISTANT=1` | The assistant. Without the next two it can be opened but says that it is not connected. |
-| `ANTHROPIC_API_KEY`, `BOOKING_LUMIN_ASSISTANT_MODEL` | The AI account and the name of the model. It has to be a newer one: it needs messages with the role `system` inside a conversation, and thinking that adapts itself. `npm run assistant:check` tells whether it works. |
+| `ANTHROPIC_API_KEY`, `BOOKING_LUMIN_ASSISTANT_MODEL` | The AI account and the name of the model. It has to be a newer one: it needs messages with the role `system` inside a conversation, and thinking that adapts itself. Some models can only be used when the account lets the provider keep requests for 30 days, so look at the page of the model first. The server asks the provider about the key and the model when it starts, which costs nothing (`assistant_model_checked`). `npm run assistant:check` asks one real question. |
 | `BOOKING_LUMIN_ASSISTANT_SIMULATED=1` | Staging only: answers by a script |
 | `BOOKING_LUMIN_ASSISTANT_UNITS_PER_MONTH` | Limit for one business, 5,000,000 by default and at least 200,000 |
 | `BOOKING_LUMIN_ASSISTANT_UNITS_PER_DAY` | Limit for all businesses together, 100,000,000 by default and at least 200,000 |
@@ -136,7 +137,7 @@ Found while building the assistant. It knows these limits and says so, but only 
 ## Running it
 
 - `assistant_turn_finished` in the log has the outcome, the number of model calls, the units and the time of every answer. Alert on `assistant_turn_broken`, `assistant_approval_failed`, `assistant_check_failed`, `assistant_request_failed` and `assistant_model_failed`.
-- `assistant_database_not_ready` and `assistant_part_not_configured` appear once at the start and say what is missing.
+- `assistant_database_not_ready` and `assistant_part_not_configured` appear once at the start and say what is missing. `assistant_model_checked` with a `problem` means that no question can be answered: the key is not accepted, or the model cannot be used. Then the owner sees that the connection does not work, and the server looks again, at most once a minute, when somebody opens the assistant. `retires` is the day on which the provider takes the model away.
 - A restart ends running answers as interrupted. Nothing is lost, and the owner sees Continue.
 - `update lumin.assistant_profiles set sending_blocked=true where tenant_id=…` stops all messages of one business at once, also the ones that are queued.
 - `outbound_message` in the log has the outcome of every message. `sent` means that the provider accepted it. There are no delivery reports yet, so later bounces are not known.
@@ -149,8 +150,8 @@ Found while building the assistant. It knows these limits and says so, but only 
 | Command | What it proves |
 |---|---|
 | `npm test --workspace=@lumin/assistant` | Engine, every tool, every card, on businesses in memory |
-| `npm test --workspace=@lumin/api -- assistant` | Routes, streaming, storage rules, demo, sample data |
-| `npm run test:integration --workspace=@lumin/api` | On a real database: two businesses side by side, crashes, limits, and all seven kinds of business from an empty account to a cancelled booking (`assistant.integration.ts`) |
+| `npm test --workspace=@lumin/api -- assistant` | Routes, streaming, storage rules, demo, sample data. `assistant-provider.test.ts`: whole conversations through the real client of the AI provider, with a stand-in at the edge of the network (`testing/provider.ts`) that refuses whatever the provider's documentation says is refused, also reasoning that is sent again after other words |
+| `npm run test:integration --workspace=@lumin/api` | On a real database: two businesses side by side, crashes, limits, and all seven kinds of business from an empty account to a cancelled booking, through the same stand-in for the provider (`assistant.integration.ts`) |
 | `supabase/tests/assistant_tests.sql` | Nobody reaches another business, whatever the API does |
 | `npm run assistant:check` | With a real key: one question |
 | `npm run assistant:eval` | With a real key: every conversation with an owner in `assistant-cases.ts`, checked by code. Run it after every change of a prompt, a tool or the model. It costs money. |

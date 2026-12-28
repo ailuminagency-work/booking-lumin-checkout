@@ -6,7 +6,7 @@ import type {
 } from '@lumin/contracts';
 import {
   arrange,ARRANGE_LIMITS,BUSINESS_WORDS,capabilitiesHere,checkedPlace,instantLabel,leastUnits,localDate,ModelProblem,modelTools,realView,runTurn,setupSteps,SYSTEM_PROMPT,
-  TURN_LIMITS,text,type AreaModule,type AssistantModel,type Block,type Kinds,type ModelUsage,type StoredMessage,type TurnInterruption,type TurnOutcome,
+  TURN_LIMITS,text,unreasoned,type AreaModule,type AssistantModel,type Block,type Kinds,type ModelUsage,type StoredMessage,type TurnInterruption,type TurnOutcome,
 } from '@lumin/assistant';
 import {checkedArrangement,type ArrangementAnswer,type ArrangementQuestion} from '@lumin/workflow';
 import {decodeImage} from './owner-media';
@@ -161,7 +161,8 @@ export function createAssistantService(options:AssistantServiceOptions){
             reserve:amount=>own.reserve(run,amount,limits),
             record:async step=>{
               ({reply,activities}=step);units+=step.usage.units;modelCalls+=step.modelCalls;
-              await own.record(run,step);
+              // The file is not kept, so what was thought about it can never follow the same words again. The provider would refuse the next question once.
+              await own.record(run,reference?{...step,messages:step.messages.map(unreasoned)}:step);
               alive=Date.now();
             },
             proposals:()=>own.states(run),
@@ -239,9 +240,12 @@ export function createAssistantService(options:AssistantServiceOptions){
     /** A request that failed although nobody did anything wrong. The browser only hears that something went wrong. */
     failed:(route:string,error:unknown)=>report({event:'assistant_request_failed',route,error:describe(error)}),
     async overview(actor:string,tenant:string):Promise<AssistantOverview>{
-      const {business,profile,usage,dayIsFull,waiting}=await records(actor,tenant).summary(limits);
+      const {business,profile,usage,dayIsFull,waiting}=await records(actor,tenant).summary(limits),trouble=!!model?.trouble?.();
+      // Somebody may have put it right at the provider. Whoever looks next will see it.
+      if(trouble)void model?.check?.();
       const [status,notice]:[AssistantOverview['status'],string|null]=!profile.settings.enabled?['disabled','Your assistant is switched off. You can switch it on in its settings.']
         :!model?['not_connected','The AI connection is not set up yet.']
+        :trouble?['not_connected','The AI connection does not work right now, and Booking Lumin has to look at it. Everything else is not affected, and what waits for you can be decided.']
         :!hasBusiness?['not_connected','Your assistant is not connected to services, hours and bookings yet.']
         :usage.used+limits.question>usage.limit?['limit_reached','The limit for this month has been reached. It starts again on '+instantLabel(usage.resetsAt,'UTC').replace(/, \d+:.*$/,'')+'.']
         :dayIsFull?['limit_reached','Your assistant is used a lot today. It works again tomorrow.']
@@ -250,7 +254,7 @@ export function createAssistantService(options:AssistantServiceOptions){
         tenantId:tenant,status,notice,now:now().toISOString(),role:'BUSINESS_OWNER',
         business:{name:business.name,type:business.type,timezone:business.timezone,currency:business.currency},
         settings:profile.settings,capabilities:capabilities(),usage,waitingProposals:waiting,
-        connections:{model:!model?'not_connected':model.kind==='simulated'?'simulated':'connected',...(messaging?.status()??{email:'not_connected',sms:'not_connected'})},
+        connections:{model:!model||trouble?'not_connected':model.kind==='simulated'?'simulated':'connected',...(messaging?.status()??{email:'not_connected',sms:'not_connected'})},
       };
     },
     /** What it can do for each part of the product here. Only the owner of the business gets an answer. */

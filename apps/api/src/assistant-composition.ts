@@ -45,14 +45,14 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
   pool.on('error',()=>{/* The next query opens a new connection. The message could contain the address of the database. */});
 
   const areas=(db:Pool)=>ownerAreas(env,db,{customerOrigins:options.customerOrigins,testBookingSiteIds:options.testBookingSiteIds});
-  let service:AssistantService|null=null;
+  let service:AssistantService|null=null,model:AssistantModel|null=null;
   if(configuration){
     const kinds=kindsOf(AREAS),extras={
       ...(websiteDiscoveryEnabled(env)?{pages:websitePages()}:{}),
       // Which websites may show a form is a setting of the checkout, which this server does not know.
       switches:websiteSwitches({sites:options.testBookingSiteIds}),
     };
-    const model:AssistantModel|null=options.model??(!configuration.model?null:configuration.model.kind==='simulated'?createSimulatedModel()
+    model=options.model??(!configuration.model?null:configuration.model.kind==='simulated'?createSimulatedModel()
       :createClaudeModel({apiKey:configuration.model.apiKey,model:configuration.model.name,report:log}));
     service=createAssistantService({
       model,messaging,areas:AREAS,kinds,limits:configuration.limits,platformSites:[...options.ownerOrigins,CHECKOUT_ORIGIN],report:log,
@@ -88,7 +88,7 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
   }
   return {
     service,
-    start(){void checkDatabase();worker.start();},
+    start(){void checkDatabase();void model?.check?.();worker.start();},
     async stop(){
       const results=await Promise.allSettled([service?.close(),worker.stop()]);
       for(const result of results)if(result.status==='rejected')log({event:'assistant_stop_failed',error:describe(result.reason)});

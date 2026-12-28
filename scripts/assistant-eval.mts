@@ -11,6 +11,11 @@ if(!apiKey||!name){console.error('Set ANTHROPIC_API_KEY and BOOKING_LUMIN_ASSIST
 const check=words==='--check',cases=CASES.filter(item=>item.name.includes(check?'knows who comes tomorrow':words));
 if(!cases.length){console.error('No conversation has "'+words+'" in its name. These exist:\n'+CASES.map(item=>'  '+item.name).join('\n'));process.exit(2);}
 const failures:ModelEvent[]=[],model=createClaudeModel({apiKey,model:name,report:event=>failures.push(event)}),results:Result[]=[],open=[...cases];
+// First what costs nothing: does the provider take the key, and can the model do what is needed?
+await model.check!();
+const [looked]=failures.splice(0);
+if(model.trouble!()){console.error(model.trouble!()+(looked?.requestId?' (request '+looked.requestId+')':'')+' Nothing was asked, so nothing was paid.');process.exit(1);}
+if(looked?.retires)console.log('The provider will take this model away on '+looked.retires.slice(0,10)+'.');
 console.log(cases.length+(cases.length===1?' conversation':' conversations')+' with '+name);
 // Four at a time, so that the limits of a new account are not reached.
 await Promise.all(Array.from({length:4},async()=>{

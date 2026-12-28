@@ -26,7 +26,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-08 | P1 | Travel and packages | PASS | FIX, EXTEND |
 | AI-09 | P1 | Capability registry | PASS | EXTEND |
 | AI-10 | P1 | Website connection | PASS | KEEP |
-| AI-11 | P0 | Provider readiness | NOT STARTED | KEEP |
+| AI-11 | P0 | Provider readiness | PASS offline and simulated, BLOCKED hosted | KEEP, FIX |
 | AI-12 | P1 | Payments, communications, documents | NOT STARTED | KEEP |
 | AI-13 | P0 | Security and reliability | NOT STARTED | KEEP, new parts to check |
 | AI-14 | P1 | Frontend quality | NOT STARTED | EXTEND |
@@ -216,5 +216,36 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Acceptance:** only pages that the owner has typed or saved are read, exactly as they are, without what follows a question mark; what comes back is a quote that the owner has to confirm, without links and without contacts of others, and the card says that it was written after reading a website; an order on a page has no effect; the code is put on the page by the owner; nothing claims a connection of other parts of a page.
 - **Test commands:** `npm test --workspace=@lumin/assistant -- forms guide`, `npm test --workspace=@lumin/api -- website assistant-cases`, `assistant.integration.ts` (connects a website for all seven kinds of business and answers its visitors).
 - **Test results:** offline: all pass. PostgreSQL: all pass. The installation on a page in a browser is part of scenario H (AI-15).
+- **Git revision:** `c922913`, together with AI-03.
 - **Known limitation:** a website that forwards, is very large or is only built by scripts cannot be read. An owner of such a page types the details or uses a file (AI-05).
 - **Next exact action:** AI-11.
+
+## AI-11 Provider readiness
+
+- **Status:** PASS for what can be proven without a key. BLOCKED for a real model: `ANTHROPIC_API_KEY` is unset on purpose, and paid use is not authorized.
+- **Existing implementation:** one interface (`AssistantModel`), one adapter (`createClaudeModel`), one script for staging and tests. No second provider was added.
+- **Audit, part by part:**
+
+| Part | Finding | Evidence |
+|---|---|---|
+| Configuration on the server | Key and model name only in the environment of the server, checked for form, never logged | offline |
+| Availability | **Gap closed:** a wrong key or a model that the account cannot use was only noticed by the first question, and the page said "connected". The server now asks the provider about both at the start, without cost, and says so on the page and in the log. It also names what a model lacks and the day on which it is taken away | offline |
+| Switches | Off everywhere until switched on, the script only on staging | offline |
+| Answers of a given shape | Only for the small question of the form editor. The schema has nothing that the provider refuses, an answer that does not fit is thrown away and asked for once more | offline |
+| Tools | 41 tools, inputs described, read strictly after streaming, checked again by each tool, unknown names refused | offline, PostgreSQL |
+| Streaming | Broken streams start over, their cost is counted, half a tool call never runs | offline |
+| Context | **Defect fixed:** after a question with a file every later request of the conversation would have been refused once, because the file is not kept and the reasoning about it was sent again after other words. Reasoning about a file is no longer kept. Old look-ups, hidden contacts and new rules were already right | offline, PostgreSQL |
+| Limits and cost | Per minute, at the same time, per business and month, for all per day. The most a request can cost is reserved before it is sent | PostgreSQL |
+| Time | 45 seconds for the first word, 60 without a sign, four minutes for an answer, which then still says what is prepared | offline |
+| Repeating | Three attempts at most, only where it can help, never longer than eight seconds of waiting | offline |
+| Stopping | The owner, a restart and a lost lease end an answer at once, and what it had cost is counted | offline, PostgreSQL |
+| Failures | Busy, unavailable, declined, cut short, full: each has words for the owner and a way to go on | offline, simulated |
+| Pictures | One JPEG or WebP of up to 230 kB with a question, checked before it is sent | offline |
+
+- **Files modified:** `packages/assistant/src/model.ts` (`check`, `trouble`), `history.ts` (`unreasoned`), `arrange.ts` (exports its schema), `testing/provider.ts` (new: a stand-in at the edge of the network that refuses what the documentation of the provider says is refused); `apps/api/src/assistant-service.ts`, `assistant-composition.ts`, `assistant-provider.test.ts` (new), `assistant.integration.ts` (the real client in front of the stand-in for all seven kinds of business); `scripts/assistant-eval.mts` (looks for free before it asks for money); docs/ASSISTANT.md.
+- **Dependencies:** none for this. The hosted part needs a key, its owner's word that it may cost money, and a staging server with this revision and the migrations 0177 to 0184.
+- **Test commands:** `npm test --workspace=@lumin/assistant -- model history`, `npm test --workspace=@lumin/api -- assistant`, `assistant.integration.ts` and `assistant-store.integration.ts` on a disposable PostgreSQL.
+- **Test results:** offline: assistant 1,536, API (assistant, messages, forms, HTTP) 227, workflow 427, contracts 654, client 57, all pass, types clean. PostgreSQL: seven kinds of business, more than 800 requests through the real client, none that the stand-in refuses. Before the repair it refused the first request after every question with a file.
+- **Evidence by category:** offline implementation verified: yes. Simulated provider verified: yes. Real hosted model verified: no. Real hosted model: blocked by the missing key.
+- **Known limitation:** the stand-in knows the rules that are written down. How well a real model understands owners, what an answer costs and how long it takes is unknown until `npm run assistant:check` and `npm run assistant:eval` have run with a key.
+- **Next exact action:** AI-12. With a key: `assistant:check`, `assistant:eval`, then scenario L.

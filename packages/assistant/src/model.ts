@@ -46,6 +46,10 @@ export interface AssistantModel {
   /** Name of the model, so reasoning is not sent to a different one. */
   readonly version:string;
   reply(request:ModelRequest,listener:ModelListener,signal:AbortSignal):Promise<ModelReply>;
+  /** Why no question can be answered at all, in the words for an operator: a key that is not accepted, or a model that cannot be used. Null as long as nothing speaks against it. */
+  trouble?():string|null;
+  /** Asks the provider about the key and the model, which costs nothing, and keeps the answer. At most once a minute. */
+  check?():Promise<void>;
 }
 /** `busy` is worth trying again soon. `unavailable` needs somebody to look at the configuration or the provider. */
 export class ModelProblem extends Error {
@@ -53,8 +57,10 @@ export class ModelProblem extends Error {
 }
 /** What an operator may see of a problem: never a prompt, an answer or a key. */
 export interface ModelEvent {
-  event:'assistant_model_failed'|'assistant_model_plain_request';
+  event:'assistant_model_failed'|'assistant_model_plain_request'|'assistant_model_checked';
   status:number|null;type:string|null;requestId:string|null;
+  /** Of a check: what stands in the way of every question, and when the provider will take the model away. */
+  problem?:string|null;retires?:string|null;
 }
 
 export const MAX_OUTPUT_TOKENS=16000;
@@ -112,6 +118,10 @@ export function createClaudeModel(options:{
   });
   /** Whether this account and model can hand a conversation over to a second model. Assumed until the provider says otherwise. */
   let handOver=true;
+  let trouble:string|null=null,checked=-Infinity;
+  /** Answers that every other question would get as well, until somebody changes the settings. */
+  const troubleOf=(error:unknown)=>error instanceof APIError?({401:'The provider does not accept ANTHROPIC_API_KEY.',402:'The account at the provider has a problem with its payment.',
+    403:'The provider does not let this key use the model.',404:'This account has no model with the name in BOOKING_LUMIN_ASSISTANT_MODEL.'} as Record<number,string>)[error.status??0]??null:null;
   const report=options.report??(()=>{});
   const wait=options.wait??((ms,signal)=>new Promise<void>((resolve,reject)=>{
     const timer=setTimeout(resolve,ms);
@@ -182,7 +192,23 @@ export function createClaudeModel(options:{
     ([408,429,529].includes(problem.status??0)||['overloaded_error','rate_limit_error','timeout_error'].includes(problem.type??''));
 
   return {
-    kind:'claude',version:options.model,
+    kind:'claude',version:options.model,trouble:()=>trouble,
+    async check(){
+      if(Date.now()-checked<60000)return;
+      checked=Date.now();
+      try{
+        const {capabilities:can,max_tokens:most,lifecycle,retires_at}=await client.models.retrieve(options.model,{},{timeout:10000});
+        // Only a clear no counts. What the provider does not say is found out by the first question.
+        const lacks=Object.entries({'thinking that adapts itself':can?.thinking.types.adaptive.supported,'a low and a medium effort':can?.effort.low.supported&&can.effort.medium.supported,
+          'answers of a given shape':can?.structured_outputs.supported,'pictures':can?.image_input.supported,'long answers':most===null||most>=MAX_OUTPUT_TOKENS}).flatMap(([what,has])=>has===false?[what]:[]);
+        trouble=lifecycle==='retired'?'The provider has taken the model away.':lacks.length?'The model lacks what the assistant needs: '+lacks.join(', ')+'.':null;
+        report({event:'assistant_model_checked',status:200,type:null,requestId:null,problem:trouble,retires:retires_at});
+      }catch(error){
+        // A provider that is away for a moment says nothing about the key.
+        trouble=troubleOf(error)??trouble;
+        report({...failure(error),event:'assistant_model_checked',problem:trouble});
+      }
+    },
     async reply(request,listener,signal){
       let plain=false,refused:unknown,problem:unknown,heard=false;
       const heeded:ModelListener={...listener,block:type=>{heard=true;listener.block(type);}};
@@ -190,6 +216,7 @@ export function createClaudeModel(options:{
         for(let attempt=1;;attempt++){
           try{
             const {message,stop}=await once(request,plain,heeded,signal),{usage}=message;
+            trouble=null;
             if(refused!==undefined)report({...failure(refused),event:'assistant_model_plain_request'});
             return {
               content:JSON.parse(JSON.stringify(message.content)) as Block[],stop,usage:usageOf(usage),
@@ -209,6 +236,7 @@ export function createClaudeModel(options:{
           }else{
             const rest=attempt<ATTEMPTS?patience(problem,attempt):null;
             if(rest===null){
+              trouble=troubleOf(problem)??trouble;
               report(failure(problem));
               throw new ModelProblem(isBusy(problem)?'busy':'unavailable');
             }

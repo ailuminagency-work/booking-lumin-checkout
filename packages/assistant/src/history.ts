@@ -72,6 +72,8 @@ export function closing(history:readonly StoredMessage[],note:string,known:Reado
 }
 
 const REASONING=new Set(['thinking','redacted_thinking','connector_text']);
+/** Without its reasoning, which the provider only takes back after exactly the same words as when it was written. */
+export const unreasoned=(message:StoredMessage):StoredMessage=>message.role==='assistant'?{...message,content:message.content.filter(block=>!REASONING.has(block.type))}:message;
 
 /**
  * The part of a stored conversation that is sent again. Look-ups that are far
@@ -83,8 +85,7 @@ const REASONING=new Set(['thinking','redacted_thinking','connector_text']);
  */
 export function recall(messages:readonly (StoredMessage&{sequence:number})[],limits:{trimmedThrough:number;unreasonedThrough:number;share:boolean}):StoredMessage[]{
   return messages.map(({sequence,role,content})=>{
-    let blocks=content;
-    if(role==='assistant'&&sequence<=limits.unreasonedThrough)blocks=blocks.filter(block=>!REASONING.has(block.type));
+    let blocks=sequence<=limits.unreasonedThrough?unreasoned({role,content}).content:content;
     if(role==='assistant'&&sequence<=limits.trimmedThrough&&!limits.share)blocks=blocks.map(block=>block.type==='text'?{...block,text:maskContacts(block.text??'',[])}
       :block.type==='tool_use'?{...block,input:maskContacts(block.input??null,[])}:block);
     if(role==='user'&&sequence<=limits.trimmedThrough)blocks=blocks.map(block=>block.type==='tool_result'

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Pool} from 'pg';
-import {createSimulatedModel,type AssistantModel,type StoredMessage} from '@lumin/assistant';
+import {createClaudeModel,createSimulatedModel} from '@lumin/assistant';
+import {strictProvider} from '@lumin/assistant/src/testing/provider';
 import {ownerSetupQuestions,type AssistantEvent,type AssistantProposal,type BusinessType,type OwnerSetupDocument} from '@lumin/contracts';
 import {assistedArrangement,BookingRequest,BookingState,decodeAppearance,defaultAppearance,encodeAppearance,type ArrangementQuestion} from '@lumin/workflow';
 import {composeAssistant} from './assistant-composition';
@@ -15,7 +16,9 @@ import {createOwnerSetupApi} from './owner-setup';
  * kind of business is set up by proposals only, customers book on its website,
  * and the assistant moves, cancels, closes and writes to them. The answers come
  * from a script and nobody gets the messages; everything else, from the start of
- * the server to the queue of messages, is what production runs.
+ * the server to the queue of messages, is what production runs. That includes the
+ * client of the AI provider: behind it stands somebody who refuses what the
+ * provider refuses, so every conversation here is also one that it would take.
  */
 assert.equal(process.env.FLOW_TEST_DISPOSABLE,'1');assert.equal(process.env.LOCAL_HARNESS,'1');
 assert.equal(process.env.PGHOST,'127.0.0.1');assert.match(process.env.PGDATABASE??'',/^lumin_/);
@@ -29,18 +32,21 @@ const row=async(text:string,values:unknown[])=>(await pool.query(text,values)).r
 
 /** Runs exactly one tool, or answers from the script of the demo. */
 let next:{name:string;input:unknown}|null=null,seen:any;
-const model:AssistantModel={kind:'simulated',version:'integration',async reply(request,listener,signal){
-  if(!next&&seen!=='tool')return scripted.reply(request,listener,signal);
-  const last=request.messages.filter(message=>message.role==='user').at(-1) as StoredMessage,result=last.content.find(block=>block.type==='tool_result');
+const provider=strictProvider(async({system,messages})=>{
+  if(!next&&seen!=='tool'){
+    const {content}=await scripted.reply({system:system[0]!.text,tools:[],messages,label:''},{block:()=>undefined,text:()=>undefined,restart:()=>undefined,spent:()=>undefined,again:async()=>undefined},new AbortController().signal);
+    return {content};
+  }
   if(next){
     const call={type:'tool_use',id:'call_'+randomUUID(),name:next.name,input:next.input as never};
     next=null;seen='tool';
-    return {content:[call],stop:'tools',usage:{input:1,output:1,cacheRead:0,cacheWrite:0,units:6},contextTokens:100};
+    return {content:[call]};
   }
-  seen={...JSON.parse(String(result!.content)),failed:result!.is_error===true};
-  return {content:[{type:'text',text:'Done.'}],stop:'done',usage:{input:1,output:1,cacheRead:0,cacheWrite:0,units:6},contextTokens:100};
-}};
-const reports:object[]=[];
+  const result=messages.filter(message=>message.role==='user').at(-1)!.content.find(block=>block.type==='tool_result')!;
+  seen={...JSON.parse(String(result.content)),failed:result.is_error===true};
+  return {content:[{type:'text',text:'Done.'}]};
+});
+const reports:object[]=[],model=createClaudeModel({apiKey:'offline-key',model:'integration',fetch:provider.fetch,report:event=>reports.push(event),wait:async()=>undefined});
 const {PGPORT='5432',PGDATABASE,PGPASSWORD='unused'}=process.env;
 /** A login like the one of the API in production: no administrator, only somebody who may act as service_role and in these roles, and has no right of its own. */
 async function login(name:string,...roles:('lumin_assistant'|'authenticated')[]){
@@ -74,10 +80,10 @@ async function newBusiness(type:BusinessType):Promise<Owner>{
   await setup.write(actor,{revision:0,action:'save',document});
   return {actor,type,chat:randomUUID(),tenant:(await setup.write(actor,{revision:1,action:'create',document})).profile!.tenantId};
 }
-async function ask({actor,tenant,chat}:Owner,words:string){
+async function ask({actor,tenant,chat}:Owner,words:string,catalogSource?:{kind:'text';text:string}){
   // The harness asks faster than any person.
   await pool.query(`update lumin.assistant_turns set started_at=started_at-interval '2 minutes' where tenant_id=$1`,[tenant]);
-  const {turn}=await service.start(actor,tenant,{conversationId:chat,turnId:randomUUID(),mode:'act',input:{kind:'message',text:words}});
+  const {turn}=await service.start(actor,tenant,{conversationId:chat,turnId:randomUUID(),mode:'act',input:{kind:'message',text:words},...(catalogSource?{catalogSource}:{})});
   let end:AssistantEvent&{type:'done'}|undefined;
   await service.follow(actor,tenant,turn.id,event=>{if(event.type==='done')end=event;},new AbortController().signal);
   assert.ok(end,'the answer did not finish: '+JSON.stringify(reports.at(-1)));
@@ -277,6 +283,34 @@ async function once(owner:Owner,serviceId:string){
     assert.deepEqual([(await list()).find(({id})=>id===serviceId),await around()],[{...mine,price:Number(price)*100},was]);
   }
 }
+/** A conversation that is not only added to: a file that is not kept, and contacts that the AI may see for a while and then not any more. */
+async function memory(owner:Owner){
+  const said=()=>JSON.stringify(provider.requests.at(-1)!.messages),reasoning=()=>said().match(/"signature":"sig-/g)?.length??0,save=async(shareContactDetails:boolean)=>{
+    const {settings:{lastMutationId:_,updatedAt:__,...settings}}=await service.overview(owner.actor,owner.tenant);
+    await service.saveSettings(owner.actor,owner.tenant,{...settings,shareContactDetails,idempotencyKey:randomUUID()});
+  };
+  owner.chat=randomUUID();
+  await ask(owner,'Remember that parking is behind the shop');
+  await ask(owner,'Thank you');
+  const before=reasoning();
+  for(const name of ['Deck wash','Hull wax'])await ask(owner,'One of two parts',{kind:'text',text:name+';75;60 min'});
+  await ask(owner,'Thank you');
+  assert.ok(before>1&&reasoning()===before+1,'what was thought before the file, and nothing about it: '+before+' '+reasoning());
+  assert.doesNotMatch(said(),/Deck wash|Hull wax/);
+  const [{kept}]=(await pool.query("select count(*)::int as kept from lumin.assistant_messages where content::text ~ 'Deck wash|Hull wax'")).rows;
+  assert.equal(kept,0);
+  for(const share of [true,false]){
+    await save(share);
+    // Other rules begin with a new line of thought. What went before stays readable.
+    for(const words of ['What is on tomorrow?','Thank you'])await ask(owner,words);
+    assert.match(said(),/parking is behind the shop/);
+  }
+  // As if it had become long: old look-ups are left out from now on, and what was thought about them.
+  await pool.query('update lumin.assistant_conversations set context_tokens=150000 where id=$1',[owner.chat]);
+  for(const words of ['What is on tomorrow?','Thank you'])await ask(owner,words);
+  assert.match(said(),/Looked up earlier in this conversation and no longer shown/);
+  assert.deepEqual(provider.refusals,[]);
+}
 async function freeTime(owner:Owner,booking:string,day:string){
   const times=await use(owner,'find_new_times',{booking,dates:[day]}),start=JSON.stringify(times).match(new RegExp(day+'T\\d{2}:\\d{2}'))?.[0];
   assert.ok(start,owner.type+' offers another day: '+JSON.stringify(times).slice(0,600));
@@ -313,7 +347,8 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   const request=assistedArrangement(scope,'My customers are in a hurry, so one card'),answer=await service.arrange(owner.actor,owner.tenant,request.question,new AbortController().signal);
   assert.deepEqual(request.resolve(answer,scope)[0]!.document,{...form.draft,arrangement:{layout:'single'}},type);
   assert.deepEqual(await read(),form);
-  assert.deepEqual(await used(),{units:String(Number(cost.units)+1100),model_calls:String(Number(cost.model_calls)+1),turns:cost.turns});
+  const now=await used();
+  assert.deepEqual([Number(now.units)>Number(cost.units),Number(now.model_calls)-Number(cost.model_calls),now.turns],[true,1,cost.turns]);
   arranged.set(owner.tenant,request.question);
   // Out of service and back again. Its service, its form and its website come back with it.
   const online=async()=>(await use(owner,'get_booking_form',{})).services.map((item:{form:string;website:string})=>[item.form,item.website]),before=await online();
@@ -325,6 +360,7 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   const picture=await pictures(owner,serviceId);
   await look(owner,serviceId);
   await once(owner,serviceId);
+  await memory(owner);
 
   // Customers, except where the product itself cannot take a booking on a website.
   // Their form can still collect requests.
@@ -415,6 +451,11 @@ assert.deepEqual((await row('select lumin.due_automatic_messages(100) as due',[]
 await runtime.stop();
 assert.deepEqual(await outbox(),sent);
 console.log('PASS '+booked*4+' emails and texts left once, as they were approved');
-assert.deepEqual(reports.filter(event=>!['assistant_turn_finished','assistant_arrangement_finished','outbound_message'].includes((event as {event:string}).event)),[]);
+const others=reports.filter(event=>!['assistant_turn_finished','assistant_arrangement_finished','outbound_message'].includes((event as {event:string}).event));
+assert.ok(others.length>0);
+// The key and the model were looked at when the server started, and nothing else was worth a line.
+for(const event of others)assert.deepEqual(event,{event:'assistant_model_checked',status:200,type:null,requestId:null,problem:null,retires:null});
+assert.deepEqual(provider.refusals,[]);
+console.log('PASS '+provider.requests.length+' requests to the AI provider, none that it would refuse');
 if(!only)console.log('PASS the assistant runs all seven kinds of business on a real database');
 await pool.end();

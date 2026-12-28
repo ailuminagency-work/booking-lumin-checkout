@@ -37,7 +37,7 @@ function setup(...responses:(Response|Error)[]){
   let again=0;
   const reply=new ReplyText(),shown:string[]=[];
   const fetch=vi.fn(async(url:unknown,init?:RequestInit)=>{
-    sent.push({url:String(url),headers:new Headers(init!.headers),body:JSON.parse(String(init!.body))});
+    sent.push({url:String(url),headers:new Headers(init!.headers),body:init!.body?JSON.parse(String(init!.body)):null});
     const next=responses.shift();
     if(!next)throw new Error('no response scripted');
     if(next instanceof Error)throw next;
@@ -130,6 +130,44 @@ describe('the reply',()=>{
     ['model_context_window_exceeded','full']])('understands %s',async(reason,expected)=>{
     const t=setup(stream(start(),...said(0,'x'),...stop(reason)));
     expect((await t.ask()).stop).toBe(expected);
+  });
+});
+
+describe('the look at the key and the model',()=>{
+  const yes={supported:true},no={supported:false},able={image_input:yes,structured_outputs:yes,thinking:{supported:true,types:{adaptive:yes}},effort:{supported:true,low:yes,medium:yes}};
+  const about=(over:Record<string,unknown>={})=>Response.json({type:'model',id:'test-model',lifecycle:'active',retires_at:null,max_tokens:128000,capabilities:able,...over});
+  it('asks without a question, once a minute at most, and says when the provider will take the model away',async()=>{
+    const t=setup(about({lifecycle:'deprecated',retires_at:'2027-06-15T00:00:00Z'}));
+    await t.model.check!();await t.model.check!();
+    expect(t.sent.map(({url,body})=>[new URL(url).pathname,body])).toEqual([['/v1/models/test-model',null]]);
+    expect(t.events).toEqual([{event:'assistant_model_checked',status:200,type:null,requestId:null,problem:null,retires:'2027-06-15T00:00:00Z'}]);
+    expect(t.model.trouble!()).toBeNull();
+  });
+  it.each([
+    [()=>refused(401,'authentication_error'),/does not accept ANTHROPIC_API_KEY/],[()=>refused(404,'not_found_error'),/no model with the name in BOOKING_LUMIN_ASSISTANT_MODEL/],[()=>refused(403,'permission_error'),/does not let this key/],
+    [()=>about({lifecycle:'retired'}),/taken the model away/],[()=>about({max_tokens:8000,capabilities:{...able,thinking:{supported:true,types:{adaptive:no}}}}),/lacks what the assistant needs: thinking that adapts itself, long answers\./],
+  ] as const)('names what stands in the way of every question (%#)',async(answer,problem)=>{
+    const t=setup(answer());
+    await t.model.check!();
+    expect(t.model.trouble!()).toMatch(problem);
+    expect(t.events).toMatchObject([{event:'assistant_model_checked',problem:expect.stringMatching(problem)}]);
+    expect(JSON.stringify(t.events)).not.toMatch(/secret prompt|test-key/);
+  });
+  it('does not take silence for a no',async()=>{
+    for(const answer of [new TypeError('fetch failed'),refused(529,'overloaded_error'),about({capabilities:null,max_tokens:null})]){
+      const t=setup(answer);
+      await t.model.check!();
+      expect(t.model.trouble!()).toBeNull();
+    }
+  });
+  it('learns the same from questions, and that it works again',async()=>{
+    const t=setup(refused(401,'authentication_error'),refused(529,'overloaded_error',{'x-should-retry':'false'}),stream(start(),...said(0,'Hi'),...stop('end_turn')));
+    await expect(t.ask()).rejects.toEqual(new ModelProblem('unavailable'));
+    expect(t.model.trouble!()).toMatch(/ANTHROPIC_API_KEY/);
+    await expect(t.ask()).rejects.toEqual(new ModelProblem('busy'));
+    expect(t.model.trouble!()).toMatch(/ANTHROPIC_API_KEY/);
+    await t.ask();
+    expect(t.model.trouble!()).toBeNull();
   });
 });
 
