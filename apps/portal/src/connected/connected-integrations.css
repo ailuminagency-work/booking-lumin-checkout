@@ -61,13 +61,14 @@
 .connected-integrations .ci-card-actions {display:flex;flex-wrap:wrap;gap:10px}
 .connected-integrations .ci-card-actions a {
   display:inline-flex; align-items:center; min-height:44px; max-width:100%; padding:8px 14px;
-  border:1px solid #dcdff0; border-radius:10px; background:var(--ops-paper);
+  border:1px solid #dcdff0; border-radius:var(--bl-radius-control); background:var(--ops-paper);
   color:#4b2fd0; font-weight:600; text-decoration:none;
-  transition:background .2s ease, border-color .2s ease;
+  transition:background-color var(--bl-fast) var(--bl-ease), border-color var(--bl-fast) var(--bl-ease);
 }
 .connected-integrations .ci-card-actions a:hover {background:#f7f5ff;border-color:#c9bdf7}
-.connected-integrations .ci-health .table-wrap {max-width:100%;overflow-x:auto;overscroll-behavior:contain}
-.connected-integrations .ci-health-table {min-width:34rem}
+.connected-integrations .ci-health .table-wrap {min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
+.connected-integrations .ci-health-table {min-width:40rem}
+.connected-integrations .ci-health-table time {font-variant-numeric:tabular-nums}
 .connected-integrations .ci-health-table :is(th,td) {text-align:left;vertical-align:top}
 .connected-integrations .ci-health-table tbody th {font-weight:600}
 .connected-integrations .ci-sr {

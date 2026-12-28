@@ -4,13 +4,13 @@ import { journeyScreens, journeyVisible, type JourneyDocument, type JourneyStep 
 import {
   createDemoJourneyBooking,
   getTenant,
-  journeyDayIsFull,
+  journeyRangeIsFull,
   journeyPrice,
   serviceAvailablePerDay,
 } from "../../data/api";
 import type { PortalStore } from "../../data/mockTenant";
 import { localDay } from "../../demo-embed/catalog";
-import { questionIdForStep, rememberJourneyBooking, type JourneyBookingRecord } from "../../demo-onboarding/demoJourney";
+import { type DemoJourneyAnswers, journeyAnswerProblem, selectionAnswers, journeyDisplayAnswers, journeyUsesVacationDates, questionIdForStep, rememberJourneyBooking, type JourneyBookingRecord } from "../../demo-onboarding/demoJourney";
 
 const TIMES = [
   { label: "9:00 AM", minute: 9 * 60 },
@@ -19,17 +19,7 @@ const TIMES = [
   { label: "3:00 PM", minute: 15 * 60 },
 ] as const;
 
-type Answers = {
-  choices: Record<string, string[]>;
-  quantities: Record<string, number>;
-  text: Record<string, string>;
-  addons: string[];
-  items: Record<string, number>;
-  date: string;
-  returnDate: string;
-  pickupLocation: string;
-  time: string;
-  minute: number;
+type Answers = DemoJourneyAnswers & {
   pickupTime: string;
   pickupMinute: number;
   returnTime: string;
@@ -83,15 +73,6 @@ function rentalPeriodsFor(
   return periods;
 }
 
-function quantityProblem(question: Service["questions"][number], value: number | undefined): string {
-  if (value === undefined) return question.required ? "Answer this question." : "";
-  const min = question.minQty ?? 0;
-  const max = question.maxQty ?? 10000;
-  if (!Number.isInteger(value) || value < min || value > max) return `Enter a quantity from ${min} to ${max}.`;
-  if (question.required && value <= 0 && min <= 0) return "Answer this question.";
-  return "";
-}
-
 type WalkthroughProps = {
   service: Service;
   document: JourneyDocument;
@@ -131,6 +112,7 @@ function WalkthroughSession({service, document, ctx, store, saved, onBooked}: Wa
   const priced = journeyPrice(service, selectionAnswers(service, answers), answers.addons, answers.items, periods);
   const total = formatMoney(money(priced.total, service.currency));
   const rental = service.archetype === "rental";
+  const vacation = journeyUsesVacationDates(document, service);
 
   function start() {
     setOpen(true);
@@ -145,22 +127,10 @@ function WalkthroughSession({service, document, ctx, store, saved, onBooked}: Wa
       const chosen = service.items.some((item) => (answers.items[item.id] ?? 0) > 0);
       if (!chosen) return "Choose at least one option.";
     }
-    if (current.kind === "catalog") {
-      const questionId = questionIdForStep(service, current.id);
-      const question = service.questions.find((row) => row.id === questionId);
-      if (!question) return "This question is no longer on the service.";
-      if (question.kind === "quantity") {
-        const problem = quantityProblem(question, answers.quantities[question.id]);
-        if (problem) return problem;
-      } else if (question.required && !(answers.choices[question.id]?.length)) {
-        return "Choose an answer.";
-      }
-    }
-    if (current.kind === "pickup_location" && current.required && !answers.pickupLocation.trim()) return "Enter the pickup location.";
-    if (current.kind === "pickup_date" && !answers.date) return "Choose a pickup date.";
     if (current.kind === "pickup_time" && current.required && !answers.pickupTime) return "Choose a pickup time.";
-    if (current.kind === "return_date" && !answers.returnDate) return "Choose a return date.";
-    if (current.kind === "return_date" && !rentalUsesTimes(service) && !rentalPeriodsFor(service, answers.date, answers.returnDate)) {
+    const issue = journeyAnswerProblem(service, current, answers, vacation);
+    if (issue) return issue;
+    if (current.kind === "return_date" && rental && !rentalUsesTimes(service) && !rentalPeriodsFor(service, answers.date, answers.returnDate)) {
       return "Choose a return date within this rental's limits.";
     }
     if (current.kind === "return_date" && rentalUsesTimes(service) && answers.returnDate < answers.date) {
@@ -174,14 +144,17 @@ function WalkthroughSession({service, document, ctx, store, saved, onBooked}: Wa
     if (current.kind === "availability" && rental && !rentalPeriodsFor(service, answers.date, answers.returnDate, answers.pickupMinute, answers.returnMinute)) {
       return "Choose a pickup date and a return date.";
     }
-    if (current.kind === "availability" && !rental && (!answers.date || !answers.time)) return "Choose a day and a time.";
-    if (current.kind === "availability" && journeyDayIsFull(ctx, service.id, answers.date, store)) {
+    if (
+      current.kind === "availability" &&
+      answers.date &&
+      journeyRangeIsFull(ctx, service.id, answers.date, vacation ? answers.returnDate : answers.date, store)
+    ) {
       return "This service is fully booked for that day.";
     }
-    if (current.kind === "name" && !answers.name.trim()) return "Enter the customer name.";
-    if (current.kind === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answers.email.trim())) return "Enter a valid email.";
-    if (current.kind === "phone" && current.required && !answers.phone.trim()) return "Enter a phone number.";
-    if (current.kind === "question" && current.required && !answers.text[current.id]?.trim()) return "Answer this question.";
+    if (current.kind === "availability" && vacation && (!answers.date || !answers.returnDate || !answers.time)) {
+      return "Choose the vacation dates and a time.";
+    }
+    if (current.kind === "availability" && !rental && !vacation && (!answers.date || !answers.time)) return "Choose a day and a time.";
     return "";
   }
 
@@ -207,6 +180,7 @@ function WalkthroughSession({service, document, ctx, store, saved, onBooked}: Wa
         answers: selectionAnswers(service, answers),
         itemQuantities: answers.items,
         ...(rental ? { rentalPeriods: periods } : {}),
+        ...(vacation ? { returnDay: answers.returnDate } : {}),
       }, store);
       if (!result.ok) {
         setError(result.message);
@@ -218,14 +192,17 @@ function WalkthroughSession({service, document, ctx, store, saved, onBooked}: Wa
         serviceId: service.id,
         serviceName: service.name,
         date: answers.date,
+        ...(vacation ? { returnDate: answers.returnDate } : {}),
         time: rental
           ? `${answers.date}${answers.pickupTime ? ` ${answers.pickupTime}` : ""} to ${answers.returnDate}${answers.returnTime ? ` ${answers.returnTime}` : ""}`
-          : answers.time,
+          : vacation
+            ? `${answers.date} to ${answers.returnDate} · ${answers.time}`
+            : answers.time,
         customerName: result.booking.customer.name,
         email: result.booking.customer.email,
         phone: answers.phone,
         totalLabel: total,
-        answers: displayAnswers(service, document, answers),
+        answers: journeyDisplayAnswers(service, document, answers),
         booking: result.booking,
         dailyCounted: true,
       };
@@ -254,6 +231,9 @@ function WalkthroughSession({service, document, ctx, store, saved, onBooked}: Wa
           {saved.filter((row) => row.serviceId === service.id).map((row) => (
             <li key={row.bookingId}>
               <strong>{row.reference}</strong> · {row.customerName} · {row.date} · {row.time} · {row.totalLabel}
+              {Object.entries(row.answers).filter(([, value]) => value.trim()).map(([label, value]) => (
+                <span key={label}> · {label}: {value}</span>
+              ))}
             </li>
           ))}
         </ul>
@@ -262,7 +242,7 @@ function WalkthroughSession({service, document, ctx, store, saved, onBooked}: Wa
         <div className="journey-follow-body" role="status">
           <h3>Booking confirmed</h3>
           <p>
-            {done.serviceName} for {done.customerName} on {done.date} at {done.time}. Reference {done.reference}. Total {done.totalLabel}.
+            {done.serviceName} for {done.customerName}. {done.time.startsWith(done.date) ? done.time : `${done.date} at ${done.time}`}. Reference {done.reference}. Total {done.totalLabel}.
           </p>
           <p>This demo booking stays in this browser and is not saved to a server.</p>
         </div>
@@ -275,7 +255,7 @@ function WalkthroughSession({service, document, ctx, store, saved, onBooked}: Wa
           {fields.map((step) => (
             <Fragment key={step.id}>
               <h3>{showsTotal(step) ? summaries.map((row) => row.label).join(" · ") : step.label}</h3>
-              <StepFields service={service} step={step} answers={answers} setAnswers={setAnswers} today={today} total={total} deposit={priced.deposit} ctx={ctx} store={store} />
+              <StepFields service={service} step={step} answers={answers} setAnswers={setAnswers} today={today} total={total} deposit={priced.deposit} ctx={ctx} store={store} vacation={vacation} />
             </Fragment>
           ))}
           {error && <p role="alert">{error}</p>}
@@ -295,38 +275,6 @@ function WalkthroughSession({service, document, ctx, store, saved, onBooked}: Wa
   );
 }
 
-function selectionAnswers(service: Service, answers: Answers) {
-  const next: Record<string, { choiceIds: string[]; quantity?: number }> = {};
-  for (const question of service.questions) {
-    if (question.kind === "quantity") {
-      const quantity = answers.quantities[question.id];
-      if (quantity === undefined && !question.required) next[question.id] = { choiceIds: [] };
-      else next[question.id] = { choiceIds: [], quantity: quantity ?? 0 };
-    }
-    else next[question.id] = { choiceIds: answers.choices[question.id] ?? [] };
-  }
-  return next;
-}
-
-function displayAnswers(service: Service, document: JourneyDocument, answers: Answers): Record<string, string> {
-  const shown: Record<string, string> = {};
-  for (const step of document.steps) {
-    if (step.kind === "catalog") {
-      const questionId = questionIdForStep(service, step.id);
-      const question = service.questions.find((row) => row.id === questionId);
-      if (!question) continue;
-      shown[step.label] = question.kind === "quantity"
-        ? (answers.quantities[question.id] === undefined ? "" : String(answers.quantities[question.id]))
-        : (answers.choices[question.id] ?? []).map((id) => question.choices.find((choice) => choice.id === id)?.label ?? id).join(", ");
-    }
-    if (step.kind === "question") shown[step.label] = answers.text[step.id] ?? "";
-  }
-  if (answers.addons.length) {
-    shown["Add-ons"] = answers.addons.map((id) => service.addons.find((addon) => addon.id === id)?.name ?? id).join(", ");
-  }
-  return shown;
-}
-
 function StepFields({
   service,
   step,
@@ -337,6 +285,7 @@ function StepFields({
   deposit,
   ctx,
   store,
+  vacation,
 }: {
   service: Service;
   step: JourneyStep;
@@ -347,6 +296,7 @@ function StepFields({
   deposit: number;
   ctx: TenantContext;
   store: PortalStore;
+  vacation: boolean;
 }) {
   if (step.kind === "service") {
     return (
@@ -438,13 +388,13 @@ function StepFields({
     );
   }
     if (step.kind === "pickup_location") {
-      return <label>Pickup location<input value={answers.pickupLocation} onChange={(event) => setAnswers({ ...answers, pickupLocation: event.target.value })} /></label>;
+      return <label>{step.label}<input value={answers.pickupLocation} onChange={(event) => setAnswers({ ...answers, pickupLocation: event.target.value })} /></label>;
     }
     if (step.kind === "pickup_date") {
-      return <label>Pickup date<input type="date" min={today} value={answers.date} onChange={(event) => setAnswers({ ...answers, date: event.target.value })} /></label>;
+      return <label>{step.label}<input type="date" min={today} value={answers.date} onChange={(event) => setAnswers({ ...answers, date: event.target.value })} /></label>;
     }
     if (step.kind === "return_date") {
-      return <label>Return date<input type="date" min={answers.date || today} value={answers.returnDate} onChange={(event) => setAnswers({ ...answers, returnDate: event.target.value })} /></label>;
+      return <label>{step.label}<input type="date" min={answers.date || today} value={answers.returnDate} onChange={(event) => setAnswers({ ...answers, returnDate: event.target.value })} /></label>;
     }
     if (step.kind === "pickup_time" || step.kind === "return_time") {
       const selected = step.kind === "pickup_time" ? answers.pickupTime : answers.returnTime;
@@ -474,14 +424,14 @@ function StepFields({
     const rentalService = service.archetype === "rental";
     return (
       <div>
-        {!rentalService && <label>
+        {!rentalService && !vacation && <label>
           Day
           <input type="date" min={today} value={answers.date} onChange={(event) => setAnswers({ ...answers, date: event.target.value })} />
         </label>}
-        {rentalService && <p>{answers.date && answers.returnDate ? `${answers.date} to ${answers.returnDate}` : "Choose the pickup and return dates."}</p>}
+        {(rentalService || vacation) && <p>{answers.date && answers.returnDate ? `${answers.date} to ${answers.returnDate}` : vacation ? "Choose the vacation start and end dates." : "Choose the pickup and return dates."}</p>}
         {answers.date && (
           <p>
-            {journeyDayIsFull(ctx, service.id, answers.date, store)
+            {journeyRangeIsFull(ctx, service.id, answers.date, vacation ? answers.returnDate : answers.date, store)
               ? "This day is fully booked."
               : limit == null
                 ? "No daily limit is set for this service."
@@ -521,7 +471,8 @@ function StepFields({
     return (
       <div>
         <p>{service.name}</p>
-        {answers.date && <p>{answers.date}{answers.returnDate ? ` to ${answers.returnDate}` : answers.time ? ` · ${answers.time}` : ""}</p>}
+        {answers.date && <p>{answers.date}{answers.returnDate ? ` to ${answers.returnDate}` : ""}{answers.time ? ` · ${answers.time}` : ""}</p>}
+        {answers.pickupLocation && <p>{answers.pickupLocation}</p>}
         {answers.name && <p>{answers.name}</p>}
         <p>Total {total}</p>
         {deposit > 0 && <p>Deposit {formatMoney(money(deposit, service.currency))} is held separately and is not included in the total.</p>}

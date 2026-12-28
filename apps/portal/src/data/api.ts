@@ -35,9 +35,9 @@ import type {
 import type { CheckoutSettings, CustomerRecord, PortalStore, TenantMember } from "./mockTenant";
 import { DAY_MS, appStore } from "./mockTenant";
 import { publishDemoDailyLimit, readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking } from "../demo-onboarding/dailyAvailabilityShare";
-import { journeyBookingCountedInShare, journeyBookingsOnDay, rememberDemoBookingEvents, syncJourneyBooking } from "../demo-onboarding/demoJourney";
+import { calendarDaysInclusive, journeyBookingCountedInShare, journeyBookingsOnDay, rememberDemoBookingEvents, syncJourneyBooking } from "../demo-onboarding/demoJourney";
 import { rememberDemoPanelBooking, syncDemoPanelBooking } from "../demo-onboarding/demoPanelBookings";
-import { embedBookingReferences, embedBookingsHoldingDay, getEmbedBooking, syncEmbedBookingState } from "../demo-embed/catalog";
+import { bookingHoldsDay, bookingsOnDay, embedBookingReferences, getEmbedBooking, syncEmbedBookingState } from "../demo-embed/catalog";
 
 interface TenantScoped {
   tenantId: string;
@@ -244,21 +244,51 @@ export function journeyDayIsFull(
   serviceId: string,
   day: string,
   store: PortalStore = appStore,
+  exceptId?: string,
 ): boolean {
   const limit = serviceAvailablePerDay(ctx, serviceId, store);
   if (limit == null) return false;
-  const journey = journeyBookingsOnDay(serviceId, day);
+  const journey = journeyBookingsOnDay(serviceId, day).filter(
+    (row) => row.bookingId !== exceptId && row.reference !== exceptId,
+  );
   const journeyIds = new Set(journey.map((row) => row.bookingId));
   const embedRefs = embedBookingReferences();
   // Restored customer bookings are already in the checkout cookie. Count them once.
   const portalOnly = serviceBookingsOnDay(ctx, serviceId, day, store).filter(
-    (booking) => !journeyIds.has(booking.id) && !embedRefs.has(booking.reference),
+    (booking) =>
+      booking.id !== exceptId &&
+      booking.reference !== exceptId &&
+      !journeyIds.has(booking.id) &&
+      !embedRefs.has(booking.reference),
   ).length;
-  const embedHeld = embedBookingsHoldingDay(serviceId, day);
-  const shared = readDemoDailyShare().booked[`${serviceId}:${day}`] ?? 0;
-  const countedInShare = journey.filter((row) => row.dailyCounted).length;
-  const checkoutOnly = Math.max(0, shared - countedInShare - embedHeld);
-  return portalOnly + checkoutOnly + journey.length + embedHeld >= limit;
+  const journeyRefs = new Set(journey.map((row) => row.reference));
+  // A restored customer booking is already a journey record. Count that reservation once.
+  const embedHeld = bookingsOnDay(serviceId, day, exceptId).filter((row) => !journeyRefs.has(row.id));
+  let shared = readDemoDailyShare().booked[`${serviceId}:${day}`] ?? 0;
+  const ownEmbed = exceptId ? getEmbedBooking(exceptId) : null;
+  // The hold counts the shared cookie only on its start day.
+  if (ownEmbed && bookingHoldsDay(ownEmbed) && ownEmbed.serviceId === serviceId && ownEmbed.date === day) {
+    shared = Math.max(0, shared - 1);
+  }
+  // Journey bookings increment the shared cookie only on the start day.
+  const countedInShare = journey.filter((row) => row.dailyCounted && row.date === day).length;
+  const checkoutOnly = Math.max(0, shared - countedInShare - embedHeld.filter((row) => row.date === day).length);
+  return portalOnly + checkoutOnly + journey.length + embedHeld.length >= limit;
+}
+
+/** True when any day from start through end is at its daily limit. */
+export function journeyRangeIsFull(
+  ctx: TenantContext,
+  serviceId: string,
+  start: string,
+  end: string | undefined,
+  store: PortalStore = appStore,
+  exceptId?: string,
+): boolean {
+  const days = calendarDaysInclusive(start, end);
+  return !days.length || days.some((day) =>
+    journeyDayIsFull(ctx, serviceId, day, store, exceptId),
+  );
 }
 
 /** Round an integer amount at a basis-point rate, resolving halves away from zero. */
@@ -363,6 +393,8 @@ export interface DemoJourneyBookingInput {
   answers: Record<string, { choiceIds: string[]; quantity?: number }>;
   itemQuantities?: Record<string, number>;
   rentalPeriods?: number;
+  /** Vacation end day. When set, the booking slot runs through this date. */
+  returnDay?: string;
 }
 
 export interface JourneyPrice {
@@ -467,7 +499,13 @@ export function createDemoJourneyBooking(
   } else if (input.rentalPeriods !== undefined) {
     return { ok: false, message: "This service is not a rental." };
   }
-  if (journeyDayIsFull(ctx, service.id, input.day, store)) {
+  if (input.returnDay !== undefined) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.returnDay) || input.returnDay < input.day) {
+      return { ok: false, message: "Choose a vacation end on or after the start date." };
+    }
+  }
+  const lastDay = input.returnDay && input.returnDay >= input.day ? input.returnDay : input.day;
+  if (journeyRangeIsFull(ctx, service.id, input.day, lastDay, store)) {
     return { ok: false, message: "This service is fully booked for that day." };
   }
   const tenant = getTenant(ctx, store);
@@ -475,7 +513,8 @@ export function createDemoJourneyBooking(
   const rentalMinutes = service.archetype === "rental" && service.rental && input.rentalPeriods
     ? service.rental.periodMinutes * input.rentalPeriods
     : service.durationMinutes;
-  const slotEnd = new Date(Date.parse(slotStart) + rentalMinutes * 60_000).toISOString();
+  const endDay = input.returnDay && service.archetype !== "rental" ? input.returnDay : input.day;
+  const slotEnd = new Date(Date.parse(zonedUtc(endDay, tenant.timezone, input.minuteOfDay)) + rentalMinutes * 60_000).toISOString();
   const priced = journeyPrice(service, input.answers, input.addonIds, input.itemQuantities ?? {}, input.rentalPeriods ?? 0);
   const amount = priced.amount;
   const tax = priced.tax;
@@ -633,6 +672,7 @@ export interface NewServiceDraft {
     id?: string;
     prompt: string;
     kind: "many" | "one" | "text";
+    required?: boolean;
     answers: { id?: string; label: string; priceDelta: number }[];
   }[];
   options?: {
@@ -655,8 +695,10 @@ const customerSuggestedPrices = new Map<string, number>();
 const customerSetItems = new Set<string>();
 const subscriptionPeriods = new Map<string, "week" | "month" | "year">();
 const itemSubscriptionPeriods = new Map<string, "week" | "month" | "year">();
-const writtenQuestions = new Map<string, string[]>();
-const questionOrder = new Map<string, ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[]>();
+type WrittenQuestion = { prompt: string; required: boolean };
+type QuestionOrderEntry = { kind: "written"; prompt: string; required: boolean } | { kind: "choice"; id: string };
+const writtenQuestions = new Map<string, WrittenQuestion[]>();
+const questionOrder = new Map<string, QuestionOrderEntry[]>();
 const adoptedTemplates = new WeakMap<PortalStore, Map<string, string>>();
 
 function adoptionKey(tenantId: string, templateKey: string): string {
@@ -692,10 +734,14 @@ export function serviceItemSubscriptionPeriod(itemId: string): "week" | "month" 
 }
 
 export function serviceWrittenQuestions(serviceId: string): string[] {
+  return (writtenQuestions.get(serviceId) ?? []).map((question) => question.prompt);
+}
+
+export function serviceWrittenQuestionRecords(serviceId: string): WrittenQuestion[] {
   return writtenQuestions.get(serviceId) ?? [];
 }
 
-export function serviceQuestionOrder(serviceId: string): ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] {
+export function serviceQuestionOrder(serviceId: string): QuestionOrderEntry[] {
   return questionOrder.get(serviceId) ?? [];
 }
 
@@ -732,19 +778,20 @@ export function createService(
       price: Math.max(0, Math.round(addon.price)),
     }))
     .filter((addon) => addon.name.length > 0);
-  const questionDrafts =
+  const questionDrafts: NonNullable<NewServiceDraft["questions"]> =
     draft.questions ??
     (draft.question
-      ? [{ prompt: draft.question.prompt, kind: "many" as const, answers: draft.question.answers }]
+      ? [{ prompt: draft.question.prompt, kind: "many" as const, required: false, answers: draft.question.answers }]
       : []);
-  const written: string[] = [];
-  const order: ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] = [];
+  const written: WrittenQuestion[] = [];
+  const order: QuestionOrderEntry[] = [];
   const questions = questionDrafts.flatMap((question) => {
     const prompt = question.prompt.trim();
     if (!prompt) return [];
     if (question.kind === "text") {
-      written.push(prompt);
-      order.push({ kind: "written", prompt });
+      const required = Boolean(question.required);
+      written.push({ prompt, required });
+      order.push({ kind: "written", prompt, required });
       return [];
     }
     const choices = question.answers
@@ -760,7 +807,7 @@ export function createService(
       id: localId(),
       prompt,
       kind: question.kind === "one" ? ("single_choice" as const) : ("multi_choice" as const),
-      required: false,
+      required: Boolean(question.required),
       choices,
     };
     order.push({ kind: "choice", id: saved.id });
@@ -886,8 +933,8 @@ export function updateService(
     (draft.question
       ? [{ prompt: draft.question.prompt, kind: "many" as const, answers: draft.question.answers }]
       : []);
-  const written: string[] = [];
-  const order: ({ kind: "written"; prompt: string } | { kind: "choice"; id: string })[] = [];
+  const written: WrittenQuestion[] = [];
+  const order: QuestionOrderEntry[] = [];
   const previousChoices = previousQuestions.filter((question) => question.kind !== "quantity");
   const usedQuestions = new Set<string>();
   let previousChoiceIndex = 0;
@@ -895,8 +942,9 @@ export function updateService(
     const prompt = question.prompt.trim();
     if (!prompt) return [];
     if (question.kind === "text") {
-      written.push(prompt);
-      order.push({ kind: "written", prompt });
+      const required = Boolean(question.required);
+      written.push({ prompt, required });
+      order.push({ kind: "written", prompt, required });
       return [];
     }
     const previous = question.id
@@ -923,7 +971,7 @@ export function updateService(
       id: previous?.id ?? localId(),
       prompt,
       kind: question.kind === "one" ? ("single_choice" as const) : ("multi_choice" as const),
-      required: previous?.required ?? false,
+      required: question.required ?? previous?.required ?? false,
       choices,
     };
     order.push({ kind: "choice", id: saved.id });

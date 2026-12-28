@@ -1,0 +1,5 @@
+---
+description: Shared Booking Lumin source, design and release contract
+alwaysApply: true
+---
+Read AGENTS.md and FRONTEND_CONTRACT.md first. Compare the checked-out revision to the approved integration source. Use docs/PORTAL_REGISTRY.md and docs/WORKSPACE_FEATURES.md to locate the current implementation. Preserve local work and follow the release checks.

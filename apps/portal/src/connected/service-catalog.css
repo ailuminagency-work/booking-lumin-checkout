@@ -10,10 +10,11 @@
 .owner-catalog h2{font-size:1.2rem}.owner-catalog h3{font-size:1rem;font-weight:680}
 .owner-catalog .catalog-count{font-size:.78rem;color:var(--catalog-quiet)}
 .owner-catalog .catalog-tools{align-items:flex-end;padding-bottom:.5rem}
+.owner-catalog:is(.owner-inventory,.owner-calendar) .catalog-tools>label{display:grid;gap:.35rem;margin:0;min-width:0;max-width:100%}
 .owner-catalog .catalog-search{flex:3 1 13rem;min-width:0}.owner-catalog .catalog-filter{flex:1 1 9rem;min-width:0}
 .owner-catalog label,.owner-catalog dt{display:block;color:var(--catalog-quiet);font-size:.8rem;font-weight:600;margin-bottom:.3rem}
 .owner-catalog input,.owner-catalog select,.owner-catalog button{font:inherit;box-sizing:border-box;max-width:100%;min-height:44px;border-radius:.55rem;border:1px solid #959b93;background:#fff;color:var(--catalog-ink);padding:.5rem .8rem}
-.owner-catalog input,.owner-catalog select{width:100%}.owner-catalog input::placeholder{color:var(--ops-soft-ink)}
+.owner-catalog input,.owner-catalog select{width:100%;min-width:0;border-radius:var(--bl-radius-control)}.owner-catalog input::placeholder{color:var(--ops-soft-ink)}
 .owner-catalog button{font-size:.875rem;font-weight:650;cursor:pointer;border-radius:var(--ops-pill);padding-inline:1rem}.owner-catalog button:disabled{opacity:.62;cursor:default}
 .owner-catalog button:not(:disabled):hover{border-color:var(--ops-muted);background:#f5f3fd}
 .owner-catalog :is(button,input,select):focus-visible{outline:3px solid var(--ops-focus);outline-offset:2px}

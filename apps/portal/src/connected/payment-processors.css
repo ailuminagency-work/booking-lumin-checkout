@@ -1,6 +1,7 @@
 .processor-panel {
   container-type:inline-size;
   min-width:0;
+  overflow-wrap:anywhere;
   padding:clamp(14px,2.5vw,26px);
   border:1px solid #e3e1f3;
   border-radius:18px;
@@ -13,7 +14,7 @@
 .processor-panel p,.processor-panel small { color:#5d5d78; font-size:.875rem }
 .processor-panel p { margin:3px 0 0 }
 .processor-panel .btn,.processor-diagnostics summary { display:inline-flex; justify-content:center; align-items:center; gap:7px }
-.processor-panel .btn { padding:10px 15px; border-radius:12px; font-size:.875rem; line-height:1.4; white-space:normal }
+.processor-panel .btn { min-height:var(--bl-control); padding:8px 15px; border-radius:var(--bl-radius-control); font-size:.875rem; line-height:1.4; white-space:normal }
 .processor-panel .btn span { font-size:1.25rem; line-height:1 }
 .processor-panel .processor-feedback { margin-top:14px; justify-content:space-between; font-size:.875rem }
 .processor-panel ul { list-style:none; padding:0; margin:0 }
@@ -47,7 +48,7 @@
 .processor-diagnostics { margin-top:14px; font-size:.875rem }
 .processor-diagnostics summary { justify-content:flex-start; display:list-item; cursor:pointer; align-content:center }
 @container (max-width:640px) {
-  .processor-entry { grid-template-columns:1fr auto; gap:10px }
+  .processor-entry { grid-template-columns:minmax(0,1fr); gap:10px }
   .processor-meta { grid-column:1/-1; grid-row:2 }
   .processor-meta:empty { display:none }
   .processor-buttons { grid-column:1/-1; grid-row:3; justify-content:flex-start }

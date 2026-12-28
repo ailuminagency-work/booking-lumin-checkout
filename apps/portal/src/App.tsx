@@ -4,7 +4,7 @@ const FlowPortal = lazy(() => import("./flows/FlowPortal").then(module => ({ def
 const ModeOwnerPortal = lazy(() => import("./flows/ModeOwnerPortal").then(module => ({ default: module.ModeOwnerPortal })));
 const ConnectedPortal = lazy(() => import("./connected/ConnectedPortal").then(module => ({ default: module.ConnectedPortal })));
 import type { ReactNode } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import { PortalStart } from "./components/PortalStart";
 import { CustomerEmbedPage } from "./pages/CustomerEmbed";
 import { LegacyRedirects } from "./components/LegacyRedirects";

@@ -73,7 +73,7 @@ export function ServicesPage() {
     <div className="services-pricing">
       <LxHeader
         title="Services"
-        subtitle="Services and prices customers can book. New services stay in this workspace and are not saved to a server."
+        subtitle="Services and prices customers can book."
       >
         <Link className="btn btn-primary" to="/services/new">
           Create a service
@@ -151,8 +151,7 @@ export function ServicesPage() {
           )}
           <p className="lx-muted">
             Activation controls whether the offering appears for new bookings in this workspace. It
-            does not change an existing reservation or its recorded price. Created services are kept
-            in this workspace only and are not saved to a server.
+            does not change an existing reservation or its recorded price.
           </p>
         </>
       )}

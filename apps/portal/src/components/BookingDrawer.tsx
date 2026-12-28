@@ -13,6 +13,9 @@ import {
   transitionBooking,
 } from "../data/api";
 import { fmtDateTime, fmtSlot } from "../data/i18n";
+import { DEMO_TENANT_ID } from "../data/mockTenant";
+import { getEmbedBooking } from "../demo-embed/catalog";
+import { listJourneyBookings } from "../demo-onboarding/demoJourney";
 import { usePortal } from "./PortalProvider";
 import { STATE_LABELS, StateBadge } from "./ui";
 import { useDrawerFocus } from "./useDrawerFocus";
@@ -56,6 +59,15 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
   const nextStates = legalNextStates(booking.state);
   const customers = listCustomers(ctx, store).filter(c => c.details.email === booking.customer.email);
   const customer = customers.length === 1 ? customers[0] : undefined;
+  // These browser-only records are scoped to the demo tenant. A matching
+  // booking reference in another workspace must never expose its answers.
+  const local = ctx.tenantId === DEMO_TENANT_ID;
+  const journey = local && listJourneyBookings().find((row) =>
+    row.booking.tenantId === ctx.tenantId && row.bookingId === booking.id && row.reference === booking.reference,
+  );
+  const embedded = local ? getEmbedBooking(booking.reference) : null;
+  const answers = journey ? journey.answers : embedded?.serviceId === booking.selection.serviceId ? embedded.journeyAnswers : null;
+  const answerRows = Object.entries(answers ?? {}).filter(([, value]) => typeof value === "string" && value.trim());
 
   return (
     <aside
@@ -104,6 +116,20 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string; onClo
           <dd>{fmtDateTime(tenant, booking.createdAt)}</dd>
         </div>
       </dl>
+
+      {answerRows.length > 0 ? (
+        <section aria-labelledby={`bd-answers-${booking.id}`}>
+          <h3 id={`bd-answers-${booking.id}`}>Booking answers</h3>
+          <dl className="drawer-meta">
+            {answerRows.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ) : null}
 
       <section aria-labelledby={`bd-breakdown-${booking.id}`}>
         <h3 id={`bd-breakdown-${booking.id}`}>Price breakdown</h3>

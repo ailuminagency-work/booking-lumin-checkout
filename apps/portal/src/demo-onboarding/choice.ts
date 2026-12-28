@@ -64,9 +64,13 @@ export const DEMO_SERVICE_CHOICES: readonly DemoServiceChoice[] = [
     key: "tours-experiences",
     label: "Tours & experiences",
     templateKey: null,
-    seedNames: [],
+    seedNames: ["Family Tour Bus"],
   },
 ];
+
+export function demoTourWorkspace(): boolean {
+  return readDemoOnboarding()?.serviceKey === "tours-experiences";
+}
 
 export interface DemoOnboardingRecord {
   ownerName: string;

@@ -41,6 +41,10 @@
   box-shadow: 0 5px 18px rgb(31 27 76 / 5%);
 }
 .dashboard-overview .kit-stat { grid-template-columns: minmax(0, 1fr); align-content: start; }
+@container (min-width: 991px) {
+  .dashboard-overview .kit-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.65fr); }
+  .dashboard-overview .kit-stat-value { font-size: clamp(1.625rem, 2.3cqi, 2rem); }
+}
 .dashboard-overview .kit-stat-label { color: #535674; }
 .dashboard-overview .kit-stat-value { overflow-wrap: anywhere; }
 .dashboard-overview .dash-jump {
@@ -83,6 +87,27 @@
 .dashboard-overview .dash-timeline li { padding-bottom: 10px; }
 .dash-period-track { display: block; width: min(90%, 140px); height: 5px; border-radius: 8px; background: #eae9f6; margin: 6px 0 0 auto; }
 .dash-period-track span { display: block; height: 100%; border-radius: inherit; }
+/* On wide displays group today's summary beside the metrics, then use the full
+   lower row for bookings and activity. Keep fallback and notice states full width. */
+@media (min-width: 2100px) {
+  .dashboard-overview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: var(--bl-gap-lg);
+    align-items: stretch;
+  }
+  .dashboard-overview > * { grid-column: 1 / -1; min-width: 0; }
+  .dashboard-overview > .kit-hero { grid-column: 1; margin: 0; }
+  .dashboard-overview > .kit-stats { grid-column: 2; margin: 0; gap: var(--bl-gap); }
+  .dashboard-overview .kit-hero-body { align-content: center; height: 100%; }
+  .dashboard-overview .dash-columns { gap: var(--bl-gap-lg); }
+  .dashboard-overview .dash-period-track { width: min(100%, 420px); }
+}
+@media (min-width: 3100px) {
+  .dashboard-overview:has(.dash-periods) > .dash-columns { grid-column: 1 / 2; grid-template-columns: 1fr; }
+  .dashboard-overview:has(.dash-periods) > .dash-periods { grid-column: 2; }
+  .dashboard-overview:not(:has(.dash-periods)) .dash-columns { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+}
 @container (max-width: 990px) {
   .dashboard-overview .dash-columns { grid-template-columns: minmax(0, 1fr); }
   .dashboard-overview .kit-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

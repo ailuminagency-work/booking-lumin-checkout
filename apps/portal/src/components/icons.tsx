@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
  * navigation and the premium page kit. Presentation only.
  */
 const ICONS: Record<string, ReactNode> = {
+  pin: <path d="M8 3h8M9 3v6l-3 4v2h12v-2l-3-4V3M12 15v6" />,
   dashboard: (
     <>
       <rect x="3.4" y="3.4" width="7.2" height="7.2" rx="2.1" />

@@ -26,7 +26,9 @@
 .owner-operations .inventory-editor .inventory-box:has(:checked){background:#edffd8;border-color:var(--ops-ink)}
 .owner-operations .inventory-editor .inventory-box small{display:block;margin-top:.4rem}
 .owner-operations .catalog-body a{max-width:100%}
-@media(max-width:560px){
+.owner-operations .catalog-tools :where(.catalog-filter){flex-basis:11rem}
+.owner-operations .operations-grid :is(time,dd){font-variant-numeric:tabular-nums}
+@container inventory (max-width:35rem){
   .owner-operations .catalog-tools>*{flex-basis:100%}
   .owner-operations .inventory-row>div{max-width:100%}
   .owner-operations nav.catalog-heading button{margin:0}

@@ -22,6 +22,13 @@ const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
 const change=(name:string,value:string)=>fireEvent.change(screen.getByLabelText(name),{target:{value}});
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 
+it('discards demo-only pickup fields when displaying an inventory-backed journey',()=>{
+  render(<JourneyArrangementPreview {...props} demoFields={[{id:'pickup_location',kind:'pickup_location',
+    required:true,label:'Demo hotel',condition:null}]}/>);
+  expect(screen.getByRole('region',{name:'Customer form preview'})).toBeVisible();
+  expect(screen.queryByText('Demo hotel')).toBeNull();
+});
+
 it('keeps cart item choices on the service row in a grouped browser demo',()=>{
   const demoService=createStore().services.find(s=>s.name==='Bulk Item Pickup')!;
   const service=journeyOffering(demoService)!;

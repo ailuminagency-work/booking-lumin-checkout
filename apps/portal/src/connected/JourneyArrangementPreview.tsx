@@ -1,6 +1,6 @@
 import {useMemo,useState} from 'react';
 import type {InventoryService,OwnerInventory,Service} from '@lumin/contracts';
-import {journeyDraftDisplay,type JourneyDocument} from '@lumin/workflow';
+import {journeyDraftDisplay,type JourneyDocument,type JourneyStep} from '@lumin/workflow';
 import {JourneySurface} from '@lumin/flow-ui';
 import {JourneyPhotos,type JourneyAppearance} from '@lumin/flow-ui/src/JourneyPresentation';
 import {DeviceButtons} from './V5Presentation';
@@ -16,6 +16,7 @@ export type JourneyArrangementPreviewProps={
   document:JourneyDocument;
   inventory?:OwnerInventory;
   demoService?:Service;
+  demoFields?:JourneyStep[];
   timezone?:string;
   appearance?:JourneyAppearance;
   compact?:boolean;
@@ -23,15 +24,25 @@ export type JourneyArrangementPreviewProps={
 
 // No API client or booking handlers. Render through the same surface as the
 // hosted owner journey, with isolated answers for each document and service.
-export function JourneyArrangementPreview({service,document,inventory,demoService,timezone,appearance,compact}:JourneyArrangementPreviewProps){
+export function JourneyArrangementPreview({service,document,inventory,demoService,demoFields,timezone,appearance,compact}:JourneyArrangementPreviewProps){
   const [device,setDevice]=useState('Desktop');
   const display=useMemo(()=>{
-    try{return journeyDraftDisplay({service,document,inventory,demoService,timezone});}
+    try{
+      const view=journeyDraftDisplay({service,document,inventory,demoService,timezone});
+      if(inventory||!demoService||!demoFields?.length)return view;
+      // The saved local Tours form has hotel and vacation fields. Project
+      // those fields only after the same core checks as every other preview.
+      const fields:typeof view.steps=demoFields.filter(step=>
+        ['pickup_location','pickup_date','return_date'].includes(step.kind)).map(step=>({
+          ...step,inputType:step.kind==='pickup_location'?'text':'date',min:null,max:null,choices:[],
+        }));
+      return {...view,steps:view.steps.flatMap(step=>step.kind==='availability'?[...fields,step]:[step])};
+    }
     catch{return undefined;}
-  },[service,document,inventory,demoService,timezone]);
+  },[service,document,inventory,demoService,demoFields,timezone]);
   if(!display)return <p className="jc-preview-unavailable">{!inventory&&!demoService?
     'Select a saved service to preview its fields.':'Check the service and journey fields to restore this preview.'}</p>;
-  const key=JSON.stringify([inventory?.tenantId??demoService?.tenantId,inventory?.revision,document]);
+  const key=JSON.stringify([inventory?.tenantId??demoService?.tenantId,inventory?.revision,document,demoFields]);
   const view=<div className="adapted-journey journey-design-preview" key={key}>
     <JourneyPhotos appearance={appearance} name={display.serviceName}/>
     <JourneySurface contract={display} calendar={appearance?.calendar}/>

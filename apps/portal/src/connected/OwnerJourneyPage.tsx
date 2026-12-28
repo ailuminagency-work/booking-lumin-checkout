@@ -90,7 +90,7 @@ export function OwnerJourneyPage(props:Props){
         if(selected!==null)throw new SettingsError('unsupported');
         setResult('empty');return;
       }
-      if(selected===null){select({service:service.id},{replace:true});return;}
+      if(selected===null){select({service:service.id,view:'arrange'},{replace:true});return;}
       const workspace=await client.journey(tenantId,service.id);
       if(workspace.tenantId!==inventory.tenantId||workspace.serviceId!==service.id||
         (workspace.draft&&workspace.draft.serviceId!==service.id))throw new SettingsError('forbidden');
@@ -428,6 +428,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       serviceId={service.id} editing={dirty||design.pending} disabled={unavailable}/>}
     {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">
       <JourneyEditor document={draft} inventory={inventory} service={service} change={change} contract={contract} resource={unit}
+        startInComposer={!retained&&!query.has('notes')&&(query.get('view')==='arrange'||(query.get('tab')==='journey'&&!workspace.draft))}
         appearance={design.appearance} revision={snapshot.revision} timezone={snapshot.timezone} calendarRevision={snapshot.calendarRevision}
         validate={()=>void perform('validate')} canValidate={draftValid.success} settings={settings} history={versions} fileTools={fileTools}
         validationState={editorHint} publicationState={publicationState}/>

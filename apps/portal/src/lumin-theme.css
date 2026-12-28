@@ -6,7 +6,21 @@
   --ops-accent:#5b3df5; --ops-on-accent:#fff; --ops-ink:#1b1747; --ops-text:#1b1747;
   --ops-soft-ink:#5f6389; --ops-muted:#5f6389; --ops-line:#e3e5f2; --ops-paper-line:#e3e5f2;
   --ops-paper:#fff; --ops-panel:#fff; --ops-panel-raised:#f3f4fb; --ops-shell:#f3f4fb; --ops-bg:#f3f4fb;
-  --ops-focus:#7a5cf7; --ops-radius:14px;
+  --ops-focus:#7052ee; --ops-radius:16px;
+  --bl-control-sm:32px; --bl-control:40px; --bl-control-lg:48px;
+  --bl-icon:19px; --bl-radius-control:10px; --bl-line:1px solid var(--ops-line);
+  --bl-gap-xs:4px; --bl-gap-sm:8px; --bl-gap:16px; --bl-gap-lg:24px;
+  --bl-caption:0.75rem; --bl-label:0.84375rem; --bl-body:0.9375rem;
+  --bl-title:clamp(1.625rem,2.1vw,2.125rem); --bl-heading:clamp(1.05rem,1.2vw,1.25rem);
+  --bl-semibold:600; --bl-bold:700; --bl-tracking:-.03em; --bl-leading:1.5;
+  --bl-fast:150ms; --bl-panel:220ms; --bl-ease:cubic-bezier(.2,.7,.3,1);
+  --bl-shadow:0 1px 2px rgb(27 23 71/5%),0 6px 18px rgb(27 23 71/4%);
+  --bl-rim:inset 0 1px 0 rgb(255 255 255/28%);
+  --bl-ok:#11623b; --bl-ok-surface:#dcf5e6; --bl-pending:#805000; --bl-pending-surface:#fff0cf;
+  --bl-danger:#9f2535; --bl-danger-surface:#ffe3e3;
+  --bl-focus:3px solid var(--ops-focus);
+  --bl-primary:linear-gradient(135deg,#6546ed,#5b3df5 62%,#4c2fe0);
+  font-size:var(--bl-body); line-height:var(--bl-leading);
   --bg:#f3f4fb; --surface:#fff; --border:#e3e5f2; --text:#1b1747; --text-muted:#5f6389;
   --accent:#5b3df5; --accent-soft:#ece8ff; --lumin-navy:#1c1347; --lumin-navy-2:#2a1d6b;
   padding:0; background:var(--bg); color:var(--text);
@@ -20,13 +34,13 @@
 .booking-studio :is(.stat-card,.summary-card,.drawer,.workspace-tools,.dashboard-columns > .panel:last-child) { background:#fff; color:#1b1747; border:1px solid #e3e5f2 }
 .booking-studio :is(.panel,.service-card,.integration-card,.empty-state,.stat-card,.summary-card),
 .content > section:not(.connected-bookings,.workspace-signin),.booking-studio [role="tabpanel"] {
-  border-radius:14px; box-shadow:0 1px 2px rgb(27 23 71/5%),0 6px 18px rgb(27 23 71/4%);
+  border-radius:var(--ops-radius); box-shadow:var(--bl-shadow);
 }
 .booking-studio .drawer { box-shadow:0 20px 50px rgb(27 23 71/22%) }
 .booking-studio .stat-value,.booking-studio .summary-card strong { font-weight:700; letter-spacing:-.03em; color:#1b1747 }
 .booking-studio .summary-icon { background:#ece8ff; border-color:transparent; color:#5b3df5; border-radius:12px }
-.booking-studio h1 { font-size:clamp(1.6rem,2.1vw,2.1rem); font-weight:750; letter-spacing:-.03em; color:#1b1747 }
-.booking-studio h2 { font-weight:700; letter-spacing:-.02em; color:#1b1747 }
+.booking-studio h1 { font-size:var(--bl-title); line-height:1.16; font-weight:750; letter-spacing:var(--bl-tracking); color:var(--ops-ink) }
+.booking-studio h2 { font-size:var(--bl-heading); font-weight:var(--bl-bold); letter-spacing:-.02em; color:var(--ops-ink) }
 .booking-studio .page-subtitle,.booking-studio .muted { color:#5f6389 }
 .booking-studio :where(button,.btn) { border-radius:10px; border-color:#dcdff0; background:#fff; color:#1b1747; box-shadow:0 1px 2px rgb(27 23 71/5%) }
 .booking-studio :is(.btn-primary,fieldset.form-stack > button,.tab-active,button[aria-selected="true"]) { background:#5b3df5; color:#fff; border-color:transparent; border-radius:10px; box-shadow:0 4px 12px rgb(91 61 245/28%) }
@@ -48,16 +62,16 @@
 .booking-studio :is(.booking-records,.data-table) th { background:#f7f8fd; color:#6a6e93; text-transform:uppercase; font-size:10.5px; letter-spacing:.06em }
 .booking-studio .row-selected { background:#f0ecff!important; color:#1b1747 }
 .booking-status { background:#eceefb; color:#4a4d78 }
-.status-confirmed,.status-completed { background:#dcf5e6; color:#17703f }
-.status-pending_payment { background:#fff0cf; color:#8a5a00 }
-.status-failed,.status-cancelled { background:#ffe3e3; color:#a12727 }
+.booking-studio :is(.status-confirmed,.status-completed,.lx-pill-green) { background:var(--bl-ok-surface); color:var(--bl-ok) }
+.booking-studio :is(.status-pending_payment,.lx-pill-amber) { background:var(--bl-pending-surface); color:var(--bl-pending) }
+.booking-studio :is(.status-failed,.status-cancelled,.lx-pill-red) { background:var(--bl-danger-surface); color:var(--bl-danger) }
 .booking-studio [role="alert"] { color:#8a2d12; background:#fff1ea; border:1px solid #ffd7c6 }
 .booking-studio .note-banner { background:#fff8e6 }
 .booking-studio a { color:#5b3df5 }
 .booking-studio .skip-link { color:#fff }
 /* The focus ring keeps 3:1 on white, on the canvas and on the tinted surfaces (#7a5cf7; #8b73ff fell to 2.8:1 on grid lines and
    lavender fills). On the navy sidebar it is white: violet would vanish into the active item's violet glow. */
-.booking-studio :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible { outline:3px solid #7a5cf7; box-shadow:none }
+.booking-studio :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible { outline:var(--bl-focus); box-shadow:none }
 .booking-studio .portal-masthead :is(a,button,input,select,summary,[tabindex]):focus-visible { outline-color:#fff }
 .workspace-mode::before { background:#5b3df5 }
 .booking-studio .workspace-mode { background:#ece8ff; border-color:transparent; color:#4b2fd0 }
@@ -85,9 +99,9 @@
 .portal-operator-ai small { color:#a9a2dc; font-size:11px; display:flex; align-items:center; gap:5px }
 .portal-operator-ai i { width:7px; height:7px; border-radius:50%; background:#3ddc84 }
 /* The signed-in column sits beside the sidebar; the signed-out entry screen keeps the centred column of styles.css. */
-:where(.booking-studio:not(.portal-entry)) .content { max-width:1500px; margin:0 }
+.booking-studio:not(.portal-entry) .content { width:100%; max-width:none; margin:0 }
 
-@media (min-width:841px) {
+@media (min-width:841px) and (not (pointer:coarse)) {
   .portal-frame { display:grid; grid-template-columns:248px minmax(0,1fr); align-items:start }
   .portal-masthead {
     position:sticky; top:0; height:100dvh; display:flex; flex-direction:column; align-items:stretch; gap:6px;
@@ -103,7 +117,7 @@
   .portal-frame > .content { min-height:100dvh }
   .booking-studio.portal-entry .portal-frame { display:block }
 }
-@media (max-width:840px) {
+@media (max-width:840px), (pointer:coarse) {
   .portal-masthead { background:#1c1347; position:relative }
   .portal-primary { background:#1c1347; border:1px solid #3a2c8f }
   .portal-masthead .nav-toggle { color:#fff; background:#2a1d6b; border-color:#3a2c8f }
@@ -114,13 +128,14 @@
 
 /* ----- Premium polish: motion, depth and refined controls ----- */
 .booking-studio :where(button,.btn) {
-  transition:transform .16s ease, box-shadow .2s ease, background .2s ease, border-color .2s ease, color .2s ease;
+  transition-property:transform,box-shadow,background-color,border-color,color;
+  transition-duration:var(--bl-fast); transition-timing-function:var(--bl-ease);
 }
 .booking-studio :where(button,.btn):hover:not(:disabled) { transform:translateY(-1px) }
 .booking-studio :where(button,.btn):active:not(:disabled) { transform:translateY(0) scale(.985) }
-.booking-studio :is(.btn-primary,button[aria-selected="true"]) { background:linear-gradient(135deg,#6f52ff,#5b3df5 62%,#4c2fe0) }
+.booking-studio :is(.btn-primary,button[aria-selected="true"]) { background:var(--bl-primary) }
 .booking-studio :is(.btn-primary,button[aria-selected="true"]):hover:not(:disabled) { box-shadow:0 10px 22px -8px rgb(91 61 245/60%) }
-.booking-studio :where(button,.btn):focus-visible { outline:3px solid #7a5cf7; outline-offset:2px }
+.booking-studio :where(button,.btn):focus-visible { outline:var(--bl-focus); outline-offset:2px }
 
 /* Sidebar: richer icons, group rails and a softer active state */
 .portal-primary .nav-link { position:relative; transition:background .18s ease, color .18s ease, transform .18s ease }

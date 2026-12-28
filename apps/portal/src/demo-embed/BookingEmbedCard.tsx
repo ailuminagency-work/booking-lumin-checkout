@@ -18,6 +18,7 @@ interface CardState {
   addonOn: Record<string, boolean>;
   addonQty: Record<string, number>;
   answersOn: Record<string, boolean>;
+  textAnswers: Record<string, string>;
   ownPrice: Record<string, string>;
   notes: string;
   photoName: string;
@@ -110,18 +111,65 @@ function initialSelection(draft: EmbedDraft): Record<string, number> {
   return { [first.id]: 1 };
 }
 
+function restoredCardState(draft: EmbedDraft, restored: ServiceCardSelection | null | undefined): CardState {
+  if (!restored) {
+    return {
+      selected: initialSelection(draft),
+      addonOn: {},
+      addonQty: {},
+      answersOn: {},
+      textAnswers: {},
+      ownPrice: {},
+      notes: "",
+      photoName: "",
+    };
+  }
+  const selected: Record<string, number> = {};
+  for (const id of restored.optionIds?.length ? restored.optionIds : [restored.option.id]) {
+    const qty = restored.optionQtys?.[id];
+    selected[id] = typeof qty === "number" && qty > 0 ? qty : 1;
+  }
+  const addonOn: Record<string, boolean> = {};
+  for (const id of restored.addonIds ?? []) addonOn[id] = true;
+  const answersOn: Record<string, boolean> = {};
+  for (const ids of Object.values(restored.choiceAnswers ?? {})) {
+    for (const id of ids) answersOn[id] = true;
+  }
+  return {
+    selected,
+    addonOn,
+    addonQty: { ...(restored.addonQtys ?? {}) },
+    answersOn,
+    textAnswers: { ...(restored.textAnswers ?? {}) },
+    ownPrice: { ...(restored.ownPrices ?? {}) },
+    notes: restored.notes,
+    photoName: restored.photoName,
+  };
+}
+
 export function BookingEmbedFrame({
   step,
+  journeyStep,
+  journeyTotal,
   children,
 }: {
   step: 1 | 2 | 3;
+  journeyStep?: number;
+  journeyTotal?: number;
   children: ReactNode;
 }) {
   const labels = ["Service", "Schedule", "Checkout"] as const;
-  const fill = step === 1 ? "33.33%" : step === 2 ? "66.66%" : "100%";
+  const countingJourney = typeof journeyStep === "number" && typeof journeyTotal === "number" && journeyTotal > 0;
+  const fill = countingJourney
+    ? `${Math.min(100, Math.max(0, (journeyStep / journeyTotal) * 100))}%`
+    : step === 1
+      ? "33.33%"
+      : step === 2
+        ? "66.66%"
+        : "100%";
   return (
     <div className="be-shell" data-testid="booking-embed-widget">
-      <p className="be-step">Step {step} of 3</p>
+      <p className="be-step">{countingJourney ? `Step ${journeyStep} of ${journeyTotal}` : `Step ${step} of 3`}</p>
       <div className="be-track" aria-hidden="true">
         <span style={{ width: fill }} />
         <i />
@@ -144,25 +192,21 @@ export function BookingEmbedCard({
   date,
   interactive = true,
   actionLabel,
+  renderJourney,
+  restored,
   onAction,
 }: {
   service: SavedEmbedService;
   date: string;
   interactive?: boolean;
   actionLabel?: string;
+  renderJourney?: (selection: ServiceCardSelection | null, blocked: boolean) => ReactNode;
+  restored?: ServiceCardSelection | null;
   onAction?: (selection: ServiceCardSelection) => void;
 }) {
   const draft = service.draft;
   const base = draft.groups[0]!;
-  const [state, setState] = useState<CardState>(() => ({
-    selected: initialSelection(draft),
-    addonOn: {},
-    addonQty: {},
-    answersOn: {},
-    ownPrice: {},
-    notes: "",
-    photoName: "",
-  }));
+  const [state, setState] = useState<CardState>(() => restoredCardState(draft, restored));
 
   const visibleBase = base.items.filter((item) => {
     if (!item.name.trim() || item.state === "hidden") return false;
@@ -226,7 +270,11 @@ export function BookingEmbedCard({
   const headerPrice =
     recurringPlan && !addonCharges && !answerCharges ? `${widgetMoney(service, totals)}/${recurringPlan}` : widgetMoney(service, totals);
   const missingRequired = draft.enabled.questions
-    ? draft.questions.some((question) => question.required && question.name.trim() && !question.answers.some((answer) => state.answersOn[answer.id]))
+    ? draft.questions.some((question) => {
+        if (!question.required || !question.name.trim()) return false;
+        if (question.kind === "text") return !state.textAnswers[question.id]?.trim();
+        return !question.answers.some((answer) => state.answersOn[answer.id]);
+      })
     : false;
   const selectedReason = selectedBase ? optionReason(service, selectedBase, base, date, selectedBase.id) : "Unavailable";
   const bookDisabled =
@@ -302,6 +350,34 @@ export function BookingEmbedCard({
           .map((item) => ({ group, item })),
       )
     : [];
+
+  const selection: ServiceCardSelection | null = selectedBase ? {
+      option: selectedBase,
+      durationMinutes,
+      totalMinor: totals,
+      totalLabel,
+      notes: state.notes,
+      photoName: state.photoName,
+      addonIds: draft.groups.slice(1).flatMap((group) => group.items.filter((item) => state.addonOn[item.id]).map((item) => item.id)),
+      optionIds: chosenBaseOptions.map((item) => item.id),
+      optionQtys: Object.fromEntries(chosenBaseOptions.map((item) => [item.id, quantityOf(item, base)])),
+      addonQtys: Object.fromEntries(
+        draft.groups.slice(1).flatMap((group) =>
+          group.items.filter((item) => state.addonOn[item.id]).map((item) => [item.id, quantityOf(item, group)]),
+        ),
+      ),
+      ownPrices: { ...state.ownPrice },
+      textAnswers: { ...state.textAnswers },
+      choiceAnswers: Object.fromEntries(
+        draft.questions
+          .filter((question) => question.kind !== "text")
+          .map((question) => [
+            question.id,
+            question.answers.filter((answer) => state.answersOn[answer.id]).map((answer) => answer.id),
+          ])
+          .filter(([, ids]) => (ids as string[]).length > 0),
+      ),
+    } : null;
 
   return (
     <div data-testid="embed-service-card">
@@ -447,7 +523,18 @@ export function BookingEmbedCard({
                   {question.required ? " *" : ""}
                 </h3>
                 {question.kind === "text" ? (
-                  <textarea rows={2} aria-label={question.name} disabled={!interactive} />
+                  <textarea
+                    rows={2}
+                    aria-label={question.name}
+                    disabled={!interactive}
+                    value={state.textAnswers[question.id] ?? ""}
+                    onChange={(event) =>
+                      setState((current) => ({
+                        ...current,
+                        textAnswers: { ...current.textAnswers, [question.id]: event.target.value },
+                      }))
+                    }
+                  />
                 ) : (
                   question.answers
                     .filter((answer) => answer.name.trim())
@@ -528,25 +615,14 @@ export function BookingEmbedCard({
         </label>
       ) : null}
 
+      {renderJourney?.(selection, !interactive || bookDisabled)}
+
       {actionLabel ? (
         <button
           type="button"
           className="be-book"
           disabled={!interactive || bookDisabled}
-          onClick={() =>
-            interactive &&
-            selectedBase &&
-            onAction?.({
-              option: selectedBase,
-              durationMinutes,
-              totalMinor: totals,
-                totalLabel,
-                notes: state.notes,
-                photoName: state.photoName,
-                addonIds: draft.groups.slice(1).flatMap((group) => group.items.filter((item) => state.addonOn[item.id]).map((item) => item.id)),
-                optionIds: chosenBaseOptions.map((item) => item.id),
-              })
-          }
+          onClick={() => interactive && selection && onAction?.(selection)}
         >
           {actionLabel}
         </button>

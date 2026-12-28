@@ -53,7 +53,6 @@ const labels = [
   "Workforce",
   "Booking Journey",
   "Availability",
-  "Media",
   "Payments",
   "Documents",
   "Communications",

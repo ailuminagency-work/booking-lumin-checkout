@@ -7,6 +7,8 @@ import {JourneyArranger} from './JourneyArranger';
 import {JourneyArrangementPreview,type JourneyArrangementPreviewProps} from './JourneyArrangementPreview';
 
 type Props=JourneyArrangementPreviewProps&{change:(next:JourneyDocument)=>void;revision?:number;calendarRevision?:number;
+  startInComposer?:boolean;
+  demoSchedule?:{core:JourneyDocument;fields:JourneyStep[];withFields:(next:JourneyDocument)=>JourneyDocument};
   validate:()=>void;contract?:JourneyContract;settings:ReactNode;history:ReactNode;validationState:string;
   publicationState:string;canValidate:boolean;resource?:string;fileTools?:ReactNode};
 const custom=(s?:JourneyStep)=>s?.kind==='note'||s?.kind==='question';
@@ -14,10 +16,14 @@ const newId=()=>'custom_'+crypto.randomUUID().replaceAll('-','').slice(0,12);
 const library=[['question','Custom question','Collect a short text answer.'],
   ['note','Information note','Show an instruction without collecting an answer.']] as const;
 
-export function JourneyEditor({service,inventory,document,change,validate,contract,settings,history,validationState,publicationState,canValidate,resource,fileTools,...context}:Props){
+export function JourneyEditor({service,inventory,document,change,validate,contract,settings,history,validationState,publicationState,canValidate,resource,fileTools,demoSchedule,startInComposer,...context}:Props){
   const {steps}=document;
   const [live,showLive]=useState(!!document.arrangement);
-  const source={service,inventory,document,...context};
+  const [promptFirst,setPromptFirst]=useState(!!startInComposer);
+  // Only the validated offering participates in proposals. The map and
+  // browser demo preview keep the owner's tour labels and vacation dates.
+  const schedule=!inventory&&context.demoService?demoSchedule:undefined;
+  const source={service,inventory,...context,document:schedule?.core??document,demoFields:schedule?.fields};
   const [view,selectView]=useState<JourneyView>('builder');
   const [selected,select]=useState(steps[0]?.id??'');
   const [zoom,resize]=useState(100);
@@ -194,7 +200,9 @@ export function JourneyEditor({service,inventory,document,change,validate,contra
           <div><dt>Publication</dt><dd>{publicationState}</dd></div></dl></div>
       </section>
     </div></>;
-    return inventory||context.demoService?<JourneyArranger {...source} live={live} showLive={showLive} change={change}>
+    return inventory||context.demoService?<JourneyArranger {...source}
+      startInComposer={promptFirst} onCloseComposer={()=>setPromptFirst(false)}
+      live={live} showLive={showLive} change={next=>change(schedule?.withFields(next)??next)}>
       {map}
     </JourneyArranger>:map;
   }}</JourneyTabs>;

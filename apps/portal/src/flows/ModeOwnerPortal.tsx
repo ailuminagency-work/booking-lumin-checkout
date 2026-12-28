@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { createFlowClient, type FlowClient, type FlowList, type ServiceRender } from '@lumin/flow-ui';
+import { createFlowClient, type FlowList, type ServiceRender } from '@lumin/flow-ui';
 import { createModeOwnerClient } from '../../../../packages/flow-ui/src/modeOwnerClient';
 import { modeUuid, type ModeProfile, type RequestPage, type Mutation, type MutationBodies, type OwnerBodies, type OperationReceipt, type ModeEditorAdapter } from '../../../../packages/flow-ui/src/modeOwnerTypes';
 import { PortalShell } from '../components/Layout';

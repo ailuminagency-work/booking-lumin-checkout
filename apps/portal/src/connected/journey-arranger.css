@@ -2,7 +2,8 @@
 .owner-journey :is(.ja,.ja-bar,.ja-live) :is(button,a,input,textarea):focus-visible { outline:3px solid #663edf; outline-offset:3px; }
 .owner-journey :is(.ja-bar,.ja-row,.ja-row>span,.ja-bar button,.ja-bar label,.ja-row button,.ja-chips,.ja-chips span,.ja-options label) { display:flex;align-items:center;gap:9px;flex-wrap:wrap; }
 .owner-journey :is(.ja-row,.ja-bar) { justify-content:space-between; }
-.owner-journey .ja-bar { padding:10px 14px;margin:0 0 12px;justify-content:flex-start; }
+.owner-journey .ja-bar { padding:8px 12px;margin:0 0 10px;justify-content:flex-start;gap:6px 10px; }
+.owner-journey .ja-bar > * { min-width:0;max-width:100%; }
 .owner-journey .ja-bar button:last-child { margin-left:auto; }
 .owner-journey .ja-bar button:first-child,.owner-journey .ja-bar button[aria-pressed=true] { background:var(--jc-selected);color:#4e2eba;border:1px solid #d6cafa; }
 .owner-journey .ja-bar small { margin-right:auto;color:var(--jc-quiet); }
@@ -57,12 +58,12 @@
 .owner-journey .ja-group { margin:6px 0;padding:6px 10px;border-radius:7px;font-weight:700;font-size:13px;background:#ede8ff;color:#48299f;text-align:center; }
 .owner-journey .ja-live .ja-row { margin-bottom:14px; }
 .owner-journey .ja-live a { color:#5032b9;text-decoration:underline; }
-.owner-journey .jc-builder[data-live=true] { grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(0,2.12fr); }
+.owner-journey .jc-builder[data-live=true] { grid-template-columns:var(--jc-rail) minmax(0,1fr) minmax(0,40%); }
 .owner-journey .jc-builder[data-live=true] .jc-inspector { grid-column:1/3; }
 .owner-journey .ja-live { grid-column:3;grid-row:1/3;position:sticky;top:8px; }
 @container journey (max-width:950px){
   .owner-journey .ja-compare { grid-template-columns:minmax(0,1fr); }
-  .owner-journey .jc-builder[data-live=true] { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
+  .owner-journey .jc-builder[data-live=true] { grid-template-columns:clamp(196px,32%,240px) minmax(0,1fr); }
   .owner-journey .ja-live { position:static;grid-column:1/-1;grid-row:auto; }
 }
 @container journey (max-width:640px){

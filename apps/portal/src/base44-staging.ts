@@ -8,7 +8,10 @@ const previousPortal = 'https://booking-lumin-portal-staging-staging.up.railway.
 // Never forward a query, fragment, draft ID, OAuth code or return URL to another origin.
 export function portalDestination(pathname: string) {
   const path = pathname.replace(/\/+$/, '');
-  if (/^\/(?:services|bookings|payments|embed|settings|settings\/payments|settings\/business-type)$/.test(path)) return stagingPortal + path;
+  if (/^\/(?:services|services\/resources|media|bookings|calendar|calendar\/availability|booking-journey|payments|embed|settings|settings\/payments|settings\/business-type|settings\/integrations)$/.test(path)) return stagingPortal + path;
+  if (path === '/resources') return stagingPortal + '/services/resources';
+  if (path === '/settings/availability' || path === '/availability') return stagingPortal + '/calendar/availability';
+  if (path === '/integrations') return stagingPortal + '/settings/integrations';
   if (/^\/(?:services|resources)(?:\/|$)/.test(path)) return stagingPortal + '/services';
   if (path === '/checkout' || path === '/embed/legacy') return stagingPortal + '/embed';
   return stagingPortal + '/';

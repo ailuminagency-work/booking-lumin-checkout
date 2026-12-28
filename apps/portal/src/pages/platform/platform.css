@@ -45,6 +45,14 @@
 .lx-cell-main { display:flex; align-items:center; gap:10px; min-width:0 }
 .lx-cell-main strong { font-weight:650; color:#1b1747 }
 .lx-cell-main small { display:block; color:#5f6389; font-size:11.5px }
+.services-pricing { container: services / inline-size; min-width:0 }
+/* Both controls operate the same status filter. Show one at a time. */
+.services-pricing .lx-toolbar .lx-sort { display:none }
+@container services (max-width:640px) {
+  .services-pricing .lx-toolbar .lx-sort { display:flex; width:100%; justify-content:space-between }
+  .services-pricing .lx-toolbar .lx-sort select { flex:1 }
+  .services-pricing .lx-toolbar .lx-chips { display:none }
+}
 .services-pricing .lx-table { overflow-x: auto; }
 .services-pricing .lx-table .data-table { width: 100%; min-width: 0; table-layout: auto; }
 .services-pricing .lx-table .data-table td:first-child { min-width: 12rem; }
@@ -52,8 +60,11 @@
 .services-pricing .lx-cell-main small { max-width: 28ch; }
 .services-pricing .lx-table .data-table th,
 .services-pricing .lx-table .data-table td { padding-left: 10px; padding-right: 10px; }
-@media (max-width: 860px) {
+@container services (max-width: 860px) {
   .services-pricing .lx-table { overflow: visible; }
+  .services-pricing .lx-table .data-table td.num { text-align:left }
+  .services-pricing .lx-table .lx-inline-field input { min-height:var(--bl-control) }
+  .services-pricing .lx-table .lx-row-actions { justify-content:space-between }
   .services-pricing .lx-table .data-table,
   .services-pricing .lx-table .data-table tbody,
   .services-pricing .lx-table .data-table tr,
@@ -61,6 +72,11 @@
   .services-pricing .lx-table .data-table thead { display: none; }
   .services-pricing .lx-table .data-table tr { padding: 12px 0; border-bottom: 1px solid #eef0f8; }
   .services-pricing .lx-table .data-table td { border: 0; padding: 6px 12px; }
+  .services-pricing .lx-table .data-table td:first-child { min-width:0 }
+  .services-pricing .lx-table .data-table td.num[data-label],
+  .services-pricing .lx-table .data-table td[data-label="Availability"] {
+    display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;
+  }
   .services-pricing .lx-table .data-table td[data-label]::before {
     content: attr(data-label);
     display: block;

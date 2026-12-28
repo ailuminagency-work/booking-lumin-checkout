@@ -1,0 +1,69 @@
+/* Owner chrome only. Customer templates keep their own type, scale and accent. */
+.booking-studio .resource-sections {
+  display:flex; flex-wrap:wrap; gap:var(--bl-gap-sm); margin-bottom:var(--bl-gap);
+}
+.booking-studio .resource-sections a {
+  display:inline-flex; align-items:center; min-height:var(--bl-control);
+  font-weight:var(--bl-semibold); padding:6px 14px; color:var(--text);
+  border:var(--bl-line); background:var(--surface); border-radius:var(--bl-radius-control);
+}
+.booking-studio .resource-sections a[aria-current] {
+  color:var(--accent); border-color:currentColor; background:var(--accent-soft);
+}
+.booking-studio .content :is(.page-header,.lx-header,.kit-page-head) {
+  align-items:center; gap:var(--bl-gap); margin-bottom:var(--bl-gap-lg);
+}
+.booking-studio :is(.page-header-actions,.kit-page-actions,.lx-header-actions,.panel-header,.lx-panel-head,.lx-toolbar,.lx-row-actions) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:var(--bl-gap-sm); min-width:0;
+}
+.booking-studio :is(.page-header,.kit-page-head,.lx-header,.lx-toolbar,.lx-panel-head,.kit-card-head) > * { min-width:0; max-width:100% }
+.booking-studio :is(.page-subtitle,.lx-subtitle,.kit-page-sub,.lx-muted,.kit-card-title p) { color:var(--ops-muted); max-width:70ch }
+.booking-studio :is(.lx-panel,.kit-card,.kit-stat,.lx-stat,.lx-table) {
+  min-width:0; border:var(--bl-line); border-radius:var(--ops-radius); box-shadow:var(--bl-shadow);
+}
+.booking-studio :is(.kit-stat-label,.lx-stat-label,.lx-stat-hint) { font-size:var(--bl-caption); color:var(--ops-muted) }
+.booking-studio :is(.lx-stat-value,.kit-stat-value,.num) { font-variant-numeric:tabular-nums }
+.booking-studio .content :is(.btn,.kit-btn,.lx-chip,.tab,.owp-tab,.lx-primary,.inventory-primary):not([hidden],:where(.journey-surface,.site-preview,.bl-booking,.vs-stage) *) {
+  display:inline-flex; align-items:center; justify-content:center; gap:var(--bl-gap-sm);
+  max-width:100%; min-height:var(--bl-control); padding:6px 14px; border-radius:var(--bl-radius-control);
+  font:var(--bl-semibold) var(--bl-label)/1.3 var(--ops-font); text-align:center; overflow-wrap:anywhere;
+}
+.booking-studio :is(.btn,.kit-btn,.tab,.owp-tab,.lx-chip) svg { flex:none }
+.booking-studio :is(.btn-primary,.kit-btn-primary,.lx-primary):not(:disabled,[aria-disabled=true]) {
+  color:var(--ops-on-accent); background:var(--bl-primary); border-color:transparent;
+  box-shadow:var(--bl-rim),0 4px 12px rgb(91 61 245/20%);
+}
+.booking-studio :is(.btn-secondary,.kit-btn:not(.kit-btn-primary,.kit-btn-hero)) { background:var(--ops-paper); color:var(--ops-ink); border:var(--bl-line) }
+.booking-studio .btn-ghost { background:transparent; border-color:transparent; box-shadow:none; color:var(--ops-muted) }
+.booking-studio :is(.lx-chip[aria-pressed=true],.owp-tab[aria-selected=true]) { color:#4329ab; border-color:#b8acf7; background:var(--accent-soft); box-shadow:none }
+.booking-studio .content :is(.lx-toolbar,.page-header,.form-stack,.panel,.owp-filters) :is(input:not([type=radio],[type=checkbox],[type=color],[type=hidden],[type=range],[type=file]),select) {
+  min-height:var(--bl-control); border-radius:var(--bl-radius-control); min-width:0;
+}
+.booking-studio .content :is(.data-table,.booking-records) :is(.btn,.link-button,.lx-inline-field input) {
+  min-height:var(--bl-control-sm); padding:4px 10px; font-size:.8125rem;
+}
+.booking-studio :is(.kit-btn,.btn,button)[aria-disabled=true] { cursor:not-allowed; opacity:.65; transform:none }
+.booking-studio :is(button,.btn)[aria-busy=true] { cursor:progress }
+.booking-studio :is(.table-wrap,.dash-period-scroll) { max-inline-size:100%; overscroll-behavior-inline:contain }
+.booking-studio .content :is(.services-pricing,.lx-table,.panel,.form-stack) { min-inline-size:0 }
+.booking-studio :is(.form-stack,.settings-layout,.owp,.owner-records) { max-width:100% }
+.booking-studio .lx-pill { white-space:normal; overflow-wrap:anywhere }
+.booking-studio .content :is(.btn,.kit-btn,.lx-chip):focus-visible { outline:var(--bl-focus); outline-offset:2px }
+.booking-studio :is(.booking-status,.badge,.lx-pill) { transition:background-color var(--bl-fast), color var(--bl-fast) }
+.booking-studio dialog { max-width:calc(100dvw - 24px); max-height:calc(100dvh - 24px); overflow:auto; overscroll-behavior:contain }
+@keyframes bl-enter { from { opacity:0; transform:translateY(4px) } to { opacity:1; transform:none } }
+@media (prefers-reduced-motion:no-preference) {
+  .booking-studio :where(dialog[open],[role=menu],[role=alert],.drawer) { animation:bl-enter var(--bl-panel) var(--bl-ease) }
+}
+@media (max-width:840px), (pointer:coarse) {
+  .booking-studio { --bl-control:44px; --bl-control-sm:44px; --bl-gap-lg:18px }
+  .booking-studio .content :is(.kit-page-actions,.page-header-actions,.lx-header-actions) { max-width:100% }
+  .booking-studio .content :is(.kit-page-actions,.page-header-actions,.lx-header-actions) > :is(.btn,.kit-btn) { padding-inline:10px }
+}
+/* Keep dense data and editors wide, but don't lengthen individual form rows. */
+@media (min-width:1800px) {
+  .booking-studio .content > :is(.settings-layout,.owner-records,.owp:not(.owp-analytics),.form-stack) { max-width:1800px }
+  .booking-studio .content > .form-stack { max-width:68rem }
+  .booking-studio :is(.card-grid,.integration-grid) { grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:var(--bl-gap-lg) }
+  .booking-studio .content { padding-inline:clamp(40px,3vw,100px) }
+}

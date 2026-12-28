@@ -10,7 +10,7 @@
   box-sizing:border-box;
   padding:28px;
   text-align:center;
-  font:500 14px/1.5 system-ui,sans-serif;
+  font:500 14px/1.5 var(--ops-font,system-ui,sans-serif);
   color:#ded8ff;
   background:radial-gradient(ellipse at center,#352679 0,#1c1347 48%,#120d33 100%);
 }
@@ -40,6 +40,8 @@ body:has(> #root > .lumin-start) { margin:0 }
   flex:none;
   width:28px;
   aspect-ratio:1;
+  grid-template:100% / 100%;
+  align-self:center;
   filter:drop-shadow(0 3px 8px rgb(162 139 255 / 48%));
 }
 .lumin-mark::before,.lumin-mark::after,.lumin-mark > i {
@@ -53,7 +55,7 @@ body:has(> #root > .lumin-start) { margin:0 }
 .lumin-mark::before { align-self:end; background:linear-gradient(135deg,#967dff,#5338ed) }
 .lumin-mark > i { align-self:center }
 .lumin-mark::after { background:linear-gradient(130deg,#fff,#cfbeff) }
-.lumin-start .lumin-mark { width:64px; margin-bottom:14px; filter:drop-shadow(0 8px 22px #957affaa) }
+.lumin-start .lumin-mark { width:clamp(44px,8vmin,64px); margin-bottom:14px; filter:drop-shadow(0 8px 22px #957affaa) }
 .lumin-route-wait { display:flex; gap:12px; align-items:center }
 .lumin-route-wait .lumin-mark { filter:drop-shadow(0 2px 4px #6456ad66) }
 @media (prefers-reduced-motion:no-preference) {
@@ -64,6 +66,6 @@ body:has(> #root > .lumin-start) { margin:0 }
   .lumin-mark.is-loading::after { animation-delay:-.32s }
   @keyframes lumin-lift {
     0%,65%,100% { transform:translateY(0) }
-    32% { transform:translateY(-34%) }
+    32% { transform:translateY(-14%) }
   }
 }

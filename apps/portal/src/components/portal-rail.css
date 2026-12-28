@@ -1,0 +1,75 @@
+/* Only an explicit pin reserves space. Hover and keyboard disclosure paint over the workspace. */
+.portal-masthead .portal-pin { display:none }
+@media (min-width:841px) and (not (pointer:coarse)) {
+  .booking-studio:not(.portal-entry) .portal-frame {
+    --rail:76px;
+    --sidebar:252px;
+    grid-template-columns:var(--rail) minmax(0,1fr);
+  }
+  .booking-studio:not(.portal-entry) .portal-frame[data-pinned=true] { grid-template-columns:var(--sidebar) minmax(0,1fr) }
+  .portal-frame .portal-masthead {
+    --reveal:0;
+    --delay:90ms;
+    width:var(--rail);
+    padding:16px 10px 12px;
+    transition:width var(--bl-panel) var(--bl-ease) var(--delay),box-shadow var(--bl-panel) var(--bl-ease) var(--delay);
+  }
+  .portal-frame .portal-masthead[data-hover-dismissed=false]:hover,
+  .portal-frame .portal-masthead:has(:focus-visible),
+  .portal-frame[data-pinned=true] .portal-masthead { --reveal:1; --delay:160ms; width:var(--sidebar) }
+  .portal-frame[data-pinned=false] .portal-masthead:is([data-hover-dismissed=false]:hover,:has(:focus-visible)) { box-shadow:12px 0 32px rgb(28 19 71/18%) }
+  .portal-frame .portal-masthead:has(:focus-visible),
+  .portal-frame[data-pinned=true] .portal-masthead { --delay:0ms }
+  .portal-masthead :is(.portal-brand > span:last-child,.portal-account-label,.nav-link span,.portal-pin span) {
+    opacity:var(--reveal); white-space:nowrap; transition:opacity var(--bl-fast) ease var(--delay);
+  }
+  .portal-frame .portal-brand { padding:3px 14px 10px; gap:10px; font-size:18px }
+  .portal-frame .portal-account { margin-inline:4px; padding:6px; min-height:48px; overflow:hidden }
+  .portal-frame .portal-account-label { max-width:156px }
+  .portal-frame .portal-primary {
+    overflow-x:hidden; padding:0; scrollbar-width:thin; scrollbar-color:#6a5da4 transparent;
+    margin-right:-8px;
+    scroll-padding-block:6px;
+  }
+  .portal-masthead .portal-primary ul { flex-wrap:nowrap; padding:0 4px; gap:3px; max-width:calc(var(--sidebar) - 20px) }
+  .portal-frame[data-pinned=false] .portal-masthead:not(:hover,:has(:focus-visible)) .portal-primary ul { max-width:calc(var(--rail) - 20px) }
+  .portal-masthead .portal-primary .nav-link,.portal-masthead .portal-pin {
+    display:flex; align-items:center; justify-content:flex-start; gap:13px; padding:6px 14px;
+    font:600 14px/1.4 var(--ops-font); white-space:nowrap; min-height:var(--bl-control);
+    border-radius:var(--bl-radius-control); overflow:hidden;
+  }
+  .portal-masthead .portal-primary .nav-link:hover { transform:none }
+  .portal-masthead .portal-primary .nav-link.active::before { left:0; width:3px; height:18px; margin-top:-9px }
+  .portal-frame .portal-masthead .nav-group {
+    margin:8px 0 2px; padding:0 12px; height:15px; overflow:hidden; white-space:nowrap; opacity:var(--reveal);
+    transition:opacity var(--bl-fast) ease var(--delay);
+  }
+  .portal-frame[data-pinned=false] .portal-masthead:not(:hover,:has(:focus-visible)) .nav-group {
+    opacity:1; color:transparent; background:linear-gradient(#ffffff24,#ffffff24) center / 20px 1px no-repeat;
+  }
+  .portal-masthead :is(.portal-primary,.portal-pin) svg { flex:none; width:var(--bl-icon); height:var(--bl-icon) }
+  .portal-masthead .portal-pin { order:3; flex:none; margin:4px 4px 0; border:0; background:transparent; color:#dcd6ff; box-shadow:none }
+  .portal-masthead .portal-pin:is(:hover,[aria-pressed=true]) { background:#ffffff14; color:white }
+  .portal-masthead .portal-pin[aria-pressed=false] svg { transform:rotate(35deg) }
+  @media (max-height:520px) {
+    .portal-frame .portal-masthead { padding-block:6px; gap:2px }
+    .portal-frame .portal-brand { padding-block:0 }
+    .portal-frame .portal-primary { min-height:60px }
+    .portal-frame .portal-masthead { overflow-y:auto }
+  }
+}
+@media (max-width:840px), (pointer:coarse) {
+  .portal-frame .portal-masthead { z-index:10 }
+  .portal-masthead .portal-primary.open { margin-left:auto; max-width:380px; max-height:calc(100dvh - 100% - 12px) }
+  .portal-masthead .portal-primary .nav-link { gap:12px; min-height:44px }
+  .portal-masthead .portal-primary svg { width:var(--bl-icon); height:var(--bl-icon) }
+  .portal-masthead .portal-primary .nav-link.active::before { left:0 }
+  .portal-masthead .portal-primary .nav-close { z-index:2 }
+  @media (prefers-reduced-motion:no-preference) {
+    .portal-masthead .portal-primary.open { animation:drawer-enter var(--bl-panel) var(--bl-ease) }
+    @keyframes drawer-enter { from { transform:translateY(-6px) } to { transform:none } }
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .portal-frame .portal-masthead { transition:width 0s linear var(--delay) !important }
+}
