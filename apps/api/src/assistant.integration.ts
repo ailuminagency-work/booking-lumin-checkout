@@ -234,11 +234,25 @@ async function packages(owner:Owner,serviceId:string,booking:{reference:string;s
   };
   const usual=await quoted(plus(on,1));
   assert.equal((await quoted(plus(on,9))).total,usual.total);
-  const season=await use(owner,'propose_booking_form',{service_ids:[serviceId],seasonal_price:{percent_off:'10',first_day:usual.date,last_day:usual.date}});
+  const season=await use(owner,'propose_booking_form',{service_ids:[serviceId],seasonal_price:{percent_off:'10',first_day:usual.date,last_day:plus(on,8)}});
   assert.match(JSON.stringify(season.card),/10% off the fare, departures from/);
   await approve(owner,season.card);
   assert.equal((await quoted(usual.date)).total,Math.round(usual.total*0.9),'the season lowers the fare');
   assert.equal((await quoted(plus(on,9))).total,usual.total,'and no other departure');
+  // What a customer has booked at the lower price can be moved within the season and not out of it. The server decides that, and the assistant says where to look.
+  const guest=await visitor(owner,serviceId),day=answers(usual.date),{options}=await guest({action:'availability',answers:day}),{quote}=await guest({action:'quote',answers:day,option:options[0],idempotencyKey:randomUUID()});
+  const step=(action:string,more={})=>guest({action,quoteId:quote!.id,idempotencyKey:randomUUID(),...more});
+  await step('hold');
+  await step('customer',{customer:{name:'Season Guest',email:'season@guest.example',phone:'+13055550999'}});
+  const cheap=(await step('pay')).reference!,within=(await quoted(plus(usual.date,1))).date,after=(await quoted(plus(on,9))).date;
+  assert.ok(within<=plus(on,8),'there is another departure in the season');
+  const [away,there]=(await use(owner,'find_new_times',{booking:cheap,dates:[after,within]})).days;
+  assert.match(away.nothingFree,/It was booked at the seasonal price .* look for a day in that season/);
+  assert.ok(there.times?.length||there.sameTimeIsFree);
+  const time=await freeTime(owner,cheap,within);
+  await use(owner,'propose_booking_action',{booking:cheap,action:'move',new_start:after+time.slice(10)},/look for a day in that season/);
+  await change(owner,'propose_booking_action',{booking:cheap,action:'move',new_start:time});
+  await change(owner,'propose_booking_action',{booking:cheap,action:'cancel'});
   // Another price keeps the season, and the form stays online.
   await change(owner,'propose_service_changes',{changes:[{service_id:serviceId,price:'120'}]});
   assert.deepEqual([(await quoted(usual.date)).total,(await quoted(plus(on,9))).total],[21600,24000]);

@@ -10,6 +10,7 @@ import type {BusinessView} from '../state';
 import {dateLabel,instantLabel,localDate,timeLabel,toLocal,toMinute} from '../time';
 import {RefusedProposal,StaleProposal} from '../types';
 import {nameOnCard} from './catalog-core';
+import {seasonLabel} from './forms-core';
 
 /** Bookings and enquiries: where one stands, what can be done with it now, and the commands that do it. */
 
@@ -261,6 +262,22 @@ export function moveProblem(action:'reschedule'|'extend',preview:Pick<MovePrevie
     default:return longer?'The longer rental does not fit. Somebody else needs the unit right afterwards, or the new return time is outside your hours.'
       :'Nothing is free for this booking then: closed, already full, too short notice or too far ahead.';
   }
+}
+/**
+ * Why a booking would not cost on another day what was paid for it. The server calculates every day as it was sold, so a tour
+ * with a seasonal price can be moved within its season, and one at the usual price outside of it. `everywhere`: only a change
+ * of the service explains it, so no other day is any better.
+ */
+export async function priceProblem(view:BusinessView,booking:OperationBooking,date:string):Promise<{why:string;everywhere:boolean}>{
+  const {timezone}=await view.operations(),exactly=' A booking can only be moved at exactly the price that was paid',day=dateLabel(date);
+  const sold=view.has('journey')?(await view.journey(booking.serviceId).catch(()=>null))?.versions.find(({versionId})=>versionId===booking.versionId):undefined;
+  if(!sold&&(booking.mode==='SCHEDULED_CAPACITY'||booking.mode==='EXCLUSIVE_RESOURCE_SLOT'))
+    return {everywhere:false,why:'On '+day+' it would not cost what was paid for it. Either a seasonal price counts on one of the two days and not on the other, or the service has changed since.'+
+      exactly+'. Another day can still work.'};
+  const season=sold?.document.promotion,counts=(on:string)=>!!season?.enabled&&on>=season.startsOn&&on<=season.endsOn,then=counts(localDate(booking.start,timezone));
+  if(!season||counts(date)===then)return {everywhere:true,why:moveProblem('reschedule',{issue:'PRICE_CHANGED',due:0,currency:booking.pricing.total.currency})};
+  return {everywhere:false,why:(then?'It was booked at the seasonal price ('+seasonLabel(season)+'), which does not count on '+day+'.'
+    :'It was booked at the usual price, and on '+day+' the seasonal price counts ('+seasonLabel(season)+').')+exactly+', so look for a day '+(then?'in':'outside')+' that season.'};
 }
 const named=(booking:OperationBooking)=>booking.reference+' of '+visibleText(booking.customer.name);
 

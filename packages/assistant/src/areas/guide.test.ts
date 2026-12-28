@@ -1,8 +1,8 @@
-import {readdirSync,readFileSync} from 'node:fs';
+import {existsSync,readdirSync,readFileSync} from 'node:fs';
 import {expect,it} from 'vitest';
 import {ASSISTANT_LIMITS as LIMIT,AssistantCatalogSource,CalendarSchedule,InventoryService,ownerSetupQuestions,type BusinessType} from '@lumin/contracts';
 import {JourneyDocument} from '@lumin/workflow';
-import {capabilitiesHere} from '../capabilities';
+import {CAPABILITIES,capabilitiesHere} from '../capabilities';
 import {modelTools} from '../engine';
 import {SYSTEM_PROMPT} from '../prompt';
 import {PracticeBusiness} from '../testing/business';
@@ -276,6 +276,27 @@ it('says the same everywhere about bookings on a website: a preview, or test boo
   const about=(line:RegExp)=>said.filter(text=>line.test(text));
   for(const line of [/The form there is a preview/,/Today the code shows a preview/,/^Today no real card/,/^A preview, or/])expect(about(line).filter(text=>!/test bookings/.test(text)&&!/test bookings/.test(said[said.indexOf(text)+1]??'')),String(line)).toEqual([]);
   expect(about(/test bookings/).length).toBeGreaterThan(5);
+});
+it('names the documents of a booking as its page has them',()=>{
+  // The page of every booking that the assistant can see, with all it is made of.
+  const folder=new URL('../../../../apps/portal/src/connected/',import.meta.url),read=(file:string,seen=new Map<string,string>()):string=>{
+    if(!seen.has(file)&&existsSync(new URL(file+'.tsx',folder))){
+      const source=readFileSync(new URL(file+'.tsx',folder),'utf8');
+      seen.set(file,source);
+      for(const [,next] of source.matchAll(/^import (?!type)[^;]* from ['"]\.\/([\w-]+)['"]/gm))read(next!,seen);
+    }
+    return [...seen.values()].join('\n');
+  };
+  const page=read('OperationBookings');
+  expect(page).toContain('<summary>Receipts and confirmations</summary>');
+  expect(page).toMatch(/summary\.payment\.simulated&&client\.readBookingTestReceipt&&[^<]*<ConnectedBookingTestReceiptDownload/);
+  expect(page).toContain('>Download test receipt</button>');
+  expect(page).not.toMatch(/invoice/i);
+  // The test invoice is on the page of earlier bookings only, which are none of the assistant's.
+  expect(read('ConnectedBookingDetail')).toContain('Test invoice');
+  const said=[...topics.map(({text})=>text),...CAPABILITIES.documents.cannot].join('\n');
+  expect(said).toContain('a test receipt');
+  expect(said).not.toMatch(/test invoice/i);
 });
 it('never denies the season price that tours can have',async()=>{
   const business=new PracticeBusiness('TOURS_EXPERIENCES'),talk=new PracticeConversation(business,AREAS),boat=business.addUnit({name:'Swift',kind:'vessel',mode:'pooled',capacity:12});

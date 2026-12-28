@@ -496,7 +496,8 @@ describe('a seasonal price',()=>{
     const id=await live(),before=saved(id),first=await change(id,SUMMER);
     expect(first.kinds).toEqual(['journey.save','journey.publish','website.install']);
     expect(first.card.steps[0]!.changes).toEqual([{field:'Seasonal price',before:null,after:WORDS}]);
-    expect(first.card.consequences).toContain('The seasonal price of "Sunset tour" counts for new bookings only, and not for extras.');
+    expect(first.card.consequences).toEqual(expect.arrayContaining(['The seasonal price of "Sunset tour" counts for new bookings only. It is taken off USD 120.00 for each guest, not off extras.',
+      'What is booked at the seasonal price can later only be moved to a day with it, and everything else only to a day without it.']));
     await talk.approveAll();
     expect(await online(id)).toEqual({...before,promotion:{serviceId:id,...season()}});
     expect(await talk.use('get_booking_form',{service_id:id})).toMatchObject({seasonal_price:WORDS});
@@ -506,11 +507,20 @@ describe('a seasonal price',()=>{
     expect((await online(id)).promotion).toEqual({serviceId:id,...season()});
     const fixed=await change(id,{amount_off:'20',first_day:'2027-06-01',last_day:'2027-08-31',switched_on:false});
     expect(fixed.card.steps[0]!.changes).toEqual([{field:'Seasonal price',before:WORDS,after:'USD 20.00 off each booking, departures from Tue, Jun 1, 2027 to Tue, Aug 31, 2027, switched off'}]);
+    expect(fixed.card.consequences.join()).not.toContain('seasonal price');
     await talk.approveAll();
     expect(saved(id).promotion).toEqual({serviceId:id,...season({enabled:false,kind:'fixed',value:2000})});
     expect((await change(id,null)).card.steps[0]!.changes).toMatchObject([{field:'Seasonal price',after:null}]);
     await talk.approveAll();
     expect(await online(id)).not.toHaveProperty('promotion');
+  });
+  it('says that what answers add stays as it is, as with the price for adults that the guide advises',async()=>{
+    const number={id:'adults',kind:'quantity' as const,prompt:'How many adults?',required:true,minQty:0,maxQty:12,unitPrice:4000,choices:[]},id=await live({price:6000,questions:[number]});
+    expect((await change(id,{...SUMMER,percent_off:'20'})).card.consequences).toContain(
+      'The seasonal price of "Sunset tour" counts for new bookings only. It is taken off USD 60.00 for each guest, not off extras and not off what answers add, as to "How many adults?".');
+    // A question without a price adds nothing.
+    const other=await live({name:'Charter',mode:'EXCLUSIVE_RESOURCE_SLOT',resourceId:business.addUnit({name:'Yacht',kind:'vessel'}),capacity:6,price:60000,questions:[{...number,unitPrice:0}]});
+    expect((await change(other,SUMMER)).card.consequences).toContain('The seasonal price of "Charter" counts for new bookings only. It is taken off USD 600.00, not off extras.');
   });
   it('can be saved without going online, which the form then says',async()=>{
     const id=await live();

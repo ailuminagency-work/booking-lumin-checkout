@@ -109,6 +109,11 @@ export class PracticeBusiness {
   /** Bookings whose actions a test has fixed, and what each customer was sold. */
   private fixed=new Set<string>();private sold=new Map<string,string>();
   private offer(serviceId:string){const s=this.state.inventory.services.find(item=>item.id===serviceId);return canonical([s?.name,s?.price,s?.taxRateBp,s?.addons]);}
+  /** What a seasonal price takes off on a day, with the version of the form a customer has booked with. */
+  private discount(serviceId:string,versionId:string|null|undefined,day:string):number{
+    const price=this.state.inventory.services.find(item=>item.id===serviceId)?.price??0,season=this.state.forms[serviceId]?.versions.find(version=>version.versionId===versionId)?.document.promotion;
+    return !season?.enabled||day<season.startsOn||day>season.endsOn?0:season.kind==='fixed'?season.value:Math.round(price*season.value/10000);
+  }
   /** What can be done with a booking follows from its phase and the clock, as in owner-operations.ts. */
   private today():OperationBooking[]{
     const {inventory,bookings}=this.state,now=this.now,open=bookings.filter(b=>b.state==='confirmed'&&b.resourceId);
@@ -278,8 +283,9 @@ export class PracticeBusiness {
           const options=this.departures(others,{serviceId:service.id,date:input.date??localDate(b.start,timezone),quantity:b.quantity,periods}).flatMap(({start,end,options:free})=>
             free.flatMap(({remaining:_,...place})=>(start===b.start&&place.resourceId===b.resourceId)!==extending?[]
               :[{start,end,...place,resourceName:inventory.resources.find(r=>r.id===place.resourceId)?.name??null}]));
-          const due=extending?service.price*(periods-b.periods):0;
-          const issue=!options.length||b.paymentState!=='succeeded'?'CONFLICT' as const:due?'PAYMENT_REQUIRED' as const:this.sold.get(b.id)!==this.offer(service.id)?'PRICE_CHANGED' as const:null;
+          const due=extending?service.price*(periods-b.periods):0,off=(day:string)=>this.discount(b.serviceId,b.versionId,day);
+          const issue=!options.length||b.paymentState!=='succeeded'?'CONFLICT' as const:due?'PAYMENT_REQUIRED' as const
+            :this.sold.get(b.id)!==this.offer(service.id)||off(input.date??localDate(b.start,timezone))!==off(localDate(b.start,timezone))?'PRICE_CHANGED' as const:null;
           return {tenantId,bookingId:b.id,revision:b.revision,currency:b.pricing.total.currency,due:issue==='PAYMENT_REQUIRED'?due:0,options:issue?[]:options,issue};
         },
         write:async request=>{
@@ -569,14 +575,14 @@ export class PracticeBusiness {
   }
   addBooking(serviceId:string,start:string,over:Partial<OperationBooking>={}){
     const service=this.state.inventory.services.find(s=>s.id===serviceId)!,id=this.id(),customerId=this.id(),currency=this.state.settings.currency;
-    const money=(amount:number)=>({amount,currency});
+    const money=(amount:number)=>({amount,currency}),live=this.state.forms[serviceId]?.active,off=this.discount(serviceId,live,localDate(start,this.state.settings.timezone)),cost=service.price-off;
     const booking:OperationBooking={
       id,reference:'LMN-'+id.slice(-6),revision:0,state:'confirmed',phase:'UPCOMING',actions:start>this.now?['note','cancel','reschedule']:['note'],
       customerId,customer:{name:'Maria Lopez',email:'maria@guest.example',phone:'+13055550111'},serviceId,serviceName:service.name,mode:service.mode,start,
       end:new Date(Date.parse(start)+Math.max(service.durationMinutes,30)*60000).toISOString(),location:'',resourceId:service.resourceId,resourceName:null,category:null,
-      quantity:1,answers:[],pricing:{lines:[{code:'base',label:service.name,amount:money(service.price),quantity:1}],subtotal:money(service.price),
-        tax:money(0),deposit:money(0),total:money(service.price)},
-      paymentState:'succeeded',paymentId:this.id(),provider:'staging_mock',paid:service.price,quoteId:this.id(),versionId:this.id(),
+      quantity:1,answers:[],pricing:{lines:[{code:'base',label:service.name,amount:money(service.price),quantity:1},...(off?[{code:'promotion',label:'Seasonal discount',amount:money(-off),quantity:1}]:[])],
+        subtotal:money(cost),tax:money(0),deposit:money(0),total:money(cost)},
+      paymentState:'succeeded',paymentId:this.id(),provider:'staging_mock',paid:cost,quoteId:this.id(),versionId:[this.id()].map(id=>live??id)[0]!,
       pickupAt:null,returnAt:null,startOdometer:null,endOdometer:null,odometer:null,maintenanceAt:null,maintenanceDue:false,turnaroundUntil:null,
       periods:1,periodMinutes:null,maxPeriods:1,history:[],...over,
     };
