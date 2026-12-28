@@ -8,6 +8,7 @@ import {createAssistantService,type AssistantService} from './assistant-service'
 import {messagingConfiguration} from './messaging-configuration';
 import {createOutboundMessageWorker} from './outbound-message-worker';
 import {CHECKOUT_ORIGIN,ownerAreas} from './owner-areas';
+import {steady} from './steady-pool';
 import {websiteDiscoveryEnabled} from './website-discovery';
 
 export interface AssistantRuntime {
@@ -41,8 +42,7 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
   if(!configuration&&!messaging)return null;
 
   // A pool of its own, so that look-ups for a chat can never use up the connections of checkout.
-  const pool=new Pool({connectionString:options.connectionString,max:4,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:8000});
-  pool.on('error',()=>{/* The next query opens a new connection. The message could contain the address of the database. */});
+  const pool=steady(new Pool({connectionString:options.connectionString,max:4,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:8000}));
 
   const areas=(db:Pool)=>ownerAreas(env,db,{customerOrigins:options.customerOrigins,testBookingSiteIds:options.testBookingSiteIds});
   let service:AssistantService|null=null,model:AssistantModel|null=null;

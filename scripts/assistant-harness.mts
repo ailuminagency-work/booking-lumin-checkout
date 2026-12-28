@@ -86,6 +86,7 @@ export async function serveWorkspace(pool:Pool,built:Built){
     servers.push(door as Server);
     door.listen(Number(url.port),'127.0.0.1');
     await once(door,'listening');
+    return door as Server;
   };
   const flags:Record<string,string>={BOOKING_LUMIN_ENV:'staging'};
   for(const name of ['OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_CALENDAR','OWNER_OPERATIONS','OWNER_JOURNEY','WEBSITE_ADAPTATION','NOTIFICATION_AUTHORING','OWNER_MEDIA',
@@ -148,7 +149,7 @@ export async function serveWorkspace(pool:Pool,built:Built){
     }catch(error){await db.query('rollback').catch(()=>undefined);throw error;}finally{db.release();}
   }
   await listen(await createFrontendServer('portal',built.dist),built.portal);
-  await listen(api,built.api);
+  const door=await listen(api,built.api);
   await listen(identity,built.identity);
 
   /** A business as it is right after the sign-up. */
@@ -189,6 +190,8 @@ export async function serveWorkspace(pool:Pool,built:Built){
     return async(command:unknown)=>BookingState.parse(await booking.execute(site.origin,BookingRequest.parse({siteId:site.id,sessionKey,command})));
   }
   return {pool,script,requests,reports,siteIds,model,areas,service,signUp,employ,visitor,
+    /** Every connection to the server breaks at this moment, also those with an answer that is being written. */
+    cut(){door.closeAllConnections();},
     /** A new version goes online: what is being answered ends as interrupted, and another process goes on. */
     async restart(){await runtime.stop();runtime=start();runtime.start();},
     /** The harness asks faster than any person. */

@@ -44,7 +44,8 @@ export function completePort(owner:OwnerPort,own:Run,messaging:Messaging|null,pr
 class TryAgain extends Error {
   constructor(message:string){super(message);this.name='TryAgain';}
 }
-const BUSY='The business was being changed at the same moment. Nothing was changed. Please try again.';
+/** Something else had the business locked, or the connection broke. */
+const BUSY='This was not possible at this very moment. Nothing was changed. Please try again.';
 const CHECKOUT='A customer is booking this right now. Nothing was changed. Try again in about ten minutes.';
 const SERVER:Partial<Record<string,AssistantProposalProblem>>={
   CONFLICT:{code:'STALE',message:'This no longer fits: something has changed since the proposal was written, or a booking stands in the way. Ask your assistant to look at it again.'},

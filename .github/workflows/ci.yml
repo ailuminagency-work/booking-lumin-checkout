@@ -127,6 +127,7 @@ jobs:
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave8-mixed.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave8-operations.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave8-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
+          node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/assistant-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/verify-connected-request-browser.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/verify-command-economics-browser.mts "$fixture/node_modules/playwright-core/index.mjs"
       - name: Run Detailing Mobile and Shop through Checkout and owner Portal

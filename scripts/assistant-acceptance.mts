@@ -10,6 +10,7 @@ import {pricePage,rowsOf,wordFile} from './assistant-files.mts';
 import {buildPortal,call,say,serveWorkspace,use,type Owner,type Workspace} from './assistant-harness.mts';
 import {scenarios} from './assistant-scenarios.mts';
 import {stories as longStories} from './assistant-stories.mts';
+import {dangers} from './assistant-dangers.mts';
 import {lifecycle} from './assistant-lifecycle.mts';
 import {withWaveOneDatabase} from './wave1-postgres.mjs';
 
@@ -45,8 +46,8 @@ await withWaveOneDatabase(async(pool,postgres)=>{
   }
   try{
     const tools={work,built,viewports:VIEWPORTS,pass,open,openPanel:(page:any)=>openPanel(page),answered:(root:any)=>answered(root),ask:(root:any,words:string,mode:'act'|'explain',owner:Owner)=>ask(root,words,mode,owner),carryOut};
-    const {edit,comfort}=scenarios(tools),{wholeSetup,travel}=longStories(tools);
-    const stories={setUp,wholeSetup,besidePages,edit,pictures,files,arrangeForm,handoff,travel,lifecycle:lifecycle(tools),comfort,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
+    const {edit,comfort}=scenarios(tools),{wholeSetup,travel}=longStories(tools),{security,recovery}=dangers(tools);
+    const stories={setUp,wholeSetup,besidePages,edit,pictures,files,arrangeForm,handoff,travel,lifecycle:lifecycle(tools),security,recovery,comfort,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
     const tour=await work.signUp('TOURS_EXPERIENCES','Island Tours');
     const panel=(page:any)=>page.getByRole('dialog',{name:'Operator AI'});
     const openPanel=async(page:any)=>{await page.getByRole('button',{name:/^Open Operator AI/}).click();await panel(page).getByRole('textbox',{name:'Question'}).waitFor();return panel(page);};
@@ -199,7 +200,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
         await text.waitFor();
         const shown=await text.inputValue();
         for(const row of [...pdf,...word])assert.ok(shown.includes(row.join(' | ')),row.join(' | ')+' in '+shown);
-        assert.ok(shown.includes('4711'));
+        assert.ok(shown.includes('Mrs Miller'));
         // The owner takes out what is nobody's business.
         await text.fill(shown.replace(/\n+File 3\n.*$/s,''));
         await root.getByRole('button',{name:'Add reviewed text to question'}).click();
@@ -213,7 +214,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
         await ask(root,'Add these services','act',owner);
         await root.getByText('Six services wait for you.').waitFor({timeout:30000});
         await answered(root);
-        assert.ok(heard[0]!.includes('Oven cleaning | $45 | 45 min')&&!heard[0]!.includes('4711')&&!heard[0]!.includes('Bright Homes.pdf'),'only what the owner has reviewed');
+        assert.ok(heard[0]!.includes('Oven cleaning | $45 | 45 min')&&!heard[0]!.includes('Mrs Miller')&&!heard[0]!.includes('Bright Homes.pdf'),'only what the owner has reviewed');
         await root.getByText('Not found in your file or in what you wrote: Duration 1 hour of "Window cleaning".',{exact:false}).waitFor();
         await root.getByText('1 line of it is on no card').click();
         await root.getByText('Balcony | $25 | 30 min').waitFor();
@@ -251,7 +252,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
         await root.getByRole('button',{name:'Approve all'}).click();
         await root.locator('.assistant-proposal[data-state=waiting]').first().waitFor({state:'detached',timeout:60000});
         assert.deepEqual((await saved()).filter(name=>name.startsWith('Office')),long.map(row=>row.split(';')).map(([name,price,time])=>[name,price,time!.split(' ')[0]].join(' ')).sort(),'every row once');
-        const kept=(await pool.query("select count(*)::int as n from lumin.assistant_messages where content::text like '%untrustedCatalogText%' or content::text like '%4711%'")).rows[0].n;
+        const kept=(await pool.query("select count(*)::int as n from lumin.assistant_messages where tenant_id=$1 and (content::text like '%untrustedCatalogText%' or content::text like '%Mrs Miller%')",[owner.tenant])).rows[0].n;
         assert.equal(kept,0,'no file is kept in a conversation');
         pass('A list of 76 rows is read in parts. After a failure and a reload it goes on with the next part, and every row is saved exactly once');
         await page.context().close();

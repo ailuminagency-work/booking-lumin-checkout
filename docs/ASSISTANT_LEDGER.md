@@ -30,7 +30,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-12 | P1 | Payments, communications, documents | PASS | KEEP, gap EXTEND |
 | AI-13 | P0 | Security and reliability | PASS, one operator setting open | KEEP |
 | AI-14 | P1 | Frontend quality | PASS | FIX, EXTEND |
-| AI-15 | P1 | Scenarios A to L | IN PROGRESS | EXTEND |
+| AI-15 | P1 | Scenarios A to L | PASS for A to K, L BLOCKED | EXTEND, FIX |
 | AI-16 | P0 | Final report | NOT STARTED | — |
 
 Order of work: AI-00, AI-01, AI-09, AI-02, AI-06, AI-08, AI-04, AI-07, AI-05, AI-03, AI-10, AI-11, AI-12, AI-13, AI-14, AI-15, AI-16.
@@ -348,23 +348,24 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 
 ## AI-15 Acceptance scenarios
 
-- **Status:** IN PROGRESS. Each scenario runs in the built Portal, with the real owner functions and a disposable PostgreSQL. The words of the AI are scripted: what becomes of them is real, how well a real one understands an owner is scenario L.
-- **Existing implementation:** `scripts/assistant-acceptance.mts` with the stories `setUp`, `besidePages`, `edit`, `pictures`, `files`, `arrangeForm`, `handoff`, `comfort`, `layouts` (scenarios B to G).
+- **Status:** PASS for A to K. L is BLOCKED: there is no key, on purpose.
+- **Existing implementation:** `scripts/assistant-acceptance.mts` with the stories of scenarios B to G. `scripts/wave7-reconciliation.mts` compares a booking with the database and is used here as it is.
+- **What is real:** the built Portal, the built customer app, the owner functions, the approvals, the streaming, PostgreSQL 16 with all migrations, a restart of the assistant's server. **What is not:** the words of the AI are scripted, the sign-in is synthetic, payments use the test provider, messages the test connection, and the website is made up. What becomes of the words of an AI is proven here. How well a real one understands an owner is scenario L.
 
-| Scenario | Story | Result |
-|---|---|---|
-| A Whole setup from a description | `wholeSetup` | PASS |
-| B Edit | `edit` | PASS |
-| C Files | `files` | PASS |
-| D Media | `pictures` | PASS |
-| E Widget | `besidePages`, `comfort` | PASS |
-| F Journey | `arrangeForm` | PASS |
-| G Booking Form V5 | `handoff` | PASS |
-| H Whole life of a booking | `lifecycle` | PASS |
-| I Travel | `travel` | PASS |
-| J Security | — | NOT STARTED |
-| K Recovery | — | NOT STARTED |
-| L Hosted AI | — | BLOCKED: no key, on purpose |
+| Scenario | Story | Result | What was seen |
+|---|---|---|---|
+| A Whole setup from a description | `wholeSetup` | PASS | One service was there already and one duration was missing. The duration is asked for and not made up, the service is changed and not added again. Every stored value is compared with the description. The same text once more adds nothing |
+| B Edit | `edit` | PASS | The id, tax, questions, hours and form stay. A double click counts once |
+| C Files | `files` | PASS | PDF, Word and CSV, 76 rows in parts, a failure and a reload in between |
+| D Media | `pictures` | PASS | From the computer of the owner to the cover of the service |
+| E Widget | `besidePages`, `comfort`, `layouts` | PASS | One conversation on every page, six screens, the keyboard alone |
+| F Journey | `arrangeForm` | PASS | One card, guided, compact, add-ons away and back, refined one after the other |
+| G Booking Form V5 | `handoff` | PASS | The same service, its own screens, the same look on the card and on the page |
+| H Whole life of a booking | `lifecycle` | PASS | Words, service, arrangement, publication, code on a website, customer, test payment, books, one confirmation over a restart, and the assistant that reads the same booking |
+| I Travel | `travel` | PASS | Three days on Fridays inside the package dates, 10 of 16 places and then 6, a boat for one group that is away for two nights, a party that moves a week |
+| J Security | `security` | PASS | Addresses and ids of another business, a taken-over AI, files that lie, two windows, copied and altered requests, an employee, a shared computer. A checksum of every table of the other business is the same before and after |
+| K Recovery | `recovery` | PASS | The server is replaced during a preparation, the network ends during an answer, an approval gets lost on its way there and on its way back, a step fails, the database connection is cut in the middle |
+| L Hosted AI | — | BLOCKED | Needs a key and permission to spend. The controlled alternatives are AI-11 and the stories above |
 
 - **Verified gaps, all repaired:**
   1. A trip over several days could not have fixed departures (see AI-08).
@@ -373,4 +374,11 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
   4. A boat, crew or tent with a name that is there already was only a warning on the card. Like a service it is now left out, and the assistant hears its id. Cars of one model stay apart by their plates. Numbered ones ("Tent" with a count) say how many are there.
   5. The link "Open Website & installation" on a card led to the editor of the form. It now opens the page with the code (`&view=website`).
   6. For the days on which a trip is still under way, `check_availability` gave a reason that nobody could use ("This takes until 12:00 AM"). It now says on which days the trip leaves.
-- **Next exact action:** scenarios J and K.
+  7. **The whole server ended when a database connection broke while it was in use.** Both pools only listened to idle connections, and Node ends a process when nobody listens to an error. One restart of the database during one approval or one checkout would have stopped the server for every business at that moment. `apps/api/src/steady-pool.ts` listens for both pools. The request itself fails as before, nothing is half done, and the card still waits.
+- **Files modified:** `packages/assistant/src/areas/schedule.ts`, `catalog.ts`, `guide.ts`, `names.ts`, `reference.ts` and their tests; `apps/api/src/steady-pool.ts` (new, with a test), `main.ts` and `assistant-composition.ts` (use it), `assistant-approvals.ts` (words); `apps/portal/src/connected/AssistantProposalCard.tsx` (link); `scripts/assistant-acceptance.mts`, `assistant-harness.mts`, `assistant-scenarios.mts`, new `assistant-stories.mts` (A, I), `assistant-lifecycle.mts` (H), `assistant-dangers.mts` (J, K); `.github/workflows/ci.yml` (the run follows wave 8 in the browser job); docs/ASSISTANT.md.
+- **Dependencies:** PostgreSQL 16, `openssl`, Chromium. No package was added.
+- **Test command:** `node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/assistant-acceptance.mts /path/to/playwright-core/index.mjs`, with story names behind it for a part.
+- **Test results:** 54 of 54 checks in 111 seconds, including both builds, and twice more in 134 seconds while other suites kept the machine busy. No page error, no request to an address outside this machine. Around it: assistant 1,566, API 3,231 (all of it), workflow 427, contracts 654, client 57, Portal 2,565 (all of it), all pass, types clean. Seven kinds of business and the attack on a disposable PostgreSQL pass as well.
+- **Known limitations:** Chromium only. The browser job of `ci.yml` runs for pull requests into the integration branches, not for a push to this one.
+- **Git revision:** `6496f73` (A), `e5968b1` (H, I), and the commit with this entry (J, K).
+- **Next exact action:** AI-16.

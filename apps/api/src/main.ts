@@ -81,6 +81,7 @@ import { createOwnerPaymentReviewsReader } from './owner-payment-reviews';
 import { createOwnerBookingCancelWriter } from './owner-booking-cancel';
 import { paidPublicationEnabled, ownerBookingOperationsEnabled, paymentAttentionVisibilityEnabled, paymentAttentionAcknowledgmentEnabled } from './capability-flags';
 import { createSimulatedPaymentGuard } from './simulated-payment-readiness';
+import { steady } from './steady-pool';
 /**
  * @lumin/api â€” production entrypoint for the hostable Booking Lumin API service.
  *
@@ -173,16 +174,13 @@ async function main(): Promise<void> {
   };
 
   // ---- PostgreSQL pool + fixed-RPC repository -----------------------------
-  const pool = new Pool({
+  const pool = steady(new Pool({
     connectionString: databaseUrl,
     max: Number(process.env.PGPOOL_MAX ?? "10"),
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 10000,
     statement_timeout: 8000,
-  });
-  pool.on("error", () => {
-    // Never log connection error detail (may embed the connection string).
-  });
+  }));
   const readMigrationAttestation = createMigrationAttestationReader(pool);
   if (production) await checkOwnerSchema(pool, readMigrationAttestation);
   const migrationAttestationHandler = createMigrationAttestationHandler({
