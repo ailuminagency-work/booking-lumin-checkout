@@ -1,6 +1,7 @@
 // Standalone Vite development entry. Never imported by the app or published build.
 import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
+import { ConnectedEditorsPreview } from './ConnectedEditorsPreview';
 import { DemoPortal } from '../src/demo-onboarding/DemoPortal';
 import { PortalShell } from '../src/components/Layout';
 import { ConnectedSignIn } from '../src/connected/ConnectedSignIn';
@@ -24,5 +25,5 @@ createRoot(root).render(<HashRouter>
       <ConnectedSignIn staging busy={state === 'busy'} email="" password=""
         error={state === 'error' ? 'Unable to sign in. Please try again.' : ''}
         onEmailChange={inactive} onPasswordChange={inactive} onEmailSignIn={event => event.preventDefault()} onGoogleSignIn={inactive} />
-    </PortalShell> : <DemoPortal preview />}
+    </PortalShell> : state === 'legacy-visual' ? <DemoPortal preview /> : <ConnectedEditorsPreview />}
 </HashRouter>);

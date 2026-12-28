@@ -1,5 +1,5 @@
 import type {CustomerFieldInstallReceipt,PaidCustomerFieldPublicationState} from '@lumin/runtime-client';
-import {isBase44Staging} from '../base44-staging';
+import {base44VisualPreviewPath,isBase44Staging} from '../base44-staging';
 
 export const RAILWAY_STAGING_CHECKOUT_ORIGIN = 'https://booking-lumin-checkout-staging-staging.up.railway.app';
 export const NETLIFY_FALLBACK_CHECKOUT_ORIGIN = 'https://booking-lumin-checkout-staging.netlify.app';
@@ -14,7 +14,8 @@ export function approvedStagingCheckoutOrigin(value: unknown): value is string {
 // Base44's imported branch runs without the deployment environment. An explicit
 // invalid destination must still disable publishing, even on a preview host.
 const previewCheckout = import.meta.env.DEV && import.meta.env.VITE_CHECKOUT_ORIGIN === undefined
-  && typeof window !== 'undefined' && isBase44Staging(window.location.origin);
+  && typeof window !== 'undefined' && (isBase44Staging(window.location.origin)
+    || (window.location.pathname === '/visual.html' && !!base44VisualPreviewPath(window.location.origin, '/', '', '', import.meta.env)));
 export const configuredStagingCheckoutOrigin = previewCheckout || import.meta.env.VITE_CHECKOUT_ORIGIN === RAILWAY_STAGING_CHECKOUT_ORIGIN
   ? RAILWAY_STAGING_CHECKOUT_ORIGIN
   : '';

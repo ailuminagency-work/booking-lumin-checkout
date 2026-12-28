@@ -43,3 +43,10 @@ npm test -w packages/flow-ui -- --maxWorkers=2 --testTimeout=20000 test/V5Previe
 The existing `base44/visual-refinement-57588aa` branch retains the original visual fixture and evidence (see [archived original ledger](BASE44_VISUAL_LEDGER.md)). It follows the connected integration revision while remaining a development-only workspace. The unconfigured Base44 Business Portal preview on port 3001 opens the isolated `/visual.html` fixture. The development guard handles rotated sandbox hosts for this app and never forwards query parameters or fragments. Configured runtimes, private deep links, the connected app, and the customer checkout retain their existing behavior. This branch's fixture is not a connected test or a production release candidate. Use the canonical staging portal for functional tests.
 
 The current connected `App.tsx`, navigation and shared CSS remain authoritative; historical preview-error links are superseded, not restored.
+
+
+### Current editor QA, not the historical demo
+
+The default `/visual.html` document now mounts the same connected `OwnerInventoryPage`, `OwnerJourneyPage`, `V5Studio`, `PortalRoutes` and shell used by the owner application. The QA adapter uses schema-validated isolated sample records and refuses every connected mutation, login and payment. The explicit historical `?view=legacy-visual` reference remains available for comparison only. The canonical staging owner portal remains the only place to verify authenticated persistence; do not grant Base44 frames access to private sessions.
+
+For a newly provisioned command sandbox, restore the exact repository lockfile dependencies with `npm ci --include=dev --no-audit --no-fund`. No lockfile changes or additional version pins are required. Run `npm run test --workspace @lumin/portal -- qa/connected-preview.test.tsx` and `npm exec --workspace @lumin/portal -- tsc --noEmit -p qa/tsconfig.json` alongside the portal registry, focused regression tests and normal portal type check.
