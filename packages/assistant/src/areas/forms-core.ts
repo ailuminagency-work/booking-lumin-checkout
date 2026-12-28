@@ -6,7 +6,7 @@ import {
 import {sameBinding} from '../binding';
 import {describeChanges,same,touched,type Description} from '../changes';
 import {defineKind} from '../kinds';
-import type {JourneyView} from '../state';
+import type {BusinessView,JourneyView} from '../state';
 import {percentLabel,priceLabel} from '../money';
 import {dateLabel,instantLabel,pause} from '../time';
 import type {BusinessSnapshot,FormStatus,Json,ReadPort,StepDraft,ToolContext} from '../types';
@@ -184,6 +184,8 @@ export const saveForm=defineKind<z.output<typeof SaveForm>,{draft:Json;name:stri
 
 const PublishForm=z.strictObject({serviceId:id,pickup:z.strictObject({id,name:z.string()}).nullable()});
 const liveOf=(form:JourneyView)=>form.versions.find(version=>version.versionId===form.activeVersionId);
+/** Whether customers can only send a quote request with the published form. The state of a form does not say so, only the form does. */
+export const onlyRequests=async(view:BusinessView,serviceId:string):Promise<boolean>=>view.has('journey')&&!!liveOf(await view.journey(serviceId))?.document.inquiryOnly;
 export const publishForm=defineKind<z.output<typeof PublishForm>,{draft:Json;live:Json;timezone:string}>({
   kind:'journey.publish',area:'booking_form',object:'booking_form',command:PublishForm,
   // Connecting a website needs the version this creates.

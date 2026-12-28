@@ -14,7 +14,7 @@ import {localDate,pause} from '../time';
 import {CannotPropose,defineTool,type Json,type StepDraft,type ToolContext} from '../types';
 import {costsNothing} from './catalog-core';
 import {ownContactsOnly} from './contacts';
-import {backOnline,CODE,enabledAt,needsSupport} from './forms-core';
+import {backOnline,CODE,enabledAt,needsSupport,onlyRequests} from './forms-core';
 import {languageOf} from './messages-core';
 import {canBeReturned} from './schedule';
 
@@ -439,7 +439,7 @@ function neverBooked({type,answers}:Look):string|null{
  * The honest answer to "can customers book now?", with the first obstacle
  * first: what can never work, what is unfinished, what only support can do.
  */
-function bookingsStep(look:Look,steps:readonly CheckedStep[],connections:SiteConnections):CheckedStep{
+async function bookingsStep(look:Look,view:BusinessView,steps:readonly CheckedStep[],connections:SiteConnections):Promise<CheckedStep>{
   const {type,answers,offered,untimed,stuck,squeezed,live,site,origins}=look,key='taking_bookings',label='Taking bookings';
   if(!look.chosen||!type)return step(key,label,'',part(look,false,[]));
   const never=neverBooked(look),refusal=(mode:InventoryServiceMode)=>answers&&checkoutRefusal(type,mode,answers);
@@ -463,9 +463,13 @@ function bookingsStep(look:Look,steps:readonly CheckedStep[],connections:SiteCon
     ...about(installed.filter(service=>connections.siteEnabled(site(service)!.id)===false),'todo',
       names=>'Booking Lumin support has to enable the form of '+names+' for bookings.'),
   ];
-  const tested=complete.filter(service=>connections.siteEnabled(site(service)!.id)&&connections.originEnabled(site(service)!.origin)!==false);
+  const working=complete.filter(service=>connections.siteEnabled(site(service)!.id)&&connections.originEnabled(site(service)!.origin)!==false),asking:InventoryService[]=[];
+  for(const service of working)if(await onlyRequests(view,service.id))asking.push(service);
+  const tested=working.filter(service=>!asking.includes(service)),real='Real bookings and payments are not possible yet.';
+  const requests=asking.length?(asking.length>1?'The forms of '+named(asking)+' only take':'The form of '+named(asking)+' only takes')+' quote requests, so nobody can book there.':'';
   // Publishing has no other result yet: the `runtimeScope` of a form can only be `preview_only`.
-  const last=tested.length?'Only test bookings with simulated payments work today, on '+joined(origins(tested))+'. Real bookings and payments are not possible yet.'
+  const last=tested.length?['Only test bookings with simulated payments work today, on '+joined(origins(tested))+'.',real,requests].filter(Boolean).join(' ')
+    :requests?(obstacles.length?'':'Not yet. ')+requests+' '+real
     :(obstacles.length?'Even then, ':'Not yet. Your side is ready, but ')+'Booking Lumin only shows a preview of the form today, without real bookings or payments.';
   return step(key,label,'',[...obstacles.map((issue,index)=>index?issue:{...issue,text:'Not yet. '+issue.text}),unavailable(last)]);
 }
@@ -473,7 +477,7 @@ function bookingsStep(look:Look,steps:readonly CheckedStep[],connections:SiteCon
 async function checkSetup(view:BusinessView,connections:SiteConnections):Promise<CheckedStep[]>{
   const look=await lookAt(view);
   const steps=[detailsStep(look),locationsStep(look),unitsStep(look),servicesStep(look),hoursStep(look),formStep(look),websiteStep(look,connections),await messagesStep(look,view)];
-  return [...steps,bookingsStep(look,steps,connections)];
+  return [...steps,await bookingsStep(look,view,steps,connections)];
 }
 /** How far the setup is, for the checklist on the screen of the assistant. Always the nine steps of the contract, in its order. */
 export async function setupSteps(view:BusinessView,connections:SiteConnections):Promise<AssistantSetupStep[]>{

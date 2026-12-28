@@ -46,6 +46,8 @@ export async function readCatalogFile(file: File): Promise<CatalogFileText> {
   return { name: file.name, print, text, note: raw.note };
 }
 
+/** Room for the words of the owner next to a list that is not cut. */
+const QUESTION = 500;
 /** A line that is too long on its own is cut between two words. */
 const cut = (line: string, size: number) => line.length <= size ? [line] : line.match(new RegExp(".{1," + size + "}(?=\\s|$)\\s?|.{1," + size + "}", "gsu")) ?? [];
 /**
@@ -53,7 +55,8 @@ const cut = (line: string, size: number) => line.length <= size ? [line] : line.
  * said again at the top of the next part, because each part is read alone.
  */
 export function splitCatalogText(text: string, { csv = false, size = ASSISTANT_LIMITS.filePartCharacters } = {}): string[] {
-  if (text.length <= ASSISTANT_LIMITS.message) return [text];
+  // The question goes along with it, so it needs some room as well.
+  if (text.length <= ASSISTANT_LIMITS.message - (text.includes("\n") ? QUESTION : 0)) return [text];
   const parts: string[][] = [], length = (lines: readonly string[]) => lines.reduce((sum, line) => sum + line.length + 1, 0);
   const again = (line: string | undefined, rest: readonly string[], next: string) => line && line.length <= size / 10 && line !== next && !rest.includes(line) ? [line] : [];
   let part: string[] = [], columns: string | undefined, heading: string | undefined, above: string | undefined;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ASSISTANT_LIMITS, AssistantCatalogSource, type AssistantProposal, type AssistantTurn } from "@lumin/contracts";
+import { ASSISTANT_LIMITS, AssistantCatalogSource, filePartNote, type AssistantProposal, type AssistantTurn } from "@lumin/contracts";
 import { catalogParts, linesWithoutCard, readCatalogFile, type CatalogPart } from "./catalog-files";
 
 /**
@@ -44,9 +44,7 @@ export function readPlace(value: unknown): MaterialPlace | undefined {
   return known && Number.isInteger(at) && Number.isInteger(total) && (at as number) >= 0 && (at as number) < (total as number) && typeof words === "string" && (turnId === undefined || typeof turnId === "string")
     ? { at, total, words, turnId, files: files.map(({ name, print }) => ({ name, print })) } as MaterialPlace : undefined;
 }
-/** Said to the assistant with the owner's words, so that it neither waits for the rest nor asks for it. */
-export const partNote = ({ parts, at }: Pick<Material, "parts" | "at">) => parts.length < 2 ? ""
-  : "\n\n(Part " + (at + 1) + " of " + parts.length + " of my files. " + (at + 1 < parts.length ? "The next one follows by itself.)" : "This is the last one.)");
+export const partNote = ({ parts, at }: Pick<Material, "parts" | "at">) => filePartNote(at + 1, parts.length);
 const partOf = ({ parts, at }: Pick<Material, "parts" | "at">) => parts.length > 1 ? "part " + (at + 1) + " of " + parts.length : "the file";
 
 export function ReferencePreview({ source }: { source: AssistantCatalogSource }) {

@@ -19,7 +19,7 @@ import {
 } from './catalog-core';
 import {ownContactsOnly} from './contacts';
 import {backOnline} from './forms-core';
-import {timesAfter} from './schedule';
+import {isTour,timesAfter} from './schedule';
 
 /** The skill for services, prices, extras and questions, for the units they use, and for categories of units. */
 
@@ -245,6 +245,13 @@ function lacksOf(input:NewService,inventory:OwnerInventory,mobile:boolean):strin
     ['detailing (at sign-up they only worked at the customer, so where and the service_area)',
       mobile&&!detailing&&!input.location_id&&!input.unit_id&&!input.category_id]];
   return mode==='RESERVATION_GROUP'?[]:open.filter(([,missing])=>missing).map(([field])=>field);
+}
+/** What one period costs says nothing about another one. The owner can want the same number, but has to say so. */
+function lacksPrice(input:{price?:string;rental?:{period?:string}},old:InventoryService|undefined,currency:string):string[]{
+  if(!old?.rental||!old.price||input.price!==undefined||input.rental?.period===undefined)return [];
+  const minutes=periodOf(input.rental.period);
+  return minutes===old.rental.periodMinutes?[]
+    :['price (for '+durationLabel(minutes)+', because '+quoted(old.name)+' costs '+priceLabel(old.price,currency)+' for '+durationLabel(old.rental.periodMinutes)+')'];
 }
 function askFor(items:readonly {name:string;lacks:readonly string[]}[]):void{
   const open=items.filter(item=>item.lacks.length).map(item=>quoted(item.name)+' needs '+item.lacks.join(', '));
@@ -722,7 +729,8 @@ export const catalog:AreaModule={
         const current=await context.planned.inventory(),type=current.businessType,names=input.services.map(item=>line(item.name));
         const answers=context.planned.has('snapshot')?(await context.planned.snapshot()).answers:{},people=answers.capacityModel==='Technicians';
         onlyOnce(context,input.services,current);
-        askFor(input.services.map((item,index)=>({name:names[index]!,lacks:item.copy_of?[]:lacksOf(item,current,type==='AUTO_DETAILING'&&answers.serviceMode==='Mobile')})));
+        askFor(input.services.map((item,index)=>({name:names[index]!,lacks:item.copy_of?lacksPrice(item,current.services.find(service=>service.id===item.copy_of),current.currency)
+          :lacksOf(item,current,type==='AUTO_DETAILING'&&answers.serviceMode==='Mobile')})));
         const drafts=input.services.map(item=>draftService(item,current)),steps:StepDraft[]=[],next:string[]=[];
         const consequences=await timeZone(context),warnings=sameNames(context,'service',names,current.services);
 
@@ -768,7 +776,7 @@ export const catalog:AreaModule={
             :' is switched off. Customers neither see it nor book it until it is switched on.'));
           if(source){
             consequences.push(name+' is a copy of '+quoted(source.name)+'. '+quoted(source.name)+' stays as it is.');
-            next.push('The hours, booking rules, form and pictures of '+quoted(source.name)+' do not come along: read them with get_schedule and get_booking_form, and propose the same for '+name+'.');
+            next.push('The hours,'+(isTour(source)?' package dates,':'')+' booking rules, form and pictures of '+quoted(source.name)+' do not come along: read them with get_schedule and get_booking_form, and propose the same for '+name+'.');
           }
           if(item.rental&&wish.rental&&!wish.rental.maximum)consequences.push('You gave no longest rental for '+name+', so it is '+longest(item)+'.');
           steps.push(creation(context,'inventory.service',item));
@@ -813,6 +821,9 @@ export const catalog:AreaModule={
         let inventory=start;
         for(const change of input.changes){
           const old=byId(inventory.services,change.service_id,'service'),{patch,...made}=news(context,servicePatch(change,old,inventory),old);
+          // With upcoming bookings the period cannot change at all, which is said when the card is made.
+          const lacks=lacksPrice(change,old,inventory.currency);
+          if(lacks.length&&!(await openBookings(context.planned,{serviceId:old.id})).length)askFor([{name:old.name,lacks}]);
           const {before,after,sets}=made,name=quoted(nameOnCard(inventory,after)),stuck=await frozenBookings(context.planned,before,after);
           if(stuck.length)warnings.push(counted(stuck.length,'upcoming booking')+' of '+quoted(nameOnCard(inventory,before))+
             ' can then no longer be moved to another day, only cancelled: '+namedBookings(stuck,(await context.planned.operations()).timezone,whose)+
@@ -875,7 +886,9 @@ export const catalog:AreaModule={
           // Cars of one model have their plates. Of anything else a second one with the same name is most likely the same one.
           const twin=count===1&&stock.resources.find(unit=>fold(unit.name)===fold(name)&&unit.vehicle?.plate===details?.vehicle.plate);
           const waits=twin&&context.waiting.find(proposal=>proposal.creates.includes(twin.id)),before=numbersOf(name,current.resources.map(unit=>unit.name)).length;
-          if(twin)known.add(steps.some(step=>step.id===twin.id)?quoted(name)+' is in this list twice.':quoted(twin.name)+(waits
+          const double=twin?steps.some(step=>step.id===twin.id):input.units.slice(0,input.units.indexOf(item)).some(one=>(count>1||(one.count??1)>1)&&fold(line(one.name))===fold(name));
+          if(double)known.add(quoted(name)+' is in this list twice.');
+          else if(twin)known.add(quoted(twin.name)+(waits
             ?' already waits in proposal #'+waits.number:' is already there with the id '+twin.id+(twin.active?'':', switched off'))+'.');
           if(count>1&&before)onTop.push('There '+(before===1?'is':'are')+' already '+before+' with the name '+quoted(name)+' and a number. These come on top.');
           missing.push({name,lacks:[...details?.lacks??[],...(shared&&!work&&!item.capacity?['capacity (how many places)']:[])]});

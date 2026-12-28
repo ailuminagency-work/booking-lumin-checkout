@@ -46,6 +46,10 @@ export const ASSISTANT_LIMITS=Object.freeze({
   /** A long list from a file is read in parts, and each part is a question of its own. */
   files:10,fileParts:12,filePartCharacters:3000,
 });
+/** Said to the assistant with the owner's words when files are read in parts, so that it neither waits for the rest nor asks for it. */
+export const filePartNote=(part:number,of:number)=>of<2?'':`\n\n(Part ${part} of ${of} of my files. ${part<of?'The next one follows by itself.':'This is the last one.'})`;
+/** Only what the owner has written. The numbers of the parts are no prices or times that somebody has confirmed. */
+export const withoutPartNotes=(text:string)=>text.replace(/\n\n\(Part \d+ of \d+ of my files\. (?:The next one follows by itself|This is the last one)\.\)/g,'');
 
 // ---- Why a request was refused ----------------------------------------------
 

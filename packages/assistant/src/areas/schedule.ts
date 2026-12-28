@@ -16,7 +16,7 @@ import {
 import {CannotPropose,defineTool,type Json,type ReadPort,type StepDraft,type ToolContext} from '../types';
 import {neverOnWebsite} from './business';
 import {fold,nameOnCard} from './catalog-core';
-import {backOnline} from './forms-core';
+import {backOnline,onlyRequests} from './forms-core';
 
 /**
  * Opening hours, booking rules, closures and free times. The business, every
@@ -520,7 +520,7 @@ const DatesCommand=z.strictObject({serviceId:id,
   /** Both days are included. Null: every date again. */
   dates:z.strictObject({first:CalendarDate,last:CalendarDate}).nullable()});
 type DatesCommand=z.output<typeof DatesCommand>;
-const isTour=({mode}:Pick<InventoryService,'mode'>)=>mode==='SCHEDULED_CAPACITY'||mode==='EXCLUSIVE_RESOURCE_SLOT';
+export const isTour=({mode}:Pick<InventoryService,'mode'>)=>mode==='SCHEDULED_CAPACITY'||mode==='EXCLUSIVE_RESOURCE_SLOT';
 const limitsOf=({first,last}:Dates,zone:string)=>{
   const start=toInstant(first+'T00:00',zone),end=toInstant(addDays(last,1)+'T00:00',zone);
   return start&&end?{start,end}:null;
@@ -1864,6 +1864,7 @@ const checkAvailability=defineTool({
     const form=context.port.snapshot?await context.business.form(service.id):undefined,online=form===undefined||form?.versionId&&form.current;
     const never=(await neverOnWebsite(context.business))(service),loads=!form||!context.port.website||form.site?.current&&form.site.lastLoadedAt;
     const notes=[...(never?[never]:!online?['Its booking form is not online, so customers cannot book these times yet.']
+      :form&&await onlyRequests(context.business,service.id)?['Its booking form only takes quote requests, so customers cannot book these times there.']
       :loads?[]:['Its booking form has not loaded on a website since it was last published, so customers may not see these times yet. '+
         'get_website says what is missing.']),
       ...(complete||input.time?[]:['For a rental this long only the next six weeks of bookings were looked at. Ask again with a time to be sure.'])];

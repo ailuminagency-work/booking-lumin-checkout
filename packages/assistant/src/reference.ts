@@ -60,6 +60,20 @@ const without=(text:string,patterns:readonly string[])=>patterns.reduce((rest,pa
 const TIMED=UNITS.map(([,names])=>N+'\\s*-?\\s*'+names+'\\b(?:\\s*\\d{1,2}\\b)?');
 /** One row of a table. What it does not say is not said by the row below it either. */
 const isRow=(line:string)=>line.includes(' | ')||line.split(/[;\t]/).length>2||line.split(/,\s*/).length>2;
+/**
+ * In a CSV file "120,180" can be a price and the minutes, so such a row is also read with one cell after the other. A comma
+ * between quotes belongs to its cell, and a comma that is followed by a space never stands inside of a number.
+ */
+function withCells(line:string):string{
+  if(/ \| |[;\t]/.test(line))return line;
+  const cells=[''];
+  let quoted=false;
+  for(const letter of line){
+    if(letter==='"')quoted=!quoted;
+    if(letter===','&&!quoted)cells.push('');else cells[cells.length-1]+=letter;
+  }
+  return cells.length>2&&cells.every(cell=>!cell.startsWith(' '))?(line.includes('"')?'':line+' | ')+cells.join(' | '):line;
+}
 
 type Kind='money'|'duration'|'count'|'clock';
 /** The numbers in one row of a card that a file can confirm. */
@@ -87,7 +101,7 @@ export function notInReference(steps:readonly Pick<AssistantProposalStep,'target
     return [{field,before,after,part,title,name:wordsOf(digits(title))}];
   }));
   // Which lines are about which name: its own row, or its line and what stands right below it.
-  const lines=text.split('\n').map(line=>({line,row:isRow(line),words:new Set(wordsOf(line))})),names=new Map(facts.map(({title,name})=>[title,name])),about=new Map<string,Set<number>>();
+  const lines=text.split('\n').map(line=>({line:withCells(line),row:isRow(line),words:new Set(wordsOf(line))})),names=new Map(facts.map(({title,name})=>[title,name])),about=new Map<string,Set<number>>();
   const named=lines.map(({words})=>[...names].some(([,name])=>name.length>0&&most(name,words)));
   for(const [title,name] of names){
     const own=new Set<number>();
@@ -105,7 +119,7 @@ export function notInReference(steps:readonly Pick<AssistantProposalStep,'target
   const missing=new Map<string,string[]>(),add=(what:string,of:string)=>missing.set(what,[...new Set([...missing.get(what)??[],of])]);
   const fits=(set:ReadonlySet<number>,kind:Kind,wanted:number)=>set.has(wanted)||kind==='duration'&&(set.has(wanted/60)||set.has(wanted/1440));
   for(const {field,before,after,part,title,name} of facts){
-    const own=about.get(title)!,found=own.size>0,near=found?textOf(index=>own.has(index)):text;
+    const own=about.get(title)!,found=own.size>0,near=textOf(index=>!found||own.has(index));
     // Only what is new on this card, and only what the AI has given a name to.
     if((field==='Name'||part)&&before===null&&name.length&&!found&&!most(name,ownWords)&&most(name,claimedWords))add('the name',title);
     for(const {kind,value:wanted,currency='usd'} of factsIn(field,after)){

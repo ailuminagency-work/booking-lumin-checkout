@@ -42,6 +42,11 @@ describe("a long list", () => {
   it("stays one part for as long as it fits into one question", () => {
     expect(splitCatalogText("x".repeat(LIMIT.message))).toHaveLength(1);
     expect(splitCatalogText("x".repeat(LIMIT.message + 1)).length).toBeGreaterThan(1);
+    // A list that would leave no room for the question next to it is cut between two lines.
+    const list = rows(200).join("\n").slice(0, LIMIT.message - 15).trim().split("\n"), parts = splitCatalogText(list.join("\n"), { csv: true });
+    expect(parts.map(part => part.split("\n").length)).toEqual([expect.any(Number), expect.any(Number)]);
+    expect(parts.join("\n").split("\n")).toEqual(list);
+    expect(splitCatalogText(rows(200).join("\n").slice(0, LIMIT.message - 500), { csv: true })).toHaveLength(1);
   });
 });
 

@@ -45,9 +45,9 @@ const card=(n=talk.proposals.length)=>talk.proposal(n).card;
 const changes=(n?:number)=>Object.fromEntries(card(n).steps[0]!.changes.map(change=>[change.field,[change.before,change.after]]));
 
 /** Publishes the form of a service. With a website, connects it as well. */
-async function publish(id:string,origin?:string){
+async function publish(id:string,origin?:string,over:object={}){
   const {inventory}=business.state,service=serviceIn(inventory,id),steps:StepDraft[]=[
-    {kind:'journey.save',command:{serviceId:id,document:firstForm(service,business.type)} as unknown as Json},{kind:'journey.publish',command:{serviceId:id,pickup:pickupOf(inventory,service)}},
+    {kind:'journey.save',command:{serviceId:id,document:{...firstForm(service,business.type),...over}} as unknown as Json},{kind:'journey.publish',command:{serviceId:id,pickup:pickupOf(inventory,service)}},
     ...(origin?[{kind:'website.profile' as const,command:{serviceId:id,value:{...FIRST_PROFILE,origin}} as unknown as Json},{kind:'website.install' as const,command:{serviceId:id}}]:[])];
   expect(await talk.use('do',{steps})).toMatchObject({failed:false});
   await talk.approveAll();
@@ -859,6 +859,20 @@ describe('can customers book now?',()=>{
     expect(await bookable()).toBe('Not yet. Booking Lumin support has to enable the form of "Standard clean" for bookings. Even then, '+PREVIEW);
     business.enabledSites=[site];
     expect(await stepOf('taking_bookings')).toEqual({state:'unavailable',detail:'Only test bookings with simulated payments work today, on https://sunny.example. Real bookings and payments are not possible yet.'});
+    // Everything works, but this form asks for no booking.
+    const again=async(over:object)=>{await publish(id,undefined,over);business.state.sites[id]!.site!.versionId=business.state.forms[id]!.active!;};
+    await again({inquiryOnly:true});
+    expect(await stepOf('taking_bookings')).toEqual({state:'unavailable',
+      detail:'Not yet. The form of "Standard clean" only takes quote requests, so nobody can book there. Real bookings and payments are not possible yet.'});
+    const second=offer({name:'Deep clean'});
+    business.openWeekdays(id,second);
+    await publish(second,SITE);
+    load(second);
+    business.enabledSites!.push(business.state.sites[second]!.site!.id);
+    expect(await bookable()).toBe('Only test bookings with simulated payments work today, on https://sunny.example. Real bookings and payments are not possible yet. '+
+      'The form of "Standard clean" only takes quote requests, so nobody can book there.');
+    await again({});
+    expect(await bookable()).not.toContain('quote');
     business.enabledOrigins=business.enabledSites=null;
     expect(await bookable()).not.toMatch(/support/);
   });

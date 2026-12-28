@@ -35,6 +35,19 @@ describe('what a card says and the file does not',()=>{
     expect(missing(table.replace(/ \| /g,';'),'',service('Window cleaning','60',60))).toEqual(['Duration 1 hour of "Window cleaning"']);
     expect(missing('Wash\n$9\nWax\n$5\n20 min','',service('Wash','5',20),service('Wax','5',20))).toEqual(['Price USD 5.00 of "Wash"','Duration 20 minutes of "Wash"']);
   });
+  it('reads the columns of a CSV file, where a comma directly before a digit is no part of the number',()=>{
+    const right=[service('Deep clean','120',180),service('Ironing','35',60)];
+    for(const file of ['Name,Price,Minutes\nDeep clean,120,180\nIroning,35,60','Name,Minutes,Price\nDeep clean,180,120.00\nIroning,60,35.00','"Name","Price","Minutes"\n"Deep clean","120","180"\n"Ironing","35","60"'])
+      expect(missing(file,'Add these',...right),file).toEqual([]);
+    // What is not there is still not there.
+    expect(missing('Deep clean,120,180\nIroning,35,60','',service('Deep clean','180.12',120),service('Ironing','60',35))).toEqual(['Price USD 180.12 of "Deep clean"']);
+    expect(missing('Deep clean,120,180\nIroning,35,60','',service('Deep clean','35',60))).toEqual(['Price USD 35.00 of "Deep clean"','Duration 1 hour of "Deep clean"']);
+    // Commas between quotes belong to the cell, and one inside of a price can be a decimal point.
+    expect(missing('"Villa, 3 bedrooms","1,250",240\nReinigung,12,50,90','',service('Villa, 3 bedrooms','1250',240),service('Reinigung','12.50',90))).toEqual([]);
+    expect(missing('"Villa, 3 bedrooms","1,250",240','',service('Villa, 3 bedrooms','250',240))).toEqual(['Price USD 250.00 of "Villa, 3 bedrooms"']);
+    // A list with commas in a sentence is read as before.
+    expect(missing('Wash 12,50, 90 min, wax included','',service('Wash','50',90))).toEqual(['Price USD 50.00 of "Wash"']);
+  });
   it('accepts what a sentence says about all of them',()=>{
     expect(missing('Every wash takes 45 minutes and costs $20.\nCars | yes\nVans | yes','',service('Cars','20',45),service('Vans','20',45))).toEqual([]);
   });

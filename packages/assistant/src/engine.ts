@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,type AssistantActivity,type AssistantMode,type AssistantProblemCode} from '@lumin/contracts';
+import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,withoutPartNotes,type AssistantActivity,type AssistantMode,type AssistantProblemCode} from '@lumin/contracts';
 import {replaceIds} from './changes';
 import {closing,fromServer,ReplyText,toolCalls,toolResult,type Block,type StoredMessage,type ToolCall} from './history';
 import type {Kinds} from './kinds';
@@ -176,10 +176,11 @@ export async function runTurn(input:{
       activities,declined,overflow:false};
   }
 
+  const ownerText=withoutPartNotes(input.ownerText);
   let mine:Promise<string[]>|undefined;
   /** Contacts the model may read although those of customers are hidden: the business's own with its addresses, those of our sender, and what the owner typed. */
   const ownContacts=()=>mine??=(async()=>{
-    const {emails,phones,accounts}=contactsIn(input.ownerText,false),settings=input.port.settings?await realView(input.port).settings().catch(()=>null):null,sender=input.port.messages?.sender();
+    const {emails,phones,accounts}=contactsIn(ownerText,false),settings=input.port.settings?await realView(input.port).settings().catch(()=>null):null,sender=input.port.messages?.sender();
     // A postal code such as 1100-053 looks like a phone number.
     return [...emails,...phones,...accounts,...settings?.locations.map(({address})=>address)??[],settings?.email,settings?.phone,sender?.email,sender?.sms].filter(value=>!!value) as string[];
   })();
@@ -214,7 +215,7 @@ export async function runTurn(input:{
     }
     const real=lookAt(proposals),prepared=await prepareProposal({...draft,steps},{real,waiting,kinds,now:input.now(),newId:input.newId});
     if(sources.size)prepared.card.evidence.items.push('Written after reading '+[...sources].join(' and ')+'. Check that this is what you asked for.');
-    const assumed=input.reference?.text?notInReference(prepared.card.steps,call.input,input.reference.text,input.ownerText):[];
+    const assumed=input.reference?.text?notInReference(prepared.card.steps,call.input,input.reference.text,ownerText):[];
     if(input.reference?.text===null)prepared.card.warnings.push('This was read from a picture. Compare every name, price and time with it before you approve.');
     if(assumed.length)prepared.card.warnings.push('Not found in your file or in what you wrote: '+assumed.join('; ')+'. The assistant may have assumed it, so check it before you approve.');
     const untrue=await untrueMessages(prepared,waiting,real,kinds);
@@ -305,7 +306,7 @@ export async function runTurn(input:{
       const context:ToolContext={
         port:input.port,business,planned:plannedView(business,planned,kinds),
         after:steps=>plannedView(business,[...planned,...steps.map(step=>({...step,id:step.id??input.newId()}))],kinds),
-        now:input.now(),mode:input.mode,waiting:shown(waiting),proposals:shown(proposals),ownerText:input.ownerText,newId:input.newId,
+        now:input.now(),mode:input.mode,waiting:shown(waiting),proposals:shown(proposals),ownerText,newId:input.newId,
         guest:(value,max)=>{
           if(value?.trim())guests=true;
           return input.withholdGuestText&&value?.trim()?'(withheld)':untrusted(value,{share:input.shareContactDetails,...(max?{max}:{})});

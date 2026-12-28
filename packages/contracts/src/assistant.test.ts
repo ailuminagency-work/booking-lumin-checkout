@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {ASSISTANT_RISK,AssistantTurnInput,StartAssistantTurn,assistantReplyBlocks,visibleText,type AssistantReplySpan} from './assistant';
+import {ASSISTANT_RISK,AssistantTurnInput,StartAssistantTurn,assistantReplyBlocks,filePartNote,visibleText,withoutPartNotes,type AssistantReplySpan} from './assistant';
 
 it('bounds a single catalog reference to an explicit owner question in proposal mode',()=>{
   const request={conversationId:crypto.randomUUID(),turnId:crypto.randomUUID(),mode:'act',
@@ -58,6 +58,13 @@ describe('text a person can see',()=>{
     expect(ask('Our new tours\u000bSunset sail, $75').data).toEqual({kind:'message',text:'Our new tours\nSunset sail, $75'});
     for(const text of ['Beep\u0007','\u000b\u000c '])expect(ask(text).success).toBe(false);
   });
+});
+
+it('what the page adds about the parts of a file can be told from the words of the owner',()=>{
+  expect([filePartNote(1,1),filePartNote(3,12),filePartNote(12,12)]).toEqual(['','\n\n(Part 3 of 12 of my files. The next one follows by itself.)','\n\n(Part 12 of 12 of my files. This is the last one.)']);
+  // Also after it was sent, where spaces at the end are gone, and between other messages.
+  const said=AssistantTurnInput.parse({kind:'message',text:'Add these, 2 hours each'+filePartNote(3,12)}) as {text:string};
+  expect(withoutPartNotes([said.text,'And these'+filePartNote(4,12),'Part 3 of 12 costs $5'].join('\n'))).toBe('Add these, 2 hours each\nAnd these\nPart 3 of 12 costs $5');
 });
 
 it('a high risk is asked about twice, in words that also fit a change that can be undone, such as a phone number',()=>{

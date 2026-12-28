@@ -2322,6 +2322,14 @@ describe('check_availability',()=>{
     expect(await check(charter!.id)).toMatchObject({note:'Its booking form is not online, so customers cannot book these times yet.'});
     // A private boat has no places to count.
     expect((await check(charter!.id)).days[0].starts[0]).toBe('08:00');
+    // Customers see a form there, and still nobody can book with it. That it has not loaded yet matters less.
+    const only='Its booking form only takes quote requests, so customers cannot book these times there.';
+    talk=new PracticeConversation(business,[schedule,bookings,formTools]);
+    expect(await talk.use('propose_booking_form',{service_ids:[sunset!.id],quote_requests_only:true})).toMatchObject({failed:false});
+    await talk.approveAll();
+    expect(await check(sunset!.id,{time:'16:00'})).toMatchObject({free:true,note:only});
+    Object.assign(site,{versionId:business.state.forms[sunset!.id]!.active,loaded:business.now});
+    expect(await check(sunset!.id)).toMatchObject({note:only});
   });
   it('shows the business as it is, and what waits',async()=>{
     const service=running('HOUSEKEEPING');

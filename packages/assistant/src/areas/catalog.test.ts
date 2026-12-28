@@ -1,5 +1,5 @@
 import {beforeEach,describe,expect,it} from 'vitest';
-import type {BusinessType,InventoryResource,InventoryService,OperationBooking} from '@lumin/contracts';
+import {filePartNote,type BusinessType,type InventoryResource,type InventoryService,type OperationBooking} from '@lumin/contracts';
 import {modelTools} from '../engine';
 import type {AreaModule} from '../kinds';
 import {plannedView,realView} from '../state';
@@ -96,6 +96,14 @@ describe('from nothing to something customers can book',()=>{
     business.openWeekdays(...services.map(item=>item.id));
     // A customer really finds a free time for each of them.
     for(const item of services)expect(await room(item.id,{periods:item.rental?.minPeriods??1}),item.name).toBeGreaterThan(0);
+  });
+  it('is compared with the file it was read from, and what the page says about its parts is no word of the owner',async()=>{
+    const file='Name,Price,Minutes\nIroning,35,60\nBalcony,25,30',read=(services:object[])=>talk.use('propose_new_services',{services,jobs_at_the_same_time:2,ref:'list'},{reference:{text:file},ownerText:'Add these, two jobs at the same time'+filePartNote(3,12)});
+    await read([{name:'Ironing',price:'35',duration_minutes:60},{name:'Balcony',price:'25',duration_minutes:30}]);
+    expect(card().warnings.filter(line=>/file/.test(line))).toEqual([]);
+    await read([{name:'Ironing',price:'36',duration_minutes:60},{name:'Balcony',price:'12',duration_minutes:180}]);
+    expect(card().warnings).toContain('Not found in your file or in what you wrote: Price USD 36.00 of "Ironing"; Price USD 12.00 of "Balcony"; Duration 3 hours of "Balcony". '+
+      'The assistant may have assumed it, so check it before you approve.');
   });
   it('is one tool call for ten services, with everything the owner said on the card',async()=>{
     await propose('propose_new_services',{services:[{...clean,description:'Kitchen,\nbathrooms and floors.',tax_percent:'7.25',extras:[{name:'Inside windows',price:'30'},{name:'Oven',price:'0'}],
@@ -669,8 +677,19 @@ describe('rentals',()=>{
       await refused('propose_new_services',{services:[{name:'Digger',price:'10',rental}]},most('Digger'));
       await refused('propose_service_changes',{changes:[{service_id,rental}]},most('Crane'));
     }
-    await propose('propose_service_changes',{changes:[{service_id,rental:{period:'30 minutes'}}]});
+    await propose('propose_service_changes',{changes:[{service_id,price:'4',rental:{period:'30 minutes'}}]});
     expect(rows()).toContain('Longest rental: 300 days -> 208 days 8 hours');
+  });
+  it('need a new price with a new period, also when the owner wants the same number',async()=>{
+    const service_id=business.addService({name:'Crane',...daily,price:9000,active:false}),change=(rental:object,price?:string)=>({changes:[{service_id,rental,...(price?{price}:{})}]});
+    await refused('propose_service_changes',change({period:'week'}),/^Something is still missing: "Crane" needs price \(for 7 days, because "Crane" costs USD 90\.00 for 1 day\)\. Ask the owner for all of it at once, and do not invent it\.$/);
+    await propose('propose_service_changes',change({period:'week'},'90'));
+    expect(rows()).toContain('Price: USD 90.00 per day -> USD 90.00 per week');
+    talk.reject(1);
+    // The same length in other words, or another longest rental, is no new period.
+    for(const rental of [{period:'24 hours',maximum:9},{maximum:8}])await propose('propose_service_changes',change(rental));
+    business.addService({name:'Free ladder',...daily,price:0,active:false});
+    await propose('propose_service_changes',{changes:[{service_id:service('Free ladder').id,rental:{period:'week'}}]});
   });
   it('say that one can follow right after the other, unless there is a time between two of them',async()=>{
     const locationId=business.addLocation(),tent=(turnaroundMinutes:number)=>business.addUnit({name:'Tent',kind:'equipment',locationId,turnaroundMinutes}),rental={price:'10',rental:{period:'day',maximum:9}};
@@ -700,7 +719,7 @@ describe('rentals',()=>{
     [1,500,'hour',['Price: '+day+'hour','Shortest rental: 1 day -> 1 hour','Longest rental: 500 days -> 365 days'],'365 days'],
   ] as const)('of %i to %i days keep their length as time with a price per %s',async(minPeriods,maxPeriods,period,expected,longest)=>{
     const service_id=business.addService({name:'Drill',...daily,rental:{...daily.rental,minPeriods,maxPeriods},active:false});
-    await propose('propose_service_changes',{changes:[{service_id,rental:{period}}]});
+    await propose('propose_service_changes',{changes:[{service_id,price:'120',rental:{period}}]});
     expect(rows()).toEqual(expected);
     // What the owner did not ask for is said, not only shown.
     expect(card().consequences.filter(line=>/longest rental/.test(line))).toEqual(longest?['You gave no new longest rental for "Drill", so it is '+longest+' now.']:[]);
@@ -837,6 +856,10 @@ describe('a copy of a service',()=>{
     business.addUnit({name:'Our team',mode:'pooled'});
     expect((await propose('propose_new_services',{services:[{name:'Evening clean',copy_of}]})).next)
       .toContain('The hours, booking rules, form and pictures of "Standard clean" do not come along');
+    start('TOURS_EXPERIENCES');
+    const tour=business.addService({name:'Sunset tour',mode:'SCHEDULED_CAPACITY',capacity:12,resourceId:business.addUnit({name:'Swift',kind:'vessel',mode:'pooled',capacity:12})});
+    expect((await propose('propose_new_services',{services:[{name:'Morning tour',copy_of:tour}]})).next)
+      .toContain('The hours, package dates, booking rules, form and pictures of "Sunset tour" do not come along');
   });
   it('of a rental keeps its terms, and takes the place of another unit',async()=>{
     start('EQUIPMENT_RENTAL');
@@ -845,9 +868,11 @@ describe('a copy of a service',()=>{
     await propose('propose_new_services',{services:[{name:'Saw rental',copy_of,unit_id:saw}]});
     await talk.approveAll();
     expect(service('Saw rental')).toMatchObject({active:true,mode:'DATE_RANGE_RESOURCE',rental:{periodMinutes:1440,maxPeriods:9,depositAmount:5000},resourceId:saw,locationId:shop,turnaroundMinutes:30});
-    // Another period keeps the lengths, as in a change.
+    // Another period keeps the lengths, as in a change, but what a day costs says nothing about a week.
+    await refused('propose_new_services',{services:[{name:'Weekly drill',copy_of,rental:{period:'week'}}]},/^Something is still missing: "Weekly drill" needs price \(for 7 days, because "Drill rental" costs USD [\d.]+ for 1 day\)\. Ask the owner/);
     await propose('propose_new_services',{services:[{name:'Weekly drill',copy_of,price:'60',rental:{period:'week',deposit:'80'}}]});
     expect(rows()).toEqual(expect.arrayContaining(['Price: USD 60.00 per week','Longest rental: 7 days','Deposit: USD 80.00, paid on top when booking, and you pay it back']));
+    await propose('propose_new_services',{services:[{name:'Longer drill',copy_of,rental:{period:'day',maximum:20}}]});
     for(const over of [{duration_minutes:60},{kind:'rental'},{detailing:{where:'shop'}}])await refused('propose_new_services',{services:[{name:'Sander rental',copy_of,...over}]},
       /^"Sander rental" is sold the same way as "Drill rental"\. Leave out kind, and rental, detailing and duration_minutes unless "Drill rental" has them\.$/);
   });
@@ -1406,6 +1431,7 @@ describe('new units',()=>{
     await refused('propose_new_units',{units:[{name:'vacuum',type:'equipment'},{name:'Old Ladder',type:'equipment'},ladder]},new RegExp('^"Vacuum" is already there with the id '+vacuum+
       '\\. "Old ladder" is already there with the id '+old+', switched off\\. Leave these out and propose the others\\. .* give it a name of its own, such as "vacuum 2"'));
     await refused('propose_new_units',{units:[ladder,{...ladder,name:'ladder'}]},/^"ladder" is in this list twice\. .*Several equal ones on one card need `count`/);
+    for(const count of [1,2])await refused('propose_new_units',{units:[{...ladder,count:3},{...ladder,name:'ladder',count}]},/^"ladder" is in this list twice\. /);
     await propose('propose_new_units',{units:[ladder],ref:'ladder'});
     await refused('propose_new_units',{units:[ladder]},/^"Ladder" already waits in proposal #1\./);
     // Correcting the one that waits is no second one.
@@ -1804,7 +1830,7 @@ it('shows every value of every command on the card',async()=>{
   await propose('propose_new_services',{services:[{name:'Ride',kind:'rental',price:'50',rental:{period:'hour',minimum:2,maximum:5,deposit:'100'},turnaround_minutes:10,unit_id:atv},
     {name:'Tour',kind:'private_tour',price:'50',duration_minutes:60,guest_limit:2,unit_id:atv}]});
   const ride=business.addService({name:'Old ride',...daily,resourceId:atv,locationId:pier});
-  await propose('propose_service_changes',{changes:[{service_id:ride,active:false,location_id:null,unit_id:null,turnaround_minutes:20,rental:{period:'hour',minimum:2,maximum:5,deposit:'100'}}]});
+  await propose('propose_service_changes',{changes:[{service_id:ride,active:false,price:'120',location_id:null,unit_id:null,turnaround_minutes:20,rental:{period:'hour',minimum:2,maximum:5,deposit:'100'}}]});
   await check();
 });
 
