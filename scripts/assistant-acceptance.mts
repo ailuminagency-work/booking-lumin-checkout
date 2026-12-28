@@ -38,7 +38,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     return page;
   }
   try{
-    const stories={setUp,besidePages,pictures,arrangeForm,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
+    const stories={setUp,besidePages,pictures,arrangeForm,handoff,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
     const tour=await work.signUp('TOURS_EXPERIENCES','Island Tours');
     const panel=(page:any)=>page.getByRole('dialog',{name:'Operator AI'});
     const openPanel=async(page:any)=>{await page.getByRole('button',{name:/^Open Operator AI/}).click();await panel(page).getByRole('textbox',{name:'Question'}).waitFor();return panel(page);};
@@ -233,8 +233,99 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       pass('The owner applies it to the draft and saves it, and what is published stays as it was until the owner publishes again');
       await page.context().close();
     }
+    /** A service that the assistant has made, its journey and its look: the same service on every page, and a look that the owner sees before it is saved. */
+    async function handoff(){
+      const owner=await work.signUp('TOURS_EXPERIENCES','Reef Sailing'),page=await open(owner),days=Object.fromEntries(['monday','tuesday','wednesday','thursday','friday','saturday','sunday'].map(day=>[day,'08:00-20:00']));
+      const sail={kind:'shared_tour',duration_minutes:120,unit_id:'ref:boat',location_id:'ref:place'};
+      await carryOut(page,owner,'We sail in the morning for 60 dollars and at sunset for 80 dollars, on our sloop for 10 people. Champagne is an extra at sunset.',[
+        ['propose_location',{name:'Pier',address:'2 Main Street',type:'shop'},'place'],['propose_new_units',{units:[{name:'Sloop',type:'boat',shared:true,capacity:10,location_id:'ref:place'}]},'boat'],
+        ['propose_new_services',{services:[{...sail,name:'Morning sail',price:'60'},{...sail,name:'Sunset sail',price:'80',extras:[{name:'Champagne',price:'20'}]}]},'trips'],
+        ['propose_hours',{for:'business',days}],['propose_hours',{for:'services',service_ids:['ref:trips','ref:trips.2'],notice:'2 hours',book_ahead_days:60,start_every_minutes:60}],
+        ['propose_booking_form',{service_ids:['ref:trips','ref:trips.2'],publish:true}]]);
+      const [morning,sunset]=['Morning sail','Sunset sail'] as const,services=(await catalog(owner)).services,id=services.find(service=>service.name===sunset)!.id,other=services.find(service=>service.name===morning)!.id;
+      const forms=()=>Promise.all([id,other].map(service=>work.areas.journey!.read(owner.actor,owner.tenant,service))),published=await forms();
+      assert.deepEqual(published.map(form=>form.versions.length),[1,1]);
+      const root=await openPanel(page);
+      await root.getByRole('link',{name:'Arrange booking journey for '+sunset}).click();
+      await page.waitForURL('**/booking-journey?service='+id+'&view=arrange');
+      const chosen=(name:string)=>page.locator('.content').getByRole('combobox',{name,exact:true});
+      assert.equal(await chosen('Offering').inputValue(),id);
+      await root.getByText('Knows this page: Booking form: steps and publishing, the open service').waitFor();
+      await page.locator('.jc-offering').getByRole('link',{name:'Booking Form',exact:true}).click();
+      await page.waitForURL('**/embed?service='+id);
+      const stage=page.locator('.vs-stage .v5-appearance'),accent=()=>stage.evaluate((form:HTMLElement)=>form.style.getPropertyValue('--v5-accent'));
+      /** The screens of this service in the order of its journey. What it does not have is offered as a sample only. */
+      const screens=async()=>(await chosen('Preview screen').locator('option').allInnerTexts()).filter((name:string)=>!name.includes('· Sample'));
+      await stage.waitFor();
+      assert.equal(await chosen('Service').inputValue(),id);
+      const withExtra=await screens();
+      assert.ok(withExtra[0]===sunset&&withExtra.some((name:string)=>/add-ons/i.test(name)),withExtra.join());
+      await chosen('Service').selectOption(other);
+      await page.waitForURL('**/embed?service='+other);
+      await stage.getByText(morning).first().waitFor();
+      assert.deepEqual(await screens(),[morning,...withExtra.slice(1).filter((name:string)=>!/add-ons/i.test(name))],'a service without extras has no screen for them');
+      await chosen('Service').selectOption(id);
+      await stage.getByText(sunset).first().waitFor();
+      pass('From a new service to its journey and to its booking form the same service stays open, with exactly its own screens');
+
+      await root.getByText('Knows this page: Look of the booking forms, the open service').waitFor();
+      const heard:string[]=[],then=(answer:unknown)=>async(request:any)=>{heard.push(JSON.stringify(request.messages.at(-1)));return answer as any;},saved=()=>work.areas.appearance!.read(owner.actor,owner.tenant);
+      work.script.push(then(use('get_form_look',{})),then(use('propose_form_look',{settings:[{name:'accent',value:'#0F766E'},{name:'buttonRadius',value:'36'}],save_as:'Reef'})),then(say('The new look waits for you.')));
+      await ask(root,'Make it teal with round buttons, and keep it as Reef','act',owner);
+      const preview=root.locator('.assistant-proposal[data-state=waiting] .proposal-look'),drawn=()=>preview.locator('.v5-appearance').evaluate((form:HTMLElement)=>['--v5-accent','--v5-buttonRadius'].map(name=>form.style.getPropertyValue(name)));
+      await preview.waitFor();
+      assert.deepEqual(await drawn(),['#0F766E','36px']);
+      await preview.getByRole('button',{name:'Before'}).click();
+      assert.deepEqual(await drawn(),['#7A5CFF','11px']);
+      await preview.getByRole('button',{name:'After'}).click();
+      await answered(root);
+      for(const device of ['Tablet','Desktop','Mobile']){
+        await preview.getByRole('button',{name:device+' preview'}).click();
+        const [frame,form]=[await preview.boundingBox(),await preview.locator('.v5-appearance').boundingBox()];
+        assert.ok(form.x>=frame.x-1&&form.x+form.width<=frame.x+frame.width+1&&form.width>150,device+' is drawn inside the card: '+JSON.stringify([frame,form]));
+        await page.screenshot({path:join(built.report,'look-card-'+device.toLowerCase()+'.png'),animations:'disabled'});
+      }
+      assert.deepEqual([(await saved()).design,await accent()],[null,'#7A5CFF'],'nothing before the approval');
+      assert.doesNotMatch(heard.join(),/#bl5-/,'the stored design is of no use to the AI');
+      pass('A look asked for in words is drawn on the card before it is saved, as it is today and as it would be, for three widths');
+      await root.getByRole('button',{name:'Approve',exact:true}).click();
+      await root.getByRole('region',{name:'Result'}).last().getByRole('link',{name:/^Booking Form/}).waitFor();
+      await root.getByRole('button',{name:'Show the change'}).click();
+      await page.waitForFunction(()=>document.querySelector<HTMLElement>('.vs-stage .v5-appearance')?.style.getPropertyValue('--v5-accent')==='#0F766E');
+      assert.equal(await chosen('Service').inputValue(),id,'the page still shows the same service');
+      assert.deepEqual((await saved()).themes.map(({name})=>name),['Reef']);
+      assert.deepEqual(await forms(),published,'no draft, no version and no website knows about it');
+      pass('The approved look is on the Booking Form page of the same service, and what is published did not change');
+      // Drawn on a card, a form looks like on its page: nothing of the panel around it shows through.
+      await page.getByRole('button',{name:'Mobile preview'}).first().click();
+      await root.getByText('Review proposal').last().click();
+      const card=root.locator('.proposal-look').last(),looks=(form:any)=>form.evaluate((node:HTMLElement)=>Object.fromEntries(['shell','progress-label','phase','fill','card','title','description','image','options','choice','field','field] > span,[data-v5=field] input','calendar','slots','slots] button','checkout','summary','payment','button','back']
+        .flatMap(part=>{
+          const found=node.querySelector('[data-v5='+(part.includes(']')?part:part+']'));
+          if(!found)return [];
+          const style=getComputedStyle(found);
+          return [[part,Object.fromEntries(['color','background-color','background-image','border-top-width','border-top-color','border-top-left-radius','font-family','font-size','font-weight','line-height','margin-top','margin-bottom','padding-top','padding-left','min-height','display','box-shadow','text-align','white-space','opacity']
+            // A smaller drawing rounds its lines to whole points of the screen. And the page wraps each part, so that "no smallest height" has two names.
+            .map(name=>[name,style.getPropertyValue(name).replace(/[\d.]+px/g,size=>Math.round(parseFloat(size))+'px').replace(/^auto$/,'0px')]))]];
+        })));
+      for(const [mine,theirs] of [['Extras','Add-ons'],['Date and time','Scheduling · Sample'],['Details','Full name'],['Payment','Test payment']] as const){
+        await card.getByLabel('Screen').selectOption({label:mine});
+        await chosen('Preview screen').selectOption({label:theirs});
+        const [here,there]=[await looks(card.locator('.v5-appearance')),await looks(stage)],shared=Object.keys(here).filter(part=>part in there);
+        assert.ok(shared.length>7,mine+': '+shared.join());
+        for(const part of shared)assert.deepEqual(here[part],there[part],part+' of '+mine);
+      }
+      pass('On the card the form is drawn exactly like on the Booking Form page: buttons, choices, fields, calendar and payment');
+      await page.context().close();
+    }
     /** Nothing is wider than the screen, hidden behind the panel for good, or out of reach. */
     async function layouts(){
+      const first=await open(tour),chat=await openPanel(first);
+      work.script.push(use('propose_form_look',{settings:[{name:'accent',value:'#BE123C'},{name:'layout',value:'split'}]}),say('This look waits for you.'));
+      await ask(chat,'A red form with the picture beside the text');
+      await chat.locator('.proposal-look').waitFor();
+      await answered(chat);
+      await first.context().close();
       await Promise.all(VIEWPORTS.map(async viewport=>{
         const page=await open(tour,viewport),name=viewport.join('x');
         const check=async(what:string)=>{
@@ -263,11 +354,11 @@ await withWaveOneDatabase(async(pool,postgres)=>{
         await page.getByRole('heading',{level:1,name:'Services'}).waitFor();
         await check('closed');
         await openPanel(page);
-        await panel(page).locator('.assistant-proposal').first().waitFor();
+        await panel(page).locator('.proposal-look .v5-appearance').waitFor();
         await check('panel');
         await page.keyboard.press('Escape');
         await page.goto(built.portal+'/operator');
-        await page.locator('.assistant-proposal').first().waitFor();
+        await page.locator('.proposal-look .v5-appearance').waitFor();
         await check('operator');
         await page.goto(built.portal+'/booking-journey?view=arrange&service='+(await catalog(tour)).services[0]!.id);
         await page.getByLabel('Describe your booking journey').fill('Compare the options');

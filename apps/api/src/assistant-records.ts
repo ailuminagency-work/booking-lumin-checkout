@@ -35,7 +35,7 @@ export function databaseRecords(options:{
     return next;
   };
   function patient(port:WritePort):WritePort{
-    const {settings,inventory,calendar,operations,journey,website,media,notifications}=port;
+    const {settings,inventory,calendar,operations,journey,website,media,appearance,notifications}=port;
     return {...port,
       ...(settings?{settings:{...settings,read:inTurn(settings.read)}}:{}),
       ...(inventory?{inventory:{...inventory,read:inTurn(inventory.read)}}:{}),
@@ -44,6 +44,7 @@ export function databaseRecords(options:{
       ...(journey?{journey:{...journey,read:inTurn(journey.read)}}:{}),
       ...(website?{website:{...website,read:inTurn(website.read)}}:{}),
       ...(media?{media:{...media,read:inTurn(media.read)}}:{}),
+      ...(appearance?{appearance:{...appearance,read:inTurn(appearance.read)}}:{}),
       ...(notifications?{notifications:{...notifications,read:inTurn(notifications.read)}}:{}),
     };
   }

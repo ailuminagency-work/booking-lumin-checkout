@@ -4,6 +4,7 @@ import {InventoryService,toInventoryService,type OwnerInventory} from '@lumin/co
 import {defaultJourney,journeyDraftDisplay,type JourneyDocument,type JourneyStep} from '@lumin/workflow';
 import {JourneyArrangementPreview} from './JourneyArrangementPreview';
 import {JourneyArranger} from './JourneyArranger';
+import {JourneyEditor} from './JourneyEditor';
 import {createStore} from '../data/mockTenant';
 import {journeyOffering} from '../demo-onboarding/demoJourney';
 
@@ -37,6 +38,16 @@ it('checks the actual package service before accepting a first-step request and 
   expect(apply).not.toHaveBeenCalled();
   click('Use selected arrangement');
   expect(apply).toHaveBeenCalledExactlyOnceWith({...props.document,arrangement:{layout:'guided'}});
+});
+
+it('leads from the preview to the Booking Form page of the same service',()=>{
+  const editor={document:props.document,service,change:vi.fn(),validate:vi.fn(),validationState:'',publicationState:'',canValidate:true,settings:null,history:null};
+  const target=()=>screen.getByRole('link',{name:/^Appearance/}).getAttribute('href');
+  const {rerender}=render(<JourneyEditor {...editor} inventory={inventory}/>);
+  expect(target()).toBe('/embed?service='+service.id);
+  // An example of the browser demo is no saved service, so there is none to open.
+  rerender(<JourneyEditor {...editor}/>);
+  expect(target()).toBe('/embed');
 });
 
 it('discards demo-only pickup fields when displaying an inventory-backed journey',()=>{

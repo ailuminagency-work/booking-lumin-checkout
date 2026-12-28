@@ -1,5 +1,6 @@
 import type {Pool} from 'pg';
 import type {OwnerCapabilities} from '@lumin/contracts/src/production-owner.mjs';
+import {createBookingAppearanceApi} from './booking-appearance';
 import {createNotificationPlannerConfigApi} from './notification-planner-config';
 import {createOperatingSettingsApi} from './operating-settings';
 import {createOwnerCalendarApi} from './owner-calendar';
@@ -30,7 +31,8 @@ export function ownerAreas(env:Readonly<Record<string,string|undefined>>,db:Pool
     ...(inventory?{inventory:createOwnerInventoryApi(db)}:{}),
     ...(calendar?{calendar:createOwnerCalendarApi(db)}:{}),
     ...(calendar&&(production?.operations??on('OWNER_OPERATIONS'))?{operations:createOwnerOperationsApi(db)}:{}),
-    ...(journey?{journey:createOwnerJourneyApi(db,CHECKOUT_ORIGIN)}:{}),
+    // The Portal asks the database for the look itself. The assistant has no session of its own there.
+    ...(journey?{journey:createOwnerJourneyApi(db,CHECKOUT_ORIGIN),appearance:createBookingAppearanceApi(db)}:{}),
     ...(journey&&on('WEBSITE_ADAPTATION')?{website:createWebsiteApi(db,CHECKOUT_ORIGIN,{testBookingSiteIds:[...options.testBookingSiteIds]})}:{}),
     ...((production?.media??on('OWNER_MEDIA'))?{media:createOwnerMediaApi(db,options.mediaStorage)}:{}),
     ...(on('NOTIFICATION_AUTHORING')?{notifications:createNotificationPlannerConfigApi(db)}:{}),

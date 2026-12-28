@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { ASSISTANT_RISK, type AssistantObjectType, type AssistantProposal } from "@lumin/contracts";
 import { createAssistantFixture, FIXTURE_TENANT, type AssistantScenario } from "@lumin/runtime-client/src/assistant-fixture";
+import { defaultAppearance, type Appearance } from "@lumin/flow-ui/src/v5-appearance";
+import { encodeAppearance } from "@lumin/flow-ui/src/v5-codec";
 import { instantLabel } from "./calendar-time";
 import { AssistantDestinations, AssistantPictures, type PictureLibrary } from "./AssistantDestinations";
 import { ConnectedAssistant } from "./ConnectedAssistant";
@@ -67,6 +69,57 @@ it("shows the pictures of a change with the owner's own access, and names those 
   expect(screen.queryByRole("img")).toBeNull();
   expect(screen.getAllByText(/This picture cannot be shown here/)).toHaveLength(3);
   expect(screen.getAllByText('"New boat"')).toHaveLength(2);
+  expect(button("Approve")).toBeEnabled();
+});
+
+const looks = async (changes: Partial<Appearance>, before: string | null = null) => {
+  const props = await sample("set-up");
+  const card: AssistantProposal = { ...props.card, steps: [{
+    kind: "appearance.save", target: { type: "form_look", id: FIXTURE_TENANT, name: "Look of the booking forms" },
+    changes: [{ field: "Accent color", before: "#7A5CFF", after: "#0F766E" }],
+    look: { before, after: encodeAppearance({ ...defaultAppearance, ...changes }) },
+  }] };
+  return { ...props, card };
+};
+it("draws the proposed look with the booking form's own preview, next to the look of today, and nothing in it can be used", async () => {
+  render(view(await looks({ accent: "#0F766E", buttonRadius: 30 })));
+  const form = (await screen.findByText(/An example service in the new look/)).closest("figure")!;
+  const drawn = () => form.querySelector<HTMLElement>(".v5-appearance")!;
+  expect(drawn().style.getPropertyValue("--v5-accent")).toBe("#0F766E");
+  expect(drawn().style.getPropertyValue("--v5-buttonRadius")).toBe("30px");
+  expect(drawn().closest("[inert]")).toHaveAttribute("aria-hidden", "true");
+  expect(within(form).getAllByRole("button").map(item => item.getAttribute("aria-label") ?? item.textContent))
+    .toEqual(["Before", "After", "Mobile preview", "Tablet preview", "Desktop preview"]);
+  // No price is made up for the example.
+  expect(drawn()).toHaveTextContent("Example service");
+  expect(form.textContent).not.toMatch(/[$€£]|\d+\.\d\d/);
+
+  fireEvent.click(within(form).getByRole("button", { name: "Before" }));
+  expect(drawn().style.getPropertyValue("--v5-accent")).toBe(defaultAppearance.accent);
+  expect(form).toHaveTextContent("in the look of today");
+  const width = () => drawn().parentElement!.style.width;
+  expect(width()).toBe("376px");
+  fireEvent.click(within(form).getByRole("button", { name: "Desktop preview" }));
+  expect(width()).toBe("900px");
+  fireEvent.change(within(form).getByRole("combobox", { name: "Screen" }), { target: { value: "3" } });
+  expect(drawn()).toHaveTextContent("Tell us a little more");
+});
+it.each<[string, Partial<Appearance>, string, string]>([
+  ["the calendar", { calendar: "strip", legend: false }, "Date and time", "376px"],
+  ["the payment", { total: "normal" }, "Payment", "376px"],
+  ["several screens", { calendar: "strip", total: "normal" }, "Service", "376px"],
+  ["the layout", { layout: "split" }, "Service", "900px"],
+  ["tablets only", { responsive: { mobile: {}, tablet: { padding: 24 }, desktop: {} } }, "Service", "650px"],
+])("opens the preview where a change of %s can be seen", async (_, changes, name, width) => {
+  render(view(await looks(changes)));
+  const form = (await screen.findByText(/in the new look/)).closest("figure")!, select = within(form).getByRole<HTMLSelectElement>("combobox", { name: "Screen" });
+  expect(select.selectedOptions[0]).toHaveTextContent(name);
+  expect(form.querySelector<HTMLElement>(".v5-appearance")!.parentElement!.style.width).toBe(width);
+});
+it("says so when a look cannot be drawn, and keeps the list of changes", async () => {
+  render(view(await looks({}, "#bl5-broken")));
+  expect(await screen.findByText("The preview of this look cannot be shown here.")).toBeVisible();
+  expect(screen.getByText("#0F766E")).toBeVisible();
   expect(button("Approve")).toBeEnabled();
 });
 
@@ -141,7 +194,7 @@ it("opens Portal objects and local Notes and Sent messages from receipts", async
   const routes = {
     booking: "/bookings/" + id, lead: "/leads/" + id, service: "/services/" + id, unit: "/services/resources/" + id,
     category: "/services/categories", location: "/settings/locations", schedule: "/settings/availability", block: "/settings/availability",
-    business: "/settings/business", automatic_messages: "/settings/notifications", booking_form: "/booking-journey?service=" + id,
+    business: "/settings/business", automatic_messages: "/settings/notifications", form_look: "/embed", booking_form: "/booking-journey?service=" + id,
   };
   const types: AssistantObjectType[] = [...Object.keys(routes) as Array<keyof typeof routes>, "message", "note"];
   const objects = types.map(type => ({ type, id, name: "Fixture " + type }));
@@ -188,18 +241,19 @@ it("keeps fallback screens and local panels while gating each optional connected
   expect(links()).toEqual([...scheduling, "/leads/" + id]);
   rerender(show({ ...calendar, journeyEnabled: true }));
   const journey = "/booking-journey?service=" + id;
-  expect(links()).toEqual([...scheduling, journey, journey, journey + "&view=arrange"]);
+  expect(links()).toEqual([...scheduling, journey, journey, journey + "&view=arrange", "/embed?service=" + id]);
 });
 
-it("opens the existing arrangement builder with the approved form's service ID, without sending the transcript", async () => {
+it("leads from an approved form to its journey and to its look with the same service ID, without sending the transcript", async () => {
   const props = await sample("decided", 3);
   const form = props.card.receipt!.objects.find(({type}) => type === "booking_form")!;
   const { rerender } = render(view(props));
   const link = screen.getByRole("link", {name: "Arrange booking journey for " + form.name});
   expect(link).toHaveAttribute("href", "/booking-journey?service=" + form.id + "&view=arrange");
+  expect(screen.getByRole("link", {name: "See " + form.name + " in Booking Form"})).toHaveAttribute("href", "/embed?service=" + form.id);
   expect(props.decide).not.toHaveBeenCalled();
   rerender(view(await sample("decided", 2)));
-  expect(screen.queryByRole("link", {name:/Arrange booking journey/})).toBeNull();
+  expect(screen.queryByRole("link", {name:/Arrange booking journey|in Booking Form/})).toBeNull();
 });
 
 it("keeps receipt lines, names and next steps readable in conversations and decisions without a journey editor", async () => {

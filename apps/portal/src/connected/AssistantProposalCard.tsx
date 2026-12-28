@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ASSISTANT_RISK, type AssistantMessagePreview, type AssistantObjectType,
@@ -7,6 +7,7 @@ import {
 import { KitPill } from "../pages/platform/kit";
 import { AssistantDestinations, AssistantPictures, type AssistantScreens } from "./AssistantDestinations";
 import { instantLabel } from "./calendar-time";
+import { bookingFormPath } from "./offering-selection";
 import "./assistant-proposal-card.css";
 
 type Props = {
@@ -24,7 +25,7 @@ const statusLabels: Record<AssistantProposalStatus, string> = {
 };
 const destinations: Record<AssistantObjectType, string> = {
   booking: "Booking", lead: "Lead", service: "Service", unit: "Resource", booking_form: "Booking form",
-  website: "Website & installation", schedule: "Schedule", block: "Closure", category: "Category",
+  form_look: "Booking Form", website: "Website & installation", schedule: "Schedule", block: "Closure", category: "Category",
   location: "Location", business: "Business", automatic_messages: "Automatic messages", message: "Sent messages", note: "Notes",
 };
 
@@ -39,6 +40,7 @@ function destination(type: Exclude<AssistantObjectType, "note" | "message">, id:
     case "category": return screens.inventoryEnabled && "/services/categories";
     case "booking_form":
     case "website": return screens.journeyEnabled && "/booking-journey" + (id ? "?service=" + encodeURIComponent(id) : "");
+    case "form_look": return "/embed";
     // The fallback availability checker cannot display configured schedules or closures.
     case "schedule":
     case "block": return screens.calendarEnabled && "/settings/availability";
@@ -72,10 +74,12 @@ export function Receipt({ receipt, onPanel, timezone }: Pick<Props, "onPanel"> &
     <Lines items={receipt.lines} />
     {!!receipt.objects.length && <ul className="proposal-links">{receipt.objects.map(({ type, id, name }, i) =>
       <li key={i}>{open(type, id, name)}</li>)}</ul>}
-    {forms.map(({id, name}) => <Link key={id} className="kit-btn"
-      to={"/booking-journey?service=" + encodeURIComponent(id) + "&view=arrange"}>
-      Arrange booking journey for <bdi dir="auto">{name}</bdi>
-    </Link>)}
+    {forms.map(({id, name}) => <div key={id} className="proposal-links">
+      <Link className="kit-btn" to={"/booking-journey?service=" + encodeURIComponent(id) + "&view=arrange"}>
+        Arrange booking journey for <bdi dir="auto">{name}</bdi>
+      </Link>
+      <Link className="kit-btn" to={bookingFormPath(id)}>See <bdi dir="auto">{name}</bdi> in Booking Form</Link>
+    </div>)}
     {!!receipt.nextSteps.length && <>
       <h4>Your next steps</h4>
       <ol className="proposal-next">{receipt.nextSteps.map(({ text, open: type, id }, i) => {
@@ -116,11 +120,15 @@ function Picture({ id, name }: { id: string; name: string }) {
   return src ? <img src={src} alt={name} /> : <p role="status">Loading picture…</p>;
 }
 
+// Only a proposal about the look needs the form with all its styles.
+const LookPreview = lazy(() => import("./AssistantLookPreview").then(module => ({ default: module.LookPreview }),
+  () => ({ default: () => <p>The preview could not be loaded. The list above has every change.</p> })));
+
 export function Review({ card, timezone, now }: Pick<Props, "card" | "now"> & { timezone: string }) {
   // Expiry is informational. Only the server decides whether the proposal is still waiting.
   const close = now && card.status === "waiting" && Date.parse(card.expiresAt) - Date.parse(now) <= 86_400_000;
   return <div className="proposal-review">
-    {card.steps.map(({ target, changes, picture }, i) => <div key={i} className="proposal-step">
+    {card.steps.map(({ target, changes, picture, look }, i) => <div key={i} className="proposal-step">
       <h4><bdi dir="auto">{target.name}</bdi></h4>
       {!!changes.length && <dl>{changes.map(({ field, before, after }, j) =>
         <div key={j}>
@@ -133,6 +141,7 @@ export function Review({ card, timezone, now }: Pick<Props, "card" | "now"> & { 
         {picture.before && picture.after && <figcaption>{side === "before" ? "Before" : "After"}</figcaption>}
         <Picture id={picture[side]} name={changes.map(change => change[side]).find(Boolean) ?? target.name} />
       </figure>)}</div>}
+      {look && <Suspense fallback={<p role="status">Loading preview…</p>}><LookPreview look={look} /></Suspense>}
     </div>)}
     {card.message && <MessagePreview message={card.message} />}
     <div><h4>Consequences</h4><Lines items={card.consequences} /></div>

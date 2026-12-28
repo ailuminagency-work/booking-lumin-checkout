@@ -23,7 +23,7 @@
 .assistant-proposal > :is(details,button),.proposal-actions,.proposal-preview ol { margin-top:10px; }
 .assistant-proposal :is(summary,a:not(.kit-btn)) { cursor:pointer; color:#5030c5; font-weight:650; }
 .assistant-proposal summary { padding-block:8px; }
-.assistant-proposal :is(button,a.kit-btn) { min-height:44px; }
+.assistant-proposal :is(button,a.kit-btn):not(:where(.v5-appearance *)) { min-height:44px; }
 .assistant-proposal:is(:focus,:target),.assistant-proposal :is(button,summary,a):focus-visible { outline:3px solid #6040e9; outline-offset:3px; }
 .proposal-review,.proposal-receipt { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; margin-top:14px; }
 .proposal-step,.proposal-preview li,.proposal-caution { border-radius:12px; padding:12px 14px; }
@@ -31,7 +31,7 @@
 .proposal-step dl > div { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; padding-block:8px; border-top:1px solid #e3e5f2; }
 .proposal-step dt { font-weight:650; }
 .proposal-step dd { min-width:0; }
-.proposal-step small { display:block; }
+.proposal-step dd small { display:block; }
 .proposal-pictures { display:flex; flex-wrap:wrap; gap:12px; margin-top:8px; }
 .proposal-pictures figure { flex:1 1 140px; min-width:0; max-width:320px; margin:0; }
 .proposal-pictures figcaption { color:#5a5f7a; font-size:.8rem; }
@@ -41,7 +41,7 @@
 .proposal-next p { margin-bottom:6px; }
 .proposal-caution { color:#744409; background:#fff4d9; border:1px solid #f0d497; }
 .assistant-proposal > .proposal-caution,.proposal-actions + .proposal-caution { margin-top:12px; }
-.proposal-evidence,.proposal-step small,.proposal-receipt time { color:#5a5f7a; font-size:.8rem; }
+.proposal-evidence,.proposal-step dd small,.proposal-receipt time { color:#5a5f7a; font-size:.8rem; }
 .assistant-proposal .proposal-links { display:flex; flex-wrap:wrap; align-items:center; list-style:none; gap:8px 16px; padding:0; }
 .proposal-links li + li { margin:0; }
 .assistant-proposal footer { margin-top:14px; padding-top:8px; border-top:1px solid #e3e5f2; }

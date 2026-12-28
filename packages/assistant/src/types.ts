@@ -26,6 +26,8 @@ export interface BusinessSnapshot {
   /** Every address on which a form of the business has ever loaded. Support has enabled those. */
   loadedOrigins:string[];
 }
+/** The saved look of the booking forms, one for the whole business, and the looks that are kept under a name. */
+export interface FormLook {tenantId:string;revision:number;design:string|null;themes:{name:string;design:string}[]}
 /** What is known about the private pictures of the business. The pictures themselves are not among it and cannot be asked for. */
 export interface MediaLibrary {
   /** The newest first. `altText` is the owner's own description. `updatedAt` changes when another picture takes its place. */
@@ -65,6 +67,7 @@ export interface ReadPort {
     siteEnabled(siteId:string):boolean|null;
   };
   media?:{read():Promise<MediaLibrary>};
+  appearance?:{read():Promise<FormLook>};
   /** The owner's own message settings: which automatic messages go out, and their texts. */
   notifications?:{read():Promise<NotificationPlannerReceipt|null>};
   messages?:{
@@ -107,6 +110,8 @@ export interface WritePort extends ReadPort {
   website?:NonNullable<ReadPort['website']>&{write(input:ChangeWebsite):Promise<WebsiteWorkspace>};
   /** Only chooses the cover of a service. Refused when it is no longer the expected one. */
   media?:NonNullable<ReadPort['media']>&{write(input:{serviceId:string;assetId:string|null;expectedAssetId:string|null}):Promise<MediaLibrary>};
+  /** Saves the look, or keeps it as a theme of this name. Refused when somebody else has saved one in between. */
+  appearance?:NonNullable<ReadPort['appearance']>&{write(input:{revision:number;design:string;name:string|null;key:string}):Promise<FormLook>};
   notifications?:NonNullable<ReadPort['notifications']>&{save(input:SaveNotificationPlannerConfig):Promise<NotificationPlannerReceipt>};
   messages?:NonNullable<ReadPort['messages']>&{
     /** Adds the messages to the outbox in the approval's own transaction. */

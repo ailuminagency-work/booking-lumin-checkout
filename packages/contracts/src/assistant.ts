@@ -268,12 +268,12 @@ export const AssistantProposalKind=z.enum([
   'inventory.category','inventory.resource','inventory.service','media.cover',
   'calendar.schedule','calendar.block','calendar.unblock','calendar.dates',
   'bookings.action','leads.action',
-  'journey.save','journey.publish','journey.rollback','website.profile','website.install',
+  'journey.save','journey.publish','journey.rollback','appearance.save','website.profile','website.install',
   'messages.send','messages.automatic','notes.save','notes.delete',
 ]);
 export type AssistantProposalKind=z.infer<typeof AssistantProposalKind>;
 export const AssistantObjectType=z.enum([
-  'business','location','category','unit','service','schedule','block','booking','lead','booking_form','website',
+  'business','location','category','unit','service','schedule','block','booking','lead','booking_form','form_look','website',
   'message','automatic_messages','note',
 ]);
 export type AssistantObjectType=z.infer<typeof AssistantObjectType>;
@@ -294,6 +294,7 @@ export const AssistantChange=z.strictObject({
 }).refine(change=>change.before!==change.after);
 export type AssistantChange=z.infer<typeof AssistantChange>;
 /** One thing the proposal does. All steps of a proposal are applied together or not at all. */
+const formDesign=z.string().max(1800).regex(/^#bl5-[A-Za-z0-9_-]+$/);
 export const AssistantProposalStep=z.strictObject({
   kind:AssistantProposalKind,
   target:z.strictObject({type:AssistantObjectType,
@@ -302,6 +303,8 @@ export const AssistantProposalStep=z.strictObject({
   changes:z.array(AssistantChange),
   /** Private pictures of the business that belong to the change, by their id in the media library. Show them, so that the owner approves what they see. */
   picture:z.strictObject({before:id.nullable(),after:id.nullable()}).optional(),
+  /** Two designs of the booking forms, as "Booking Form" saves them. Draw them with its own preview. Null before: the look of a new business. */
+  look:z.strictObject({before:formDesign.nullable(),after:formDesign}).optional(),
 });
 export type AssistantProposalStep=z.infer<typeof AssistantProposalStep>;
 export const AssistantMessagePreview=z.strictObject({

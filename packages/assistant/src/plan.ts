@@ -96,7 +96,7 @@ function rowsOf(kind:Kind,card:Shown,above:readonly AssistantProposalStep[]):Ass
   // Publishing what an earlier step saves shows the same rows. Once is enough. Two new things with one name are two things.
   const rows=card.target.id===null?[]:above.flatMap(other=>other.target.type===kind.object&&other.target.id===card.target.id&&other.target.name===card.target.name?other.changes:[]);
   return StepSchema.parse({kind:kind.kind,target:{type:kind.object,...card.target},changes:card.changes.filter(change=>!rows.some(row=>same(row,change))),
-    ...(card.picture?{picture:card.picture}:{})});
+    ...(card.picture?{picture:card.picture}:{}),...(card.look?{look:card.look}:{})});
 }
 
 function relations(steps:readonly StoredStep[],own:readonly string[],waiting:readonly WaitingProposal[],kinds:Kinds){

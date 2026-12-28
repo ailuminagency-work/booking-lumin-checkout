@@ -3,8 +3,9 @@ import {randomUUID} from 'node:crypto';
 import {Pool} from 'pg';
 import {createSimulatedModel,type AssistantModel,type StoredMessage} from '@lumin/assistant';
 import {ownerSetupQuestions,type AssistantEvent,type AssistantProposal,type BusinessType,type OwnerSetupDocument} from '@lumin/contracts';
-import {assistedArrangement,BookingRequest,BookingState,type ArrangementQuestion} from '@lumin/workflow';
+import {assistedArrangement,BookingRequest,BookingState,decodeAppearance,defaultAppearance,encodeAppearance,type ArrangementQuestion} from '@lumin/workflow';
 import {composeAssistant} from './assistant-composition';
+import {createBookingAppearanceApi} from './booking-appearance';
 import {createRuntimeApi} from './customer-runtime';
 import {CHECKOUT_ORIGIN,ownerAreas} from './owner-areas';
 import {createOwnerSetupApi} from './owner-setup';
@@ -41,22 +42,27 @@ const model:AssistantModel={kind:'simulated',version:'integration',async reply(r
 }};
 const reports:object[]=[];
 const {PGPORT='5432',PGDATABASE,PGPASSWORD='unused'}=process.env;
-/** A login like the one of the API in production: no administrator, only somebody who may act as service_role and has no right of its own. */
-async function login(name:string,allowed:boolean){
+/** A login like the one of the API in production: no administrator, only somebody who may act as service_role and in these roles, and has no right of its own. */
+async function login(name:string,...roles:('lumin_assistant'|'authenticated')[]){
   const {text}=await row("select format('do $$ begin create role %I login noinherit password %L in role service_role; exception when duplicate_object then null; end $$',$1::text,$2::text) as text",[name,PGPASSWORD]);
   await pool.query(text);
-  await pool.query((allowed?'grant lumin_assistant to ':'revoke lumin_assistant from ')+name);
+  await pool.query('revoke lumin_assistant,authenticated from '+name);
+  if(roles.length)await pool.query('grant '+roles.join()+' to '+name);
   return 'postgres://'+name+'@127.0.0.1:'+PGPORT+'/'+PGDATABASE;
 }
 const compose=(connectionString:string,log:(event:object)=>void)=>composeAssistant(env,{connectionString,ownerOrigins:['https://portal.example'],customerOrigins:[CHECKOUT_ORIGIN],
   testBookingSiteIds:siteIds,serving:()=>true,log,model})!;
-// A login that lacks the role of the assistant is named at the start, not by the first question that fails.
-const problem=await new Promise<any>(resolve=>void login('lumin_harness_stranger',false).then(address=>{
+// A login that lacks a role is named at the start, not by the first question that fails.
+const problem=(address:string)=>new Promise<any>(resolve=>{
   const stranger=compose(address,event=>void stranger.stop().then(()=>resolve(event)));
   stranger.start();
-}));
-assert.equal(problem.event,'assistant_database_not_ready');assert.match(problem.problem,/grant lumin_assistant/);
-const runtime=compose(await login('lumin_harness_api',true),event=>reports.push(event)),service=runtime.service!;
+});
+const [nobody,partly]=[await login('lumin_harness_stranger'),await login('lumin_harness_partly','lumin_assistant')];
+for(const [address,missing] of [[nobody,/^The login of DATABASE_URL may not use the role lumin_assistant\. Grant it: grant lumin_assistant/],[partly,/may not use the role authenticated, so the assistant cannot see or change the look .* grant authenticated/]] as const){
+  const {event,problem:said}=await problem(address);
+  assert.equal(event,'assistant_database_not_ready');assert.match(said,missing);
+}
+const runtime=compose(await login('lumin_harness_api','lumin_assistant','authenticated'),event=>reports.push(event)),service=runtime.service!;
 
 interface Owner {actor:string;tenant:string;type:BusinessType;chat:string}
 async function newBusiness(type:BusinessType):Promise<Owner>{
@@ -169,6 +175,29 @@ async function pictures(owner:Owner,serviceId:string){
   assert.deepEqual(await form(),published,'no version and no draft of the form knows about it');
   return fresh;
 }
+/** The look of the forms, through the same database function as the page of the owner. No form, no version and no website changes with it. */
+async function look(owner:Owner,serviceId:string){
+  const {journey,appearance}=ownerAreas(env,pool,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds}),read=()=>appearance!.read(owner.actor,owner.tenant);
+  const online=async()=>[await journey!.read(owner.actor,owner.tenant,serviceId),(await pool.query('select to_jsonb(a) as site from public.website_adaptations a where tenant_id=$1 order by service_id',[owner.tenant])).rows];
+  const published=await online(),set=(name:string,value:string)=>({settings:[{name,value}]});
+  assert.deepEqual([(await use(owner,'get_form_look',{})).note,(await read()).revision],['Nothing is saved yet. This is how forms look at first.',0]);
+  const card=(await use(owner,'propose_form_look',{...set('accent','#0f766e'),save_as:'Summer'})).card as AssistantProposal,after=encodeAppearance({...defaultAppearance,accent:'#0F766E'});
+  assert.deepEqual([card.steps.map(step=>step.look),(await read()).design],[[{before:null,after},undefined],null],'nothing before the approval');
+  const receipt=(await approve(owner,card)).receipt!,saved=await read();
+  assert.deepEqual([saved.design,saved.themes,saved.revision,receipt.objects.map(({type,id})=>[type,id])],[after,[{name:'Summer',design:after}],2,[['form_look',owner.tenant]]]);
+  // The owner works on the page while a card waits. Only the same setting makes it outdated, and nothing the owner did is lost.
+  const onPage=async(over:object)=>appearance!.write(owner.actor,owner.tenant,{revision:(await read()).revision,design:encodeAppearance({...defaultAppearance,...over}),name:null,mutationId:randomUUID()});
+  const color=(await use(owner,'propose_form_look',set('accent','#BE123C'))).card as AssistantProposal;
+  await onPage({accent:'#111111'});
+  assert.equal((await service.decide(owner.actor,owner.tenant,{decision:'approve',proposalId:color.id,digest:color.digest})).outcome,'stale');
+  const corners=(await use(owner,'propose_form_look',set('buttonRadius','30'))).card as AssistantProposal;
+  await onPage({accent:'#111111',font:'Lato'});
+  await approve(owner,corners);
+  assert.deepEqual(decodeAppearance((await read()).design!),{value:{...defaultAppearance,accent:'#111111',font:'Lato',buttonRadius:30}});
+  await change(owner,'propose_form_look',{saved_theme:'Summer'});
+  assert.equal((await read()).design,after);
+  assert.deepEqual(await online(),published,'no version, no draft and no website knows about it');
+}
 /** What only tours have: the dates of a package and a price for one season. A real customer is asked for the lower price, on these departures only. */
 async function packages(owner:Owner,serviceId:string,booking:{reference:string;start:string},answers:(date:string)=>Record<string,unknown>){
   const plus=(date:string,days:number)=>new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10),{journey}=ownerAreas(env,pool,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds});
@@ -263,6 +292,7 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   assert.deepEqual(await online(),before,type);
 
   const picture=await pictures(owner,serviceId);
+  await look(owner,serviceId);
 
   // Customers, except where the product itself cannot take a booking on a website.
   // Their form can still collect requests.
@@ -324,6 +354,12 @@ if(done.length>1){
   // A picture of another business is none, and neither is a service from there.
   await use(mine.owner,'propose_service_pictures',{changes:[{service_id:mine.serviceId,picture_id:other.picture}]},/no picture with the id/);
   await use(mine.owner,'propose_service_pictures',{changes:[{service_id:other.serviceId,picture_id:mine.picture}]},/There is no service/);
+  // Neither is the look of its forms. And a server whose login may not act for a signed-in owner says that this is not switched on.
+  const looks=ownerAreas(env,pool,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds}).appearance!,poor=new Pool({connectionString:partly,max:1});
+  await assert.rejects(looks.read(mine.owner.actor,other.owner.tenant),{code:'FORBIDDEN'});
+  await assert.rejects(looks.write(mine.owner.actor,other.owner.tenant,{revision:0,design:encodeAppearance(defaultAppearance),name:null,mutationId:randomUUID()}),{code:'FORBIDDEN'});
+  await assert.rejects(createBookingAppearanceApi(poor).read(mine.owner.actor,mine.owner.tenant),{code:'UNSUPPORTED_CONFIG'});
+  await poor.end();
   const foreign=arranged.get(other.owner.tenant)!,still=new AbortController().signal;
   await assert.rejects(service.arrange(mine.owner.actor,other.owner.tenant,foreign,still),{code:'FORBIDDEN'});
   await assert.rejects(service.arrange(mine.owner.actor,mine.owner.tenant,foreign,still),{reason:'NOT_FOUND'});

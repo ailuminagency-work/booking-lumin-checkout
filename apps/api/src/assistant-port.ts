@@ -2,6 +2,7 @@ import type {MediaLibrary,ReadPort,WebsiteFacts,WritePort} from '@lumin/assistan
 import {CalendarCheck,ownerSetupFactLabels} from '@lumin/contracts';
 import type {OwnerJourneyApi,StyleProposal,WebsiteApi} from '@lumin/workflow';
 import {calendarDepartures,calendarObstacle,withOccupancy} from './calendar-allocation';
+import type {BookingAppearanceApi} from './booking-appearance';
 import type {NotificationPlannerConfigApi} from './notification-planner-config';
 import type {OperatingSettingsApi} from './operating-settings';
 import type {OwnerCalendarApi} from './owner-calendar';
@@ -15,6 +16,7 @@ import {createOwnerSetupDiscovery,createStyleDiscovery} from './website-discover
 export type AssistantAreas={
   settings?:OperatingSettingsApi;inventory?:OwnerInventoryApi;calendar?:OwnerCalendarApi;operations?:OwnerOperationsApi;
   journey?:OwnerJourneyApi;website?:WebsiteApi;notifications?:NotificationPlannerConfigApi;media?:Pick<OwnerMediaApi,'read'|'write'>;
+  appearance?:BookingAppearanceApi;
 };
 /** What the assistant needs besides the owner functions. Made once, because it counts how often an owner looks at websites. */
 export type PortExtras={
@@ -38,7 +40,7 @@ async function looked<T>(work:()=>Promise<T>):Promise<T>{try{return await work()
  * opened or kept here, and two calls never run at once, whatever the caller does.
  */
 export function ownerPort(areas:AssistantAreas,actor:string,tenant:string,extras:PortExtras):Omit<WritePort,'notes'|'snapshot'|'messages'>{
-  const {settings,inventory,calendar,operations,journey,website,notifications,media}=areas,{pages,switches}=extras,business=tenant.toLowerCase();
+  const {settings,inventory,calendar,operations,journey,website,notifications,media,appearance}=areas,{pages,switches}=extras,business=tenant.toLowerCase();
   let last:Promise<unknown>=Promise.resolve();
   const call=<T extends {tenantId:string}|null>(work:()=>Promise<T>):Promise<T>=>{
     const result=last.then(work).then(value=>{
@@ -91,6 +93,10 @@ export function ownerPort(areas:AssistantAreas,actor:string,tenant:string,extras
       read:()=>call(()=>media.read(actor,tenant)).then(aboutPictures),
       // The library can also add, replace and delete pictures. None of that can be reached from here.
       write:({serviceId,assetId,expectedAssetId})=>call(()=>media.write(actor,tenant,{action:'setCover',serviceId,assetId,expectedAssetId})).then(aboutPictures),
+    }}:{}),
+    ...(appearance?{appearance:{
+      read:()=>call(()=>appearance.read(actor,tenant)),
+      write:({revision,design,name,key})=>call(()=>appearance.write(actor,tenant,{revision,design,name,mutationId:key})),
     }}:{}),
     ...(notifications?{notifications:{
       read:()=>call(()=>notifications.read(actor,tenant)),

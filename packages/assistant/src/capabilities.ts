@@ -106,11 +106,11 @@ export const CAPABILITIES:Readonly<Record<AssistantDomain,Capability>>={
     recovery:AGAIN,ask:['Show all choices on one card.','Let customers ask for a quote instead of booking.'],
   },
   form_design:{
-    title:'Look of the booking forms',path:'/embed',looks:[],prepares:[],
-    changes:[],through:[],flags:[],state:'manual',
-    note:'Chosen in Booking Form. Saving changes nothing published.',
-    cannot:['There is one look for all forms.','Own code cannot be added.'],
-    recovery:'Nothing is changed by the assistant.',ask:[],
+    title:'Look of the booking forms',path:'/embed',looks:['get_form_look'],prepares:['propose_form_look'],
+    changes:['appearance.save'],through:['createBookingAppearanceApi'],flags:JOURNEY_FLAGS,state:'real',
+    note:'One look for all forms. Saving it changes nothing published.',
+    cannot:['Own styles and code cannot be added.','A website keeps its look until the owner takes the new one over.'],
+    recovery:AGAIN,ask:['How do my booking forms look now?','Make my booking forms minimal, with round buttons.'],
   },
   website:{
     title:'Booking form on the website',path:'/booking-journey',looks:['get_website','read_website'],prepares:['propose_website'],

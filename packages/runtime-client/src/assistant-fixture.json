@@ -1933,15 +1933,18 @@
     "domain": "form_design",
     "title": "Look of the booking forms",
     "path": "/embed",
-    "look": false,
-    "prepare": false,
-    "state": "manual",
-    "note": "Chosen in Booking Form. Saving changes nothing published.",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "One look for all forms. Saving it changes nothing published.",
     "cannot": [
-     "There is one look for all forms.",
-     "Own code cannot be added."
+     "Own styles and code cannot be added.",
+     "A website keeps its look until the owner takes the new one over."
     ],
-    "ask": []
+    "ask": [
+     "How do my booking forms look now?",
+     "Make my booking forms minimal, with round buttons."
+    ]
    },
    {
     "domain": "website",

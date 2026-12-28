@@ -12,7 +12,7 @@ const id=(n:number)=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const OWNER=id(1),BUSINESS=id(2),OTHER=id(3),INPUT={some:'input'};
 type Work=(...args:unknown[])=>unknown;
 const AREAS:Record<keyof AssistantAreas,string[]>={settings:['read','write'],inventory:['read','write'],calendar:['read','check','write'],
-  operations:['read','preview','write'],journey:['read','write'],website:['read','write'],media:['read','write'],notifications:['read','save']};
+  operations:['read','preview','write'],journey:['read','write'],website:['read','write'],media:['read','write'],appearance:['read','write'],notifications:['read','save']};
 /** Owner functions that only write down how they were called. */
 function fakes(answer:(name:string)=>unknown=()=>({tenantId:BUSINESS})){
   const calls:{name:string;args:unknown[]}[]=[];
@@ -29,6 +29,7 @@ const FUNCTIONS:[string,unknown[],unknown[]][]=[
   ['operations.read',[],[]],['operations.preview',[INPUT],[INPUT]],['operations.write',[INPUT],[INPUT]],
   ['journey.read',['service'],['service']],['journey.write',[INPUT],[INPUT]],
   ['website.read',['service'],['service']],['website.write',[INPUT],[INPUT]],
+  ['appearance.read',[],[]],
   ['notifications.read',[],[]],['notifications.save',[INPUT],[INPUT]],
 ];
 const run=(port:ReturnType<typeof portOf>,name:string,args:unknown[]=[INPUT])=>{
@@ -47,7 +48,7 @@ describe('the owner functions behind the assistant',()=>{
   });
   it('has exactly the functions that are checked above',()=>{
     const names=Object.entries(portOf(fakes().areas)).flatMap(([area,functions])=>Object.keys(functions).map(name=>area+'.'+name)).sort();
-    const others=['media.read','media.write','calendar.departures','calendar.obstacle','website.style','website.facts','website.originEnabled','website.siteEnabled'];
+    const others=['media.read','media.write','appearance.write','calendar.departures','calendar.obstacle','website.style','website.facts','website.originEnabled','website.siteEnabled'];
     expect(names).toEqual([...FUNCTIONS.map(([name])=>name),...others].sort());
   });
   it('leaves out what this deployment does not have',()=>{
@@ -111,6 +112,12 @@ describe('the owner functions behind the assistant',()=>{
     expect(calls).toEqual([{name:'media.read',args:[OWNER,BUSINESS]},{name:'media.write',args:[OWNER,BUSINESS,{action:'setCover',...choice}]}]);
     expect(await portOf(fakes(()=>({...library,covers:undefined})).areas).media!.read!()).toEqual({assets:[about],covers:[]});
     for(const name of ['media.read','media.write'])expect(await failure(()=>run(portOf(fakes(()=>({...library,tenantId:OTHER})).areas),name,[choice])),name).toMatchObject({code:'INTERNAL_ERROR'});
+  });
+  it('saves a look under the key of the approval',async()=>{
+    const {calls,areas}=fakes();
+    await portOf(areas).appearance!.write!({revision:3,design:'#bl5-x',name:null,key:id(50)});
+    expect(calls).toEqual([{name:'appearance.write',args:[OWNER,BUSINESS,{revision:3,design:'#bl5-x',name:null,mutationId:id(50)}]}]);
+    expect(await failure(()=>portOf(fakes(()=>({tenantId:OTHER})).areas).appearance!.write!({revision:3,design:'#bl5-x',name:null,key:id(50)}))).toMatchObject({code:'INTERNAL_ERROR'});
   });
   it('keeps an answer about another business to itself',async()=>{
     for(const [name,given] of FUNCTIONS){
@@ -292,7 +299,7 @@ describe('the port of a running model',()=>{
     const port=readOnly(whole) as unknown as ReturnType<typeof portOf>;
     expect(Object.fromEntries(Object.entries(port).map(([area,functions])=>[area,Object.keys(functions).sort().join(' ')]))).toEqual({
       settings:'read',inventory:'read',calendar:'check departures obstacle read',operations:'preview read',journey:'read',
-      website:'facts originEnabled read siteEnabled style',media:'read',notifications:'read',snapshot:'read',notes:'list',messages:'left list sender smsAllowed status suppressed'});
+      website:'facts originEnabled read siteEnabled style',media:'read',appearance:'read',notifications:'read',snapshot:'read',notes:'list',messages:'left list sender smsAllowed status suppressed'});
     await port.journey!.read!('service');
     expect(calls).toEqual([{name:'journey.read',args:[OWNER,BUSINESS,'service']}]);
     // The port it was made from is not touched. An approval still needs it.

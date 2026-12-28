@@ -4,7 +4,7 @@ import type {
 import type {JourneyDocument,OwnerJourney,WebsiteWorkspace} from '@lumin/workflow';
 import {sameBinding} from './binding';
 import {kindOf,type Kinds,type Projection} from './kinds';
-import type {BusinessSnapshot,FormStatus,MediaLibrary,PlannedStep,ReadPort,WritePort} from './types';
+import type {BusinessSnapshot,FormLook,FormStatus,MediaLibrary,PlannedStep,ReadPort,WritePort} from './types';
 
 /** The parts of a booking form that can be known before anybody has opened its editor. */
 export type JourneyView=Pick<OwnerJourney,'serviceId'|'draft'|'activeVersionId'|'publishedIssues'>&{
@@ -31,6 +31,7 @@ export interface BusinessView {
   journey(serviceId:string):Promise<JourneyView>;
   website(serviceId:string):Promise<WebsiteView>;
   media():Promise<MediaLibrary>;
+  appearance():Promise<FormLook>;
   notifications():Promise<NotificationPlannerReceipt|null>;
   notes():Promise<AssistantNote[]>;
   /** The connection for emails and texts and the platform's own sender. Null when this deployment has none. */
@@ -72,6 +73,7 @@ export function realView(port:ReadPort,kept:Known=new Map()):BusinessView{
     journey:serviceId=>once('journey:'+serviceId,()=>port.journey?.read(serviceId)??missing()),
     website:serviceId=>once('website:'+serviceId,()=>port.website?.read(serviceId)??missing()),
     media:()=>once('media',()=>port.media?.read()??missing()),
+    appearance:()=>once('appearance',()=>port.appearance?.read()??missing()),
     notifications:()=>once('notifications',()=>port.notifications?.read()??missing()),
     notes:()=>once('notes',()=>port.notes.list()),
     messaging:()=>port.messages??null,
@@ -88,7 +90,7 @@ export function remembering(port:WritePort):{port:WritePort;after():Known|null}{
     after=new Map(key===null?[]:[[key,Promise.resolve(value)]]);
     return value;
   };
-  const {settings,inventory,calendar,operations,journey,website,media,notifications,notes}=port;
+  const {settings,inventory,calendar,operations,journey,website,media,appearance,notifications,notes}=port;
   return {after:()=>after,port:{...port,
     ...(settings?{settings:{...settings,write:input=>keep('settings',settings.write(input))}}:{}),
     ...(inventory?{inventory:{...inventory,write:input=>keep('inventory',inventory.write(input))}}:{}),
@@ -97,6 +99,7 @@ export function remembering(port:WritePort):{port:WritePort;after():Known|null}{
     ...(journey?{journey:{...journey,write:input=>keep('journey:'+input.serviceId,journey.write(input))}}:{}),
     ...(website?{website:{...website,write:input=>keep('website:'+input.serviceId,website.write(input))}}:{}),
     ...(media?{media:{...media,write:input=>keep('media',media.write(input))}}:{}),
+    ...(appearance?{appearance:{...appearance,write:input=>keep('appearance',appearance.write(input))}}:{}),
     ...(notifications?{notifications:{...notifications,save:input=>keep('notifications',notifications.save(input))}}:{}),
     notes:{...notes,save:note=>keep(null,notes.save(note)),remove:note=>keep(null,notes.remove(note))},
   }};
@@ -170,6 +173,7 @@ export function plannedView(real:BusinessView,steps:readonly PlannedStep[],kinds
     website:serviceId=>fold<WebsiteView>(created.has(serviceId)
       ?Promise.resolve({serviceId,profile:null,installation:null,health:'UNKNOWN',issues:[]}):real.website(serviceId),'website'),
     media:()=>fold(real.media(),'media'),
+    appearance:()=>fold(real.appearance(),'appearance'),
     notifications:()=>fold(real.notifications(),'notifications'),
     notes:()=>fold(real.notes(),'notes'),
     messaging:()=>real.messaging(),

@@ -6,7 +6,7 @@ import {addDays,fromMinute,localDate,toInstant} from '@lumin/assistant/src/time'
 import type {
   BusinessType,CalendarCheck,CalendarSchedule,InventoryResource,InventoryService,OwnerSetupDocument,SaveOperatingSettings,SaveOwnerCalendar,SaveOwnerInventory,
 } from '@lumin/contracts';
-import {BookingRequest,BookingState,defaultJourney,type SiteProfile} from '@lumin/workflow';
+import {BookingRequest,BookingState,defaultAppearance,defaultJourney,encodeAppearance,type SiteProfile} from '@lumin/workflow';
 import {ownerPort,websiteSwitches} from './assistant-port';
 import {readSnapshot,scoped} from './assistant-store';
 import {calendarObstacle} from './calendar-allocation';
@@ -352,8 +352,9 @@ async function wholeState({port,services}:Pick<Business,'port'|'services'>){
   const {now:_,...calendar}=await port.calendar!.read(null,7),{now:__,...operations}=await port.operations!.read();
   const forms=[];
   for(const id of services)forms.push(await port.journey!.read(id),await port.website!.read(id));
-  return {settings:await port.settings!.read(),calendar,operations,forms,messages:await port.notifications!.read()};
+  return {settings:await port.settings!.read(),calendar,operations,forms,look:await port.appearance!.read(),messages:await port.notifications!.read()};
 }
+const lookWith=(accent:string)=>encodeAppearance({...defaultAppearance,accent});
 const failure=async(work:Promise<unknown>):Promise<FlowError>=>{
   const error=await work.then(()=>assert.fail('this should have been refused'),error=>error as unknown);
   assert.ok(error instanceof FlowError,String(error));
@@ -364,7 +365,7 @@ const failure=async(work:Promise<unknown>):Promise<FlowError>=>{
 async function allCalls({port,services,tenant,today,timezone}:Business):Promise<[string,(port:Port)=>Promise<unknown>][]>{
   const serviceId=services[0]!,settings=await port.settings!.read(),calendar=await port.calendar!.read(null,1),{inventory}=calendar;
   const journey=await port.journey!.read(serviceId),website=await port.website!.read(serviceId),messages=(await port.notifications!.read())!;
-  const booking=(await port.operations!.read()).bookings[0]!,bookingId=booking.id,date=addDays(today,7);
+  const booking=(await port.operations!.read()).bookings[0]!,bookingId=booking.id,date=addDays(today,7),look=await port.appearance!.read();
   const next=({revision}:{revision:number})=>({revision,idempotencyKey:key()}),schedule=calendar.schedules.find(item=>item.targetId===serviceId)!;
   return [
     ['settings.read',it=>it.settings!.read()],
@@ -382,6 +383,8 @@ async function allCalls({port,services,tenant,today,timezone}:Business):Promise<
       calendarRevision:journey.calendarRevision,document:journey.draft!})],
     ['website.read',it=>it.website!.read(serviceId)],
     ['website.write',it=>it.website!.write({action:'save',serviceId,...next(website),profile:{...website.profile!,radius:0}})],
+    ['appearance.read',it=>it.appearance!.read()],
+    ['appearance.write',it=>it.appearance!.write({revision:look.revision,design:lookWith('#BE123C'),name:null,key:key()})],
     ['notifications.read',it=>it.notifications!.read()],
     ['notifications.save',it=>it.notifications!.save({expectedRevision:messages.revision,config:{...messages.config,tenantId:tenant,events:[]}})],
   ];
@@ -413,6 +416,11 @@ async function oneTransaction(business:Business,keep:boolean){
     const [inventory,settings,operations]=await Promise.all([port.inventory!.read(),port.settings!.read(),port.operations!.read()]);
     assert.deepEqual([settings,operations.bookings],[before.settings,before.operations.bookings]);
     const service=inventory.services.find(item=>item.id===serviceId)!;
+    // The look is saved with the rights of a signed-in owner, and everything after it again with those of the server.
+    const look=await port.appearance!.read(),wrong=await failure(port.appearance!.write({revision:look.revision+1,design:lookWith('#0F766E'),name:null,key:key()}));
+    assert.deepEqual([wrong.code,nested.failure],['CONFLICT','40001']);
+    assert.equal((await port.appearance!.write({revision:look.revision,design:lookWith('#0F766E'),name:null,key:key()})).design,lookWith('#0F766E'));
+    assert.deepEqual((await client.query("select current_user as role,coalesce(current_setting('request.jwt.claims',true),'') as claims")).rows,[{role:'service_role',claims:''}]);
     await owner.service({...service,price:service.price+500});
     // One refusal in between undoes only itself, and the reason of the database can still be asked for.
     const stale=await failure(port.settings!.write({action:'defaults',revision:settings.revision-1,idempotencyKey:key(),defaults:null}));
@@ -420,6 +428,7 @@ async function oneTransaction(business:Business,keep:boolean){
     await owner.publish(serviceId);
     inside=await wholeState({port,services});
     assert.equal(inside.calendar.inventory.services.find(item=>item.id===serviceId)!.price,service.price+500);
+    assert.equal(inside.look.design,lookWith('#0F766E'));
     assert.equal(await priceOutside(),service.price,'nobody else sees it before the end');
     await client.query(keep?'commit':'rollback');
   }finally{client.release();}

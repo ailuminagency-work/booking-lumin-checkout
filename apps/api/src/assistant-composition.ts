@@ -44,6 +44,7 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
   const pool=new Pool({connectionString:options.connectionString,max:4,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:8000});
   pool.on('error',()=>{/* The next query opens a new connection. The message could contain the address of the database. */});
 
+  const areas=(db:Pool)=>ownerAreas(env,db,{customerOrigins:options.customerOrigins,testBookingSiteIds:options.testBookingSiteIds});
   let service:AssistantService|null=null;
   if(configuration){
     const kinds=kindsOf(AREAS),extras={
@@ -55,8 +56,7 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
       :createClaudeModel({apiKey:configuration.model.apiKey,model:configuration.model.name,report:log}));
     service=createAssistantService({
       model,messaging,areas:AREAS,kinds,limits:configuration.limits,platformSites:[...options.ownerOrigins,CHECKOUT_ORIGIN],report:log,
-      records:databaseRecords({pool,kinds,messaging,report:log,owner:(db,actor,tenant)=>
-        ownerPort(ownerAreas(env,db,{customerOrigins:options.customerOrigins,testBookingSiteIds:options.testBookingSiteIds}),actor,tenant,extras)}),
+      records:databaseRecords({pool,kinds,messaging,report:log,owner:(db,actor,tenant)=>ownerPort(areas(db),actor,tenant,extras)}),
     });
   }
   const worker=createOutboundMessageWorker(pool,messaging,{serving:options.serving,log});
@@ -66,7 +66,7 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
     // A database that is away is reported by the health check, and may be back for the next question.
     if(!client)return;
     const missing='The migrations 0177 to 0179 are missing.',said=(problem:string)=>log({event:'assistant_database_not_ready',problem});
-    let allowed=false;
+    let allowed=false,look=false;
     try{
       await client.query('begin');
       await client.query('set local role lumin_assistant');
@@ -74,13 +74,16 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
       // Asked in that role, because a login without inherited rights cannot look into the schema itself.
       const {rows}=await client.query("select to_regclass('lumin.outbound_messages') is not null as ready");
       if(!rows[0].ready)said(missing);
+      // The look of the forms is only given to a signed-in owner, for whom this login then has to speak.
+      else if(service&&areas(pool).appearance){look=true;await client.query('set local role authenticated');}
       await client.query('rollback');
       client.release();
     }catch(error){
       client.release(true);
       const {code}=error as {code?:unknown};
       // 22023: there is no such role. After it was accepted, 42501 is about the tables: the role comes from another database of this server.
-      said(code==='22023'||code==='42501'&&allowed?missing:code==='42501'?'The login of DATABASE_URL may not use the role lumin_assistant. Grant it: grant lumin_assistant to that login.':describe(error));
+      said(look&&code==='42501'?'The login of DATABASE_URL may not use the role authenticated, so the assistant cannot see or change the look of the booking forms. Grant it: grant authenticated to that login.':
+        code==='22023'||code==='42501'&&allowed?missing:code==='42501'?'The login of DATABASE_URL may not use the role lumin_assistant. Grant it: grant lumin_assistant to that login.':describe(error));
     }
   }
   return {

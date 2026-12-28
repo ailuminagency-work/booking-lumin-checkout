@@ -7,6 +7,7 @@ import {JourneyTabs,type JourneyView} from './JourneyTabs';
 import {ArrangementAssistant} from './AssistantDestinations';
 import {JourneyArranger} from './JourneyArranger';
 import {JourneyArrangementPreview,type JourneyArrangementPreviewProps} from './JourneyArrangementPreview';
+import {bookingFormPath} from './offering-selection';
 
 type Props=JourneyArrangementPreviewProps&{change:(next:JourneyDocument)=>void;revision?:number;calendarRevision?:number;
   startInComposer?:boolean;
@@ -198,7 +199,7 @@ export function JourneyEditor({service,inventory,document,change,validate,contra
       <JourneyCanvas steps={steps} arrangement={document.arrangement} active={step.id} select={inspect} jumpSelect={select} zoom={zoom} resize={resize}/>
       {live&&<section className="jc-panel ja-live">
         <header className="ja-row"><h2>Live preview</h2>
-          <a href="/embed" target="_blank" rel="noopener noreferrer">Appearance ↗</a>
+          <a href={inventory||context.demoService?bookingFormPath(service.id):'/embed'} target="_blank" rel="noopener noreferrer">Appearance ↗</a>
         </header>
         <JourneyArrangementPreview {...source}/>
       </section>}

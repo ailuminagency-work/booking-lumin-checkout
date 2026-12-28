@@ -1,5 +1,6 @@
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
-import {appearanceSchema,defaultAppearance,type Appearance,type ResponsiveStyle} from '@lumin/flow-ui/src/v5-appearance';
+import {themeAppearance,withTheme} from '@lumin/workflow';
+import {appearanceSchema,type Appearance,type ResponsiveStyle} from '@lumin/flow-ui/src/v5-appearance';
 import './v5-inspector.css';
 
 type Props={
@@ -54,13 +55,6 @@ const devices={mobile:'Mobile',tablet:'Tablet',desktop:'Desktop'};
 const fonts=Object.fromEntries(appearanceSchema.shape.font.options.map(name=>[name,name]));
 const weights={'400':'Regular','500':'Medium','600':'Semibold','700':'Bold','800':'Extra bold'};
 const keys=<T extends object>(items:T)=>Object.keys(items) as (keyof T & string)[];
-function preset(theme:Appearance['theme']):Appearance{
-  if(theme==='minimal')return {...defaultAppearance,theme,shadow:false,radius:14,imageRadius:10,imageShadow:false,blur:0,
-    buttonFill:'solid',buttonShadow:0,indicator:'thin',glow:0,motion:'none'};
-  if(theme==='classic')return {...defaultAppearance,theme,accent:'#665848',shadow:false,radius:5,imageRadius:5,imageShadow:false,blur:0,
-    buttonFill:'solid',buttonRadius:4,buttonShadow:0,indicator:'flat',trackHeight:10,glow:0,motion:'none',fieldRadius:4};
-  return defaultAppearance;
-}
 function Hint({children}:{children:ReactNode}){return <p className="vi-hint">{children}</p>;}
 function Range({label,value,min,max,onChange,unit=' px',step=1}:{
   label:string;value:number;min:number;max:number;onChange:(value:number)=>void;unit?:string;step?:number;
@@ -188,15 +182,10 @@ export function V5Inspector({value:a,onChange,context,onContext,logoName,logoSrc
   const advancedLink=useRef<HTMLButtonElement>(null);
   const optionId=useId();
   const showing=keys(contexts).find(k=>k===context);
-  const selected=preset(a.theme);
+  const selected=themeAppearance(a.theme);
   const disabled=[...(!canCalendar?['calendar']:[]),...(!canCatalog?['catalog']:[])];
   const edit=(patch:Partial<Appearance>)=>{notify('');onChange(appearanceSchema.parse({...a,...patch}));};
-  const setTheme=(theme:Appearance['theme'])=>{
-    if(theme===a.theme)return;
-    const updates=preset(theme);
-    // Retain deliberate component edits when changing the base theme.
-    edit(Object.fromEntries(keys(updates).map(key=>[key,key==='theme'||a[key]===selected[key]?updates[key]:a[key]])));
-  };
+  const setTheme=(theme:Appearance['theme'])=>{if(theme!==a.theme)edit(withTheme(a,theme));};
   const reset=(key:keyof typeof groupKeys)=>edit(Object.fromEntries(groupKeys[key].map(k=>[k,selected[k]])));
   useEffect(()=>{
     if(scroll.current)scroll.current.scrollTop=0;

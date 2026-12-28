@@ -337,16 +337,16 @@ Publishing cannot be taken back. To stop new bookings, switch the service off, o
   },
   form_design:{
     title:'How the booking forms look: colours, font, layout, corners, saved themes, and what saving a design changes',
-    portal:['Booking Form','Save design','Save as reusable theme','Test journey','Install & share','Centered card','Split layout','Booking Journey','Website & installation',
+    portal:['Booking Form','Advanced appearance','Save design','Save as reusable theme','Test journey','Install & share','Centered card','Split layout','Booking Journey','Website & installation',
       'Use saved Booking Form style','Save style','Booking type','Request only'],
     text:`"Booking Form" in the menu sets the look, not the steps. There is one look for all booking forms of the business.
 It covers the style, main colour, font, layout, width, corners, buttons, fields, calendar, progress bar and motion, with a preview of the chosen service.
+You can read and change all of it (get_form_look, propose_form_look), also what is under "Advanced appearance". Own styles or code are not possible.
 - "Save design" keeps the look for the business. It changes no form that is published or on a website.
 - "Save as reusable theme" keeps a look under a name, to use it again later.
 - "Test journey" plays the form through with sample times. It books nothing and takes no payment.
 - "Install & share" shows what is missing to publish the service and leads to its website.
 Steps, questions, services, prices and times never change there, see the topic booking_form.
-You cannot see or change this design. Say what the owner has to choose there.
 "Centered card" and "Split layout" fit every service. Starting with the calendar works only if the form begins with the date.
 A form with all services to choose from does not exist, because every form belongs to one service.
 To bring the look to a website: "Booking Journey", choose the service, "Website & installation", "Use saved Booking Form style", check it, "Save style".

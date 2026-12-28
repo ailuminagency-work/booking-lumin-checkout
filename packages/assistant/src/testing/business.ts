@@ -5,14 +5,14 @@ import {
   type OperationAction,type OperationBooking,type OperationLead,type OutboundMessage,
 } from '@lumin/contracts';
 import {
-  ChangeWebsite,compileJourney,inspectJourney,inspectJourneyStructure,OwnerJourney,SaveJourney,WebsiteWorkspace,
+  ChangeWebsite,compileJourney,decodeAppearance,inspectJourney,inspectJourneyStructure,OwnerJourney,SaveJourney,WebsiteWorkspace,
   type JourneyDocument,type JourneyVersion,type SiteProfile,
 } from '@lumin/workflow';
 import {bindingOf} from '../binding';
 import {canonical} from '../changes';
 import {maskContact} from '../text';
 import {addDays,dateLabel,durationLabel,instantLabel,localDate,timeLabel,toInstant,toLocal,toMinute,fromMinute} from '../time';
-import type {BusinessSnapshot,MediaLibrary,OutgoingMessage,WebsiteFacts,WritePort} from '../types';
+import type {BusinessSnapshot,FormLook,MediaLibrary,OutgoingMessage,WebsiteFacts,WritePort} from '../types';
 
 /**
  * A business that lives in memory and follows the same contracts as the real
@@ -30,7 +30,7 @@ interface Site {revision:number;profile:SiteProfile|null;site:{id:string;version
 interface State {
   settings:OperatingSettings;inventory:OwnerInventory;calendar:Pick<OwnerCalendar,'revision'|'lastMutationId'|'schedules'|'blocks'>;
   bookings:OperationBooking[];leads:OperationLead[];customers:OwnerOperations['customers'];
-  forms:Record<string,Form>;sites:Record<string,Site>;media:MediaLibrary;planner:NotificationPlannerReceipt|null;
+  forms:Record<string,Form>;sites:Record<string,Site>;media:MediaLibrary;look:FormLook;planner:NotificationPlannerReceipt|null;
   notes:AssistantNote[];outbox:(OutgoingMessage&{from:string;replyTo:string|null})[];
   /** The record of all messages, the newest first. */
   sent:OutboundMessage[];
@@ -61,7 +61,7 @@ export class PracticeBusiness {
       inventory:OwnerInventory.parse({tenantId,businessType:type,currency:over.currency??'USD',revision:0,lastMutationId:null,lastObjectId:null,
         locations:[],services:[],resources:[],categories:[]}),
       calendar:{revision:0,lastMutationId:null,schedules:[],blocks:[]},
-      bookings:[],leads:[],customers:[],forms:{},sites:{},media:{assets:[],covers:[]},planner:null,notes:[],outbox:[],sent:[],loaded:[],
+      bookings:[],leads:[],customers:[],forms:{},sites:{},media:{assets:[],covers:[]},look:{tenantId,revision:0,design:null,themes:[]},planner:null,notes:[],outbox:[],sent:[],loaded:[],
     };
   }
   id(){return uuid(this.next++);}
@@ -420,6 +420,18 @@ export class PracticeBusiness {
           if((covers.find(c=>c.serviceId===serviceId)?.assetId??null)!==expectedAssetId)fail('CONFLICT');
           this.state.media.covers=[...covers.filter(c=>c.serviceId!==serviceId),...(assetId?[{serviceId,assetId}]:[])];
           return structuredClone(this.state.media);
+        },
+      },
+      appearance:{
+        read:async()=>structuredClone(this.state.look),
+        // Like the database: one number guards the look and the themes, and what the page could not read is never saved.
+        write:async({revision,design,name})=>{
+          refuse('appearance');
+          const {look}=this.state,read=decodeAppearance(design);
+          if(!read||name!==null&&read.logoId!==undefined||name!==null&&look.themes.filter(theme=>theme.name!==name).length>=24)fail('INVALID_REQUEST');
+          if(revision!==look.revision)fail('CONFLICT');
+          this.state.look={...look,revision:revision+1,...(name===null?{design}:{themes:[...look.themes.filter(theme=>theme.name!==name),{name,design}].sort((a,b)=>a.name<b.name?-1:1)})};
+          return structuredClone(this.state.look);
         },
       },
       notes:{
