@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
 import { ASSISTANT_LIMITS, AssistantCatalogSource, filePartNote, quotedFromFile, type AssistantProposal, type AssistantTurn } from "@lumin/contracts";
-import { catalogParts, linesWithoutCard, readCatalogFile, type CatalogPart } from "./catalog-files";
+import { catalogParts, readCatalogFile, type CatalogPart } from "./catalog-files";
+import { linesWithoutCard } from "./left-out-lines";
 
 /**
  * Reviewed files and how far they are read. Each part goes with one question. It stays while the assistant has a question

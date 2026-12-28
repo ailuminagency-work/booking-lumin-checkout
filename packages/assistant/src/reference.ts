@@ -1,6 +1,5 @@
 import type {AssistantProposalStep} from '@lumin/contracts';
-import {stem} from './names';
-import {COUNTED,TIMED,all,amounts,counts,digits,durations,numbers,openings,priced,rates,tally,without} from './numbers';
+import {COUNTED,TIMED,all,amounts,cellsOf,counts,digits,durations,numbers,openings,priced,rates,tally,tokensOf,without} from '@lumin/contracts/src/price-lists';
 
 /**
  * What a card says and neither the owner's file nor the owner's own words do. This is a plain comparison without the AI,
@@ -8,8 +7,6 @@ import {COUNTED,TIMED,all,amounts,counts,digits,durations,numbers,openings,price
  * can say it in a way that is not known here, and a price can be worked out from others.
  */
 
-/** The words and numbers of a line in their order. "20 x 40" and "1/2" are one each. */
-const tokensOf=(text:string):string[]=>(text.replace(/(\d)\s*['"″′]?\s*[x×]\s*(?=\d)/g,'$1x').match(/\d+(?:[/x]\d+)*|\p{L}+/gu)??[]).map(token=>/\d/.test(token)?token:stem(token));
 const isWord=(token:string)=>[...token].length>1;
 /** What alone tells "Plan A" from "Plan B", or 2 bedrooms from 3. */
 const telling=(name:readonly string[],index:number)=>/\d/.test(name[index]!)||!isWord(name[index]!)&&(index===0||index===name.length-1);
@@ -33,23 +30,6 @@ const nameless=(name:readonly string[],line:string)=>name.reduce((rest,token,ind
 
 /** One row of a table. What it does not say is not said by the row below it either. */
 const isRow=(line:string)=>line.includes(' | ')||line.split(/[;\t]/).length>2||line.split(/,\s*/).length>2;
-/**
- * The cells of a CSV row. A comma in front of a space belongs to the text, and so does one between quotes. A quote that does
- * not stand at the beginning of a cell is an inch, as in 55" TV.
- */
-function cellsOf(line:string):{cells:string[];quoted:boolean}{
-  const cells=[''];
-  let open=false,quoted=false;
-  for(let at=0;at<line.length;at++){
-    const letter=line[at]!;
-    if(letter==='"'&&(open||!cells.at(-1)!.trim())){
-      if(open&&line[at+1]==='"')cells[cells.length-1]+=line[at++]!;else open=!open;
-      quoted=true;
-    }else if(letter===','&&!open&&/\S/.test(line[at+1]??' '))cells.push('');
-    else cells[cells.length-1]+=letter;
-  }
-  return open?cellsOf(line.replaceAll('"',' ')):{cells,quoted};
-}
 /** In a CSV file "120,180" can be a price and the minutes, so such a row is also read with one cell after the other. `once` has every cell only once. */
 function read(line:string):{line:string;once:string}{
   const {cells,quoted}=/ \| |[;\t]/.test(line)?{cells:[],quoted:false}:cellsOf(line),once=cells.length>2?cells.join(' | '):line;
@@ -84,8 +64,8 @@ const FOR_ALL=/\ball\b(?!-|\s+(?:in|inclusive|day)\b)|\beach(?=\s+\p{L})|\b(?:ev
  * added from the business is not questioned.
  */
 export function notInReference(steps:readonly Pick<AssistantProposalStep,'target'|'changes'>[],input:unknown,file:string,owner:string):string[]{
-  const cut=(text:string)=>text.split('\n').map(line=>({...read(line),row:isRow(line)}));
-  const text=cut(digits(file)),said=cut(digits(owner)).map(({line})=>line).join('\n'),claimed=digits(JSON.stringify(input)),ownWords=new Set(tokensOf(said)),claimedWords=new Set(tokensOf(claimed));
+  const cut=(text:string)=>text.split('\n').map(line=>digits(line)).map(line=>({...read(line),row:isRow(line)}));
+  const text=cut(file),said=cut(owner).map(({line})=>line).join('\n'),claimed=digits(JSON.stringify(input)),ownWords=new Set(tokensOf(said)),claimedWords=new Set(tokensOf(claimed));
   const facts=steps.flatMap(({target,changes})=>changes.flatMap(({field,before,after})=>{
     if(after===null)return [];
     const part=/^(?:Extra|Vehicle type|Answer): (?:.* › )?(.+)$/.exec(field)?.[1],title=field==='Name'?after:part??target.name;

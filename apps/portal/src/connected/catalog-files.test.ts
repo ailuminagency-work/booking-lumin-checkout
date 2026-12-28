@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ASSISTANT_LIMITS as LIMIT, AssistantCatalogSource, type AssistantProposal } from "@lumin/contracts";
-import { catalogParts, linesWithoutCard, readCatalogFile, splitCatalogText, type CatalogPart } from "./catalog-files";
+import { ASSISTANT_LIMITS as LIMIT, AssistantCatalogSource } from "@lumin/contracts";
+import { catalogParts, readCatalogFile, splitCatalogText, type CatalogPart } from "./catalog-files";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const rows = (count: number, from = 1) => Array.from({ length: count }, (_, n) => `Service ${n + from},${n + 20},${(n + 1) * 5} min,A line that says what is in it`);
@@ -47,21 +47,6 @@ describe("a long list", () => {
     expect(parts.map(part => part.split("\n").length)).toEqual([expect.any(Number), expect.any(Number)]);
     expect(parts.join("\n").split("\n")).toEqual(list);
     expect(splitCatalogText(rows(200).join("\n").slice(0, LIMIT.message - 500), { csv: true })).toHaveLength(1);
-  });
-});
-
-describe("what is on no card", () => {
-  const card = (name: string, changes: object[] = []) => ({ status: "waiting", steps: [{ target: { id: null, name }, changes }] }) as unknown as AssistantProposal;
-  const missing = (list: string, ...names: string[]) => linesWithoutCard(catalogParts([{ name: "a.csv", print: "p", text: list }]), names.map(name => card(name)));
-  it("is also a row with a longer name, when only the shorter one is on a card", () => {
-    expect(missing("Name,Price\nWash,20\nWash and wax,45\nDeep clean,120", "Wash", "Deep clean")).toEqual(["Wash and wax,45"]);
-    for (const list of ["Wash | quick exterior wash with foam | $20\nWash and wax | $45", "Wash $20, quick exterior wash with foam\nWash and wax $45", "- Wash: a quick exterior wash with foam for $20\n- Wash and wax: $45", "Wash (small cars) $20\nWash and wax $45"])
-      expect(missing(list, "Wash"), list).toEqual([list.split("\n")[1]]);
-  });
-  it("is nothing when every row has its card, also with more words around the name or in two tables", () => {
-    expect(missing("Full interior & exterior detail with wax | $189\nWash and wax,45\nWash,20", "Full interior exterior", "Wash and wax", "Wash")).toEqual([]);
-    expect(missing("## Cars\nExpress | $20\n## Vans\nExpress | $30", "Express")).toEqual([]);
-    expect(missing("Compact car rental, 45 per day", "Compact car")).toEqual([]);
   });
 });
 
@@ -128,18 +113,5 @@ describe("reading a file", () => {
     (stop as () => void)();
     expect(await slow.result).toMatch(/takes too long/);
     expect(workers.map(worker => worker.terminate.mock.calls.length)).toEqual(workers.map(() => 1));
-  });
-});
-
-describe("rows that no card names", () => {
-  const card = (steps: [name: string, after?: string][], status: AssistantProposal["status"] = "waiting") => ({ status, steps: steps.map(([name, after]) => ({
-    kind: "inventory.service" as const, target: { type: "service" as const, id: null, name }, changes: after ? [{ field: "Extras", before: null, after }] : [] })) });
-  const parts = catalogParts([{ name: "list.txt", print: "", text: "Our prices 2027\nExpress wash $39\nFULL DETAIL (large) $189\nPet hair removal $35\nEngine bay $60\nGröße L $5\nCall us" }]);
-  it("are found by a script, whatever the AI says about its work", () => {
-    expect(linesWithoutCard(parts, [card([["Express wash"], ["Full detail", "Pet hair removal ($35.00)"]])])).toEqual(["Our prices 2027", "Engine bay $60", "Größe L $5"]);
-    expect(linesWithoutCard(parts, [card([["Express wash"]]), card([["Engine bay"]], "rejected"), card([["Größe L"]], "applied")])).toEqual(["Our prices 2027", "FULL DETAIL (large) $189", "Pet hair removal $35", "Engine bay $60"]);
-  });
-  it("are none for a picture, which only the owner can compare", () => {
-    expect(linesWithoutCard([{ label: "menu.jpg", of: ["p"], source: { kind: "image", src: "data:image/webp;base64,AAAA" } }], [])).toEqual([]);
   });
 });

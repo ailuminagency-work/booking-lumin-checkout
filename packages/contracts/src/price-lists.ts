@@ -1,7 +1,9 @@
 /**
- * Numbers, lengths of time, times of a day and prices as people write them in a price list or a chat: in English, German,
- * Spanish, French, Dutch, Portuguese and Italian. This is plain reading without the AI. Nothing is changed because of it,
- * so what it does not know costs a question too many at the most.
+ * Names, numbers, lengths of time, times of a day and prices as people write them in a price list or a chat: in English,
+ * German, Spanish, French, Dutch, Portuguese and Italian. This is plain reading without the AI. Nothing is changed because
+ * of it, so what it does not know costs a question too many at the most.
+ *
+ * It is not part of the index: only the assistant and its page need it, and no checkout should load it.
  */
 
 /** Without accents, in small letters, and "2½" as "2 1/2". */
@@ -48,6 +50,29 @@ const IN_WORDS:readonly [RegExp,string|((...found:string[])=>string)][]=[
 ];
 /** The text as `plain` leaves it, and with digits where a number is written in words. */
 export const digits=(text:string)=>IN_WORDS.reduce((rest,[found,said])=>rest.replace(found,said as string),plain(text));
+
+/** A word without its plural, and "cleaning" as "clean". */
+export const stem=(word:string)=>word.length<4?word:word.replace(word.length>6?/(?:(?<=sh|ch|x|ss)es|ings?|(?<!s)s)$/:/(?:(?<=sh|ch|x|ss)es|(?<!s)s)$/,'');
+/** The words and numbers of a line in their order. "20 x 40" and "1/2" are one each. The line comes from `digits`. */
+export const tokensOf=(text:string):string[]=>(text.replace(/(\d)\s*['"″′]?\s*[x×]\s*(?=\d)/g,'$1x').match(/\d+(?:[/x]\d+)*|\p{L}+/gu)??[]).map(token=>/\d/.test(token)?token:stem(token));
+
+/**
+ * The cells of a CSV row. A comma in front of a space belongs to the text, and so does one between quotes. A quote that does
+ * not stand at the beginning of a cell is an inch, as in 55" TV.
+ */
+export function cellsOf(line:string):{cells:string[];quoted:boolean}{
+  const cells=[''];
+  let open=false,quoted=false;
+  for(let at=0;at<line.length;at++){
+    const letter=line[at]!;
+    if(letter==='"'&&(open||!cells.at(-1)!.trim())){
+      if(open&&line[at+1]==='"')cells[cells.length-1]+=line[at++]!;else open=!open;
+      quoted=true;
+    }else if(letter===','&&!open&&/\S/.test(line[at+1]??' '))cells.push('');
+    else cells[cells.length-1]+=letter;
+  }
+  return open?cellsOf(line.replaceAll('"',' ')):{cells,quoted};
+}
 
 /** Every way to read a number: 1.250 can be more than a thousand or a little more than one. */
 function readings(token:string):number[]{

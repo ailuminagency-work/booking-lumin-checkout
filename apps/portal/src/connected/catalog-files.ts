@@ -1,4 +1,4 @@
-import { ASSISTANT_LIMITS, visibleText, type AssistantCatalogSource, type AssistantProposal } from "@lumin/contracts";
+import { ASSISTANT_LIMITS, visibleText, type AssistantCatalogSource } from "@lumin/contracts";
 import type { DocumentText } from "./document-text";
 
 /**
@@ -100,32 +100,4 @@ export function catalogParts(files: readonly CatalogFileText[]): CatalogPart[] {
     });
   }
   return parts.map(({ label, text, of }) => ({ label, of, source: { kind: "text", text } }));
-}
-
-/** Where a name ends in a line: at the next cell of a table, or at a price, a dash or a bracket behind it. */
-const PIECES = /[|;,:\t()\d$€£¥₹]|\s[-–—]\s/;
-const words = (text: string): string[] => text.toLocaleLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]{2,}/gu) ?? [];
-/**
- * Lines with a number that no card names. A script compares them, not the AI: in a long list nobody would notice that a row
- * was left out. They can also be notes, or services that exist already, so this is a question and not an error.
- */
-export function linesWithoutCard(parts: readonly CatalogPart[], cards: readonly Pick<AssistantProposal, "steps" | "status">[]): string[] {
-  const steps = cards.filter(({ status }) => !["rejected", "withdrawn", "expired"].includes(status)).flatMap(card => card.steps);
-  // An extra or a question is not the name of a card, but all of its words are on one.
-  const mentioned = new Set(steps.flatMap(({ target, changes }) => [target.name, ...changes.flatMap(({ after }) => after ?? [])]).flatMap(words));
-  const text = parts.flatMap(({ source }) => source.kind === "text" ? source.text.split("\n") : []);
-  const lines = [...new Set(text.map(line => line.trim()))].map(line => {
-    const said = words(line);
-    return { line, said: new Set(said), letters: said.filter(word => /\p{L}/u.test(word)), pieces: [said, ...line.split(PIECES).map(words)] };
-  });
-  // "Wash" is on a card, and "Wash and wax" is another line. A name only stands for the lines that come closest to it.
-  const covered = new Set<string>();
-  for (const name of new Set(steps.map(({ target }) => words(target.name).join(" ")))) {
-    const own = name.split(" "), near = !name ? [] : lines.filter(({ said }) => own.every(word => said.has(word))).map(({ line, pieces }) => ({ line,
-      more: Math.min(...pieces.filter(piece => own.every(word => piece.includes(word))).map(piece => piece.filter(word => !own.includes(word)).length)) }));
-    const best = Math.min(...near.map(({ more }) => more));
-    near.forEach(({ line, more }) => { if (more === best) covered.add(line); });
-  }
-  return lines.filter(({ line, letters }) => /\d/.test(line) && /\p{L}{3}/u.test(line) && !/^File \d+$/.test(line)
-    && !covered.has(line) && !letters.every(word => mentioned.has(word))).map(({ line }) => line);
 }
