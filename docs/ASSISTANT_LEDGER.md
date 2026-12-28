@@ -449,6 +449,39 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **B1 to B8:** 48 price lists in eight languages are a test now (`reference-lists.test.ts`). None of their 268 right values is called made up, neither from a file nor from the chat, and of 1,600 wrong ones 17 go unnoticed, all in rows with several bare numbers. Measured with the lists of the reviewers: false alarms 39 before and 4 now, all four of them right to ask; unnoticed 65 before and 21 now; invented opening hours 6 of 60 unnoticed before and none now. The checklist of a business with 60 published forms takes 0.3 instead of 2.7 seconds from the second time on.
 - **C1 to C8:** the reviewers' own check of left-out rows names all 38 of them, and nothing when every row has its card (before, 26 of 26 went unsaid). `AssistantAtHand.test.tsx` has 20 tests for what the owner has at hand, and all of them fail with the page as it was; writing them showed two more gaps, a question that never arrived and a conversation that was deleted in another window. The reviewers' 33 random runs with a stop, another mode and a reload ask for every row exactly once. In Chromium, words typed into a form of the page stay there while an answer ends or a picture is saved (`zz-c-focus`), the story `files` goes through another conversation as well, and the story `comfort` opens the menu of the Portal beside the open assistant on four phones, three of them on their side, and a tablet.
 - **D1 to D7:** the story `besidePages` chooses a unit on Availability and the story `pictures` opens one in the Media library, and the server names both to the assistant by their id only. The guide also said that a form can begin with the calendar when it begins with the date. No form of today does, so it says that now.
+- **Third round:** four more reviewers attacked the second repairs. What held: 157 random changes of hours in eight more time zones, 209 random runs of the page with every row asked for exactly once, 43 new price lists, the registry, the new kind of record, the changes to the files of others. What they found, all reproduced:
+
+| # | Weight | Where | Defect | State |
+|---|---|---|---|---|
+| E1 | high | `schedule.ts` `startNotes` | New rules (cleanup, preparation, distance) take departures away on weekdays that the card does not name | OPEN |
+| E2 | high | `schedule.ts` `preview` | The row "Start times" counts services as shown that it does not show: "none", or "and 2 more services" | OPEN |
+| E3 | high | `schedule.ts` `timesAfter` | A longer service does not say what it loses on dates with special hours, a longer shortest rental says nothing | OPEN |
+| E4 | medium | `schedule.ts` `usualDays` | Special hours on one date are told as a change of every week | OPEN |
+| E5 | medium | `schedule.ts` `startNotes` | Rentals by the day: what holds for the shortest rental is said about all of them | OPEN |
+| E6 | medium | `propose_closure` | Taking out the last free unit does not say that a service cannot be booked then | OPEN |
+| E7 | medium | `propose_hours` | Three hints do harm or are refused when they are followed | OPEN |
+| E8 | medium | `schedule.ts` `daysAhead` | Special hours take the start at midnight away on the next day, unsaid | OPEN |
+| F1 | medium | `left-out-lines.ts` | Left-out rows are not named when names differ only by a size, a number of people or a length of time | OPEN |
+| F2 | medium | `reference.ts` | A description with two commas counts as a row of a table | OPEN |
+| F3 | medium | `engine.ts` | After "Ask about these lines" the new cards are not compared with those lines | OPEN |
+| F4 | medium | `left-out-lines.ts` | A menu with name, description and price below each other is listed although every row has its card | OPEN |
+| F5 | medium | `left-out-lines.ts` | A left-out row whose price stands alone on the next line is not named | OPEN |
+| F6 | low | `reference.ts` | Lengths below a heading: a right name is called made up | OPEN |
+| F7 | low | `price-lists.ts` | 4,000 digits in a row hold the server up for a second | OPEN |
+| F8 | low | `reference.ts` | One deposit for all cars without a currency sign is called made up | OPEN |
+| G1 | medium | `AssistantFiles.tsx` | A part that is still being answered can be sent again when the file is chosen in another conversation after a reload | OPEN |
+| G2 | medium | `AssistantChat.tsx` | An answer to a question replaces the words for all later parts after a refusal or a reload | OPEN |
+| G3 | medium | `AssistantChat.tsx` | When the last part fills the conversation, nobody says that all is read or which rows are on no card | OPEN |
+| G4 | low | `AssistantChat.tsx` | A refused "Send again" puts the note about the part into the words of the owner | OPEN |
+| G5 | low | `AssistantChat.tsx` | The question field disappears under the hands of the owner when the next part goes by itself | OPEN |
+| G6 | low | `AssistantChat.tsx` | "Ask about these lines" writes over a question that is typed already | OPEN |
+| G7 | low | `AssistantFiles.tsx` | In a long conversation a part that never arrived is said to be in another conversation | OPEN |
+| G8 | low | `AssistantPicture.tsx` | The description of a discarded picture stays for the next one | OPEN |
+| H1 | medium | `find_new_times` | A tour with a seasonal price is said to be immovable as soon as one day costs something else | OPEN |
+| H2 | medium | `propose_booking_form` | A seasonal discount does not say that amounts from questions stay as they are | OPEN |
+| H3 | medium | `guide.ts` | The page of a booking has no test invoice | OPEN |
+| H4 | low | documents | A moved file, a check outside the repository and two numbers | OPEN |
+
 - **Remaining blockers.** None of them is work on the assistant. Each needs somebody who may decide it:
 
 | Blocker | Kind | What it needs |
@@ -460,4 +493,4 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | `BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS` on the hosted servers | operator | The networks of the proxy in front of them. Without it the production build stops |
 | Emails and texts have never left for a real person | authorization | Accounts, registered senders and the approval in GOVERNANCE.md |
 | Real payments, and forms that take real bookings on a website | product, release | Outside this assignment. The assistant says what holds |
-- **Next exact action:** let the second repairs be attacked once more, then the final checks and the report.
+- **Next exact action:** repair the third round. For E, compare every day of the next year before and after instead of samples. Then the final checks and the report.
