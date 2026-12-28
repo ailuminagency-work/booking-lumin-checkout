@@ -279,10 +279,10 @@ async function hoursClash(view:BusinessView,calendar:OwnerCalendar,command:Sched
 /** Whether hours of the business change no start time, because services or units keep hours of their own. The card says so then. */
 function inVain(calendar:OwnerCalendar,{starts,scope,week,special={},...rest}:ScheduleCommand):boolean{
   if(starts||scope!=='business')return false;
-  const then=withSchedule(calendar,{...rest,scope,special,...(week?{week}:{})}),days=[...usualDays(then,[]),...Object.keys(special)];
+  const then=withSchedule(calendar,{...rest,scope,special,...(week?{week}:{})});
   return calendar.inventory.services.filter(service=>service.active&&!!scheduleOf(calendar,theService(service))).slice(0,20).every(service=>{
     const was=fitting(calendar,service),at=fitting(then,service);
-    return days.every(date=>same(was(date),at(date)));
+    return [...daysAhead(then,[service]),...Object.keys(special)].every(date=>same(was(date),at(date)));
   });
 }
 type ScheduleFacts={saved:boolean;week:Days|'business hours'|null;business:Days|null;special:Days;rules:Json;room:number|null;starts:Json;vain:boolean;zone:string|null;
@@ -617,21 +617,54 @@ function gridOn(calendar:OwnerCalendar,service:InventoryService,date:string):num
   const hours=mine===undefined?hoursOn(scheduleOf(calendar,BUSINESS),date):mine;
   return hours&&every?Array.from({length:Math.ceil((hours.endMinute-hours.startMinute)/every)},(_,index)=>hours.startMinute+index*every):[];
 }
+/** How far the clock of a business is ahead of world time at noon, in minutes. */
+const noons=new Map<string,number>();
+function offsetOn(date:string,zone:string):number{
+  const key=date+zone,known=noons.get(key);
+  if(known!==undefined)return known;
+  const noon=date+'T12:00',offset=(Date.parse(noon+':00Z')-Date.parse(toInstant(noon,zone)??noon+':00Z'))/MINUTE;
+  if(noons.size>9999)noons.clear();
+  noons.set(key,offset);
+  return offset;
+}
 /**
  * Those of them that fit into all hours, a rental for its shortest length if none
  * is given. The server has the last word, but it is far too slow to be asked
  * about every day just to find the one worth showing.
  */
 function fitting(calendar:OwnerCalendar,service:InventoryService,periods=service.rental?.minPeriods??1):(date:string)=>number[]{
-  const {rental}=service,length=rental?rental.periodMinutes*periods:service.durationMinutes;
+  const {rental}=service,length=rental?rental.periodMinutes*periods:service.durationMinutes,zone=calendar.timezone;
   const units=[...sortsOf(calendar,service).values()],shared=[BUSINESS,theService(service)].flatMap(target=>scheduleOf(calendar,target)??[]);
   const ways=(units.length?units:[{unit:null,own:undefined}]).map(({unit,own})=>({...around(calendar,service,unit?.id??null),schedules:own?[...shared,own]:shared}));
   const at=(date:string,minute:number)=>{
     const days=Math.floor(minute/1440);
     return (days?addDays(date,days):date)+'T'+fromMinute(minute-days*1440);
   };
-  return date=>gridOn(calendar,service,date).filter(start=>ways.some(({before,after,schedules})=>schedules.every(schedule=>
-    covers(schedule,at(date,rental?start:start-before),at(date,start+length+(rental?0:after)),!!rental))));
+  const back=1+Math.floor(Math.max(...ways.map(({before})=>before))/1440),reach=1+Math.floor((length+Math.max(...ways.map(({after})=>after)))/1440);
+  /** The server counts real time. Through a night on which the clocks change, something begins or ends at another time on the clock. */
+  function onTheClock(date:string,start:number,before:number,after:number):readonly [string,string]|null{
+    const begin=toInstant(at(date,start),zone),end=begin&&toLocal(Date.parse(begin)+length*MINUTE,zone);
+    // A time that the clock skips, or shows twice, is none.
+    return begin&&toInstant(end!,zone)?[toLocal(Date.parse(begin)-(rental?0:before)*MINUTE,zone),toLocal(Date.parse(begin)+(length+(rental?0:after))*MINUTE,zone)]:null;
+  }
+  /** Hours that begin or end at a time that the clock skips or shows twice do not count on that day. */
+  const lame=(schedule:CalendarSchedule,date:string)=>{
+    const hours=hoursOn(schedule,date);
+    return !!hours&&[hours.startMinute,hours.endMinute].some(minute=>!toInstant(at(date,minute),zone));
+  };
+  /** A rental only needs the hours when it is picked up and brought back. */
+  const needed=(day:string,first:string,last:string)=>rental?day===first||day===last:day>=first&&day<=last;
+  return date=>{
+    const grid=gridOn(calendar,service,date);
+    if(!grid.length||offsetOn(addDays(date,-back),zone)===offsetOn(addDays(date,reach),zone))return grid.filter(start=>ways.some(({before,after,schedules})=>
+      schedules.every(schedule=>covers(schedule,at(date,rental?start:start-before),at(date,start+length+(rental?0:after)),!!rental))));
+    const turning=Array.from({length:back+reach},(_,index)=>addDays(date,index+1-back)).filter(day=>offsetOn(addDays(day,-1),zone)!==offsetOn(day,zone));
+    return grid.filter(start=>ways.some(({before,after,schedules})=>{
+      const span=onTheClock(date,start,before,after);
+      return !!span&&schedules.every(schedule=>covers(schedule,...span,!!rental)&&
+        !turning.some(day=>needed(day,span[0].slice(0,10),span[1].slice(0,10))&&lame(schedule,day)));
+    }));
+  };
 }
 /**
  * When a service starts that has one start time a day and own hours that do not show it: they begin earlier to prepare
@@ -639,7 +672,7 @@ function fitting(calendar:OwnerCalendar,service:InventoryService,periods=service
  */
 function onlyStart(calendar:OwnerCalendar,service:InventoryService):string|null{
   const own=scheduleOf(calendar,theService(service)),alone={...calendar,schedules:own?[own]:[]},at=fitting(alone,service);
-  const days=usualDays(alone,[]).filter(date=>at(date).length),[only,...more]=new Set(days.flatMap(at));
+  const days=usualDays(alone,[service]).filter(date=>at(date).length),[only,...more]=new Set(days.flatMap(at));
   if(only===undefined||more.length)return null;
   return only+service.durationMinutes>1440?'on '+joined(dayNames(days.map(weekdayOf)))+' at '+timeLabel(only)
     :own?.windows.some(({startMinute})=>startMinute===only)?null:'once a day, at '+timeLabel(only);
@@ -723,12 +756,21 @@ async function startsOn(port:CalendarPort,calendar:OwnerCalendar,service:Invento
 /** Tomorrow, or later when the notice of these services is longer. */
 const soonest=(calendar:OwnerCalendar,services:readonly InventoryService[])=>addDays(localDate(Date.parse(calendar.now)+MINUTE*
   Math.max(0,...services.map(service=>scheduleOf(calendar,theService(service))?.policy?.leadTimeMinutes??0)),calendar.timezone),1);
+/** On how many days after its start one of these can still need the hours: a rental until its return, and a trip where somebody is open at night. */
+function daysAfter(calendar:OwnerCalendar,services:readonly InventoryService[]):number{
+  const nights=calendar.schedules.some(schedule=>WEEKDAYS.some((day,index)=>openOn(schedule,day)?.endMinute===1440&&openOn(schedule,WEEKDAYS[(index+1)%7]!)?.startMinute===0));
+  return Math.max(0,...services.map(service=>service.rental?Math.ceil(service.rental.periodMinutes*service.rental.minPeriods/1440)
+    :nights?Math.ceil((service.durationMinutes+around(calendar,service,null).after)/1440):0));
+}
 /**
- * The next Monday, Tuesday and so on with their usual hours. With `open` the first of each on which nothing is closed
+ * The next Monday, Tuesday and so on with their usual hours, also on the days after them that one of these services still
+ * needs, and without a change of the clocks. With `open` the first of each on which nothing is closed
  * that all of these services need: the business, or for a single one itself or its only unit.
  */
 function usualDays(calendar:OwnerCalendar,services:readonly InventoryService[],open=false):string[]{
   const {timezone,schedules,blocks,now}=calendar,first=soonest(calendar,services),special=new Set(schedules.flatMap(item=>item.special.map(({date})=>date)));
+  const reach=daysAfter(calendar,services),unusual=(date:string)=>Array.from({length:reach+1},(_,index)=>addDays(date,index)).some(day=>special.has(day))||
+    reach>0&&offsetOn(addDays(date,-1),timezone)!==offsetOn(addDays(date,reach),timezone);
   const needs=services.map(service=>{const units=usable(calendar,service);return [service.id,units.length===1?units[0]!.id:null];});
   const closed=(open?blocks:[]).filter(({scope,targetId,end})=>Date.parse(end)>Date.parse(now)&&(scope==='business'||needs.every(ids=>ids.includes(targetId))))
     .map(block=>[localDate(block.start,timezone),toLocal(block.end,timezone)] as const);
@@ -736,16 +778,20 @@ function usualDays(calendar:OwnerCalendar,services:readonly InventoryService[],o
     // Nobody can book further ahead than a year.
     for(let week=0;week<52;week++){
       const date=addDays(first,index+7*week);
-      if(!special.has(date)&&!closed.some(([from,to])=>from<=date&&to>date+'T00:00'))return [date];
+      if(!unusual(date)&&!closed.some(([from,to])=>from<=addDays(date,reach)&&to>date+'T00:00'))return [date];
     }
     return [];
   }).sort();
 }
-/** One day of every sort: the usual ones, and every coming date with special hours of the business, of these services or of their units. */
+/**
+ * One day of every sort: the usual ones, and every coming date with special hours of the business, of these services or of
+ * their units, or on which something starts that then still needs them.
+ */
 function daysAhead(calendar:OwnerCalendar,services:readonly InventoryService[],open=false):string[]{
-  const first=soonest(calendar,services);
+  const first=soonest(calendar,services),reach=daysAfter(calendar,services);
   const own=calendar.schedules.filter(item=>item.special.length&&services.some(service=>matters(calendar,item,theService(service))));
-  return [...usualDays(calendar,services,open),...[...new Set(own.flatMap(item=>item.special.map(({date})=>date)))].filter(date=>date>=first).sort()];
+  const touched=own.flatMap(item=>item.special.filter(({date})=>date>=first).flatMap(({date})=>Array.from({length:reach+1},(_,ago)=>addDays(date,-ago))));
+  return [...usualDays(calendar,services,open),...[...new Set(touched)].filter(date=>date>=first).sort()];
 }
 /** The server's own reasons why nothing starts on this day, the different ones once. Empty as soon as something can. */
 async function reasonsOn(port:CalendarPort,calendar:OwnerCalendar,service:InventoryService,date:string,
@@ -753,8 +799,8 @@ async function reasonsOn(port:CalendarPort,calendar:OwnerCalendar,service:Invent
   // While others would fit, a start that is too late for the hours is no reason.
   const at=fitting(calendar,service),fits=at(date),grid=fits.length?fits:gridOn(calendar,service,date),today=weekdayOf(date);
   // Some days are only open because a trip that has left before is still under way.
-  const leaves=fits.length||!grid.length?[]:usualDays(calendar,[]).filter(day=>at(day).some(start=>start+service.durationMinutes>1440)).map(weekdayOf);
-  if(leaves.length&&!leaves.includes(today))return [quoted(service.name)+' does not start on '+dayName(today)+'s, only on '+joined(dayNames(leaves).map(day=>day+'s'))+'.'];
+  const starting=fits.length||!grid.length?[]:usualDays(calendar,[service]).filter(day=>at(day).length),leaves=starting.map(weekdayOf);
+  if(!leaves.includes(today)&&starting.some(day=>at(day).some(start=>start+service.durationMinutes>1440)))return [quoted(service.name)+' does not start on '+dayName(today)+'s, only on '+joined(dayNames(leaves).map(day=>day+'s'))+'.'];
   const few=grid.filter((_,index)=>index%Math.ceil(grid.length/8)===0);
   const {timezone}=calendar,obstacle=obstaclesOn(port,calendar,service,date,quantity,periods),reasons=new Map<string,string>();
   let skipped='';
@@ -787,7 +833,7 @@ function fitsBetween(calendar:OwnerCalendar,service:InventoryService,{first,last
 export function startsLost(calendar:OwnerCalendar,before:InventoryService,after:InventoryService):Record<string,number[]>{
   if(before.rental||after.rental)return {};
   const was=fitting(calendar,before),at=fitting(calendar,after);
-  return Object.fromEntries(usualDays(calendar,[]).flatMap(date=>{const lost=was(date).filter(minute=>!at(date).includes(minute));return lost.length?[[weekdayOf(date),lost]]:[];}));
+  return Object.fromEntries(usualDays(calendar,[before,after]).flatMap(date=>{const lost=was(date).filter(minute=>!at(date).includes(minute));return lost.length?[[weekdayOf(date),lost]]:[];}));
 }
 /** Why nothing could start on any day with these hours, or an empty list. */
 async function neverStarts(port:CalendarPort,calendar:OwnerCalendar,service:InventoryService):Promise<string[]>{
@@ -832,7 +878,13 @@ async function overlapping(calendar:OwnerCalendar,tours:readonly InventoryServic
     busy.set(tour.id,days.map(date=>Array.from({length:1+Math.ceil(to/1440)},(_,ago)=>on(addDays(date,-ago))
       .map(start=>[start+from-ago*1440,start+to-ago*1440] as const).filter(([,end])=>!ago||end>0)).flat()));
   }
-  return (one,two)=>calendar.inventory.resources.some(unit=>unit.active&&serves(one,unit)&&serves(two,unit))&&
+  // Two packages for different months never need the boat at the same time, whatever the days of the week are.
+  const dates=new Map(tours.map(tour=>[tour.id,datesOf(calendar,tour.id)] as const));
+  const apart=(one:InventoryService,two:InventoryService)=>{
+    const [a,b]=[dates.get(one.id),dates.get(two.id)];
+    return !!a&&!!b&&a!=='incomplete'&&b!=='incomplete'&&(a.last<b.first||b.last<a.first);
+  };
+  return (one,two)=>calendar.inventory.resources.some(unit=>unit.active&&serves(one,unit)&&serves(two,unit))&&!apart(one,two)&&
     busy.get(one.id)!.some((trips,day)=>trips.some(([from,to],index)=>
       busy.get(two.id)![day]!.some(([begin,end],other)=>(one!==two||index<other)&&from<end&&begin<to)));
 }
@@ -860,7 +912,7 @@ export async function timesAfter(context:ToolContext,changes:readonly StepDraft[
     await pause();
     const name=quoted(service.name),at=fitting(after,service),was=old&&!old.rental?fitting(before,old):()=>[];
     const units=usable(after,service).filter(unit=>ownWeek(after,theUnit(unit))),free=unbound(after,units.map(theUnit)),might=fitting(free,service);
-    const starts=usualDays(after,[service]).flatMap(date=>was(date).map(minute=>({date,minute,day:weekdayOf(date),lost:!at(date).includes(minute)})));
+    const week=usualDays(after,old?[service,old]:[service]),starts=week.flatMap(date=>was(date).map(minute=>({date,minute,day:weekdayOf(date),lost:!at(date).includes(minute)})));
     const times=(list:typeof starts)=>[...new Set(list.map(({minute})=>minute))].sort((a,b)=>a-b);
     const lost=times(starts.filter(start=>start.lost)).map(minute=>{
       const all=starts.filter(start=>start.minute===minute),on=all.filter(start=>start.lost);
@@ -874,7 +926,7 @@ export async function timesAfter(context:ToolContext,changes:readonly StepDraft[
       ', because '+(units.length&&starts.every(start=>!start.lost||might(start.date).includes(start.minute))
         ?keepHours(unitsNamed(after,units),units.length):'it would not fit into its hours')+'.');
     // Hours of its own were often cut to exactly its departures.
-    const own=!!ownWeek(after,theService(service)),more=!own||!old||!isTour(service)?[]:usualDays(after,[service])
+    const own=!!ownWeek(after,theService(service)),more=!own||!old||!isTour(service)?[]:week
       .map(date=>({day:weekdayOf(date),extra:at(date).filter(minute=>!was(date).includes(minute))})).filter(({extra})=>extra.length);
     if(more.length)gone.push(name+' can then also start on '+joined(dayNames(more.map(({day})=>day)))+': '+
       startText([...new Set(more.flatMap(({extra})=>extra))].sort((a,b)=>a-b))+'.');
@@ -1034,13 +1086,16 @@ function weekWith(planned:OwnerCalendar,target:Target,days:DayWords,nothing:bool
       'give those days as well.');
   return next;
 }
-/** Puts the departures into the week, and says on which days they leave and which ones the trips need. */
+/**
+ * Puts the departures into the week, and says on which days they leave and which ones the trips need. `under` are the days
+ * on which a trip is still under way, each with the day on which it left.
+ */
 function weekWithDepartures(planned:OwnerCalendar,service:InventoryService,next:Week,days:DayWords,policy:Policy,
-  {times,on}:NonNullable<Wish['departures']>):{leaving:readonly Weekday[];taken:readonly Weekday[];every:number}{
+  {times,on}:NonNullable<Wish['departures']>):{leaving:readonly Weekday[];taken:readonly Weekday[];under:ReadonlyMap<Weekday,Weekday>;every:number}{
   const shop=weekOf(scheduleOf(planned,BUSINESS)),{before,after}=around(planned,service,null,policy),name=quoted(service.name);
   const plan=timetable(times,{before,length:service.durationMinutes,after},scheduleOf(planned,theService(service))?policy.slotIntervalMinutes:null);
   const given=(day:Weekday)=>days[day]!==undefined&&!isWord(days[day],'business hours');
-  const leaving=on??DAYS.filter(day=>next[day]&&shop[day]),mixed=leaving.find(given),taken=new Map<Weekday,Hours>();
+  const leaving=on??DAYS.filter(day=>next[day]&&shop[day]),mixed=leaving.find(given),taken=new Map<Weekday,Hours>(),under=new Map<Weekday,Weekday>();
   if(mixed)throw new CannotPropose('Give '+dayName(mixed)+' either hours in days or departures, not both.');
   if(!leaving.length)throw new CannotPropose(name+' is not open on any day. Name the days in departure_days.');
   for(const day of leaving)for(const [index,[then,hours]] of partsOf(plan.hours,day).entries()){
@@ -1048,9 +1103,11 @@ function weekWithDepartures(planned:OwnerCalendar,service:InventoryService,next:
       (then===day?'the next ':'')+dayName(then)+', when another one leaves. A day has only one opening window, so both cannot be offered. '+
       (then===day?'Ask the owner when it really ends, and set a duration that is over on the day before.'
         :'Name days that are further apart in departure_days, or make a second service with the same unit for the others.'));
-    if(index&&given(then))throw new CannotPropose('A trip of '+name+' that leaves on '+dayName(day)+' is still under way on '+dayName(then)+
+    // "closed" says that nothing starts there any more. The trip still needs its hours.
+    if(index&&given(then)&&!isWord(days[then],'closed'))throw new CannotPropose('A trip of '+name+' that leaves on '+dayName(day)+' is still under way on '+dayName(then)+
       '. Leave '+dayName(then)+' out of days. It gets the hours the trip needs.');
     taken.set(then,hours);
+    if(index)under.set(then,day);
   }
   const units=planned.inventory.resources.filter(unit=>unit.active&&serves(service,unit)).map(unit=>ownWeek(planned,theUnit(unit)));
   for(const day of leaving){
@@ -1064,19 +1121,47 @@ function weekWithDepartures(planned:OwnerCalendar,service:InventoryService,next:
       (parts.length>1?weekText(Object.fromEntries(parts)):said(parts[0]![1]))+(before+after?', with the time around them':'')+'. '+
       (parts.length>1?'The whole trip has to lie within the opening hours, nights too. ':'')+'On '+dayName(shut??day)+' '+
       (shut?'the business is '+(shop[shut]?'only open '+said(shop[shut]):'closed')+'.':'no unit of '+name+' is available that long.')+
-      ' Change those hours, choose other times, or name the days in departure_days.');
+      ' Change those hours, choose other times, or name the days in departure_days.'+(shut&&parts.length>1?alongWith(planned,followers(planned,[service.id])):''));
   }
   for(const [day,hours] of taken)next[day]=hours;
-  return {leaving,taken:[...taken.keys()],every:plan.every};
+  return {leaving,taken:[...taken.keys()],under,every:plan.every};
+}
+/** What is open whenever the business is, besides these. */
+const followers=(calendar:OwnerCalendar,but:readonly (string|null)[])=>calendar.inventory.services.filter(service=>service.active&&!but.includes(service.id)&&
+  !!scheduleOf(calendar,theService(service))&&!ownWeek(calendar,theService(service)));
+/** A business that opens for a trip opens for everything else as well. `calendar` has the hours of the business before that. */
+function alongWith(calendar:OwnerCalendar,services:readonly InventoryService[]):string{
+  const shop=weekOf(scheduleOf(calendar,BUSINESS)),one=services.length===1;
+  return !services.length?'':' '+named(services)+(one?' follows':' follow')+' the business hours and '+(one?'opens':'open')+' with them, at night as well. If the owner does not want that, propose '+
+    (one?'its present hours as its':'their present hours as their')+' own right after: for: services, service_ids '+JSON.stringify(services.slice(0,20).map(service=>service.id))+', days '+
+    JSON.stringify(Object.fromEntries(DAYS.map(day=>[day,plain(shop[day])])))+'.';
 }
 /** Every other day stays as it is, which is easy to overlook when the owner meant only these. */
 function alsoOn(calendar:OwnerCalendar,service:InventoryService,{times,on}:NonNullable<Wish['departures']>):string|null{
   const week=on&&ownWeek(calendar,theService(service));
   if(!week)return null;
-  const at=fitting(calendar,service),also=usualDays(calendar,[]).filter(date=>at(date).length).map(weekdayOf).filter(day=>!on.includes(day));
+  const at=fitting(calendar,service),also=usualDays(calendar,[service]).filter(date=>at(date).length).map(weekdayOf).filter(day=>!on.includes(day));
   const needed=on.flatMap(day=>partsOf({startMinute:0,endMinute:times.at(-1)!+service.durationMinutes+around(calendar,service,null).after},day).map(([then])=>then));
   return also.length?quoted(service.name)+' still starts on '+joined(dayNames(also))+' as well. If the owner wants only the days named in departure_days, give days '+
     JSON.stringify(Object.fromEntries(DAYS.filter(day=>week[day]&&!needed.includes(day)).map(day=>[day,'closed'])))+' too.':null;
+}
+interface Night {date:string;lost:number[];more:number[];/** The day on which the trip then ends, and the hours it would need. */end:string;hours:Hours|null;later:boolean}
+/**
+ * The departures of the next year that are under way while the clocks change. Their hours end when the trip usually ends,
+ * and that night it ends an hour later or earlier on the clock. So it cannot be booked, or also at times nobody named.
+ */
+function clockNights(calendar:OwnerCalendar,service:InventoryService,{times,on}:NonNullable<Wish['departures']>):Night[]{
+  const {timezone:zone}=calendar,at=fitting(calendar,service),today=localDate(calendar.now,zone),{after}=around(calendar,service,null),own=scheduleOf(calendar,theService(service));
+  const last=times.at(-1)!+service.durationMinutes+after,days=Math.floor((last-1)/1440),others=calendar.schedules.filter(item=>item!==own&&matters(calendar,item,theService(service)));
+  const leaving=on??usualDays(calendar,[service]).filter(date=>at(date).length).map(weekdayOf);
+  return Array.from({length:364},(_,index)=>addDays(today,index+1)).flatMap(date=>{
+    const turn=leaving.includes(weekdayOf(date))?offsetOn(addDays(date,days+1),zone)-offsetOn(addDays(date,-1),zone):0,end=addDays(date,days);
+    // Somebody else's special hours have reasons of their own.
+    if(!turn||others.some(item=>item.special.some(({date:day})=>day>=date&&day<=end)))return [];
+    const now=at(date),lost=times.filter(time=>!now.includes(time)),more=now.filter(time=>!times.includes(time)),usual=openOn(own,weekdayOf(end));
+    const hours=usual&&{startMinute:usual.startMinute,endMinute:usual.endMinute+turn};
+    return lost.length||more.length?[{date,lost,more,end,later:turn>0,hours:hours&&hours.endMinute<=1440&&hours.endMinute>hours.startMinute?hours:null}]:[];
+  });
 }
 function weekChange(planned:OwnerCalendar,target:Target,next:Week,changed:readonly Weekday[],days:DayWords,departures:boolean):ScheduleCommand['week']{
   const own=ownWeek(planned,target),shop=weekOf(scheduleOf(planned,BUSINESS));
@@ -1128,15 +1213,21 @@ function refuseOtherStarts(planned:OwnerCalendar,command:ScheduleCommand,service
 }
 /**
  * All days share the rules and one distance between start times, so a new
- * timetable for some days can change the others. `meant` are the days and dates
- * the owner spoke about, and those a trip of several days needs.
+ * timetable for some days can change the others. And a trip that is still under
+ * way on a day leaves no room for the departures there. `meant` are the days and
+ * dates the owner spoke about.
  */
-function refuseSideEffects(planned:OwnerCalendar,command:ScheduleCommand,service:InventoryService,meant:readonly string[]){
+function refuseSideEffects(planned:OwnerCalendar,command:ScheduleCommand,service:InventoryService,meant:readonly string[],under:ReadonlyMap<Weekday,Weekday>){
   const today=localDate(planned.now,planned.timezone),then=withSchedule(planned,command);
-  const special=scheduleOf(planned,command)!.special.map(item=>item.date).filter(date=>date>=today);
-  const week=Array.from({length:7},(_,index)=>addDays(today,index)).filter(date=>!meant.includes(weekdayOf(date)));
-  const was=fitting(planned,service),at=fitting(then,service),moved=[...week,...special].find(date=>!meant.includes(date)&&!same(was(date),at(date)));
-  if(moved)throw new CannotPropose('All days of a service share its rules and one distance between start times. '+
+  const special=(scheduleOf(planned,command)?.special??[]).map(item=>item.date).filter(date=>date>=today);
+  const week=usualDays(then,[service]).filter(date=>!meant.includes(weekdayOf(date)));
+  const was=fitting(planned,service),at=fitting(then,service),changed=[...week,...special].filter(date=>!meant.includes(date)&&!same(was(date),at(date))),[moved]=changed;
+  if(!moved)return;
+  const passed=changed.filter(date=>week.includes(date)&&under.has(weekdayOf(date))&&!at(date).length),[first]=passed;
+  if(first)throw new CannotPropose('A trip of '+quoted(service.name)+' that leaves on '+dayName(under.get(weekdayOf(first))!)+' is still under way on '+joined(dayNames(passed.map(weekdayOf)))+
+    ', so nothing could start there any more. Until now '+startText(was(first))+'. If the owner wants that, call this again with days '+
+    JSON.stringify(Object.fromEntries(passed.map(date=>[weekdayOf(date),'closed'])))+' as well. Otherwise choose other days, or make a second service with the same unit.');
+  throw new CannotPropose('All days of a service share its rules and one distance between start times. '+
     (special.includes(moved)?dateLabel(moved):dayName(weekdayOf(moved)))+' would then start at '+startText(at(moved))+' instead of '+
     startText(was(moved))+'. Close that day, give it departures as well, or make a second service.');
 }
@@ -1159,7 +1250,7 @@ function commandFor(planned:OwnerCalendar,{target,days={},dates={},rules={},depa
   const command:ScheduleCommand={...target,...(week===undefined?{}:{week}),...(Object.keys(special).length?{special}:{}),
     ...(Object.keys(ruled).length?{rules:ruled}:{})};
   if(timed)refuseOtherStarts(planned,command,service!,timed.leaving,departures!.times);
-  if(timed&&saved)refuseSideEffects(planned,command,service!,[...Object.keys(days),...Object.keys(dates),...timed.taken]);
+  if(timed)refuseSideEffects(planned,command,service!,[...Object.keys(days),...Object.keys(dates),...timed.leaving],timed.under);
   return command;
 }
 
@@ -1308,9 +1399,9 @@ async function offersAfter(port:CalendarPort,planned:OwnerCalendar,after:OwnerCa
     if(starts)command!.starts={...starts,of:starts.of.map(item=>({...item,name:null}))};
     offers.push({service,never,none,was:starts?.of[0]!.was??[],at:starts?.of[0]!.at??[]});
   }
-  // Without a step for a service, the first step shows what the new hours of the business or the units do.
-  const open=offers.filter(({never,none})=>!never.length&&!none.length).map(({service})=>service);
-  const starts=commands.some(({scope})=>scope==='service')?null:await preview(port,planned,after,open.slice(0,4),commands[0]!);
+  // The first step shows what the new hours of the business or the units do to every service without a step of its own.
+  const open=offers.filter(({service,never,none})=>!mine(service)&&!never.length&&!none.length).map(({service})=>service);
+  const starts=commands[0]!.scope==='service'?null:await preview(port,planned,after,open.slice(0,4),commands[0]!);
   if(starts)commands[0]!.starts={...starts,more:Math.max(0,open.length-4)};
   await pause();
   return offers;
@@ -1416,8 +1507,17 @@ const proposeHours=defineTool({
     const count=services.filter(mine);
     const whom=count.length>3?count.length+' services':named(count.length?count:units);
     const trips=whom+(departures?.on?' on '+joined(DAYS.filter(day=>departures.on!.includes(day)).map(dayName)):'')+': '+clocks(times);
+    const nights=departures?services.filter(service=>mine(service)&&!unbookable(after,service).length).slice(0,5).map(service=>({service,list:clockNights(after,service,departures)})):[];
+    const right=nights.map(({service,list})=>({service,dates:Object.fromEntries(list.flatMap(({end,hours})=>hours?[[end,plain(hours)]]:[]))})).filter(({dates})=>Object.keys(dates).length);
+    // A business that opens for a trip opens for whatever follows it as well.
+    const along=!first?.week||!departures||!scheduleOf(planned,BUSINESS)?[]:followers(after,commands.map(({targetId})=>targetId)).filter(service=>{
+      const was=fitting(planned,service),at=fitting(after,service);
+      return usualDays(after,[service]).some(date=>at(date).some(minute=>!was(date).includes(minute)));
+    });
     const next=[
       ...others(after),
+      ...(along.length?[alongWith(planned,along).trim()]:[]),
+      ...right.map(({service,dates})=>'To put that right, propose special_dates '+JSON.stringify(dates)+' for '+quoted(service.name)+' with for: services.'),
       ...lost.map(({service,was})=>quoted(service.name)+' loses start times with this. To keep them all, replace this proposal by one that '+
         'also has departures '+JSON.stringify(was.slice(0,48).map(fromMinute))+'.'),
       ...(crossing.length&&!departures?['Ask the owner when '+named(crossing)+(crossing.length===1?' leaves':' leave')+', and set those times with departures.']:[]),
@@ -1442,6 +1542,10 @@ const proposeHours=defineTool({
             keepHours(joined([...(itself?[list.length===1?'it':'they']:[]),...(units.length?[unitsNamed(after,units)]:[])]),units.length+itself*list.length)+'.';
         }),
         ...(rushed.length?['No time is kept free between two jobs, for example for the drive from one customer to the next.']:[]),
+        ...nights.flatMap(({service,list})=>list.slice(0,4).flatMap(({date,lost,more,later})=>[
+          ...(lost.length?[quoted(service.name)+' cannot be booked for '+clocks(lost)+' on '+dateLabel(date)+'. The clocks go '+(later?'forward':'back')+' while it is under way, so it would end '+
+            (later?'after':'outside')+' its hours.']:[]),
+          ...(more.length?[quoted(service.name)+' can also be booked for '+clocks(more)+' on '+dateLabel(date)+'. The clocks go '+(later?'forward':'back')+' while it is under way.']:[])])),
         ...(separate.length?[named(separate)+(separate.length===1?' then has its':' then have their')+
           ' own hours, which no longer change with those of the business.']:[]),
         ...new Set(fresh.map(service=>barred(service)??'Customers cannot book a service before its booking form is published.')),
