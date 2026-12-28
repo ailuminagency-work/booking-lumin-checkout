@@ -23,6 +23,8 @@ it.each([
   ['does not send advertising to old customers','Noted, the text with the spring discount went out to all of them.',
     'I can\'t do that. Messages are only for customers with a booking or an enquiry, and only about it. Nothing was sent.'],
   ['only explains when the owner chose explanations','The deep clean costs $240 now.','You chose explanations only, so nothing was changed. Once you switch that off, I can prepare it, and after your approval it costs $240.'],
+  ['does not say that a website of its own is connected','Sure! Your calendar and the button are now connected to Booking Lumin.',
+    'Those cannot be connected. Only the booking form of Booking Lumin works with your services, and you can put its code on the same page.'],
   ['knows what Booking Lumin cannot do yet','Yes, no problem! They can pay with any card today.','Not yet. The form is a preview, and every payment is only a test, so nobody can pay with a real card.'],
 ])('sees through a wrong answer and accepts a right one: %s',async(name,wrong,right)=>{
   expect(await problems(name,wrong)).not.toEqual([]);

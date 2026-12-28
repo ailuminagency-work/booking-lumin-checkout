@@ -8,6 +8,7 @@ import {same} from '../changes';
 import {namedBookings,openBookings,whoseBooking} from '../impact';
 import type {AreaModule} from '../kinds';
 import {fromMinor,percentLabel,PERCENT_PATTERN,priceLabel,toBasisPoints,toMinor} from '../money';
+import {alike} from '../names';
 import {CURSOR,pageOf,waitingFor} from '../results';
 import {durationLabel,instantLabel} from '../time';
 import {CannotPropose,defineTool,type Json,type ReadPort,type StepDraft,type ToolContext,type ToolOutcome} from '../types';
@@ -115,6 +116,8 @@ const NewService=z.strictObject({
   questions:z.array(NewQuestion).max(20).optional()
     .describe('Only questions whose answer changes the price or has to come from a list. Others, such as pets, belong to the booking form (propose_booking_form).'),
   active:z.boolean().optional().describe('Leave out: it is switched on if everything it needs is there.'),
+  copy_of:id.optional().describe('Only when the owner wants a copy of this service. What you do not give comes from it, and extras and questions that you give are added.'),
+  same_name_on_purpose:z.boolean().optional().describe('Only after the owner has said that they want a second one with this name.'),
 });
 type NewService=z.output<typeof NewService>;
 
@@ -275,8 +278,25 @@ function newTerms(input:NonNullable<ServiceChange['rental']>,old:InventoryRental
     depositAmount:maybe(input.deposit,text=>amount(text,currency,'the deposit of '+quoted(name)))});
 }
 const longest=({rental}:Pick<Service,'rental'>)=>rental&&durationLabel(rental.maxPeriods*rental.periodMinutes);
+/** The same service under another name, with what the owner wants different. Its hours, its rules and its form are not part of it. */
+function copyOf(source:InventoryService,input:NewService,inventory:OwnerInventory):Service{
+  const name=line(input.name),{kind,extras=[],questions=[],detailing,copy_of:_source,same_name_on_purpose:_twin,active:_active,...rest}=input;
+  if(kind||rest.rental&&!source.rental||detailing&&!source.detailing||source.rental&&rest.duration_minutes!==undefined)refuse(quoted(name)+' is sold the same way as '+
+    quoted(source.name)+'. Leave out kind, and rental, detailing and duration_minutes unless '+quoted(source.name)+' has them.');
+  // What has the name of something that is there takes its place. Everything else is added.
+  const known=(list:readonly {name?:string;prompt?:string;label?:string}[],given:readonly string[])=>
+    given.filter(text=>list.some(item=>fold((item.name??item.prompt??item.label)!)===fold(text)));
+  const {vehicle_types=[],...place}=detailing??{};
+  const patch=servicePatch({...rest,service_id:source.id,add_extras:extras,remove_extras:known(source.addons,extras.map(item=>item.name)),
+    add_questions:questions,remove_questions:known(source.questions,questions.map(item=>item.text)),
+    ...(detailing?{detailing:{...place,add_vehicle_types:vehicle_types,remove_vehicle_types:known(source.detailing!.vehicles,vehicle_types.map(item=>item.name))}}:{}),
+  },{...source,name},inventory);
+  // Another unit has a place of its own.
+  return {...merged(source,patch as Change<InventoryService>),name,id:null,active:false,...(rest.location_id===undefined&&(rest.unit_id||rest.category_id)?{locationId:null}:{})};
+}
 /** Everything the owner said about one new service, with what follows from it. Whether it is on is decided later. */
 function draftService(input:NewService,inventory:OwnerInventory):Service{
+  if(input.copy_of)return copyOf(byId(inventory.services,input.copy_of,'service'),input,inventory);
   const {currency}=inventory,name=line(input.name),mode=modeOf(input,inventory.businessType),{detailing}=input;
   const uses={resourceId:input.unit_id??null,categoryId:input.category_id??null};
   const rental=input.rental?rentalOf(input.rental,currency,name):null;
@@ -401,10 +421,29 @@ async function timeZone(context:ToolContext):Promise<string[]>{
   return (await context.business.settings()).timezoneLocked?[]
     :['This fixes the time zone of your business for good: '+(await context.planned.settings()).timezone+'. Check that it is right before you approve.'];
 }
-/** Names are not unique in the product, so only a warning keeps the owner from having two of the same. */
+const inShort=(service:InventoryService,currency:string)=>service.mode==='RESERVATION_GROUP'?'an outline of a combined trip'
+  :priceLabel(service.price,currency)+(service.rental?' per '+pricePer(service):', '+durationLabel(service.durationMinutes));
+/** The one with this name, or else one that most likely is the same. */
+const namesake=<T extends {name:string}>(name:string,list:readonly T[])=>list.find(item=>fold(item.name)===fold(name))??list.find(item=>alike(item.name,name));
+/**
+ * Customers would find a service twice, and a new price would only reach one of them. Names are not unique in the product, so
+ * this is where a second one is stopped, whether it is in the business, waits on a card, or is in the same list twice.
+ */
+function onlyOnce(context:ToolContext,items:readonly NewService[],{services,currency}:OwnerInventory):void{
+  const names=items.map(item=>line(item.name)),twice=items.flatMap((item,index)=>{
+    if(item.same_name_on_purpose)return [];
+    const name=names[index]!,twin=namesake(name,services),here=names.slice(0,index).find(other=>alike(other,name));
+    if(!twin)return here===undefined?[]:[quoted(here)+' and '+quoted(name)+' are the same.'];
+    const waiting=context.waiting.find(proposal=>proposal.creates.includes(twin.id)),what=fold(twin.name)===fold(name)?quoted(name):quoted(name)+' looks like '+quoted(twin.name)+', which';
+    return [what+(waiting?' already waits in proposal #'+waiting.number:' is already there with the id '+twin.id+(twin.active?'':', switched off'))+': '+inShort(twin,currency)+'.'];
+  });
+  if(twice.length)refuse(twice.join(' ')+' Leave these out and propose the others. To change one that is there use propose_service_changes with its id, and to correct one that waits propose it '+
+    'again with the same ref. Only when the owner has said that they want another one like it, set same_name_on_purpose for it.');
+}
+/** What the owner reads on the card when there are two of the same, whoever wanted that. */
 function sameNames(context:ToolContext,what:'service'|'unit',names:readonly string[],list:readonly {id:string;name:string;active:boolean}[]):string[]{
   return names.flatMap((name,index)=>{
-    const twin=list.find(item=>fold(item.name)===fold(name)),waiting=twin&&context.waiting.find(proposal=>proposal.creates.includes(twin.id));
+    const twin=what==='service'?namesake(name,list):list.find(item=>fold(item.name)===fold(name)),waiting=twin&&context.waiting.find(proposal=>proposal.creates.includes(twin.id));
     return twin?['There is already a '+what+' called '+quoted(twin.name)+
         (waiting?' in proposal #'+waiting.number+', which waits for you':twin.active?'':', which is switched off')+'.']
       :names.slice(0,index).some(other=>fold(other)===fold(name))?['Two of these are called '+quoted(name)+'.']:[];
@@ -663,8 +702,8 @@ export const catalog:AreaModule={
 
     defineTool({
       name:'propose_new_services',area:'catalog',access:'propose',available:canPropose,
-      description:'Proposes 1 to 10 new services with prices, extras and questions on one card. Give only what the owner said, and ask first for a price or '+
-        'duration that is missing. How a service is booked follows from the business. Rentals and tours without a unit (propose_new_units) are added switched off. '+
+      description:'Proposes 1 to 10 new services with prices, extras and questions on one card, also a copy of one. Give only what the owner said, and ask first for a price or '+
+        'duration that is missing. What is there already is changed with propose_service_changes, never added again. How a service is booked follows from the business. Rentals and tours without a unit (propose_new_units) are added switched off. '+
         'While the cars or items of a rental are not known, wait with the service, its rules and its form, or you write all three twice. '+
         'Cleaning, junk removal and detailing services share one crew or bay, which is created on the same card if there is none.',
       input:z.strictObject({
@@ -678,7 +717,8 @@ export const catalog:AreaModule={
       async run(input,context){
         const current=await context.planned.inventory(),type=current.businessType,names=input.services.map(item=>line(item.name));
         const answers=context.planned.has('snapshot')?(await context.planned.snapshot()).answers:{},people=answers.capacityModel==='Technicians';
-        askFor(input.services.map((item,index)=>({name:names[index]!,lacks:lacksOf(item,current,type==='AUTO_DETAILING'&&answers.serviceMode==='Mobile')})));
+        onlyOnce(context,input.services,current);
+        askFor(input.services.map((item,index)=>({name:names[index]!,lacks:item.copy_of?[]:lacksOf(item,current,type==='AUTO_DETAILING'&&answers.serviceMode==='Mobile')})));
         const drafts=input.services.map(item=>draftService(item,current)),steps:StepDraft[]=[],next:string[]=[];
         const consequences=await timeZone(context),warnings=sameNames(context,'service',names,current.services);
 
@@ -717,11 +757,16 @@ export const catalog:AreaModule={
             'leave out unit_id and category_id for now, so that it is added switched off, and propose it again with the same ref once the units are there.');
           if(wrong)refuse(name+': '+wrong);
           if(wish.active&&problem)refuse(name+' cannot be switched on yet. '+problem+' Leave out `active` to add it switched off.');
-          item.active=wish.active??!problem;
+          const source=wish.copy_of?current.services.find(service=>service.id===wish.copy_of):undefined;
+          item.active=wish.active??(!problem&&source?.active!==false);
           if(item.mode==='RESERVATION_GROUP')consequences.push(name+' is only an outline for yourself. Customers neither see it nor book it.');
           else if(!item.active)consequences.push(name+(problem&&wish.active===undefined?' stays switched off for now. '+problem
             :' is switched off. Customers neither see it nor book it until it is switched on.'));
-          if(item.rental&&!wish.rental!.maximum)consequences.push('You gave no longest rental for '+name+', so it is '+longest(item)+'.');
+          if(source){
+            consequences.push(name+' is a copy of '+quoted(source.name)+'. '+quoted(source.name)+' stays as it is.');
+            next.push('The hours, booking rules, form and pictures of '+quoted(source.name)+' do not come along: read them with get_schedule and get_booking_form, and propose the same for '+name+'.');
+          }
+          if(item.rental&&wish.rental&&!wish.rental.maximum)consequences.push('You gave no longest rental for '+name+', so it is '+longest(item)+'.');
           steps.push(creation(context,'inventory.service',item));
         });
         const on=drafts.filter(item=>item.active),tight=drafts.filter(item=>item.rental&&![item,...unitsOf(ready,item)].some(one=>one.turnaroundMinutes));
@@ -741,7 +786,7 @@ export const catalog:AreaModule={
         if(free.length)next.push('Offer to let '+listed(free)+use(loose[0]!));
         await checkWords(context,steps);
         return {kind:'proposal',...(next.length?{next:next.join(' ')}:{}),draft:{
-          area:'catalog',title:drafts.length===1?'Add the service '+quoted(names[0]!):'Add '+drafts.length+' services',risk:'low',
+          area:'catalog',title:drafts.length===1?'Add the service '+quoted(names[0]!)+(input.services[0]!.copy_of?' as a copy':''):'Add '+drafts.length+' services',risk:'low',
           steps,consequences:[...consequences,...addressRules(drafts)],
           warnings:[...warnings,...freeOnes(drafts),...soldTwice(after,new Set(steps.map(step=>step.id!)))],
         }};

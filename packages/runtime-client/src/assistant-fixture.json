@@ -218,6 +218,24 @@
     }
    },
    {
+    "type": "activity",
+    "turnId": "f0000000-0000-4000-8000-000000000001",
+    "activity": {
+     "id": "demo_2_1",
+     "label": "Looking at services and units",
+     "state": "running"
+    }
+   },
+   {
+    "type": "activity",
+    "turnId": "f0000000-0000-4000-8000-000000000001",
+    "activity": {
+     "id": "demo_2_1",
+     "label": "Looking at services and units",
+     "state": "done"
+    }
+   },
+   {
     "type": "text",
     "turnId": "f0000000-0000-4000-8000-000000000001",
     "delta": "\n\nFirst what you offer, then the hours and the booking form."
@@ -873,6 +891,11 @@
       {
        "id": "demo_2_0",
        "label": "Looking up the business",
+       "state": "done"
+      },
+      {
+       "id": "demo_2_1",
+       "label": "Looking at services and units",
        "state": "done"
       },
       {
@@ -2305,6 +2328,11 @@
        {
         "id": "demo_2_0",
         "label": "Looking up the business",
+        "state": "done"
+       },
+       {
+        "id": "demo_2_1",
+        "label": "Looking at services and units",
         "state": "done"
        },
        {

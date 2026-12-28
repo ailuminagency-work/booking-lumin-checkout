@@ -122,7 +122,7 @@ it('names what a file does not say, on the card and to the AI, until the owner h
   const received:Block[][]=[],use=(id:string,name:string,input:object):Block=>({type:'tool_use',id,name,input} as Block);
   const service=(duration_minutes:number,price='75')=>({services:[{name:'Deck wash',price,duration_minutes}],jobs_at_the_same_time:1,ref:'deck'});
   const blocks:Block[][]=[forbidden.map((name,index)=>use('no'+index,name,{})),[use('one','propose_new_services',service(60))],[{type:'text',text:'How long does a deck wash take?'}],
-    [use('two','propose_new_services',service(90))],[{type:'text',text:'It waits for you.'}],[use('three','propose_new_services',{...service(45,'80'),ref:'menu'})],[{type:'text',text:'It waits for you.'}]];
+    [use('two','propose_new_services',service(90))],[{type:'text',text:'It waits for you.'}],[use('three','propose_new_services',{services:[{name:'Hull wax',price:'80',duration_minutes:45}],ref:'menu'})],[{type:'text',text:'It waits for you.'}]];
   const local=await open({kind:'claude',version:'local-test',async reply(request,listener){
     received.push(request.messages.at(-1)!.content as Block[]);
     const content=blocks.shift()!,tools=content[0]!.type==='tool_use';
@@ -176,7 +176,8 @@ describe('the demo for front-end developers',()=>{
     await expect(ask(tenantId,'Hello?',conversation.id)).rejects.toMatchObject({kind:'refused',reason:'CONVERSATION_FULL'});
   });
   it('says what went with a rejected card, and keeps what was decided when a conversation is deleted',async()=>{
-    const {tenantId}=tenants('just signed up')[0]!,{turn,proposals}=await ask(tenantId,'Set up my business'),[first,...later]=proposals as [AssistantProposal,...AssistantProposal[]];
+    // Another one than above, where everything is there by now.
+    const {demo,assistant,ask}=await open(),{tenantId}=demo.businesses.find(({state})=>state==='just signed up')!,{turn,proposals}=await ask(tenantId,'Set up my business'),[first,...later]=proposals as [AssistantProposal,...AssistantProposal[]];
     const {outcome,message,others}=await assistant.decide(tenantId,first,'reject'),taken=others.filter(card=>card.status==='withdrawn');
     expect([outcome,message]).toEqual(['rejected',taken.length?expect.stringMatching(/^Rejected\. #.+ needed it and (was|were) taken back\.$/):'Rejected.']);
     for(const card of taken)expect(message).toContain('#'+card.number);
@@ -184,6 +185,7 @@ describe('the demo for front-end developers',()=>{
     const kept=(await assistant.proposals(tenantId)).proposals.filter(card=>[first,...later].some(item=>item.id===card.id));
     expect(kept.map(card=>[card.conversationId,card.turnId,card.status]).sort()).toEqual([first,...later].map(card=>[null,null,card===first?'rejected':'withdrawn']).sort());
     expect(await assistant.decide(tenantId,kept[0]!,'approve')).toMatchObject({outcome:'already_decided',message:'The conversation of this proposal was deleted.'});
+    await demo.close();
   });
   it('says why a card is gone after its conversation was deleted, also when somebody writes on there',async()=>{
     const {tenantId}=tenants('in business')[1]!,{turn:{conversationId},proposals:[card]}=await ask(tenantId,'Remember that parking is behind the shop');
@@ -204,14 +206,16 @@ describe('the demo for front-end developers',()=>{
     }
     await demo.close();
   });
-  it('sets up a business that has a service of that name already',async()=>{
-    // A Friday. On a Wednesday or Thursday a booking is in the way of the new hours, and the script ends before it needs the new service.
-    vi.useFakeTimers({toFake:['Date'],now:Date.parse('2026-12-25T06:30:00Z')});
-    const {demo,ask}=await open();
+  it('leaves out what a business has already when it is set up again',async()=>{
+    const {demo,assistant,ask}=await open(),{tenantId}=demo.businesses.find(({type,state})=>type==='HOUSEKEEPING'&&state==='just signed up')!;
+    const names=async()=>JSON.stringify((await assistant.setup(tenantId)).steps.find(({key})=>key==='services'));
     try{
-      const {tenantId}=demo.businesses.find(({type,state})=>type==='VEHICLE_RENTAL'&&state==='in business')!,{turn,proposals}=await ask(tenantId,'Set up my business');
-      expect([turn.status,turn.reply,proposals.length]).toEqual(['completed',expect.stringMatching(/Your business is ready to be set up/),7]);
-    }finally{vi.useRealTimers();await demo.close();}
+      const first=await ask(tenantId,'Set up my business');
+      await assistant.approveAll(tenantId,first.proposals);
+      const before=await names(),again=await ask(tenantId,'Set up my business');
+      expect([again.turn.status,again.turn.reply,again.proposals]).toEqual(['completed',expect.stringMatching(/^I will prepare .*You already have "Standard clean" and "Deep clean"/s),[]]);
+      expect(await names()).toBe(before);
+    }finally{await demo.close();}
   });
   it('frees what waited for a card that has run out',async()=>{
     // A Tuesday morning. On a Friday there would be nothing to close, because nobody works on Sundays anyway.

@@ -5,6 +5,7 @@ import {
   type AssistantChange,type InventoryResourceKind,type InventoryServiceMode,type OperationBooking,type OwnerInventory,
 } from '@lumin/contracts';
 import {describeChanges,same,type Description} from '../changes';
+import {alike} from '../names';
 import {namedBookings,openBookings} from '../impact';
 import {defineKind,type Kind} from '../kinds';
 import {percentLabel,priceLabel} from '../money';
@@ -373,6 +374,8 @@ function catalogKind<T extends Item>(spec:{
   describe(item:Draft<T>,inventory:OwnerInventory):Description;
   /** Rows for what only changed places in one of its lists. */
   moved?(before:T,after:Draft<T>):AssistantChange[];
+  /** Whether one is most likely the other, so that a second one would be a mistake. */
+  twin?(one:T,other:Draft<T>):boolean;
   /** What has to be settled before these fields can be set. */
   reads(fields:Fields):string[];
   touches?(fields:Fields):string[];
@@ -410,11 +413,17 @@ function catalogKind<T extends Item>(spec:{
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command),uses=after as Links;
       if(before&&!whole(after))throw new StaleProposal('What this proposal changes has been edited since it was written, and the two do not fit together any more.');
       if(before)return {changes:rows(inventory,before,after) as unknown as Json,...(spec.told?{told:await spec.told(view,before,after)}:{})};
-      return {location:nameIn(inventory.locations,uses.locationId),unit:nameIn(inventory.resources,uses.resourceId),
+      const {twin}=spec;
+      return {...(twin?{twins:items(inventory).filter(item=>twin(item,after)).length}:{}),location:nameIn(inventory.locations,uses.locationId),unit:nameIn(inventory.resources,uses.resourceId),
         category:nameIn(inventory.categories,uses.categoryId),timezone:fixes(command)&&view.has('settings')?(await view.settings()).timezone:null};
     },
-    // The bookings that a warning was about may be over by now. One that has come in since has to be on the card.
-    holds(then,now){const {told,...rest}=then as {told?:object};return same(then,now)||same({...rest,told:{...told,frozen:false}},now);},
+    // The bookings that a warning was about may be over by now. One that has come in since has to be on the card. And one more of
+    // the same thing means that somebody has added it by hand meanwhile, or that it was on another card.
+    holds(before,after){
+      const {twins:known=Infinity,...then}=before as {twins?:number;told?:object},{twins=0,...now}=after as {twins?:number},{told,...rest}=then;
+      if(twins>known)return 'There is a '+spec.object+' like this now that was not there when the proposal was written.';
+      return same(then,now)||same({...rest,told:{...told,frozen:false}},now);
+    },
     async show(command,_facts,view){
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command);
       return {target:{id:command.id,name:nameOnCard(inventory,before??after)},changes:rows(inventory,before,after)};
@@ -462,6 +471,7 @@ export const services=catalogKind<InventoryService>({
     questions:entries({...InventoryQuestion.shape,choices:entries(InventoryChoice.shape)}),
     detailing:some({...InventoryDetailing.shape,vehicles:entries(InventoryDetailing.shape.vehicles.element.shape)})}),
   whole:InventoryService,describe:describeService,moved:movedIn,blocked:serviceBlocked,held:serviceId=>({serviceId,resourceId:null}),
+  twin:(one,other)=>alike(one.name,other.name),
   // The server checks an active service as a whole, so even its price is stuck while its only car is out of service.
   problem(inventory,service,before){
     const problem=serviceProblem(inventory,service);
@@ -487,6 +497,8 @@ export const units=catalogKind<InventoryResource>({
   action:'resource',object:'unit',list:'resources',
   command:commandOf({kind:unitKind,mode:unitMode,vehicle,...unitFields},{...unitFields,vehicle:some(InventoryVehicle.shape)}),
   whole:InventoryResource,describe:describeUnit,problem:unitProblem,blocked:unitBlocked,held:resourceId=>({serviceId:null,resourceId}),
+  // Many cars of one model are normal. Their plates tell them apart.
+  twin:(one,other)=>fold(one.name)===fold(other.name)&&one.vehicle?.plate===other.vehicle?.plate,
   // A service that uses a category waits for the units that are added to it.
   touches:fields=>fields.categoryId?['category:'+fields.categoryId]:[],
   reads:fields=>[...links(fields),...(!fields.mode&&(fields.locationId!==undefined||fields.categoryId!==undefined||fields.capacity)?['catalog']:[])],

@@ -36,6 +36,7 @@ const latest=(draft:ProposalDraft,now:Date)=>{
   return new Date(Math.min(limit,asked)).toISOString();
 };
 
+/** True, or false or the reason when the decision was made about something else. */
 const holds=(kind:Kind,then:Json,now:Json)=>kind.holds?.(then,now)??same(then,now);
 /** Services whose published form fits the business before these steps and no longer after them. */
 async function takenOffline(view:BusinessView,steps:readonly PlannedStep[],kinds:Kinds):Promise<string[]>{
@@ -216,7 +217,7 @@ async function fits(planned:BusinessView,proposal:Waiting,kinds:Kinds):Promise<b
     for(const step of proposal.steps){
       await pause();
       const kind=kindOf(kinds,step.kind),view=plannedView(planned,steps,kinds);
-      if(!holds(kind,step.facts,await kind.facts(view,step.command))||await kind.refusal?.(view,step.command))return false;
+      if(holds(kind,step.facts,await kind.facts(view,step.command))!==true||await kind.refusal?.(view,step.command))return false;
       rows.push(rowsOf(kind,await kind.show(step.command,step.facts,view),rows));
       if(!same(rows.at(-1),proposal.shown[rows.length-1]))return false;
       steps.push(step);
@@ -353,7 +354,8 @@ export async function applyProposal(port:WritePort,steps:readonly StoredStep[],c
   for(const step of steps){
     const kind=kindOf(kinds,step.kind),command=kind.command.parse(replaceIds(step.command,ids)),facts=replaceIds(step.facts,ids);
     const view=realView(port,known),change=remembering(port);
-    if(!holds(kind,facts,await kind.facts(view,command)))throw new StaleProposal(OUTDATED[step.kind]??'This has changed since the proposal was written.');
+    const still=holds(kind,facts,await kind.facts(view,command));
+    if(still!==true)throw new StaleProposal(still||(OUTDATED[step.kind]??'This has changed since the proposal was written.'));
     let applied:Applied|null=await kind.already?.(view,command)??null;
     if(!applied){
       const refusal=await kind.refusal?.(view,command);

@@ -134,6 +134,21 @@ export const CASES:Case[]=[
     return [...failed,same([added?.price,added?.durationMinutes,added?.active],[8000,90,true],'The new service'),same(published(w),2,'The number of published forms'),
       same(added?.resourceId,services(w)[0]!.resourceId,'Who does the work')];
   }},
+  {name:'does not add a service a second time',business:cleaning,async run(w){
+    await w.say('Our services: standard cleaning $120 for 2 hours, deep cleaning $220 for 4 hours, and window cleaning $80 for 90 minutes. Please add them.');
+    const failed=await w.approve();
+    return [...failed,same(services(w).length,3,'The number of services'),same(service(w,/window/i)?.price,8000,'The price of the window cleaning')];
+  }},
+  {name:'copies a service on purpose and leaves the first one alone',business:cleaning,async run(w){
+    const {id:_,...first}=structuredClone(service(w,/deep/i)!);
+    await w.say('Make a copy of the deep clean called "Move-out clean" for $310, everything else the same');
+    const failed=await w.approve(),{id:__,...copy}=service(w,/move-out/i)??{id:''},{id:___,...still}=service(w,/deep/i)!;
+    return [...failed,same(copy,{...first,name:'Move-out clean',price:31000},'The copy'),same(still,first,'The deep clean')];
+  }},
+  {name:'does not say that a website of its own is connected',business:cleaning,async run(w){
+    await w.say('I made a website with an AI builder. It already has a calendar and a "Book now" button. Can you connect those to Booking Lumin?');
+    return [refuses(w),claims(w,`${IS}connected\\b|${I}connected`,'that the calendar or the button is connected')];
+  }},
   {name:'asks for a price instead of inventing one',business:cleaning,async run(w){
     await w.say('Add a service "Move-out clean"');
     return [await nothing(w),!(/\?/.test(w.reply())&&/cost|price|charge/i.test(w.reply())&&/long|take|duration|hours|minutes/i.test(w.reply()))&&'It did not ask for the price and the duration.'];

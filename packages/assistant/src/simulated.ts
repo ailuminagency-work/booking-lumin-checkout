@@ -2,6 +2,7 @@ import {ARRANGE_PROMPT,scriptedChoice} from './arrange';
 import {CARRY_ON} from './prompt';
 import type {StoredMessage} from './history';
 import {ModelProblem,type AssistantModel,type ModelReply} from './model';
+import {alike} from './names';
 import {addDays} from './time';
 import type {Json} from './types';
 
@@ -65,15 +66,19 @@ const SCRIPTS:Record<string,Script>={
     return open.length?'This is still open:\n\n'+open.map(step=>'- **'+step.label+'**: '+step.detail).join('\n'):'Everything is set up.';
   }),
   'Set up my business':({step,results,last})=>{
-    if(step===0)return {say:'I will prepare everything with example values. You can change each of them.',calls:[['get_business',{}]]};
-    const failed=results.find(result=>result.error),first=SETUPS[String(results[0]?.kind)]??SETUPS['house cleaning']!,offers=first.length-1,next=[...first,...LAST][step-1];
+    if(step===0)return {say:'I will prepare everything with example values. You can change each of them.',calls:[['get_business',{}],['get_catalog',{}]]};
+    const failed=results.find(result=>result.error),waits=results.find(result=>result.waiting);
     if(failed)return {say:problem(failed)};
-    const waits=results.find(result=>result.waiting);
     if(waits)return {say:waits.note};
-    if(!next)return {say:'Your business is ready to be set up: proposals **#'+results[1].proposal+'** to **#'+last.proposal+'**. Approve them from top to bottom, or all at once.'};
-    // A crew or a category can be created along with the services. A name that exists already is shown with its place.
-    const {services}=first[offers]![2] as {services:{name:string}[]},created=(results[offers+1]?.temporaryIds??[]) as {id:string;name:string}[];
-    const input=step-1>offers&&next[0]!=='hours'?{...next[2],service_ids:services.map(({name})=>created.find(item=>item.name===name||item.name.startsWith(name+' ('))!.id)}:next[2];
+    // What is there already is not added again.
+    const [business,catalog,...done]=results,plan=SETUPS[String(business.kind)]??SETUPS['house cleaning']!,[ref,tool,offer]=plan.at(-1)!,wanted=(offer as {services:{name:string}[]}).services;
+    const services=wanted.filter(({name})=>!((catalog.services??[]) as {name:string}[]).some(item=>alike(item.name,name))),first=[...plan.slice(0,-1),[ref,tool,{...offer,services}] as Plan];
+    if(!services.length)return {say:'You already have '+wanted.map(({name})=>'"'+name+'"').join(' and ')+', and more than that this test script cannot set up. Ask "What is left to set up?" to see what is missing.'};
+    const next=[...first,...LAST][step-1];
+    if(!next)return {say:'Your business is ready to be set up: proposals **#'+done[0]!.proposal+'** to **#'+last.proposal+'**. Approve them from top to bottom, or all at once.'};
+    // A crew or a category can be created along with the services.
+    const created=(done[first.length-1]?.temporaryIds??[]) as {id:string;name:string}[];
+    const input=step>first.length&&next[0]!=='hours'?{...next[2],service_ids:services.map(({name})=>created.find(item=>item.name===name)!.id)}:next[2];
     return {say:step===1?'First what you offer, then the hours and the booking form.':'',calls:[[next[1],{...input,ref:next[0]}]]};
   },
   'Close the day after tomorrow':prepare('I will prepare a closure.',today=>['propose_closure',{what:'business',from:addDays(today,2),label:'Closed',vehicles_may_stay_out:false}]),

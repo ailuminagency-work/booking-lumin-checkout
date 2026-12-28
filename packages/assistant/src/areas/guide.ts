@@ -93,7 +93,7 @@ They change nothing that exists, and you cannot change them.`,
 You can add and change locations (propose_location). In the Portal: "Settings", "Locations", "Add location" or "Edit location".
 Rentals need one, because customers pick up and return there. For everything else it is optional.
 Cleaning, junk removal and mobile work do not need one.
-A service has one location. If the same service is offered in two places, create it twice.
+A service has one location. For the same service in a second place, propose a copy of it with the place in its name.
 A service with a location only uses units that belong to the same location.
 On the form and in messages customers see the name of a location, never its address.
 If they have to find the place, put what they need into the name, such as the street, or into a note on the form.
@@ -106,24 +106,24 @@ A location has no opening hours of its own. Set them for the business, the servi
   services_and_prices:{
     title:'Services: kinds, prices, tax, duration, and what can change while bookings exist',
     portal:['Services','Add service','Open details','Edit','Deactivate'],
-    text:`A service is something customers can book. You can create and change services (propose_new_services, propose_service_changes).
-In the Portal: "Services", "Add service". To change one: "Open details", "Edit".
+    text:`A service is something customers can book. You can create, copy and change services (propose_new_services, propose_service_changes).
+In the Portal: "Services", "Add service". To change one: "Open details", "Edit". Only you can copy one.
 The kinds are appointments (detailing, cleaning, junk removal), detailing packages, rentals (vehicles, equipment, events, tours),
 and shared or private trips (tours).
 The price is for one job, for one period of a rental such as a day, for one guest of a shared trip, or for a whole private trip.
 Extras and answers can add to it. Tax is a percentage on top. Only rentals can have a deposit. A price of 0 cannot be booked.
-The duration is fixed, from 5 minutes to 24 hours, for shared and private trips up to 7 days. Different durations are different services.
+The duration is fixed, from 5 minutes to 24 hours, for shared and private trips up to 7 days. Another duration is another service.
 Customers do not see the description on the booking form. What they must know belongs in the name or a note on the form.
-A change keeps the service with its form, its pictures and its bookings. So never create it again just to change it.
+A change keeps the service with its form, its pictures and its bookings. Never create it again just to change it.
 Services cannot be deleted, only switched off ("Deactivate").
 While bookings are still to come:
 - Price, name, description, tax, extras and questions can change. Existing bookings keep what was agreed.
   But if their price or a name on their bill would now be different, they can no longer be moved, only cancelled.
 - Duration, unit, location, guest limit, vehicle types and switching off are refused until those bookings are over or cancelled.
-  Or create a new service and switch the old one off later.
+  Or propose a copy and switch the old one off later.
 While a customer is booking a service, changes to it are refused for about ten minutes.
-A change takes the published form offline. The same proposal publishes it again by itself.
-Not possible: other prices for a season, a weekday or a longer stay. Create a second service for that.`,
+A change takes the published form offline. The same proposal publishes it again.
+Not possible: other prices for a season, a weekday or a longer stay. Propose a copy with that price.`,
   },
   extras_and_questions:{
     title:'Extras, and questions whose answers change the price',
@@ -165,7 +165,7 @@ The work is done mobile, in the shop or both. With both, the customer chooses.
 Mobile work needs a service area and can have one surcharge. It is the same for every distance.
 The address a customer enters has to end with exactly the words of the service area. The form tells them so.
 With the area Miami, the address 12 Main Street, Miami is accepted, but 12 Main Street, Miami, FL 33101 is refused.
-So keep the area short and write it the way customers write it. For a second area create a second package.
+So keep the area short and write it the way customers write it. For a second area propose a copy of the package.
 Bays, technicians and crews are units. Link every package to them, or the same bay can be booked twice, see the topic crews.
 Travel time belongs to the booking limits, see the topic booking_limits.
 A plain appointment is simpler: one price, no vehicle types and no question for the address.
@@ -359,18 +359,19 @@ It needs a service with the price 0, no tax, no extras and at least one question
     title:'Putting the booking form on a website: address, look, code, and who has to do what',
     portal:['Booking Journey','Website & installation','Copy preview code','Copy test booking code','Import Framer style'],
     text:`The form is shown on the owner's website. Each service is connected to one address. There is no booking page without a website.
+Only this form is connected. You cannot connect buttons, calendars, prices or cards that the page already has.
 1. Publish the booking form.
-2. Set the address and the look, and connect (propose_website). read_website, if you have it, shows its colours and fonts.
-3. The owner copies the code and puts it on the page where the form belongs. You cannot do this.
-   In the Portal: "Booking Journey", choose the service, "Website & installation", "Copy preview code". The button is there after the first publication.
+2. Set the address and the look, and connect (propose_website). read_website, if you have it, shows its look.
+3. The owner copies the code and puts it on the page. You cannot do this.
+   In the Portal: "Booking Journey", choose the service, "Website & installation", "Copy preview code".
 4. Booking Lumin support has to enable the address. Until then the form does not load there. You know no contact there, so do not invent one.
 The address starts with https:// and has no path. It has to match exactly: www.example.com and example.com are two addresses.
 Facebook, Instagram, Linktree or Google pages cannot show it: nobody can add code there.
-On Framer the code goes into an embed. "Import Framer style" brings colours and fonts from a file, never parts of the page.
-New code is needed after every new or restored version and after a new address, not for new colours and fonts.
-Several services can be on one website. Each has its own code, used once.
+On Framer the code goes into an embed. "Import Framer style" only brings colours and fonts from a file.
+New code is needed after every new or restored version and a new address, not for new colours and fonts.
+Several services can be on one website, each with its own code, used once.
 To hide the form, the owner removes the code. A website cannot be disconnected.
-Equipment rental, event rental and some others cannot be booked there, see the topic nobody_can_book. ${WAY_OUT}
+Equipment and event rental and some others cannot be booked there, see the topic nobody_can_book. ${WAY_OUT}
 Today the code shows a preview. Support can allow a connection for quote requests and test bookings with simulated payments.
 Then "Copy test booking code" appears. Every new connection has to be allowed again.`,
   },
@@ -632,7 +633,7 @@ Languages:
 - The Portal is in English.
 - Booking form: the names of services, extras and answers, the wording of every step and added questions can be in any language.
   Buttons, hints, error messages and dates stay in English.
-- A service has one form in one language. For a second language create the service again with its own form and link both to the same units,
+- A service has one form in one language. For a second language propose a copy of the service with its own form. Both use the same units,
   or the time is sold twice.
 - Messages: English, Spanish, Portuguese, French, German, Dutch or Italian. Date and time follow the language.
   The language of the business counts, unless you choose another one for a message, see the topic business_details.

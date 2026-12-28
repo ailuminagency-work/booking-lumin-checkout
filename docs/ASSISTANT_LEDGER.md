@@ -18,14 +18,14 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-00 | P0 | Recovery and reconciliation | PASS | KEEP |
 | AI-01 | P0 | Platform knowledge | PASS | FIX |
 | AI-02 | P0 | Assistant on every page | PASS | EXTEND |
-| AI-03 | P1 | Business operations | NOT STARTED | KEEP, gaps EXTEND |
+| AI-03 | P1 | Business operations | PASS | KEEP, gaps EXTEND |
 | AI-04 | P1 | Media | PASS | EXTEND |
 | AI-05 | P1 | Documents and images | PASS | EXTEND |
 | AI-06 | P0/P1 | Booking Journey suggestions | PASS | EXTEND |
 | AI-07 | P1 | Booking Form V5 | PASS | EXTEND |
 | AI-08 | P1 | Travel and packages | PASS | FIX, EXTEND |
 | AI-09 | P1 | Capability registry | PASS | EXTEND |
-| AI-10 | P1 | Website connection | NOT STARTED | KEEP |
+| AI-10 | P1 | Website connection | PASS | KEEP |
 | AI-11 | P0 | Provider readiness | NOT STARTED | KEEP |
 | AI-12 | P1 | Payments, communications, documents | NOT STARTED | KEEP |
 | AI-13 | P0 | Security and reliability | NOT STARTED | KEEP, new parts to check |
@@ -185,4 +185,36 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test commands:** `npm test --workspace=@lumin/portal -- document-text catalog-files AssistantFiles ConnectedAssistant`, `npm test --workspace=@lumin/assistant -- reference guide`, `npm test --workspace=@lumin/api -- assistant-demo`, `scripts/assistant-acceptance.mts … files`.
 - **Test results:** offline: assistant 1,481, API 3,220 (all of it), workflow 427, contracts 654, client 57, Portal 2,562 (all of it), all pass, types clean. Simulated: 20 of 20 in a browser. There a PDF printed by the browser, a Word file and a list of 76 rows become services in the database, with a failing provider and a reload in between, and every row is there once. A script stands in for the AI, but it only gets what the browser has read. The run in the browser found that the PDF library sends messages of its own inside a worker, which no offline test could show.
 - **Known limitation:** the check knows English number words and the units of time of seven languages, so it can name something that the file says in another way. How well a real model reads a list is unknown until one is connected (AI-11).
+- **Git revision:** `0a2355e`.
 - **Next exact action:** AI-03.
+
+## AI-03 Business operations
+
+- **Status:** PASS
+- **Existing implementation:** tools of their own for creating, changing, switching on and off, prices, extras, questions, units, hours and rules; `lacksOf` asks for what is missing instead of inventing it; a change is stored as the changed fields of one id; the approval runs in one transaction, reads the facts again, is applied at most once, and its receipt comes from what the database returns.
+- **Verified gap:**
+  1. A service with the name of an existing one was only a warning on the card. A list that was sent twice, or "deep cleaning" next to "Deep clean", would have become a second service after one press.
+  2. A service that somebody added by hand while the card waited was added again.
+  3. There was no way to copy a service on purpose. The guide only said "create it twice".
+  4. The script of the test mode proposed its example services again for a business that has them.
+- **Files modified:** `packages/assistant/src/names.ts` (new: when two names mean the same), `areas/catalog.ts` (`onlyOnce`, `copyOf`, inputs `copy_of` and `same_name_on_purpose`), `areas/catalog-core.ts` (`twins`), `kinds.ts` and `plan.ts` (an outdated card can say why), `areas/guide.ts`, `simulated.ts`; `apps/api/src/assistant.integration.ts`; `scripts/assistant-scenarios.mts` (new).
+- **Files inspected:** `apps/api/src/assistant-approvals.ts`, `owner-inventory.ts`, `assistant-port.ts`, the pages for services in the Portal (no copy function there).
+- **Dependencies:** none. No migration, no new route, no new kind of change.
+- **Acceptance:** the eight operations of the directive are told apart; an edit keeps the id and everything that was not meant; no second service after a repeated request, a repeated or parallel approval, a similar name, an existing record or a service made by hand meanwhile; numbers, sizes and directions ("Office 1" and "Office 2", "Premium" and "Premium+", "Miami to Key West" and back) stay different services; a copy has everything of the original except what the owner wants different.
+- **Test commands:** `npm test --workspace=@lumin/assistant -- names catalog corrections guide`, `npm test --workspace=@lumin/api`, `apps/api/src/assistant.integration.ts` and `assistant-port.integration.ts` on a disposable PostgreSQL, `scripts/assistant-acceptance.mts … edit`.
+- **Test results:** offline: assistant 1,528, API 3,220 (all of it), workflow 427, contracts 654, client 57, Portal 2,562 (all of it), all pass, types clean. On a real PostgreSQL 16 with all migrations: all seven kinds of business pass, each with one approval pressed three times at once and a fourth time later (applied once, answered four times with the same service), a copy that equals its original, a service made by hand in between, and two changes of a price that leave tax, questions, hours, pictures and form as they were. Simulated in a browser: 4 of 4, including a double click on Approve and a reload.
+- **Known limitation:** a typing mistake or another ending is only recognised in Latin letters. In other scripts only the order of the words, capitals and punctuation may differ. Units may have equal names on purpose (two cars of one model), so there it stays a warning; plates are unique in the database.
+- **Next exact action:** AI-10.
+
+## AI-10 Website connection
+
+- **Status:** PASS
+- **Existing implementation:** `get_website` (address, look and state of every connection in words), `propose_website` (address, look, connection, through `createWebsiteApi`), `read_website` (one page of the owner through the existing discovery: public addresses only, pinned address, no forwarding, limits for size and time), the guide topics `website` and `website_status`. The installation and the version-bound form stay exactly as they were.
+- **Verified gap:** nowhere was it said that buttons, calendars and cards of a page that somebody else has designed are not connected. A model could have said the opposite.
+- **Files modified:** `packages/assistant/src/areas/guide.ts` and its test; a conversation for a real model with a wrong and a right answer in `apps/api/src/assistant-cases.ts` and its test.
+- **Files inspected:** `areas/forms.ts`, `apps/api/src/website-discovery.ts`, `website-adaptation.ts`, `assistant-port.ts`.
+- **Acceptance:** only pages that the owner has typed or saved are read, exactly as they are, without what follows a question mark; what comes back is a quote that the owner has to confirm, without links and without contacts of others, and the card says that it was written after reading a website; an order on a page has no effect; the code is put on the page by the owner; nothing claims a connection of other parts of a page.
+- **Test commands:** `npm test --workspace=@lumin/assistant -- forms guide`, `npm test --workspace=@lumin/api -- website assistant-cases`, `assistant.integration.ts` (connects a website for all seven kinds of business and answers its visitors).
+- **Test results:** offline: all pass. PostgreSQL: all pass. The installation on a page in a browser is part of scenario H (AI-15).
+- **Known limitation:** a website that forwards, is very large or is only built by scripts cannot be read. An owner of such a page types the details or uses a file (AI-05).
+- **Next exact action:** AI-11.

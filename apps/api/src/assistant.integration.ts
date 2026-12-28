@@ -246,6 +246,37 @@ const TYPES:BusinessType[]=['HOUSEKEEPING','JUNK_REMOVAL','AUTO_DETAILING','VEHI
 const only=process.env.ONLY?.split(','),done:{owner:Owner;serviceId:string;picture:string;reference:string|null}[]=[],arranged=new Map<string,ArrangementQuestion>();
 assert.deepEqual(only?.filter(name=>!TYPES.includes(name as BusinessType))??[],[],'every name in ONLY is a kind of business');
 /** A time the server offers for this booking on another day. */
+/** One service stays one, whatever is asked for or approved again, or done by hand meanwhile. A copy is a second one on purpose, and a change is none. */
+async function once(owner:Owner,serviceId:string){
+  const {inventory,calendar,journey,media}=ownerAreas(env,pool,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds}),stock=()=>inventory!.read(owner.actor,owner.tenant);
+  const list=async()=>(await stock()).services,find=async(name:string)=>(await list()).filter(item=>item.name===name),before=await list(),mine=before.find(({id})=>id===serviceId)!;
+  const decide=({id,digest}:AssistantProposal)=>service.decide(owner.actor,owner.tenant,{decision:'approve',proposalId:id,digest});
+  await use(owner,'propose_new_services',{services:[{name:mine.name.toUpperCase(),price:'1'}]},new RegExp('is already there with the id '+serviceId));
+  // Pressed three times at once and once more later, as after a lost connection.
+  const copy=(await use(owner,'propose_new_services',{services:[{name:'Evening '+mine.name,copy_of:serviceId,price:'123'}]})).card as AssistantProposal;
+  const answers=await Promise.all([decide(copy),decide(copy),decide(copy)]);
+  answers.push(await decide(copy));
+  assert.deepEqual(answers.map(({outcome})=>outcome).sort(),['already_decided','already_decided','already_decided','applied']);
+  const [second,...more]=await find('Evening '+mine.name),{id:made,...copied}=second!,{id:_mine,...source}=mine;
+  assert.deepEqual([more,copied],[[],{...source,name:'Evening '+mine.name,price:12300}]);
+  assert.ok(answers.every(({proposal})=>proposal.receipt!.objects.at(-1)!.id===made),'every answer names the one that was made');
+  await change(owner,'propose_service_changes',{changes:[{service_id:made,active:false}]});
+  assert.deepEqual((await list()).map(({id,active})=>[id,active]),[...before.map(({id,active})=>[id,active]),[made,false]]);
+  // By hand in the Portal, while the card waits.
+  const third=(await use(owner,'propose_new_services',{services:[{name:'Morning '+mine.name,copy_of:serviceId}]})).card as AssistantProposal;
+  await inventory!.write(owner.actor,owner.tenant,{action:'service',revision:(await stock()).revision,idempotencyKey:randomUUID(),service:{...copied,id:null,name:'morning '+mine.name,active:false}});
+  assert.deepEqual([(await decide(third)).outcome,(await find('Morning '+mine.name)).length],['stale',0]);
+  // A change keeps the service, and everything about it that was not meant.
+  const around=async()=>{
+    const [{schedules},{draft},{covers},{services}]=await Promise.all([calendar!.read(owner.actor,owner.tenant,null,1),journey!.read(owner.actor,owner.tenant,serviceId),media!.read(owner.actor,owner.tenant),
+      use(owner,'get_booking_form',{})]),form=services.find((item:{id:string})=>item.id===serviceId);
+    return {schedules:schedules.filter(item=>item.targetId===serviceId),draft,covers:covers!.filter(item=>item.serviceId===serviceId),online:[form.form,form.website]};
+  },was=await around();
+  for(const price of ['101',String(mine.price/100)]){
+    await change(owner,'propose_service_changes',{changes:[{service_id:serviceId,price}]});
+    assert.deepEqual([(await list()).find(({id})=>id===serviceId),await around()],[{...mine,price:Number(price)*100},was]);
+  }
+}
 async function freeTime(owner:Owner,booking:string,day:string){
   const times=await use(owner,'find_new_times',{booking,dates:[day]}),start=JSON.stringify(times).match(new RegExp(day+'T\\d{2}:\\d{2}'))?.[0];
   assert.ok(start,owner.type+' offers another day: '+JSON.stringify(times).slice(0,600));
@@ -293,6 +324,7 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
 
   const picture=await pictures(owner,serviceId);
   await look(owner,serviceId);
+  await once(owner,serviceId);
 
   // Customers, except where the product itself cannot take a booking on a website.
   // Their form can still collect requests.

@@ -253,6 +253,8 @@ it('tells apart what changes the look, the steps and the website',()=>{
   expect(PORTAL).toContain('Booking rules and existing published links stay unchanged.');
   expect(GUIDE.form_design.text).toContain('It changes no form that is published or on a website.');
   expect(GUIDE.booking_form.text).toContain('Saving, publishing and the website are three things.');
+  // Nothing on a page of the owner takes part in a booking, however much it looks like it.
+  expect(GUIDE.website.text).toContain('Only this form is connected. You cannot connect buttons, calendars, prices or cards that the page already has.');
   const everything=topics.map(item=>item.text).join('\n');
   // The page of this name used to be an old editor. Nobody may be sent away from it again.
   expect(everything).not.toMatch(/older editor(?! for confirmations)|not there, so always send/);
