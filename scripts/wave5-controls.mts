@@ -14,6 +14,9 @@ export function journeyControls(actions,page,owner,service){
     if(await field('Offering').inputValue()!==service.id)await field('Offering').selectOption(service.id);
     await page.waitForURL(url=>url.pathname==='/booking-journey'&&url.searchParams.get('service')===service.id);
     await tab('Journey Builder').waitFor();
+    // A first visit can land on the arrangement prompt before authoring.
+    const open=button('Open journey map');
+    if(await open.isVisible())await open.click();
   };
   const direct=async()=>{
     await page.goto(ownerOrigin+'/booking-journey?service='+service.id);

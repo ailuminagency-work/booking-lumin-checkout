@@ -62,7 +62,11 @@ export async function calendarStory(actions){
   assert.match(new URL(page.url()).pathname,/^\/(?:calendar|settings)\/availability$/);
   assert.match(await page.locator('main').innerText(),/America\/Aruba/);
   assert.equal((await api()).revision,0);
+  // The keyboard link leaves the pointer on the expanding navigation rail.
+  // Move it onto the page before measuring and after the viewport changes.
+  await page.mouse.move(335,150);
   await inspect('business-hours');
+  await page.mouse.move(335,150);
   await field('Monday').check();
   await field('Monday full day').check();
   assert.ok(await field('Schedule for').isDisabled());
@@ -192,6 +196,7 @@ export async function calendarStory(actions){
   await checkSlot(monday,'08:30',false);
   await checkSlot(monday,'09:00',true);
   faults.probe=true;
+  await page.mouse.move(335,150);
   await button('Check availability').click();
   await page.getByRole('heading',{name:'Could not verify',exact:true}).waitFor();
   assert.equal(faults.probe,false);
@@ -371,6 +376,7 @@ async function calendarViews(actions){
   const checkConsult=async available=>{
     await select('Check offering',consult.id);
     await fill('Start time',local(monday,'09:00'));
+    await page.mouse.move(335,150);
     await button('Check availability').click();
     await page.getByRole('heading',{name:available?'Available':'Not available',exact:true}).waitFor();
   };

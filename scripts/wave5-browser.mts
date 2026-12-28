@@ -200,6 +200,8 @@ export async function exerciseJourneys(fixture){
     await failurePage.getByRole('tab',{name:'Journey Builder',exact:true}).waitFor();
     await field('Offering',failurePage).selectOption(catalog.vehicle.id);
     await failurePage.waitForURL(url=>url.pathname==='/booking-journey'&&url.searchParams.get('service')===catalog.vehicle.id);
+    const reopen=button('Open journey map',failurePage);
+    if(await reopen.isVisible())await reopen.click();
     await failurePage.getByRole('region',{name:'Journey canvas'}).waitFor();
     await failurePage.getByRole('button',{name:'Test Journey',exact:true}).waitFor();
     assert.equal(await field('Offering',failurePage).inputValue(),catalog.vehicle.id);
