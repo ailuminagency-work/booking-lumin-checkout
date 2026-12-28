@@ -1,6 +1,7 @@
 import {useState,type FormEvent} from 'react';
 import {Link} from 'react-router-dom';
 import {CalendarSchedule,SchedulingPolicy,isTourDateClosure,tourDateLimits,type OwnerCalendar,type SaveOwnerCalendar,type TourDates} from '@lumin/contracts';
+import {useChosen} from './assistant-place';
 import {changeDay,instantLabel,toInstant,wallMinute} from './calendar-time';
 
 type Props={data:OwnerCalendar;save:(v:SaveOwnerCalendar)=>void;disabled:boolean;onEdit:()=>void;serviceId?:string};
@@ -45,7 +46,9 @@ export function CalendarScheduleEditor(props:Props){
   const [draft,setDraft]=useState<{revision:number;type:'hours'|'block'}>();
   const {data,disabled,onEdit,serviceId}=props;
   const editing=draft?.revision===data.revision?draft.type:undefined;
-  const locked=serviceId??target;
+  const locked=serviceId??target,scope=scopeOf(data,target);
+  // The assistant knows which one "this" is. In the page of a service the address says it.
+  useChosen(scope.scope==='service'?'service':'unit',serviceId?null:scope.targetId);
   function begin(type:'hours'|'block'){onEdit();setDraft({revision:data.revision,type});}
   function cancel(){onEdit();setDraft(undefined);}
   return <>

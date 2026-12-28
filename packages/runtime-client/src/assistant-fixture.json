@@ -1941,7 +1941,7 @@
     "look": true,
     "prepare": true,
     "state": "test",
-    "note": "Drafts and versions are saved. On a website it is a preview.",
+    "note": "Drafts and versions are saved. On a website only for tests.",
     "cannot": [
      "In the editor, \"Arrange with AI\" only groups the steps that exist.",
      "A form takes bookings or quote requests, not both.",
@@ -1976,7 +1976,7 @@
     "look": true,
     "prepare": true,
     "state": "test",
-    "note": "It shows a preview. Nobody can book with it yet.",
+    "note": "A preview, or test bookings where support has allowed them. Nobody can really book or pay.",
     "cannot": [
      "The code has to be put on the website by hand.",
      "The assistant does not change the website itself."

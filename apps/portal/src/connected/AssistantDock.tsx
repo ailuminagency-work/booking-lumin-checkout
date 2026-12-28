@@ -1,10 +1,10 @@
-import {lazy,Suspense,useEffect,useRef,useState,type RefObject} from 'react';
+import {lazy,Suspense,useEffect,useRef,useState,useSyncExternalStore,type RefObject} from 'react';
 import {useLocation,useNavigate} from 'react-router-dom';
 import type {AssistantPlace} from '@lumin/contracts';
 import type {AssistantClient} from '@lumin/runtime-client';
 import {PortalIcon} from '../components/icons';
 import {assistantDraftKey} from './assistant-draft';
-import {assistantPlace} from './assistant-place';
+import {assistantPlace,chosenRecord,watchChosen} from './assistant-place';
 import type {useAssistantAccess} from './useAssistantAccess';
 import './assistant-dock.css';
 
@@ -113,7 +113,7 @@ export function AssistantDock({assistant,tenant,actor,access,reloadPage}:{
       target?.focus({preventScroll:true});
     });
   }
-  const here=assistantPlace(pathname,search),waiting=access.data?.waitingProposals??0;
+  const here=assistantPlace(pathname,search,useSyncExternalStore(watchChosen,chosenRecord)),waiting=access.data?.waitingProposals??0;
   return <>
     {!page&&!open&&<button ref={launcher} type="button" className="assistant-launcher" aria-haspopup="dialog" onClick={()=>change(true)}
       aria-label={'Open Operator AI'+(waiting?', '+waiting+(waiting===1?' proposal waits':' proposals wait')+' for your decision':'')}>

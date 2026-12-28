@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PageHeader } from "../components/ui";
+import { useChosen } from "../connected/assistant-place";
 import { KitCard, KitIcon } from "./platform/kit";
 import "./platform/owner-pages.css";
 import "./asset-register.css";
@@ -79,6 +80,8 @@ function ImagePicker({label, disabled}: {label:string; disabled?:boolean}) {
 export function MediaAssets({assets, scope, change, services, loading, error, reload, usage}: Props) {
   const [search, setSearch] = useState("");
   const [manage, setManage] = useState("");
+  // The assistant knows which picture "this" is.
+  useChosen("picture", manage);
   const [deleting, setDeleting] = useState("");
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState("");

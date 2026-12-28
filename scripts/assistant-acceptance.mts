@@ -115,6 +115,19 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       await page.getByText('$95.00').first().waitFor();
       pass('The result links to the changed service, which shows the new price');
 
+      // What is chosen on a page without standing in its address.
+      const unit=(await catalog(tour)).resources[0]!;
+      await page.getByRole('link',{name:'Availability',exact:true}).first().click();
+      await page.getByLabel('Schedule for').selectOption(unit.id);
+      await root.getByText(/^Knows this page: .+, the open unit/).waitFor();
+      work.script.push(async request=>{heard=JSON.stringify(request.messages.at(-1));return say('It follows the hours of the business.') as any;});
+      await ask(root,'When is this open?','explain');
+      await root.getByText('It follows the hours of the business.').waitFor();
+      assert.ok(heard.includes('where one unit is open: '+unit.id)&&!heard.includes(unit.name),heard);
+      await page.getByLabel('Schedule for').selectOption('business');
+      await root.getByText(/^Knows this page: .+, the open unit/).waitFor({state:'detached'});
+      pass('On Availability the assistant learns which schedule is chosen, and forgets it with the choice');
+
       await page.reload();
       const again=panel(page);
       await again.getByText('Make it 95 dollars').waitFor();
@@ -174,6 +187,16 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       }
       assert.deepEqual([(await library()).covers,await form()],[[{serviceId:service.id,assetId:asset.id}],before]);
       pass('The approved cover is on the service, also after a reload, and the published booking form did not change');
+      await page.goto(built.portal+'/media');
+      await page.getByRole('button',{name:'Manage',exact:true}).first().click();
+      const beside=panel(page);
+      await beside.getByText(/^Knows this page: .+, the open picture/).waitFor();
+      heard.length=0;
+      work.script.push(then(use('list_pictures',{search:asset.id})),then(say('It is the cover of one service.')));
+      await ask(beside,'Where is this used?','explain');
+      await beside.getByText('It is the cover of one service.').waitFor();
+      assert.ok(heard[0]!.includes('where one picture is open: '+asset.id)&&heard[1]!.includes(service.name),'the open picture, by its id: '+heard[0]!.slice(-900));
+      pass('In the Media library the assistant learns which picture is open');
       await page.context().close();
     }
     /** A price list as PDF, Word and CSV becomes services. A script stands in for the AI, but it only gets what the browser has read from the files. */

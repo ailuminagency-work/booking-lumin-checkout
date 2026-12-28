@@ -101,7 +101,7 @@ export const CAPABILITIES:Readonly<Record<AssistantDomain,Capability>>={
   journey:{
     title:'Booking form: steps and publishing',path:'/booking-journey',looks:['get_booking_form'],prepares:['propose_booking_form','propose_earlier_form'],
     changes:['journey.save','journey.publish','journey.rollback'],through:JOURNEY,flags:JOURNEY_FLAGS,state:'test',
-    note:'Drafts and versions are saved. On a website it is a preview.',
+    note:'Drafts and versions are saved. On a website only for tests.',
     cannot:['In the editor, "Arrange with AI" only groups the steps that exist.','A form takes bookings or quote requests, not both.','Publishing cannot be taken back, only replaced.'],
     recovery:AGAIN,ask:['Show all choices on one card.','Let customers ask for a quote instead of booking.'],
   },
@@ -115,7 +115,7 @@ export const CAPABILITIES:Readonly<Record<AssistantDomain,Capability>>={
   website:{
     title:'Booking form on the website',path:'/booking-journey',looks:['get_website','read_website'],prepares:['propose_website'],
     changes:['website.profile','website.install'],through:['createWebsiteApi'],flags:[...JOURNEY_FLAGS,'WEBSITE_ADAPTATION'],state:'test',
-    note:'It shows a preview. Nobody can book with it yet.',
+    note:'A preview, or test bookings where support has allowed them. Nobody can really book or pay.',
     cannot:['The code has to be put on the website by hand.','The assistant does not change the website itself.'],
     recovery:AGAIN,ask:['How do I put the form on my website?','Why does the form not show on my website?'],
   },

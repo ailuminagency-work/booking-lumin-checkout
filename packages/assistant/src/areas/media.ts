@@ -78,7 +78,7 @@ const listPictures=defineTool({
   description:'Lists the pictures in the media library with the descriptions the owner gave them and the services that use them as the cover, and names the services without a cover. '+
     'You never see the pictures themselves. To choose a cover use propose_service_pictures.',
   input:z.strictObject({
-    search:z.string().min(1).max(200).optional().describe('Part of a description, or of the name of a service that uses the picture.'),
+    search:z.string().min(1).max(200).optional().describe('Part of a description, or of the name of a service that uses the picture, or the id of one picture.'),
     cursor:CURSOR,
   }),
   label:()=>'Looking through the media library',
@@ -86,7 +86,7 @@ const listPictures=defineTool({
     const {business}=context,library=await business.media(),inventory=await business.inventory(),zone=business.has('settings')?(await business.settings()).timezone:'UTC';
     const users=(id:string)=>inventory.services.filter(service=>coverOf(library,service.id)===id).map(service=>nameOnCard(inventory,service)),wanted=fold(search??'');
     const {rows,...page}=pageOf(library.assets.map(picture=>({id:picture.id,name:pictureName(library,picture),type:TYPES[picture.mimeType]??'picture',
-      added:localDate(picture.createdAt,zone),cover_of:users(picture.id)})).filter(row=>!wanted||[row.name,...row.cover_of].some(text=>fold(text).includes(wanted))),{cursor,size:50});
+      added:localDate(picture.createdAt,zone),cover_of:users(picture.id)})).filter(row=>!wanted||row.id===search||[row.name,...row.cover_of].some(text=>fold(text).includes(wanted))),{cursor,size:50});
     const bare=inventory.services.filter(service=>service.mode!=='RESERVATION_GROUP'&&!coverOf(library,service.id));
     return {kind:'result',data:{pictures:rows,...page,
       services_without_cover:bare.slice(0,50).map(service=>({id:service.id,name:nameOnCard(inventory,service),...(service.active?{}:{switched_off:true})})),

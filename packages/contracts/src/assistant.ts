@@ -219,7 +219,7 @@ export type AssistantCatalogSource=z.infer<typeof AssistantCatalogSource>;
  */
 export const AssistantPlace=z.strictObject({
   domain:AssistantDomain,
-  record:z.strictObject({type:z.enum(['service','unit','booking','payment','customer','lead']),id}).nullable(),
+  record:z.strictObject({type:z.enum(['service','unit','booking','payment','customer','lead','picture']),id}).nullable(),
 });
 export type AssistantPlace=z.infer<typeof AssistantPlace>;
 export const StartAssistantTurn=z.strictObject({

@@ -43,7 +43,7 @@ describe('the pictures of the business',()=>{
       {id:kitchen,name:'"Bright kitchen"',type:'JPG',added:'2026-12-23',cover_of:['Standard clean']}],
       services_without_cover:[{id:windows,name:'Window cleaning'},{id:idle,name:'Old service',switched_off:true}],
       note:'Pictures without a description are called Image and a part of their id. Only the owner knows what they show.'});
-    for(const [search,found] of [['KITCHEN',[kitchen]],['standard',[kitchen]],[nameless.slice(0,8),[nameless]],['garden',[]]] as const)
+    for(const [search,found] of [['KITCHEN',[kitchen]],['standard',[kitchen]],[nameless.slice(0,8),[nameless]],[kitchen,[kitchen]],['garden',[]]] as const)
       expect((await list({search})).pictures.map((row:{id:string})=>row.id),search).toEqual(found);
   });
   it('are told apart when two of them have the same description, and read page by page',async()=>{

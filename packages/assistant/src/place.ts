@@ -16,6 +16,7 @@ async function find(port:ReadPort,{type,id}:NonNullable<AssistantPlace['record']
     const inventory=await port.inventory?.read();
     return (type==='service'?inventory?.services:inventory?.resources)?.some(item=>item.id===id)?[id]:null;
   }
+  if(type==='picture')return (await port.media?.read())?.assets.some(item=>item.id===id)?[id]:null;
   const operations=await port.operations?.read();
   if(type==='booking')return operations?.bookings.some(item=>item.id===id)?[id]:null;
   if(type==='payment'){
@@ -41,6 +42,7 @@ export async function checkedPlace(port:ReadPort,place:AssistantPlace|undefined)
 const RECORDS:Record<RecordType,{name:string;with:string}>={
   service:{name:'service',with:'get_catalog'},unit:{name:'unit',with:'get_catalog'},booking:{name:'booking',with:'get_booking'},
   payment:{name:'payment',with:'get_booking'},customer:{name:'customer',with:'get_booking'},lead:{name:'enquiry',with:'list_enquiries'},
+  picture:{name:'picture',with:'list_pictures'},
 };
 /** What the server tells the model about it. */
 export function placeLine({domain,record}:CheckedPlace):string{

@@ -41,8 +41,15 @@ describe('the page the owner writes from',()=>{
     expect(place!.record!.lookUp).toEqual([id]);
     expect(placeLine(place!)).toContain('where one payment is open: the one of the booking '+id);
   });
+  it('knows a picture of the media library, and how to look it up',async()=>{
+    const picture=business.addPicture(TRICK),place=await check({domain:'media',record:{type:'picture',id:picture}});
+    expect(place).toEqual({domain:'media',record:{type:'picture',id:picture,lookUp:[picture]}});
+    expect(placeLine(place!)).toContain('where one picture is open: '+picture+'.');
+    expect(placeLine(place!)).toContain('Look it up with list_pictures');
+    expect(placeLine(place!)).not.toContain(TRICK);
+  });
   it('leaves out what this business does not have, whatever the browser says',async()=>{
-    for(const type of ['service','unit','booking','payment','customer','lead'] as const){
+    for(const type of ['service','unit','booking','payment','customer','lead','picture'] as const){
       const place=await check({domain:'bookings',record:{type,id:STRANGER}});
       expect(place).toEqual({domain:'bookings',record:null});
       expect(placeLine(place!)).not.toContain(STRANGER);

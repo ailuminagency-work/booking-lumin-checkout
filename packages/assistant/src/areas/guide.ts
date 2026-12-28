@@ -52,7 +52,7 @@ ${todayLines()}`,
     portal:[],
     text:`The order: 1 business details and time zone, 2 locations, 3 units, 4 services with prices, 5 opening hours,
 6 a published booking form for each service, 7 the website, 8 automatic confirmations. get_setup_checklist shows what is missing.
-You can prepare every step. Only the owner can put the code on the website. Today it shows a preview, see the topic website.
+You can prepare every step. Only the owner can put the code on the website. What it can do today is in the topic website.
 The time zone comes first, because the first service, unit or opening hours fix it for good.
 Opening hours are needed twice, for the business and for every service. Until both are saved nothing can be booked.
 Pictures and the look can come at any time, see the topics photos_and_logo and form_design.
@@ -110,7 +110,7 @@ A location has no opening hours of its own. Set them for the business, the servi
 In the Portal: "Services", "Add service". To change one: "Open details", "Edit". Only you can copy one.
 The kinds are appointments (detailing, cleaning, junk removal), detailing packages, rentals (vehicles, equipment, events, tours),
 and shared or private trips (tours).
-The price is for one job, for one period of a rental such as a day, for one guest of a shared trip, or for a whole private trip.
+The price is for one job, one period of a rental such as a day, one guest of a shared trip, or a whole private trip.
 Extras and answers can add to it. Tax is a percentage on top. Only rentals can have a deposit. A price of 0 cannot be booked.
 The duration is fixed, from 5 minutes to 24 hours, for shared and private trips up to 7 days. Another duration is another service.
 Customers do not see the description on the booking form. What they must know belongs in the name or a note on the form.
@@ -123,7 +123,7 @@ While bookings are still to come:
   Or propose a copy and switch the old one off later.
 While a customer is booking a service, changes to it are refused for about ten minutes.
 A change takes the published form offline. The same proposal publishes it again.
-Not possible: other prices for a season, a weekday or a longer stay. Propose a copy with that price.`,
+Not possible: a price for a weekday or a longer stay. Propose a copy. For a season see the topic discounts.`,
   },
   extras_and_questions:{
     title:'Extras, and questions whose answers change the price',
@@ -338,8 +338,8 @@ Publishing cannot be taken back. To stop new bookings, switch the service off, o
   },
   form_design:{
     title:'How the booking forms look: colours, font, layout, corners, saved themes, and what saving a design changes',
-    portal:['Booking Form','Advanced appearance','Save design','Save as reusable theme','Test journey','Install & share','Centered card','Split layout','Booking Journey','Website & installation',
-      'Use saved Booking Form style','Save style','Booking type','Request only'],
+    portal:['Booking Form','Advanced appearance','Save design','Save as reusable theme','Test journey','Install & share','Centered card','Split layout','Calendar first','Service catalog','Booking Journey',
+      'Website & installation','Use saved Booking Form style','Save style','Booking type','Request only'],
     text:`"Booking Form" in the menu sets the look, not the steps. There is one look for all booking forms of the business.
 It covers the style, main colour, font, layout, width, corners, buttons, fields, calendar, progress bar and motion, with a preview of the chosen service.
 You can read and change all of it (get_form_look, propose_form_look), also what is under "Advanced appearance". Own styles or code are not possible.
@@ -348,7 +348,7 @@ You can read and change all of it (get_form_look, propose_form_look), also what 
 - "Test journey" plays the form through with sample times. It books nothing and takes no payment.
 - "Install & share" shows what is missing to publish the service and leads to its website.
 Steps, questions, services, prices and times never change there, see the topic booking_form.
-"Centered card" and "Split layout" fit every service. Starting with the calendar works only if the form begins with the date.
+"Centered card" and "Split layout" fit every service. "Calendar first" and "Service catalog" fit none of the forms of today.
 A form with all services to choose from does not exist, because every form belongs to one service.
 To bring the look to a website: "Booking Journey", choose the service, "Website & installation", "Use saved Booking Form style", check it, "Save style".
 That takes over colour, font, corners, fields, shadow and motion. Photos and the calendar style stay with the service, see the topic photos_and_logo.
@@ -497,7 +497,7 @@ A step that was forgotten can be recorded later. A booking that nobody completes
   payments_and_refunds:{
     title:'Payments, payment accounts, deposits, invoices and refunds',
     portal:['Settings','Payments','Add payment processor','Connect','Sandbox · No live charges','Transactions'],
-    text:`Today no real card can be charged, and the form on websites is only a preview.
+    text:`Today no real card can be charged, and websites take test bookings at most.
 Every payment is a test, simulated or in the test mode of a payment provider. No money moves, so never call it income,
 and there is nothing to pay back, not even in part.
 Customers pay the full price when they book, and the deposit of a rental with it. No part payment, no paying on site.

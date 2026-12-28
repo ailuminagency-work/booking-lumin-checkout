@@ -2,6 +2,7 @@ import {readdirSync,readFileSync} from 'node:fs';
 import {expect,it} from 'vitest';
 import {ASSISTANT_LIMITS as LIMIT,AssistantCatalogSource,CalendarSchedule,InventoryService,ownerSetupQuestions,type BusinessType} from '@lumin/contracts';
 import {JourneyDocument} from '@lumin/workflow';
+import {capabilitiesHere} from '../capabilities';
 import {modelTools} from '../engine';
 import {SYSTEM_PROMPT} from '../prompt';
 import {PracticeBusiness} from '../testing/business';
@@ -258,6 +259,31 @@ it('tells apart what changes the look, the steps and the website',()=>{
   const everything=topics.map(item=>item.text).join('\n');
   // The page of this name used to be an old editor. Nobody may be sent away from it again.
   expect(everything).not.toMatch(/older editor(?! for confirmations)|not there, so always send/);
+});
+it('says the same everywhere about bookings on a website: a preview, or test bookings where support has allowed them',async()=>{
+  const SITE='https://sunny.example',business=new PracticeBusiness('HOUSEKEEPING'),talk=new PracticeConversation(business,AREAS);
+  business.answers={serviceArea:'Miami Beach',durationMinutes:'120',crewCapacity:'2'};
+  const id=business.addService({name:'Standard clean'});
+  business.openWeekdays(id);
+  await talk.use('propose_booking_form',{service_ids:[id]});await talk.approveAll();
+  await talk.use('propose_website',{service_ids:[id],address:SITE});await talk.approveAll();
+  const site=business.state.sites[id]!.site!;
+  site.loaded=business.now;business.enabledOrigins=[SITE];business.enabledSites=[site.id];
+  expect(JSON.stringify(await talk.use('get_setup_checklist',{}))).toContain('Only test bookings with simulated payments work today, on '+SITE);
+  // Whoever only reads one of them must not think that a test booking is impossible, or that a real one is possible.
+  const said=[SYSTEM_PROMPT,...topics.map(({text})=>text),...capabilitiesHere(AREAS.flatMap(area=>area.tools),'connected').map(({note})=>note)].flatMap(text=>text.split('\n'));
+  expect(said.filter(line=>/only (?:shows )?a preview|nobody can book with it|on a website it is a preview/i.test(line))).toEqual([]);
+  const about=(line:RegExp)=>said.filter(text=>line.test(text));
+  for(const line of [/The form there is a preview/,/Today the code shows a preview/,/^Today no real card/,/^A preview, or/])expect(about(line).filter(text=>!/test bookings/.test(text)&&!/test bookings/.test(said[said.indexOf(text)+1]??'')),String(line)).toEqual([]);
+  expect(about(/test bookings/).length).toBeGreaterThan(5);
+});
+it('never denies the season price that tours can have',async()=>{
+  const business=new PracticeBusiness('TOURS_EXPERIENCES'),talk=new PracticeConversation(business,AREAS),boat=business.addUnit({name:'Swift',kind:'vessel',mode:'pooled',capacity:12});
+  const id=business.addService({name:'Sunset tour',mode:'SCHEDULED_CAPACITY',capacity:12,price:10000,resourceId:boat});
+  business.openWeekdays(id);
+  expect(await talk.use('propose_booking_form',{service_ids:[id],seasonal_price:{percent_off:'10',first_day:'2027-06-01',last_day:'2027-08-31'}})).toMatchObject({failed:false});
+  for(const {text} of topics)for(const line of text.split('\n').filter(line=>/season/.test(line)))expect(line).not.toMatch(/Not possible: other prices for a season|no (?:price|discount)s? for a season/);
+  expect(GUIDE.services_and_prices.text).toContain('For a season see the topic discounts.');
 });
 it('is right about the three places for pictures',()=>{
   const {text}=GUIDE.photos_and_logo;
