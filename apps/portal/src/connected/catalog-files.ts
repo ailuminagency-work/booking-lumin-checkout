@@ -1,8 +1,11 @@
 import { ASSISTANT_LIMITS, visibleText, type AssistantCatalogSource, type AssistantProposal } from "@lumin/contracts";
 import type { DocumentText } from "./document-text";
 
-/** One question's worth of the owner's files: what goes to the AI provider with it, after the owner has seen it. */
-export type CatalogPart = { label: string; source: AssistantCatalogSource };
+/**
+ * One question's worth of the owner's files: what goes to the AI provider with it, after the owner has seen it. `of` says
+ * which pieces of which files it is, however they were chosen, and nothing about what is in them.
+ */
+export type CatalogPart = { label: string; source: AssistantCatalogSource; of: string[] };
 /** `print` tells whether the same file is chosen again. It says nothing about what is in it. */
 export type CatalogFileText = { name: string; print: string; text: string; note?: string };
 
@@ -83,19 +86,24 @@ export function splitCatalogText(text: string, { csv = false, size = ASSISTANT_L
  * are read at once. The names of files are only for the owner: they can say something private, so the texts have numbers.
  */
 export function catalogParts(files: readonly CatalogFileText[]): CatalogPart[] {
-  const parts: { label: string; text: string; files: number }[] = [];
-  for (const { name, text } of files) {
+  const parts: { label: string; text: string; of: string[] }[] = [];
+  for (const { name, text, print } of files) {
     const own = splitCatalogText(text, { csv: /\.csv$/i.test(name) }), before = parts.at(-1);
     if (own.length === 1 && before && before.text.length + text.length + 20 <= ASSISTANT_LIMITS.filePartCharacters) {
-      before.text = (before.files > 1 ? "" : "File 1\n") + before.text + "\n\nFile " + ++before.files + "\n" + text;
+      before.text = (before.of.length > 1 ? "" : "File 1\n") + before.text + "\n\nFile " + (before.of.push(print)) + "\n" + text;
       before.label += ", " + name;
       continue;
     }
-    own.forEach((part, index) => parts.push({ label: name + (own.length > 1 ? ", " + (index + 1) + " of " + own.length : ""), text: part, files: 1 }));
+    own.forEach((part, index) => {
+      const which = own.length > 1 ? index + 1 + " of " + own.length : "";
+      parts.push({ label: name + (which && ", " + which), text: part, of: [print + (which && ", " + which)] });
+    });
   }
-  return parts.map(({ label, text }) => ({ label, source: { kind: "text", text } }));
+  return parts.map(({ label, text, of }) => ({ label, of, source: { kind: "text", text } }));
 }
 
+/** Where a name ends in a line: at the next cell of a table, or at a price, a dash or a bracket behind it. */
+const PIECES = /[|;,:\t()\d$€£¥₹]|\s[-–—]\s/;
 const words = (text: string): string[] => text.toLocaleLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]{2,}/gu) ?? [];
 /**
  * Lines with a number that no card names. A script compares them, not the AI: in a long list nobody would notice that a row
@@ -103,13 +111,21 @@ const words = (text: string): string[] => text.toLocaleLowerCase().normalize("NF
  */
 export function linesWithoutCard(parts: readonly CatalogPart[], cards: readonly Pick<AssistantProposal, "steps" | "status">[]): string[] {
   const steps = cards.filter(({ status }) => !["rejected", "withdrawn", "expired"].includes(status)).flatMap(card => card.steps);
-  const names = steps.map(({ target }) => words(target.name)).filter(name => name.length);
   // An extra or a question is not the name of a card, but all of its words are on one.
   const mentioned = new Set(steps.flatMap(({ target, changes }) => [target.name, ...changes.flatMap(({ after }) => after ?? [])]).flatMap(words));
-  const lines = parts.flatMap(({ source }) => source.kind === "text" ? source.text.split("\n") : []);
-  return [...new Set(lines.map(line => line.trim()))].filter(line => {
-    const said = words(line), letters = said.filter(word => /\p{L}/u.test(word));
-    return /\d/.test(line) && /\p{L}{3}/u.test(line) && !/^File \d+$/.test(line)
-      && !names.some(name => name.every(word => said.includes(word))) && !letters.every(word => mentioned.has(word));
+  const text = parts.flatMap(({ source }) => source.kind === "text" ? source.text.split("\n") : []);
+  const lines = [...new Set(text.map(line => line.trim()))].map(line => {
+    const said = words(line);
+    return { line, said: new Set(said), letters: said.filter(word => /\p{L}/u.test(word)), pieces: [said, ...line.split(PIECES).map(words)] };
   });
+  // "Wash" is on a card, and "Wash and wax" is another line. A name only stands for the lines that come closest to it.
+  const covered = new Set<string>();
+  for (const name of new Set(steps.map(({ target }) => words(target.name).join(" ")))) {
+    const own = name.split(" "), near = !name ? [] : lines.filter(({ said }) => own.every(word => said.has(word))).map(({ line, pieces }) => ({ line,
+      more: Math.min(...pieces.filter(piece => own.every(word => piece.includes(word))).map(piece => piece.filter(word => !own.includes(word)).length)) }));
+    const best = Math.min(...near.map(({ more }) => more));
+    near.forEach(({ line, more }) => { if (more === best) covered.add(line); });
+  }
+  return lines.filter(({ line, letters }) => /\d/.test(line) && /\p{L}{3}/u.test(line) && !/^File \d+$/.test(line)
+    && !covered.has(line) && !letters.every(word => mentioned.has(word))).map(({ line }) => line);
 }

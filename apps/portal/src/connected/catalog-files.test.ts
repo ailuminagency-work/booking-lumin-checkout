@@ -50,17 +50,33 @@ describe("a long list", () => {
   });
 });
 
+describe("what is on no card", () => {
+  const card = (name: string, changes: object[] = []) => ({ status: "waiting", steps: [{ target: { id: null, name }, changes }] }) as unknown as AssistantProposal;
+  const missing = (list: string, ...names: string[]) => linesWithoutCard(catalogParts([{ name: "a.csv", print: "p", text: list }]), names.map(name => card(name)));
+  it("is also a row with a longer name, when only the shorter one is on a card", () => {
+    expect(missing("Name,Price\nWash,20\nWash and wax,45\nDeep clean,120", "Wash", "Deep clean")).toEqual(["Wash and wax,45"]);
+    for (const list of ["Wash | quick exterior wash with foam | $20\nWash and wax | $45", "Wash $20, quick exterior wash with foam\nWash and wax $45", "- Wash: a quick exterior wash with foam for $20\n- Wash and wax: $45", "Wash (small cars) $20\nWash and wax $45"])
+      expect(missing(list, "Wash"), list).toEqual([list.split("\n")[1]]);
+  });
+  it("is nothing when every row has its card, also with more words around the name or in two tables", () => {
+    expect(missing("Full interior & exterior detail with wax | $189\nWash and wax,45\nWash,20", "Full interior exterior", "Wash and wax", "Wash")).toEqual([]);
+    expect(missing("## Cars\nExpress | $20\n## Vans\nExpress | $30", "Express")).toEqual([]);
+    expect(missing("Compact car rental, 45 per day", "Compact car")).toEqual([]);
+  });
+});
+
 describe("several files", () => {
-  const file = (name: string, text: string) => ({ name, print: name, text });
+  const file = (name: string, text: string) => ({ name, print: "print of " + name, text });
   it("are read together when they are short, one after the other when they are long, and never by their names", () => {
     const [together, ...rest] = catalogParts([file("Prices for Mr Smith.txt", "Wash $9"), file("hours.md", "Open 8 to 6"), file("list.csv", rows(150).join("\n")), file("late.txt", "Closed in May")]);
-    expect(together).toEqual<CatalogPart>({ label: "Prices for Mr Smith.txt, hours.md", source: { kind: "text", text: "File 1\nWash $9\n\nFile 2\nOpen 8 to 6" } });
+    expect(together).toEqual<CatalogPart>({ label: "Prices for Mr Smith.txt, hours.md", of: ["print of Prices for Mr Smith.txt", "print of hours.md"], source: { kind: "text", text: "File 1\nWash $9\n\nFile 2\nOpen 8 to 6" } });
     expect(rest.map(({ label }) => label)).toEqual(["list.csv, 1 of 3", "list.csv, 2 of 3", "list.csv, 3 of 3, late.txt"]);
+    expect(rest.map(({ of }) => of)).toEqual([["print of list.csv, 1 of 3"], ["print of list.csv, 2 of 3"], ["print of list.csv, 3 of 3", "print of late.txt"]]);
     expect(rest.map(text).join()).toContain("File 2\nClosed in May");
     expect(JSON.stringify([together!, ...rest].map(text))).not.toMatch(/Smith|\.csv|\.txt/);
   });
   it("leave a single one exactly as it is", () => {
-    expect(catalogParts([file("a.csv", "Full detail,120\nWash,45")])).toEqual([{ label: "a.csv", source: { kind: "text", text: "Full detail,120\nWash,45" } }]);
+    expect(catalogParts([file("a.csv", "Full detail,120\nWash,45")])).toEqual([{ label: "a.csv", of: ["print of a.csv"], source: { kind: "text", text: "Full detail,120\nWash,45" } }]);
   });
 });
 
@@ -124,6 +140,6 @@ describe("rows that no card names", () => {
     expect(linesWithoutCard(parts, [card([["Express wash"]]), card([["Engine bay"]], "rejected"), card([["Größe L"]], "applied")])).toEqual(["Our prices 2027", "FULL DETAIL (large) $189", "Pet hair removal $35", "Engine bay $60"]);
   });
   it("are none for a picture, which only the owner can compare", () => {
-    expect(linesWithoutCard([{ label: "menu.jpg", source: { kind: "image", src: "data:image/webp;base64,AAAA" } }], [])).toEqual([]);
+    expect(linesWithoutCard([{ label: "menu.jpg", of: ["p"], source: { kind: "image", src: "data:image/webp;base64,AAAA" } }], [])).toEqual([]);
   });
 });

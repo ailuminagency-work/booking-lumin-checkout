@@ -627,42 +627,44 @@ function offsetOn(date:string,zone:string):number{
   noons.set(key,offset);
   return offset;
 }
+/** A minute of this day, which can also be one of the days before or after it. */
+function momentOf(date:string,minute:number):string{
+  const days=Math.floor(minute/1440);
+  return (days?addDays(date,days):date)+'T'+fromMinute(minute-days*1440);
+}
 /**
  * Those of them that fit into all hours, a rental for its shortest length if none
  * is given. The server has the last word, but it is far too slow to be asked
  * about every day just to find the one worth showing.
  */
-function fitting(calendar:OwnerCalendar,service:InventoryService,periods=service.rental?.minPeriods??1):(date:string)=>number[]{
+export function fitting(calendar:OwnerCalendar,service:InventoryService,periods=service.rental?.minPeriods??1):(date:string)=>number[]{
   const {rental}=service,length=rental?rental.periodMinutes*periods:service.durationMinutes,zone=calendar.timezone;
   const units=[...sortsOf(calendar,service).values()],shared=[BUSINESS,theService(service)].flatMap(target=>scheduleOf(calendar,target)??[]);
   const ways=(units.length?units:[{unit:null,own:undefined}]).map(({unit,own})=>({...around(calendar,service,unit?.id??null),schedules:own?[...shared,own]:shared}));
-  const at=(date:string,minute:number)=>{
-    const days=Math.floor(minute/1440);
-    return (days?addDays(date,days):date)+'T'+fromMinute(minute-days*1440);
-  };
-  const back=1+Math.floor(Math.max(...ways.map(({before})=>before))/1440),reach=1+Math.floor((length+Math.max(...ways.map(({after})=>after)))/1440);
+  // One day more on both sides: where the clocks change at midnight, the day before has no end and the day itself no beginning.
+  const back=2+Math.floor(Math.max(...ways.map(({before})=>before))/1440),reach=2+Math.floor((length+Math.max(...ways.map(({after})=>after)))/1440);
   /** The server counts real time. Through a night on which the clocks change, something begins or ends at another time on the clock. */
   function onTheClock(date:string,start:number,before:number,after:number):readonly [string,string]|null{
-    const begin=toInstant(at(date,start),zone),end=begin&&toLocal(Date.parse(begin)+length*MINUTE,zone);
+    const begin=toInstant(momentOf(date,start),zone),end=begin&&toLocal(Date.parse(begin)+length*MINUTE,zone);
     // A time that the clock skips, or shows twice, is none.
-    return begin&&toInstant(end!,zone)?[toLocal(Date.parse(begin)-(rental?0:before)*MINUTE,zone),toLocal(Date.parse(begin)+(length+(rental?0:after))*MINUTE,zone)]:null;
+    return begin&&toInstant(end!,zone)&&endsOnDate(service,date,periods,begin,zone)?[toLocal(Date.parse(begin)-(rental?0:before)*MINUTE,zone),toLocal(Date.parse(begin)+(length+(rental?0:after))*MINUTE,zone)]:null;
   }
   /** Hours that begin or end at a time that the clock skips or shows twice do not count on that day. */
   const lame=(schedule:CalendarSchedule,date:string)=>{
     const hours=hoursOn(schedule,date);
-    return !!hours&&[hours.startMinute,hours.endMinute].some(minute=>!toInstant(at(date,minute),zone));
+    return !!hours&&[hours.startMinute,hours.endMinute].some(minute=>!toInstant(momentOf(date,minute),zone));
   };
-  /** A rental only needs the hours when it is picked up and brought back. */
-  const needed=(day:string,first:string,last:string)=>rental?day===first||day===last:day>=first&&day<=last;
+  /** A rental only needs the hours when it is picked up and brought back. What is over at midnight does not need the next day. */
+  const needed=(day:string,[from,to]:readonly [string,string])=>rental?[from,to].some(time=>time.startsWith(day)):day>=from.slice(0,10)&&day+'T00:00'<to;
   return date=>{
     const grid=gridOn(calendar,service,date);
     if(!grid.length||offsetOn(addDays(date,-back),zone)===offsetOn(addDays(date,reach),zone))return grid.filter(start=>ways.some(({before,after,schedules})=>
-      schedules.every(schedule=>covers(schedule,at(date,rental?start:start-before),at(date,start+length+(rental?0:after)),!!rental))));
-    const turning=Array.from({length:back+reach},(_,index)=>addDays(date,index+1-back)).filter(day=>offsetOn(addDays(day,-1),zone)!==offsetOn(day,zone));
+      schedules.every(schedule=>covers(schedule,momentOf(date,rental?start:start-before),momentOf(date,start+length+(rental?0:after)),!!rental))));
+    const turning=Array.from({length:back+reach},(_,index)=>addDays(date,index-back)).flatMap(day=>offsetOn(day,zone)===offsetOn(addDays(day,1),zone)?[]:[day,addDays(day,1)]);
     return grid.filter(start=>ways.some(({before,after,schedules})=>{
       const span=onTheClock(date,start,before,after);
       return !!span&&schedules.every(schedule=>covers(schedule,...span,!!rental)&&
-        !turning.some(day=>needed(day,span[0].slice(0,10),span[1].slice(0,10))&&lame(schedule,day)));
+        !turning.some(day=>needed(day,span)&&lame(schedule,day)));
     }));
   };
 }
@@ -770,7 +772,7 @@ function daysAfter(calendar:OwnerCalendar,services:readonly InventoryService[]):
 function usualDays(calendar:OwnerCalendar,services:readonly InventoryService[],open=false):string[]{
   const {timezone,schedules,blocks,now}=calendar,first=soonest(calendar,services),special=new Set(schedules.flatMap(item=>item.special.map(({date})=>date)));
   const reach=daysAfter(calendar,services),unusual=(date:string)=>Array.from({length:reach+1},(_,index)=>addDays(date,index)).some(day=>special.has(day))||
-    reach>0&&offsetOn(addDays(date,-1),timezone)!==offsetOn(addDays(date,reach),timezone);
+    reach>0&&offsetOn(addDays(date,-2),timezone)!==offsetOn(addDays(date,reach+1),timezone);
   const needs=services.map(service=>{const units=usable(calendar,service);return [service.id,units.length===1?units[0]!.id:null];});
   const closed=(open?blocks:[]).filter(({scope,targetId,end})=>Date.parse(end)>Date.parse(now)&&(scope==='business'||needs.every(ids=>ids.includes(targetId))))
     .map(block=>[localDate(block.start,timezone),toLocal(block.end,timezone)] as const);
@@ -1145,23 +1147,33 @@ function alsoOn(calendar:OwnerCalendar,service:InventoryService,{times,on}:NonNu
   return also.length?quoted(service.name)+' still starts on '+joined(dayNames(also))+' as well. If the owner wants only the days named in departure_days, give days '+
     JSON.stringify(Object.fromEntries(DAYS.filter(day=>week[day]&&!needed.includes(day)).map(day=>[day,'closed'])))+' too.':null;
 }
-interface Night {date:string;lost:number[];more:number[];/** The day on which the trip then ends, and the hours it would need. */end:string;hours:Hours|null;later:boolean}
+interface Night {date:string;lost:number[];more:number[];later:boolean;/** Hours for the day on which the trip then ends, where they put it right. */right:Record<string,Hours>|null}
 /**
  * The departures of the next year that are under way while the clocks change. Their hours end when the trip usually ends,
  * and that night it ends an hour later or earlier on the clock. So it cannot be booked, or also at times nobody named.
  */
 function clockNights(calendar:OwnerCalendar,service:InventoryService,{times,on}:NonNullable<Wish['departures']>):Night[]{
-  const {timezone:zone}=calendar,at=fitting(calendar,service),today=localDate(calendar.now,zone),{after}=around(calendar,service,null),own=scheduleOf(calendar,theService(service));
-  const last=times.at(-1)!+service.durationMinutes+after,days=Math.floor((last-1)/1440),others=calendar.schedules.filter(item=>item!==own&&matters(calendar,item,theService(service)));
+  const {timezone:zone}=calendar,target=theService(service),at=fitting(calendar,service),today=localDate(calendar.now,zone),own=scheduleOf(calendar,target);
+  const days=Math.floor((times.at(-1)!+service.durationMinutes+around(calendar,service,null).after-1)/1440),special=calendar.schedules.filter(item=>matters(calendar,item,target)).flatMap(item=>item.special);
   const leaving=on??usualDays(calendar,[service]).filter(date=>at(date).length).map(weekdayOf);
   return Array.from({length:364},(_,index)=>addDays(today,index+1)).flatMap(date=>{
-    const turn=leaving.includes(weekdayOf(date))?offsetOn(addDays(date,days+1),zone)-offsetOn(addDays(date,-1),zone):0,end=addDays(date,days);
-    // Somebody else's special hours have reasons of their own.
-    if(!turn||others.some(item=>item.special.some(({date:day})=>day>=date&&day<=end)))return [];
-    const now=at(date),lost=times.filter(time=>!now.includes(time)),more=now.filter(time=>!times.includes(time)),usual=openOn(own,weekdayOf(end));
-    const hours=usual&&{startMinute:usual.startMinute,endMinute:usual.endMinute+turn};
-    return lost.length||more.length?[{date,lost,more,end,later:turn>0,hours:hours&&hours.endMinute<=1440&&hours.endMinute>hours.startMinute?hours:null}]:[];
+    const end=addDays(date,days),turn=leaving.includes(weekdayOf(date))?offsetOn(addDays(end,2),zone)-offsetOn(addDays(date,-2),zone):0;
+    // Special hours have reasons of their own, and can be what puts it right already.
+    if(!turn||special.some(({date:day})=>day>=date&&day<=addDays(end,1)))return [];
+    const now=at(date),lost=times.filter(time=>!now.includes(time)),more=now.filter(time=>!times.includes(time));
+    if(!lost.length&&!more.length)return [];
+    const usual=openOn(own,weekdayOf(end)),next=addDays(end,1),until=usual?usual.endMinute+turn:0;
+    const hours:Record<string,Hours>|null=!usual||until<=usual.startMinute?null:until<=1440?{[end]:{startMinute:usual.startMinute,endMinute:until}}
+      :openOn(own,weekdayOf(next))?null:{[next]:{startMinute:0,endMinute:until-1440}};
+    return [{date,lost,more,later:turn>0,right:hours&&same(fitting(withSchedule(calendar,{...target,special:hours}),service)(date),times)?hours:null}];
   });
+}
+/** What the card says about them. Where other hours would not help, the server says why. */
+function nightWords(port:CalendarPort,calendar:OwnerCalendar,service:InventoryService,{date,lost,more,later,right}:Night):string[]{
+  const name=quoted(service.name),clock='The clocks go '+(later?'forward':'back')+' while it is under way',local=momentOf(date,lost[0]??0),start=toInstant(local,calendar.timezone);
+  const why=()=>start?obstaclesOn(port,empty({...calendar,blocks:[]}),service,date,1,1)(start)??clock+'.':clockProblem(local,calendar.timezone);
+  return [...(lost.length?[name+' cannot be booked for '+clocks(lost)+' on '+dateLabel(date)+'. '+(right?clock+', so it would end '+(later?'after':'outside')+' its hours.':why())]:[]),
+    ...(more.length?[name+' can also be booked for '+clocks(more)+' on '+dateLabel(date)+'. '+clock+'.']:[])];
 }
 function weekChange(planned:OwnerCalendar,target:Target,next:Week,changed:readonly Weekday[],days:DayWords,departures:boolean):ScheduleCommand['week']{
   const own=ownWeek(planned,target),shop=weekOf(scheduleOf(planned,BUSINESS));
@@ -1508,7 +1520,7 @@ const proposeHours=defineTool({
     const whom=count.length>3?count.length+' services':named(count.length?count:units);
     const trips=whom+(departures?.on?' on '+joined(DAYS.filter(day=>departures.on!.includes(day)).map(dayName)):'')+': '+clocks(times);
     const nights=departures?services.filter(service=>mine(service)&&!unbookable(after,service).length).slice(0,5).map(service=>({service,list:clockNights(after,service,departures)})):[];
-    const right=nights.map(({service,list})=>({service,dates:Object.fromEntries(list.flatMap(({end,hours})=>hours?[[end,plain(hours)]]:[]))})).filter(({dates})=>Object.keys(dates).length);
+    const right=nights.map(({service,list})=>({service,dates:Object.fromEntries(list.flatMap(({right})=>Object.entries(right??{}).map(([day,hours])=>[day,plain(hours)])))})).filter(({dates})=>Object.keys(dates).length);
     // A business that opens for a trip opens for whatever follows it as well.
     const along=!first?.week||!departures||!scheduleOf(planned,BUSINESS)?[]:followers(after,commands.map(({targetId})=>targetId)).filter(service=>{
       const was=fitting(planned,service),at=fitting(after,service);
@@ -1542,10 +1554,7 @@ const proposeHours=defineTool({
             keepHours(joined([...(itself?[list.length===1?'it':'they']:[]),...(units.length?[unitsNamed(after,units)]:[])]),units.length+itself*list.length)+'.';
         }),
         ...(rushed.length?['No time is kept free between two jobs, for example for the drive from one customer to the next.']:[]),
-        ...nights.flatMap(({service,list})=>list.slice(0,4).flatMap(({date,lost,more,later})=>[
-          ...(lost.length?[quoted(service.name)+' cannot be booked for '+clocks(lost)+' on '+dateLabel(date)+'. The clocks go '+(later?'forward':'back')+' while it is under way, so it would end '+
-            (later?'after':'outside')+' its hours.']:[]),
-          ...(more.length?[quoted(service.name)+' can also be booked for '+clocks(more)+' on '+dateLabel(date)+'. The clocks go '+(later?'forward':'back')+' while it is under way.']:[])])),
+        ...nights.flatMap(({service,list})=>list.slice(0,4).flatMap(night=>nightWords(context.port.calendar!,after,service,night))),
         ...(separate.length?[named(separate)+(separate.length===1?' then has its':' then have their')+
           ' own hours, which no longer change with those of the business.']:[]),
         ...new Set(fresh.map(service=>barred(service)??'Customers cannot book a service before its booking form is published.')),

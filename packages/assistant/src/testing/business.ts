@@ -451,6 +451,15 @@ export class PracticeBusiness {
       },
     };
   }
+  private wholes=new Map<string,boolean>();
+  /** Hours that begin or end at a time that the clock skips or shows twice on that day do not count. */
+  private whole(date:string,{startMinute,endMinute}:{startMinute:number;endMinute:number},zone:string):boolean{
+    const key=[date,startMinute,endMinute,zone].join(' '),known=this.wholes.get(key);
+    if(known!==undefined)return known;
+    const exact=[startMinute,endMinute].every(minute=>!!toInstant(minute===1440?addDays(date,1)+'T00:00':date+'T'+fromMinute(minute),zone));
+    this.wholes.set(key,exact);
+    return exact;
+  }
   /**
    * Every rule of `prove` in calendar-allocation.ts for one moment, in fewer
    * words: who can still take it, or what is in the way.
@@ -477,7 +486,7 @@ export class PracticeBusiness {
     if(start>at(now,policy.horizonDays*1440))return no('Bookings are possible up to '+policy.horizonDays+' days ahead.');
     const open=(s:typeof shop,from:string,to:string)=>{
       const [first,last]=[toLocal(from,timezone),toLocal(to,timezone)],a=toMinute(first.slice(11)),b=toMinute(last.slice(11)),until=last.slice(0,10);
-      const within=(date:string,x:number,y:number)=>{const span=hours(s,date);return span===undefined||!!span&&x>=span.startMinute&&y<=span.endMinute;};
+      const within=(date:string,x:number,y:number)=>{const span=hours(s,date);return span===undefined||!!span&&x>=span.startMinute&&y<=span.endMinute&&this.whole(date,span,timezone);};
       if(rental)return within(first.slice(0,10),a,a+1)&&within(until,b,b);
       for(let date=first.slice(0,10);date<=until;date=addDays(date,1))
         if((date<until||b>0)&&!within(date,date===first.slice(0,10)?a:0,date===until?b:1440))return false;
@@ -492,7 +501,9 @@ export class PracticeBusiness {
       if(from<now){why='It is too late for this time. The time before it is needed for preparation and travel.';continue;}
       const shut=[shop,own,schedule('resource',unit?.id??'none')].find(s=>s&&!open(s,rental?start:from,rental?end:to));
       if(shut){
-        why=!rental?'With the time around it, it does not fit into the opening hours.'
+        const days=[toLocal(from,timezone),toLocal(to,timezone)].map(time=>time.slice(0,10)) as [string,string];
+        why=Array.from({length:32},(_,index)=>addDays(days[0],index)).some(date=>date<=days[1]&&!!hours(shut,date)&&!this.whole(date,hours(shut,date)!,timezone))
+          ?'The clock changes then. Opening hours cannot begin or end during the change.':!rental?'With the time around it, it does not fit into the opening hours.'
           :open(shut,start,start)?'It would come back on '+instantLabel(end,timezone)+'. It is closed then.':'The business or this service is not open then.';
         continue;
       }

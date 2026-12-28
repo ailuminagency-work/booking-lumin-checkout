@@ -19,6 +19,8 @@
   overflow:auto; overscroll-behavior:contain; scroll-padding-top:72px; background:#fff; border:1px solid #d9d6f2; border-radius:20px; box-shadow:0 24px 70px rgb(24 15 74/26%);
 }
 .booking-studio .assistant-panel[hidden] { display:none }
+/* The menu of a phone opens above the panel. Closed again, its row must not cover the top of the panel. */
+.portal-masthead:has(.nav-toggle[aria-expanded=true]) { z-index:21 }
 .booking-studio .assistant-panel:focus { outline:none }
 /* The last control of a page can always be scrolled above the button, and a wide screen shows the page beside the panel, not under it. */
 .booking-studio .content:has(> .assistant-launcher) { padding-bottom:96px }

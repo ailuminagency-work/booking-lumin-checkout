@@ -138,8 +138,14 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       await root.getByLabel('Mode').selectOption('act');
       await root.getByText('Add a picture for a service').click();
       await root.getByLabel(/^Picture for the Media library/).setInputFiles({name:'IMG_4711.png',mimeType:'image/png',buffer:Buffer.from(file,'base64')});
-      await root.getByLabel('What it shows').fill('Boat at sunset');
-      await root.getByRole('button',{name:'Save to Media library'}).click();
+      // Enter in the description belongs to the picture, and never sends what is only half written below it.
+      const shows=root.getByLabel('What it shows'),question=root.getByRole('textbox',{name:'Question'});
+      await question.fill('Add the tour Sunset for $40 and');
+      await shows.press('Enter');
+      assert.equal(await question.inputValue(),'Add the tour Sunset for $40 and');
+      await question.fill('');
+      await shows.fill('Boat at sunset');
+      await shows.press('Enter');
       await root.getByText('Saved in your Media library. Now say').waitFor();
       const words=await root.getByRole('textbox',{name:'Question'}).inputValue(),asset=(await library()).assets.find(({altText})=>altText==='Boat at sunset')!;
       assert.equal(words,'Use "Boat at sunset" as the cover of ');
@@ -243,8 +249,8 @@ await withWaveOneDatabase(async(pool,postgres)=>{
         await openFiles();
         await root.getByText('Part 2 of 2 is next: offices.csv',{exact:false}).waitFor();
         await choose(list);
-        await root.getByText('The first 1 was read before.',{exact:false}).waitFor();
-        await root.getByRole('button',{name:'Add reviewed 1 parts to question'}).click();
+        await root.getByText('1 of them was read before.',{exact:false}).waitFor();
+        await root.getByRole('button',{name:'Add reviewed 1 part to question'}).click();
         await work.rest(owner);
         work.script.push(every,say('That was all.'));
         await root.getByRole('button',{name:'Go on with part 2 of 2'}).click();

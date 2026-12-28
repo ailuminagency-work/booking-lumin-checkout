@@ -244,6 +244,13 @@ export function scenarios({work,built,viewports,pass,open,openPanel,answered,ask
     await phone.goto(built.portal+'/services');
     await openPanel(phone);
     assert.deepEqual(await phone.locator('.owner-assistant form :is(textarea,select)').evaluateAll((all:Element[])=>[...new Set(all.map(node=>getComputedStyle(node).fontSize))]),['16px'],'large enough that a phone does not enlarge the page');
+    // The menu of the Portal opens above the panel. Closed again, it leaves all of the panel free.
+    await phone.getByRole('button',{name:'Menu',exact:true}).tap();
+    await phone.getByRole('navigation',{name:'Portal sections'}).getByRole('link',{name:'Calendar',exact:true}).tap();
+    await phone.waitForURL('**/calendar');
+    await phone.getByRole('button',{name:'Close Operator AI'}).tap();
+    await phone.getByRole('button',{name:/^Open Operator AI/}).waitFor();
+    pass('On a phone the menu of the Portal can be used while the assistant is open');
     await phone.context().close();
   }
   return {edit,comfort};

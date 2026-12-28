@@ -770,6 +770,31 @@ describe('departures',()=>{
       const again=await hours({...input,notice:'3 hours'});
       expect([card().consequences.filter(text=>text.includes('clocks')),again.next??'']).toEqual([[],expect.not.stringContaining('special_dates')]);
     });
+    it('through such a night say why where no other hours help, and what helps when the trip ends at midnight',async()=>{
+      const around=async(timezone:string,durationMinutes:number,departure:string)=>{
+        open('TOURS_EXPERIENCES',{timezone},'2027-03-01T15:00:00.000Z');
+        business.openWeekdays();
+        business.state.calendar.schedules[0]!.windows=[0,1,2,3,4,5,6].map(weekday=>({weekday,startMinute:0,endMinute:1440}));
+        const sail=business.addService({name:'Night sail',mode:'SCHEDULED_CAPACITY',capacity:12,durationMinutes,resourceId:business.addUnit({name:'Swift',kind:'vessel',mode:'pooled',capacity:12})});
+        const drafted=await hours({for:'services',service_ids:[sail],departures:[departure],departure_days:['saturday'],book_ahead_days:365}),said=card().consequences.filter(line=>/clock/.test(line));
+        return {sail,said,next:drafted.next??'',drafted};
+      };
+      // In Cuba the clocks go forward at midnight, so Saturday has no end and Sunday no beginning.
+      const cuba=await around('America/Havana',240,'22:00');
+      expect(cuba.said).toEqual(['Sat, Mar 13, 2027','Sat, Nov 6, 2027'].map(day=>'"Night sail" cannot be booked for 10:00 PM on '+day+
+        '. The clock changes then. Opening hours cannot begin or end during the change.'));
+      expect(cuba.next).not.toContain('put that right');
+      await done(Promise.resolve(cuba.drafted));
+      expect(await Promise.all(['2027-03-06','2027-03-13','2027-11-06'].map(date=>offered(cuba.sail,date)))).toEqual(['22:00','','']);
+      // Two whole days: with the lost hour the trip needs one hour of Monday.
+      const days=await around('America/New_York',2880,'00:00');
+      expect(days.said).toEqual(['"Night sail" cannot be booked for 12:00 AM on Sat, Mar 13, 2027. The clocks go forward while it is under way, so it would end after its hours.']);
+      const right={'2027-03-15':'00:00-01:00'};
+      expect(days.next).toContain('propose special_dates '+JSON.stringify(right)+' for "Night sail"');
+      await done(Promise.resolve(days.drafted));
+      await done(hours({for:'services',service_ids:[days.sail],special_dates:right}));
+      expect(await Promise.all(['2027-03-13','2027-11-06'].map(date=>offered(days.sail,date)))).toEqual(['00:00','00:00']);
+    });
     it('are compared with trips on the days after them, for the same boat',async()=>{
       const service=voyage(72),resourceId=business.state.inventory.resources[0]!.id;
       const day=business.addService({name:'Day trip',mode:'SCHEDULED_CAPACITY',capacity:12,durationMinutes:240,resourceId});
