@@ -1,6 +1,6 @@
 # The assistant of every business
 
-Every business account has its own assistant from the moment it is created. The owner talks to it, it looks at the business, answers, and **proposes** changes. Nothing is changed or sent until the owner presses Approve on the exact proposal. This page is for whoever runs or extends the backend. Building the screens: `docs/ASSISTANT_FRONTEND.md`.
+Every business account has its own assistant from the moment it is created. The owner talks to it, it looks at the business, answers, and **proposes** changes. Nothing is changed or sent until the owner presses Approve on the exact proposal. This page is for whoever runs or extends the backend. Building the screens: `docs/ASSISTANT_FRONTEND.md`. What is finished and what comes next: `docs/ASSISTANT_LEDGER.md`.
 
 ## What it can do
 
@@ -43,6 +43,7 @@ browser ── POST /api/assistant/decision ► assistant-approvals.ts  one tran
 - **Database.** The tables of 0177 and 0178 are reached only through the role `lumin_assistant`, with row level security for one business and one owner at a time. `lumin.assistant_scope()` checks the owner in every transaction. A forgotten filter returns nothing. Browser roles have no access.
 - **Conversations belong to one owner.** Another owner of the same business does not see them.
 - **Other people's words are data.** Names, answers and notes of customers and text from websites lose links and invisible characters, a result that contains them is marked as other people's words, and they are never put into the messages that carry the server's authority. Whatever they talk the model into, only a card can come out of it, and it says whose words were read before.
+- **A file that the owner adds** (`catalogSource`: one text of up to 4,000 characters or one picture) is reference material and never an instruction. It stands apart from the owner's words, only the tools for services and hours are offered with it (`referenceTools` in `assistant-service.ts`), and it is not stored.
 - **Contact details are masked** in everything that is looked up, before the AI provider sees it, unless the owner allows it in the settings of the assistant. What the owner types or puts on the own website goes as it is. For its abuse checks the provider gets a random label instead of an id or an address. The name, the kind and the time zone of the business are part of every conversation, so a privacy notice has to mention the AI provider.
 - **Messages** go only to customers of a booking or enquiry, never to a typed address. The card shows every single text. Links are allowed only to the business's own website. An address that a customer typed goes out as it is, and the card points to one that has a link, an email address or an account number in it. Everyone who has opted out is left out.
 - **Sign-ins.** Behind the proxy everybody has the same address, so only sign-ins that were not accepted yet share one count. An owner who is at work has a count of their own, which nobody else can use up.
@@ -103,7 +104,8 @@ Found while building the assistant. It knows these limits and says so, but only 
 - Services without a unit, and departures of a shared tour that overlap, can be sold twice for the same time.
 - The booking form accepts phone numbers without a country code. These customers never get a text.
 - A new time zone in the Portal locks the automatic messages that were saved before (`0065_notification_planner_config.sql`).
-- The menu of the Portal has two entries that look alike: "Booking Form", the older editor, and "Booking Journey", the one that counts.
+- The look that an owner saves in "Booking Form" reaches a website only when the owner takes it over there ("Website & installation", "Use saved Booking Form style"). The logo and the cover of a service never leave the Portal (`docs/BOOKING_FORM_V5.md`).
+- Nothing applies a discount by itself, reserves several services in one booking, or turns a request into a paid booking.
 - Every owner function reads all bookings of the business, so a business with many thousands of them gets slow.
 - One account can own one business (`0092_single_business_per_account.sql`).
 

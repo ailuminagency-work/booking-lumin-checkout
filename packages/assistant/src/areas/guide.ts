@@ -18,24 +18,25 @@ interface Entry {title:string;portal:readonly string[];text:string}
 export const GUIDE={
   portal_screens:{
     title:'Where to find what in the Portal, screen by screen',
-    portal:['Home','Calendar','Bookings','Customers','Leads','Booking Form','Booking Journey','Services','Resources','Categories','Availability','Check a time',
-      'Payments','Analytics','Integrations','Settings','This section is not available yet.'],
+    portal:['Home','Calendar','Bookings','Customers','Leads','Booking Form','Services','Scheduling','Resources','Equipment & inventory','Media library',
+      'Booking Journey','Availability','Check a time','Payments','Analytics','Integrations','Settings','Operator AI','This section is not available yet.'],
     text:`The menu of the Portal, from top to bottom:
 - "Home": the next bookings, the booked value of the next seven days and the latest activity.
 - "Calendar": bookings, closures and maintenance by day or week. It is for looking, nothing can be dragged there.
 - "Bookings": find a booking, open it, move or cancel it, add a note, run the day.
 - "Customers": everybody who has booked, with phone number, email address and bookings.
 - "Leads": enquiries.
-- "Booking Form": an older editor. The forms you prepare are not there, so always send the owner to "Booking Journey".
-- "Services": everything customers can book. Its tabs "Resources" and "Categories" hold the units: cars, boats, crews, bays.
-- "Booking Journey": the booking form of every service, publishing it and connecting the website.
+- "Booking Form": how the forms look for customers, see the topic form_design.
+- "Services": everything customers can book. Each service opens with its price, its "Scheduling" and the way to its form.
+- "Resources": the units, such as cars, boats and crews ("Equipment & inventory"), and the pictures ("Media library").
+- "Booking Journey": the steps and questions of each form, publishing it and connecting the website.
 - "Availability": opening hours, special dates, booking limits, closures and maintenance, and "Check a time".
-- "Payments": the payments that belong to bookings.
+- "Payments": the payments of bookings, and test accounts of payment companies.
 - "Analytics": booked value by period and service.
 - "Integrations": the state of the test connections.
 - "Settings": business details, locations, and the connections for payments, calendar and messages.
-Your own settings, your notes and the sent messages are not in this menu. They are on the page of this chat.
-A page that says "This section is not available yet." is not finished. Nothing can be done there.
+- "Operator AI": this chat on a page of its own, with your settings, your notes, the decisions and the sent messages.
+An owner sees only what is switched on for the business. A page that says "This section is not available yet." is not finished. Nothing can be done there.
 The owner can do nearly everything in the Portal that you can prepare. Writing to customers and reminders are possible only with you.`,
   },
   first_steps:{
@@ -43,22 +44,22 @@ The owner can do nearly everything in the Portal that you can prepare. Writing t
     portal:[],
     text:`The order: 1 business details and time zone, 2 locations, 3 units, 4 services with prices, 5 opening hours,
 6 a published booking form for each service, 7 the website, 8 automatic confirmations. get_setup_checklist shows what is missing.
-You can prepare every step. Only the owner can put the code on the website. Today the form there is a preview, see the topic website.
+You can prepare every step. Only the owner can put the code on the website. Today it shows a preview, see the topic website.
 The time zone comes first, because the first service, unit or opening hours fix it for good.
 Opening hours are needed twice, for the business and for every service. Until both are saved nothing can be booked.
+Pictures and the look can come at any time, see the topics photos_and_logo and form_design.
 What each kind of business needs:
 - Car detailing: the shop as location if customers come to it, and a package with vehicle types or a plain appointment.
 - House cleaning: a service for each size of home, and a form that asks for the address. No location is needed.
 - Junk removal: the same, with a service for each size of load.
-- Vehicle rental: the pickup location, every car as a unit with plate and mileage, a category for cars that are interchangeable,
+- Vehicle rental: the pickup location, every car as a unit with plate and mileage, a category for interchangeable cars,
   and a rental for each car or category.
 - Equipment rental and event rental: the pickup location, every item as a unit, a rental for each kind of item, and opening hours.
-  With these you can say what is free (check_availability), keep enquiries, and block an item for the days it is promised to somebody
+  With these you can say what is free (check_availability), keep enquiries, and block an item that is promised to somebody
   (propose_enquiry, propose_closure). Nobody can book it on a website yet, so the form, the website and confirmations have no effect
   and can wait, see the topic nobody_can_book.
-- Tours and experiences: boats, vehicles or tables as units, then shared trips, private trips or rentals. Rentals also need a location.
-Crews and bays come along with the first services, see the topic crews.
-It is fine to start with one service and to add the rest later.`,
+- Tours and experiences: boats, vehicles or tables as units, then shared trips, private trips or rentals. Rentals need a location too.
+Crews and bays come along with the first services, see the topic crews.`,
   },
   business_details:{
     title:'Business name, phone, email, language and time zone, and what can never be changed',
@@ -103,15 +104,16 @@ The kinds are appointments (detailing, cleaning, junk removal), detailing packag
 and shared or private trips (tours).
 The price is for one job, for one period of a rental such as a day, for one guest of a shared trip, or for a whole private trip.
 Extras and answers can add to it. Tax is a percentage on top. Only rentals can have a deposit. A price of 0 cannot be booked.
-The duration is fixed, from 5 minutes to 24 hours. Jobs that take different time are different services.
-Customers do not see the description of a service on the booking form. What they must know belongs in the name or in a note on the form.
+The duration is fixed, from 5 minutes to 24 hours, for shared and private trips up to 7 days. Different durations are different services.
+Customers do not see the description on the booking form. What they must know belongs in the name or a note on the form.
+A change keeps the service with its form, its pictures and its bookings. So never create it again just to change it.
 Services cannot be deleted, only switched off ("Deactivate").
 While bookings are still to come:
 - Price, name, description, tax, extras and questions can change. Existing bookings keep what was agreed.
   But if their price or a name on their bill would now be different, they can no longer be moved, only cancelled.
 - Duration, unit, location, guest limit, vehicle types and switching off are refused until those bookings are over or cancelled.
-  Or create a new service with the new values, and switch the old one off later.
-While a customer is in the middle of booking a service, changes to it are refused for about ten minutes. Try again after that.
+  Or create a new service and switch the old one off later.
+While a customer is booking a service, changes to it are refused for about ten minutes.
 A change takes the published form offline. The same proposal publishes it again by itself.
 Not possible: other prices for a season, a weekday or a longer stay. Create a second service for that.`,
   },
@@ -165,10 +167,10 @@ Under "Package options" are "Service mode", "Service area", "Mobile surcharge" a
   },
   units:{
     title:'Units (cars, boats, crews, bays), categories, and why the same unit can be booked twice',
-    portal:['Resources','Services','Add resource','Exclusive','Shared capacity','Deactivate'],
+    portal:['Resources','Equipment & inventory','Add resource','Services','Categories','Exclusive','Shared capacity','Deactivate'],
     text:`A unit is something that can only be in one place: a car, a boat, a bay, a crew, a technician. The Portal calls units "Resources".
 You can create and change units and categories (propose_new_units, propose_unit_changes, propose_category).
-In the Portal: "Services", then "Resources", "Add resource".
+In the Portal: "Resources", "Equipment & inventory", "Add resource". Categories are under "Services", "Categories".
 A unit takes one booking at a time ("Exclusive"), or it has places that several bookings share ("Shared capacity"), such as 12 seats or 3 jobs.
 A category holds interchangeable units, such as three small cars. They must have the same type and location and be booked in the same way.
 A service is linked to one unit or to one category, and that cannot change while its bookings are still to come.
@@ -221,16 +223,15 @@ never asked. ${WAY_OUT}
 There is no delivery, damage report, insurance or licence check. Delivery can be an extra with a fixed price, and the form can ask for the address.`,
   },
   tours:{
-    title:'Tours and experiences: shared, private and combined trips, departures, prices for children',
-    portal:['Shared departure','Private reservation','Package outline'],
+    title:'Tours and experiences: shared and private trips, departures, prices for children',
+    portal:['Shared departure','Private reservation'],
     text:`One business can offer all kinds of trips. The kind is chosen for each service (propose_new_services).
 - Shared trip ("Shared departure"): a price for each guest, up to a guest limit.
   It needs one unit with at least as many shared places, such as a boat with 12 seats.
 - Private trip ("Private reservation"): one price for the group, up to a guest limit.
   It needs a unit that takes one booking at a time, or a category of them.
 - Rental, such as jet skis by the hour: see the topic rentals.
-- Combined trip ("Package outline"): only a name and a description for planning. It has no price and can never be booked.
-  Sell the whole programme as one shared or private trip instead.
+- Packages, trips of several days and combined trips: see the topic packages.
 Departures come from the opening hours and the distance between start times. You only need the times to set both (propose_hours).
 Example: a boat leaves at 9:00 and 14:00 for 3 hours. The service is open from 9:00 to 17:00, with a start every 5 hours.
 For a shared trip the distance must not be shorter than the trip. Otherwise the free seats are sold again while the boat is still out.
@@ -241,19 +242,40 @@ Guests are only counted. The booking form can ask for names or ages.
 On a website tours can only be booked if full payment was chosen as the payment policy at sign-up, and rentals only if the question
 about a minimum driver age was answered. ${WAY_OUT}`,
   },
+  packages:{
+    title:'Packages and trips of several days, only on certain dates, combined trips, and what is only a plan',
+    portal:['Services','Scheduling','Limit package dates','First package date','Last package date','Package outline'],
+    text:`A package that customers can book is one service with one price: for each guest (shared trip) or for the whole group (private trip).
+What it includes belongs in its name or in a note on the form. What costs more is an extra or a question, see the topic extras_and_questions.
+Several days: a trip can last up to 7 days. The time counts without a break, nights too. So its hours have to be open around the clock
+on all days of the trip (propose_hours). The boat, the vehicle or the places are taken for the whole time, and check_availability takes that into account.
+Longer than 7 days is possible only as a rental.
+Only on certain dates, such as June 1 to August 31: the owner opens the service in "Services", then "Scheduling", "Limit package dates",
+"First package date" and "Last package date". The whole trip has to fit between them. You cannot set these dates.
+The price is the same on every date. For another price in another season create a second package with dates of its own.
+Link both to the same units, or the same boat is sold twice.
+"Package outline" is something else: a plan with a name and a description. It has no price and no times, and nobody can ever book it.
+Tell the owner plainly which of the two they have. To sell what is in an outline, create a shared or private trip.
+Not possible:
+- Discounts that apply by themselves, for booking early, for a longer trip or for a bigger group.
+- One booking that reserves several things together, such as a boat, a hotel and a transfer. Sell them as one trip, and the owner arranges the rest.
+  Or customers book each one.
+- A package that customers only ask about instead of paying: keep it as an enquiry, see the topic enquiries.`,
+  },
   hours_and_closures:{
     title:'Opening hours, special dates, closures and maintenance: which one to use, lunch breaks, holidays',
-    portal:['Availability','Hours and limits','Add special date','Save schedule','Closures and maintenance','Add block','Remove block'],
-    text:`Opening hours repeat every week: one time span for each weekday, for the business, for each service and, if needed, for a unit.
+    portal:['Availability','Services','Scheduling','Hours and limits','Add special date','Save schedule','Closures and maintenance','Add block','Remove block'],
+    text:`Opening hours repeat every week: one time span for each weekday, for the business, each service and, if needed, a unit.
 A booking has to fit into all of them. A service without hours of its own follows the business, but it must be saved once, with its booking limits.
-A special date replaces the hours on one date, for example open on a Sunday. A service with hours of its own needs one too.
-A closure blocks a time on certain dates, such as a holiday or day off, for the business or for one service.
+A special date replaces the hours on one date, such as open on a Sunday. A service with hours of its own needs one too.
+A closure blocks a time on certain dates, such as a holiday, for the business or for one service.
 A unit gets maintenance or unavailable instead, such as a car in the workshop.
 You can prepare this (propose_hours, propose_closure, propose_reopening).
-In the Portal: "Availability". "Hours and limits" has "Add special date" and "Save schedule". "Closures and maintenance" has "Add block" and "Remove block".
+In the Portal: "Availability", or for one service "Services", "Scheduling". "Hours and limits" has "Add special date" and "Save schedule".
+"Closures and maintenance" has "Add block" and "Remove block".
 New hours and closures count for new bookings. Existing bookings stay as they are, and while one of them does not fit, the change is refused.
 Prepare moving or cancelling it first.
-New hours take published forms offline, closures do not. The same card publishes them again by itself, and a website then needs new code.
+New hours take published forms offline, closures do not. The same card publishes them again, and a website then needs new code.
 Not possible:
 - A daily lunch break or two time spans on one day. For a short time close it day by day, ${LIMIT.stepsPerProposal} on one card, up to the last day that can be booked.
   For good use two services with the same units, price and duration. The present one gets the morning as its own hours (propose_hours),
@@ -285,7 +307,7 @@ A change takes the published form offline. The same proposal publishes it again 
 Why is a time not offered? check_availability says it. In the Portal: "Check a time".`,
   },
   booking_form:{
-    title:'The booking form: questions, publishing, versions, and why a change takes it offline',
+    title:'The booking form: steps, questions, publishing, versions, and why a change takes it offline',
     portal:['Booking Journey','Offering','Save draft','Publish','Confirm publication','Test Journey','Version History','Rollback'],
     text:`Every service has its own booking form. The steps for date, price, contact details and payment are fixed. Their wording can change.
 Name and email are required. Phone can be optional. Customers need no account.
@@ -294,34 +316,54 @@ To group steps, read get_booking_form and use propose_booking_form with arrange_
 Group the existing choices in one card, guided or compact steps. An inquiry cannot replace checkout. Review the draft before publishing.
 In the Portal: "Booking Journey", choose the service under "Offering", then "Save draft", "Publish", "Confirm publication".
 "Test Journey" shows the form and books nothing.
+Saving, publishing and the website are three things. Nobody sees a saved draft. Publishing makes it the current form.
+A website shows a new version only with new code on the page, see the topic website. How it looks is separate too, see the topic form_design.
 Publishing requires an active service and saved business and service hours.
 Changes to the service, its units, hours or location name take the published form offline.
 The proposal includes republication. After a manual edit, publish again in the Portal or with propose_booking_form.
 Closures and bookings never take a form offline.
 Restore earlier questions and texts with propose_earlier_form. Current prices, hours and units stay.
 In the Portal ("Version History", "Rollback") this works only while service, units and hours are the same as when it was published.
-Publishing cannot be taken back. To stop new bookings, switch the service off, or enter a closure if bookings are still to come.
-Every new version needs new code on the website, see the topic website.
-Preview code cannot take bookings or payments. Check the installation and its permissions separately.`,
+Publishing cannot be taken back. To stop new bookings, switch the service off, or enter a closure if bookings are still to come.`,
+  },
+  form_design:{
+    title:'How the booking forms look: colours, font, layout, corners, saved themes, and what saving a design changes',
+    portal:['Booking Form','Save design','Save as reusable theme','Test journey','Install & share','Centered card','Split layout','Booking Journey','Website & installation',
+      'Use saved Booking Form style','Save style','Booking type','Request only'],
+    text:`"Booking Form" in the menu sets the look, not the steps. There is one look for all booking forms of the business.
+It covers the style, main colour, font, layout, width, corners, buttons, fields, calendar, progress bar and motion, with a preview of the chosen service.
+- "Save design" keeps the look for the business. It changes no form that is published or on a website.
+- "Save as reusable theme" keeps a look under a name, to use it again later.
+- "Test journey" plays the form through with sample times. It books nothing and takes no payment.
+- "Install & share" shows what is missing to publish the service and leads to its website.
+Steps, questions, services, prices and times never change there, see the topic booking_form.
+You cannot see or change this design. Say what the owner has to choose there.
+"Centered card" and "Split layout" fit every service. Starting with the calendar works only if the form begins with the date.
+A form with all services to choose from does not exist, because every form belongs to one service.
+To bring the look to a website: "Booking Journey", choose the service, "Website & installation", "Use saved Booking Form style", check it, "Save style".
+That takes over colour, font, corners, fields, shadow and motion. Photos and the calendar style stay with the service, see the topic photos_and_logo.
+You can also set the colours and fonts of a form on a website directly (propose_website).
+A form without payment: under "Booking type" some owners can choose "Request only". Customers then ask for a time, and nothing is reserved.
+It needs a service with the price 0, no tax, no extras and at least one question. You cannot prepare it.`,
   },
   website:{
     title:'Putting the booking form on a website: address, look, code, and who has to do what',
-    portal:['Booking Journey','Website & installation','Copy preview code','Copy test booking code'],
-    text:`The form is shown on the website of the owner. Each service is connected to one address. There is no booking page without a website.
+    portal:['Booking Journey','Website & installation','Copy preview code','Copy test booking code','Import Framer style'],
+    text:`The form is shown on the owner's website. Each service is connected to one address. There is no booking page without a website.
 1. Publish the booking form.
-2. Set the address and the look, and connect (propose_website). You can read colours and fonts from the website, if you have read_website.
+2. Set the address and the look, and connect (propose_website). read_website, if you have it, shows its colours and fonts.
 3. The owner copies the code and puts it on the page where the form belongs. You cannot do this.
    In the Portal: "Booking Journey", choose the service, "Website & installation", "Copy preview code". The button is there after the first publication.
-4. Booking Lumin support has to enable the address. Until then the form does not load there. You do not know a contact of support, so do not invent one.
-The address starts with https:// and has no path. It has to match exactly: www.example.com and example.com are two different addresses.
-A page on Facebook, Instagram, Linktree or Google cannot show it, because nobody can add code there.
-New code is needed after every new or restored version of the form and after a new address.
-Colours and fonts change without new code.
-Several services can be on the same website. Each has its own code, and each code is used once.
-A website cannot be disconnected. To hide the form, the owner removes the code from the page.
-Equipment rental, event rental and some other businesses cannot be booked on a website, see the topic nobody_can_book. ${WAY_OUT}
+4. Booking Lumin support has to enable the address. Until then the form does not load there. You know no contact there, so do not invent one.
+The address starts with https:// and has no path. It has to match exactly: www.example.com and example.com are two addresses.
+Facebook, Instagram, Linktree or Google pages cannot show it, because nobody can add code there.
+On Framer the code goes into an embed. "Import Framer style" brings colours and fonts from a file, never elements of the page.
+New code is needed after every new or restored version and after a new address, not for new colours and fonts.
+Several services can be on one website. Each has its own code, used once.
+To hide the form, the owner removes the code. A website cannot be disconnected.
+Equipment rental, event rental and some others cannot be booked on a website, see the topic nobody_can_book. ${WAY_OUT}
 Today the code shows a preview, and nobody can book with it. Support can allow test bookings with simulated payments for a connection.
-Then "Copy test booking code" appears. After every new connection this has to be allowed again.`,
+Then "Copy test booking code" appears. Every new connection has to be allowed again.`,
   },
   website_status:{
     title:'The form does not show on the website: what the states mean and what to check',
@@ -342,19 +384,23 @@ If the page was opened and the state stays the same, check in this order:
 If the form cannot load, the page shows a short message instead.`,
   },
   photos_and_logo:{
-    title:'Photos, logo, colours, fonts and the calendar style of the form',
-    portal:['Booking Journey','Photos & calendar','Add photos','Apply design','Date field','Month','Week','Website & installation'],
-    text:`Photos: up to four for each service, shown above the form. The first one is the cover. JPG, PNG or WebP, up to 8 MB each.
-Only the owner can add them. In the Portal: "Booking Journey", choose the service, "Photos & calendar", "Add photos", "Apply design".
-The calendar style is there too: "Date field", "Month" or "Week".
-These choices are kept only in the browser of that computer and inside the code for the website.
-So after a change the owner has to copy the code again ("Website & installation") and replace it on the page.
-In the Portal on another computer the photos are missing.
-You cannot see or add photos, and files cannot be sent in this chat.
-Logo: there is no place for one in the form. The owner can show it on the page around the form.
+    title:'Photos, the cover of a service, logo, colours, fonts and the calendar style of the form',
+    portal:['Resources','Media library','Add asset','Use as cover','Services','Add image','Save to business Media','Booking Journey','Photos & calendar','Add photos',
+      'Apply design','Date field','Month','Week','Website & installation','Booking Form'],
+    text:`There are three separate places for pictures. JPG, PNG and WebP work in all of them.
+1. The cover of a service: one for each service, kept for the business under "Resources", "Media library".
+   Add it there ("Add asset", up to 1.5 MB, then "Use as cover"), or while editing a service under "Services" ("Add image", "Save to business Media", up to 8 MB).
+   The Portal and the preview of the form show it, a website does not. Changing it changes no published form.
+   A picture can be deleted only after it was removed as the cover of every service.
+2. Photos above the form on the website: up to four for each service, up to 8 MB each.
+   In the Portal: "Booking Journey", choose the service, "Photos & calendar", "Add photos", "Apply design".
+   The calendar style is there too: "Date field", "Month" or "Week".
+   They are kept only in the browser of that computer and inside the code for the website. On another computer they are missing.
+   After a change the owner copies the code again ("Website & installation") and replaces it on the page.
+3. The logo: chosen in "Booking Form" from the pictures of the business. Only the preview shows it. On a website the owner puts it on the page around the form.
+You cannot see or change these pictures, so say where they are. A picture sent in this chat is only read for that question.
 Colours and fonts: you can set them (propose_website) and read them from the website, if you have read_website.
-The text has to stand out clearly from the background, and so does the main colour. Otherwise the look is refused.
-Fonts must already be in use on the website.
+The text and the main colour have to stand out clearly from the background, or the look is refused.
 A photo cannot be added to a unit, an extra or a message. Customers cannot upload photos.`,
   },
   messages:{
@@ -436,23 +482,24 @@ A step that was forgotten can be recorded later. A booking that nobody completes
   },
   payments_and_refunds:{
     title:'Payments, payment accounts, deposits, invoices and refunds',
-    portal:['Settings','Payments','Test merchant','Connect'],
+    portal:['Settings','Payments','Add payment processor','Connect','Sandbox · No live charges','Transactions'],
     text:`Today no real card can be charged, and the form on websites is only a preview.
 Every payment is a test, simulated or in the test mode of a payment provider. No money moves, so never call it income,
 and there is nothing to pay back, not even in part.
 Customers pay the full price when they book, and the deposit of a rental with it. There is no part payment, no paying on site and no invoice.
-Only the owner connects a payment account, never you and never in this chat: "Settings", "Payments", "Connect".
-Today only a test account can be connected there ("Test merchant"). Never ask for card numbers, keys or passwords.
+Only the owner connects a payment account, never you and never in this chat: "Settings", "Payments", "Add payment processor", "Connect".
+Today only test accounts of Stripe or PayPal can be connected there ("Sandbox · No live charges").
+Never ask for card numbers, keys or passwords.
 Booking Lumin never refunds. Neither you nor a button in the Portal can do it.
 When the owner asks for a refund, always say both: a test payment needs none, and a real one is paid back by the owner, in the account at the payment provider.
-Once customers really pay, this is the right order when the owner wants to give money back at the payment provider:
+Once customers really pay, this is the right order for giving money back at the payment provider:
 1. Cancel the booking here first (propose_booking_action). That gives up its time and its unit. It moves no money.
 2. Then the owner refunds the amount at the payment provider.
 The other way round is a trap. After a full refund at the payment provider only notes are possible here, and the unit stays blocked for that time.
 If a part was refunded at the payment provider, the booking goes on, but it cannot be moved any more.
-The deposit of a rental works the same way. After the return the owner refunds it at the payment provider.
+The deposit of a rental: after the return the owner refunds it at the payment provider.
 Never tell anybody that money was paid back or will be, unless the owner says that they do it themselves. You cannot see a refund before the payment provider reports it.
-"Payments" in the menu shows the payments of all bookings with their state.`,
+"Payments" in the menu shows the payments of all bookings under "Transactions".`,
   },
   sales_and_reports:{
     title:'Sales figures and reports: what counts, what is missing, exports',
@@ -470,7 +517,7 @@ There is no export of bookings, customers or figures to a file, and no connectio
     portal:['Leads','Add lead'],
     text:`An enquiry is somebody who is interested but has not booked. The Portal calls enquiries "Leads".
 It holds the name, the email address and the service, and if known the phone number, a date and notes.
-The website does not create enquiries. The owner or you enter them, for example after a call (propose_enquiry). In the Portal: "Leads", "Add lead".
+A website does not create enquiries. The owner or you enter them, for example after a call (propose_enquiry). In the Portal: "Leads", "Add lead".
 It needs an email address. If a caller left only a number, keep the name, the number and the wish as a note (propose_note),
 and remove that note once the enquiry is entered (propose_note_removal).
 An enquiry reserves nothing.
@@ -514,17 +561,21 @@ What works instead:
 - Something that is also sold on another booking site: there is no connection either. Block the times sold there, or it is booked twice.`,
   },
   importing_data:{
-    title:'Taking over data from a website, a list or another booking system',
-    portal:[],
-    text:`Nothing is taken over from another system by itself, and there is no import of files.
+    title:'Taking over data from a file, a picture, a website, a list or another booking system',
+    portal:['Add service or package details from a file'],
+    text:`Nothing is taken over from another system by itself. But you can read what the owner gives you and prepare services, prices and hours from it.
 What works:
+- A file with a message in this chat: one text file (TXT, MD or CSV) or one picture (JPG, PNG or WebP), such as a price list or a photo of a flyer.
+  The owner chooses ${ASSISTANT_CONTROLS.act} and then "Add service or package details from a file".
+  A text file and its message together can have up to ${LIMIT.message} characters. A longer list goes in parts, one after the other.
+  The file is not kept, and the AI provider reads it for this question. So private details should be removed first.
+- Text pasted into the chat, up to ${LIMIT.message} characters in one message.
 - A public website: if you have read_website, you can read a page and take over contact details, services and prices.
-  Let the owner confirm them, because pages are often out of date.
-- A price list, a list of cars or opening hours: the owner pastes it into the chat, up to ${LIMIT.message} characters in one message.
-  You can prepare up to ${LIMIT.stepsPerProposal} things in one proposal and carry on with the next.
 - Enquiries, one by one, each with name, email address and service (propose_enquiry).
+Let the owner confirm what you found, because lists and pages are often out of date. Ask for a price, a duration or a time that is not in there.
+You can prepare up to ${LIMIT.stepsPerProposal} things in one proposal and carry on with the next.
 Not possible:
-- Files, photos and screenshots in the chat.
+- PDF and Word files. The owner can copy the text into the chat, or send a picture of the page.
 - Bookings from another system. Block the times that are already taken (propose_closure) until those bookings are over.
 - A list of customers. A customer is created with the first booking.
 - Invoices, payments and reviews.`,
@@ -542,9 +593,10 @@ Advise against sharing the password of an owner with staff. Everybody who has it
   },
   accounts:{
     title:'Signing in, forgotten passwords, several businesses, using a phone, and what Booking Lumin costs',
-    portal:['Continue with Google','Sign in','Sign out'],
+    portal:['Continue with Google','Sign in','Sign out','Restore service draft'],
     text:`Owners sign in to the Portal with Google ("Continue with Google") or with email address and password ("Sign in").
-"Sign out" is at the top of every page.
+"Sign out" is at the top of every page. If the sign-in ends while a service is being edited, sign in again within ten minutes:
+"Restore service draft" then brings back what was typed, except a picture.
 One account belongs to exactly one business. Whoever has two businesses needs two accounts with two email addresses.
 You see only the business of this account and know nothing about another one.
 An account without a business sees the setup for a new business when it signs in.
@@ -581,7 +633,7 @@ Email addresses and phone numbers of customers are masked for you, unless the ow
 which are on the page of this chat.
 The owner always sees them in full in the Portal: under "Customers" and "Leads", and under "Bookings" after opening the booking.
 Messages reach the right person either way.
-What you look up and what the owner writes is processed by the AI provider that runs you.
+What you look up, what the owner writes and a file they send is processed by the AI provider that runs you. The file itself is not kept.
 A conversation can be read only by the owner who started it. All owners of the business share the notes and the settings of the assistant.
 Other businesses see nothing.
 How long things are kept:
@@ -609,7 +661,8 @@ Only the owner can change your name, your tone, the standing wishes and whether 
 These are on the page of this chat, not under "Settings" in the menu. The notes and the sent messages are there too.
 Every business has an amount of use for each month. When it is used up, new questions have to wait for the next month. Waiting cards can still be decided.
 What you never do: approve your own cards, refund, touch payment accounts, change your own settings, delete services or bookings.
-What you cannot do: read files or pictures, make phone calls, answer customers, watch something, or act later by yourself.
+One text file or picture can come with a message, see the topic importing_data.
+What you cannot do: open PDF or Word files, make phone calls, answer customers, watch something, or act later by yourself.
 You work only when the owner writes. Automatic confirmations and reminders are the only thing that runs without them.`,
   },
   nobody_can_book:{
