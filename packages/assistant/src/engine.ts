@@ -1,10 +1,11 @@
 import {z} from 'zod';
-import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,ownWords,type AssistantActivity,type AssistantMode,type AssistantProblemCode} from '@lumin/contracts';
+import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,linesAskedAbout,ownWords,type AssistantActivity,type AssistantMode,type AssistantProblemCode} from '@lumin/contracts';
 import {replaceIds} from './changes';
 import {closing,fromServer,ReplyText,toolCalls,toolResult,type Block,type StoredMessage,type ToolCall} from './history';
 import type {Kinds} from './kinds';
 import {ModelProblem,worstCase,type AssistantModel,type ModelTool,type ModelUsage} from './model';
 import {alreadyWaiting,createdObjects,followersOf,leftOut,outdatedAfter,prepareProposal,references,sameThings,unfitWithout,untrueMessages,waitingOf,type PreparedProposal,type ProposalCard,type ProposalState} from './plan';
+import {CARRY_ON} from './prompt';
 import {notInReference} from './reference';
 import {plannedView,realView,type BusinessView} from './state';
 import {cleanResult,contactsIn,maskContact,maskContacts,ReplyFilter,untrusted} from './text';
@@ -177,6 +178,9 @@ export async function runTurn(input:{
   }
 
   const ownerText=ownWords(input.ownerText);
+  /** What the owner's file says: the one that came with this question, or the lines of one that the question is about, also after Continue. */
+  const fileSays=input.reference?input.reference.text:linesAskedAbout(input.history.flatMap(message=>message.role==='user'?message.content:[])
+    .flatMap(block=>block.type==='text'&&block.text!==CARRY_ON?[String(block.text)]:[]).at(-1)??'');
   let mine:Promise<string[]>|undefined;
   /** Contacts the model may read although those of customers are hidden: the business's own with its addresses, those of our sender, and what the owner typed. */
   const ownContacts=()=>mine??=(async()=>{
@@ -215,7 +219,7 @@ export async function runTurn(input:{
     }
     const real=lookAt(proposals),prepared=await prepareProposal({...draft,steps},{real,waiting,kinds,now:input.now(),newId:input.newId});
     if(sources.size)prepared.card.evidence.items.push('Written after reading '+[...sources].join(' and ')+'. Check that this is what you asked for.');
-    const assumed=input.reference?.text?notInReference(prepared.card.steps,call.input,input.reference.text,ownerText):[];
+    const assumed=fileSays?notInReference(prepared.card.steps,call.input,fileSays,ownerText):[];
     if(input.reference?.text===null)prepared.card.warnings.push('This was read from a picture. Compare every name, price and time with it before you approve.');
     if(assumed.length)prepared.card.warnings.push('Not found in your file or in what you wrote: '+assumed.join('; ')+'. The assistant may have assumed it, so check it before you approve.');
     const untrue=await untrueMessages(prepared,waiting,real,kinds);

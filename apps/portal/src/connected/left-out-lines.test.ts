@@ -3,21 +3,21 @@ import type { AssistantProposal } from "@lumin/contracts";
 import { catalogParts } from "./catalog-files";
 import { linesWithoutCard } from "./left-out-lines";
 
-type Entry = { name: string; price: string; minutes?: number; description?: string; extras?: Record<string, string>; vehicles?: string[] };
+type Entry = { name: string; price: string; minutes?: number; guests?: number; description?: string; extras?: Record<string, string>; vehicles?: string[] };
 const length = (minutes: number) => [[1440, "day"], [60, "hour"], [1, "minute"]].reduce<{ left: number; said: string[] }>(({ left, said }, [size, name]) => {
   const amount = Math.floor(left / (size as number));
   return { left: left - amount * (size as number), said: amount ? [...said, amount + " " + name + (amount === 1 ? "" : "s")] : said };
 }, { left: minutes, said: [] }).said.join(" ");
 /** A new service as its card shows it. */
-const card = ({ name, price, minutes, description, extras = {}, vehicles = [] }: Entry, status: AssistantProposal["status"] = "waiting", currency = "USD") => ({ status, steps: [{
+const card = ({ name, price, minutes, guests, description, extras = {}, vehicles = [] }: Entry, status: AssistantProposal["status"] = "waiting", currency = "USD") => ({ status, steps: [{
   kind: "inventory.service", target: { type: "service", id: null, name }, changes: Object.entries({ Name: name, Type: "Appointment", ...(description ? { Description: description } : {}), Price: currency + " " + Number(price).toFixed(2), "Tax added on top": "none",
-    ...(minutes ? { Duration: length(minutes) } : {}), "Uses one of": "Crews", ...Object.fromEntries(Object.entries(extras).map(([extra, cost]) => ["Extra: " + extra, currency + " " + Number(cost).toFixed(2)])),
+    ...(minutes ? { Duration: length(minutes) } : {}), ...(guests ? { "Guests at most": String(guests) } : {}), "Uses one of": "Crews", ...Object.fromEntries(Object.entries(extras).map(([extra, cost]) => ["Extra: " + extra, currency + " " + Number(cost).toFixed(2)])),
     ...Object.fromEntries(vehicles.map(vehicle => ["Vehicle type: " + vehicle, "100% of the price"])), Status: "switched on" }).map(([field, after]) => ({ field, before: null, after })) }] }) as unknown as AssistantProposal;
 const missing = (text: string, cards: readonly AssistantProposal[], csv = false) => linesWithoutCard(catalogParts([{ name: csv ? "a.csv" : "a.txt", print: "p", text }]), cards);
 
-/** Each row with the service a careful reader makes of it. */
-type List = { text: string; csv?: boolean; rows: [row: string, entry: Entry][]; notes?: string[] };
-const list = (rows: [string, Entry][], { head = "", csv = false, notes = [] as string[] } = {}): List => ({ text: [head, ...rows.map(([row]) => row), ...notes].filter(Boolean).join("\n"), csv, rows, notes });
+/** Each row with the service a careful reader makes of it. `each` lines of the text belong to one service, and `text` is there when the page puts the name in front of a line. */
+type List = { text: string; csv?: boolean; currency?: string; each?: number; rows: [row: string, entry: Entry][]; notes?: string[] };
+const list = (rows: [string, Entry][], { head = "", csv = false, notes = [] as string[], currency = "USD" } = {}): List => ({ text: [head, ...rows.map(([row]) => row), ...notes].filter(Boolean).join("\n"), csv, rows, notes, currency });
 const LISTS: Record<string, List> = {
   "names that end with a number": list([["Package 1,50,60", { name: "Package 1", price: "50", minutes: 60 }], ["Package 2,80,90", { name: "Package 2", price: "80", minutes: 90 }], ["Package 3,120,120", { name: "Package 3", price: "120", minutes: 120 }]], { head: "Name,Price,Minutes", csv: true }),
   "names that end with a letter": list([["- Plan A: $90, 2 hours", { name: "Plan A", price: "90", minutes: 120 }], ["- Plan B: $140, 3 hours", { name: "Plan B", price: "140", minutes: 180 }], ["- Plan C: $190, 4 hours", { name: "Plan C", price: "190", minutes: 240 }]], { head: "## Cleaning plans" }),
@@ -33,6 +33,26 @@ const LISTS: Record<string, List> = {
   "names of their own": list([["Standard clean - $90 (2 hours)", { name: "Standard clean", price: "90", minutes: 120 }], ["Deep clean - $180 (4 hours)", { name: "Deep clean", price: "180", minutes: 240 }], ["Move-out clean - $240 (5 hours)", { name: "Move-out clean", price: "240", minutes: 300 }],
     ["Windows - $60 (1 hour)", { name: "Window cleaning", price: "60", minutes: 60 }], ["Ironing - $35 (1 hour)", { name: "Ironing", price: "35", minutes: 60 }]], { head: "# Our prices" }),
   "a shorter and a longer name": list([["Wash,20", { name: "Wash", price: "20" }], ["Wash and wax,45", { name: "Wash and wax", price: "45" }], ["Wash and wax with interior,90", { name: "Wash and wax with interior", price: "90" }]], { head: "Name,Price", csv: true }),
+  "square feet": list([1000, 2000, 3000].map((size, n) => ["Standard clean up to " + size.toLocaleString("en-US") + " sq ft - $" + (120 + 50 * n) + " - " + (2 + n) + " hours", { name: "Standard clean up to " + size.toLocaleString("en-US") + " sq ft", price: String(120 + 50 * n), minutes: 120 + 60 * n }])),
+  "square feet for the same price": list([500, 800].map(size => ["Window cleaning up to " + size + " sq ft: $95", { name: "Window cleaning, up to " + size + " sq ft", price: "95" }])),
+  "lengths in the name": list([30, 60, 90].map((minutes, n) => ["Massage " + minutes + " min - $" + (50 + 40 * n), { name: "Massage " + minutes + " minutes", price: String(50 + 40 * n), minutes }])),
+  "people in the name": list([10, 20, 30].map((kids, n) => ["Party cleanup up to " + kids + " kids: $" + (250 + 150 * n), { name: "Party cleanup up to " + kids + " kids", price: String(250 + 150 * n) }])),
+  "German square metres": list([50, 80, 120].map((size, n) => ["Wohnungsreinigung bis " + size + " m² | " + (90 + 45 * n) + " € | " + (2 + n) + " Std", { name: "Wohnungsreinigung bis " + size + " m²", price: String(90 + 45 * n), minutes: 120 + 60 * n }]), { currency: "EUR" }),
+  "Italian square metres": list([50, 80].map((size, n) => ["Pulizia appartamento fino a " + size + " mq € " + (60 + 25 * n) + ",00", { name: "Pulizia appartamento fino a " + size + " mq", price: String(60 + 25 * n) }]), { currency: "EUR" }),
+  "metres": list([5, 7].map((size, n) => ["Schlauchboot " + size + " m: " + (180 + 110 * n) + " € pro Tag", { name: "Schlauchboot " + size + " m", price: String(180 + 110 * n) }]), { currency: "EUR" }),
+  "German short forms": list([2, 4].map((rooms, n) => ["Haushaltsauflösung " + rooms + " Zi. Festpreis " + (n ? "2.490" : "1.290") + " €     " + (1 + n) + " Tag" + (n ? "e" : ""), { name: "Haushaltsauflösung " + rooms + " Zimmer", price: n ? "2490" : "1290", minutes: 1440 * (1 + n) }]), { currency: "EUR" }),
+  "a price alone below each name": { text: "Wash and Vacuum\n$39\nWash and Wax\n$79\nClay Bar\n$129", rows: [["Wash and Vacuum - $39", { name: "Wash and Vacuum", price: "39" }], ["Wash and Wax - $79", { name: "Wash and Wax", price: "79" }], ["Clay Bar - $129", { name: "Clay Bar", price: "129" }]] },
+  "a price and a length alone below each name": { text: "Wash and Vacuum\n$39\n45 min\nWash and Wax\n$79\n1.5 hrs", rows: [["Wash and Vacuum - $39", { name: "Wash and Vacuum", price: "39", minutes: 45 }], ["Wash and Wax - $79", { name: "Wash and Wax", price: "79", minutes: 90 }]] },
+  "a price alone above each name": { text: "$39\nWash and Vacuum\n45 min\n\n$79\nWash and Wax\n1.5 hrs\n\n$129\nClay Bar\n2.5 hrs", rows: [["Wash and Vacuum - $39", { name: "Wash and Vacuum", price: "39", minutes: 45 }], ["Wash and Wax - $79", { name: "Wash and Wax", price: "79", minutes: 90 }],
+    ["Clay Bar - $129", { name: "Clay Bar", price: "129", minutes: 150 }]] },
+  "a menu": { text: "Basic Clean\nKitchen and all floors\n$110 per visit · 2 hours\n\nDeep Clean\nEverything in Basic and the oven\n$210 per visit · 4 hours", rows: [["Basic Clean - $110 per visit · 2 hours", { name: "Basic Clean", price: "110", minutes: 120 }],
+    ["Deep Clean - $210 per visit · 4 hours", { name: "Deep Clean", price: "210", minutes: 240 }]] },
+  "a menu with labels": { each: 3, text: "Island Hopping\nSnorkeling, lunch, drinks and hotel pickup.\nPrice: $89 per person\nDuration: 6 hours\nMaximum 20 people\n\nNight Snorkel\nTorch, mask, fins and hot chocolate.\nPrice: $59 per person\nDuration: 2 hours\nMaximum 8 people",
+    rows: [["Island Hopping - Price: $89 per person", { name: "Island Hopping", price: "89", minutes: 360, guests: 20 }], ["Night Snorkel - Price: $59 per person", { name: "Night Snorkel", price: "59", minutes: 120, guests: 8 }]] },
+  "a sentence with the length below a price": { text: "# Basic Clean – $110\nKitchen, bathroom, floors. About 2 hours.\n\n# Deep Clean – $210\nEverything in Basic, plus oven, fridge and windows. About 4 hours.", rows: [["# Basic Clean – $110", { name: "Basic Clean", price: "110", minutes: 120 }],
+    ["# Deep Clean – $210", { name: "Deep Clean", price: "210", minutes: 240 }]] },
+  "days and weeks": { text: "Kia Picanto\nDay 38\nWeek 228\n\nSuzuki Jimny\nDay 75\nWeek 450", rows: [["Kia Picanto - Day 38", { name: "Kia Picanto per day", price: "38" }], ["Kia Picanto - Week 228", { name: "Kia Picanto per week", price: "228" }],
+    ["Suzuki Jimny - Day 75", { name: "Suzuki Jimny per day", price: "75" }], ["Suzuki Jimny - Week 450", { name: "Suzuki Jimny per week", price: "450" }]] },
   "lengths below a heading": { text: "## Standard clean\n2 hours: $90\n3 hours: $130\n\n## Deep clean\n4 hours: $180\n6 hours: $260", rows: [["2 hours: $90", { name: "Standard clean, 2 hours", price: "90", minutes: 120 }], ["3 hours: $130", { name: "Standard clean (3 h)", price: "130", minutes: 180 }],
     ["4 hours: $180", { name: "Deep clean, 4 hours", price: "180", minutes: 240 }], ["6 hours: $260", { name: "Deep clean long", price: "260", minutes: 360 }]] },
   "sizes below a heading": { text: "Deep clean\nSmall: $180\nLarge: $260\n\nWindow cleaning\nSmall: $60\nLarge: $95", rows: [["Small: $180", { name: "Deep clean small", price: "180" }], ["Large: $260", { name: "Large deep clean", price: "260" }],
@@ -43,13 +63,15 @@ const LISTS: Record<string, List> = {
 
 describe("a row that was left out", () => {
   it("is named, whatever the other names look like, and nothing is when every row has its card", () => {
-    for (const [name, { text, csv, rows }] of Object.entries(LISTS)) {
-      expect(missing(text, rows.map(([, entry]) => card(entry)), csv), name).toEqual([]);
+    for (const [name, { text, csv, rows, currency, each = 2 }] of Object.entries(LISTS)) {
+      const made = (entry: Entry) => card(entry, "waiting", currency);
+      expect(missing(text, rows.map(([, entry]) => made(entry)), csv), name).toEqual([]);
       for (const [row, entry] of rows) {
-        const found = missing(text, rows.flatMap(([, other]) => other === entry ? [] : [card(other)]), csv);
-        expect(found, name + ", without " + row).toContain(row);
+        const found = missing(text, rows.flatMap(([, other]) => other === entry ? [] : [made(other)]), csv);
+        // What stands below a title is shown with it.
+        expect(found.some(line => line === row || line.endsWith(" - " + row.replace(/^[-*•] /, ""))), name + ", without " + row + ": " + found.join(" / ")).toBe(true);
         // At most what stands below it comes along.
-        expect(found.length, name + ", without " + row + ": " + found.join(" / ")).toBeLessThanOrEqual(2);
+        expect(found.length, name + ", without " + row + ": " + found.join(" / ")).toBeLessThanOrEqual(each);
       }
     }
   });
@@ -70,6 +92,12 @@ describe("a row that was left out", () => {
     expect(missing("Service,Studio,1BR,2BR\nDeep clean,120,150,180", ["studio", "1BR", "2BR"].map((size, n) => card({ name: "Deep clean " + size, price: String(120 + 30 * n) })), true)).toEqual(["Service,Studio,1BR,2BR"]);
     // A name can be shorter or longer on the card.
     for (const [row, name] of [["Full interior & exterior detail with wax | $189", "Full interior exterior"], ["Wash $9", "Express wash"], ["Cleaning of kitchens $80", "Kitchen cleaning"]] as const) expect(missing(row, [card({ name, price: "9" })]), row).toEqual([]);
+  });
+  it("is no title, no head of a table and no deposit that is on every card", () => {
+    const boats = [["Kayak", "25"], ["Canoe", "35"]].map(([name, price]) => { const made = card({ name: name!, price: price! }); made.steps[0]!.changes.push({ field: "Deposit", before: null, after: "USD 100.00" }); return made; });
+    expect(missing("<h2>Our boats</h2>\nPRICE LIST 2027\nBoat | 1 hour | 4 hours\nKayak | $25 | $60\nCanoe | $35 | $80\nDeposit for all boats: 100", boats)).toEqual([]);
+    // Another deposit is on no card, and 2,000 can be a price.
+    expect(missing("Kayak | $25\nCanoe | $35\nDeposit for all boats: 150\nYacht wrap $2,025\nYacht wash 2500", boats)).toEqual(["Deposit for all boats: 150", "Yacht wrap $2,025", "Yacht wash 2500"]);
   });
   it("is found quickly in the longest list that can be read", () => {
     const rows = Array.from({ length: 1500 }, (_, n) => "Tour number " + n + " | $" + (n + 20) + " | 2 h"), started = performance.now();
@@ -98,8 +126,8 @@ describe("rows that no card names", () => {
     kind: "inventory.service" as const, target: { type: "service" as const, id: null, name }, changes: after ? [{ field: "Extras", before: null, after }] : [] })) });
   const parts = catalogParts([{ name: "list.txt", print: "", text: "Our prices 2027\nExpress wash $39\nFULL DETAIL (large) $189\nPet hair removal $35\nEngine bay $60\nGröße L $5\nCall us" }]);
   it("are found by a script, whatever the AI says about its work", () => {
-    expect(linesWithoutCard(parts, [waiting([["Express wash"], ["Full detail", "Pet hair removal ($35.00)"]])])).toEqual(["Our prices 2027", "Engine bay $60", "Größe L $5"]);
-    expect(linesWithoutCard(parts, [waiting([["Express wash"]]), waiting([["Engine bay"]], "rejected"), waiting([["Größe L"]], "applied")])).toEqual(["Our prices 2027", "FULL DETAIL (large) $189", "Pet hair removal $35", "Engine bay $60"]);
+    expect(linesWithoutCard(parts, [waiting([["Express wash"], ["Full detail", "Pet hair removal ($35.00)"]])])).toEqual(["Engine bay $60", "Größe L $5"]);
+    expect(linesWithoutCard(parts, [waiting([["Express wash"]]), waiting([["Engine bay"]], "rejected"), waiting([["Größe L"]], "applied")])).toEqual(["FULL DETAIL (large) $189", "Pet hair removal $35", "Engine bay $60"]);
   });
   it("are none for a picture, which only the owner can compare", () => {
     expect(linesWithoutCard([{ label: "menu.jpg", of: ["p"], source: { kind: "image", src: "data:image/webp;base64,AAAA" } }], [])).toEqual([]);

@@ -1,11 +1,13 @@
 import {beforeEach,describe,expect,it} from 'vitest';
-import {filePartNote,quotedFromFile,type BusinessType,type InventoryResource,type InventoryService,type OperationBooking} from '@lumin/contracts';
+import {askAboutLines,filePartNote,type BusinessType,type InventoryResource,type InventoryService,type OperationBooking} from '@lumin/contracts';
 import {modelTools} from '../engine';
+import {text} from '../history';
 import type {AreaModule} from '../kinds';
+import {CARRY_ON} from '../prompt';
 import {plannedView,realView} from '../state';
 import {hiddenValues} from '../testing/cards';
 import {PracticeBusiness} from '../testing/business';
-import {PracticeConversation} from '../testing/conversation';
+import {call,PracticeConversation,scriptedModel} from '../testing/conversation';
 import {BUSINESS_TYPES,sampleBusiness} from '../testing/samples';
 import {business as details} from './business';
 import {catalog,localId} from './catalog';
@@ -106,8 +108,21 @@ describe('from nothing to something customers can book',()=>{
       'The assistant may have assumed it, so check it before you approve.');
     // Neither are lines of an earlier file that the page has put into a question.
     await talk.use('propose_new_services',{services:[{name:'Ironing',price:'75',duration_minutes:90}],jobs_at_the_same_time:2,ref:'list'},
-      {reference:{text:file},ownerText:'Add these, two jobs at the same time\nWhat about them?\n'+quotedFromFile(['Window cleaning | $75 | 90 min'])});
+      {reference:{text:file},ownerText:'Add these, two jobs at the same time\n'+askAboutLines(['Window cleaning | $75 | 90 min'])});
     expect(card().warnings).toContain('Not found in your file or in what you wrote: Price USD 75.00 of "Ironing"; Duration 1 hour 30 minutes of "Ironing". The assistant may have assumed it, so check it before you approve.');
+  });
+  it('is compared with the lines of a file that the page asks about, also after Continue, and with nothing in any other question',async()=>{
+    const warned=async(question:string,description:string)=>{
+      await talk.ask(question,scriptedModel({content:[call('call_'+description,'propose_new_services',{services:[{name:'Ironing',description,price:'75',duration_minutes:180}],jobs_at_the_same_time:2,ref:'list'})]},{content:[text('Done.')]}));
+      expect(rows('Ironing')).toContain('Description: '+description);
+      return card().warnings.filter(line=>/file/.test(line));
+    };
+    const asked=askAboutLines(['Ironing | $35 | 60 min','Balcony | $25 | 30 min']),missing=['Not found in your file or in what you wrote: Price USD 75.00 of "Ironing"; Duration 3 hours of "Ironing". The assistant may have assumed it, so check it before you approve.'];
+    talk.ownerText='We do two jobs at the same time';
+    expect(await warned(asked,'First')).toEqual(missing);
+    expect(await warned(CARRY_ON,'Second')).toEqual(missing);
+    expect(await warned('Make it better','Third')).toEqual([]);
+    expect(await warned(asked+'\nIroning is $75 now and takes 3 hours','Fourth')).toEqual([]);
   });
   it('is one tool call for ten services, with everything the owner said on the card',async()=>{
     await propose('propose_new_services',{services:[{...clean,description:'Kitchen,\nbathrooms and floors.',tax_percent:'7.25',extras:[{name:'Inside windows',price:'30'},{name:'Oven',price:'0'}],

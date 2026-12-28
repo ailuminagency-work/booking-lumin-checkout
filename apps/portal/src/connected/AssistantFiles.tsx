@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
-import { ASSISTANT_LIMITS, AssistantCatalogSource, filePartNote, quotedFromFile, type AssistantProposal, type AssistantTurn } from "@lumin/contracts";
+import { ASSISTANT_LIMITS, AssistantCatalogSource, askAboutLines, filePartNote, type AssistantProposal, type AssistantTurn } from "@lumin/contracts";
 import { catalogParts, readCatalogFile, type CatalogPart } from "./catalog-files";
 import { linesWithoutCard } from "./left-out-lines";
 import { usePicture } from "./AssistantPicture";
@@ -123,7 +123,7 @@ export function ReadFiles({ material: { parts }, turns, cards, ask, close }: { m
       <p>They can be notes, or things you already have. Ask about them if something is missing.</p>
       <ul>{shown.map(line => <li key={line} dir="auto">{line}</li>)}</ul>
       {lines.length > shown.length && <p>And {lines.length - shown.length} more.</p>}
-      <button type="button" onClick={() => ask("These lines of my file are on no card. What about them?\n" + quotedFromFile(shown).slice(0, 1500))}>Ask about these lines</button>
+      <button type="button" onClick={() => ask(askAboutLines(shown))}>Ask about these lines</button>
     </details>}
     <button type="button" onClick={close}>Close</button>
   </div>;

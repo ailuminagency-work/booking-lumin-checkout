@@ -1,4 +1,5 @@
 import {describe,expect,it} from 'vitest';
+import {digits} from '@lumin/contracts/src/price-lists';
 import {notInReference} from './reference';
 
 const card=(name:string,rows:Record<string,string>)=>({target:{type:'service' as const,id:null,name},changes:[{field:'Name',before:null,after:name},...Object.entries(rows).map(([field,after])=>({field,before:null,after}))]});
@@ -47,6 +48,21 @@ describe('what a card says and the file does not',()=>{
     expect(missing('"Villa, 3 bedrooms","1,250",240','',service('Villa, 3 bedrooms','250',240))).toEqual(['Price USD 250.00 of "Villa, 3 bedrooms"']);
     // A list with commas in a sentence is read as before.
     expect(missing('Wash 12,50, 90 min, wax included','',service('Wash','50',90))).toEqual(['Price USD 50.00 of "Wash"']);
+  });
+  it('reads one line after the other, and takes a sentence with commas for no row of a table',()=>{
+    // "2 hours" and the "24" below it are no 2 hours 24 minutes, and the minutes of a square metre are none either.
+    expect(missing('Deep clean $120, 2 hours\n24 windows $60','',service('Deep clean','120',144))).toEqual(['Duration 2 hours 24 minutes of "Deep clean"']);
+    expect(missing('Deep clean of 90 m² $210','',service('Deep clean','210',90))).toEqual(['Duration 1 hour 30 minutes of "Deep clean"']);
+    // A line that begins like one about the name above is about its own when a card is called that.
+    expect(missing('Deep clean up to 100 m²: $260 (6 h)\nIroning: $32.50 per hour, at least 2 h','',service('Deep clean up to 100 m²','32.50',120),service('Ironing','32.50',120))).toEqual(
+      ['Price USD 32.50 of "Deep clean up to 100 m²"','Duration 2 hours of "Deep clean up to 100 m²"']);
+    // A price that stands above its name belongs to it, and not to the one before.
+    expect(missing('$39\nWash\n45 min\n\n$79\nWax\n90 min','',service('Wash','79',45),service('Wax','39',90))).toEqual(['Price USD 79.00 of "Wash"','Price USD 39.00 of "Wax"']);
+    const menu=(basic:string,deep:string)=>'Basic Clean\n'+basic+'\n$110, 2 hours\n\nDeep Clean\n'+deep+'\n$210, 4 hours';
+    for(const file of [menu('Kitchen and floors','Oven and fridge'),menu('Kitchen, bathroom, floors and dusting','Everything in Basic, plus oven, fridge and windows')]){
+      expect(missing(file,'',service('Basic Clean','110',120),service('Deep Clean','210',240)),file).toEqual([]);
+      expect(missing(file,'',service('Basic Clean','210',240),service('Deep Clean','110',120)),file).toEqual(['Price USD 210.00 of "Basic Clean"','Duration 4 hours of "Basic Clean"','Price USD 110.00 of "Deep Clean"','Duration 2 hours of "Deep Clean"']);
+    }
   });
   it('accepts what a sentence says about all of them',()=>{
     expect(missing('Every wash takes 45 minutes and costs $20.\nCars | yes\nVans | yes','',service('Cars','20',45),service('Vans','20',45))).toEqual([]);
@@ -103,9 +119,11 @@ describe('what a card says and the file does not',()=>{
   });
   it('is quick, whatever is in the file',()=>{
     const started=performance.now();
-    for(const file of ['1 '.repeat(2000),'1,111'.repeat(800),'9-'.repeat(2000),'a'.repeat(4000),'1.1.1.'.repeat(600),'(('.repeat(2000),'9 to '.repeat(900),'mon-'.repeat(1000),'1/2 '.repeat(1000),'half a '.repeat(600),'"a",'.repeat(900),'hour and '.repeat(450),'a\n'.repeat(2000)])
+    for(const file of ['1 '.repeat(2000),'1,111'.repeat(800),'9-'.repeat(2000),'a'.repeat(4000),'1.1.1.'.repeat(600),'(('.repeat(2000),'9 to '.repeat(900),'mon-'.repeat(1000),'1/2 '.repeat(1000),'half a '.repeat(600),'"a",'.repeat(900),'hour and '.repeat(450),'a\n'.repeat(2000),'1'.repeat(4000)])
       missing(file,file,...Array.from({length:10},(_,n)=>service('Package '+n,'9',30)));
     expect(performance.now()-started).toBeLessThan(4000);
+    // A run of digits that is no number is not read at all: this one alone held up the server for a second.
+    expect(digits('1'.repeat(4000)+' $5').trim()).toBe('$5');
   });
   it('is told apart by the number or letter in a name',()=>{
     const swapped=(file:string,one:[string,string,number],two:[string,string,number],alone=true)=>{
@@ -122,6 +140,8 @@ describe('what a card says and the file does not',()=>{
     swapped('¼ load $180, 1 hour\n½ load $300, 2 hours',['1/4 load','180',60],['1/2 load','300',120]);
     swapped('Plan A: $20 for 30 min\nPlan B: $35 for 45 min',['Plan A','20',30],['Plan B','35',45]);
     swapped('Tent 20 x 20 | $350 | 60 min\nTent 20 x 40 | $595 | 90 min',['Tent 20x20','350',60],['Tent 20x40','595',90]);
+    // Here 90 is a price once and a length of time once.
+    swapped('Full body massage, oil included\n60 min $90\n90 min $130',['Full body massage 60 minutes','90',60],['Full body massage 90 minutes','130',90]);
     swapped('Standard home clean | $120 | 2 h\nDeep home clean | $220 | 4 h',['Standard home clean','120',120],['Deep home clean','220',240]);
     // Nobody can say that a paragraph is about something else when only one of the two is known.
     swapped('Sunset sail\nA relaxing trip along the coast.\nDrinks are included.\nPrice: $75\nDuration: 3 hours\n\nPrivate charter\nThe whole boat for you.\nDrinks are included.\nPrice: $600\nDuration: 4 hours',['Sunset sail','75',180],['Private charter','600',240],false);

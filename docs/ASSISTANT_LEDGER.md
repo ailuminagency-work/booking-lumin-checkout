@@ -461,14 +461,14 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | E6 | medium | `propose_closure` | Taking out the last free unit does not say that a service cannot be booked then | Repaired: closures count in the comparison, also one that only waits. The card names the service, the days and the unit that cannot take it either |
 | E7 | medium | `propose_hours` | Three hints do harm or are refused when they are followed | Repaired: each hint is tried out before it is given. Once a day stays once a day, dates that are closed are left out, and different departures are kept by the hours of each day |
 | E8 | medium | `schedule.ts` `daysAhead` | Special hours take the start at midnight away on the next day, unsaid | Repaired: the day after special hours is compared like any other |
-| F1 | medium | `left-out-lines.ts` | Left-out rows are not named when names differ only by a size, a number of people or a length of time | OPEN |
-| F2 | medium | `reference.ts` | A description with two commas counts as a row of a table | OPEN |
-| F3 | medium | `engine.ts` | After "Ask about these lines" the new cards are not compared with those lines | OPEN |
-| F4 | medium | `left-out-lines.ts` | A menu with name, description and price below each other is listed although every row has its card | OPEN |
-| F5 | medium | `left-out-lines.ts` | A left-out row whose price stands alone on the next line is not named | OPEN |
-| F6 | low | `reference.ts` | Lengths below a heading: a right name is called made up | OPEN |
-| F7 | low | `price-lists.ts` | 4,000 digits in a row hold the server up for a second | OPEN |
-| F8 | low | `reference.ts` | One deposit for all cars without a currency sign is called made up | OPEN |
+| F1 | medium | `left-out-lines.ts` | Left-out rows are not named when names differ only by a size, a number of people or a length of time | Repaired: a number that is a size, a length of time or a number of people tells two rows apart, and so does "up to". Each left-out row is named |
+| F2 | medium | `reference.ts` | A description with two commas counts as a row of a table | Repaired: commas only make a row when there are more than two cells or one of them is nothing but a number |
+| F3 | medium | `engine.ts` | After "Ask about these lines" the new cards are not compared with those lines | Repaired: the lines in the question count like a file, also after "Continue". Only whole lines are sent, and a line that the owner begins with "> " stays their own word |
+| F4 | medium | `left-out-lines.ts` | A menu with name, description and price below each other is listed although every row has its card | Repaired: what stands below a name belongs to it, and so does a price above it |
+| F5 | medium | `left-out-lines.ts` | A left-out row whose price stands alone on the next line is not named | Repaired: such a row is named together with its price, as "Deep Clean - $210 per visit · 4 hours" |
+| F6 | low | `reference.ts` | Lengths below a heading: a right name is called made up | Repaired: a length is compared together with the name above it, and "minutes" is the same word as "min" |
+| F7 | low | `price-lists.ts` | 4,000 digits in a row hold the server up for a second | Repaired: a run of more than 15 digits is no number and is left out before anything is compared. 25 milliseconds instead of 1,052 |
+| F8 | low | `reference.ts` | One deposit for all cars without a currency sign is called made up | Repaired: the only line about a deposit counts for every service, with or without a sign of money |
 | G1 | medium | `AssistantFiles.tsx` | A part that is still being answered can be sent again when the file is chosen in another conversation after a reload | OPEN |
 | G2 | medium | `AssistantChat.tsx` | An answer to a question replaces the words for all later parts after a refusal or a reload | OPEN |
 | G3 | medium | `AssistantChat.tsx` | When the last part fills the conversation, nobody says that all is read or which rows are on no card | OPEN |
@@ -483,6 +483,7 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | H4 | low | documents | A moved file, a check outside the repository and two numbers | OPEN |
 
 - **E1 to E8:** the cards looked at samples, and each round of reviewers found another day that was no sample. Now `schedule.ts` compares all of them, and closures and the clocks count as well. 14 new tests hold what the reviewers found. `schedule-year.test.ts` plays an owner who only has the card: businesses made up at random change hours, rules, units, terms and closures, and every start time that the server then offers differently has to be on the card, and everything on the card has to be so. While it was written it found more gaps of the same sort, among them a day on which nothing is left although its weekday still has something, a unit switched off while the other one is in maintenance, and times of several days that were told as if all of them had each. 1,942 cards of 480 businesses are clean now, and breaking the code on purpose in one of eight places is noticed. The two random tests of the reviewers only report a night on which the clocks change, which is left out on purpose.
+- **F1 to F8:** measured with the reviewers' 43 lists. Of 2,040 values that are made up 63 go unnoticed instead of 121, nearly all in rows with several prices or bare numbers. Of 369 right ones 2 are called made up instead of 7, both in a list with all names first and all prices below, where asking is right. None of 171 left-out rows stays unnamed (19 before), and of what is listed although every row has its card 12 lines are left instead of 35, all of them real notes such as "Vans +£20". Numbers were also read across the end of a line ("2 hours" and "24 windows" below it as 2 hours 24 minutes), 90 m² could pass for 90 minutes, and "Ironing: $32.50" counted for the service above it; none of that happens now. Eight of the lists are tests now, with 17 more for the left-out rows, and breaking the code on purpose in one of eleven places is noticed.
 - **An approval** used to compare one day. Now it looks at every date that the card speaks about, and at nothing else: another day can change meanwhile, and time can pass.
 - **Speed:** a card for 100 services, 40 boats and 99 special dates, open day and night, takes 1.5 seconds instead of 9, its approval 0.02, and nothing else waits longer than 0.06 seconds.
 
@@ -497,4 +498,4 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | `BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS` on the hosted servers | operator | The networks of the proxy in front of them. Without it the production build stops |
 | Emails and texts have never left for a real person | authorization | Accounts, registered senders and the approval in GOVERNANCE.md |
 | Real payments, and forms that take real bookings on a website | product, release | Outside this assignment. The assistant says what holds |
-- **Next exact action:** repair F, G and H of the third round. Then one short look at what is new, the final checks and the report.
+- **Next exact action:** repair G and H of the third round. Then one short look at what is new, the final checks and the report.

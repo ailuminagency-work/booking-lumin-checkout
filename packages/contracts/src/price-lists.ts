@@ -6,8 +6,8 @@
  * It is not part of the index: only the assistant and its page need it, and no checkout should load it.
  */
 
-/** Without accents, in small letters, and "2½" as "2 1/2". */
-export const plain=(text:string)=>text.replace(/(\d)\s*(?=[½¼¾])/g,'$1 ').normalize('NFKD').replace(/\p{M}/gu,'').replace(/[’‘`]/g,"'").replace(/\u2044/g,'/').toLowerCase();
+/** Without accents, in small letters, and "2½" as "2 1/2". Square and cubic metres are no minutes. */
+export const plain=(text:string)=>text.replace(/(\d\s*)m(?:²|\^?2)(?![\d\p{L}])/giu,'$1sqm').replace(/(\d\s*)m(?:³|\^?3)(?![\d\p{L}])/giu,'$1cbm').replace(/(\d)\s*(?=[½¼¾])/g,'$1 ').normalize('NFKD').replace(/\p{M}/gu,'').replace(/[’‘`]/g,"'").replace(/\u2044/g,'/').toLowerCase();
 
 const SPELLED=new Map(Object.entries({one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,fifteen:15,twenty:20,thirty:30,'forty-five':45,sixty:60,ninety:90}));
 /** An English word for a number in digits. Any other word stays. */
@@ -48,13 +48,15 @@ const IN_WORDS:readonly [RegExp,string|((...found:string[])=>string)][]=[
   [pattern('\\b'+ONE+'(?:(?:quarter|cuarto|quart|quarto)\\s+'+OF_AN_HOUR+'|quarter[\\s-]hour|viertel\\s*stunde|kwartier)\\b'),'15 min '],
   [pattern('\\b'+ONE+"(?:half(?:\\s+(?:an?|1))?|halbe|media|demi|mei[ao]|mezz[ao']?)[\\s-]*"+HOURS+'\\b'),'30 min '],
 ];
-/** The text as `plain` leaves it, and with digits where a number is written in words. */
-export const digits=(text:string)=>IN_WORDS.reduce((rest,[found,said])=>rest.replace(found,said as string),plain(text));
+/** The text as `plain` leaves it, and with digits where a number is written in words. A run of more than 15 digits is no number, and would take long to read. */
+export const digits=(text:string)=>IN_WORDS.reduce((rest,[found,said])=>rest.replace(found,said as string),plain(text.replace(/\d{16,}/g,' ')));
 
 /** A word without its plural, and "cleaning" as "clean". */
 export const stem=(word:string)=>word.length<4?word:word.replace(word.length>6?/(?:(?<=sh|ch|x|ss)es|ings?|(?<!s)s)$/:/(?:(?<=sh|ch|x|ss)es|(?<!s)s)$/,'');
-/** The words and numbers of a line in their order. "20 x 40" and "1/2" are one each. The line comes from `digits`. */
-export const tokensOf=(text:string):string[]=>(text.replace(/(\d)\s*['"″′]?\s*[x×]\s*(?=\d)/g,'$1x').match(/\d+(?:[/x]\d+)*|\p{L}+/gu)??[]).map(token=>/\d/.test(token)?token:stem(token));
+const UNIT_WORDS=UNITS.map(([,names],index)=>[new RegExp('^'+names+'$'),['min','hour','day','week'][index]!] as const);
+/** The words and numbers of a line in their order. "20 x 40" and "1/2" are one each, and "20 minutes" is the same as "20 min". The line comes from `digits`. */
+export const tokensOf=(text:string):string[]=>(text.replace(/(\d)\s*['"″′]?\s*[x×]\s*(?=\d)/g,'$1x').match(/\d+(?:[/x]\d+)*|\p{L}+/gu)??[]).map((token,index,all)=>/\d/.test(token)?token
+  :/^\d+$/.test(all[index-1]??'')&&UNIT_WORDS.find(([names])=>names.test(token))?.[1]||stem(token));
 
 /**
  * The cells of a CSV row. A comma in front of a space belongs to the text, and so does one between quotes. A quote that does
@@ -83,8 +85,9 @@ function readings(token:string):number[]{
 }
 const value=(token:string)=>readings(token)[0]!;
 const LARGE=/\d{1,3}(?:[' .,]\d{3})+(?:[.,]\d{1,2})?/g;
-export const all=(text:string,source:string)=>[...text.matchAll(pattern(source))];
-export const without=(text:string,patterns:readonly string[])=>patterns.reduce((rest,source)=>rest.replace(pattern(source),' '),text);
+/** Line by line: a number at the end of one has nothing to do with a sign or a unit at the beginning of the next. */
+export const all=(text:string,source:string)=>text.split('\n').flatMap(line=>[...line.matchAll(pattern(source))]);
+export const without=(text:string,patterns:readonly string[])=>text.split('\n').map(line=>patterns.reduce((rest,source)=>rest.replace(pattern(source),' '),line)).join('\n');
 /** Each with how often it is there. */
 export function tally(text:string):ReadonlyMap<number,number>{
   const found=new Map<number,number>();
@@ -98,7 +101,8 @@ export function tally(text:string):ReadonlyMap<number,number>{
 export const numbers=(text:string)=>new Set(tally(text).keys());
 
 /** All lengths of time in a text, in minutes. What belongs together, such as "1 h 30" and "2 days 4 hours", is one. */
-export function durations(text:string):Set<number>{
+export const durations=(text:string):Set<number>=>new Set(text.split('\n').flatMap(line=>[...lengthsIn(line)]));
+function lengthsIn(text:string):Set<number>{
   const found=new Set<number>(),gone=(whole:string)=>' '.repeat(whole.length);
   let rest=text.replace(pattern('(\\d+)\\s*'+DAY+'\\s*(?:'+AND+'\\s+)?(\\d{1,2})\\s*'+HOUR+'\\b'),(whole:string,days:string,hours:string)=>{found.add(Number(days)*1440+Number(hours)*60);return gone(whole);});
   rest=rest.replace(pattern('(\\d+)\\s*'+HOUR+'\\.?\\s*(?:'+AND+'\\s+)?(\\d{1,2})(?!\\d|[.,]\\d)(\\s*'+MINUTE+'\\b)?'),(whole:string,hours:string,minutes:string,named:string|undefined,at:number,all:string)=>{
@@ -115,10 +119,15 @@ export const TIMED=UNITS.map(([,names])=>'(?:(?<![$€£¥₹]\\s?)(?<![\\d.,])'
 
 /** How many people. */
 export const COUNTED=[N+'\\s*-?\\s*'+PEOPLE+'\\b','(?:max\\.?|maximum|massimo|maximal|hochstens|up to|bis zu|hasta|ate|jusqu.a|tot|fino a)\\s*'+N];
+/** A size or a distance: neither a price nor a time nor a number of people. */
+export const MEASURED=N+'\\s*-?\\s*(?:sqm|cbm|qm|mq|sq\\.?\\s*(?:ft|feet|m)|ft|feet|foot|km|cm|mm|miles?|kg|lbs?|kw|hp)\\b';
 export const counts=(text:string)=>new Set(COUNTED.flatMap(source=>all(text,source)).map(([,amount])=>value(amount!)));
 
 const AMOUNT='('+LARGE.source+'|\\d+(?:[.,]\\d+)?)',NAMED='usd|eur|gbp|chf|awg';
 const signed=(names:string)=>['(?:[$€£¥₹]|\\b(?:'+names+'))\\s*'+AMOUNT,AMOUNT+'\\s*(?:[$€£¥₹]|(?:'+names+'|dollars?|euros?|pounds?)\\b|[.,]-)'];
+/** What stands in front of a length or a number of people and means nothing without it. */
+export const UP_TO='\\b(?:up to|about|approx\\.?|around|ca\\.?|circa|from|max\\.?|maximum|bis zu|ab|etwa|hasta|desde|unos|ate|jusqu.a|environ|env\\.?|tot|vanaf|fino a|da)\\s*(?=\\d)';
+
 /** Prices: with a sign or name of money, or with two digits behind the point. */
 export const priced=(currency:string)=>[...signed(currency.toLowerCase()+'|'+NAMED),"\\b(\\d{1,3}(?:[' .,]\\d{3})+[.,]\\d{2}|\\d+[.,]\\d{2})\\b"];
 export const amounts=(text:string,currency:string)=>new Set(priced(currency).flatMap(source=>all(text,source)).flatMap(([,amount])=>readings(amount!)));
@@ -149,6 +158,14 @@ const OPENING=/\b(?:open(?:s|ing)?|offnungszeiten|geoffnet|offen|horarios?|abier
 const MARK="(am\\b|a\\.\\s?m\\.?|pm\\b|p\\.\\s?m\\.?|uhr\\b|h\\b|uur\\b|o'?clock\\b|in the (?:morning|afternoon|evening)|at night|morgens|vormittags|nachmittags|abends|de la (?:manana|tarde|noche)|da (?:manha|tarde|noite)|du (?:matin|soir)|de l'apres-midi|del (?:mattino|pomeriggio)|di (?:mattina|sera))?";
 const TIME='(\\d{1,2})(?:[:.](\\d{2})(?!\\d)|h(\\d{2})(?!\\d))?\\s*'+MARK,ALONE='(?<![\\d.,:/x$€£¥₹]|\\d\\s?[-–])',NO_TIME='(?![\\d/%$€£¥₹]|[.,:]\\d|\\s*[%$€£¥₹]|\\s*-?\\s*(?:'+[MINUTE,DAY,WEEK,PEOPLE].join('|')+')\\b)';
 const RANGE=pattern(ALONE+TIME+'\\s*(?:-|–|—|to|till?|until|through|bis|tot|a|as|al|alle|au|ate)\\s*'+TIME+NO_TIME+'(?:\\s*('+HOURS+')\\b)?'),SINGLE=pattern(ALONE+TIME+NO_TIME+'(?!\\s*-?\\s*'+HOURS+'\\b)');
+/** Words in front of a number that are no name: "Duration: 6 hours", "Half day $90", "Mon-Fri 89,00". */
+const LABEL='(?:price|cost|duration|max\\.?|maximum|min\\.?|minimum|up to|from|each|half day|full day|half-day|full-day|preis|dauer|ab|bis zu|je|halbtags|ganztags|precio|duracion|desde|hasta|medio dia|dia completo|prix|duree|a partir de|demi-journee|prijs|duur|vanaf|tot|halve dag|hele dag|preco|duracao|meio dia|prezzo|durata|da|fino a|mezza giornata|'+[HOUR,DAY,WEEK].join('|')+'|months?|monate?|mois|mes(?:es)?|maand(?:en)?|mes[ei]|per \\p{L}+|pro \\p{L}+|por \\p{L}+|par \\p{L}+|(?:(?:'+[...DAYS,...SHORT].map(([names])=>names).join('|')+')\\b\\.?\\s*[-–/&+]?\\s*){1,3})',START='^[^\\p{L}\\d$€£¥₹]*';
+const DETAIL=new RegExp(START+'(?:(?:[$€£¥₹]|(?:'+NAMED+')\\b)?\\s*\\d|\\p{L}[\\p{L}.\'/-]*(?:\\s+\\p{L}[\\p{L}.\'/-]*){0,2}\\s*:\\s*(?:[$€£¥₹]|(?:'+NAMED+')\\b)?\\s*\\d|'+LABEL+'\\b[^\\p{L}\\d]{0,8}(?:(?:'+NAMED+')\\b\\s*)?\\d)','u');
+/** A line that says something about the name above it: it begins with a number, or with a short label in front of one, as in "Small: $180" and "Max 12 guests". */
+export const isDetail=(text:string)=>DETAIL.test(text);
+/** What a deposit is called. */
+export const DEPOSIT=/\b(?:deposits?|kaution|caution|fianza|deposito|borg|waarborg|caucao|cauzione)\b/;
+
 /** What one of them can mean, in minutes from midnight. Without "am" or "pm" it can be either. */
 function minutesOf(hour:string,minute:string|undefined,mark:string|undefined):number[]{
   const h=Number(hour),m=Number(minute??0);

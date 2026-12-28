@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {ASSISTANT_RISK,AssistantTurnInput,StartAssistantTurn,assistantReplyBlocks,filePartNote,ownWords,quotedFromFile,visibleText,type AssistantReplySpan} from './assistant';
+import {ASSISTANT_RISK,AssistantTurnInput,StartAssistantTurn,assistantReplyBlocks,askAboutLines,filePartNote,linesAskedAbout,ownWords,visibleText,type AssistantReplySpan} from './assistant';
 
 it('bounds a single catalog reference to an explicit owner question in proposal mode',()=>{
   const request={conversationId:crypto.randomUUID(),turnId:crypto.randomUUID(),mode:'act',
@@ -65,10 +65,19 @@ it('what the page adds about the parts of a file can be told from the words of t
   // Also after it was sent, where spaces at the end are gone, and between other messages.
   const said=AssistantTurnInput.parse({kind:'message',text:'Add these, 2 hours each'+filePartNote(3,12)}) as {text:string};
   expect(ownWords([said.text,'And these'+filePartNote(4,12),'Part 3 of 12 costs $5'].join('\n'))).toBe('Add these, 2 hours each\nAnd these\nPart 3 of 12 costs $5');
-  // Lines of a file in a question are not what the owner says, not even one that begins like a quote itself.
-  const asked=AssistantTurnInput.parse({kind:'message',text:'What about these?\n'+quotedFromFile(['Ironing | $75 | 90 min','> Balcony $25','Two\nlines $9'])+'\nThey take an hour'}) as {text:string};
-  expect(asked.text).toBe('What about these?\n> Ironing | $75 | 90 min\n> > Balcony $25\n> Two lines $9\nThey take an hour');
-  expect(ownWords(asked.text+'\nIt is > 5 km')).toBe('What about these?\nThey take an hour\nIt is > 5 km');
+});
+it('lines of a file that the page asks about are not what the owner says, and only whole ones are sent',()=>{
+  const question='These lines of my file are on no card. What about them?',words=askAboutLines(['Ironing | $75 | 90 min','> Balcony $25','Two\nlines $9']);
+  expect(words).toBe(question+'\n> Ironing | $75 | 90 min\n> > Balcony $25\n> Two lines $9');
+  const asked=(AssistantTurnInput.parse({kind:'message',text:'Please look\n\n'+words+'\nThey take an hour'}) as {text:string}).text;
+  expect(ownWords(asked+'\nIt is > 5 km')).toBe('Please look\n\nThey take an hour\nIt is > 5 km');
+  expect([linesAskedAbout(asked),linesAskedAbout('What about these?')]).toEqual(['Ironing | $75 | 90 min\n> Balcony $25\nTwo lines $9',null]);
+  // Somebody can begin a line like that.
+  const own='Our boat trip:\n> 10 people cost $50 each\n< 10 people cost $80 each';
+  expect([ownWords(own),linesAskedAbout(own)]).toEqual([own,null]);
+  // A line that does not fit any more stays out as a whole, and one that never fits ends at a word.
+  expect(askAboutLines(['Express wash $39','Full detail $189','Wax $9'],36)).toBe(question+'\n> Express wash $39');
+  expect(askAboutLines(['Full detail with everything $189'],31)).toBe(question+'\n> Full detail with everything');
 });
 
 it('a high risk is asked about twice, in words that also fit a change that can be undone, such as a phone number',()=>{
