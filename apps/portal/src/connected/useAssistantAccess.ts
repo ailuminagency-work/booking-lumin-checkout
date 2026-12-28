@@ -15,7 +15,10 @@ export function useAssistantAccess(assistant:AssistantClient|undefined,tenant:st
     void assistant.overview(tenant,request.signal).then(data=>{
       if(!request.signal.aborted)setResult({scope,data});
     },(error:AssistantError)=>{
-      if(!request.signal.aborted&&error.kind!=='left')setResult({scope,error});
+      if(request.signal.aborted||error.kind==='left')return;
+      // The owner was verified in this sign-in. A connection that breaks later must not close an open conversation,
+      // and the server checks every request again. Lost access does.
+      setResult(old=>old?.scope===scope&&old.data&&error.kind==='dependency'?{...old,error}:{scope,error});
     });
     return ()=>request.abort();
   },[scope,reload]);

@@ -1,9 +1,10 @@
-import {useEffect,useRef,useState} from 'react';
-import {StartAssistantTurn,ASSISTANT_LIMITS,ASSISTANT_RISK,type AssistantConversation,type AssistantOverview,type AssistantProposal} from '@lumin/contracts';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {StartAssistantTurn,ASSISTANT_LIMITS,ASSISTANT_RISK,type AssistantConversation,type AssistantDomain,type AssistantDomainView,type AssistantOverview,type AssistantPlace,type AssistantProposal} from '@lumin/contracts';
 import {mergeById,type AssistantClient} from '@lumin/runtime-client';
 import {Receipt,Review} from './AssistantProposalCard';
 import {Chat,type PendingQuestion} from './AssistantChat';
 import {assistantDraftKey} from './assistant-draft';
+import {openRecord} from './assistant-place';
 import {AssistantTools} from './AssistantTools';
 import type {useAssistantAccess} from './useAssistantAccess';
 import './assistant.css';
@@ -50,7 +51,18 @@ function draftFor(tenant:string,actor?:string){
     }
   };
 }
-export function ConnectedAssistant({assistant,tenant,access,actor}:API&{actor?:string;access:ReturnType<typeof useAssistantAccess>}){
+/** Without an open page: what most owners begin with. */
+const beginnings:AssistantDomain[]=['onboarding','availability','bookings'];
+type Beside={
+  /** Beside a page instead of as the page: the conversation and what waits, without the lists. */
+  compact?:boolean;
+  /** The page and record the owner has open. */
+  place?:AssistantPlace;
+  close?:()=>void;expand?:()=>void;
+  /** An approval has changed something. */
+  applied?:()=>void;notice?:ReactNode;
+};
+export function ConnectedAssistant({assistant,tenant,access,actor,compact=false,place,close,expand,applied,notice}:API&Beside&{actor?:string;access:ReturnType<typeof useAssistantAccess>}){
   const [panel,setPanel]=useState<Panel>('chat');
   const [threads,setThreads]=useState<AssistantConversation[]>();
   const [chosen,setChosen]=useState<{id?:string;key:number}>();
@@ -71,6 +83,11 @@ export function ConnectedAssistant({assistant,tenant,access,actor}:API&{actor?:s
   }
   const serial=useRef(0),mounted=useRef(false);
   const [updates,setUpdates]=useState(0);
+  // A server that does not know this yet would refuse a question with a page, so nothing is said about the page without it.
+  const [domains,setDomains]=useState<AssistantDomainView[]>();
+  const [leftOut,leaveOut]=useState<string>();
+  const known=place&&domains?.find(item=>item.domain===place.domain),placeKey=known&&JSON.stringify(place),told=!!known&&leftOut!==placeKey;
+  const hints=known?known.ask:domains?.filter(item=>beginnings.includes(item.domain)).flatMap(item=>item.ask.slice(0,1));
   const overview=access.data;
   async function list(cursor?:string){
     const run=++serial.current;
@@ -86,8 +103,12 @@ export function ConnectedAssistant({assistant,tenant,access,actor}:API&{actor?:s
   }
   useEffect(()=>{
     mounted.current=true;
-    if(overview)void list();
-    return ()=>{mounted.current=false;serial.current++;};
+    const reading=new AbortController();
+    if(overview){
+      void list();
+      void assistant.capabilities(tenant,reading.signal).then(data=>setDomains(data.domains),()=>{/* It works without them. */});
+    }
+    return ()=>{mounted.current=false;serial.current++;reading.abort();};
   },[assistant,tenant,!!overview]);
   const changed=()=>{if(mounted.current){setUpdates(n=>n+1);access.refresh();void list();}};
   const open=(id?:string)=>{setManage(undefined);setChosen(old=>({id,key:(old?.key??0)+1}));setPanel('chat');};
@@ -105,27 +126,35 @@ export function ConnectedAssistant({assistant,tenant,access,actor}:API&{actor?:s
       setBusy(false);setError((err as Error).message);setManage(undefined);
     }
   }
-  return <div className="owner-assistant">
-    <h1>Operator AI</h1>
+  const onPanel=(name:'notes'|'messages')=>{setPanel(name);if(compact)expand?.();};
+  const shown:Panel=compact&&panel!=='waiting'?'chat':panel;
+  return <div className="owner-assistant" data-compact={compact||undefined}>
+    {compact?<header className="assistant-bar">
+      <h2>Operator AI</h2>
+      <button type="button" onClick={expand}>Open full page</button>
+      <button type="button" aria-label="Close Operator AI" onClick={close}><span aria-hidden="true">×</span></button>
+    </header>:<h1>Operator AI</h1>}
     {access.error&&<p role="alert">{access.error.message} <button onClick={access.refresh}>Load again</button></p>}
     {overview&&<>
-      <p><strong dir="auto">{overview.business.name}</strong> · {overview.status.replaceAll('_',' ')} · {overview.business.timezone}</p>
+      {!compact&&<p><strong dir="auto">{overview.business.name}</strong> · {overview.status.replaceAll('_',' ')} · {overview.business.timezone}</p>}
       {overview.notice&&<p role="status">{overview.notice}</p>}
       {overview.connections.model==='simulated'&&<p role="note">Simulated AI responses. No live AI provider is connected.</p>}
-      <nav aria-label="Assistant views">{(Object.keys(panels) as Panel[]).map(p=>
-        <button key={p} aria-pressed={panel===p} onClick={()=>setPanel(p)}>{panels[p]}{p==='waiting'?' ('+overview.waitingProposals+')':''}</button>)}</nav>
-      {!error&&panel==='chat'&&<button disabled={busy} onClick={()=>{setRefresh(n=>n+1);changed();}}>Refresh assistant</button>}
+      <nav aria-label="Assistant views">{(compact?['chat','waiting'] as const:Object.keys(panels) as Panel[]).map(p=>
+        <button key={p} aria-pressed={shown===p} onClick={()=>setPanel(p)}>{compact&&p==='chat'?'Conversation':panels[p]}{p==='waiting'?' ('+overview.waitingProposals+')':''}</button>)}
+        {compact&&<button onClick={()=>open()}>New conversation</button>}</nav>
+      {notice}
+      {!compact&&!error&&shown==='chat'&&<button disabled={busy} onClick={()=>{setRefresh(n=>n+1);changed();}}>Refresh assistant</button>}
       {error&&<p role="alert">{error} <button disabled={busy} onClick={()=>{setManage(undefined);changed();}}>Load again</button></p>}
-      {panel==='access'?<Authority overview={overview}/>:panel==='waiting'||panel==='history'?
-        <Decisions key={panel+updates} overview={overview} onPanel={setPanel} waiting={panel==='waiting'} assistant={assistant} tenant={tenant} threads={threads??[]} open={open}/>:
-        panel!=='chat'?<AssistantTools key={panel} panel={panel} assistant={assistant} tenant={tenant} overview={overview} changed={changed}/>:null}
-      <div hidden={panel!=='chat'}>
+      {shown==='access'?<Authority overview={overview}/>:shown==='waiting'||shown==='history'?
+        <Decisions key={shown+updates} overview={overview} onPanel={onPanel} waiting={shown==='waiting'} assistant={assistant} tenant={tenant} threads={threads??[]} open={open}/>:
+        shown!=='chat'?<AssistantTools key={shown} panel={shown} assistant={assistant} tenant={tenant} overview={overview} changed={changed}/>:null}
+      <div hidden={shown!=='chat'}>
         <div className="assistant-grid">
-          <section className="lx-panel" aria-label="Conversations">
-            <button onClick={()=>open()}>New conversation</button>
+          <section className="lx-panel" aria-label="Conversations" hidden={compact&&(!pending||pending.conversationId===chosen?.id)}>
+            {!compact&&<button onClick={()=>open()}>New conversation</button>}
             {pending&&pending.conversationId!==chosen?.id&&<button onClick={()=>open(pending.conversationId)}>Check pending question</button>}
-            {busy&&<p role="status">Updating conversations…</p>}
-            {threads?.map(thread=><article key={thread.id}>
+            {!compact&&busy&&<p role="status">Updating conversations…</p>}
+            {!compact&&threads?.map(thread=><article key={thread.id}>
               <button dir="auto" aria-pressed={chosen?.id===thread.id} onClick={()=>open(thread.id)}>{thread.title}</button>
               {thread.state==='running'&&<small> Answer in progress</small>}
               {manage?.thread.id===thread.id?<form onSubmit={e=>{e.preventDefault();void save();}}>
@@ -137,10 +166,17 @@ export function ConnectedAssistant({assistant,tenant,access,actor}:API&{actor?:s
                 <button disabled={busy} onClick={()=>setManage({thread,name:thread.title,remove:true})}>Delete</button>
               </div>}
             </article>)}
-            {more&&<button disabled={busy} onClick={()=>list(more)}>More conversations</button>}
+            {!compact&&more&&<button disabled={busy} onClick={()=>list(more)}>More conversations</button>}
           </section>
           <section className="lx-panel" aria-label="Conversation">
-            {chosen&&threads&&<Chat key={chosen.key} assistant={assistant} tenant={tenant} id={chosen.id} refresh={refresh} pending={pending} remember={remember} resolve={resolve} changed={changed} draft={draft} overview={overview} onPanel={setPanel}/>}
+            {chosen&&threads&&<Chat key={chosen.key} assistant={assistant} tenant={tenant} id={chosen.id} refresh={refresh} pending={pending} remember={remember} resolve={resolve} changed={changed} draft={draft} overview={overview} onPanel={onPanel}
+              place={told?place:undefined} hints={hints} applied={applied} about={known&&place&&<div className="assistant-place">
+                <p>{told?<>Knows this page: <strong>{known.title}</strong>{place.record?', '+openRecord[place.record.type]:''}{' '}
+                  <button type="button" onClick={()=>leaveOut(placeKey)}>Leave out</button></>:
+                  <>Does not know this page.{' '}<button type="button" onClick={()=>leaveOut(undefined)}>Tell it</button></>}</p>
+                {/* Where it cannot prepare anything, the owner hears at once what holds there. */}
+                {!known.prepare&&<p>{known.note} {known.cannot[0]}</p>}
+              </div>}/>}
           </section>
         </div>
       </div>

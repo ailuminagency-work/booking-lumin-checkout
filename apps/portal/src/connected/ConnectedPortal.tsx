@@ -5,6 +5,7 @@ import {useNavigate} from 'react-router-dom';
 import {ConnectedOverview} from './ConnectedOverview';
 import {ConnectedDashboard} from './ConnectedDashboard';
 import {AssistantDestinations} from './AssistantDestinations';
+import {AssistantDock} from './AssistantDock';
 import {useAssistantAccess} from './useAssistantAccess';
 import {clearAssistantDrafts} from './assistant-draft';
 import {ConnectedAnalytics} from './ConnectedAnalytics';
@@ -27,7 +28,7 @@ import {ServiceDraftContext,ServiceDraftRecovery} from './service-draft';
 import {PortalStart} from '../components/PortalStart';
 import {ConnectedServiceCatalog} from './ConnectedServiceCatalog';
 import {ConnectedDetailingCatalog} from './ConnectedDetailingCatalog';
-import {lazy,Suspense,Fragment,useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
+import {Fragment,useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {createAssistantClient,createRuntimeClient,type RuntimeConfig,type Membership,type BookingRow,type ServiceRow} from '@lumin/runtime-client';
 import { PortalShell } from "../components/Layout";
 import { PortalRoutes } from "../components/PortalRoutes";
@@ -148,6 +149,8 @@ export function ConnectedPortal({
  const [needsType,setNeedsType]=useState(false);
  const [resumeUnavailable,setResumeUnavailable]=useState(false);
  const [reloadNotice,setReloadNotice]=useState('');
+ // Raised by the assistant panel, so that the page beside it reads its records again after an approval.
+ const [pageSerial,setPageSerial]=useState(0);
  const [reloadRedirectPending,setReloadRedirectPending]=useState(false);
  const [returnJourney,setReturnJourney]=useState<ProcessorJourney>();
  useEffect(()=>{
@@ -544,17 +547,13 @@ export function ConnectedPortal({
     </select></label>{(!operatingSettings||!location.pathname.startsWith('/settings'))&&(!inventoryEnabled||!location.pathname.startsWith('/services'))&&
       !operationsRoute&&!ownRefreshRoute&&!(assistantAccess.available&&location.pathname.replace(/\/+$/,'')==='/operator')&&(!paymentsAvailable||!/^\/payments(?:\/|$)/.test(location.pathname))&&(!calendarEnabled||!location.pathname.startsWith('/calendar'))&&(!journeyEnabled||location.pathname.replace(/\/+$/,'')!=='/booking-journey')&&
       <button disabled={busy} onClick={() => void load(tenant)}>Refresh</button>}</>}
-   </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} {!inventoryEnabled&&(!savedOnly||location.pathname.replace(/\/+$/,'')==='/services')&&<ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/>} {members.length === 0 ? <p>No business membership is assigned to this account.</p> : reloadRedirectPending&&location.pathname!=='/'?<section><h1>Business selection changed</h1><p role="status">Opening Dashboard to verify your selected business.</p><Link to="/">Return to Dashboard</Link></section>:<PortalRoutes mode="connected"
+   </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} {!inventoryEnabled&&(!savedOnly||location.pathname.replace(/\/+$/,'')==='/services')&&<ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/>} {members.length === 0 ? <p>No business membership is assigned to this account.</p> : reloadRedirectPending&&location.pathname!=='/'?<section><h1>Business selection changed</h1><p role="status">Opening Dashboard to verify your selected business.</p><Link to="/">Return to Dashboard</Link></section>:<PortalRoutes key={pageSerial} mode="connected"
     payments={paymentsAvailable?<ConnectedPayments key={tenant+':'+client.authContextRevision()} client={client} tenantId={tenant} role={role}
       savedOnly={savedOnly} recordsEnabled={operationsEnabled} attentionEnabled={attentionEnabled} acknowledgmentEnabled={attentionAcknowledgmentEnabled}
       providerSettings={operatingSettings&&role==='BUSINESS_OWNER'} assistantAvailable={assistantAccess.available}
       canPreviewBookingForm={staging&&!!config.bookingApiOrigin&&role==='BUSINESS_OWNER'}
       canOpenServices={inventoryEnabled&&role==='BUSINESS_OWNER'}/>:undefined}
-    operator={assistantAccess.available?<Suspense fallback={<p role="status">Opening Operator AI…</p>}>
-      <AssistantDestinations.Provider value={{operationsEnabled,inventoryEnabled,journeyEnabled,calendarEnabled,operatingSettings}}>
-        <ConnectedAssistant key={tenant+':'+authRevision} tenant={tenant} actor={client.businessImportActor?.()} assistant={client.assistant} access={assistantAccess}/>
-      </AssistantDestinations.Provider>
-    </Suspense>:assistantAccess.loading?<p role="status">Checking assistant access…</p>:undefined}
+    operator={/* AssistantDock below is the page. */assistantAccess.available?<></>:assistantAccess.loading?<p role="status">Checking assistant access…</p>:undefined}
     analytics={operationsEnabled?<ConnectedAnalytics key={tenant+':'+client.authContextRevision()} client={client.settings} tenantId={tenant}/>:undefined}
     operations={operationsEnabled?<OwnerOperationsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname}
       client={client.settings} tenantId={tenant} legacy={bookingDetail}/>:undefined}
@@ -563,10 +562,12 @@ export function ConnectedPortal({
         periodCounts={!savedOnly&&config.bookingApiOrigin?currentPeriodCounts:undefined} periodCountsStatus={periodCountsStatus}
         refreshPeriodCounts={config.bookingApiOrigin?refreshPeriodCounts:undefined} analyticsHref="/analytics"/>:
       <ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={!savedOnly&&config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>}{attentionEnabled&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage returnJourney={returnJourney} paymentsAvailable={paymentsAvailable} key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role} onIdentityVerified={()=>refreshIdentity(value=>value+1)}/>:<ConnectedSettings paymentsAvailable={paymentsAvailable} nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<ConnectedRouteLoader title="Services & Resources" load={loadInventory} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{client:client.settings,tenantId:tenant,role,journeyEnabled,calendarEnabled,mediaEnabled,journeyEdits,legacy:serviceList}}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader inventoryEnabled={inventoryEnabled} journeyEnabled={journeyEnabled} mediaEnabled={mediaEnabled} key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
+  {client&&assistantAccess.available&&<AssistantDestinations.Provider value={{operationsEnabled,inventoryEnabled,journeyEnabled,calendarEnabled,operatingSettings}}>
+    <AssistantDock key={tenant+':'+authRevision} tenant={tenant} actor={client.businessImportActor?.()} assistant={client.assistant} access={assistantAccess}
+      reloadPage={()=>{setPageSerial(serial=>serial+1);void load(tenant);}}/>
+  </AssistantDestinations.Provider>}
   {signedIn&&reloadNotice&&<p role="status">{reloadNotice}</p>}
   {signedIn && error && <p role="alert">{error}</p>}
   {signedIn&&resumeUnavailable&&<p role="status">This browser will require sign-in again after a refresh.</p>}
  </PortalShell></ServiceDraftContext.Provider>;
 }
-
-const ConnectedAssistant=lazy(()=>import('./ConnectedAssistant').then(m=>({default:m.ConnectedAssistant})));

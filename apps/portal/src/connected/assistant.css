@@ -20,3 +20,23 @@
   .owner-assistant .assistant-grid { grid-template-columns:minmax(0,1fr) }
   .owner-assistant .assistant-grid>:first-child { max-height:15rem; overflow:auto }
 }
+
+.owner-assistant .assistant-request { width:fit-content; max-width:100%; box-sizing:border-box; margin-inline-start:auto; padding:9px 13px; border-radius:14px 14px 4px; background:#ece8ff }
+
+/* Beside a page: one column, the bar stays in sight, and nothing is wider than the panel. */
+.owner-assistant [hidden] { display:none!important }
+.owner-assistant[data-compact] .assistant-grid { grid-template-columns:minmax(0,1fr); gap:0 }
+.owner-assistant[data-compact] .lx-panel { padding:0; border:0; border-radius:0; box-shadow:none }
+.owner-assistant[data-compact] nav { margin:.5rem 0; gap:.25rem }
+.owner-assistant[data-compact] textarea { min-height:4rem }
+.owner-assistant .assistant-bar { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:6px; margin:0 -16px; padding:12px 16px 10px; background:white; border-bottom:1px solid #e3e5f2 }
+.owner-assistant .assistant-bar h2 { flex:1; margin:0; font-size:1.05rem }
+.owner-assistant .assistant-bar button { margin:0 }
+.owner-assistant .assistant-bar button:last-child { min-width:40px; padding:0; font-size:20px; line-height:1 }
+.owner-assistant .assistant-place { margin:.75rem 0 .25rem; padding-top:.5rem; border-top:1px solid #e3e5f2; font-size:13px; color:#4a4d78 }
+.owner-assistant .assistant-place p { margin:0 0 .25rem }
+.owner-assistant .assistant-place button { min-height:32px; padding:4px 9px; margin:0 0 0 4px }
+.owner-assistant .assistant-hints { display:flex; flex-wrap:wrap; gap:6px; margin:.5rem 0 }
+.owner-assistant .assistant-hints button { margin:0; border-radius:999px; font-weight:500; text-align:start; background:#f6f5ff; border-color:#d9d6f2 }
+.owner-assistant .assistant-stale { padding:10px 12px; border-radius:12px; background:#f0ecff }
+@media (max-width:640px) { .owner-assistant .assistant-bar { margin:0 -14px; padding:12px 14px 10px } }

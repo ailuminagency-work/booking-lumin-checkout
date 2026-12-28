@@ -17,7 +17,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 |---|---|---|---|---|
 | AI-00 | P0 | Recovery and reconciliation | PASS | KEEP |
 | AI-01 | P0 | Platform knowledge | PASS | FIX |
-| AI-02 | P0 | Assistant on every page | NOT STARTED | EXTEND |
+| AI-02 | P0 | Assistant on every page | PASS | EXTEND |
 | AI-03 | P1 | Business operations | NOT STARTED | KEEP, gaps EXTEND |
 | AI-04 | P1 | Media | NOT STARTED | EXTEND |
 | AI-05 | P1 | Documents and images | NOT STARTED | EXTEND |
@@ -83,4 +83,18 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test commands:** `npm test --workspace=@lumin/assistant -- src/capabilities.test.ts`, `npm test --workspace=@lumin/api -- assistant-http assistant-configuration`
 - **Test results:** 29 of 29, 31 of 31 and 22 of 22 pass, offline.
 - **Known limitation:** it describes the deployment, not the single business. What one business has set up is in the checklist.
+- **Git revision:** `7c96d25`.
 - **Next exact action:** AI-02.
+
+## AI-02 Assistant on every page
+
+- **Status:** PASS
+- **Existing implementation:** `ConnectedAssistant`, `AssistantChat`, `AssistantProposalCard`, `AssistantTools`, `AssistantDestinations`, `useAssistantAccess` and `assistant-draft`, on `/operator` only.
+- **Verified gap:** leaving `/operator` ended the conversation on screen and dropped unsent words from sight. No other page had the assistant, and the assistant never knew what the owner was looking at.
+- **Files modified:** `AssistantDock.tsx` and `assistant-dock.css` (new: one mounted `ConnectedAssistant`, as a panel beside every page and as the page on `/operator`), `assistant-place.ts` (address to place), `ConnectedAssistant.tsx`, `AssistantChat.tsx`, `assistant.css`, `useAssistantAccess.ts`, `ConnectedPortal.tsx`; on the server `packages/assistant/src/place.ts`, `prompt.ts`, `packages/contracts/src/assistant.ts` (`AssistantPlace`), `assistant-service.ts`, `assistant-records.ts`; the topic `portal_screens`; `scripts/assistant-harness.mts` and `scripts/assistant-acceptance.mts`; FRONTEND_CONTRACT.md, PORTAL_REGISTRY.md, WORKSPACE_FEATURES.md, ASSISTANT_FRONTEND.md.
+- **Dependencies:** AI-09 for the hints of each page.
+- **Acceptance:** opens and closes on every authorized page; keeps conversation, running answer and unsent words while the owner moves; goes to the full page and back; knows page and record; the browser sends a kind and an id only, and the server looks the record up in the owner's own business before the assistant hears of it; the owner can leave the page out; a page alone never changes anything; cards, progress, retry and links work in the panel; nothing shows without the switch or for another role.
+- **Test commands:** `npm test --workspace=@lumin/portal`, `npm test --workspace=@lumin/assistant -- src/place.test.ts`, `node --import tsx scripts/assistant-acceptance.mts <playwright module>` with a local PostgreSQL 16.
+- **Test results:** Portal 2,489 of 2,489, offline. Acceptance 8 of 8, simulated: real Portal build, real API and a disposable database, with the scripted assistant.
+- **Known limitation:** the panel knows the page and the selected record, never unsaved words in a form. A change made by a card shows on the page behind after "Show the change", because the owner may be typing there.
+- **Next exact action:** AI-06.
