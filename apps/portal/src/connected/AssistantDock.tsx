@@ -1,4 +1,4 @@
-import {lazy,Suspense,useEffect,useRef,useState,useSyncExternalStore,type RefObject} from 'react';
+import {lazy,Suspense,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type RefObject} from 'react';
 import {useLocation,useNavigate} from 'react-router-dom';
 import type {AssistantPlace} from '@lumin/contracts';
 import type {AssistantClient} from '@lumin/runtime-client';
@@ -101,6 +101,13 @@ export function AssistantDock({assistant,tenant,actor,access,reloadPage}:{
   soft.current&&=!page;
   useNewest(panel,open||page,page);
   useKeptFocus(panel,open&&!page);
+  // Move focus with the toggle. Waiting for the next frame leaves Escape on
+  // the body and can take focus back after the owner has moved elsewhere.
+  useLayoutEffect(()=>{
+    if(page||!soft.current)return;
+    const field=open&&!touch()?panel.current?.querySelector<HTMLTextAreaElement>('textarea:enabled'):null;
+    (open?field??panel.current:launcher.current)?.focus({preventScroll:true});
+  },[open,page]);
   // Leaving the full page forgets where the owner came from.
   useEffect(()=>{if(!page)keep(undefined);},[page]);
   useEffect(()=>setStale(false),[pathname,search]);
@@ -108,10 +115,6 @@ export function AssistantDock({assistant,tenant,actor,access,reloadPage}:{
     soft.current=true;
     setOpen(next);
     try{if(memory){if(next)sessionStorage.setItem(memory,'1');else sessionStorage.removeItem(memory);}}catch{/* Only this page remembers it. */}
-    requestAnimationFrame(()=>{
-      const target=next?!touch()&&panel.current?.querySelector('textarea')||panel.current:launcher.current;
-      target?.focus({preventScroll:true});
-    });
   }
   const here=assistantPlace(pathname,search,useSyncExternalStore(watchChosen,chosenRecord)),waiting=access.data?.waitingProposals??0;
   return <>

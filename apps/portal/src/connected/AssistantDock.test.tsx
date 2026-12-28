@@ -24,6 +24,28 @@ const question=()=>screen.findByRole('textbox',{name:'Question'},{timeout:5000})
 const go=(name:string)=>fireEvent.click(within(screen.getByRole('navigation',{name:'Pages'})).getByRole('link',{name}));
 afterEach(()=>{cleanup();sessionStorage.clear();vi.restoreAllMocks();});
 
+it('handles Escape on opening and on reopening before the first animation frame',async()=>{
+  start(createAssistantFixture('new-business',{pace:0}));
+  const launcher=()=>screen.getByRole('button',{name:/^Open Operator AI/});
+  await screen.findByRole('button',{name:/^Open Operator AI/});
+  const frames=vi.spyOn(window,'requestAnimationFrame').mockImplementation(()=>1);
+  const toggle=()=>{
+    launcher().focus();
+    fireEvent.click(launcher());
+    expect(screen.getByRole('dialog',{name:'Operator AI'}).contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement!,{key:'Escape'});
+    expect(screen.queryByRole('dialog',{name:'Operator AI'})).toBeNull();
+    expect(launcher()).toHaveFocus();
+  };
+  toggle();
+  frames.mockRestore();
+  await open();
+  await question();
+  fireEvent.click(screen.getByRole('button',{name:'Close Operator AI'}));
+  vi.spyOn(window,'requestAnimationFrame').mockImplementation(()=>1);
+  toggle();
+});
+
 it('asks the server for nothing until the owner opens it',async()=>{
   const client=createAssistantFixture('set-up',{pace:0}),read=vi.spyOn(client,'conversations'),here=vi.spyOn(client,'capabilities');
   start(client);
