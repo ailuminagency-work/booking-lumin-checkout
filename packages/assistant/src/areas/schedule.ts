@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {
-  BusinessTimezone,CalendarBlock,CalendarDate,CalendarSchedule,isTourDateClosure,tourDateLimits,
+  BusinessTimezone,CalendarBlock,CalendarDate,CalendarSchedule,isTourDateClosure,tourDateClosures,tourDateLimits,
   type CalendarEvent,type CalendarProof,type InventoryResource,type InventoryService,type OperationBooking,type OwnerCalendar,
 } from '@lumin/contracts';
 import {describeChanges,same,touched,type Description} from '../changes';
@@ -389,13 +389,23 @@ function periodText(from:string,to:string,zone:string):string{
     :(first===end?'':dateLabel(end)+', ')+time(to));
 }
 const blockText=(block:Pick<Block,'start'|'end'>,zone:string)=>periodText(toLocal(block.start,zone),toLocal(block.end,zone),zone);
-const packageDatesHelp='To change package dates, open the service, choose Scheduling and edit Limit package dates.';
-function packageDates(calendar:OwnerCalendar,serviceId:string){
+/** The product keeps package dates as two closures, one before and one after them, which are only changed together. */
+const packageDatesHelp='This closure belongs to the package dates of a tour. Change them with propose_package_dates, or in the Portal: open the service, choose Scheduling and edit Limit package dates.';
+/** Neither the owner nor the assistant can save them again then: the Portal and the server both refuse to change one half. */
+const halfDates='The saved package dates are incomplete. Only Booking Lumin support can repair them.';
+type Dates={first:string;last:string};
+const daysIn=({first,last}:Dates)=>Math.round((Date.parse(last)-Date.parse(first))/86400000)+1;
+const datesText=({first,last}:Dates)=>dateLabel(first)+(first===last?'':' to '+dateLabel(last));
+/** The first and the last day on which a tour can be booked. Null when every date is possible. */
+function datesOf(calendar:OwnerCalendar,serviceId:string):Dates|'incomplete'|null{
   const [before,after]=tourDateLimits(calendar.blocks,serviceId);
   if(!before&&!after)return null;
-  if(!before||!after)return packageDatesHelp;
-  return dateLabel(localDate(before.end,calendar.timezone))+' through '+
-    dateLabel(localDate(Date.parse(after.start)-1,calendar.timezone))+'. '+packageDatesHelp;
+  if(!before||!after)return 'incomplete';
+  return {first:localDate(before.end,calendar.timezone),last:localDate(Date.parse(after.start)-1,calendar.timezone)};
+}
+function packageDates(calendar:OwnerCalendar,serviceId:string):string|null{
+  const dates=datesOf(calendar,serviceId);
+  return dates&&(dates==='incomplete'?halfDates:datesText(dates));
 }
 /** `"Team trip" for "Our team" (Mon, Dec 28, 2026, all day) and 2 more`. */
 const entries=(calendar:OwnerCalendar,blocks:readonly CalendarBlock[])=>joined([...blocks.slice(0,3).map(block=>quoted(block.label)+
@@ -501,6 +511,68 @@ const removeBlock=defineKind<z.output<typeof UnblockCommand>,Json>({
     await port.calendar!.write({action:'remove',revision:calendar.revision,inventoryRevision:calendar.inventory.revision,
       timezone:calendar.timezone,idempotencyKey:key,blockId:block.id});
     return {object:null,lines:['Removed '+quoted(block.label)+' for '+nameOf(calendar,block)+': '+blockText(block,calendar.timezone)+'.']};
+  },
+});
+
+// ---- Package dates ------------------------------------------------------------
+
+const DatesCommand=z.strictObject({serviceId:id,
+  /** Both days are included. Null: every date again. */
+  dates:z.strictObject({first:CalendarDate,last:CalendarDate}).nullable()});
+type DatesCommand=z.output<typeof DatesCommand>;
+const isTour=({mode}:Pick<InventoryService,'mode'>)=>mode==='SCHEDULED_CAPACITY'||mode==='EXCLUSIVE_RESOURCE_SLOT';
+const limitsOf=({first,last}:Dates,zone:string)=>{
+  const start=toInstant(first+'T00:00',zone),end=toInstant(addDays(last,1)+'T00:00',zone);
+  return start&&end?{start,end}:null;
+};
+/** Bookings outside these dates. The server compares them with everything around them. */
+async function datesClash(view:BusinessView,calendar:OwnerCalendar,{serviceId,dates}:DatesCommand):Promise<string|null>{
+  const limits=dates&&limitsOf(dates,calendar.timezone);
+  if(!limits)return null;
+  const outside=(await visitsOf(view,calendar,{scope:'service',targetId:serviceId})).filter(visit=>visit.from<Date.parse(limits.start)||visit.to>Date.parse(limits.end));
+  return inTheWay(outside,calendar.timezone,'There are bookings outside these dates:');
+}
+const setDates=defineKind<DatesCommand,{dates:Json;zone:string;length:number|null}>({
+  kind:'calendar.dates',area:'schedule',object:'schedule',command:DatesCommand,
+  writes:({serviceId})=>['dates:'+serviceId],touches:()=>['closures'],
+  // The trip has to fit in, and the server stores the dates together with the hours of the service.
+  reads:({serviceId})=>['service:'+serviceId,'hours:service:'+serviceId,'bookings'],
+  async facts(view,{serviceId}){
+    const calendar=await view.calendar(),service=serviceIn(calendar,{scope:'service',targetId:serviceId});
+    return {dates:datesOf(calendar,serviceId),zone:calendar.timezone,length:service?.durationMinutes??null};
+  },
+  async show({serviceId,dates},facts,view){
+    const words=(value:Dates|null)=>value?datesText(value):'every date';
+    return {target:{id:serviceId,name:'Package dates of '+nameOf(await view.calendar(),{scope:'service',targetId:serviceId})},
+      changes:describeChanges([['Can be booked for',words(facts.dates as Dates|null)]],[['Can be booked for',words(dates)]])};
+  },
+  async refusal(view,command){
+    const calendar=await view.calendar(),{serviceId,dates}=command,target:Target={scope:'service',targetId:serviceId},problem=targetProblem(calendar,target);
+    if(problem)return problem;
+    const service=serviceIn(calendar,target)!,name=nameOf(calendar,target);
+    if(!isTour(service))return name+' is no tour. Only shared and private tours can have package dates.';
+    if(!scheduleOf(calendar,target))return name+' has no hours and booking rules yet. They come first.';
+    if(datesOf(calendar,serviceId)==='incomplete')return halfDates;
+    if(!dates)return null;
+    if(dates.first>dates.last)return 'The last day has to be after the first one.';
+    if(dates.last<localDate(calendar.now,calendar.timezone))return dateLabel(dates.last)+' is over.';
+    const limits=limitsOf(dates,calendar.timezone);
+    if(!limits)return clockProblem([dates.first+'T00:00',addDays(dates.last,1)+'T00:00'].find(local=>!toInstant(local,calendar.timezone))!,calendar.timezone);
+    if(Date.parse(limits.end)-Date.parse(limits.start)<service.durationMinutes*MINUTE)return name+' takes '+durationLabel(service.durationMinutes)+', which is longer than these dates.';
+    return datesClash(view,calendar,command);
+  },
+  project:{calendar(value,{serviceId,dates}){
+    const limits=dates&&limitsOf(dates,value.timezone),marked=(index:number)=>serviceId.slice(0,-1)+((parseInt(serviceId.slice(-1),16)+index)%16).toString(16);
+    return {...value,blocks:[...value.blocks.filter(block=>block.targetId!==serviceId||!isTourDateClosure(block)),
+      ...(limits?tourDateClosures(serviceId,limits).map((block,index)=>({...block,id:marked(index+1)})):[])]};
+  }},
+  contended:({serviceId})=>({serviceId,resourceId:null}),
+  async apply({port,view,command:{serviceId,dates},key}){
+    const calendar=await view.calendar(),target:Target={scope:'service',targetId:serviceId},limits=tourDateLimits(calendar.blocks,serviceId);
+    const saved=await port.calendar!.write({action:'schedule',revision:calendar.revision,inventoryRevision:calendar.inventory.revision,timezone:calendar.timezone,idempotencyKey:key,
+      schedule:scheduleOf(calendar,target)!,tourDates:{previous:limits.length?[limits[0]!.id,limits[1]!.id]:null,next:dates&&limitsOf(dates,calendar.timezone)}});
+    const now=datesOf(saved,serviceId),name=nameOf(saved,target);
+    return {object:{type:'schedule',id:serviceId,name:'Package dates of '+name},lines:[name+' can be booked for '+(now&&now!=='incomplete'?datesText(now):'every date')+'.']};
   },
 });
 
@@ -694,6 +766,13 @@ export function fitsItsHours(calendar:OwnerCalendar,service:InventoryService):bo
   const at=fitting(calendar,service);
   // A longer rental can fit where the shortest does not.
   return daysAhead(calendar,[service]).some(date=>at(date).length>0)||!!service.rental&&canBeReturned(calendar,service);
+}
+/** Whether any trip fits between these dates, inside the opening hours and with everything around it. */
+function fitsBetween(calendar:OwnerCalendar,service:InventoryService,{first,last}:Dates):boolean{
+  const at=fitting(calendar,service),{before,after}=around(calendar,service,null),days=daysIn({first,last});
+  // Every week is like the others, so a year is enough to look at.
+  return Array.from({length:Math.min(days,366)},(_,day)=>day).some(day=>
+    at(addDays(first,day)).some(start=>day*1440+start>=before&&day*1440+start+service.durationMinutes+after<=days*1440));
 }
 /** The start times of a usual week that a service loses when it changes like this, by weekday. */
 export function startsLost(calendar:OwnerCalendar,before:InventoryService,after:InventoryService):Record<string,number[]>{
@@ -1448,6 +1527,42 @@ const proposeReopening=defineTool({
   },
 });
 
+const proposePackageDates=defineTool({
+  name:'propose_package_dates',area:'schedule',access:'propose',available:port=>!!port.calendar&&!!port.settings,
+  description:'Proposes the only dates for which a shared or private tour can be booked, such as a summer package from June to August, or takes that limit away. '+
+    'The whole trip has to fit between them. The price stays the same: for another price in these dates use seasonal_price of propose_booking_form, or a second tour. '+
+    'For single days off use propose_closure.',
+  input:z.strictObject({
+    service_id:id.describe('The tour.'),
+    dates:z.strictObject({first_day:CalendarDate.describe('The first day it can start.'),last_day:CalendarDate.describe('The last day it can end.')}).nullable()
+      .describe('null: every date can be booked again.'),
+  }),
+  label:()=>'Drafting package dates',
+  async run({service_id,dates},context){
+    const calendar=await context.planned.calendar(),service=chosen(calendar.inventory.services,[service_id],'service')[0]!,name=nameOf(calendar,theService(service));
+    const command:DatesCommand={serviceId:service.id,dates:dates&&{first:dates.first_day,last:dates.last_day}},now=datesOf(calendar,service.id),policy=scheduleOf(calendar,theService(service))?.policy;
+    if(isTour(service)&&!policy)throw new CannotPropose(name+' has no hours and booking rules yet. Propose them with propose_hours first, then the dates.');
+    if(same(now,command.dates))throw new CannotPropose(name+' can already be booked for '+(command.dates?datesText(command.dates)+' only.':'every date.'));
+    await refuseClash(context,await datesClash(context.planned,calendar,command));
+    const today=localDate(calendar.now,calendar.timezone),first=command.dates?.first,opens=first&&policy?addDays(first,-policy.horizonDays):today;
+    const {before,after}=around(calendar,service,null),spare=before+after,room=command.dates?daysIn(command.dates)*1440:Infinity;
+    if(service.durationMinutes<=room&&service.durationMinutes+spare>room)
+      throw new CannotPropose(name+' takes '+durationLabel(service.durationMinutes)+', and '+durationLabel(spare)+' before and after it have to stay free. Together that is longer than these dates.');
+    return {kind:'proposal',draft:{
+      area:'schedule',risk:'medium',steps:[{kind:'calendar.dates',command:command as unknown as Json}],
+      title:command.dates?'Sell '+name+' only for '+datesText(command.dates):'Sell '+name+' on every date again',
+      consequences:[
+        command.dates?'Outside these dates nobody can book it, and the whole trip'+(spare?', with the time that is kept free around it,':'')+' has to fit between them.'
+          :'It can be booked on every date again, inside its opening hours.',
+        ...(opens>today?['With its present rules it can be booked '+policy!.horizonDays+' days ahead, so nobody can book the first day before '+dateLabel(opens)+'.']:[]),
+        'Its price and its booking form stay as they are.',
+      ],
+      ...(command.dates&&command.dates.first<=command.dates.last&&!fitsBetween(calendar,service,command.dates)
+        ?{warnings:['With its opening hours as they are, no trip fits between these dates, so nobody could book it.']}:{}),
+    }};
+  },
+});
+
 // ---- Looking things up --------------------------------------------------------
 
 const EVENTS:Partial<Record<CalendarEvent['kind'],string>>={confirmed:'booked',completed:'done',pending:'waiting for payment',
@@ -1615,6 +1730,6 @@ const checkAvailability=defineTool({
 });
 
 export const schedule:AreaModule={
-  kinds:[saveSchedule,addBlock,removeBlock],
-  tools:[getSchedule,checkAvailability,proposeHours,proposeClosure,proposeReopening],
+  kinds:[saveSchedule,addBlock,removeBlock,setDates],
+  tools:[getSchedule,checkAvailability,proposeHours,proposeClosure,proposeReopening,proposePackageDates],
 };

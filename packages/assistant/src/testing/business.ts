@@ -1,7 +1,7 @@
 import {
-  calendarMatches,CalendarDate,inventoryMatches,inventoryScopeError,OperatingSettings,OwnerCalendar,OwnerInventory,OwnerOperations,
-  SaveNotificationPlannerConfig,SaveOperatingSettings,SaveOwnerCalendar,SaveOwnerInventory,SaveOwnerOperation,toInventoryService,
-  type AssistantNote,type BusinessType,type CalendarCheck,type CalendarProof,type InventoryResource,type InventoryService,type NotificationPlannerReceipt,
+  calendarMatches,CalendarDate,inventoryMatches,inventoryScopeError,isTourDateClosure,OperatingSettings,OwnerCalendar,OwnerInventory,OwnerOperations,
+  SaveNotificationPlannerConfig,SaveOperatingSettings,SaveOwnerCalendar,SaveOwnerInventory,SaveOwnerOperation,toInventoryService,tourDateClosures,tourDateLimits,
+  type AssistantNote,type BusinessType,type CalendarBlock,type CalendarCheck,type CalendarProof,type InventoryResource,type InventoryService,type NotificationPlannerReceipt,
   type OperationAction,type OperationBooking,type OperationLead,type OutboundMessage,
 } from '@lumin/contracts';
 import {
@@ -11,7 +11,7 @@ import {
 import {bindingOf} from '../binding';
 import {canonical} from '../changes';
 import {maskContact} from '../text';
-import {addDays,durationLabel,instantLabel,localDate,timeLabel,toInstant,toLocal,toMinute,fromMinute} from '../time';
+import {addDays,dateLabel,durationLabel,instantLabel,localDate,timeLabel,toInstant,toLocal,toMinute,fromMinute} from '../time';
 import type {BusinessSnapshot,OutgoingMessage,WebsiteFacts,WritePort} from '../types';
 
 /**
@@ -232,15 +232,30 @@ export class PracticeBusiness {
           refuse('calendar');
           const input=parse<SaveOwnerCalendar>(SaveOwnerCalendar,request),current=this.calendarAt(null,1),state=this.state.calendar;
           if(input.revision!==current.revision||input.inventoryRevision!==current.inventory.revision||input.timezone!==current.timezone)fail('CONFLICT');
-          if(input.action==='schedule')state.schedules=[...state.schedules.filter(s=>s.scope!==input.schedule.scope||s.targetId!==input.schedule.targetId),input.schedule];
-          else if(input.action==='block'){
-            const hit=this.state.bookings.some(b=>b.state==='confirmed'&&b.start<input.block.end&&b.end>input.block.start&&
-              (input.block.scope==='business'||input.block.targetId===b.serviceId||input.block.targetId===b.resourceId));
-            if(hit)fail('CONFLICT');
-            state.blocks=[...state.blocks,{...input.block,id:this.id()}];
-          }else{
-            if(!state.blocks.some(b=>b.id===input.blockId))fail('NOT_AVAILABLE');
-            state.blocks=state.blocks.filter(b=>b.id!==input.blockId);
+          const closed=(block:Omit<CalendarBlock,'id'>)=>{
+            const hit=this.state.bookings.some(b=>b.state==='confirmed'&&b.start<block.end&&b.end>block.start&&
+              (block.scope==='business'||block.targetId===b.serviceId||block.targetId===b.resourceId));
+            return hit?fail('CONFLICT'):{...block,id:this.id()};
+          };
+          if(input.action==='schedule'){
+            // Like the server: the two closures around the package dates are replaced together, or nothing is changed.
+            const {previous,next}=input.tourDates??{previous:null,next:null},target=input.schedule.targetId!;
+            if(input.tourDates){
+              const service=current.inventory.services.find(s=>s.id===target),prior=tourDateLimits(state.blocks,target).map(b=>b.id);
+              if(!service||next&&service.mode!=='SCHEDULED_CAPACITY'&&service.mode!=='EXCLUSIVE_RESOURCE_SLOT')fail('INVALID_REQUEST');
+              if(prior.join()!==(previous??[]).join())fail('CONFLICT');
+              if(next&&([next.start,next.end].some(time=>!toLocal(time,current.timezone).endsWith('T00:00'))||
+                Date.parse(next.end)-Date.parse(next.start)<service!.durationMinutes*60000))fail('INVALID_REQUEST');
+              const added=next?tourDateClosures(target,next).map(closed):[];
+              state.blocks=[...state.blocks.filter(b=>!prior.includes(b.id)),...added];
+              state.revision+=prior.length+added.length;
+            }
+            state.schedules=[...state.schedules.filter(s=>s.scope!==input.schedule.scope||s.targetId!==input.schedule.targetId),input.schedule];
+          }else if(input.action==='block')state.blocks=[...state.blocks,closed(input.block)];
+          else{
+            const block=state.blocks.find(b=>b.id===input.blockId)??fail('NOT_AVAILABLE');
+            if(isTourDateClosure(block))fail('INVALID_REQUEST');
+            state.blocks=state.blocks.filter(b=>b!==block);
           }
           state.revision++;state.lastMutationId=input.idempotencyKey;
           this.state.settings.timezoneLocked=true;
@@ -457,7 +472,12 @@ export class PracticeBusiness {
         continue;
       }
       const block=calendar.blocks.find(b=>(b.scope==='business'||b.targetId===serviceId||b.targetId===unit?.id)&&b.start<to&&b.end>from);
-      if(block){why='Closed: '+block.label+'.';continue;}
+      if(block){
+        const [before,after]=isTourDateClosure(block)?tourDateLimits(calendar.blocks,serviceId):[];
+        why=before&&after?name+' can only be booked for '+dateLabel(localDate(before.end,timezone))+' to '+dateLabel(addDays(localDate(after.start,timezone),-1))+
+          '. The whole trip has to fit between these dates.':'Closed: '+block.label+'.';
+        continue;
+      }
       // A booking keeps the time around it. The event of its unit has it already.
       const busy=(id:string|null)=>calendar.events.filter(event=>{
         if(!['confirmed','held','assignment'].includes(event.kind)||event.resourceId!==id||!id&&event.serviceId!==serviceId)return false;

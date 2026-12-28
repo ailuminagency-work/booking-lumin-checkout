@@ -581,12 +581,15 @@ const enquiryStatus:Record<OperationLead['state'],(typeof ENQUIRY_STATUSES)[numb
 /** Bookings that could have come out of an enquiry: possible to link, and not older than it. */
 const matchesOf=(lead:OperationLead,operations:OwnerOperations)=>isOpen(lead)?operations.bookings.filter(booking=>
   !linkProblem(lead,booking,operations.leads)&&Date.parse(paidAt(booking)??lead.createdAt)>=Date.parse(lead.createdAt)).map(booking=>booking.reference):[];
+/** What the server writes in front of the words of somebody who sent the form of a website: the number they were shown, and the version of the form. */
+const FROM_WEBSITE=/^Website quote request (INQ-[0-9A-F]+) · Journey \S+ · /;
 const listEnquiries=defineTool({
   name:'list_enquiries',area:'leads',access:'read',available,
-  description:'Lists enquiries: people who asked for something but have not booked. Without a status it shows the open ones, the newest first. '+
+  description:'Lists enquiries: people who asked for something but have not booked. The owner entered them, or they were sent with a form for quote requests on the website. '+
+    'Without a status it shows the open ones, the newest first. '+
     '`hasBooked` names bookings that the same person has made for the same service since, which can be linked with propose_enquiry_action.',
   input:z.strictObject({
-    search:z.string().min(1).max(200).optional().describe('Part of the name or of the service.'+SEARCH_HELP),
+    search:z.string().min(1).max(200).optional().describe('Part of the name, of the service or of a request number such as INQ-1A2B.'+SEARCH_HELP),
     status:z.enum(ENQUIRY_STATUSES).optional().describe('open (default): new or contacted. linked: has become a booking. Or new, contacted, closed, all.'),
     cursor:CURSOR,
   }),
@@ -594,14 +597,17 @@ const listEnquiries=defineTool({
   async run(input,context){
     const operations=await context.business.operations(),{timezone:zone,services}=operations,status=input.status??'open',found=searchFor(context,input.search);
     const serviceOf=(lead:OperationLead)=>services.find(service=>service.id===lead.serviceId)?.name??null;
-    const chosen=operations.leads.filter(lead=>found([lead.name,serviceOf(lead)],lead)),counts:Record<string,number>={};
+    const sent=(lead:OperationLead)=>FROM_WEBSITE.exec(lead.notes??'');
+    const chosen=operations.leads.filter(lead=>found([lead.name,serviceOf(lead),sent(lead)?.[1]??null],lead)),counts:Record<string,number>={};
     for(const lead of chosen)counts[enquiryStatus[lead.state]]=(counts[enquiryStatus[lead.state]]??0)+1;
     const rows=chosen.filter(lead=>status==='all'||(status==='open'?isOpen(lead):enquiryStatus[lead.state]===status))
       .sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)||a.id.localeCompare(b.id));
     const {page,position}=pageInWords(rows,input.cursor,lead=>{
       const booking=operations.bookings.find(item=>item.id===lead.bookingId)?.reference,hasBooked=matchesOf(lead,operations).slice(0,3);
+      // A request holds what the customer filled in, so all of it is shown.
+      const request=sent(lead),notes=request?lead.notes!.slice(request[0].length):lead.notes;
       return {id:lead.id,name:context.guest(lead.name,80),email:context.contact(lead.email),phone:context.contact(lead.phone),service:serviceOf(lead),
-        ...(lead.requestedDate?{wants:lead.requestedDate,day:weekday(lead.requestedDate)}:{}),...(lead.notes?{notes:context.guest(lead.notes,300)}:{}),
+        ...(lead.requestedDate?{wants:lead.requestedDate,day:weekday(lead.requestedDate)}:{}),...(request?{sentFrom:'website, request '+request[1]}:{}),...(notes?{notes:context.guest(notes,request?1000:300)}:{}),
         status:LEAD_WORDS[lead.state].toLowerCase(),received:toLocal(lead.createdAt,zone),...(booking?{booking}:{}),...(hasBooked.length?{hasBooked}:{})};
     });
     return {kind:'result',data:{status,counts,enquiries:page,...position,...hiddenContacts(context,input.search),...waitingFor(context,'leads.')},

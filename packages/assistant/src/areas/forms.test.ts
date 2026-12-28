@@ -486,6 +486,124 @@ describe('changing a form',()=>{
   });
 });
 
+describe('a seasonal price',()=>{
+  const SUMMER={percent_off:'15',first_day:'2027-06-01',last_day:'2027-08-31'},WORDS='15% off the fare, departures from Tue, Jun 1, 2027 to Tue, Aug 31, 2027';
+  const change=(id:string,seasonal_price:object|null,more:object={})=>drafted('propose_booking_form',{service_ids:[id],seasonal_price,...more});
+  const season=(over:object={})=>({currency:'USD',enabled:true,startsOn:'2027-06-01',endsOn:'2027-08-31',kind:'percentage',value:1500,...over});
+  const online=async(id:string)=>{const {versions,activeVersionId}=await business.port().journey!.read(id);return versions.find(item=>item.versionId===activeVersionId)!.document;};
+  beforeEach(()=>start('TOURS_EXPERIENCES'));
+  it('is published with the form of a tour, shown in full, changed and taken off again',async()=>{
+    const id=await live(),before=saved(id),first=await change(id,SUMMER);
+    expect(first.kinds).toEqual(['journey.save','journey.publish','website.install']);
+    expect(first.card.steps[0]!.changes).toEqual([{field:'Seasonal price',before:null,after:WORDS}]);
+    expect(first.card.consequences).toContain('The seasonal price of "Sunset tour" counts for new bookings only, and not for extras.');
+    await talk.approveAll();
+    expect(await online(id)).toEqual({...before,promotion:{serviceId:id,...season()}});
+    expect(await talk.use('get_booking_form',{service_id:id})).toMatchObject({seasonal_price:WORDS});
+    // Something else about the form changes, and it stays.
+    expect((await drafted('propose_booking_form',{service_ids:[id],add_questions:[{text:'Any allergies?',required:false}]})).card.steps[0]!.changes.map(({field})=>field)).toEqual(['Question 1']);
+    await talk.approveAll();
+    expect((await online(id)).promotion).toEqual({serviceId:id,...season()});
+    const fixed=await change(id,{amount_off:'20',first_day:'2027-06-01',last_day:'2027-08-31',switched_on:false});
+    expect(fixed.card.steps[0]!.changes).toEqual([{field:'Seasonal price',before:WORDS,after:'USD 20.00 off each booking, departures from Tue, Jun 1, 2027 to Tue, Aug 31, 2027, switched off'}]);
+    await talk.approveAll();
+    expect(saved(id).promotion).toEqual({serviceId:id,...season({enabled:false,kind:'fixed',value:2000})});
+    expect((await change(id,null)).card.steps[0]!.changes).toMatchObject([{field:'Seasonal price',after:null}]);
+    await talk.approveAll();
+    expect(await online(id)).not.toHaveProperty('promotion');
+  });
+  it('can be saved without going online, which the form then says',async()=>{
+    const id=await live();
+    expect((await change(id,SUMMER,{publish:false})).kinds).toEqual(['journey.save']);
+    await talk.approveAll();
+    expect(await online(id)).not.toHaveProperty('promotion');
+    expect((await talk.use('get_booking_form',{service_id:id})).notOnlineYet).toBe('seasonal price: '+WORDS);
+    await change(id,null,{publish:false});await talk.approveAll();
+    expect(await talk.use('get_booking_form',{service_id:id})).not.toHaveProperty('notOnlineYet');
+  });
+  it('goes into the first form of a new tour',async()=>{
+    const id=offer({mode:'EXCLUSIVE_RESOURCE_SLOT',resourceId:business.addUnit({name:'Yacht',kind:'vessel'}),capacity:6});open(id);
+    const {card}=await change(id,{percent_off:'12.5',first_day:'2027-01-01',last_day:'2027-01-01'});
+    expect(card.steps[0]!.changes).toContainEqual({field:'Seasonal price',before:null,after:'12.5% off the fare, departures from Fri, Jan 1, 2027 to Fri, Jan 1, 2027'});
+    await talk.approveAll();
+    expect((await online(id)).promotion).toMatchObject({value:1250});
+  });
+  it('is refused when it cannot work, with the reason',async()=>{
+    const id=await live({price:6500}),wrong=(seasonal_price:object,reason:RegExp)=>refused('propose_booking_form',{service_ids:[id],seasonal_price},reason);
+    const days={first_day:'2027-06-01',last_day:'2027-08-31'};
+    await wrong(days,/either percent_off or amount_off/);
+    await wrong({...SUMMER,amount_off:'10'},/either percent_off or amount_off/);
+    await wrong({...SUMMER,last_day:'2027-05-31'},/last day has to be after the first/);
+    await wrong({percent_off:'10',first_day:'2026-01-01',last_day:'2026-02-01'},/Sun, Feb 1, 2026 is over/);
+    await wrong({...SUMMER,last_day:'2027-06-31'},/./);
+    for(const percent_off of ['a lot','0','-5','15 %%','250'])await wrong({...days,percent_off},/percentage such as "15"/);
+    await wrong({...days,amount_off:'ten'},/plain amount in USD such as "20\.00"/);
+    for(const over of [{percent_off:'100'},{amount_off:'65'},{amount_off:'80'}])await wrong({...days,...over},/has to lower the price of "Sunset tour", USD 65\.00, and leave something to pay/);
+    // What is rented out in the same business has no departures.
+    const locationId=business.addLocation(),scooter=business.addService({name:'Scooter',mode:'DATE_RANGE_RESOURCE',locationId,resourceId:business.addUnit({name:'Scooter 1',kind:'atv',locationId}),
+      durationMinutes:60,rental:{periodMinutes:60,minPeriods:1,maxPeriods:8,depositAmount:0}});
+    await refused('propose_booking_form',{service_ids:[scooter],seasonal_price:SUMMER},/only possible for shared and private tours, and "Scooter" is none/);
+  });
+  it.each(BusinessType.options.filter(type=>type!=='TOURS_EXPERIENCES'))('is refused for a business of the kind %s',async type=>{
+    start(type);
+    const id=offer();open(id);
+    await refused('propose_booking_form',{service_ids:[id],seasonal_price:SUMMER},/only possible for shared and private tours/);
+  });
+});
+
+describe('a form that only takes quote requests',()=>{
+  const REQUEST='send a quote request, nothing is booked, reserved or paid';
+  const ask=(id:string,quote_requests_only:boolean,more:object={})=>drafted('propose_booking_form',{service_ids:[id],quote_requests_only,...more});
+  it('says plainly that nobody can book any more, and keeps every step for the way back',async()=>{
+    const id=await live(),before=saved(id),{card,kinds}=await ask(id,true);
+    expect(kinds).toEqual(['journey.save','journey.publish','website.install']);
+    expect(card.steps[0]!.changes).toEqual([{field:'Customers can',before:'book and pay',after:REQUEST}]);
+    expect(card.consequences).toContain('Customers can no longer book "Deep clean" with this form. They send a request, which arrives under Leads. Nobody is told about it by itself, so look there regularly.');
+    await talk.approveAll();
+    expect(saved(id)).toEqual({...before,inquiryOnly:true});
+    expect(await status(id)).toMatchObject({current:true,site:{current:true}});
+    expect(await talk.use('get_booking_form',{service_id:id})).toMatchObject({customers_can:REQUEST+'. The steps are kept for when they can book again.'});
+    // Another change to it does not quietly bring bookings back.
+    await drafted('propose_booking_form',{service_ids:[id],add_notes:[{text:'We answer within a day.'}]});await talk.approveAll();
+    expect(saved(id).inquiryOnly).toBe(true);
+    const back=await ask(id,false,{remove:['We answer within a day.']});
+    expect(back.card.steps[0]!.changes).toContainEqual({field:'Customers can',before:REQUEST,after:'book and pay'});
+    expect(back.card.consequences).toContain('The form of "Deep clean" takes bookings again instead of requests.');
+    await talk.approveAll();
+    expect(saved(id)).toEqual(before);
+  });
+  it.each(['EQUIPMENT_RENTAL','EVENT_RENTAL'] as const)('works for a business of the kind %s, which can never be booked on a website',async type=>{
+    start(type);
+    const id=offer();open(id);
+    const never=/Customers can look at the form of .*, but not book with it/;
+    expect((await drafted('propose_booking_form',{service_ids:[id]})).card.consequences.join(' ')).toMatch(never);
+    talk.reject(1);
+    const {card}=await ask(id,true),name='"'+service(id).name+'"';
+    expect(card.consequences.join(' ')).not.toMatch(never);
+    expect(card.consequences.join(' ')).toContain('Customers cannot book '+name+' with this form. They send a request, which arrives under Leads.');
+    await talk.approveAll();
+    expect(await talk.use('get_booking_form',{service_id:id})).not.toHaveProperty('bookings');
+  });
+  it('never goes together with a seasonal price, unless one of them ends in the same call',async()=>{
+    start('TOURS_EXPERIENCES');
+    const id=await live(),seasonal_price={percent_off:'15',first_day:'2027-06-01',last_day:'2027-08-31'},both=(input:object,reason:RegExp)=>refused('propose_booking_form',{service_ids:[id],...input},reason);
+    await both({quote_requests_only:true,seasonal_price},/quote requests, and those have no price/);
+    await drafted('propose_booking_form',{service_ids:[id],seasonal_price});await talk.approveAll();
+    await both({quote_requests_only:true},/has a seasonal price, and quote requests have none.*seasonal_price null/);
+    expect((await ask(id,true,{seasonal_price:null})).card.steps[0]!.changes.map(({field})=>field).sort()).toEqual(['Customers can','Seasonal price']);
+    await talk.approveAll();
+    await both({seasonal_price},/quote_requests_only false/);
+    await ask(id,false,{seasonal_price});await talk.approveAll();
+    expect(saved(id)).toMatchObject({promotion:{value:1500}});
+    expect(saved(id)).not.toHaveProperty('inquiryOnly');
+  });
+  it('has no screens to arrange, and says what comes first',async()=>{
+    const id=await live();
+    await ask(id,true);await talk.approveAll();
+    await refused('propose_booking_form',{service_ids:[id],publish:false,arrange_steps:'One card'},/only collects quote requests\. Switch it back to bookings/);
+  });
+});
+
 describe('correcting a card that still waits',()=>{
   it('loses neither the publishing nor the connection',async()=>{
     const id=offer();

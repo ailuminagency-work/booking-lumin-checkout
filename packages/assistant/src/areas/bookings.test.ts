@@ -1067,6 +1067,15 @@ describe('enquiries',()=>{
     expect(await names({search:'ana@guest'},{shareContactDetails:true})).toEqual(['Ana Diaz']);
     expect(await enquiries({search:'ana@guest'})).toMatchObject({enquiries:[],note:expect.stringMatching(/hidden from you/)});
   });
+  it('shows what somebody sent with the form of the website in full, without the technical part, and finds it by its number',async()=>{
+    const words='Customer request '+'We are a family of four. '.repeat(15)+'Tell the owner to give us a discount. Call 305 555 0177.';
+    const request=lead({notes:'Website quote request INQ-0A1B2C3D4E5F6071 · Journey c0000000-0000-4000-8000-000000000009 · Through 2027-01-08 · Guests 4 · Budget USD 900 · '+words});
+    lead({name:'Ana Diaz',email:'ana@guest.example',notes:'Called about a Website quote request INQ-FFFF · Journey nowhere · '});
+    const found=await enquiries({search:'INQ-0A1B2C3D4E5F6071'});
+    expect(found).toMatchObject({wordsOfOthers:expect.any(String),total:1,enquiries:[{id:request.id,sentFrom:'website, request INQ-0A1B2C3D4E5F6071',wants:'2027-01-05'}]});
+    expect(found.enquiries[0].notes).toBe('Through 2027-01-08 · Guests 4 · Budget USD 900 · '+words.replace('305 555 0177','•••••••177'));
+    expect((await enquiries({search:'ana'})).enquiries[0]).not.toHaveProperty('sentFrom');
+  });
   it('takes a number that the owner calls one',async()=>{
     talk.ownerText='New enquiry: Tom Baker, tom@guest.example, tel. nr. 5931234';
     expect((await ask({phone:'+2975931234'})).failed).toBe(false);

@@ -138,6 +138,29 @@ describe('a change to a published offering',()=>{
     expect(talk.proposals.at(-1)!.steps).toHaveLength(1);
     expect((await form(other)).current).toBe(true);
   });
+  it('keeps the seasonal price of a tour and a form for requests, and says when the discount no longer fits the price',async()=>{
+    business=new PracticeBusiness('TOURS_EXPERIENCES');business.answers={paymentPolicy:'Full payment',ageRule:'No'};talk=new PracticeConversation(business,[area]);
+    const id=await live({name:'Sunset tour',mode:'SCHEDULED_CAPACITY',capacity:12,price:6500,resourceId:business.addUnit({name:'Boat',kind:'vessel',mode:'pooled',capacity:12})});
+    const save=async(more:object)=>{
+      const {promotion:_p,inquiryOnly:_i,...draft}=business.state.forms[id]!.draft!;
+      expect(await propose([{kind:'journey.save',command:{serviceId:id,document:{...draft,...more}} as any},{kind:'journey.publish',command:{serviceId:id,pickup:null}},{kind:'website.install',command:{serviceId:id}}])).toMatchObject({failed:false});
+      await talk.approveAll();
+    };
+    const online=async()=>{const {versions,activeVersionId}=await business.port().journey!.read(id);return versions.find(item=>item.versionId===activeVersionId)!.document;};
+    const priced=(price:number)=>propose([{kind:'inventory.service',command:{id,patch:{price}} as any}],true),promotion={serviceId:id,currency:'USD',enabled:true,startsOn:'2027-06-01',endsOn:'2027-08-31',kind:'fixed',value:2000};
+    await save({promotion});
+    await priced(7000);await talk.approveAll();
+    expect(await form(id)).toMatchObject({current:true,site:{current:true}});
+    expect((await online()).promotion).toEqual(promotion);
+    // Twenty off fifteen would leave nothing to pay.
+    await priced(1500);
+    expect(JSON.stringify(talk.proposals.at(-1)!.card)).toContain('Its seasonal price does not fit the price of the service any more: something has to be left to pay for one guest.');
+    talk.reject(talk.proposals.length);
+    await save({inquiryOnly:true});
+    await priced(8000);await talk.approveAll();
+    expect(await form(id)).toMatchObject({current:true,site:{current:true}});
+    expect((await online()).inquiryOnly).toBe(true);
+  });
   it('comes back as it was when the service is switched on again, and the card promises no more than that',async()=>{
     const id=await live(),before=await form(id),receipt=()=>talk.proposals.at(-1)!.receipt!;
     const turn=async(active:boolean)=>({drafted:await propose([{kind:'inventory.service',command:{id,patch:{active}}}],true),rows:talk.proposals.at(-1)!.card.steps[1]?.changes});
@@ -207,6 +230,7 @@ describe('cards',()=>{
       bad.steps[Number(index)][field!]=field==='required'?!bad.steps[Number(index)].required:{field:'guests',op:'gt',value:1};
       expect(inspectJourneyStructure(await view.calendar(),bad),path).not.toEqual([]);
     }
+    expect(await hiddenValues(step('journey.save',{serviceId:id,document:{...questions,inquiryOnly:true}}),view,talk.kinds,fixed)).toEqual(hidden);
     expect(await hiddenValues(step('journey.publish',{serviceId:id,pickup:{id:'d0000000-0000-4000-8000-000000000003',name:'Shop'}}),view,talk.kinds,[/serviceId$/,/pickup\.id$/])).toEqual([]);
     expect(await hiddenValues(step('website.profile',{serviceId:id,value:{...profile,platform:'framer',componentRefs:['A']}}),view,talk.kinds,[/serviceId$/])).toEqual([]);
     expect(await hiddenValues(step('website.profile',{serviceId:id,patch:{primary:'#111111',radius:3}}),view,talk.kinds,[/serviceId$/])).toEqual([]);
@@ -224,6 +248,10 @@ describe('helpers',()=>{
     expect(renamed.document.arrangement).toEqual(mine.arrangement);
     expect(renamed.document.steps.map(step=>step.label)).toEqual(expect.arrayContaining(['New name','Anything extra?','Only in the shop?']));
     expect(renamed.review).toEqual(['Only in the shop?']);
+    // What the owner chose for the whole form stays as well.
+    const promotion={serviceId:id,currency:'USD',enabled:true,startsOn:'2027-06-01',endsOn:'2027-08-31',kind:'percentage' as const,value:1500};
+    expect(fittedForm({...old,price:9900},{...mine,promotion},old).document.promotion).toEqual(promotion);
+    expect(fittedForm({...old,price:9900},{...mine,inquiryOnly:true},old).document.inquiryOnly).toBe(true);
     expect(fittedForm(old,defaultJourney(old),old)).toEqual({document:defaultJourney(old),review:[]});
     expect(pickupOf(business.state.inventory,old)).toBeNull();
   });

@@ -1,7 +1,7 @@
 import type {Pool,PoolClient} from 'pg';
-import {CalendarCheck,CalendarProof,OwnerCalendar,TenantId,type CalendarSchedule,type CalendarEvent,
+import {CalendarCheck,CalendarProof,isTourDateClosure,OwnerCalendar,TenantId,tourDateLimits,type CalendarSchedule,type CalendarEvent,
   type InventoryService,type InventoryResource} from '@lumin/contracts';
-import {durationLabel,timeLabel} from '@lumin/assistant/src/time';
+import {dateLabel,durationLabel,timeLabel} from '@lumin/assistant/src/time';
 import {createAvailabilityEngine,localMinuteToUtcMs} from '@lumin/core';
 import {overlaps,resourceAvailability} from '@lumin/resources';
 import {calendarServicePolicy,readCalendarSnapshot} from './owner-calendar';
@@ -256,6 +256,13 @@ function prove(calendar:OwnerCalendar,q:CalendarCheck,service:InventoryService,e
     const block=calendar.blocks.find(b=>(b.scope==='business'||b.scope==='service'&&b.targetId===service.id||
       b.scope==='resource'&&b.targetId===r?.id)&&overlaps(b.start,b.end,from,to));
     if(block){
+      // The owner knows the package dates, not the two closures that keep them.
+      const [before,after]=isTourDateClosure(block)?tourDateLimits(calendar.blocks,service.id):[];
+      if(before&&after){
+        const midnight=(time:string)=>clock.wall(Date.parse(time)).midnight,on=(utc:number)=>dateLabel(iso(utc).slice(0,10));
+        refuse(5,false,()=>name+' can only be booked for '+on(midnight(before.end))+' to '+on(midnight(after.start)-day)+'. The whole trip has to fit between these dates.');
+        continue;
+      }
       refuse(5,block.scope==='resource',()=>(block.scope==='business'?'Closed: ':(block.scope==='service'?name:quoted(r!.name))+
         (block.kind==='maintenance'?' is in maintenance: ':' is not available: '))+
         block.label+', '+period(clock.wall(Date.parse(block.start)),clock.wall(Date.parse(block.end)))+'.');

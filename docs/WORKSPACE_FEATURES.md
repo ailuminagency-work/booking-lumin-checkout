@@ -8,7 +8,7 @@
 | Service recovery | Portal session handoff plus current authenticated membership and inventory revision | Ten minutes, explicit restore, no selected files or automatic submissions |
 | Global assistant | Existing assistant tools and approvals. `AssistantDock` keeps the one `ConnectedAssistant` mounted: a panel beside every authorized page, the page itself on /operator | Review uploaded material separately. Apply only after approval. Hosted inference requires a configured model and credential. |
 | Journey | Shared arrangement validator in the workflow package, and `POST /api/assistant/arrangement` for the words of the owner | Service eligibility controls date and package order. The assistant only chooses from the eligible groupings. No automatic publishing or inquiry conversion. |
-| Tours | Inventory duration, owner calendar and existing allocation path | Up to seven elapsed days for supported guest offers. A date-limited offer keeps its own price. No automatic discounts or atomic multi-leg itinerary. |
+| Tours | Inventory duration, owner calendar and existing allocation path | Up to seven elapsed days for supported guest offers. A date-limited offer keeps its own price. One seasonal discount inside a published tour form, decided by the server at checkout. No atomic multi-leg itinerary. The assistant proposes package dates (`calendar.dates`), the seasonal price and request-only forms through the same owner operations. |
 
 Run `node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-service-media.mts` to replay the migrations and exercise tenant boundaries, stale tabs, replacement, removal and rollback in the existing disposable database harness.
 

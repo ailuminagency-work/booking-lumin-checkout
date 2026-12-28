@@ -1823,7 +1823,7 @@
     "state": "real",
     "note": "New prices count for new bookings only.",
     "cannot": [
-     "There are no discounts, coupons or prices for a season or a weekday."
+     "There are no coupons and no prices for a weekday. Only tours can have a seasonal discount."
     ],
     "ask": [
      "Change the price of this service.",
@@ -1839,13 +1839,12 @@
     "state": "real",
     "note": "One price for each guest or for the group, up to 7 days.",
     "cannot": [
-     "No discount applies by itself.",
      "One booking cannot reserve several services together.",
-     "Every booking form ends with a booking, not with a request."
+     "A combined trip is only a plan that nobody can book."
     ],
     "ask": [
      "Create a package of several days.",
-     "Which of my trips can be booked, and which are only a plan?"
+     "Sell this trip only from June to August."
     ]
    },
    {
@@ -1919,12 +1918,12 @@
     "note": "Drafts and versions are saved. On a website it is a preview.",
     "cannot": [
      "In the editor, \"Arrange with AI\" only groups the steps that exist.",
-     "Price, contact, review and payment cannot be removed.",
+     "A form takes bookings or quote requests, not both.",
      "Publishing cannot be taken back, only replaced."
     ],
     "ask": [
      "Show all choices on one card.",
-     "Which questions does this form ask?"
+     "Let customers ask for a quote instead of booking."
     ]
    },
    {
@@ -2015,9 +2014,10 @@
     "look": true,
     "prepare": true,
     "state": "real",
-    "note": "They are entered by hand and reserve nothing.",
+    "note": "Entered by hand, or sent with a form for quote requests.",
     "cannot": [
-     "An enquiry cannot be edited or deleted, only closed."
+     "An enquiry reserves nothing, and nobody is told when one arrives.",
+     "It cannot be edited or deleted, only closed."
     ],
     "ask": [
      "Which enquiries are still open?",

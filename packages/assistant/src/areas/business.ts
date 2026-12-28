@@ -406,7 +406,7 @@ async function messagesStep(look:Look,view:BusinessView):Promise<CheckedStep>{
 const SUPPORT='Only Booking Lumin support can change that.';
 /** What is left when customers can never book on a website. The checklist and the guide say it in the same words. */
 export const WAY_OUT=SUPPORT+' The assistant knows no contact there. '+
-  'Meanwhile everything can be set up, enquiries can be entered, and times can be blocked by hand.';
+  'Meanwhile everything can be set up, the form can collect quote requests once support allows it, and times can be blocked by hand.';
 /**
  * Why the website checkout refuses this, whatever the owner sets up. It depends
  * on the answers from the day of sign-up, which no owner and no tool can change.

@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {InventoryService,OwnerCalendar,OwnerInventory} from '@lumin/contracts';
+import {canPromotePrice,CalendarDate,type InventoryService,type OwnerCalendar,type OwnerInventory,type SeasonalPromotion} from '@lumin/contracts';
 import {
   arrangementOptions,inspectJourneyStructure,validCustomerFieldText,WebsiteOrigin,
   type JourneyDocument,type JourneyStep,type JourneyVersion,type SiteProfile,
@@ -9,13 +9,14 @@ import type {AreaModule} from '../kinds';
 import {CURSOR,pageOf,waitingFor} from '../results';
 import type {JourneyView,WebsiteView} from '../state';
 import {contactsIn,hostOf,isSharedHost,parsedUrl,untrusted} from '../text';
-import {toLocal} from '../time';
+import {fromMinor,priceLabel,toBasisPoints,toMinor} from '../money';
+import {dateLabel,localDate,toLocal} from '../time';
 import {CannotPropose,defineTool,type FormStatus,type Json,type ReadPort,type StepDraft,type ToolContext,type WaitingProposal} from '../types';
 import {neverOnWebsite} from './business';
 import {ownContactsOnly} from './contacts';
 import {
   CODE,connectWebsite,describeForm,enabledAt,FIRST_PROFILE,firstForm,fittedForm,missingFor,named,needsSupport,newCode,newStepId,NUMBERED,pickupOf,
-  profileProblem,publishForm,restoreForm,saveForm,styleWebsite,withExtras,
+  profileProblem,publishForm,REQUEST_ONLY,restoreForm,saveForm,seasonLabel,styleWebsite,withExtras,
 } from './forms-core';
 
 /** Booking forms and the websites they appear on, in the words of the owner. The commands themselves are in forms-core. */
@@ -107,7 +108,9 @@ function differences(from:JourneyDocument,to:JourneyDocument):string[]{
   pair((old,row)=>old.id===row.id);
   const places=after.flatMap(row=>isOwn(row)&&was.has(row)?[before.indexOf(was.get(row)!)]:[]);
   const screens=describeForm(to).find(([key])=>key==='Customer screens')?.[1]??'default';
-  return [...(same(from.arrangement??null,to.arrangement??null)?[]:['customer screens: '+screens]),...after.flatMap(row=>{
+  return [...(!!from.inquiryOnly===!!to.inquiryOnly?[]:['customers can '+(to.inquiryOnly?REQUEST_ONLY:'book and pay')]),
+    ...(same(from.promotion??null,to.promotion??null)?[]:[to.promotion?'seasonal price: '+seasonLabel(to.promotion):'without the seasonal price']),
+    ...(same(from.arrangement??null,to.arrangement??null)?[]:['customer screens: '+screens]),...after.flatMap(row=>{
     const old=was.get(row),now=withRule(row);
     return !old?['new: '+now]:withRule(old)===now?[]:[withRule(old)+' becomes '+now];
   }),...left.map(row=>'without '+withRule(row)),...(places.some((place,index)=>index&&place<places[index-1]!)?['the questions and notes in another order']:[])];
@@ -167,6 +170,13 @@ const FormInput=z.strictObject({
     text:words.describe('The new words, e.g. in another language.'),
   })).max(40).optional().describe('Other words for the fixed steps.'),
   phone_required:z.boolean().optional().describe('Whether customers have to give a phone number.'),
+  quote_requests_only:z.boolean().optional().describe('True: customers can no longer book here. They send name, email, dates, guests, budget and wishes, which arrive as an enquiry. The steps are kept. False: they can book again.'),
+  seasonal_price:z.strictObject({
+    percent_off:z.string().optional().describe('Off the fare, e.g. "15". Or amount_off.'),
+    amount_off:z.string().optional().describe('Off each booking, not each guest, e.g. "20".'),
+    first_day:CalendarDate.describe('First departure with this price.'),last_day:CalendarDate.describe('Last departure with it.'),
+    switched_on:z.boolean().default(true).describe('False keeps it in the form without using it.'),
+  }).nullable().optional().describe('Only for shared and private tours: one discount on the fare, not on extras, for departures in this time. null takes it off.'),
   publish:z.boolean().default(true).describe('False only saves the form, so that customers do not see the changes yet.'),
 });
 type FormInput=z.output<typeof FormInput>;
@@ -238,7 +248,26 @@ function edited(document:JourneyDocument,input:FormInput,service:InventoryServic
   input.add_questions?.forEach(item=>add('question',item,item.required));
   input.add_notes?.forEach(item=>add('note',item,false));
   if(extras.length>10)throw new CannotPropose(form+' would have '+extras.length+' questions and notes of your own, and 10 is the most. Remove or combine some.');
-  return withExtras({...document,steps},extras);
+  const {inquiryOnly,promotion,...rest}=document,asks=input.quote_requests_only??!!inquiryOnly;
+  const season=input.seasonal_price===undefined?promotion:input.seasonal_price?seasonOf(input.seasonal_price,service,calendar):undefined;
+  if(asks&&season)throw new CannotPropose(form+(input.seasonal_price?' only takes quote requests, and those have no price. Let customers book again first, with quote_requests_only false.'
+    :' has a seasonal price, and quote requests have none. To change over, take it off in the same call with seasonal_price null.'));
+  return withExtras({...rest,steps,...(asks?{inquiryOnly:true}:{}),...(season?{promotion:season}:{})},extras);
+}
+/** One discount for the departures of a period. The product decides who gets it, and when. */
+function seasonOf({percent_off,amount_off,first_day,last_day,switched_on}:NonNullable<FormInput['seasonal_price']>,service:InventoryService,calendar:OwnerCalendar):SeasonalPromotion{
+  const name=quoted(service.name),{currency,businessType}=calendar.inventory;
+  if(businessType!=='TOURS_EXPERIENCES'||service.mode!=='SCHEDULED_CAPACITY'&&service.mode!=='EXCLUSIVE_RESOURCE_SLOT')
+    throw new CannotPropose('A seasonal price is only possible for shared and private tours, and '+name+' is none. how_to discounts says what works instead.');
+  if((percent_off===undefined)===(amount_off===undefined))throw new CannotPropose('Give either percent_off or amount_off.');
+  if(first_day>last_day)throw new CannotPropose('The last day has to be after the first one.');
+  if(last_day<localDate(calendar.now,calendar.timezone))throw new CannotPropose(dateLabel(last_day)+' is over.');
+  const value=percent_off===undefined?toMinor(amount_off!.trim(),currency):toBasisPoints(percent_off.trim());
+  if(!value)throw new CannotPropose(percent_off===undefined?'Write the discount as a plain amount in '+currency+' such as "'+fromMinor(2000,currency)+'".':'Write the discount as a percentage such as "15".');
+  const promotion:SeasonalPromotion={serviceId:service.id,currency,enabled:switched_on,startsOn:first_day,endsOn:last_day,kind:percent_off===undefined?'fixed':'percentage',value};
+  if(percent_off!==undefined&&value>=10000||!canPromotePrice(service.price,promotion))
+    throw new CannotPropose('The discount has to lower the price of '+name+', '+priceLabel(service.price,currency)+', and leave something to pay for one guest.');
+  return promotion;
 }
 
 // ---- Putting forms online --------------------------------------------------------
@@ -260,7 +289,7 @@ interface Wanted {service:InventoryService;document:JourneyDocument;review:reado
 /** What it takes to make these documents the forms of their services, and what the owner has to know about it. */
 async function formSteps(context:ToolContext,calendar:OwnerCalendar,items:readonly Wanted[],publish:boolean){
   const steps:StepDraft[]=[],consequences:string[]=[],warnings:string[]=[],next:string[]=[],idle:string[]=[],never=await neverOnWebsite(context.business);
-  const online:InventoryService[]=[],saved:InventoryService[]=[],recode:InventoryService[]=[],unconnected:InventoryService[]=[];
+  const online:InventoryService[]=[],saved:InventoryService[]=[],recode:InventoryService[]=[],unconnected:InventoryService[]=[],asking=new Set(items.filter(({document})=>document.inquiryOnly).map(({service})=>service));
   for(const {service,document,review} of items){
     const name=quoted(service.name),serviceId=service.id,form=await context.planned.journey(serviceId),status=await context.planned.form(serviceId);
     const live=liveOf(form),missing=publish?missingFor(calendar,service,document):[];
@@ -280,6 +309,10 @@ async function formSteps(context:ToolContext,calendar:OwnerCalendar,items:readon
         recode.push(service);
         steps.push({kind:'website.install',command:{serviceId}});
       }
+      if(document.inquiryOnly&&!live?.document.inquiryOnly)consequences.push((live?'Customers can no longer book '+name+' with this form.':'Customers cannot book '+name+' with this form.')+
+        ' They send a request, which arrives under Leads. Nobody is told about it by itself, so look there regularly.');
+      if(live?.document.inquiryOnly&&!document.inquiryOnly)consequences.push('The form of '+name+' takes bookings again instead of requests.');
+      if(document.promotion&&!same(document.promotion,live?.document.promotion))consequences.push('The seasonal price of '+name+' counts for new bookings only, and not for extras.');
       const {kept}=notOnlineYet(form,document);
       if(kept.length)warnings.push('The saved form of '+name+' has other changes that are not online yet. They go online too: '+inOneLine(kept,2000)+'.');
     }else if(missing.length){
@@ -297,7 +330,7 @@ async function formSteps(context:ToolContext,calendar:OwnerCalendar,items:readon
   if(!recode.every(never))consequences.unshift('Bookings you already have stay as they are.');
   if(unconnected.length)consequences.push('Customers only see the '+formsOf(unconnected)+' once '+(unconnected.length>1?'they are':'it is')+' on your website.');
   // The reason is the same for all of them.
-  const closed=online.filter(never),open=unconnected.filter(service=>!never(service));
+  const closed=online.filter(service=>!asking.has(service)&&never(service)),open=unconnected.filter(service=>asking.has(service)||!never(service));
   if(closed.length)consequences.push('Customers can look at the '+formsOf(closed)+', but not book with '+(closed.length>1?'them':'it')+'. '+never(closed[0]!));
   if(open.length&&context.port.website)
     next.push('Connect the '+formsOf(open)+' with propose_website, if the business has a website and that is not planned yet.');
@@ -327,7 +360,7 @@ const getBookingForm=defineTool({
     const calendar=await business.calendar(),{inventory}=calendar,service=await existing(context,input.service_id);
     const form=await business.journey(service.id),status=await business.form(service.id),live=liveOf(form),{draft}=form,count=form.versions.length;
     const missing=missingFor(calendar,service,draft?fitted(service,draft,live).document:firstForm(service,inventory.businessType));
-    const never=(await neverOnWebsite(business))(service),waiting=waitingAbout(context,service.id,'journey.');
+    const never=draft?.inquiryOnly?null:(await neverOnWebsite(business))(service),waiting=waitingAbout(context,service.id,'journey.');
     const about={service:{id:service.id,name:service.name},state:stateOf(status),missing,...(never?{bookings:'Customers can look at it, but not book with it. '+never}:{})};
     if(!draft)return {kind:'result',data:{...about,...waiting}};
     const hints=[...(inspectJourneyStructure(calendar,draft).length?['The service has changed since the form was saved. propose_booking_form fits the form to it.']:[]),
@@ -336,6 +369,8 @@ const getBookingForm=defineTool({
     // To change a text, the model has to know all of it.
     return {kind:'result',readable:contactsOf(textsOn(draft,...versions.map(version=>version.document))),data:{
       ...about,website:status?.site?.origin??null,...(draft.arrangement?{arrangement:draft.arrangement}:{}),
+      ...(draft.promotion?{seasonal_price:seasonLabel(draft.promotion)}:{}),
+      ...(draft.inquiryOnly?{customers_can:REQUEST_ONLY+'. The steps are kept for when they can book again.'}:{}),
       steps:rowsOf(draft).map(({step,text,rule})=>({step,text,...(rule?{rule}:{})})),
       ...(live&&!same(live.document,draft)?{notOnlineYet:inOneLine(differences(live.document,draft))||'nothing that customers would notice'}:{}),
       ...(hints.length?{hints}:{}),

@@ -23,7 +23,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-05 | P1 | Documents and images | NOT STARTED | EXTEND |
 | AI-06 | P0/P1 | Booking Journey suggestions | PASS | EXTEND |
 | AI-07 | P1 | Booking Form V5 | NOT STARTED | EXTEND |
-| AI-08 | P1 | Travel and packages | NOT STARTED | FIX, EXTEND |
+| AI-08 | P1 | Travel and packages | PASS | FIX, EXTEND |
 | AI-09 | P1 | Capability registry | PASS | EXTEND |
 | AI-10 | P1 | Website connection | NOT STARTED | KEEP |
 | AI-11 | P0 | Provider readiness | NOT STARTED | KEEP |
@@ -33,7 +33,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-15 | P1 | Scenarios A to L | NOT STARTED | — |
 | AI-16 | P0 | Final report | NOT STARTED | — |
 
-Order of work: AI-00, AI-01, AI-09, AI-02, AI-06, AI-04, AI-08, AI-07, AI-05, AI-03, AI-10, AI-11, AI-12, AI-13, AI-14, AI-15, AI-16.
+Order of work: AI-00, AI-01, AI-09, AI-02, AI-06, AI-08, AI-04, AI-07, AI-05, AI-03, AI-10, AI-11, AI-12, AI-13, AI-14, AI-15, AI-16.
 
 ## Baseline at the starting revision
 
@@ -111,4 +111,24 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test commands:** `npm test --workspace=@lumin/workflow -- ownerJourney`, `npm test --workspace=@lumin/assistant -- arrange model`, `npm test --workspace=@lumin/api -- assistant-http`, `npm test --workspace=@lumin/portal -- JourneyArranger`, `apps/api/src/assistant.integration.ts` and `assistant-store.integration.ts` on a disposable database, `scripts/assistant-acceptance.mts … arrangeForm layouts`.
 - **Test results:** workflow 427, assistant 1,422, API (assistant, journey, http) 215, Portal (journey, V5, assistant, shell) 572, all pass, offline. Both database runs pass for all seven kinds of business. Acceptance 11 of 11, simulated, including scenario F and five screen sizes.
 - **Known limitation:** no live model has answered yet. The draft of an unsaved edit is sent to the own server, never to the provider. Confirmation is no screen, so it cannot be arranged.
+- **Git revision:** `da5e67e`.
+- **Next exact action:** AI-08, because `82b67a1` had just changed what a form can hold.
+
+## AI-08 Travel and packages
+
+- **Status:** PASS
+- **Reconciliation:** while AI-06 was being finished, another contributor pushed `82b67a1` (seasonal price and quote requests in a published Journey, owner operations hardened) and `1db51f9` (browser checks, `docs/RELEASE_LEDGER.md`). Both are kept as they are. AI-06 was put on top without a force push. `JourneyEditor.tsx` needed both sets of imports, and the registry was generated again.
+- **Existing implementation:** tours by the guest or for the group, shared places, trips up to 7 days, extras, units and their conflicts, hours of each service, `check_availability` from the server's own rules. The package outline is known as a plan nobody can book. `OwnerCalendar.write` takes `tourDates`, and the Journey document takes `promotion` and `inquiryOnly`.
+- **Verified gap:**
+  1. The assistant only pointed to the Portal for package dates.
+  2. `fittedForm` built the document again from known fields. Any approved change that published a form again, such as a new price, would have **removed the seasonal price and turned a request form back into a booking form** without a word on the card.
+  3. The guide and the registry still said that no discount applies by itself and that a website creates no enquiries.
+  4. For a day outside the package dates the server's reason named a closure that begins in 1899.
+  5. The words of a website request were cut after 300 characters, a third of them technical.
+- **Files modified:** `packages/assistant/src/areas/schedule.ts` (`calendar.dates`, `propose_package_dates`), `forms-core.ts` and `forms.ts` (`seasonal_price`, `quote_requests_only`, both kept by every other change), `bookings.ts` (`list_enquiries` names website requests), `guide.ts`, `business.ts` (`WAY_OUT`), `capabilities.ts`, `testing/business.ts` (package dates like the server), `packages/contracts/src/assistant.ts` (the kind), `packages/workflow/src/journeyProposals.ts` (a request form has no screens to arrange), `apps/api/src/calendar-allocation.ts` (the reason names the package dates).
+- **Dependencies:** owner calendar and owner journey are switched on. Nothing new was added to the database or the owner functions.
+- **Acceptance:** package dates are set, changed and removed as a whole by one approval; refused for anything but a tour, without hours, too short for the trip and the time around it, in the past, around a missing midnight, and while a booking would be left outside; outdated when somebody else changes them; no published form goes offline. A seasonal price is a percentage or an amount, only for tours, never together with quote requests. A request form says that nobody can book, keeps its steps, also works for equipment and event rental, and the sender's words stay the words of a stranger.
+- **Test commands:** `npm test --workspace=@lumin/assistant -- schedule forms bookings guide capabilities`, `npm test --workspace=@lumin/api -- calendar-allocation`, and on a disposable database `apps/api/src/assistant.integration.ts` and `assistant-port.integration.ts`.
+- **Test results:** offline: assistant 1,450, API (assistant, journey, http) 215 and calendar 84, workflow 427, contracts 654, client 57, Portal (assistant, journey) 126, all pass, types clean. Simulated, in a browser: 11 of 11. On the real server and database (simulated payments): all seven kinds of business pass. A customer is quoted 10% less on the departures of the season and the full price on the others, a new price keeps the season, a visitor's request arrives as an enquiry with nothing booked, held or sent, and the published version and the website code are untouched by new package dates.
+- **Known limitation:** a website takes requests only after support has enabled the connection. Nobody is told about a new request. No price for a weekday, no second season in one form, no discount for booking early or for groups. **Dependency:** one booking that reserves several services together needs an extension of the reservation domain (`RESERVATION_GROUP` is a plan only). It is not simulated.
 - **Next exact action:** AI-04.

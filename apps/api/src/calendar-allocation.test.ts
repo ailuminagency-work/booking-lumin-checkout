@@ -91,6 +91,20 @@ describe('connected fixed-duration tour packages',()=>{
     expect(offer(service,'2030-06-11').options()).toEqual([]);
     expect(()=>offer(service,'2030-06-11').prove(last[0]!)).toThrow();
   });
+  it('names the package dates, and not the two closures that keep them, when a trip does not fit in between',()=>{
+    const {calendar,service,why}=tour(),name='"'+service.name+'"';
+    // From June 11 to June 13, and the trip takes two days.
+    calendar.blocks=tourDateClosures(service.id,{start:'2030-06-11T00:00:00.000Z',end:'2030-06-14T00:00:00.000Z'}).map(block=>({...block,id:randomUUID()}));
+    const reason=name+' can only be booked for Tue, Jun 11, 2030 to Thu, Jun 13, 2030. The whole trip has to fit between these dates.';
+    expect(why({start:'2030-06-10T12:00:00.000Z'})).toBe(reason);
+    expect(why({start:'2030-06-11T00:00:00.000Z'})).toBeNull();
+    expect(why({start:'2030-06-12T00:00:00.000Z'})).toBeNull();
+    expect(why({start:'2030-06-12T02:00:00.000Z'})).toBe(reason);
+    expect(why({start:'2030-06-20T12:00:00.000Z'})).toBe(reason);
+    // Only one half of them says nothing about the other one.
+    calendar.blocks=calendar.blocks.slice(0,1);
+    expect(why({start:'2030-06-10T12:00:00.000Z'})).toContain(name+' is not available: Before package dates');
+  });
   it('prices independent offers against the same pool and rechecks another package’s intervening hold',()=>{
     const {calendar,service,schedule,event,options}=tour();
     const sister={...service,id:randomUUID(),name:'Another departure package',price:2000};

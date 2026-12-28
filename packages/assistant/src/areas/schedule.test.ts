@@ -1,6 +1,6 @@
 import {beforeEach,describe,expect,it} from 'vitest';
 import type {BusinessType,InventoryResource,OperatingSettings,OperationBooking,OwnerCalendar} from '@lumin/contracts';
-import {tourDateClosures} from '@lumin/contracts';
+import {isTourDateClosure,tourDateClosures,tourDateLimits} from '@lumin/contracts';
 import type {AreaModule} from '../kinds';
 import {plannedView,realView} from '../state';
 import {hiddenValues} from '../testing/cards';
@@ -1550,11 +1550,12 @@ describe('opening again',()=>{
       .map((b,i)=>({...b,id:'dd000000-0000-4000-8000-00000000000'+i}));
     business.state.calendar.blocks.push(...blocks);
     const overview=await talk.use('get_schedule',{service_id:service});
-    expect(overview).toMatchObject({closures:[],services:[{package_dates:expect.stringContaining('Dec 28, 2026 through Wed, Dec 30, 2026')}]});
+    expect(overview).toMatchObject({closures:[],services:[{package_dates:'Mon, Dec 28, 2026 to Wed, Dec 30, 2026'}]});
     const day=await talk.use('get_schedule',{service_id:service,date:FRIDAY});
     expect(JSON.stringify(day)).toContain('package date limit');
     for(const result of [day,overview])expect(JSON.stringify(result)).not.toMatch(/1899|9999|dd000000/);
     for(const block of blocks)expect(await reopen(block.id)).toMatchObject(refusal(/Scheduling and edit Limit package dates/));
+    for(const block of blocks)expect(await reopen(block.id)).toMatchObject(refusal('propose_package_dates'));
     expect(talk.proposals).toHaveLength(0);
     expect(business.state.calendar.blocks).toEqual(blocks);
   });
@@ -1658,6 +1659,156 @@ it('knows whether the weekly hours let anybody bring a rental back',async()=>{
   running('HOUSEKEEPING');
   const calendar=await business.port().calendar!.read(null,1);
   expect(canBeReturned({...calendar,schedules:[]},calendar.inventory.services[0]!)).toBe(true);
+});
+
+describe('package dates',()=>{
+  const dates=(service_id:string,first_day?:string,last_day=first_day)=>talk.use('propose_package_dates',{service_id,dates:first_day?{first_day,last_day}:null});
+  const limits=()=>business.state.calendar.blocks.filter(isTourDateClosure);
+  const NEVER='Outside these dates nobody can book it, and the whole trip has to fit between them.',SAME='Its price and its booking form stay as they are.';
+  /** In the Portal, next to the assistant. */
+  async function inPortal(service:string,next:{start:string;end:string}|null){
+    const port=business.port().calendar!,{revision,inventory,timezone,schedules,blocks}=await port.read(null,1),old=tourDateLimits(blocks,service);
+    await port.write({action:'schedule',revision,inventoryRevision:inventory.revision,timezone,idempotencyKey:'package-dates-in-the-portal',
+      schedule:schedules.find(item=>item.targetId===service)!,tourDates:{previous:old.length?[old[0]!.id,old[1]!.id]:null,next}});
+  }
+  it('are set, changed and taken away as a whole, and touch no other closure',async()=>{
+    const tour=running('TOURS_EXPERIENCES');
+    await done(close({what:'services',service_ids:[tour],from:'2027-01-06',label:'Dry dock'}));
+    await done(dates(tour,MONDAY,'2027-01-08'));
+    expect(card()).toMatchObject({title:'Sell "Sunset tour" only for Mon, Dec 28, 2026 to Fri, Jan 8, 2027',risk:'medium',warnings:[],consequences:[NEVER,SAME]});
+    expect(card().steps[0]).toMatchObject({target:{type:'schedule',id:tour,name:'Package dates of "Sunset tour"'}});
+    expect(rows()).toEqual(['Can be booked for: every date -> Mon, Dec 28, 2026 to Fri, Jan 8, 2027']);
+    expect([await offered(tour,FRIDAY),await offered(tour,MONDAY),await offered(tour,'2027-01-06'),await offered(tour,'2027-01-08'),await offered(tour,'2027-01-11')])
+      .toEqual(['','09:00 10:00 11:00 12:00 13:00 14:00','','09:00 10:00 11:00 12:00 13:00 14:00','']);
+    expect(await talk.use('get_schedule',{service_id:tour})).toMatchObject({closures:[{label:'Dry dock'}],services:[{package_dates:'Mon, Dec 28, 2026 to Fri, Jan 8, 2027'}]});
+    const why='"Sunset tour" can only be booked for Mon, Dec 28, 2026 to Fri, Jan 8, 2027. The whole trip has to fit between these dates.';
+    expect(await talk.use('check_availability',{service_id:tour,date:FRIDAY,time:'10:00'})).toMatchObject({free:false,why});
+    expect(await talk.use('check_availability',{service_id:tour,date:'2027-01-11'})).toMatchObject({days:[{starts:[],why:[why]}]});
+    const old=limits().map(({id})=>id);
+    await done(dates(tour,TUESDAY));
+    expect(card().title).toBe('Sell "Sunset tour" only for Tue, Dec 29, 2026');
+    expect(rows()).toEqual(['Can be booked for: Mon, Dec 28, 2026 to Fri, Jan 8, 2027 -> Tue, Dec 29, 2026']);
+    expect(limits()).toHaveLength(2);
+    expect(limits().filter(({id})=>old.includes(id))).toEqual([]);
+    expect([await offered(tour,MONDAY),await offered(tour,TUESDAY)]).toEqual(['','09:00 10:00 11:00 12:00 13:00 14:00']);
+    await done(dates(tour));
+    expect(card()).toMatchObject({title:'Sell "Sunset tour" on every date again',consequences:['It can be booked on every date again, inside its opening hours.',SAME]});
+    expect(rows()).toEqual(['Can be booked for: Tue, Dec 29, 2026 -> every date']);
+    expect(business.state.calendar.blocks.map(({label})=>label)).toEqual(['Dry dock']);
+    expect(await offered(tour,FRIDAY)).not.toBe('');
+  });
+  it('say when the first day can be booked at all',async()=>{
+    const tour=running('TOURS_EXPERIENCES');
+    await done(dates(tour,'2027-06-01','2027-08-31'));
+    expect(card().consequences).toEqual([NEVER,'With its present rules it can be booked 60 days ahead, so nobody can book the first day before Fri, Apr 2, 2027.',SAME]);
+  });
+  it('are refused where they cannot work, with the way out',async()=>{
+    const tour=running('TOURS_EXPERIENCES'),scooter=rental('Scooter',{kind:'atv'}),resourceId=business.addUnit({name:'Yacht',kind:'vessel'});
+    const fresh=business.addService({name:'Moonlight tour',mode:'EXCLUSIVE_RESOURCE_SLOT',durationMinutes:180,resourceId});
+    const long=business.addService({name:'Island week',mode:'EXCLUSIVE_RESOURCE_SLOT',durationMinutes:3*1440,resourceId});
+    business.openWeekdays(tour,scooter,long);
+    expect(await dates(scooter,MONDAY,'2027-01-08')).toMatchObject(refusal('"Scooter" is no tour. Only shared and private tours can have package dates.'));
+    expect(await dates(fresh,MONDAY,'2027-01-08')).toMatchObject(refusal('"Moonlight tour" has no hours and booking rules yet. Propose them with propose_hours first, then the dates.'));
+    expect(await dates(tour,TUESDAY,MONDAY)).toMatchObject(refusal('The last day has to be after the first one.'));
+    expect(await dates(tour,'2026-12-01','2026-12-23')).toMatchObject(refusal('Wed, Dec 23, 2026 is over.'));
+    expect(await dates(tour)).toMatchObject(refusal('"Sunset tour" can already be booked for every date.'));
+    // Three days have to fit in. Two are too few, three are enough.
+    expect(await dates(long,MONDAY,TUESDAY)).toMatchObject(refusal('"Island week" takes 3 days, which is longer than these dates.'));
+    expect(await dates(long,MONDAY,'2026-12-30')).toMatchObject({failed:false});
+    expect(await talk.use('propose_package_dates',{service_id:tour,dates:{first_day:'2027-02-30',last_day:'2027-03-01'}})).toMatchObject({failed:true});
+    expect(talk.proposals).toHaveLength(1);
+  });
+  it('are refused for anything that is no tour business, whatever it is called',async()=>{
+    for(const type of BUSINESS_TYPES.filter(type=>type!=='TOURS_EXPERIENCES'))expect(await dates(running(type),MONDAY,'2027-01-08'),type).toMatchObject(refusal('is no tour'));
+  });
+  it('never leave a booking outside, not even one that ends a minute too late',async()=>{
+    const tour=running('TOURS_EXPERIENCES'),booking=book(tour,TUESDAY+'T10:00');
+    expect(await dates(tour,'2026-12-30','2027-01-08')).toMatchObject(refusal('There are bookings outside these dates: '+booking.reference+' of Maria Lopez (Tue, Dec 29, 2026, 10:00 AM)'));
+    expect(await dates(tour,MONDAY)).toMatchObject(refusal(booking.reference));
+    expect(await dates(tour,TUESDAY)).toMatchObject({failed:false});
+    // It comes in while the card waits.
+    const late=book(tour,'2026-12-30T10:00');
+    expect(await talk.approve(1)).toMatchObject({outcome:'failed',message:expect.stringContaining('There are bookings outside these dates: '+late.reference)});
+    expect(limits()).toEqual([]);
+  });
+  it('fit the clock of the business, also around the days on which it changes',async()=>{
+    const tour=running('TOURS_EXPERIENCES');
+    for(const schedule of business.state.calendar.schedules)if(schedule.policy)schedule.policy.horizonDays=365;
+    await done(dates(tour,'2027-03-14','2027-11-07'));
+    expect(limits().map(({start,end})=>[start,end])).toEqual([['1899-01-01T00:00:00.000Z','2027-03-14T05:00:00.000Z'],['2027-11-08T05:00:00.000Z','9999-01-01T00:00:00.000Z']]);
+    expect((await talk.use('get_schedule',{service_id:tour})).services).toMatchObject([{package_dates:'Sun, Mar 14, 2027 to Sun, Nov 7, 2027'}]);
+    // In Cairo there is no midnight on the day on which summer time begins.
+    business.state.calendar={...business.state.calendar,blocks:[]};business.state.settings.timezone='Africa/Cairo';
+    expect(await dates(tour,'2027-04-30','2027-05-31')).toMatchObject(refusal('clock'));
+  });
+  it('are outdated when somebody else has changed them, and only then',async()=>{
+    const tour=running('TOURS_EXPERIENCES'),span=(first:string,next:string)=>({start:at(first+'T00:00'),end:at(next+'T00:00')});
+    await dates(tour,MONDAY,'2027-01-08');
+    await inPortal(tour,span(TUESDAY,'2027-01-01'));
+    expect(await approve()).toMatchObject({outcome:'stale'});
+    expect(limits().map(({end})=>end)[0]).toBe(at(TUESDAY+'T00:00'));
+    await dates(tour,MONDAY,'2027-01-08');
+    expect(rows()).toEqual(['Can be booked for: Tue, Dec 29, 2026 to Thu, Dec 31, 2026 -> Mon, Dec 28, 2026 to Fri, Jan 8, 2027']);
+    // A closure of something else has nothing to do with them.
+    const {write,read}=business.port().calendar!,now=await read(null,1);
+    await write({action:'block',revision:now.revision,inventoryRevision:now.inventory.revision,timezone:now.timezone,idempotencyKey:'a-closure-in-the-portal',
+      block:{scope:'service',targetId:tour,kind:'closure',label:'Training',start:at('2027-02-01T09:00'),end:at('2027-02-01T12:00')}});
+    expect(await approve()).toMatchObject({outcome:'applied'});
+    expect(business.state.calendar.blocks.map(({label})=>label).sort()).toEqual(['After package dates','Before package dates','Training']);
+  });
+  it('leave room for what is kept free around a trip, and warn when the opening hours let none begin',async()=>{
+    open('TOURS_EXPERIENCES');
+    const resourceId=business.addUnit({name:'Yacht',kind:'vessel'}),trip=business.addService({name:'Island trip',mode:'EXCLUSIVE_RESOURCE_SLOT',durationMinutes:2*1440,resourceId});
+    business.openWeekdays(trip);
+    const [shop,own]=business.state.calendar.schedules;
+    shop!.windows=[0,1,2,3,4,5,6].map(weekday=>({weekday,startMinute:0,endMinute:1440}));
+    await dates(trip,MONDAY,TUESDAY);
+    expect(card()).toMatchObject({warnings:[],consequences:[NEVER,SAME]});
+    talk.reject(1);
+    own!.policy!.cleanupMinutes=60;own!.policy!.prepMinutes=30;
+    expect(await dates(trip,MONDAY,TUESDAY)).toMatchObject(refusal('"Island trip" takes 2 days, and 1 hour 30 minutes before and after it have to stay free. Together that is longer than these dates.'));
+    await dates(trip,MONDAY,'2026-12-30');
+    expect(card()).toMatchObject({warnings:[],consequences:['Outside these dates nobody can book it, and the whole trip, with the time that is kept free around it, has to fit between them.',SAME]});
+    // Closed every Wednesday: two days fit in, but not without a night on that day.
+    shop!.windows=shop!.windows.filter(({weekday})=>weekday!==3);
+    await dates(trip,TUESDAY,'2026-12-31');
+    expect(card().warnings).toEqual(['With its opening hours as they are, no trip fits between these dates, so nobody could book it.']);
+    await dates(trip,'2026-12-31','2027-01-05');
+    expect(card().warnings).toEqual([]);
+  });
+  it('are left alone when only one half of them is saved',async()=>{
+    const tour=running('TOURS_EXPERIENCES'),[before]=tourDateClosures(tour,{start:at(MONDAY+'T00:00'),end:at(TUESDAY+'T00:00')});
+    business.state.calendar.blocks.push({...before!,id:'dd000000-0000-4000-8000-000000000001'});
+    const half='The saved package dates are incomplete. Only Booking Lumin support can repair them.';
+    expect((await talk.use('get_schedule',{service_id:tour})).services).toMatchObject([{package_dates:half}]);
+    expect(await dates(tour,MONDAY,'2027-01-08')).toMatchObject(refusal(half));
+  });
+  it('can be drafted together with the tour and its hours, and corrected while they wait',async()=>{
+    open('TOURS_EXPERIENCES');
+    talk=new PracticeConversation(business,[catalog,schedule]);
+    const unit_id=business.addUnit({name:'Yacht',kind:'vessel',mode:'exclusive'});
+    expect(await talk.use('propose_new_services',{services:[{name:'Summer island trip',kind:'private_tour',price:'1800',duration_minutes:2*1440,guest_limit:6,unit_id}],ref:'trip'})).toMatchObject({failed:false});
+    expect(await dates('ref:trip','2027-06-01','2027-08-31')).toMatchObject(refusal('has no hours and booking rules yet'));
+    expect(await hours({for:'business',days:Object.fromEntries(Object.keys(EVERY_DAY).map(day=>[day,'00:00-24:00'])),service_ids:['ref:trip'],book_ahead_days:300})).toMatchObject({failed:false});
+    expect(await talk.use('propose_package_dates',{service_id:'ref:trip',dates:{first_day:'2027-06-01',last_day:'2027-08-31'},ref:'summer'})).toMatchObject({failed:false,decidedAfter:[1,2]});
+    expect(await talk.use('propose_package_dates',{service_id:'ref:trip',dates:{first_day:'2027-07-01',last_day:'2027-08-31'},ref:'summer'})).toMatchObject({failed:false});
+    expect(rows()).toEqual(['Can be booked for: every date -> Thu, Jul 1, 2027 to Tue, Aug 31, 2027']);
+    // Another card counts on the one that waits.
+    await dates('ref:trip','2027-07-01','2027-09-30');
+    expect(rows()).toEqual(['Can be booked for: Thu, Jul 1, 2027 to Tue, Aug 31, 2027 -> Thu, Jul 1, 2027 to Thu, Sep 30, 2027']);
+    await talk.approveAll();
+    const service=business.state.inventory.services[0]!.id;
+    expect(talk.proposals.map(({status})=>status)).toEqual(['applied','applied','withdrawn','applied','applied']);
+    expect([await offered(service,'2027-06-30'),await offered(service,'2027-07-01'),await offered(service,'2027-09-30')].map(Boolean)).toEqual([false,true,false]);
+  });
+  it('take no booking form offline',async()=>{
+    business=await sampleBusiness('TOURS_EXPERIENCES');talk=new PracticeConversation(business,[schedule,bookings,forms]);
+    const service=(await business.port().snapshot!.read()).forms.find(form=>form.versionId&&form.current)!.serviceId;
+    business.state.bookings=[];
+    await done(dates(service,'2027-01-04','2027-01-29'));
+    expect(last().steps).toHaveLength(1);
+    expect((await business.port().snapshot!.read()).forms.find(form=>form.serviceId===service)).toMatchObject({current:true});
+  });
 });
 
 describe('get_schedule',()=>{

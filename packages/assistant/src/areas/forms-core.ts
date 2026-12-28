@@ -7,7 +7,8 @@ import {sameBinding} from '../binding';
 import {describeChanges,same,touched,type Description} from '../changes';
 import {defineKind} from '../kinds';
 import type {JourneyView} from '../state';
-import {instantLabel,pause} from '../time';
+import {percentLabel,priceLabel} from '../money';
+import {dateLabel,instantLabel,pause} from '../time';
 import type {BusinessSnapshot,FormStatus,Json,ReadPort,StepDraft,ToolContext} from '../types';
 
 /** Booking forms and their websites: the commands, and how a form gets back online after a change. */
@@ -63,8 +64,9 @@ export function firstForm(service:InventoryService,type:BusinessType):JourneyDoc
 }
 /**
  * Fits a form to an offering that has changed. The required steps come from the
- * offering, everything the owner worded or added is kept. A condition that no
- * longer makes sense is dropped, and `review` names the steps it was dropped from.
+ * offering, everything the owner worded, added or chose is kept: how the steps are
+ * grouped, a seasonal price, and whether customers only send a request. A condition
+ * that no longer makes sense is dropped, and `review` names the steps it was dropped from.
  */
 export function fittedForm(service:InventoryService,form:JourneyDocument,previous?:InventoryService):{document:JourneyDocument;review:string[]}{
   const next=defaultJourney(service),standard=previous?defaultJourney(previous).steps:[],review:string[]=[];
@@ -84,7 +86,7 @@ export function fittedForm(service:InventoryService,form:JourneyDocument,previou
     review.push(step.label);
     return {...step,condition:null};
   });
-  return {document:withExtras({...next,steps,...(form.arrangement?{arrangement:form.arrangement}:{})},extras),review};
+  return {document:withExtras({...form,serviceId:next.serviceId,steps},extras),review};
 }
 
 const when=(step:JourneyStep)=>{
@@ -92,11 +94,21 @@ const when=(step:JourneyStep)=>{
   return !c?'':c.field==='location'?', only for '+(c.value==='mobile'?'work at the customer':'work in the shop')
     :c.field==='guests'?', only for more than '+c.value+' guests':', only for this category';
 };
-/** Every step in words. The wording of the fixed steps is on one line, everything the owner decides has its own. */
-export function describeForm(document:JourneyDocument):Description{
+/** `15% off the fare, departures from Tue, Jun 1, 2027 to Tue, Aug 31, 2027`. */
+export const seasonLabel=({kind,value,currency,startsOn,endsOn,enabled}:NonNullable<JourneyDocument['promotion']>)=>
+  (kind==='percentage'?percentLabel(value)+' off the fare':priceLabel(value,currency)+' off each booking')+
+  ', departures from '+dateLabel(startsOn)+' to '+dateLabel(endsOn)+(enabled?'':', switched off');
+export const REQUEST_ONLY='send a quote request, nothing is booked, reserved or paid';
+/**
+ * Every step in words. The wording of the fixed steps is on one line, everything the owner decides has its own.
+ * What customers can do is said where it is not the usual, or where `outcome` asks for it because it changes.
+ */
+export function describeForm(document:JourneyDocument,outcome=!!document.inquiryOnly):Description{
   const counters={question:0,note:0};
   const a=document.arrangement;
   return [
+    ...(outcome?[['Customers can',document.inquiryOnly?REQUEST_ONLY:'book and pay'] as const]:[]),
+    ...(document.promotion?[['Seasonal price',seasonLabel(document.promotion)] as const]:[]),
     ...(a?[['Customer screens',[a.layout,a.hideAddons&&'hide optional add-ons',a.separateQuestions&&'separate questions',
       a.splitCheckout&&'separate checkout'].filter(Boolean).join(', ')] as const]:[]),
     ['Steps',document.steps.filter(step=>!custom(step)).map(step=>step.label).join(' › ')],
@@ -114,9 +126,9 @@ export const NUMBERED=/^(Question|Note) \d/;
  */
 function formChanges(before:JourneyDocument|null,after:JourneyDocument|null):AssistantChange[]{
   const own=(form:JourneyDocument|null)=>form?.steps.filter(custom)??[];
-  const read=(form:JourneyDocument|null)=>form&&describeForm(form).flatMap(([field,value])=>NUMBERED.test(field)?[field[0]+value!]:[]).sort();
+  const outcome=[before,after].some(form=>form?.inquiryOnly),read=(form:JourneyDocument|null)=>form&&describeForm(form).flatMap(([field,value])=>NUMBERED.test(field)?[field[0]+value!]:[]).sort();
   const moved=same(read(before),read(after)),ordered=moved||[before,after].some(form=>/note.*question/.test(own(form).map(step=>step.kind).join()));
-  const rows=(form:JourneyDocument|null):Description|null=>form&&[...describeForm(form).filter(([field])=>!moved||!NUMBERED.test(field)),
+  const rows=(form:JourneyDocument|null):Description|null=>form&&[...describeForm(form,outcome).filter(([field])=>!moved||!NUMBERED.test(field)),
     ...(ordered?[['Order of questions and notes',own(form).map(step=>step.label).join(' › ')||null] as const]:[])];
   return describeChanges(rows(before),rows(after));
 }
@@ -133,6 +145,9 @@ const REASONS:Record<string,string>={
     'None of its vehicles, boats, crews or items can be used. They are switched off, in maintenance or at a location that is switched off.',
   'Choose a guest threshold below the available guest limit.':'A question is only for groups larger than anybody can book.',
   'Restore the required steps, order and catalog fields for this offering.':'The service has changed since the form was saved, so the form no longer fits it.',
+  'Use a discount that reduces the tour price and leaves a positive charge for one guest.':
+    'Its seasonal price does not fit the price of the service any more: something has to be left to pay for one guest. Take a smaller discount, or none.',
+  'Check the business type and currency for this promotion.':'Its seasonal price is not possible for this business. Take it off.',
 };
 /** What is missing before a form can be published. The product decides, this only says it more plainly. */
 export function missingFor(calendar:OwnerCalendar,service:InventoryService,document:JourneyDocument):string[]{
@@ -156,7 +171,7 @@ export const saveForm=defineKind<z.output<typeof SaveForm>,{draft:Json;name:stri
     if(!service)return 'This offering does not exist.';
     if(service.mode==='RESERVATION_GROUP')return 'A combined trip is only an outline and has no booking form.';
     const issues=inspectJourneyStructure(calendar,command.document);
-    return issues.length?'The form cannot be saved like this. '+issues.join(' '):null;
+    return issues.length?'The form cannot be saved like this. '+issues.map(issue=>REASONS[issue]??issue).join(' '):null;
   },
   project:{journey:(value,command)=>value.serviceId===command.serviceId?{...value,draft:command.document}:value},
   async apply({port,view,command,key}){

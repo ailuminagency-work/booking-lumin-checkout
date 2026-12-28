@@ -266,7 +266,7 @@ export type AssistantTurn=z.infer<typeof AssistantTurn>;
 export const AssistantProposalKind=z.enum([
   'settings.identity','settings.location',
   'inventory.category','inventory.resource','inventory.service',
-  'calendar.schedule','calendar.block','calendar.unblock',
+  'calendar.schedule','calendar.block','calendar.unblock','calendar.dates',
   'bookings.action','leads.action',
   'journey.save','journey.publish','journey.rollback','website.profile','website.install',
   'messages.send','messages.automatic','notes.save','notes.delete',

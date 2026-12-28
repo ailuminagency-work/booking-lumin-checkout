@@ -52,6 +52,7 @@ export const sameScreens=({steps}:Pick<JourneyDocument,'steps'>,a:JourneyArrange
 export function checkedArrangement(service:InventoryService,document:JourneyDocument,text:string):{steps:JourneyDocument['steps'];input:string}{
   const doc=JourneyDocument.safeParse(document);
   if(!doc.success)throw Error('Check labels and conditions in the journey map before arranging.');
+  if(doc.data.inquiryOnly)throw Error('This form only collects quote requests. Switch it back to bookings before arranging its steps.');
   const [issue]=journeyStructureIssues(service,doc.data);
   if(issue)throw Error(issue);
   const input=text.trim().toLowerCase();

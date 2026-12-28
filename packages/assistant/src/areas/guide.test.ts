@@ -279,8 +279,10 @@ it('is right that a trip can last several days, and says so in plain words when 
 });
 it('never promises a package what the booking system cannot do',()=>{
   const [possible,impossible]=GUIDE.packages.text.split('Not possible:\n');
-  for(const wish of ['Discounts that apply by themselves','One booking that reserves several things together','A package that customers only ask about instead of paying'])
+  for(const wish of ['Discounts for booking early, for a longer trip or for a bigger group','One booking that reserves several things together'])
     expect(impossible).toContain(wish);
   expect(possible).toContain('nobody can ever book it');
-  expect(possible).toContain('The price is the same on every date.');
+  // One season can be cheaper. Every other price needs a package of its own.
+  expect(possible).toContain('For any other price in another season create a second package');
+  expect(possible).toContain('its form can collect quote requests');
 });

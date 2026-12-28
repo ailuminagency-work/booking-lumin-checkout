@@ -60,15 +60,15 @@ export const CAPABILITIES:Readonly<Record<AssistantDomain,Capability>>={
     title:'Prices, extras and questions',path:'/services',looks:['get_catalog'],prepares:['propose_service_changes'],
     changes:['inventory.service'],through:INVENTORY,flags:CATALOG_FLAGS,state:'real',
     note:'New prices count for new bookings only.',
-    cannot:['There are no discounts, coupons or prices for a season or a weekday.'],
+    cannot:['There are no coupons and no prices for a weekday. Only tours can have a seasonal discount.'],
     recovery:AGAIN,ask:['Change the price of this service.','Which extras could I offer with it?'],
   },
   packages:{
-    title:'Packages and trips of several days',path:'/services',looks:['get_catalog','get_schedule','check_availability'],prepares:['propose_new_services','propose_service_changes','propose_hours'],
-    changes:['inventory.service','calendar.schedule'],through:[...INVENTORY,...CALENDAR],flags:CALENDAR_FLAGS,state:'real',
+    title:'Packages and trips of several days',path:'/services',looks:['get_catalog','get_schedule','check_availability'],prepares:['propose_new_services','propose_service_changes','propose_hours','propose_package_dates'],
+    changes:['inventory.service','calendar.schedule','calendar.dates'],through:[...INVENTORY,...CALENDAR],flags:CALENDAR_FLAGS,state:'real',
     note:'One price for each guest or for the group, up to 7 days.',
-    cannot:['No discount applies by itself.','One booking cannot reserve several services together.','Every booking form ends with a booking, not with a request.'],
-    recovery:AGAIN,ask:['Create a package of several days.','Which of my trips can be booked, and which are only a plan?'],
+    cannot:['One booking cannot reserve several services together.','A combined trip is only a plan that nobody can book.'],
+    recovery:AGAIN,ask:['Create a package of several days.','Sell this trip only from June to August.'],
   },
   availability:{
     title:'Opening hours and availability',path:'/calendar/availability',looks:['get_schedule','check_availability'],prepares:['propose_hours','propose_closure','propose_reopening'],
@@ -102,8 +102,8 @@ export const CAPABILITIES:Readonly<Record<AssistantDomain,Capability>>={
     title:'Booking form: steps and publishing',path:'/booking-journey',looks:['get_booking_form'],prepares:['propose_booking_form','propose_earlier_form'],
     changes:['journey.save','journey.publish','journey.rollback'],through:JOURNEY,flags:JOURNEY_FLAGS,state:'test',
     note:'Drafts and versions are saved. On a website it is a preview.',
-    cannot:['In the editor, "Arrange with AI" only groups the steps that exist.','Price, contact, review and payment cannot be removed.','Publishing cannot be taken back, only replaced.'],
-    recovery:AGAIN,ask:['Show all choices on one card.','Which questions does this form ask?'],
+    cannot:['In the editor, "Arrange with AI" only groups the steps that exist.','A form takes bookings or quote requests, not both.','Publishing cannot be taken back, only replaced.'],
+    recovery:AGAIN,ask:['Show all choices on one card.','Let customers ask for a quote instead of booking.'],
   },
   form_design:{
     title:'Look of the booking forms',path:'/embed',looks:[],prepares:[],
@@ -143,8 +143,8 @@ export const CAPABILITIES:Readonly<Record<AssistantDomain,Capability>>={
   leads:{
     title:'Enquiries',path:'/leads',looks:['list_enquiries'],prepares:['propose_enquiry','propose_enquiry_action'],
     changes:['leads.action'],through:OPERATIONS,flags:OPERATION_FLAGS,state:'real',
-    note:'They are entered by hand and reserve nothing.',
-    cannot:['An enquiry cannot be edited or deleted, only closed.'],
+    note:'Entered by hand, or sent with a form for quote requests.',
+    cannot:['An enquiry reserves nothing, and nobody is told when one arrives.','It cannot be edited or deleted, only closed.'],
     recovery:AGAIN,ask:['Which enquiries are still open?','Enter a new enquiry.'],
   },
   payments:{

@@ -218,17 +218,17 @@ A crew that is away for some days: mark it as unavailable (propose_closure). A s
     text:`A rental has one price for a period (an hour, a day, a week or other), a shortest and a longest length and, if wanted, a deposit.
 You can set it up (propose_new_services). In the Portal: "Services", "Add service", "Date-range rental". There only hours and days can be chosen.
 It needs a location and a unit or a category. Customers choose the dates, a start time and one of the free units.
-One booking is one unit. For ten tents a customer books ten times, or you offer a set of ten as one unit.
+One booking is one unit. For ten tents a customer books ten times, or a set of ten is one unit.
 The deposit is paid together with the price and is not taxed. Booking Lumin never pays it back by itself, see the topic payments_and_refunds.
 A longer rental is not cheaper per day. For that create a second one with a lower price and a shortest length of, say, 7 days.
 Pickup and return are at the same location and within the opening hours. A rental by the day ends at the time it began (an hour off if the clocks change).
 In between it may stay out, also on closed weekdays. But a closure on any day of a rental prevents it.
 A day without pickup and return is possible every week through the opening hours, but not for a single date.
-The turnaround is the time between two rentals for cleaning.
+The turnaround is the cleaning time between two rentals.
 Recording pickup and return: see the topic running_the_day. Longer or shorter afterwards: see the topic moving_and_cancelling.
 On a website a rental can only be booked if the question about a minimum driver age was answered at sign-up. Equipment and event rental are
 never asked. ${WAY_OUT}
-There is no delivery, damage report, insurance or licence check. Delivery can be an extra with a fixed price, and the form can ask for the address.`,
+There is no delivery, damage report, insurance or licence check. Delivery can be an extra, and the form can ask for the address.`,
   },
   tours:{
     title:'Tours and experiences: shared and private trips, departures, prices for children',
@@ -252,23 +252,23 @@ about a minimum driver age was answered. ${WAY_OUT}`,
   },
   packages:{
     title:'Packages and trips of several days, only on certain dates, combined trips, and what is only a plan',
-    portal:['Services','Scheduling','Limit package dates','First package date','Last package date','Package outline'],
+    portal:['Services','Scheduling','Limit package dates','Package outline'],
     text:`A package that customers can book is one service with one price: for each guest (shared trip) or for the whole group (private trip).
 What it includes belongs in its name or in a note on the form. What costs more is an extra or a question, see the topic extras_and_questions.
 Several days: a trip can last up to 7 days. The time counts without a break, nights too. So its hours have to be open around the clock
 on all days of the trip (propose_hours). The boat, the vehicle or the places are taken for the whole time, and check_availability takes that into account.
 Longer than 7 days is possible only as a rental.
-Only on certain dates, such as June 1 to August 31: the owner opens the service in "Services", then "Scheduling", "Limit package dates",
-"First package date" and "Last package date". The whole trip has to fit between them. You cannot set these dates.
-The price is the same on every date. For another price in another season create a second package with dates of its own.
-Link both to the same units, or the same boat is sold twice.
+Only on certain dates, such as June 1 to August 31: propose_package_dates. The whole trip has to fit between them.
+In the Portal: the service in "Services", then "Scheduling", "Limit package dates".
+Cheaper in one season: a seasonal discount, see the topic discounts. For any other price in another season create a second package
+with dates of its own. Link both to the same units, or the same boat is sold twice.
+A package that customers only ask about instead of paying: its form can collect quote requests, see the topic enquiries.
 "Package outline" is something else: a plan with a name and a description. It has no price and no times, and nobody can ever book it.
 Tell the owner plainly which of the two they have. To sell what is in an outline, create a shared or private trip.
 Not possible:
-- Discounts that apply by themselves, for booking early, for a longer trip or for a bigger group.
+- Discounts for booking early, for a longer trip or for a bigger group.
 - One booking that reserves several things together, such as a boat, a hotel and a transfer. Sell them as one trip, and the owner arranges the rest.
-  Or customers book each one.
-- A package that customers only ask about instead of paying: keep it as an enquiry, see the topic enquiries.`,
+  Or customers book each one.`,
   },
   hours_and_closures:{
     title:'Opening hours, special dates, closures and maintenance: which one to use, lunch breaks, holidays',
@@ -321,14 +321,15 @@ Why is a time not offered? check_availability says it. In the Portal: "Check a t
 Name and email are required. Phone can be optional. Customers need no account.
 Add up to 10 questions or notes after phone. Answers are free text. Show them to everyone or only for mobile work, shop work or groups above a guest count.
 To group the steps as one card, guided or compact, use propose_booking_form with arrange_steps, one saved service and publish false.
-Or with a preview: "Booking Journey", "Arrange with AI", "Use selected arrangement", "Save draft". An inquiry cannot replace checkout.
+Or with a preview: "Booking Journey", "Arrange with AI", "Use selected arrangement", "Save draft".
+A form can also take quote requests instead of bookings, see the topic enquiries.
 In the Portal: "Booking Journey", choose the service under "Offering", then "Save draft", "Publish", "Confirm publication".
 "Test Journey" shows the form and books nothing.
 Saving, publishing and the website are three things. Nobody sees a saved draft. Publishing makes it the current form.
 A website shows a new version only with new code on the page, see the topic website. How it looks is separate too, see the topic form_design.
 Publishing requires an active service and saved business and service hours.
-Changes to the service, its units, hours or location name take the published form offline.
-The proposal includes republication. After a manual edit, publish again in the Portal or with propose_booking_form.
+Changes to the service, its units, hours or location name take the form offline. A proposal publishes it again.
+After a manual edit, publish it in the Portal or with propose_booking_form.
 Closures and bookings never take a form offline.
 Restore earlier questions and texts with propose_earlier_form. Current prices, hours and units stay.
 In the Portal ("Version History", "Rollback") this works only while service, units and hours are the same as when it was published.
@@ -364,13 +365,13 @@ It needs a service with the price 0, no tax, no extras and at least one question
    In the Portal: "Booking Journey", choose the service, "Website & installation", "Copy preview code". The button is there after the first publication.
 4. Booking Lumin support has to enable the address. Until then the form does not load there. You know no contact there, so do not invent one.
 The address starts with https:// and has no path. It has to match exactly: www.example.com and example.com are two addresses.
-Facebook, Instagram, Linktree or Google pages cannot show it, because nobody can add code there.
-On Framer the code goes into an embed. "Import Framer style" brings colours and fonts from a file, never elements of the page.
+Facebook, Instagram, Linktree or Google pages cannot show it: nobody can add code there.
+On Framer the code goes into an embed. "Import Framer style" brings colours and fonts from a file, never parts of the page.
 New code is needed after every new or restored version and after a new address, not for new colours and fonts.
 Several services can be on one website. Each has its own code, used once.
 To hide the form, the owner removes the code. A website cannot be disconnected.
-Equipment rental, event rental and some others cannot be booked on a website, see the topic nobody_can_book. ${WAY_OUT}
-Today the code shows a preview, and nobody can book with it. Support can allow test bookings with simulated payments for a connection.
+Equipment rental, event rental and some others cannot be booked there, see the topic nobody_can_book. ${WAY_OUT}
+Today the code shows a preview. Support can allow a connection for quote requests and test bookings with simulated payments.
 Then "Copy test booking code" appears. Every new connection has to be allowed again.`,
   },
   website_status:{
@@ -522,27 +523,31 @@ There is no export of bookings, customers or figures to a file, and no connectio
   },
   enquiries:{
     title:'Enquiries (leads), and bookings by phone or in person',
-    portal:['Leads','Add lead'],
+    portal:['Leads','Add lead','Booking Journey','Collect quote requests only'],
     text:`An enquiry is somebody who is interested but has not booked. The Portal calls enquiries "Leads".
 It holds the name, the email address and the service, and if known the phone number, a date and notes.
-A website does not create enquiries. The owner or you enter them, for example after a call (propose_enquiry). In the Portal: "Leads", "Add lead".
-It needs an email address. If a caller left only a number, keep the name, the number and the wish as a note (propose_note),
-and remove that note once the enquiry is entered (propose_note_removal).
-An enquiry reserves nothing.
-Afterwards it can be marked as contacted, linked to a booking or closed (propose_enquiry_action).
+The owner or you enter them, for example after a call (propose_enquiry). In the Portal: "Leads", "Add lead". It needs an email address.
+If a caller left only a number, keep it with the name and the wish as a note (propose_note), and remove that later (propose_note_removal).
+From the website: the form of a service can collect quote requests instead of bookings (quote_requests_only of propose_booking_form).
+In the Portal: "Booking Journey", "Collect quote requests only". Customers send name, email, dates, guests, budget and wishes.
+Nothing is priced, reserved or paid, and nobody is told by itself, so look at "Leads" regularly.
+It works on a website once Booking Lumin support has allowed test bookings there. Until then it is a preview.
+An enquiry reserves nothing. It can be marked as contacted, linked to a booking or closed (propose_enquiry_action).
 Marking it sends nothing. To write to the person, use propose_message.
-An enquiry cannot be edited or deleted. If something is wrong, close it and enter it again.
-Bookings by phone: nobody can make a booking for a customer, neither the owner nor you. Customers book and pay on the website,
-and today the form there is only a preview. So block the time (propose_closure) and write the name into the reason.
-Such a time has no customer, no price and no messages.
-Once customers can book there, send them the address of the page and link their booking to the enquiry.
+It cannot be edited or deleted. If something is wrong, close it and enter it again.
+Bookings by phone: nobody can make a booking for a customer, neither the owner nor you. So block the time (propose_closure)
+and write the name into the reason. Such a time has no customer, no price and no messages.
+Once customers can book on the website, send them the address and link their booking to the enquiry.
 It needs the same email address and the same service.`,
   },
   discounts:{
-    title:'Discounts, coupons, gift cards, special prices',
-    portal:[],
-    text:`There are no discounts, coupon codes, gift cards, loyalty points, memberships or tips.
-Nobody can change the price of a single booking, neither before nor after it was made. Extras and answers can only add to a price.
+    title:'Discounts, seasonal prices, coupons, gift cards, special prices',
+    portal:['Booking Journey','Settings','Seasonal promotion'],
+    text:`One discount applies by itself: for shared and private tours, on departures in one period (seasonal_price of propose_booking_form).
+It is a percentage of the fare or an amount off each booking, not off extras, and counts from the next published version on.
+In the Portal: "Booking Journey", "Settings", "Seasonal promotion".
+There are no coupon codes, gift cards, loyalty points, memberships or tips, and no price for a weekday.
+Nobody can change the price of a single booking. Extras and answers can only add to a price.
 What works instead:
 - A lower price for everybody for some time: change the price and change it back later (propose_service_changes).
   Each change needs new code on the website, so do not do it often.
@@ -702,7 +707,7 @@ ${WAY_OUT}`,
 - A booking entered by the owner, for example after a call: see the topic enquiries.
 - Customers who move or cancel by themselves, approving bookings first, cancellation fees: see the topic moving_and_cancelling.
 - Lunch breaks, two time spans on a day, hours past midnight, closures that repeat: see the topic hours_and_closures.
-- Discounts, coupons, gift cards, other prices for seasons or weekdays: see the topic discounts.
+- Coupons, gift cards, prices for weekdays, discounts except one season for tours: see the topic discounts.
 - Part payment, paying on site, a second payment, invoices and receipts for customers: not here. The owner writes invoices elsewhere.
 - Deleting a service, unit, location, customer or booking: services, units and locations can only be switched off.
 - Another currency, kind of business or time zone later on: see the topic business_details.
