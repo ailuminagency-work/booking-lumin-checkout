@@ -47,7 +47,8 @@
 .analytics-trend .owp-panel-head h2 { color: #f5f4ff; }
 .analytics-trend .lx-pill { background: rgb(255 255 255 / 12%); color: #f5f4ff; border: 1px solid rgb(255 255 255 / 18%); }
 .analytics-totals { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-block: 18px; }
-.analytics-totals .lx-stat {
+/* Inline totals on the dark chart must outrank the shared light card styles. */
+.analytics-trend .analytics-totals .lx-stat {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -57,10 +58,10 @@
   box-shadow: none;
 }
 .analytics-totals .lx-stat:first-child { flex: auto; }
-.analytics-totals .lx-stat-label { color: #e2dfff; font-size: .8rem; }
+.analytics-trend .analytics-totals .lx-stat-label { color: #e2dfff; font-size: .8rem; }
 .analytics-totals .lx-stat-value { font-size: clamp(1.32rem, 3.35cqi, 2rem); color: white; font-variant-numeric: tabular-nums; }
 .owp-analytics .analytics-totals .lx-stat-value { overflow-wrap: anywhere; }
-.analytics-totals .lx-stat-hint { color: #c8c7e7; }
+.analytics-trend .analytics-totals .lx-stat-hint { color: #c8c7e7; }
 .owp-analytics .analytics-trend [role="tabpanel"],
 .owp-analytics .analytics-trend .owp-tabs { background: transparent; margin: 0; padding: 0; border: 0; box-shadow: none; }
 .owp-analytics .analytics-trend .owp-tabs { gap: 4px; margin-bottom: 12px; }
