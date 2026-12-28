@@ -101,7 +101,7 @@ describe('connected selected-service scheduling',()=>{
     expect(preview).toHaveTextContent('Read-only preview. This does not create a booking, hold a time, or take a payment.');
     expect(preview).toHaveTextContent('$80.00');
     expect(screen.getByRole('link',{name:'Preview'})).toHaveAttribute('aria-current','page');
-    expect(screen.getByRole('link',{name:'Open Booking Form'})).toHaveAttribute('href','/embed');
+    expect(screen.getByRole('link',{name:'Open Booking Form'})).toHaveAttribute('href','/embed?service='+serviceId);
     expect(screen.getByRole('link',{name:'Open Booking Journey'})).toHaveAttribute('href','/services/'+serviceId+'?tab=journey');
     expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
     expect(screen.queryByRole('region',{name:'Scheduling'})).toBeNull();
