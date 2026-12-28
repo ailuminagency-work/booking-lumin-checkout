@@ -1,3 +1,20 @@
+/* Fade the persistent sections in once, not the rows replaced by filtering. */
+@keyframes analytics-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .owp-analytics > :is(.analytics-toolbar, .owp-filters, .owp-results),
+  .owp-analytics > .owp-pair > .lx-panel,
+  .owp-analytics > .analytics-detail > :is(section:first-child, .analytics-definitions) {
+    animation: analytics-fade-in .9s cubic-bezier(.22, 1, .36, 1) backwards;
+  }
+  .owp-analytics > .owp-pair > .analytics-trend { animation-delay: 80ms; }
+  .owp-analytics > .owp-pair > .lx-panel:last-child { animation-delay: 160ms; }
+  .owp-analytics > .analytics-detail > section:first-child { animation-delay: 240ms; }
+  .owp-analytics > .analytics-detail > .analytics-definitions { animation-delay: 320ms; }
+}
+
 /* Analytics uses the same slot filter and records for both visualizations. */
 .owp-analytics .lx-header { align-items: center; gap: 10px; }
 .owp-analytics .lx-header-actions { min-width: 0; font-size: .8rem; }
