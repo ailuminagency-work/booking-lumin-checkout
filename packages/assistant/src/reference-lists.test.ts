@@ -117,7 +117,8 @@ describe('price lists of all kinds',()=>{
     // Where a row has several bare numbers, nobody can say which of them is meant.
     expect(tried).toBeGreaterThan(1500);
     expect(unnoticed.length/tried,unnoticed.join('\n')).toBeLessThan(.015);
-  });
+    // More than 1,500 cards are a lot for a busy machine. How quick one is has a test of its own.
+  },30000);
   it('tell on the card about the price of another row, also when a service is alone on it',()=>{
     let tried=0;
     const unnoticed:string[]=[],made:string[]=[];
