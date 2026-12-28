@@ -290,6 +290,7 @@ interface Wanted {service:InventoryService;document:JourneyDocument;review:reado
 async function formSteps(context:ToolContext,calendar:OwnerCalendar,items:readonly Wanted[],publish:boolean){
   const steps:StepDraft[]=[],consequences:string[]=[],warnings:string[]=[],next:string[]=[],idle:string[]=[],never=await neverOnWebsite(context.business);
   const online:InventoryService[]=[],saved:InventoryService[]=[],recode:InventoryService[]=[],unconnected:InventoryService[]=[],asking=new Set(items.filter(({document})=>document.inquiryOnly).map(({service})=>service));
+  let seasonal=false;
   for(const {service,document,review} of items){
     const name=quoted(service.name),serviceId=service.id,form=await context.planned.journey(serviceId),status=await context.planned.form(serviceId);
     const live=liveOf(form),missing=publish?missingFor(calendar,service,document):[];
@@ -313,10 +314,10 @@ async function formSteps(context:ToolContext,calendar:OwnerCalendar,items:readon
         ' They send a request, which arrives under Leads. Nobody is told about it by itself, so look there regularly.');
       if(live?.document.inquiryOnly&&!document.inquiryOnly)consequences.push('The form of '+name+' takes bookings again instead of requests.');
       if(document.promotion?.enabled&&!same(document.promotion,live?.document.promotion)){
-        const asked=service.questions.find(({unitPrice,choices})=>unitPrice||choices.some(({priceDelta})=>priceDelta));
-        consequences.push('The seasonal price of '+name+' counts for new bookings only. It is taken off '+priceLabel(service.price,calendar.inventory.currency)+(service.mode==='SCHEDULED_CAPACITY'?' for each guest':'')+
-          ', not off extras'+(asked?' and not off what answers add, as to '+quoted(asked.prompt):'')+'.',
-          'What is booked at the seasonal price can later only be moved to a day with it, and everything else only to a day without it.');
+        const asked=service.questions.find(({unitPrice,choices})=>unitPrice||choices.some(({priceDelta})=>priceDelta)),shared=service.mode==='SCHEDULED_CAPACITY';
+        seasonal=true;
+        consequences.push('The seasonal price of '+name+' counts for new bookings only. It is taken off '+(document.promotion.kind==='fixed'?'once for each booking'+(shared?', however many guests it has':'')
+          :priceLabel(service.price,calendar.inventory.currency)+(shared?' for each guest':'')+', not off extras'+(asked?' and not off what answers add, as to '+quoted(asked.prompt):''))+'.');
       }
       const {kept}=notOnlineYet(form,document);
       if(kept.length)warnings.push('The saved form of '+name+' has other changes that are not online yet. They go online too: '+inOneLine(kept,2000)+'.');
@@ -331,6 +332,7 @@ async function formSteps(context:ToolContext,calendar:OwnerCalendar,items:readon
     if(old.length)next.push('The form of '+name+' says '+old.join(', ')+', as the service says now. If that is an old text, correct it with wording.');
   }
   if(!steps.length)throw new CannotPropose(idle.join(' '));
+  if(seasonal)consequences.push('What is booked from now on at a seasonal price can later only be moved to a day with it, and what is booked at the usual price only to a day without it. Bookings you already have can be moved as before.');
   if(recode.length)warnings.unshift(newCode(recode.map(service=>quoted(service.name))));
   if(!recode.every(never))consequences.unshift('Bookings you already have stay as they are.');
   if(unconnected.length)consequences.push('Customers only see the '+formsOf(unconnected)+' once '+(unconnected.length>1?'they are':'it is')+' on your website.');
@@ -451,7 +453,7 @@ const proposeBookingForm=defineTool({
 const proposeEarlierForm=defineTool({
   name:'propose_earlier_form',area:'booking_form',access:'propose',available:hasForms,
   description:'Proposes to go back to an earlier version of a booking form, by its number from get_booking_form. The questions and texts of that version are published '+
-    'again as a new version, while prices, hours and units stay as they are today. To undo only one question, use propose_booking_form.',
+    'again as a new version, with its seasonal price or without one, while all other prices, hours and units stay as they are today. To undo only one question, use propose_booking_form.',
   input:z.strictObject({
     service_id:id.describe('The service whose form goes back.'),
     version:z.number().int().min(1).max(100000).describe('The number of the version, counted from the first one, e.g. 2.'),
@@ -469,7 +471,7 @@ const proposeEarlierForm=defineTool({
     if(lost.length)warnings.push('Saved changes that were not online yet are given up: '+inOneLine(lost,2000)+'.');
     return {kind:'proposal',...(next.length?{next:next.join(' ')}:{}),draft:{
       area:'booking_form',risk:online.length?'medium':'low',title:'Go back to version '+input.version+' of the booking form of '+name,steps,
-      consequences:[...consequences,'Prices, hours and units stay as they are today.'],warnings,
+      consequences:[...consequences,(same(document.promotion??null,liveOf(form)?.document.promotion??null)?'Prices':'Apart from the seasonal price, prices')+', hours and units stay as they are today.'],warnings,
     }};
   },
 });

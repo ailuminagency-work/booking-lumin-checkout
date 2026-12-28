@@ -264,20 +264,24 @@ export function moveProblem(action:'reschedule'|'extend',preview:Pick<MovePrevie
   }
 }
 /**
- * Why a booking would not cost on another day what was paid for it. The server calculates every day as it was sold, so a tour
- * with a seasonal price can be moved within its season, and one at the usual price outside of it. `everywhere`: only a change
- * of the service explains it, so no other day is any better.
+ * Why a booking would not cost on another day what was paid for it. The server calculates every day with the form it was made
+ * with, so when that has a seasonal price, the booking can be moved within the season or outside of it. `everywhere`: the
+ * service has changed, so no other day is any better. `preview` asks the server about a day.
  */
-export async function priceProblem(view:BusinessView,booking:OperationBooking,date:string):Promise<{why:string;everywhere:boolean}>{
-  const {timezone}=await view.operations(),exactly=' A booking can only be moved at exactly the price that was paid',day=dateLabel(date);
+export async function priceProblem(view:BusinessView,booking:OperationBooking,date:string,preview:(day:string)=>Promise<Pick<MovePreview,'issue'>>):Promise<{why:string;everywhere:boolean}>{
+  const {timezone}=await view.operations(),service=(await view.inventory()).services.find(({id})=>id===booking.serviceId),booked=localDate(booking.start,timezone);
   const sold=view.has('journey')?(await view.journey(booking.serviceId).catch(()=>null))?.versions.find(({versionId})=>versionId===booking.versionId):undefined;
-  if(!sold&&(booking.mode==='SCHEDULED_CAPACITY'||booking.mode==='EXCLUSIVE_RESOURCE_SLOT'))
-    return {everywhere:false,why:'On '+day+' it would not cost what was paid for it. Either a seasonal price counts on one of the two days and not on the other, or the service has changed since.'+
-      exactly+'. Another day can still work.'};
-  const season=sold?.document.promotion,counts=(on:string)=>!!season?.enabled&&on>=season.startsOn&&on<=season.endsOn,then=counts(localDate(booking.start,timezone));
-  if(!season||counts(date)===then)return {everywhere:true,why:moveProblem('reschedule',{issue:'PRICE_CHANGED',due:0,currency:booking.pricing.total.currency})};
-  return {everywhere:false,why:(then?'It was booked at the seasonal price ('+seasonLabel(season)+'), which does not count on '+day+'.'
-    :'It was booked at the usual price, and on '+day+' the seasonal price counts ('+seasonLabel(season)+').')+exactly+', so look for a day '+(then?'in':'outside')+' that season.'};
+  const season=sold?.document.promotion,counts=(day:string)=>!!season?.enabled&&day>=season.startsOn&&day<=season.endsOn,then=counts(booked);
+  const seasonal=season?counts(date)!==then:!sold&&date!==booked&&(booking.mode==='SCHEDULED_CAPACITY'||booking.mode==='EXCLUSIVE_RESOURCE_SLOT');
+  // On its own day no season makes a difference. If nothing else is free there, the server does not say what it would cost.
+  const fare=booking.pricing.lines.find(({code})=>code==='base'||code==='question:guests')?.amount.amount;
+  if(!seasonal||fare!==undefined&&service&&fare!==service.price||(await preview(booked)).issue==='PRICE_CHANGED')
+    return {everywhere:true,why:moveProblem('reschedule',{issue:'PRICE_CHANGED',due:0,currency:booking.pricing.total.currency})};
+  const exactly=' A booking can only be moved at exactly the price that was paid';
+  return {everywhere:false,why:!season?'On '+dateLabel(date)+' it would not cost what was paid for it. Either a seasonal price counts on one of the two days and not on the other, or the service has changed since.'+
+    exactly+'. Another day can still work.'
+    :'A booking keeps the prices of the form it was made with. That form has a seasonal price ('+seasonLabel(season)+'), and this one was booked '+(then?'at it':'at the usual price')+', but '+
+      dateLabel(date)+' is '+(then?'not ':'')+'in that season.'+exactly+', so only a day '+(then?'in':'outside')+' that season can work.'};
 }
 const named=(booking:OperationBooking)=>booking.reference+' of '+visibleText(booking.customer.name);
 

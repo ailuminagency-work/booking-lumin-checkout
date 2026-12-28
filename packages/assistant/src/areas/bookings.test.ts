@@ -10,7 +10,7 @@ import {call,PracticeConversation,scriptedModel} from '../testing/conversation';
 import {sampleBusiness} from '../testing/samples';
 import {toInstant} from '../time';
 import {bookings} from './bookings';
-import type {ActionName} from './bookings-core';
+import {priceProblem,type ActionName} from './bookings-core';
 import {catalog} from './catalog';
 import {forms} from './forms';
 import {messages} from './messages';
@@ -503,8 +503,9 @@ describe('a tour with a seasonal price',()=>{
   it('can be moved within the season or outside of it, and the reason for any other day says where to look',async()=>{
     const cheap=book(service,'2027-01-12T10:00'),usual=book(service,'2027-01-11T10:00');
     expect([cheap.paid,usual.paid]).toEqual([10800,12000]);
-    const away='It was booked at the seasonal price ('+SEASON+'), which does not count on Tue, Jan 26, 2027. A booking can only be moved at exactly the price that was paid, so look for a day in that season.';
-    const into='It was booked at the usual price, and on Wed, Jan 13, 2027 the seasonal price counts ('+SEASON+'). A booking can only be moved at exactly the price that was paid, so look for a day outside that season.';
+    const form='A booking keeps the prices of the form it was made with. That form has a seasonal price ('+SEASON+'), and this one was booked ';
+    const away=form+'at it, but Tue, Jan 26, 2027 is not in that season. A booking can only be moved at exactly the price that was paid, so only a day in that season can work.';
+    const into=form+'at the usual price, but Wed, Jan 13, 2027 is in that season. A booking can only be moved at exactly the price that was paid, so only a day outside that season can work.';
     for(const dates of [['2027-01-26','2027-01-13'],['2027-01-13','2027-01-26']]){
       const found=await times(cheap,{dates}),day=(date:string)=>found.days.find((item:{date:string})=>item.date===date);
       expect(found,String(dates)).not.toHaveProperty('possible');
@@ -523,24 +524,35 @@ describe('a tour with a seasonal price',()=>{
     const cheap=book(service,'2027-01-12T10:00');
     await talk.use('propose_booking_form',{service_ids:[service],seasonal_price:null});
     await talk.approveAll();
-    expect((await times(cheap,{dates:['2027-01-13','2027-01-26']})).days).toMatchObject([{sameTimeIsFree:true},{nothingFree:expect.stringContaining('look for a day in that season')}]);
+    expect((await times(cheap,{dates:['2027-01-13','2027-01-26']})).days).toMatchObject([{sameTimeIsFree:true},{nothingFree:expect.stringContaining('only a day in that season can work')}]);
+    // A form without a season sold those that are older than it, so they go anywhere.
+    const early=book(service,'2027-01-05T10:00');
     // With one that is switched off there is no such day.
     await talk.use('propose_booking_form',{service_ids:[service],seasonal_price:{percent_off:'10',first_day:'2027-01-12',last_day:'2027-01-25',switched_on:false}});
     await talk.approveAll();
     expect((await times(book(service,'2027-01-14T10:00'),{dates:['2027-01-26']})).days).toMatchObject([{sameTimeIsFree:true}]);
+    await talk.use('propose_booking_form',{service_ids:[service],seasonal_price:{percent_off:'10',first_day:'2027-01-12',last_day:'2027-01-25'}});
+    expect(last().card.consequences).toContain('What is booked from now on at a seasonal price can later only be moved to a day with it, and what is booked at the usual price only to a day without it. Bookings you already have can be moved as before.');
+    await talk.approveAll();
+    expect((await times(early,{dates:['2027-01-13']})).days).toMatchObject([{sameTimeIsFree:true}]);
   });
   it('is stuck where it is once the service itself has changed, and then no day is looked at in vain',async()=>{
     const cheap=book(service,'2027-01-12T10:00');
     business.state.inventory.services[0]!.price=13000;
-    for(const dates of [['2027-01-13'],['2027-01-26','2027-01-13','2027-01-14']])
-      expect(await times(cheap,{dates}),String(dates)).toMatchObject({possible:false,why:expect.stringContaining('has changed since the customer booked')});
+    const stuck={possible:false,why:expect.stringContaining('has changed since the customer booked')};
+    // Also for a day after the season alone. Whoever hears that a day in it works would ask the customer for nothing.
+    for(const dates of [['2027-01-13'],['2027-01-26'],['2027-01-26','2027-01-13','2027-01-14']])expect(await times(cheap,{dates}),String(dates)).toMatchObject(stuck);
+    expect((await act(cheap,'move',{new_start:'2027-01-26T10:00'})).error).toContain('has changed since the customer booked');
+    // Nothing else is free on the day it is booked for, so the server cannot say it there.
+    expect(await priceProblem(realView(business.port()),now(cheap),'2027-01-26',async()=>({issue:'CONFLICT'}))).toMatchObject({everywhere:true});
   });
-  it('is not said to be stuck when nobody can tell which season it was booked with',async()=>{
-    const cheap=book(service,'2027-01-12T10:00',{versionId:'90000000-0000-4000-8000-000000000001'});
-    business.state.inventory.services[0]!.price=13000;
-    const either='On Wed, Jan 13, 2027 it would not cost what was paid for it. Either a seasonal price counts on one of the two days and not on the other, or the service has changed since. '+
-      'A booking can only be moved at exactly the price that was paid. Another day can still work.';
-    expect((await times(cheap,{dates:['2027-01-13']})).days).toEqual([{date:'2027-01-13',day:'Wed',nothingFree:either}]);
+  it('is not said to be stuck when nobody can tell which season it was booked with, unless the server says so on its own day',async()=>{
+    const cheap=book(service,'2027-01-12T10:00',{versionId:'90000000-0000-4000-8000-000000000001'}),view=realView(business.port()),asked:string[]=[];
+    const problem=(issue:'PRICE_CHANGED'|null)=>priceProblem(view,cheap,'2027-01-13',async day=>{asked.push(day);return {issue};});
+    expect(await problem(null)).toEqual({everywhere:false,why:'On Wed, Jan 13, 2027 it would not cost what was paid for it. Either a seasonal price counts on one of the two days and not on the other, or the service has changed since. '+
+      'A booking can only be moved at exactly the price that was paid. Another day can still work.'});
+    expect(await problem('PRICE_CHANGED')).toMatchObject({everywhere:true});
+    expect(asked).toEqual(['2027-01-12','2027-01-12']);
   });
 });
 

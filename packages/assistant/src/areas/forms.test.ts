@@ -496,7 +496,7 @@ describe('a seasonal price',()=>{
     expect(first.kinds).toEqual(['journey.save','journey.publish','website.install']);
     expect(first.card.steps[0]!.changes).toEqual([{field:'Seasonal price',before:null,after:WORDS}]);
     expect(first.card.consequences).toEqual(expect.arrayContaining(['The seasonal price of "Sunset tour" counts for new bookings only. It is taken off USD 120.00 for each guest, not off extras.',
-      'What is booked at the seasonal price can later only be moved to a day with it, and everything else only to a day without it.']));
+      'What is booked from now on at a seasonal price can later only be moved to a day with it, and what is booked at the usual price only to a day without it. Bookings you already have can be moved as before.']));
     await talk.approveAll();
     expect(await online(id)).toEqual({...before,promotion:{serviceId:id,...season()}});
     expect(await talk.use('get_booking_form',{service_id:id})).toMatchObject({seasonal_price:WORDS});
@@ -512,6 +512,26 @@ describe('a seasonal price',()=>{
     expect((await change(id,null)).card.steps[0]!.changes).toMatchObject([{field:'Seasonal price',after:null}]);
     await talk.approveAll();
     expect(await online(id)).not.toHaveProperty('promotion');
+  });
+  it('is taken off once when it is an amount, however many guests come, and says for several tours only once what it means for later',async()=>{
+    const shared=await live(),alone=await live({name:'Charter',mode:'EXCLUSIVE_RESOURCE_SLOT',resourceId:business.addUnit({name:'Yacht',kind:'vessel'}),capacity:6,price:60000});
+    const {consequences}=(await drafted('propose_booking_form',{service_ids:[shared,alone],seasonal_price:{amount_off:'20',first_day:'2027-06-01',last_day:'2027-08-31'}})).card;
+    expect(consequences).toEqual(expect.arrayContaining(['The seasonal price of "Sunset tour" counts for new bookings only. It is taken off once for each booking, however many guests it has.',
+      'The seasonal price of "Charter" counts for new bookings only. It is taken off once for each booking.']));
+    expect(consequences.join()).not.toContain('for each guest');
+    expect(consequences.filter(line=>line.includes('What is booked from now on'))).toHaveLength(1);
+  });
+  it('comes and goes with an earlier form, and then that card does not say that prices stay',async()=>{
+    const id=await live(),back=async(version:number)=>(await drafted('propose_earlier_form',{service_id:id,version})).card;
+    await change(id,SUMMER);await talk.approveAll();
+    const without=await back(1);
+    expect(without.steps[0]!.changes).toEqual([{field:'Seasonal price',before:WORDS,after:null}]);
+    expect(without.consequences).toContain('Apart from the seasonal price, prices, hours and units stay as they are today.');
+    await talk.approveAll();
+    expect((await back(2)).consequences).toEqual(expect.arrayContaining(['Apart from the seasonal price, prices, hours and units stay as they are today.',expect.stringContaining('It is taken off USD 120.00 for each guest')]));
+    await talk.approveAll();
+    await drafted('propose_booking_form',{service_ids:[id],add_questions:[{text:'Any allergies?',required:false}]});await talk.approveAll();
+    expect((await back(4)).consequences).toContain('Prices, hours and units stay as they are today.');
   });
   it('says that what answers add stays as it is, as with the price for adults that the guide advises',async()=>{
     const number={id:'adults',kind:'quantity' as const,prompt:'How many adults?',required:true,minQty:0,maxQty:12,unitPrice:4000,choices:[]},id=await live({price:6000,questions:[number]});

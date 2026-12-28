@@ -236,6 +236,7 @@ async function packages(owner:Owner,serviceId:string,booking:{reference:string;s
   assert.equal((await quoted(plus(on,9))).total,usual.total);
   const season=await use(owner,'propose_booking_form',{service_ids:[serviceId],seasonal_price:{percent_off:'10',first_day:usual.date,last_day:plus(on,8)}});
   assert.match(JSON.stringify(season.card),/10% off the fare, departures from/);
+  assert.match(JSON.stringify(season.card),/Bookings you already have can be moved as before\./);
   await approve(owner,season.card);
   assert.equal((await quoted(usual.date)).total,Math.round(usual.total*0.9),'the season lowers the fare');
   assert.equal((await quoted(plus(on,9))).total,usual.total,'and no other departure');
@@ -247,11 +248,14 @@ async function packages(owner:Owner,serviceId:string,booking:{reference:string;s
   const cheap=(await step('pay')).reference!,within=(await quoted(plus(usual.date,1))).date,after=(await quoted(plus(on,9))).date;
   assert.ok(within<=plus(on,8),'there is another departure in the season');
   const [away,there]=(await use(owner,'find_new_times',{booking:cheap,dates:[after,within]})).days;
-  assert.match(away.nothingFree,/It was booked at the seasonal price .* look for a day in that season/);
+  assert.match(away.nothingFree,/this one was booked at it, but .* is not in that season\..* only a day in that season can work/);
   assert.ok(there.times?.length||there.sameTimeIsFree);
   const time=await freeTime(owner,cheap,within);
-  await use(owner,'propose_booking_action',{booking:cheap,action:'move',new_start:after+time.slice(10)},/look for a day in that season/);
+  await use(owner,'propose_booking_action',{booking:cheap,action:'move',new_start:after+time.slice(10)},/only a day in that season can work/);
   await change(owner,'propose_booking_action',{booking:cheap,action:'move',new_start:time});
+  // One from before the season goes anywhere, because it keeps the prices of its own form.
+  const [older]=(await use(owner,'find_new_times',{booking:booking.reference,dates:[within]})).days;
+  assert.ok(older.times?.length||older.sameTimeIsFree,JSON.stringify(older));
   await change(owner,'propose_booking_action',{booking:cheap,action:'cancel'});
   // Another price keeps the season, and the form stays online.
   await change(owner,'propose_service_changes',{changes:[{service_id:serviceId,price:'120'}]});

@@ -309,11 +309,11 @@ const findNewTimes=defineTool({
       const preview=await context.port.operations!.preview({...target,action:'extend',periods:input.periods}),[option]=preview.options;
       return option?{kind:'result',data:{...about,possible:true,newEnd:local(option.end),...waiting}}:impossible(moveProblem(action,preview));
     }
-    const days:Json[]=[],called=await unitNames(context.business);
+    const days:Json[]=[],called=await unitNames(context.business),ask=(date:string)=>context.port.operations!.preview({...target,action:'reschedule',date});
     for(const date of new Set(input.dates)){
-      const preview=await context.port.operations!.preview({...target,action:'reschedule',date});
+      const preview=await ask(date);
       if(preview.issue==='PRICE_CHANGED'){
-        const {why,everywhere}=await priceProblem(context.business,booking,date);
+        const {why,everywhere}=await priceProblem(context.business,booking,date,ask);
         // The same for every day, so there is no need to look any further.
         if(everywhere)return impossible(why);
         days.push({date,day:weekday(date),nothingFree:why});
@@ -413,8 +413,8 @@ async function optionFor(context:ToolContext,input:ActionInput,present:Operation
   }
   const start=toInstant(input.new_start!,zone)??
     refuse('The clock is changed at '+input.new_start+', so this time does not exist or exists twice. Choose another one.');
-  const preview=await operations.preview({...target,action:'reschedule',date:input.new_start!.slice(0,10)});
-  if(preview.issue==='PRICE_CHANGED')refuse((await priceProblem(context.business,present,input.new_start!.slice(0,10))).why);
+  const ask=(date:string)=>operations.preview({...target,action:'reschedule',date}),preview=await ask(input.new_start!.slice(0,10));
+  if(preview.issue==='PRICE_CHANGED')refuse((await priceProblem(context.business,present,input.new_start!.slice(0,10),ask)).why);
   const wanted=fold(input.unit??''),called=await unitNames(context.business),soon=await unitNames(context.planned),{resources}=await context.business.inventory();
   /** A unit answers to its id, to its plate and to its name, with or without the plate, also to one that waits for approval. */
   const isWanted=(id:string|null)=>{
