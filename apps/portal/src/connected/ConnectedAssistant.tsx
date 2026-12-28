@@ -2,7 +2,8 @@ import {useEffect,useRef,useState} from 'react';
 import {StartAssistantTurn,ASSISTANT_LIMITS,ASSISTANT_RISK,type AssistantConversation,type AssistantOverview,type AssistantProposal} from '@lumin/contracts';
 import {mergeById,type AssistantClient} from '@lumin/runtime-client';
 import {Receipt,Review} from './AssistantProposalCard';
-import {Chat} from './AssistantChat';
+import {Chat,type PendingQuestion} from './AssistantChat';
+import {assistantDraftKey} from './assistant-draft';
 import {AssistantTools} from './AssistantTools';
 import type {useAssistantAccess} from './useAssistantAccess';
 import './assistant.css';
@@ -14,19 +15,33 @@ const panels:Record<Panel,string>={chat:'Conversations',waiting:'Waiting',histor
 // Recover unsent input only for the same authenticated owner and business.
 // There is no shared, tenant-only storage key when identity is unavailable.
 function draftFor(tenant:string,actor?:string){
-  const key=actor?'lumin.assistant.draft:'+actor+':'+tenant:undefined;
+  const key=assistantDraftKey(actor,tenant);
   let local='';
   try{if(key)local=sessionStorage.getItem(key)??'';}catch{/* Private browsing. */}
   const recovery=key&&key+':pending';
-  let pending:StartAssistantTurn|undefined;
+  let pending:PendingQuestion|undefined;
   try{
-    if(recovery)pending=StartAssistantTurn.safeParse(JSON.parse(sessionStorage.getItem(recovery)??'null')).data;
+    if(recovery){
+      const saved=JSON.parse(sessionStorage.getItem(recovery)??'null');
+      const requiresFile=saved?.requiresFile===true;
+      if(requiresFile)delete saved.requiresFile;
+      const parsed=StartAssistantTurn.safeParse(saved);
+      if(parsed.success&&!parsed.data.catalogSource)pending=requiresFile?{...parsed.data,requiresFile:true}:parsed.data;
+    }
   }catch{/* Ignore invalid or inaccessible data, never submit it. */}
   return {
     get pending(){return pending;},
-    set pending(value:StartAssistantTurn|undefined){
+    set pending(value:PendingQuestion|undefined){
       pending=value;
-      try{if(recovery){if(value)sessionStorage.setItem(recovery,JSON.stringify(value));else sessionStorage.removeItem(recovery);}}catch{/* Keep this session's in-memory copy. */}
+      // Retain the turn ID for readback, never the file. A reload may check
+      // delivery but cannot silently resend a different, text-only request.
+      try{if(recovery){
+        if(!value)sessionStorage.removeItem(recovery);
+        else{
+          const {catalogSource,...question}=value;
+          sessionStorage.setItem(recovery,JSON.stringify(catalogSource?{...question,requiresFile:true}:question));
+        }
+      }}catch{/* Keep this session's in-memory copy. */}
     },
     get current(){return local;},
     set current(value:string){

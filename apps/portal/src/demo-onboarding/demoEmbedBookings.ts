@@ -2,7 +2,7 @@ import { minorUnitFactor, type BookingRecord, type BookingStateChange, type Curr
 import { getService, getTenant, zonedUtc } from "../data/api";
 import { demoContext, type PortalStore } from "../data/mockTenant";
 import { listEmbedBookings, type EmbedBooking } from "../demo-embed/catalog";
-import { rememberDemoBookingEvents } from "./demoJourney";
+import { rememberDemoBookingEvents, rememberJourneyBooking } from "./demoJourney";
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -37,6 +37,10 @@ function minorFromLabel(label: string, currency: CurrencyCode): number {
   return Math.round(numeric * minorUnitFactor(currency));
 }
 
+function serviceName(store: PortalStore, serviceId: string): string {
+  return getService(demoContext, serviceId, store)?.name ?? "Service";
+}
+
 function bookingFromEmbed(store: PortalStore, row: EmbedBooking): BookingRecord | null {
   if (!GUID.test(row.serviceId)) return null;
   const service = getService(demoContext, row.serviceId, store);
@@ -46,6 +50,8 @@ function bookingFromEmbed(store: PortalStore, row: EmbedBooking): BookingRecord 
   const tenant = getTenant(demoContext, store);
   const slotStart = zonedUtc(row.date, tenant.timezone, minute);
   const duration = Math.max(5, Math.round(row.durationMinutes) || service.durationMinutes);
+  const endDay =
+    row.returnDate && /^\d{4}-\d{2}-\d{2}$/.test(row.returnDate) && row.returnDate >= row.date ? row.returnDate : row.date;
   const amount = minorFromLabel(row.totalLabel, tenant.currency);
   const state =
     row.state === "failed" || row.state === "cancelled" || row.state === "completed" || row.state === "pending_payment"
@@ -71,7 +77,7 @@ function bookingFromEmbed(store: PortalStore, row: EmbedBooking): BookingRecord 
       total: { amount, currency: tenant.currency },
     },
     slotStart,
-    slotEnd: new Date(Date.parse(slotStart) + duration * 60_000).toISOString(),
+    slotEnd: new Date(Date.parse(zonedUtc(endDay, tenant.timezone, minute)) + duration * 60_000).toISOString(),
     customer: { name: row.customerName, email: row.email },
     paymentId: null,
     idempotencyKey: row.id,
@@ -108,6 +114,24 @@ export function restoreEmbedBookings(store: PortalStore): void {
     }
     store.history.set(booking.id, history);
     rememberDemoBookingEvents(store, booking);
+    if (row.journeyAnswers && Object.keys(row.journeyAnswers).length > 0) {
+      rememberJourneyBooking({
+        bookingId: booking.id,
+        reference: booking.reference,
+        serviceId: booking.selection.serviceId,
+        serviceName: serviceName(store, booking.selection.serviceId),
+        date: row.date,
+        ...(row.returnDate ? { returnDate: row.returnDate } : {}),
+        time: row.returnDate && row.returnDate !== row.date ? `${row.date} to ${row.returnDate} · ${row.time}` : row.time,
+        customerName: booking.customer.name,
+        email: booking.customer.email,
+        phone: booking.customer.phone ?? "",
+        totalLabel: row.totalLabel,
+        answers: row.journeyAnswers,
+        booking,
+        dailyCounted: true,
+      });
+    }
     added = true;
   }
   if (added) store.notify();

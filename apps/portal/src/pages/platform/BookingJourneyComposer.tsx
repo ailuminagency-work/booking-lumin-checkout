@@ -8,7 +8,7 @@ import '../../connected/service-catalog.css';
 import '../../connected/owner-journey.css';
 import {usePortal} from '../../components/PortalProvider';
 import { demoServiceChoice, readDemoOnboarding } from '../../demo-onboarding/choice';
-import { listJourneyBookings, readSavedJourney, saveJourney } from '../../demo-onboarding/demoJourney';
+import { defaultJourneyFor, listJourneyBookings, readSavedJourney, saveJourney, tourEditorDocument } from '../../demo-onboarding/demoJourney';
 import { JourneyWalkthrough } from './JourneyWalkthrough';
 
 // Browser-only examples. No runtime client, business session or reservation.
@@ -34,6 +34,11 @@ function examplesForChosenService():InventoryService[]{
   return [{...appointment,name:`Example ${choice?.label??'service'}`,detailing:null}];
 }
 
+function initialJourney(offering: InventoryService, catalog?: Service[]) {
+  const service = catalog?.find(item => item.id === offering.id);
+  return (service && defaultJourneyFor(service)) ?? defaultJourney(offering);
+}
+
 export function BookingJourneyComposerPage({services,selected,catalog,timezone}:{services?:InventoryService[];selected?:InventoryService;catalog?:Service[];timezone?:string}={}){
   const chosenExamples=services?.length?[]:examplesForChosenService();
   const offerings=services?.length?services:services?[chosenExamples[0]??detailing]:chosenExamples;
@@ -56,7 +61,7 @@ export function BookingJourneyComposerPage({services,selected,catalog,timezone}:
     return marks;
   });
   const unsaved=!!catalog?.length&&offerings.some(item=>drafts[item.id]&&
-    JSON.stringify(drafts[item.id])!==(savedIds[item.id]??JSON.stringify(defaultJourney(item))));
+    JSON.stringify(drafts[item.id])!==(savedIds[item.id]??JSON.stringify(initialJourney(item,catalog))));
   useEffect(()=>{
     if(!unsaved)return;
     const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
@@ -72,16 +77,17 @@ export function BookingJourneyComposerPage({services,selected,catalog,timezone}:
 function Example({example,choose,saved,save,offerings,local,draftPreview,catalog,savedMark,markSaved,timezone}:{offerings:InventoryService[];local:boolean;draftPreview:boolean;catalog?:Service[];timezone?:string;example:InventoryService;choose:(next:InventoryService)=>void;
   saved?:JourneyDocument;savedMark?:string;save:(draft:JourneyDocument)=>void;markSaved:(document:JourneyDocument)=>void}){
   const design=useJourneyAppearance('demo/booking-journey/'+example.id);
-  const [initial]=useState(()=>defaultJourney(example));
+  const [initial]=useState(()=>initialJourney(example,catalog));
   const draft=saved??initial;
   const [checked,check]=useState(false);
   const [message,announce]=useState('');
   const [bookingTick,refreshBookings]=useState(0);
   const notice=useRef<HTMLParagraphElement>(null);
-  const valid=JourneyDocument.safeParse(draft).success&&!journeyStructureIssues(example,draft).length;
+  const portalService=catalog?.find(service=>service.id===example.id);
+  const schedule=tourEditorDocument(draft,portalService);
+  const valid=JourneyDocument.safeParse(draft).success&&!journeyStructureIssues(example,schedule.core).length;
   const template=journeyTemplate(example,initial,draft);
   const dirty=local&&JSON.stringify(draft)!==(savedMark??JSON.stringify(initial));
-  const portalService=catalog?.find(service=>service.id===example.id);
   function change(value:JourneyDocument){save(value);check(false);announce('');}
   function test(){announce('');check(true);requestAnimationFrame(()=>notice.current?.focus());}
   function persist(){
@@ -126,7 +132,7 @@ function Example({example,choose,saved,save,offerings,local,draftPreview,catalog
       'Local structure check passed. Schedule and publication were not checked.':
       'The local structure check found invalid labels or rules. Review the edited steps.'))}</p>
     <AppearanceEditor model={design} name={example.name} demo/>
-    <JourneyEditor service={example} document={draft} change={change} validate={test} canValidate
+    <JourneyEditor service={example} document={draft} change={change} demoSchedule={schedule.fields.length?schedule:undefined} validate={test} canValidate
       demoService={portalService} timezone={timezone} appearance={design.appearance}
       validationState={!valid?'Action required':checked?'Local check passed':'Not checked'} publicationState={local?(savedMark&&!dirty?'Saved in this browser':'Not saved'):draftPreview?'Sign in to publish':'Unavailable in demo'}
       settings={<section className="jc-panel jc-full-panel"><h2>Journey settings</h2><p>{local?"This journey stays in this browser.":draftPreview?"This service draft stays in this browser.":"This example has no connected records."}</p>

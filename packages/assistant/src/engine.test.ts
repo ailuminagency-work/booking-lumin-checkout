@@ -101,6 +101,16 @@ describe('a turn',()=>{
 });
 
 describe('cost',()=>{
+  it('reserves for compressed image input even when the previous conversation is cached',async()=>{
+    talk.limit=worstCase(4000);
+    const model=scriptedModel(say('x'));
+    const outcome=await talk.ask('Menu',model,{contextTokens:100,history:[
+      {role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:'/9j/2Q=='}},text('Menu')]},fromServer('Review')
+    ]});
+    expect(outcome).toMatchObject({status:'failed',problem:'USAGE_LIMIT'});
+    expect(model.requests).toHaveLength(0);
+    expect(talk.spent).toBe(0);
+  });
   it('reserves the worst case before each request and gives back what was not used',async()=>{
     await ask({content:[call('a','look')]},say('Done.'));
     expect(talk.spent).toBe(70);

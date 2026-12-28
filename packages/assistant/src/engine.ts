@@ -149,6 +149,9 @@ export async function runTurn(input:{
   let filter=new ReplyFilter(input.linkOrigins);
   let spent=NOTHING,modelCalls=0,toolRuns=0,proposed=0,known:number|null=null;
   let size=input.contextTokens?input.contextTokens+weigh(input.history.slice(-2)):weigh(input.system)+weigh(input.schemas)+weigh(input.history);
+  // The serialized input already counts the encoded file. Reserve extra room
+  // for a highly compressed image, then settle on the provider's actual usage.
+  if(input.history.at(-2)?.content.some(block=>block.type==='image'))size+=4096;
 
   const write=(safe:string)=>{const delta=reply.add(safe);if(delta)host.show({type:'text',delta});};
   async function record(added:readonly StoredMessage[]){

@@ -10,6 +10,7 @@ type Props=JourneyArrangementPreviewProps&{
   change:(document:ArrangementScope['document'])=>void;
   revision?:number;calendarRevision?:number;children:ReactNode;
   live:boolean;showLive:(open:boolean)=>void;
+  startInComposer?:boolean; onCloseComposer?:()=>void;
   rank?:(context:Request['context'],signal:AbortSignal)=>Promise<unknown>;
 };
 const suggestions=[
@@ -29,7 +30,7 @@ function ScreenList({groups}:{groups:JourneyStep[][]}){
 }
 export function JourneyArranger(props:Props){
   const {document,service,inventory,demoService,change,rank,children,live,showLive}=props;
-  const [open,toggle]=useState(false),[preview,show]=useState(false),[busy,wait]=useState(false);
+  const [open,toggle]=useState(!!props.startInComposer),[preview,show]=useState(false),[busy,wait]=useState(false);
   const [text,write]=useState(''),[prompt,remember]=useState(''),[message,announce]=useState('');
   const [results,setResults]=useState<Result>(),[index,choose]=useState(0);
   const [undo,setUndo]=useState<{before:typeof document;after:typeof document}>();
@@ -54,6 +55,7 @@ export function JourneyArranger(props:Props){
     pending.current?.abort();pending.current=undefined;wait(false);
   }
   function close(){
+    props.onCloseComposer?.();
     cancel();toggle(false);show(false);setResults(undefined);announce('');
     requestAnimationFrame(()=>trigger.current?.focus());
   }
@@ -102,7 +104,9 @@ export function JourneyArranger(props:Props){
       </select></label>}
       {a&&extras&&<label><input type="checkbox" checked={!a.hideAddons}
         onChange={e=>change({...document,arrangement:{...a,hideAddons:!e.target.checked}})}/> Show add-ons</label>}
-      {undo&&document===undo.after&&<button type="button" onClick={()=>{change(undo.before);setUndo(undefined);}}>Undo arrangement</button>}
+      {undo&&(document===undo.after||(!inventory&&!!props.demoFields?.length&&
+        JSON.stringify(document)===JSON.stringify(undo.after)))&&
+        <button type="button" onClick={()=>{change(undo.before);setUndo(undefined);}}>Undo arrangement</button>}
       <button type="button" aria-pressed={live} onClick={()=>showLive(!live)}>{live?'Hide live preview':'Live preview'}</button>
     </div>
     {children}

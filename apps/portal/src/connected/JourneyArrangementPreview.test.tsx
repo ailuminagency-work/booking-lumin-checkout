@@ -3,6 +3,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {InventoryService,toInventoryService,type OwnerInventory} from '@lumin/contracts';
 import {defaultJourney,journeyDraftDisplay,type JourneyDocument,type JourneyStep} from '@lumin/workflow';
 import {JourneyArrangementPreview} from './JourneyArrangementPreview';
+import {JourneyArranger} from './JourneyArranger';
 import {createStore} from '../data/mockTenant';
 import {journeyOffering} from '../demo-onboarding/demoJourney';
 
@@ -21,6 +22,29 @@ const props={service,inventory,timezone:'America/Aruba',document:{...base,arrang
 const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
 const change=(name:string,value:string)=>fireEvent.change(screen.getByLabelText(name),{target:{value}});
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
+
+it('checks the actual package service before accepting a first-step request and restoring its extras',()=>{
+  const apply=vi.fn();
+  render(<JourneyArranger {...props} startInComposer change={apply} live={false} showLive={vi.fn()}>
+    <span>Journey map</span>
+  </JourneyArranger>);
+  change('Describe your booking journey','Date first');
+  click('Suggest arrangements');
+  expect(screen.getByRole('alert')).toHaveTextContent(/needs a selection before scheduling/);
+  change('Describe your booking journey','Package first. Guided steps with optional add-ons.');
+  click('Suggest arrangements');
+  expect(screen.getByRole('radio',{name:'Guided steps'})).toBeChecked();
+  expect(apply).not.toHaveBeenCalled();
+  click('Use selected arrangement');
+  expect(apply).toHaveBeenCalledExactlyOnceWith({...props.document,arrangement:{layout:'guided'}});
+});
+
+it('discards demo-only pickup fields when displaying an inventory-backed journey',()=>{
+  render(<JourneyArrangementPreview {...props} demoFields={[{id:'pickup_location',kind:'pickup_location',
+    required:true,label:'Demo hotel',condition:null}]}/>);
+  expect(screen.getByRole('region',{name:'Customer form preview'})).toBeVisible();
+  expect(screen.queryByText('Demo hotel')).toBeNull();
+});
 
 it('keeps cart item choices on the service row in a grouped browser demo',()=>{
   const demoService=createStore().services.find(s=>s.name==='Bulk Item Pickup')!;

@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest';
-import {OwnerCalendar,type SaveOwnerCalendar} from '@lumin/contracts';
+import {OwnerCalendar,tourDateClosures,type SaveOwnerCalendar} from '@lumin/contracts';
 import {createSettingsClient} from './settings';
 
 const tenantId='2b80e3b7-de4e-4eed-9629-65a724e9604c';
@@ -43,6 +43,22 @@ describe('calendar proof and configuration reads',()=>{
       expect(transport).toHaveBeenCalledTimes(1);
       expect(invalidate).toHaveBeenCalledTimes(status===401?1:0);
     });
+  it('requires the schedule and both package date limits on a fresh read',async()=>{
+    const next={start:'2027-06-11T04:00:00.000Z',end:'2027-06-15T04:00:00.000Z'};
+    const schedule={scope:'service' as const,targetId:id,windows:[],special:[],policy:{capacity:4,leadTimeMinutes:0,
+      horizonDays:30,slotIntervalMinutes:60,prepMinutes:0,cleanupMinutes:0,travelMinutes:0}};
+    const input={...change,schedule,tourDates:{previous:null,next}};
+    const blocks=tourDateClosures(id,next).map((b,i)=>({...b,id:id.slice(0,-1)+i}));
+    const stored={...state,revision:4,schedules:[schedule],blocks,inventory:{...inventory,businessType:'TOURS_EXPERIENCES',services:[{
+      id,name:'Island weekend',description:'',mode:'SCHEDULED_CAPACITY',active:false,durationMinutes:2880,
+      resourceId:null,price:8000,capacity:4,taxRateBp:0,turnaroundMinutes:0,locationId:null,categoryId:null,
+      questions:[],addons:[],detailing:null,rental:null,
+    }]}};
+    await expect(fixture(response(stored),response(stored)).settings.saveCalendar(tenantId,input)).resolves.toEqual(stored);
+    for(const invalid of [{blocks:blocks.slice(0,1)},{revision:3},{blocks:[]}]){
+      await expect(fixture(response(stored),response({...stored,...invalid})).settings.saveCalendar(tenantId,input)).rejects.toThrow();
+    }
+  });
   it('does not make the fresh read under another session',async()=>{
     const {settings,actor,transport}=fixture(()=>{actor.generation++;return response(state);});
     await expect(settings.saveCalendar(tenantId,change)).rejects.toMatchObject({kind:'session'});

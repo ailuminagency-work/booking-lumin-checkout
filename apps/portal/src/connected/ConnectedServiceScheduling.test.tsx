@@ -1,9 +1,10 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
 import {MemoryRouter,useNavigate} from 'react-router-dom';
-import {OwnerCalendar,type InventoryService,type OwnerInventory} from '@lumin/contracts';
+import {OwnerCalendar,tourDateClosures,type InventoryService,type OwnerInventory} from '@lumin/contracts';
 import type {RuntimeClient} from '@lumin/runtime-client';
 import {OwnerInventoryPage} from './OwnerInventoryPage';
+import {CalendarScheduleEditor} from './CalendarScheduleEditor';
 
 afterEach(cleanup);
 
@@ -22,6 +23,28 @@ const calendar=OwnerCalendar.parse({tenantId:tenant,timezone:'UTC',revision:2,la
   ]});
 
 describe('connected selected-service scheduling',()=>{
+  it('saves inclusive package dates in the business timezone and reopens both limits as one edit',()=>{
+    const data=OwnerCalendar.parse({...calendar,timezone:'America/New_York',inventory:{...inventory,businessType:'TOURS_EXPERIENCES',
+      services:[{...service,mode:'SCHEDULED_CAPACITY',durationMinutes:2880,active:false}]}});
+    const save=vi.fn();
+    const editor=(value:OwnerCalendar)=><MemoryRouter><CalendarScheduleEditor data={value} save={save} disabled={false}
+      onEdit={()=>{}} serviceId={serviceId}/></MemoryRouter>;
+    const view=render(editor(data));
+    fireEvent.click(screen.getByLabelText('Limit package dates'));
+    fireEvent.change(screen.getByLabelText('First package date'),{target:{value:'2030-11-02'}});
+    fireEvent.change(screen.getByLabelText('Last package date'),{target:{value:'2030-11-04'}});
+    fireEvent.click(screen.getByRole('button',{name:'Save schedule'}));
+    const next={start:'2030-11-02T04:00:00.000Z',end:'2030-11-05T05:00:00.000Z'};
+    expect(save.mock.calls[0]?.[0]).toMatchObject({action:'schedule',tourDates:{previous:null,next},schedule:{targetId:serviceId}});
+    const blocks=tourDateClosures(serviceId,next).map((b,i)=>({...b,id:id(10+i)}));
+    view.rerender(editor({...data,revision:5,blocks:blocks.reverse()}));
+    expect(screen.getByLabelText('First package date')).toHaveValue('2030-11-02');
+    expect(screen.getByLabelText('Last package date')).toHaveValue('2030-11-04');
+    expect(screen.queryByRole('button',{name:'Remove block'})).toBeNull();
+    fireEvent.click(screen.getByLabelText('Limit package dates'));
+    fireEvent.click(screen.getByRole('button',{name:'Save schedule'}));
+    expect(save.mock.calls[1]?.[0]).toMatchObject({tourDates:{previous:[id(10),id(11)],next:null}});
+  });
   it('composes the existing schedule editor for the selected service',async()=>{
     const read=vi.fn<RuntimeClient['settings']['inventory']>().mockResolvedValue(inventory);
     const load=vi.fn<RuntimeClient['settings']['calendar']>().mockResolvedValue(calendar);
@@ -101,7 +124,7 @@ describe('connected selected-service scheduling',()=>{
     expect(preview).toHaveTextContent('Read-only preview. This does not create a booking, hold a time, or take a payment.');
     expect(preview).toHaveTextContent('$80.00');
     expect(screen.getByRole('link',{name:'Preview'})).toHaveAttribute('aria-current','page');
-    expect(screen.getByRole('link',{name:'Open Booking Form'})).toHaveAttribute('href','/embed');
+    expect(screen.getByRole('link',{name:'Open Booking Form'})).toHaveAttribute('href','/embed?service='+serviceId);
     expect(screen.getByRole('link',{name:'Open Booking Journey'})).toHaveAttribute('href','/services/'+serviceId+'?tab=journey');
     expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
     expect(screen.queryByRole('region',{name:'Scheduling'})).toBeNull();

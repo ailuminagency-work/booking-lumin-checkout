@@ -88,10 +88,11 @@ class RecoveryBoundary extends Component<{children: ReactNode; check:()=>void}> 
   }
 }
 
-export function BookingInstallation({siteId,api,appearance}: {siteId:string;api:string;appearance?:JourneyAppearance}) {
+type BookingProps={siteId:string;api:string;appearance?:JourneyAppearance;simulatedVersion?:string};
+export function BookingInstallation(props:BookingProps) {
   const [attempt,retry] = useState(0);
   return <RecoveryBoundary key={attempt} check={()=>retry(i=>i+1)}>
-    <Booking siteId={siteId.trim().toLowerCase()} api={api} appearance={appearance}/>
+    <Booking {...props} siteId={props.siteId.trim().toLowerCase()}/>
   </RecoveryBoundary>;
 }
 
@@ -134,7 +135,7 @@ function reviewAttempt(key:string,state:BookingState):Retry|undefined {
   return capture;
 }
 
-function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:JourneyAppearance}) {
+function Booking({siteId,api,appearance,simulatedVersion}:BookingProps) {
   const store = 'booking-lumin:transaction:v1:'+api+':'+siteId;
   const identity = useRef<string>();
   const pending = useRef(false);
@@ -236,6 +237,10 @@ function Booking({siteId,api,appearance}: {siteId:string;api:string;appearance?:
       })]);
       if (generation.current!==epoch) return;
       if (value.website.profile.origin!==location.origin || value.website.siteId!==siteId)
+        throw new BookingFailure('INTEGRATION_UNAVAILABLE');
+      // The staging test website additionally pins its verified preview and
+      // must not offer a provider flow or fall back from one to simulated money.
+      if (simulatedVersion!==undefined&&(value.website.versionId!==simulatedVersion||value.processor!==undefined))
         throw new BookingFailure('INTEGRATION_UNAVAILABLE');
       try {
         const verifyAttempt=value.phase==='REVIEW' || value.phase==='ACTION_REQUIRED' && value.processor==='paypal_sandbox';

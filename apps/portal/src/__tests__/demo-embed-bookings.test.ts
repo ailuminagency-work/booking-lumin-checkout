@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { confirmEmbedBooking, failEmbedBooking, holdEmbedBooking } from "../demo-embed/catalog";
+import { confirmEmbedBooking, failEmbedBooking, getSavedEmbedService, holdEmbedBooking, remainingOnDay } from "../demo-embed/catalog";
 import { createStore, demoContext } from "../data/mockTenant";
-import { journeyDayIsFull, listBookings, listCustomers, setServiceAvailablePerDay, transitionBooking } from "../data/api";
+import { journeyDayIsFull, journeyRangeIsFull, listBookings, listCustomers, setServiceAvailablePerDay, transitionBooking } from "../data/api";
+import { remainingOnRange, syncEmbedCatalogFromStore } from "../demo-embed/catalog";
 import { restoreEmbedBookings } from "../demo-onboarding/demoEmbedBookings";
+import { calendarDaysInclusive, listJourneyBookings } from "../demo-onboarding/demoJourney";
 import { applyDemoServiceScope } from "../demo-onboarding/scopeStore";
 import { readDemoDailyShare, releaseDemoDailyBooking, rememberDemoDailyBooking, resetDemoDailyBookingMemory } from "../demo-onboarding/dailyAvailabilityShare";
 
@@ -34,6 +36,59 @@ describe("demo embed booking restore", () => {
     expect(listBookings(demoContext, {}, store).some((booking) => booking.reference === "LMN-TEST01")).toBe(true);
     expect(listCustomers(demoContext, store).some((customer) => customer.details.email === "casey@example.test")).toBe(true);
     expect(store.events.some((event) => event.name === "booking.confirmed" && event.data.reference === "LMN-TEST01")).toBe(true);
+  });
+
+  it("keeps a vacation date range on the owner booking", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "tours-experiences");
+    holdEmbedBooking({
+      id: "LMN-TOUR01",
+      serviceId: "5e601001-0000-4000-a000-00000000000d",
+      date: "2026-12-28",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Riley Family",
+      email: "riley.family@example.test",
+      pickupHotel: "Harbor Hotel",
+      returnDate: "2026-12-30",
+      state: "confirmed",
+    });
+
+    restoreEmbedBookings(store);
+
+    const booking = listBookings(demoContext, {}, store).find((row) => row.reference === "LMN-TOUR01");
+    expect(booking).toBeTruthy();
+    expect(Date.parse(booking!.slotEnd) - Date.parse(booking!.slotStart)).toBeGreaterThan(24 * 60 * 60 * 1000);
+  });
+
+  it("keeps custom journey answers on the restored owner booking", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "tours-experiences");
+    holdEmbedBooking({
+      id: "LMN-TOUR02",
+      serviceId: "5e601001-0000-4000-a000-00000000000d",
+      date: "2026-12-28",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Riley Family",
+      email: "riley.family@example.test",
+      pickupHotel: "Harbor Hotel",
+      returnDate: "2026-12-30",
+      journeyAnswers: {
+        "Family size": "4 travelers",
+        "Pickup hotel": "Harbor Hotel",
+        "Hotel room number": "412",
+      },
+      state: "confirmed",
+    });
+
+    restoreEmbedBookings(store);
+
+    expect(listJourneyBookings().find((row) => row.reference === "LMN-TOUR02")?.answers["Hotel room number"]).toBe("412");
   });
 
   it("keeps Pressure Washing in the pressure washing demo catalog", () => {
@@ -192,5 +247,152 @@ describe("demo embed booking restore", () => {
     expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(1);
     releaseDemoDailyBooking(serviceId, "2026-12-29", "LMN-RETRY");
     expect(readDemoDailyShare().booked[`${serviceId}:2026-12-29`]).toBe(0);
+  });
+
+  it("moves the daily count when a held booking changes day", () => {
+    const serviceId = "5e601001-0000-4000-a000-00000000000d";
+    holdEmbedBooking({
+      id: "LMN-MOVE",
+      serviceId,
+      date: "2026-12-22",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Riley Family",
+      email: "riley.family@example.test",
+      state: "pending_payment",
+    });
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-22`]).toBe(1);
+    holdEmbedBooking({
+      id: "LMN-MOVE",
+      serviceId,
+      date: "2026-12-26",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Riley Family",
+      email: "riley.family@example.test",
+      returnDate: "2026-12-27",
+      state: "pending_payment",
+    });
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-22`] ?? 0).toBe(0);
+    expect(readDemoDailyShare().booked[`${serviceId}:2026-12-26`]).toBe(1);
+  });
+
+  it("counts a restored tours booking once against the daily limit", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "tours-experiences");
+    const serviceId = "5e601001-0000-4000-a000-00000000000d";
+    holdEmbedBooking({
+      id: "LMN-TOUR03",
+      serviceId,
+      date: "2026-12-28",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Riley Family",
+      email: "riley.family@example.test",
+      pickupHotel: "Harbor Hotel",
+      returnDate: "2026-12-30",
+      journeyAnswers: {
+        "Family size": "4 travelers",
+        "Pickup hotel": "Harbor Hotel",
+      },
+      state: "confirmed",
+    });
+    restoreEmbedBookings(store);
+    setServiceAvailablePerDay(demoContext, serviceId, 2, store);
+    expect(journeyDayIsFull(demoContext, serviceId, "2026-12-28", store)).toBe(false);
+    expect(journeyDayIsFull(demoContext, serviceId, "2026-12-29", store)).toBe(false);
+    holdEmbedBooking({
+      id: "LMN-TOUR04",
+      serviceId,
+      date: "2026-12-29",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Casey Family",
+      email: "casey.family@example.test",
+      journeyAnswers: { "Family size": "2 travelers" },
+      state: "confirmed",
+    });
+    restoreEmbedBookings(store);
+    expect(journeyDayIsFull(demoContext, serviceId, "2026-12-29", store)).toBe(true);
+  });
+
+  it("rejects invalid or truncated ranges and includes the leap day", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "tours-experiences");
+    syncEmbedCatalogFromStore(demoContext, store);
+    const service = getSavedEmbedService("5e601001-0000-4000-a000-00000000000d")!;
+    expect(calendarDaysInclusive("2028-02-28", "2028-03-01")).toEqual(["2028-02-28", "2028-02-29", "2028-03-01"]);
+    expect(calendarDaysInclusive("9999-12-31")).toEqual(["9999-12-31"]);
+    for (const [start, end] of [["2028-02-30", "2028-03-01"], ["2026-12-30", "2026-12-29"], ["2028-01-01", "2029-01-01"]] as const) {
+      expect(calendarDaysInclusive(start, end)).toEqual([]);
+      expect(remainingOnRange(service, start, end)).toBe(true);
+      expect(journeyRangeIsFull(demoContext, service.id, start, end, store)).toBe(true);
+    }
+  });
+
+  it("keeps a later cookie-only booking when a vacation hold is rechecked", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "tours-experiences");
+    const serviceId = "5e601001-0000-4000-a000-00000000000d";
+    setServiceAvailablePerDay(demoContext, serviceId, 1, store);
+    syncEmbedCatalogFromStore(demoContext, store);
+    rememberDemoDailyBooking(serviceId, "2026-12-23", "cookie-later");
+    holdEmbedBooking({
+      id: "LMN-RANGE",
+      serviceId,
+      date: "2026-12-22",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Riley Family",
+      email: "riley.family@example.test",
+      returnDate: "2026-12-24",
+      state: "pending_payment",
+    });
+    const service = getSavedEmbedService(serviceId)!;
+    expect(remainingOnDay(service, "2026-12-23", "LMN-RANGE")).toBe(0);
+    expect(journeyDayIsFull(demoContext, serviceId, "2026-12-23", store, "LMN-RANGE")).toBe(true);
+    setServiceAvailablePerDay(demoContext, serviceId, 2, store);
+    expect(remainingOnDay(service, "2026-12-23")).toBe(0);
+    expect(journeyDayIsFull(demoContext, serviceId, "2026-12-23", store)).toBe(true);
+    expect(journeyDayIsFull(demoContext, serviceId, "2026-12-23", store, "LMN-RANGE")).toBe(false);
+  });
+
+  it("keeps a later cookie-only booking beside a restored vacation", () => {
+    const store = createStore();
+    applyDemoServiceScope(store, "tours-experiences");
+    const serviceId = "5e601001-0000-4000-a000-00000000000d";
+    holdEmbedBooking({
+      id: "LMN-TOUR05",
+      serviceId,
+      date: "2026-12-28",
+      time: "09:00",
+      durationMinutes: 180,
+      optionName: "Family Tour Bus",
+      totalLabel: "$249.00",
+      customerName: "Riley Family",
+      email: "riley.family@example.test",
+      pickupHotel: "Harbor Hotel",
+      returnDate: "2026-12-30",
+      journeyAnswers: {
+        "Family size": "4 travelers",
+        "Pickup hotel": "Harbor Hotel",
+      },
+      state: "confirmed",
+    });
+    restoreEmbedBookings(store);
+    setServiceAvailablePerDay(demoContext, serviceId, 2, store);
+    rememberDemoDailyBooking(serviceId, "2026-12-29", "cookie-later-restored");
+    expect(journeyDayIsFull(demoContext, serviceId, "2026-12-28", store)).toBe(false);
+    expect(journeyDayIsFull(demoContext, serviceId, "2026-12-29", store)).toBe(true);
   });
 });

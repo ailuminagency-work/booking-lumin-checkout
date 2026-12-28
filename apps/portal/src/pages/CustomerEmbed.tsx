@@ -3,6 +3,8 @@ import { getService } from "../data/api";
 import { appStore, demoContext } from "../data/mockTenant";
 import { ensureCustomerEmbedCatalog, getSavedEmbedDraft, getSavedEmbedService } from "../demo-embed/catalog";
 import { CustomerEmbedFlow } from "../demo-embed/CustomerEmbedFlow";
+import { CustomerJourneyFlow } from "../demo-embed/CustomerJourneyFlow";
+import { demoTourWorkspace } from "../demo-onboarding/choice";
 
 export function CustomerEmbedPage() {
   const params = useParams();
@@ -24,5 +26,6 @@ export function CustomerEmbedPage() {
       </main>
     );
   }
+  if (demoTourWorkspace()) return <CustomerJourneyFlow serviceId={serviceId} />;
   return <CustomerEmbedFlow serviceId={serviceId} />;
 }

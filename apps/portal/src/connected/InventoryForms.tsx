@@ -1,5 +1,6 @@
-import {useId,useLayoutEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
-import {formatMoney,inventoryModes,inventoryResourceKinds,inventoryScopeError,minorUnitFactor,SaveOwnerInventory,type OwnerInventory,
+import {useContext,useId,useLayoutEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
+import {serviceField,ServiceDraftContext,type ServiceDraft} from './service-draft';
+import {fixedDurationLimit,formatMoney,inventoryModes,inventoryResourceKinds,inventoryScopeError,minorUnitFactor,SaveOwnerInventory,type OwnerInventory,
   type InventoryResource,type InventoryCategory,type InventoryQuestion,type InventoryService,type InventoryServiceMode,
   type InventoryResourceKind} from '@lumin/contracts';
 
@@ -155,10 +156,10 @@ function BookingMode({data,mode,setMode}:ModeProps){
   </Picker>:<><input type="hidden" name="mode" value={mode}/><p>{modeNames[mode]}</p></>;
 }
 
-function Fulfillment({data,item,mode}:{data:Data;item?:InventoryService;mode:InventoryServiceMode}){
+function Fulfillment({data,item,mode,restored}:{data:Data;item?:InventoryService;mode:InventoryServiceMode;restored?:FormData}){
   const rental=mode==='DATE_RANGE_RESOURCE', shared=mode==='SCHEDULED_CAPACITY', privateSlot=mode==='EXCLUSIVE_RESOURCE_SLOT';
   const required=(rental||shared||privateSlot)&&(item?.active??true);
-  const [location,setLocation]=useState(item?.locationId??'');
+  const [location,setLocation]=useState(String(restored?.get('location')??item?.locationId??''));
   const eligible=data.resources.filter(r=>r.active&&!r.maintenance&&
     (!r.locationId||data.locations.some(l=>l.id===r.locationId&&l.active))&&
     (!location||location===r.locationId)&&(shared?r.mode==='pooled':(!rental&&!privateSlot||r.mode==='exclusive')));
@@ -183,11 +184,18 @@ function Fulfillment({data,item,mode}:{data:Data;item?:InventoryService;mode:Inv
   </Section>;
 }
 
-function ServiceInputs({data,item,mode,setMode,sections}:ModeProps&{item?:InventoryService;sections?:{addons:boolean;questions:boolean}}){
-  const [serviceMode,setServiceMode]=useState<string>(item?.detailing?.serviceMode??'');
-  const [vehicles,setVehicles]=useState(()=>item?.detailing?.vehicles??[{id:key(),label:'',multiplierBp:10000}]);
-  const [addons,setAddons]=useState(item?.addons??[]);
-  const [questions,setQuestions]=useState(item?.questions??[]);
+function ServiceInputs({data,item,mode,setMode,sections,restored}:ModeProps&{item?:InventoryService;sections?:{addons:boolean;questions:boolean};restored?:FormData}){
+  // Mount the original option rows before restoring the raw (possibly
+  // incomplete) inputs. The normal review and save validators still run.
+  const [serviceMode,setServiceMode]=useState<string>(String(restored?.get('serviceMode')??item?.detailing?.serviceMode??''));
+  const [vehicles,setVehicles]=useState(()=>restored?.has('vehicle')?
+    restored.getAll('vehicle').map(id=>({id:String(id),label:'',multiplierBp:10000})):
+    item?.detailing?.vehicles??[{id:key(),label:'',multiplierBp:10000}]);
+  const [addons,setAddons]=useState(()=>restored&&sections?.addons?
+    restored.getAll('addon').map(id=>({id:String(id),name:'',price:0})):item?.addons??[]);
+  const [questions,setQuestions]=useState<InventoryQuestion[]>(()=>restored&&sections?.questions?
+    restored.getAll('question').map(String).map(id=>({...question(),id,kind:restored.get(id+'-kind') as InventoryQuestion['kind'],
+      choices:restored.getAll(id+'-choice').map(c=>({...choice(),id:String(c)}))})):item?.questions??[]);
   const factor=minorUnitFactor(data.currency);
   const rental=mode==='DATE_RANGE_RESOURCE', shared=mode==='SCHEDULED_CAPACITY', privateSlot=mode==='EXCLUSIVE_RESOURCE_SLOT';
   const update=(q:InventoryQuestion)=>setQuestions(questions.map(x=>x.id===q.id?q:x));
@@ -204,7 +212,7 @@ function ServiceInputs({data,item,mode,setMode,sections}:ModeProps&{item?:Invent
           <Count name="minPeriods" title="Minimum periods" value={item?.rental?.minPeriods??1} min={1} max={10000}/>
           <Count name="maxPeriods" title="Maximum periods" value={item?.rental?.maxPeriods} min={1} max={10000}/>
           <Decimal name="deposit" title="Deposit" value={item?.rental?.depositAmount??0} factor={factor}/>
-        </>:<Count name="duration" title="Duration (minutes)" value={item?.durationMinutes} min={5} max={1440}/>}
+        </>:<Count name="duration" title="Duration (minutes)" value={item?.durationMinutes} min={5} max={fixedDurationLimit(mode)}/>}
         {(rental||privateSlot)&&<Count name="turnaround" title="Turnaround (minutes)" value={item?.turnaroundMinutes??0}/>}
         {(shared||privateSlot)&&<Count name="guests" title="Guest limit" value={item?.capacity} min={1} max={100000}/>}
       </Section>
@@ -300,11 +308,52 @@ function serviceSections(mode:InventoryServiceMode):readonly (readonly [string,s
 
 type Cover={src:string;alt:string};
 type FormProps={data:Data;target:EditTarget;busy:boolean;journeyEnabled?:boolean;
-  save:(value:unknown,cover?:Cover,notes?:boolean)=>void;cancel:()=>void};
+  businessMedia?:{expectedAssetId:string|null};
+  save:(value:unknown,cover?:Cover,notes?:boolean,shareCover?:boolean)=>void;cancel:()=>void};
 
 export function InventoryForm(props:FormProps){
-  if(props.target.action==='service')return <ServiceWizard {...props}/>;
+  if(props.target.action==='service')return <RecoverableService {...props}/>;
   return <RecordEditor {...props}/>;
+}
+
+function captureFields(form:HTMLFormElement){
+  const fields:[string,string][]=[];
+  for(const [name,value] of new FormData(form)){
+    if(typeof value==='string'&&serviceField(name))fields.push([name,value]);
+  }
+  return fields;
+}
+
+function RecoverableService(props:FormProps){
+  const scope=useContext(ServiceDraftContext),id=props.target.item?.id??null;
+  const offer=scope?.recovery.offer(scope.actor,props.data,id);
+  const [restored,setRestored]=useState<{fields:FormData;sections:ServiceDraft['sections']}>();
+  const [,refresh]=useState(0);
+  useLayoutEffect(()=>{
+    if(!offer)return;
+    const timer=setTimeout(()=>refresh(v=>v+1),Math.max(0,offer.expires-Date.now()));
+    return ()=>clearTimeout(timer);
+  },[offer?.expires]);
+  if(!offer||!scope)return <ServiceWizard {...props} restored={restored}/>;
+  const choose=(restore:boolean)=>{
+    const draft=scope.recovery.take(scope.actor,props.data,id);
+    if(restore&&draft){
+      const fields=new FormData();
+      for(const [name,value] of draft.fields)fields.append(name,value);
+      setRestored({fields,sections:draft.sections});
+    }
+    refresh(v=>v+1);
+  };
+  return <section className="catalog-message" aria-label="Service draft">
+    <h2>{offer.changed?'The catalog changed during sign-in':'Resume your unsaved service?'}</h2>
+    {offer.submitted&&<p>Sign-in interrupted your save. Check the catalog for a saved service before trying again.</p>}
+    {offer.changed?<p>We couldn’t verify that your draft still matches this catalog. Review your saved services.</p>:
+      <p>You can restore the fields and review them before saving. Select any unsaved image again.</p>}
+    <div className="inventory-actions">
+      {!offer.changed&&<button type="button" className="inventory-primary" onClick={()=>choose(true)}>Restore service draft</button>}
+      <button type="button" onClick={()=>{choose(false);props.cancel();}}>Discard draft</button>
+    </div>
+  </section>;
 }
 
 function RecordEditor({data,target,busy,save,cancel}:FormProps){
@@ -407,21 +456,28 @@ function ServiceCard({data,draft,cover,notes,mode,review,previewId,returnToForm}
   </aside>;
 }
 
-function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormProps){
+function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false,restored,businessMedia}:FormProps&{
+  restored?:{fields:FormData;sections:ServiceDraft['sections']};
+}){
+  const scope=useContext(ServiceDraftContext);
+  const dirty=useRef(!!restored),submitted=useRef<ServiceDraft['fields']>();
   const item=target.action==='service'?target.item:undefined;
   const editing=!!item;
   const steps=editing?editSteps:createSteps;
   const [step,setStep]=useState<Step>(0);
   const [mode,setMode]=useState<InventoryServiceMode>(()=>{
+    const saved=inventoryModes(data.businessType).find(m=>m===restored?.fields.get('mode'));
+    if(saved)return saved;
     if(item)return item.mode;
     const modes=inventoryModes(data.businessType);
     return modes.includes('CONFIGURABLE_PACKAGE')?'CONFIGURABLE_PACKAGE':modes[0]!;
   });
-  const [sections,setSections]=useState({
+  const [sections,setSections]=useState(restored?.sections??{
     image:!editing,description:!editing||!!item?.description,addons:!editing?false:true,questions:!editing?false:true,notes:false,
   });
   const [draft,setDraft]=useState<Draft>();
   const [cover,setCover]=useState<Cover>();
+  const [shareCover,share]=useState(false);
   const [loading,setLoading]=useState(false);
   const [problem,setProblem]=useState('');
   const [revision,refresh]=useState(0);
@@ -439,6 +495,22 @@ function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormP
   const location=data.locations.find(l=>l.id===draft?.locationId);
   const changeStep=(next:Step)=>{setProblem('');setStep(next);};
   useLayoutEffect(()=>{
+    if(!form.current||!restored)return;
+    for(const field of form.current.elements){
+      if(!(field instanceof HTMLInputElement||field instanceof HTMLSelectElement)||!field.name||
+        field.type==='file'||field.type==='hidden')continue;
+      if(field instanceof HTMLInputElement&&field.type==='checkbox')field.checked=restored.fields.has(field.name);
+      else if(restored.fields.has(field.name))field.value=String(restored.fields.get(field.name));
+    }
+  },[restored]);
+  useLayoutEffect(()=>scope?.recovery.watch(scope.actor,()=>{
+    if(!dirty.current||!form.current)return;
+    const fields=busy?submitted.current:captureFields(form.current);
+    if(!fields)return;
+    return {tenant:data.tenantId,id:item?.id??null,revision:data.revision,currency:data.currency,
+      businessType:data.businessType,sections,fields,submitted:busy};
+  }),[scope,data,item,sections,busy]);
+  useLayoutEffect(()=>{
     heading.current?.focus({preventScroll:true});
     heading.current?.scrollIntoView?.({block:'nearest'});
   },[step]);
@@ -452,6 +524,7 @@ function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormP
   function resetPhoto(){
     photoVersion.current++;
     setLoading(false);
+    share(false);
     setCover(undefined);
     setProblem('');
   }
@@ -475,7 +548,13 @@ function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormP
     event.preventDefault();
     if(busy||loading)return;
     if(step===2){
-      if(draft)save({action:'service',service:draft},image,notes);
+      if(draft){
+        // The disabled saving fieldset is omitted by FormData. Capture only
+        // the inputs, before submitting, never the mutation or photo.
+        if(scope)submitted.current=captureFields(event.currentTarget);
+        if(image&&shareCover)save({action:'service',service:draft},image,notes,true);
+        else save({action:'service',service:draft},image,notes);
+      }
       return;
     }
     const node=event.currentTarget;
@@ -501,9 +580,9 @@ function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormP
       (target??heading.current)?.focus();
       return;
     }
-    const scope=inventoryScopeError(data,request.data);
-    if(scope){
-      setStep(0);setProblem(scope);return;
+    const scopeError=inventoryScopeError(data,request.data);
+    if(scopeError){
+      setStep(0);setProblem(scopeError);return;
     }
     setDraft(service);changeStep(2);
   }
@@ -521,8 +600,8 @@ function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormP
         if(node.getBoundingClientRect().bottom>bar.getBoundingClientRect().top-10)
           (node.closest('label')??node).scrollIntoView?.({block:'center'});
       }}
-      onChange={()=>{setProblem('');refreshCard();}}
-      onClick={event=>{if((event.target as Element).closest('button[type="button"]'))refreshCard();}}>
+      onChange={()=>{dirty.current=true;setProblem('');refreshCard();}}
+      onClick={event=>{if((event.target as Element).closest('button[type="button"]')){dirty.current=true;refreshCard();}}}>
       <fieldset disabled={busy}>
         <ol className="service-steps" aria-label="Service setup steps">{['Setup','Details','Review'].map((name,i)=>
           <li key={name} aria-current={step===i?'step':undefined} data-complete={i<step}><span>{i+1}</span>{name}</li>)}</ol>
@@ -533,7 +612,7 @@ function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormP
           {draft&&inventoryModes(data.businessType).length>1&&<p>Changing booking mode resets the price, resource selection and fields specific to the previous mode.</p>}
           <BookingMode data={data} mode={mode} setMode={setMode}/>
           {outline?<p>Save a package outline only. It stays inactive and has no price or resource allocation.</p>:
-            <Fulfillment key={mode} data={data} item={item} mode={mode}/>}
+            <Fulfillment key={mode} data={data} item={item} mode={mode} restored={restored?.fields}/>}
           <fieldset className="service-sections">
             <legend>What should this service include?</legend>
             {toggle('description','Service description')}
@@ -551,17 +630,26 @@ function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormP
             <label className="service-cover-picker">{image?'Replace image':'Add image'}
               <input type="file" aria-label="Cover image file" accept="image/jpeg,image/png,image/webp"
               onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void upload(file);}}/></label>
-            <small>Optional JPG, PNG or WebP up to 8 MB. This photo stays in this browser for this service.</small>
+            <small>Optional JPG, PNG or WebP up to 8 MB. {image&&shareCover
+              ? 'This saves the resized image as a private business cover. Published pages stay unchanged.'
+              : 'This photo stays in this browser for this service.'}</small>
             {loading&&<p role="status">Preparing image…</p>}
             {image&&<label>Image description<input maxLength={160} value={image.alt}
               onChange={e=>setCover({...image,alt:e.currentTarget.value})}/></label>}
+            {image&&businessMedia&&<>
+              <label className="inventory-box"><input type="checkbox" checked={shareCover}
+                onChange={e=>share(e.currentTarget.checked)}/>Save to business Media</label>
+              {businessMedia.expectedAssetId&&<small>{shareCover
+                ? 'This replaces the service cover. The previous image stays in Media.'
+                : 'The existing business cover still takes priority in service previews.'}</small>}
+            </>}
             {(image||loading)&&<button type="button" onClick={resetPhoto}>{image?'Remove image':'Cancel upload'}</button>}
           </div>
           <Field name="name" title="Name" value={item?.name}/>
           <fieldset disabled={!sections.description} hidden={!sections.description}>
             <Field name="description" title="Description" max={2000} optional value={item?.description}/>
           </fieldset>
-          <ServiceInputs data={data} item={item} mode={mode} setMode={setMode} sections={sections}/>
+          <ServiceInputs data={data} item={item} mode={mode} setMode={setMode} sections={sections} restored={restored?.fields}/>
         </div>
         {step===2&&draft&&<section className="service-review" aria-label="Review details">
           <p>Check the service card and these details before saving.</p>
@@ -580,7 +668,7 @@ function ServiceWizard({data,target,save,cancel,busy,journeyEnabled=false}:FormP
               <dt>Tax rate</dt><dd>{draft.taxRateBp/100}%</dd>
               <dt>Add-ons</dt><dd>{draft.addons.length}</dd>
               <dt>Questions</dt><dd>{draft.questions.length}</dd>
-              {image&&<><dt>Cover image</dt><dd>This browser only</dd></>}
+              {image&&<><dt>Cover image</dt><dd>{shareCover?'Business Media':'This browser only'}</dd></>}
             </>}
           </dl>
           {notes&&<p>Save the optional customer notes question in Booking Journey after the service is registered.</p>}

@@ -7,12 +7,14 @@ import {parseJourneyImport} from './JourneyTemplate';
 import {JourneyAvailability} from './JourneyAvailability';
 import {JourneyPayments} from './JourneyPayments';
 import {AppearanceEditor,useJourneyAppearance} from './JourneyAppearanceEditor';
+import {linkedCovers} from './OwnerMediaPage';
 import {JourneyPhotos} from '@lumin/flow-ui/src/JourneyPresentation';
 import {JourneySurface} from '@lumin/flow-ui';
 import {configuredStagingCheckoutOrigin} from './stagingCheckoutOrigin';
 import {conditionLabel} from './JourneyCanvas';
 import {JourneyEditor} from './JourneyEditor';
 import {WebsiteAdaptation} from './WebsiteAdaptation';
+import {bookingFormPath,inventoryOfferings,selectOffering} from './offering-selection';
 import {modeNames} from './InventoryForms';
 import './service-catalog.css';
 import '@lumin/flow-ui/src/journey-surface.css';
@@ -21,7 +23,7 @@ import './owner-journey.css';
 // Ephemeral, scoped to a single Portal authentication generation. This never
 // changes the saved revision or the document approved by the backend.
 export type PendingJourney={revision:number;inventoryRevision:number;calendarRevision:number;document:JourneyDocument};
-type Props={client:RuntimeClient['settings'];tenantId:string;role?:string;edits:Map<string,PendingJourney>;serviceId?:string};
+type Props={client:RuntimeClient['settings'];tenantId:string;role?:string;edits:Map<string,PendingJourney>;serviceId?:string;mediaEnabled?:boolean};
 type Loaded={inventory:OwnerInventory;service:InventoryService;workspace:OwnerJourney;initial:JourneyDocument};
 const messages={
   stale:'The draft, catalog or schedule changed. Reload and review the current version before editing.',
@@ -66,7 +68,6 @@ export function OwnerJourneyPage(props:Props){
   const [params,select]=useSearchParams();
   const navigate=useNavigate();
   const [attempt,setAttempt]=useState(0);
-  const [website,openWebsite]=useState(false);
   // True only while the composer's Settings tab is showing its own "Earlier forms" link.
   const [settingsLink,showSettingsLink]=useState(false);
   const selected=props.serviceId??params.get('service');
@@ -84,13 +85,12 @@ export function OwnerJourneyPage(props:Props){
       const inventory=await client.inventory(tenantId);
       if(!active)return;
       if(inventory.tenantId!==tenantId.toLowerCase())throw new SettingsError('forbidden');
-      const supported=inventory.services.filter(s=>s.mode!=='RESERVATION_GROUP');
-      const service=selected===null?supported.find(s=>s.active)??supported[0]:supported.find(s=>s.id===selected);
+      const service=selectOffering(inventory,selected);
       if(!service){
         if(selected!==null)throw new SettingsError('unsupported');
         setResult('empty');return;
       }
-      if(selected===null){select({service:service.id},{replace:true});return;}
+      if(selected===null){select({service:service.id,view:'arrange'},{replace:true});return;}
       const workspace=await client.journey(tenantId,service.id);
       if(workspace.tenantId!==inventory.tenantId||workspace.serviceId!==service.id||
         (workspace.draft&&workspace.draft.serviceId!==service.id))throw new SettingsError('forbidden');
@@ -111,7 +111,7 @@ export function OwnerJourneyPage(props:Props){
          {' '}<Link to="/services">Services</Link></div>:
        !result||result.service.id!==selected||result.inventory.tenantId!==tenantId.toLowerCase()?<p className="catalog-message" role="status">Loading your offering and form…</p>:
        <Composer key={tenantId+'/'+result.service.id} {...props} {...result} reload={reload}
-         website={website} openWebsite={openWebsite} settingsLink={showSettingsLink} choose={service=>{
+         settingsLink={showSettingsLink} choose={service=>{
            if(props.serviceId){navigate('/services/'+encodeURIComponent(service)+'?tab=journey&service='+encodeURIComponent(service));return;}
            select({service});
          }}/>}
@@ -139,11 +139,24 @@ function JourneyHeading({children}:{children?:React.ReactNode}){
 }
 
 type Decision='publish'|'rollback';
-type ComposerProps=Props&Loaded&{choose:(id:string)=>void;reload:()=>void;website:boolean;openWebsite:(value:boolean)=>void;
+type ComposerProps=Props&Loaded&{choose:(id:string)=>void;reload:()=>void;
   settingsLink:(shown:boolean)=>void};
-function Composer({client,tenantId,inventory,service,workspace,initial,choose,reload,edits,website,openWebsite,settingsLink}:ComposerProps){
+function Composer({client,tenantId,mediaEnabled,inventory,service,workspace,initial,choose,reload,edits,settingsLink}:ComposerProps){
   const key=tenantId+'/'+service.id;
   const design=useJourneyAppearance(key);
+  // Owner-only preview. The published website keeps its explicitly approved photos.
+  const [libraryPhoto,setLibraryPhoto]=useState<{src:string;alt:string}>();
+  useEffect(()=>{
+    let active=true;
+    setLibraryPhoto(undefined);
+    if(mediaEnabled)void linkedCovers(client,tenantId,[service.id],()=>active).then(covers=>{
+      const photo=covers.get(service.id);
+      if(active&&photo)setLibraryPhoto({src:photo.src,alt:photo.alt.slice(0,160)});
+    }).catch(()=>{ /* Private media is optional. */ });
+    return ()=>{active=false;};
+  },[client,mediaEnabled,tenantId,service.id]);
+  const previewAppearance=libraryPhoto
+    ? {...design.draft,photos:[libraryPhoto,...design.draft.photos].slice(0,4)} : design.draft;
   const [retained]=useState(()=>edits.get(key));
   const stale=!!retained&&(retained.revision!==workspace.revision||retained.inventoryRevision!==workspace.inventoryRevision||
     retained.calendarRevision!==workspace.calendarRevision);
@@ -188,6 +201,14 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
   // A freshly created service can request a notes question, but the
   // owner must still approve and save this separate Journey revision.
   const [query,setQuery]=useSearchParams();
+  const websiteEnabled=import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true';
+  const website=websiteEnabled&&query.get('view')==='website'&&query.get('service')===service.id&&!query.has('notes');
+  function openWebsite(open:boolean){
+    const next=new URLSearchParams(query);
+    next.set('service',service.id);
+    if(open)next.set('view','website');else next.delete('view');
+    setQuery(next,{replace:true});
+  }
   const consumedNotes=useRef(false);
   useEffect(()=>{
     if(consumedNotes.current||query.get('notes')!=='1')return;
@@ -323,7 +344,9 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
   }
   function closeDecision(){confirm(undefined);restoreDialogFocus();}
   function closePreview(){show(undefined);restoreDialogFocus();}
-  if(website&&active&&!fatal)return <>
+  // The URL selects a view only. Require the same verified publication and clean
+  // journey as the button. The website editor owns its own pending photo edits.
+  if(website&&active&&!dirty&&!locked&&!busy)return <>
     <JourneyHeading/>
     <div className="catalog-heading"><label className="catalog-search">Offering
       <select aria-label="Offering" disabled value={service.id}><option value={service.id}>{service.name}</option></select>
@@ -395,12 +418,13 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     {!fatal&&<div className="jc-offering jc-panel">
       {/* Keep the explicit name: the Wave 5 browser acceptance finds this control by the exact label "Offering". */}
       <label>Offering<select aria-label="Offering" value={service.id} disabled={dirty||unavailable||design.pending} onChange={e=>choose(e.target.value)}>
-        {inventory.services.filter(s=>s.mode!=='RESERVATION_GROUP').map(s=>
+        {inventoryOfferings(inventory).map(s=>
           <option key={s.id} value={s.id}>{s.name}{s.active?'':' (inactive)'}</option>)}
       </select></label>
       <div><strong>Revision {snapshot.revision}</strong><p id="jc-publish-hint">
         {!draftValid.success?'Enter a label for every step and check the condition values.':publishHint||'Publishing updates the staging form only.'}</p></div>
-      {active&&import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true'&&
+      {!dirty&&!unavailable&&!design.pending&&<Link to={bookingFormPath(service.id)}>Booking Form</Link>}
+      {active&&websiteEnabled&&
         <button type="button" disabled={dirty||unavailable||design.pending} onClick={()=>openWebsite(true)}>Website &amp; installation</button>}
       <button type="button" disabled={dirty||unavailable||design.pending} onClick={reload}>Refresh</button>
     </div>}
@@ -428,7 +452,8 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
       serviceId={service.id} editing={dirty||design.pending} disabled={unavailable}/>}
     {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">
       <JourneyEditor document={draft} inventory={inventory} service={service} change={change} contract={contract} resource={unit}
-        appearance={design.appearance} revision={snapshot.revision} timezone={snapshot.timezone} calendarRevision={snapshot.calendarRevision}
+        startInComposer={!retained&&!query.has('notes')&&(query.get('view')==='arrange'||(query.get('tab')==='journey'&&!workspace.draft))}
+        appearance={libraryPhoto?{...design.appearance,photos:[libraryPhoto,...design.appearance.photos].slice(0,4)}:design.appearance} revision={snapshot.revision} timezone={snapshot.timezone} calendarRevision={snapshot.calendarRevision}
         validate={()=>void perform('validate')} canValidate={draftValid.success} settings={settings} history={versions} fileTools={fileTools}
         validationState={editorHint} publicationState={publicationState}/>
     </fieldset>}
@@ -456,7 +481,8 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
         <button onClick={closePreview}>Close preview</button>
       </div>
       <div style={{maxWidth:size,margin:'1rem auto 0'}}><div className="adapted-journey journey-design-preview">
-        <JourneyPhotos appearance={design.draft} name={service.name}/>
+        {!preview.versionId&&libraryPhoto&&<small>Private Media cover · owner preview only</small>}
+        <JourneyPhotos appearance={preview.versionId?design.draft:previewAppearance} name={service.name}/>
         <JourneySurface {...preview} calendar={design.draft.calendar}/></div></div>
     </JourneyDialog>}
   </>;

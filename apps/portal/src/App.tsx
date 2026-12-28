@@ -4,7 +4,7 @@ const FlowPortal = lazy(() => import("./flows/FlowPortal").then(module => ({ def
 const ModeOwnerPortal = lazy(() => import("./flows/ModeOwnerPortal").then(module => ({ default: module.ModeOwnerPortal })));
 const ConnectedPortal = lazy(() => import("./connected/ConnectedPortal").then(module => ({ default: module.ConnectedPortal })));
 import type { ReactNode } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import { PortalStart } from "./components/PortalStart";
 import { CustomerEmbedPage } from "./pages/CustomerEmbed";
 import { LegacyRedirects } from "./components/LegacyRedirects";
@@ -49,12 +49,6 @@ export function PortalModeLoading({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PortalStart label="Loading portal…" />}>{children}</Suspense>;
 }
 
-// Opt-in only: this standalone development entry never handles connected sessions.
-function VisualPreviewLink() {
-  if (!import.meta.env.DEV || import.meta.env.VITE_RUNTIME_ENV || import.meta.env.VITE_RUNTIME_MODE) return null;
-  return <a className="visual-preview-link" href={`${import.meta.env.BASE_URL}visual.html`}>Explore visual preview · sample data</a>;
-}
-
 // An embedded editor cannot initiate Google login or frame the private portal.
 // A top-level alias replaces itself so Back never bounces between two logins.
 function OwnerPortalEntry({path}: {path: string}) {
@@ -64,7 +58,6 @@ function OwnerPortalEntry({path}: {path: string}) {
   }, [destination]);
   return <main className="lumin-start"><strong>Booking Lumin</strong>
     <a className="btn btn-primary" href={destination} target="_blank" rel="noopener noreferrer">Open business portal ↗</a>
-    <VisualPreviewLink />
   </main>;
 }
 
@@ -79,7 +72,7 @@ export function PortalApplication() {
   const explicitDemo = runtime.environment === "demo" && runtime.mode === "demo"
     && import.meta.env.VITE_RUNTIME_ENV === "demo" && import.meta.env.VITE_RUNTIME_MODE === "demo";
   if (!explicitDemo && runtime.mode !== "supabase" && import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS !== "true" && import.meta.env.VITE_FLOW_LOCAL_HARNESS !== "true") {
-    return <main className="error-screen" role="alert"><h1>Portal unavailable</h1><p>Connected configuration is missing. No business activity is shown.</p><VisualPreviewLink /></main>;
+    return <main className="error-screen" role="alert"><h1>Portal unavailable</h1><p>Connected configuration is missing. No business activity is shown.</p></main>;
   }
   if (runtime.mode === 'supabase' && needsPortalHandoff(window.location.origin, runtime.environment, runtime.supabaseUrl)) {
     return <OwnerPortalEntry path={location.pathname} />;

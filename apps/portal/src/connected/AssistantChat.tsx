@@ -1,11 +1,12 @@
 import {useEffect,useRef,useState} from 'react';
 import {ProposalCard} from './AssistantProposalCard';
-import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,type StartAssistantTurn,type AssistantOverview,assistantReplyBlocks,type AssistantDecision,type AssistantProposal,type AssistantReplySpan,type AssistantTurn,type AssistantTurnInput} from '@lumin/contracts';
+import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,AssistantCatalogSource,type StartAssistantTurn,type AssistantOverview,assistantReplyBlocks,type AssistantDecision,type AssistantProposal,type AssistantReplySpan,type AssistantTurn,AssistantTurnInput} from '@lumin/contracts';
 import {mergeById,type AssistantClient,type AssistantError,type FollowOptions,type LiveTurn} from '@lumin/runtime-client';
 
+export type PendingQuestion=StartAssistantTurn&{requiresFile?:true};
 type Props={
   assistant:AssistantClient;tenant:string;id?:string;changed:()=>void;overview:AssistantOverview;
-  refresh:number;pending?:StartAssistantTurn;remember:(question:StartAssistantTurn)=>void;resolve:(turnId:string)=>void;
+  refresh:number;pending?:PendingQuestion;remember:(question:StartAssistantTurn)=>void;resolve:(turnId:string)=>void;
   draft:{current:string};onPanel:(name:'notes'|'messages')=>void;
 };
 export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh,pending,remember,resolve}:Props){
@@ -14,7 +15,10 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
   const [loaded,setLoaded]=useState(!id),[stopping,setStopping]=useState(false);
   const [turns,setTurns]=useState<AssistantTurn[]>([]),[cards,setCards]=useState<AssistantProposal[]>([]),[link,setLink]=useState<LiveTurn['link']|null>(null);
   const [text,setText]=useState(()=>draft.current),[said,setSaid]=useState<string>(),[error,setError]=useState<AssistantError|null>(null);
-  const [lost,setLost]=useState<StartAssistantTurn|null>(null),[deciding,setDeciding]=useState(false),[full,setFull]=useState(false),page=useRef(new AbortController());
+  const [lost,setLost]=useState<PendingQuestion|null>(null),[deciding,setDeciding]=useState(false),[full,setFull]=useState(false),page=useRef(new AbortController());
+  const [source,setSource]=useState<AssistantCatalogSource>(),[reviewing,setReviewing]=useState(false);
+  const catalogAllowed=overview.status==='ready'&&overview.connections.model==='connected'&&overview.capabilities.some(c=>c.area==='catalog'&&c.change);
+  useEffect(()=>{if(!catalogAllowed||mode!=='act')setSource(undefined);},[catalogAllowed,mode]);
   const last=turns.at(-1),running=last?.status==='running',conversationId=last?.conversationId??id??lost?.conversationId,waiting=cards.filter(({status})=>status==='waiting').length;
   const onChange=(live:LiveTurn)=>{
     if(live.link==='live')resolve(live.turn.id);
@@ -48,12 +52,14 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     // Record the exact request before dispatch. A remount must never turn an
     // uncertain question into an editable draft with a different identity.
     remember(question);
+    if(question.catalogSource)setSource(undefined);
     if(question.input.kind==='message'&&!lost)write('');
     setLost(null);
     void follow(options=>assistant.send(tenant,question,options));
   };
   const ask=(input:AssistantTurnInput)=>{
-    if(!pending)send({mode,input,conversationId:conversationId??crypto.randomUUID(),turnId:crypto.randomUUID()});
+    if(!pending)send({mode,input,conversationId:conversationId??crypto.randomUUID(),turnId:crypto.randomUUID(),
+      ...(source&&catalogAllowed&&mode==='act'&&input.kind==='message'?{catalogSource:source}:{})});
   };
   function load(){
     page.current.abort();page.current=new AbortController();
@@ -116,7 +122,9 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
   const approveAll=()=>press(async()=>(await assistant.approveAll(tenant,cards,onDecision)).at(-1)?.message);
 
   const ready=!pending&&overview.status==='ready'&&loaded&&!lost&&!link&&!running&&!deciding&&!full;
-  const tooLong=text.length>ASSISTANT_LIMITS.message;
+  const tooLong=text.length+(source?.kind==='text'?source.text.length+2:0)>ASSISTANT_LIMITS.message;
+  const canSend=ready&&!!text.trim()&&!tooLong&&!reviewing&&(!source||catalogAllowed&&mode==='act');
+  const canPrepareCatalog=ready&&catalogAllowed;
   return <>
     {earlier&&<button disabled={reading||deciding||!!link} onClick={previous}>{reading?'Loading…':'Earlier turns'}</button>}
     {loaded&&!lost&&!turns.length&&<p>Ask about your business or prepare a change. You review proposals before anything changes.</p>}
@@ -134,24 +142,91 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     {link==='sending'?<p role="status">Sending …</p>:link==='reconnecting'&&<p role="status">Connecting …</p>}
     {running&&link&&<button disabled={stopping||last.stopRequested} onClick={()=>{setStopping(true);void assistant.stop(tenant,last.id).catch(setError).finally(()=>setStopping(false));}}>{stopping||last.stopRequested?'Stopping …':'Stop'}</button>}
     {!link&&loaded&&lost&&<>
-      <p role="status">Delivery is uncertain. Check the conversation or retry the same request.</p>
+      <p role="status">{lost.requiresFile?'Delivery is uncertain. The file was not saved. Check the conversation before dismissing this request and attaching the file again.':'Delivery is uncertain. Check the conversation or retry the same request.'}</p>
       {lost.input.kind==='message'&&last?.id!==lost.turnId&&<blockquote dir="auto">{lost.input.text}</blockquote>}
-      <button disabled={reading||deciding||overview.status!=='ready'||(running&&last?.id!==lost.turnId)} onClick={()=>send(lost)}>Send again</button>
+      {lost.catalogSource&&catalogAllowed&&<ReferencePreview source={lost.catalogSource}/>}
+      {!lost.requiresFile&&<button disabled={reading||deciding||overview.status!=='ready'||(lost.catalogSource&&!catalogAllowed)||(running&&last?.id!==lost.turnId)} onClick={()=>send(lost)}>Send again</button>}
       <button disabled={reading} onClick={()=>{resolve(lost.turnId);setLost(null);setTurns(old=>old.filter(turn=>turn.id!==lost.turnId));setError(null);}}>Dismiss retry</button>
     </>}
     {pending&&!lost&&!link&&loaded&&pending.conversationId!==conversationId&&<p role="status">Check the pending question before sending another one.</p>}
     {!link&&conversationId&&(error||running)&&<button onClick={load}>Load again</button>}
     {ready&&assistant.mayContinue(turns,cards)&&<button onClick={()=>ask({kind:'continue'})}>{last!.status==='failed'?'Try again':'Continue'}</button>}
     {full&&<p>This conversation is full. Start a new one to carry on.</p>}
-    {loaded&&!lost&&!running&&!link&&!full&&<form onSubmit={event=>{event.preventDefault();if(ready&&text.trim()&&!tooLong)ask({kind:'message',text});}}>
+    {loaded&&!lost&&!running&&!link&&!full&&<form onSubmit={event=>{event.preventDefault();if(canSend)ask({kind:'message',text});}}>
       <label>Mode<select value={mode} onChange={event=>setMode(event.target.value==='act'?'act':'explain')}>
         <option value="explain">{ASSISTANT_CONTROLS.explain}</option><option value="act">{ASSISTANT_CONTROLS.act}</option>
       </select></label>
+      {canPrepareCatalog&&(mode==='act'?source?<><ReferencePreview source={source}/><button type="button" onClick={()=>setSource(undefined)}>Remove file</button></>:
+        <CatalogFile question={text} attach={setSource} reviewPending={setReviewing}/>:
+        <small>Choose {ASSISTANT_CONTROLS.act} to propose services or packages from your description, text file or image.</small>)}
       <label>Question<textarea dir="auto" autoFocus={last?.question} value={text} onChange={event=>write(event.target.value)}/></label>
-      {tooLong&&<p role="alert">Use up to {ASSISTANT_LIMITS.message} characters.</p>}
-      <button disabled={!ready||!text.trim()||tooLong}>Send</button>
+      {tooLong&&<p role="alert">Use up to {ASSISTANT_LIMITS.message} characters{source?' including the file':''}.</p>}
+      <button disabled={!canSend}>Send</button>
     </form>}
   </>;
+}
+
+function ReferencePreview({source}:{source:AssistantCatalogSource}){
+  return <div>
+    <small>Reference for this question only</small>
+    {source.kind==='text'?<p dir="auto" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{source.text}</p>:
+      <img alt="Service list preview" style={{display:'block',maxWidth:'100%',maxHeight:300}} src={source.src}/>}
+  </div>;
+}
+
+function CatalogFile({question,attach,reviewPending}:{question:string;attach:(source:AssistantCatalogSource)=>void;reviewPending:(pending:boolean)=>void}){
+  const reader=useRef<FileReader>(),version=useRef(0);
+  const [preview,setPreview]=useState<AssistantCatalogSource>(),[problem,setProblem]=useState('');
+  useEffect(()=>()=>{version.current++;reader.current?.abort();reviewPending(false);},[reviewPending]);
+  function reset(){
+    version.current++;reader.current?.abort();setPreview(undefined);setProblem('');reviewPending(false);
+  }
+  async function review(file:File,image:boolean){
+    reset();reviewPending(true);
+    const serial=version.current;
+    const fail=(message:string)=>{if(serial===version.current){setProblem(message);reviewPending(false);}};
+    if(image){
+      try{
+        const {preparePhoto}=await import('./JourneyAppearanceEditor');
+        const photo=await preparePhoto(file);
+        if(serial===version.current)setPreview({kind:'image',src:photo.src});
+      }catch{fail('Choose a readable JPG, PNG or WebP image up to 8 MB. Try a smaller image if needed.');}
+      return;
+    }
+    const invalid='Choose a non-empty UTF-8 text, Markdown or CSV file with no binary content.';
+    if(!/\.(txt|md|csv)$/i.test(file.name)||!file.size)return fail(invalid);
+    if(file.size>ASSISTANT_LIMITS.message*4)return fail('Choose a shorter service list.');
+    const task=new FileReader();
+    reader.current=task;
+    task.onerror=()=>fail('Could not read this file. Choose it again.');
+    task.onload=()=>{
+      try{
+        const text=new TextDecoder('utf-8',{fatal:true}).decode(task.result as ArrayBuffer);
+        const parsed=AssistantTurnInput.safeParse({kind:'message',text});
+        if(!parsed.success||parsed.data.kind!=='message')return fail(text.length>ASSISTANT_LIMITS.message?'Choose a shorter service list.':invalid);
+        if(serial===version.current)setPreview({kind:'text',text:parsed.data.text});
+      }catch{fail(invalid);}
+    };
+    task.readAsArrayBuffer(file);
+  }
+  const tooLong=preview?.kind==='text'&&question.length+preview.text.length+2>ASSISTANT_LIMITS.message;
+  return <details>
+    <summary>Add service or package details from a file</summary>
+    <p>Remove private details first. Send shares the reviewed file with the AI provider for this question. Your conversation and proposals can include details from it. You approve changes separately.</p>
+    <label>Service list (.txt, .md or .csv)<input type="file" accept=".txt,.md,.csv" onChange={e=>{
+      const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void review(file,false);
+    }}/></label>
+    <label>Service image (JPG, PNG or WebP)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{
+      const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void review(file,true);
+    }}/></label>
+    {problem&&<p role="alert">{problem}</p>}
+    {preview&&<>
+      {preview.kind==='text'?<label>Text to add<textarea dir="auto" value={preview.text} onChange={e=>setPreview({kind:'text',text:e.target.value})}/></label>:<ReferencePreview source={preview}/>}
+      {tooLong&&<p role="alert">Shorten your question or file to fit {ASSISTANT_LIMITS.message} characters in total.</p>}
+      <button type="button" disabled={tooLong||!AssistantCatalogSource.safeParse(preview).success} onClick={()=>attach(preview)}>Add reviewed {preview.kind} to question</button>
+      <button type="button" onClick={reset}>Discard file</button>
+    </>}
+  </details>;
 }
 const words=(spans:AssistantReplySpan[])=>spans.map(({text,style},n)=>style==='bold'?<strong key={n}>{text}</strong>:style==='code'?<code key={n}>{text}</code>:text);
 export const Reply=({text}:{text:string})=><div dir="auto" style={{whiteSpace:'pre-line'}}>{assistantReplyBlocks(text).map((block,n)=>{

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { minorUnitFactor, type CurrencyCode } from "@lumin/contracts";
 import { usePortal } from "../components/PortalProvider";
@@ -50,6 +50,7 @@ interface QuestionDraft {
   id: string;
   name: string;
   kind: QuestionKind;
+  required?: boolean;
   answers: { id: string; name: string; price: string }[];
 }
 
@@ -570,6 +571,7 @@ export function ServiceBuilderPage() {
                 id: question.id,
                 prompt: question.name,
                 kind: question.kind,
+                required: Boolean(question.required),
                 answers: question.answers
                   .filter((answer) => answer.name.trim())
                   .map((answer) => ({
@@ -813,10 +815,13 @@ export function ServiceBuilderPage() {
             ))
           : null}
         {draft.enabled.request ? (
-          <button type="button" className="sp-upload">
-            {draft.photoPrompt || "Upload a photo"}
-            {draft.photoRequired ? " *" : ""}
-          </button>
+          <>
+            <button type="button" className="sp-upload" disabled aria-describedby="sp-upload-help">
+              {draft.photoPrompt || "Upload a photo"}
+              {draft.photoRequired ? " *" : ""}
+            </button>
+            <small id="sp-upload-help">Photo uploads are unavailable in this preview.</small>
+          </>
         ) : null}
         {draft.enabled.notes ? (
           <label className="sp-field">
@@ -1394,6 +1399,20 @@ export function ServiceBuilderPage() {
                                 <option value="text">Written answer</option>
                               </select>
                             </label>
+                            <label className="sp-field">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(question.required)}
+                                onChange={(event) =>
+                                  patch({
+                                    questions: draft.questions.map((row) =>
+                                      row.id === question.id ? { ...row, required: event.target.checked } : row,
+                                    ),
+                                  })
+                                }
+                              />
+                              Required
+                            </label>
                             {question.kind === "text"
                               ? null
                               : question.answers.map((answer, index) => (
@@ -1456,6 +1475,7 @@ export function ServiceBuilderPage() {
                                 id: newId(),
                                 name: "",
                                 kind: "many",
+                                required: false,
                                 answers: [
                                   { id: newId(), name: "", price: "0" },
                                   { id: newId(), name: "", price: "0" },

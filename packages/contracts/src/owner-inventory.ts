@@ -28,6 +28,10 @@ const uniqueIds=(values:readonly {id:string}[])=>unique(values.map(v=>v.id));
 export const InventoryServiceMode=z.enum(['TIME_SLOT_SERVICE','CONFIGURABLE_PACKAGE','DATE_RANGE_RESOURCE',
   'SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT','RESERVATION_GROUP']);
 export type InventoryServiceMode=z.infer<typeof InventoryServiceMode>;
+/** Fixed trips reserve elapsed minutes, including every intervening night. Rentals use their own pricing period. */
+export function fixedDurationLimit(mode:InventoryServiceMode){
+  return mode==='SCHEDULED_CAPACITY'||mode==='EXCLUSIVE_RESOURCE_SLOT'?7*1440:1440;
+}
 export const InventoryResourceKind=z.enum(['vehicle','bay','crew','technician','equipment','vessel','atv','motorcycle','table','other']);
 export type InventoryResourceKind=z.infer<typeof InventoryResourceKind>;
 export const InventoryResourceMode=z.enum(['exclusive','pooled']);
@@ -106,7 +110,9 @@ function serviceRules(s:z.infer<typeof serviceFields>,ctx:z.RefinementCtx){
   if(s.rental){
     if(s.durationMinutes!==s.rental.periodMinutes)invalid('Rental duration must match one pricing period.');
     if(s.active&&!s.locationId)invalid('Choose the rental location.');
-  }else if(s.durationMinutes<5||s.durationMinutes>1440)invalid('Use a duration of 5 to 1,440 minutes.');
+  }else if(s.durationMinutes<5||s.durationMinutes>fixedDurationLimit(s.mode)){
+    invalid('Use a duration of 5 to '+fixedDurationLimit(s.mode).toLocaleString('en-US')+' minutes.');
+  }
   if(s.mode!=='SCHEDULED_CAPACITY'&&s.mode!=='EXCLUSIVE_RESOURCE_SLOT'&&s.capacity!==1)
     invalid('Only experiences with guest counts accept a guest limit.');
   if(s.mode!=='DATE_RANGE_RESOURCE'&&s.mode!=='EXCLUSIVE_RESOURCE_SLOT'&&s.turnaroundMinutes)

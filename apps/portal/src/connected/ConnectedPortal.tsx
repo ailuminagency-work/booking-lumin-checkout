@@ -1,11 +1,12 @@
 import {OwnerSetup} from './OwnerSetup';
 import {ConnectedBusinessProfileInitializer} from './ConnectedBusinessProfileInitializer';
-import {forgetPortal,hasPortalResume} from '@lumin/runtime-client';
+import {forgetPortal,hasPortalResume,requestPortalPeer,answerPortalPeer,type PortalPeer} from '@lumin/runtime-client';
 import {useNavigate} from 'react-router-dom';
 import {ConnectedOverview} from './ConnectedOverview';
 import {ConnectedDashboard} from './ConnectedDashboard';
 import {AssistantDestinations} from './AssistantDestinations';
 import {useAssistantAccess} from './useAssistantAccess';
+import {clearAssistantDrafts} from './assistant-draft';
 import {ConnectedAnalytics} from './ConnectedAnalytics';
 import {useBusinessName} from './useBusinessName';
 import {ConnectedBookingList} from './ConnectedBookingList';
@@ -22,6 +23,7 @@ import {OwnerOperationsPage} from './OwnerOperationsPage';
 import {createVerifier} from './connection-proof';
 import {stagingPortal} from '../base44-staging';
 import {ConnectedSignIn} from './ConnectedSignIn';
+import {ServiceDraftContext,ServiceDraftRecovery} from './service-draft';
 import {PortalStart} from '../components/PortalStart';
 import {ConnectedServiceCatalog} from './ConnectedServiceCatalog';
 import {ConnectedDetailingCatalog} from './ConnectedDetailingCatalog';
@@ -121,6 +123,7 @@ export function ConnectedPortal({
  const setupRoute=location.pathname.replace(/\/+$/,'')==='/settings/business-type';
  const client=useMemo(()=>{try{return createRuntimeClient({...config,allowMembershipDiscovery:true,assistant:createAssistantClient})}catch{return null}},[config.url,config.publishableKey,config.tenantId,config.bookingApiOrigin]);
  const journeyEdits=useMemo(()=>new Map<string,PendingJourney>(),[client,client?.authContextRevision()]);
+ const serviceDraft=useMemo(()=>new ServiceDraftRecovery(JSON.stringify([config.url,config.bookingApiOrigin])),[client]);
  const [,setCreationRevision]=useState(0);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[members,setMembers]=useState<Membership[]>([]),[tenant,setTenant]=useState('');
  const [drafts,setDrafts]=useState<BookingRow[]>([]),[services,setServices]=useState<ServiceRow[]>([]),[signedIn,setSignedIn]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');const generation=useRef(0),sessionGeneration=useRef(0),lastPath=useRef(location.pathname);
@@ -134,9 +137,14 @@ export function ConnectedPortal({
  }|null>(null);
  const periodRead=useRef<AbortController|null>(null);
  const verifiedAuth=useRef<number|undefined>(undefined);
+ // A confirmed expiry can erase the runtime actor before the portal hears
+ // about it. Keep the verified ID only to clean up this owner's local text.
+ const verifiedActor=useRef<string>();
+ useEffect(()=>{verifiedActor.current=undefined;},[client]);
  useEffect(()=>()=>periodRead.current?.abort(),[client]);
  useEffect(()=>{generation.current++;sessionGeneration.current++;verifiedAuth.current=undefined;setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setReadFailures(noReadFailures);setEmail('');setPassword('');setError('');setBusy(false);return()=>{generation.current++;sessionGeneration.current++;client?.signOut();}},[client]);
- const [restoring,setRestoring]=useState(()=>resumeEnabled&&hasPortalResume());
+ const canShare=resumeEnabled&&pilot&&window.top===window&&typeof BroadcastChannel!=='undefined';
+ const [restoring,setRestoring]=useState(()=>resumeEnabled&&(hasPortalResume()||canShare));
  const [needsType,setNeedsType]=useState(false);
  const [resumeUnavailable,setResumeUnavailable]=useState(false);
  const [reloadNotice,setReloadNotice]=useState('');
@@ -152,17 +160,26 @@ export function ConnectedPortal({
  },[returnJourney,signedIn,tenant,location.pathname]);
  useEffect(()=>{if(reloadRedirectPending&&location.pathname==='/')setReloadRedirectPending(false);},[reloadRedirectPending,location.pathname]);
  const channel=useRef<BroadcastChannel|null>(null);
- async function authenticated(at:number,resume=false){
+ // Only request a handoff on initial entry. Signing out must never request one.
+ const checkedPeer=useRef<typeof client|undefined>(undefined);
+ async function authenticated(at:number,resume=false,peer?:PortalPeer,googleState?:string){
   if(!client||at!==sessionGeneration.current)return;
   const own=await client.memberships();
   if(at!==sessionGeneration.current)return;
+  if(peer&&(client.businessImportActor()!==peer.actor||own.length!==1||
+    own[0]?.tenant_id!==peer.tenant||own[0]?.role!=='BUSINESS_OWNER'))throw Error('Owner session changed.');
   const recovery=staging&&config.bookingApiOrigin?client.simpleOfferRecoveryTenant():undefined;
   const hint=takeRouteReloadTenant();
   const saved=takeProcessorJourney(client.businessImportActor?.());
   const returning=location.pathname==='/settings/payments'&&saved&&journeyEnabled&&
     own.some(member=>member.tenant_id===saved.tenant&&member.role==='BUSINESS_OWNER')?saved:undefined;
   const routeTenant=resume&&hint&&own.some(member=>member.tenant_id===hint)?hint:returning?.tenant;
-  const first=(recovery&&own.some(member=>member.tenant_id===recovery&&member.role==='BUSINESS_OWNER')?recovery:routeTenant??own[0]?.tenant_id)??'';
+  const draft=inventoryEnabled&&!resume&&!recovery&&!routeTenant?
+    await serviceDraft.reauthenticate(client.businessImportActor?.(),own.filter(m=>m.role==='BUSINESS_OWNER').map(m=>m.tenant_id),
+      googleState,()=>at===sessionGeneration.current):undefined;
+  if(at!==sessionGeneration.current)return;
+  if(!draft)serviceDraft.clear();
+  const first=(recovery&&own.some(member=>member.tenant_id===recovery&&member.role==='BUSINESS_OWNER')?recovery:routeTenant??draft?.tenant??own[0]?.tenant_id)??'';
   // Never restore an editor for a different business when a recovery hint is
   // no longer authorized or an existing unresolved booking/form takes priority.
   if(resume&&hint&&hint!==first){
@@ -179,10 +196,12 @@ export function ConnectedPortal({
    try{await client.rememberPortalSession();setResumeUnavailable(false);}
    catch{if(at===sessionGeneration.current){forgetPortal(false);setResumeUnavailable(true);}}
    if(at!==sessionGeneration.current)return;
-   if(wave1&&location.pathname!=='/'&&!journey)navigate('/',{replace:true});
+   if(wave1&&location.pathname!=='/'&&!journey&&!draft)navigate('/',{replace:true});
   }
+  if(draft&&profile?.status!=='uninitialized')navigate(draft.path,{replace:true});
   setReturnJourney(journey);
   setNeedsType(profile?.status==='uninitialized');
+  verifiedActor.current=client.businessImportActor?.();
   verifiedAuth.current=client.authContextRevision();setMembers(own);setSignedIn(true);
   setTenant(first);if(first&&profile?.status!=='uninitialized')await load(first);
  }
@@ -198,7 +217,8 @@ export function ConnectedPortal({
  useEffect(()=>{
   if(!client||signedIn)return;
   let active=true;
-  queueMicrotask(()=>{
+  const pendingPeer=new AbortController();
+  queueMicrotask(async()=>{
    if(!active)return;
    const query=new URLSearchParams(window.location.search),code=query.get('code'),providerState=query.get('state'),redirectState=query.get(googleOAuthRedirectStateParam),oauthError=query.get('error');
    const invalidFragment=/(?:^#|&)(?:access_token|refresh_token|error|id_token)=/.test(window.location.hash);
@@ -208,14 +228,21 @@ export function ConnectedPortal({
     setRestoring(false);setError('Google sign-in could not be verified. Start again.');return;
    }
    if(!code&&!oauthError){
-    if(!resumeEnabled||!hasPortalResume()){setRestoring(false);return;}
+    if(!resumeEnabled){setRestoring(false);return;}
+    const ask=canShare&&channel.current&&checkedPeer.current!==client&&!hasPortalResume()&&!query.has('state')&&!query.has(googleOAuthRedirectStateParam);
+    checkedPeer.current=client;
+    if(!ask&&!hasPortalResume()){setRestoring(false);return;}
     const at=++sessionGeneration.current;
+    const peer=ask&&channel.current?await requestPortalPeer(channel.current,pendingPeer.signal):undefined;
+    if(!active||at!==sessionGeneration.current)return;
+    if(!hasPortalResume()){setRestoring(false);return;}
     setBusy(true);
-    void client.resumePortalSession().then(()=>authenticated(at,true)).catch(()=>{
+    void client.resumePortalSession().then(()=>authenticated(at,true,peer)).catch(()=>{
      if(at===sessionGeneration.current){takeRouteReloadTenant();client.signOut();forgetPortal(false);setError(sessionExpiredMessage);}
     }).finally(()=>{if(at===sessionGeneration.current){setRestoring(false);setBusy(false);}});
     return;
    }
+   checkedPeer.current=client;
    setRestoring(false);
    window.history.replaceState(null,'',window.location.pathname);
    // Supabase/Google may replace the provider state with its own UUID. The app-owned
@@ -227,11 +254,11 @@ export function ConnectedPortal({
    const at=++sessionGeneration.current;setBusy(true);setError('');
    void client.finishOAuthCode(code!,verifier).then(async()=>{
     if(!active||at!==sessionGeneration.current)return;
-    await authenticated(at);
+    await authenticated(at,false,undefined,redirectState??providerState??undefined);
    }).catch(()=>{if(active&&at===sessionGeneration.current){client.signOut();setError('Google sign-in was not completed. Start again.');}}).finally(()=>{if(at===sessionGeneration.current)setBusy(false);});
   });
-  return()=>{active=false;};
- },[client,signedIn,staging,config.bookingApiOrigin]);
+  return()=>{active=false;pendingPeer.abort();};
+ },[client,signedIn,staging,config.bookingApiOrigin,canShare,resumeEnabled]);
  function hasReadSession(session:number,auth:number|undefined){
   if(!client||session!==sessionGeneration.current)return false;
   if(auth===client.authContextRevision())return true;
@@ -320,13 +347,19 @@ export function ConnectedPortal({
    if(at!==sessionGeneration.current)return;
    const redirect=new URL(pilot?stagingPortal+'/':window.location.href);redirect.search='';redirect.hash='';redirect.searchParams.set(googleOAuthRedirectStateParam,state);
    const authorize=client.googleAuthorizeUrl(redirect.href,{state,codeChallenge:challenge,allowedOrigins:[pilot?stagingPortal:window.location.origin]});
+   await serviceDraft.beforeGoogle(state);
+   if(at!==sessionGeneration.current)return;
    saveGoogleBinding(state,verifier);
    window.location.assign(authorize);
   }catch{if(at===sessionGeneration.current){removeGoogleOAuthValue(googleOAuthStateKey);removeGoogleOAuthValue(googleOAuthVerifierKey);setError('Google sign-in is unavailable.');setBusy(false);}}
  }
  const endSession=useCallback((message='',clearClient=true,notify=true)=>{
+  clearAssistantDrafts(verifiedActor.current);verifiedActor.current=undefined;
+  if(message===sessionExpiredMessage&&verifiedAuth.current!==undefined)serviceDraft.expire();
+  else serviceDraft.clear();
   generation.current++;
   sessionGeneration.current++;
+  checkedPeer.current=client;
   takeRouteReloadTenant();setReloadNotice('');setReloadRedirectPending(false);
   verifiedAuth.current=undefined;
   periodRead.current?.abort();
@@ -347,7 +380,7 @@ export function ConnectedPortal({
   setPassword('');
   setError(message);
   setBusy(false);
- },[client,resumeEnabled]);
+ },[client,resumeEnabled,serviceDraft]);
  useEffect(()=>{
   if(!resumeEnabled||typeof BroadcastChannel==='undefined')return;
   const events=new BroadcastChannel('booking-lumin-portal-session');
@@ -358,6 +391,18 @@ export function ConnectedPortal({
   };
   return ()=>{events.close();channel.current=null;};
  },[resumeEnabled,endSession]);
+ useEffect(()=>{
+  const events=channel.current;
+  const actor=signedIn?client?.businessImportActor?.():undefined;
+  if(!canShare||!events||!client||!actor||!tenant||members.length!==1||members[0]?.tenant_id!==tenant||
+     members[0]?.role!=='BUSINESS_OWNER'||resumeUnavailable)return;
+  const respond=(event:MessageEvent)=>{
+   if(client.authContextRevision()===verifiedAuth.current&&actor===client.businessImportActor())
+    answerPortalPeer(events,event.data,{actor,tenant});
+  };
+  events.addEventListener('message',respond);
+  return()=>events.removeEventListener('message',respond);
+ },[canShare,client,signedIn,tenant,members,resumeUnavailable,endSession]);
  useEffect(()=>client?.onAuthenticatedSessionInvalidated(({expiredRevision,revision})=>{
   if(verifiedAuth.current===expiredRevision&&client.authContextRevision()===revision)endSession(sessionExpiredMessage,false);
  }),[client,endSession]);
@@ -483,7 +528,10 @@ export function ConnectedPortal({
  // The workspace title: the identity-verified owner name where the owner setup identity read is live, otherwise the
  // business name of the operations snapshot, read on Home. Both verify the owner before any name is shown.
  const workspaceName=tenant?(wave1?membershipLabel(tenant):businessName??`Business ${tenant}`):"Business Portal";
- return <PortalShell key={signedIn?'workspace':'entry'} mode="connected" sessionBar={!!client} showNavigation={signedIn} showPayments={paymentsAvailable} connectedDestinations={connectedDestinations} connectedCapabilities={{journey:journeyEnabled&&role==='BUSINESS_OWNER'}} tenantName={workspaceName} roleLabel={signedIn ? friendlyRole(role) : "Signed out"}>
+ const draftActor=signedIn&&inventoryEnabled&&role==='BUSINESS_OWNER'&&client?.authContextRevision()===verifiedAuth.current?
+   client?.businessImportActor?.():undefined;
+ return <ServiceDraftContext.Provider value={draftActor?{actor:draftActor,recovery:serviceDraft}:undefined}>
+ <PortalShell key={signedIn?'workspace':'entry'} mode="connected" sessionBar={!!client} showNavigation={signedIn} showPayments={paymentsAvailable} connectedDestinations={connectedDestinations} connectedCapabilities={{journey:journeyEnabled&&role==='BUSINESS_OWNER'}} tenantName={workspaceName} roleLabel={signedIn ? friendlyRole(role) : "Signed out"}>
 
   {!client ? <section><h1>Business Portal</h1><p role="alert">Connected mode configuration is missing or invalid.</p></section> : !signedIn ?
    <ConnectedSignIn resumeEnabled={resumeEnabled} email={email} password={password} busy={busy} error={error} staging={staging}
@@ -491,7 +539,7 @@ export function ConnectedPortal({
    <><div className="workspace-session owner-session">
     {staging?<span className="workspace-mode is-staging" role="note">Staging · Test data only</span>:<span className="workspace-mode">Connected workspace</span>}
     <button className="btn btn-secondary" onClick={()=>endSession()}>Sign out</button>
-    {members.length > 0 && <><label><span>Business</span><select aria-label="Business" disabled={busy||creationLocked} value={tenant} onChange={e => {setReloadNotice('');setBusinessIdentity(undefined);setTenant(e.target.value); void load(e.target.value)}}>
+    {members.length > 0 && <><label><span>Business</span><select aria-label="Business" disabled={busy||creationLocked} value={tenant} onChange={e => {serviceDraft.clear();setReloadNotice('');setBusinessIdentity(undefined);setTenant(e.target.value); void load(e.target.value)}}>
      {members.map(m => <option key={m.tenant_id} value={m.tenant_id}>{(m.tenant_id===tenant?workspaceName:membershipLabel(m.tenant_id))} — {friendlyRole(m.role)}</option>)}
     </select></label>{(!operatingSettings||!location.pathname.startsWith('/settings'))&&(!inventoryEnabled||!location.pathname.startsWith('/services'))&&
       !operationsRoute&&!ownRefreshRoute&&!(assistantAccess.available&&location.pathname.replace(/\/+$/,'')==='/operator')&&(!paymentsAvailable||!/^\/payments(?:\/|$)/.test(location.pathname))&&(!calendarEnabled||!location.pathname.startsWith('/calendar'))&&(!journeyEnabled||location.pathname.replace(/\/+$/,'')!=='/booking-journey')&&
@@ -510,15 +558,15 @@ export function ConnectedPortal({
     analytics={operationsEnabled?<ConnectedAnalytics key={tenant+':'+client.authContextRevision()} client={client.settings} tenantId={tenant}/>:undefined}
     operations={operationsEnabled?<OwnerOperationsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname}
       client={client.settings} tenantId={tenant} legacy={bookingDetail}/>:undefined}
-    journey={journeyEnabled?<ConnectedRouteLoader title="Booking Journey" load={loadJourney} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{edits:journeyEdits,client:client.settings,tenantId:tenant,role}}/>:undefined} connectedIntegrations={operatingSettings} calendar={calendarEnabled?<OwnerCalendarPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client.settings} tenantId={tenant} role={role}/>:undefined} media={mediaEnabled?<OwnerMediaPage inventoryEnabled={inventoryEnabled} key={tenant+":"+client.authContextRevision()} client={client.settings} tenantId={tenant} role={role}/>:undefined} dashboard={<>{operationsEnabled?
+    journey={journeyEnabled?<ConnectedRouteLoader title="Booking Journey" load={loadJourney} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{edits:journeyEdits,client:client.settings,tenantId:tenant,role,mediaEnabled}}/>:undefined} connectedIntegrations={operatingSettings} canSwitchResources={role==='BUSINESS_OWNER'} calendar={calendarEnabled?<OwnerCalendarPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client.settings} tenantId={tenant} role={role}/>:undefined} media={mediaEnabled?<OwnerMediaPage inventoryEnabled={inventoryEnabled} key={tenant+":"+client.authContextRevision()} client={client.settings} tenantId={tenant} role={role}/>:undefined} dashboard={<>{operationsEnabled?
       <ConnectedDashboard key={tenant+':'+client.authContextRevision()} client={client.settings} tenantId={tenant} businessName={businessName}
         periodCounts={!savedOnly&&config.bookingApiOrigin?currentPeriodCounts:undefined} periodCountsStatus={periodCountsStatus}
         refreshPeriodCounts={config.bookingApiOrigin?refreshPeriodCounts:undefined} analyticsHref="/analytics"/>:
-      <ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={!savedOnly&&config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>}{attentionEnabled&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage returnJourney={returnJourney} paymentsAvailable={paymentsAvailable} key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role} onIdentityVerified={()=>refreshIdentity(value=>value+1)}/>:<ConnectedSettings paymentsAvailable={paymentsAvailable} nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<ConnectedRouteLoader title="Services & Resources" load={loadInventory} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{client:client.settings,tenantId:tenant,role,journeyEnabled,calendarEnabled,journeyEdits,legacy:serviceList}}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader mediaEnabled={mediaEnabled} key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
+      <ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={!savedOnly&&config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>}{attentionEnabled&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage returnJourney={returnJourney} paymentsAvailable={paymentsAvailable} key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role} onIdentityVerified={()=>refreshIdentity(value=>value+1)}/>:<ConnectedSettings paymentsAvailable={paymentsAvailable} nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<ConnectedRouteLoader title="Services & Resources" load={loadInventory} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{client:client.settings,tenantId:tenant,role,journeyEnabled,calendarEnabled,mediaEnabled,journeyEdits,legacy:serviceList}}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader inventoryEnabled={inventoryEnabled} journeyEnabled={journeyEnabled} mediaEnabled={mediaEnabled} key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
   {signedIn&&reloadNotice&&<p role="status">{reloadNotice}</p>}
   {signedIn && error && <p role="alert">{error}</p>}
   {signedIn&&resumeUnavailable&&<p role="status">This browser will require sign-in again after a refresh.</p>}
- </PortalShell>;
+ </PortalShell></ServiceDraftContext.Provider>;
 }
 
 const ConnectedAssistant=lazy(()=>import('./ConnectedAssistant').then(m=>({default:m.ConnectedAssistant})));

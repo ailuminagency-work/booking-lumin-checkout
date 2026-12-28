@@ -1,7 +1,7 @@
 import {useState,type FormEvent} from 'react';
 import {Link} from 'react-router-dom';
-import {CalendarSchedule,SchedulingPolicy,type OwnerCalendar,type SaveOwnerCalendar} from '@lumin/contracts';
-import {instantLabel,toInstant} from './calendar-time';
+import {CalendarSchedule,SchedulingPolicy,isTourDateClosure,tourDateLimits,type OwnerCalendar,type SaveOwnerCalendar,type TourDates} from '@lumin/contracts';
+import {changeDay,instantLabel,toInstant,wallMinute} from './calendar-time';
 
 type Props={data:OwnerCalendar;save:(v:SaveOwnerCalendar)=>void;disabled:boolean;onEdit:()=>void;serviceId?:string};
 const dayNames=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -79,6 +79,12 @@ function HoursForm({data,save,target,disabled,onEdit,cancel}:Props&{target:strin
     prepMinutes:0,cleanupMinutes:0,travelMinutes:0,
   }};
   const [draft,setDraft]=useState(initial);
+  const limits=tourDateLimits(data.blocks,target);
+  const tour=service?.mode==='SCHEDULED_CAPACITY'||service?.mode==='EXCLUSIVE_RESOURCE_SLOT';
+  const first=limits[0]?wallMinute(limits[0].end,data.timezone).slice(0,10):'';
+  const last=limits[1]?changeDay(wallMinute(limits[1].start,data.timezone).slice(0,10),-1):'';
+  const initialDates={limited:!!limits.length,first,last};
+  const [dates,setDates]=useState(initialDates);
   const [issue,setIssue]=useState('');
   function change(patch:Partial<CalendarSchedule>){
     setIssue('');onEdit();setDraft({...draft,...patch});
@@ -87,7 +93,18 @@ function HoursForm({data,save,target,disabled,onEdit,cancel}:Props&{target:strin
     e.preventDefault();
     const parsed=CalendarSchedule.safeParse(draft);
     if(!parsed.success){setIssue(parsed.error.issues[0]?.message||'Review the hours and limits.');return;}
-    save({...receipt(data),action:'schedule',schedule:parsed.data});
+    let tourDates:TourDates|undefined;
+    if(limits.length&&limits.length!==2){setIssue('The saved package dates are incomplete. Reload the schedule.');return;}
+    const previous:TourDates['previous']=limits.length?[limits[0]!.id,limits[1]!.id]:null;
+    if(dates.limited&&(dates.first!==first||dates.last!==last||!previous)){
+      const start=toInstant(dates.first+'T00:00',data.timezone);
+      const end=dates.last&&toInstant(changeDay(dates.last,1)+'T00:00',data.timezone);
+      if(!start||!end||start>=end||!service||Date.parse(end)-Date.parse(start)<service.durationMinutes*60000){
+        setIssue('Choose valid package dates that fit the trip. Both midnights must exist exactly once.');return;
+      }
+      tourDates={previous,next:{start,end}};
+    }else if(!dates.limited&&previous)tourDates={previous,next:null};
+    save({...receipt(data),action:'schedule',schedule:parsed.data,...(tourDates?{tourDates}:{})});
   }
   return <form onSubmit={submit}><fieldset className="calendar-fields" disabled={disabled}>
     <p>{!saved?'No schedule saved. ':''}{scope.scope==='business'?
@@ -98,6 +115,18 @@ function HoursForm({data,save,target,disabled,onEdit,cancel}:Props&{target:strin
       Capacity {resource.capacity} · Turnaround {resource.turnaroundMinutes} min</p>}
     {service&&<p>{service.rental?'Rental period':'Duration'} {service.durationMinutes} min · Turnaround {service.turnaroundMinutes} min.
       {' '}<Link to="/services">Review duration and turnaround</Link></p>}
+    {(tour||limits.length>0)&&<>
+      <label className="calendar-toggle"><input type="checkbox" checked={dates.limited}
+        onChange={e=>{change({});setDates({...dates,limited:e.target.checked});}}/>Limit package dates</label>
+      {dates.limited?<><p>The whole trip and any setup or cleanup must fit these dates in {data.timezone}. The package keeps its own price.
+        Multi-day trips use elapsed minutes and need continuous hours, including nights.</p>
+        <div className="calendar-grid">
+          <label>First package date<input type="date" value={dates.first} required min="1900-01-01" max="9998-12-30"
+            onChange={e=>{change({});setDates({...dates,first:e.target.value});}}/></label>
+          <label>Last package date<input type="date" value={dates.last} required min={dates.first||'1900-01-01'} max="9998-12-30"
+            onChange={e=>{change({});setDates({...dates,last:e.target.value});}}/></label>
+        </div></>:!!limits.length&&<p>Saving will remove the package date limits. Your regular schedule will still apply.</p>}
+    </>}
     <h3>Weekly hours</h3>
     {[1,2,3,4,5,6,0].map(weekday=>{
       const span=draft.windows.find(w=>w.weekday===weekday),name=dayNames[weekday]!;
@@ -140,7 +169,7 @@ function HoursForm({data,save,target,disabled,onEdit,cancel}:Props&{target:strin
     </>}
     {issue&&<p role="alert">{issue}</p>}
     <div className="calendar-actions"><button className="calendar-primary" type="submit">Save schedule</button>
-      <button type="button" onClick={()=>{cancel();setIssue('');setDraft(initial);}}>Cancel edits</button></div>
+      <button type="button" onClick={()=>{cancel();setIssue('');setDraft(initial);setDates(initialDates);}}>Cancel edits</button></div>
   </fieldset></form>;
 }
 
@@ -148,7 +177,7 @@ function Blocks({data,disabled,save,onEdit,cancel,editing,serviceId}:Props&{canc
   const [target,setTarget]=useState(serviceId??'business');
   const [error,setError]=useState('');
   const scope=scopeOf(data,serviceId??target);
-  const blocks=serviceId?data.blocks.filter(block=>block.scope==='service'&&block.targetId===serviceId):data.blocks;
+  const blocks=data.blocks.filter(b=>!isTourDateClosure(b)&&(!serviceId||b.scope==='service'&&b.targetId===serviceId));
   function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     const values=new FormData(e.currentTarget);

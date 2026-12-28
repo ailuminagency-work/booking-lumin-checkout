@@ -18,6 +18,21 @@ function shell(path: string, props: Partial<Parameters<typeof PortalShell>[0]> =
 }
 
 describe("connected sidebar", () => {
+  it("keeps media under Resources with a single active destination", () => {
+    const nav = shell("/media", { connectedDestinations: ["/media", "/services/resources"] });
+    expect(nav.getByRole("link", {name:"Resources", current:"page"})).toHaveAttribute("href","/services/resources");
+    expect(nav.queryByRole("link",{name:"Media"})).toBeNull();
+  });
+
+  it("opens Resources directly at media when inventory is unavailable", () => {
+    const nav = shell("/media", {connectedDestinations:["/media"]});
+    expect(nav.getByRole("link",{name:"Resources", current:"page"})).toHaveAttribute("href","/media");
+  });
+
+  it("keeps processor settings anchored to the payment workspace", () => {
+    const nav = shell("/settings/payments", {showPayments:true});
+    expect(nav.getByRole("link",{name:"Payments", current:"page"})).toHaveAttribute("href","/payments");
+  });
   it("lists only the destinations the workspace reports as live, in the finished order", () => {
     const nav = shell("/", {
       showPayments: true,
@@ -116,6 +131,17 @@ describe("connected routes", () => {
       </MemoryRouter>,
     );
   }
+
+  it("exposes the section switch only for authorized workspaces with both sources", () => {
+    const pages = {inventory:<p>Catalog</p>, media:<p>Library</p>};
+    routes("/media",pages);
+    expect(screen.queryByRole("navigation",{name:"Resource sections"})).toBeNull();
+    cleanup();
+    routes("/media",{...pages,canSwitchResources:true});
+    const nav=within(screen.getByRole("navigation",{name:"Resource sections"}));
+    expect(nav.getByRole("link",{name:"Equipment & inventory"})).toHaveAttribute("href","/services/resources");
+    expect(nav.getByRole("link",{name:"Media library",current:"page"})).toHaveAttribute("href","/media");
+  });
 
   it("opens the live composer from the demo composer's path", async () => {
     routes("/booking-journey", { journey: <h1>Live composer</h1> });

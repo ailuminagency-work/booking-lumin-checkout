@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { getTenant } from "../data/api";
 import { usePortal } from "./PortalProvider";
@@ -39,7 +39,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/workers", label: "Workforce", glyph: "workforce", demo: true, group: "Business" },
   { to: "/booking-journey", label: "Booking Journey", glyph: "journey", demo: true, group: "Business" },
   { to: "/calendar/availability", label: "Availability", glyph: "calendar", demo: true, group: "Business" },
-  { to: "/media", label: "Media", glyph: "media", demo: true, group: "Business" },
   { to: "/payments", label: "Payments", glyph: "payments", demo: true, group: "Management" },
   { to: "/documents", label: "Documents", glyph: "documents", demo: true, group: "Management" },
   { to: "/communications", label: "Communications", glyph: "communications", demo: true, group: "Management" },
@@ -78,7 +77,10 @@ const CONNECTED_TARGETS: Readonly<Record<string, string>> = { "/integrations": "
  * screen at /settings/availability; whenever the Availability item is shown, it is the current item there, as at its
  * own address.
  */
-const CONNECTED_ALIASES: Readonly<Record<string, string>> = { "/settings/availability": "/calendar/availability" };
+const CONNECTED_ALIASES: Readonly<Record<string, string>> = {
+  "/settings/availability": "/calendar/availability",
+  "/settings/payments": "/payments",
+};
 
 /** The one current sidebar item: the longest destination that contains the current path. */
 function currentDestination(path: string, items: ReadonlyArray<{ target: string; end: boolean }>) {
@@ -110,8 +112,36 @@ export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false
   }
   const toggle = useRef<HTMLButtonElement>(null);
   const masthead = useRef<HTMLElement>(null);
-  const path = useLocation().pathname;
-  useEffect(() => { setNavOpen(false); }, [path]);
+  const main = useRef<HTMLElement>(null);
+  const frame = useRef<number | null>(null);
+  const location = useLocation();
+  const path = location.pathname;
+  const previous = useRef({ location, tenantName, roleLabel, mode, showNavigation });
+  function cancelFocus() {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+  }
+  function scheduleFocus(focus: () => void) {
+    cancelFocus();
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      focus();
+    });
+  }
+  useLayoutEffect(() => cancelFocus, []);
+  useLayoutEffect(() => {
+    const old = previous.current;
+    previous.current = { location, tenantName, roleLabel, mode, showNavigation };
+    const changed = old.tenantName !== tenantName || old.roleLabel !== roleLabel ||
+      old.mode !== mode || old.showNavigation !== showNavigation;
+    if (changed) cancelFocus();
+    // History changes can bypass the drawer links. Only an open drawer
+    // needs focus moved away from controls that are about to disappear.
+    if (navOpen && (changed || old.location !== location)) {
+      setNavOpen(false);
+      scheduleFocus(() => main.current?.focus({ preventScroll: true }));
+    }
+  }, [location, tenantName, roleLabel, mode, showNavigation, navOpen]);
   useEffect(() => {
     if (!showNavigation || navOpen) return;
     const active = masthead.current?.querySelector<HTMLElement>('[aria-current="page"]');
@@ -126,7 +156,10 @@ export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false
   useEffect(() => {
     if (!navOpen) return;
     function dismissOutside(event: Event) {
-      if (event.target instanceof Node && !masthead.current?.contains(event.target)) setNavOpen(false);
+      if (event.target instanceof Node && !masthead.current?.contains(event.target)) {
+        cancelFocus();
+        setNavOpen(false);
+      }
     }
     document.addEventListener("pointerdown", dismissOutside);
     document.addEventListener("focusin", dismissOutside);
@@ -141,37 +174,45 @@ export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false
   // its gate gives it, as the capability-gated sidebar has always shown it.
   const gatedItems = visibleNavigation(mode, connectedCapabilities, showPayments);
   const gated = new Set(mode === "connected" ? gatedItems.map(item => item.to) : []);
+  const hasMedia = mode === "demo" || connectedDestinations.includes("/media");
+  const mediaOnly = mode === "connected" && hasMedia && !gated.has("/services/resources")
+    && !connectedDestinations.includes("/services/resources");
   const items = NAV_ITEMS
     .filter(item => mode === "demo" || !item.demo || (showPayments && item.to === "/payments")
+      || (mediaOnly && item.to === "/services/resources")
       || connectedDestinations.includes(item.to) || gated.has(item.to))
     .map(item => {
+      if (mediaOnly && item.to === "/services/resources") return { ...item, end: true, target: "/media" };
       const viaGate = gated.has(item.to);
       const shown = item;
       const target = mode !== "connected" ? item.to : viaGate ? item.to : CONNECTED_TARGETS[item.to] ?? item.to;
       return { ...shown, end: shown.end ?? false, target };
     });
   const screen = path.replace(/\/+$/, "") || "/";
-  const alias = mode === "connected" ? CONNECTED_ALIASES[screen] : undefined;
+  const alias = screen === "/media" && hasMedia && !mediaOnly ? "/services/resources"
+    : mode === "connected" ? CONNECTED_ALIASES[screen] : undefined;
   const current = currentDestination(alias !== undefined && items.some(item => item.target === alias) ? alias : screen, items);
   function closeNavigation() {
+    cancelFocus();
     setNavOpen(false);
     if (navOpen) toggle.current?.focus();
     else {
       setHoverDismissed(true);
-      document.getElementById('main-content')?.focus({ preventScroll: true });
+      main.current?.focus({ preventScroll: true });
     }
   }
   function navigateFromDrawer() {
     if (!navOpen) return;
     setNavOpen(false);
-    requestAnimationFrame(() => {
-      document.getElementById('main-content')?.focus({ preventScroll: true });
+    scheduleFocus(() => {
+      main.current?.focus({ preventScroll: true });
       if (window.scrollY) window.scrollTo({ top: 0, behavior: 'instant' });
     });
   }
   function toggleNavigation() {
+    cancelFocus();
     setNavOpen(!navOpen);
-    if (!navOpen) requestAnimationFrame(() => {
+    if (!navOpen) scheduleFocus(() => {
       if (toggle.current?.getAttribute("aria-expanded") === "true") {
         const nav = masthead.current;
         const active = nav?.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
@@ -182,7 +223,8 @@ export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false
   return <div className={showNavigation ? "booking-studio" : "booking-studio portal-entry"}>
     <a className="skip-link" href="#main-content" onClick={event => {
       event.preventDefault();
-      document.getElementById('main-content')?.focus();
+      cancelFocus();
+      main.current?.focus();
     }}>Skip to content</a>
     <div className="portal-frame" data-pinned={pinned}>
       {showNavigation && <header ref={masthead} className="portal-masthead"
@@ -218,7 +260,7 @@ export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false
           <span className="portal-account-label"><strong title={tenantName}>{tenantName}</strong><small>{roleLabel ?? "Signed out"}</small></span>
         </div>
       </header>}
-      <main id="main-content" className="content" tabIndex={-1} data-route={path}>
+      <main ref={main} id="main-content" className="content" tabIndex={-1} data-route={path}>
         {showNavigation && !(mode === "connected" && sessionBar) && <div className="workspace-context">
           <span className="workspace-mode">{mode === "demo" ? "Demo" : "Connected workspace"}</span>
           {mode === "demo" && <p className="workspace-notice" role="note">Demo workspace  -  sample data stays in this app and is not synchronized.</p>}

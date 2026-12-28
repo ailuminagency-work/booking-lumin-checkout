@@ -1,7 +1,9 @@
+import {randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod';
 import {
   CalendarCheck,CalendarDate,OwnerCalendar,SaveOwnerCalendar,calendarMatches,
+  isTourDateClosure,savedCalendarRevision,tourDateClosures,tourDateLimits,
   type CalendarProof,type CalendarSchedule,type InventoryService,
 } from '@lumin/contracts';
 import {checkCalendarAllocation} from './calendar-allocation';
@@ -28,9 +30,12 @@ async function snapshot(
 ):Promise<OwnerCalendar>{
   const input=args.safeParse([actor,tenant,date,days]);
   if(!input.success)throw new FlowError('INVALID_REQUEST');
+  // The final schedule receipt binds the original key and the whole date
+  // request. Intermediate closure receipts have already advanced the revision.
+  const rpc=write?.action==='schedule'&&write.tourDates?{...write,revision:savedCalendarRevision(write)-1}:write;
   const result=await client.query(
     'select public.owner_calendar($1::uuid,$2::uuid,$3::date,$4::integer,$5::jsonb,$6::jsonb) as state',
-    [...input.data,write?JSON.stringify(write):null,proof?JSON.stringify(proof):null]);
+    [...input.data,rpc?JSON.stringify(rpc):null,proof?JSON.stringify(proof):null]);
   const raw=result.rows[0]?.state;
   if(result.rows.length!==1||!raw)throw new FlowError('INTERNAL_ERROR');
   const tenantId=input.data[1];
@@ -80,7 +85,38 @@ export function createOwnerCalendarApi(pool:Pool):OwnerCalendarApi{
     write:async(actor,tenant,input,date,days)=>{
       const request=SaveOwnerCalendar.safeParse(input);
       if(!request.success)throw new FlowError('INVALID_REQUEST');
-      return transaction(c=>snapshot(c,actor,tenant,date,days,request.data,null));
+      return transaction(async c=>{
+        const body=request.data;
+        const apply=(change:SaveOwnerCalendar)=>snapshot(c,actor,tenant,date,days,change,null);
+        if(body.action==='remove'){
+          const current=await readCalendarSnapshot(c,actor,tenant,date,days);
+          if(current.blocks.some(b=>b.id===body.blockId&&isTourDateClosure(b)))throw new FlowError('INVALID_REQUEST');
+        }
+        if(body.action!=='schedule'||!body.tourDates)return apply(body);
+        const current=await readCalendarSnapshot(c,actor,tenant,date,days);
+        // On retry, ask SQL to verify the actor and the original request hash.
+        if(current.lastMutationId===body.idempotencyKey&&calendarMatches(current,body))return apply(body);
+        if(current.revision!==body.revision||current.inventory.revision!==body.inventoryRevision||
+           current.timezone!==body.timezone)throw new FlowError('CONFLICT');
+        const target=body.schedule.targetId!,{previous,next}=body.tourDates;
+        const service=current.inventory.services.find(s=>s.id===target);
+        if(!service||next&&service.mode!=='SCHEDULED_CAPACITY'&&service.mode!=='EXCLUSIVE_RESOURCE_SLOT')
+          throw new FlowError('INVALID_REQUEST');
+        const prior=tourDateLimits(current.blocks,target);
+        if(prior.length!==(previous?.length??0)||prior.some((b,i)=>b.id!==previous?.[i]))throw new FlowError('CONFLICT');
+        if(next){
+          const clock=new Intl.DateTimeFormat('en-GB',{timeZone:current.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+          if([next.start,next.end].some(t=>clock.format(Date.parse(t))!=='00:00')||
+            Date.parse(next.end)-Date.parse(next.start)<service.durationMinutes*60000)throw new FlowError('INVALID_REQUEST');
+        }
+        // Every change uses the existing membership, commitment, audit and
+        // readback checks. A conflict on either side rolls back the full edit.
+        let revision=body.revision;
+        const step=()=>({revision:revision++,inventoryRevision:body.inventoryRevision,timezone:body.timezone,idempotencyKey:randomUUID()});
+        for(const blockId of previous??[])await apply({...step(),action:'remove',blockId});
+        if(next)for(const block of tourDateClosures(target,next))await apply({...step(),action:'block',block});
+        return apply(body);
+      });
     },
     check:async(actor,tenant,input)=>{
       const request=CalendarCheck.safeParse(input);

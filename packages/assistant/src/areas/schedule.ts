@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {
-  BusinessTimezone,CalendarBlock,CalendarDate,CalendarSchedule,
+  BusinessTimezone,CalendarBlock,CalendarDate,CalendarSchedule,isTourDateClosure,tourDateLimits,
   type CalendarEvent,type CalendarProof,type InventoryResource,type InventoryService,type OperationBooking,type OwnerCalendar,
 } from '@lumin/contracts';
 import {describeChanges,same,touched,type Description} from '../changes';
@@ -389,9 +389,18 @@ function periodText(from:string,to:string,zone:string):string{
     :(first===end?'':dateLabel(end)+', ')+time(to));
 }
 const blockText=(block:Pick<Block,'start'|'end'>,zone:string)=>periodText(toLocal(block.start,zone),toLocal(block.end,zone),zone);
+const packageDatesHelp='To change package dates, open the service, choose Scheduling and edit Limit package dates.';
+function packageDates(calendar:OwnerCalendar,serviceId:string){
+  const [before,after]=tourDateLimits(calendar.blocks,serviceId);
+  if(!before&&!after)return null;
+  if(!before||!after)return packageDatesHelp;
+  return dateLabel(localDate(before.end,calendar.timezone))+' through '+
+    dateLabel(localDate(Date.parse(after.start)-1,calendar.timezone))+'. '+packageDatesHelp;
+}
 /** `"Team trip" for "Our team" (Mon, Dec 28, 2026, all day) and 2 more`. */
 const entries=(calendar:OwnerCalendar,blocks:readonly CalendarBlock[])=>joined([...blocks.slice(0,3).map(block=>quoted(block.label)+
-  (block.scope==='business'?'':' for '+nameOf(calendar,block))+' ('+blockText(block,calendar.timezone)+')'),...(blocks.length>3?[(blocks.length-3)+' more']:[])]);
+  (block.scope==='business'?'':' for '+nameOf(calendar,block))+' ('+
+  (isTourDateClosure(block)?packageDates(calendar,block.targetId!):blockText(block,calendar.timezone))+')'),...(blocks.length>3?[(blocks.length-3)+' more']:[])]);
 const blockRows=(kind:Block['kind'],period:string,label:string):Description=>[[BLOCKED[kind],period],['Shown in your calendar as',label]];
 
 const BlockCommand=z.strictObject({
@@ -481,8 +490,11 @@ const removeBlock=defineKind<z.output<typeof UnblockCommand>,Json>({
     return {target:{id:command.blockId,name:quoted(block.label)+' for '+nameOf(calendar,block)},
       changes:describeChanges(blockRows(block.kind,blockText(block,calendar.timezone),block.label),null)};
   },
-  refusal:async(view,command)=>(await view.calendar()).blocks.some(block=>block.id===command.blockId)?null
-    :'This closure or maintenance does not exist any more, or a proposal that waits already removes it.',
+  async refusal(view,command){
+    const block=(await view.calendar()).blocks.find(item=>item.id===command.blockId);
+    if(!block)return 'This closure or maintenance does not exist any more, or a proposal that waits already removes it.';
+    return isTourDateClosure(block)?packageDatesHelp:null;
+  },
   project:{calendar:(value,command)=>({...value,blocks:value.blocks.filter(block=>block.id!==command.blockId)})},
   async apply({port,view,command,key}){
     const calendar=await view.calendar(),block=calendar.blocks.find(item=>item.id===command.blockId)!;
@@ -969,6 +981,7 @@ function datesFrom(planned:OwnerCalendar,target:Target,dates:Record<string,strin
     }) as [string,string];
     const closed=blocks.find(block=>block.start<=opens&&block.end>=closes&&
       (block.scope==='business'||block.scope===target.scope&&block.targetId===target.targetId));
+    if(closed&&isTourDateClosure(closed))throw new CannotPropose(packageDatesHelp);
     if(closed)throw new CannotPropose(dateLabel(date)+' is closed because of '+quoted(closed.label)+', so special hours would do nothing. '+
       'Remove that closure first with propose_reopening.');
     if(!open||open.startMinute>=hours.endMinute||open.endMinute<=hours.startMinute)
@@ -1424,6 +1437,7 @@ const proposeReopening=defineTool({
     const blocks=ids.map(wanted=>[...real.blocks,...planned.blocks].find(block=>block.id===wanted)??(()=>{
       throw new CannotPropose('There is no closure or maintenance with the id '+wanted+'. Look it up with get_schedule.');
     })());
+    if(blocks.some(isTourDateClosure))throw new CannotPropose(packageDatesHelp);
     const others=alsoClosed(planned,blocks).filter(other=>!ids.includes(other.id));
     return {kind:'proposal',draft:{
       area:'schedule',risk:'medium',steps:ids.map(blockId=>({kind:'calendar.unblock',command:{blockId}})),
@@ -1467,6 +1481,8 @@ function agenda(calendar:OwnerCalendar,target:Target|null):object[]{
   return [...jobs,...closed].sort((a,b)=>Date.parse(a.start)-Date.parse(b.start)).map(({row})=>row);
 }
 function closureRow(calendar:OwnerCalendar,block:CalendarBlock){
+  if(isTourDateClosure(block))return {what:'package date limit',for:serviceIn(calendar,block)?.name??'service',
+    package_dates:packageDates(calendar,block.targetId!)};
   const unit=unitIn(calendar,block);
   return {id:block.id,what:block.kind,for:unit?told(calendar,unit).name:serviceIn(calendar,block)?.name??'whole business',
     from:toLocal(block.start,calendar.timezone),to:toLocal(block.end,calendar.timezone),label:block.label};
@@ -1512,12 +1528,13 @@ const getSchedule=defineTool({
     }
     const list=pageOf((service?[service]:services.filter(item=>item.mode!=='RESERVATION_GROUP')).map(item=>{
       const policy=scheduleOf(calendar,theService(item))?.policy,problems=unbookable(calendar,item);
-      return {id:item.id,name:item.name,...(policy?{...hoursRow(calendar,theService(item)),rules:rulesRow(item,policy)}:{}),
+      const dates=packageDates(calendar,item.id);
+      return {id:item.id,name:item.name,...(dates?{package_dates:dates}:{}),...(policy?{...hoursRow(calendar,theService(item)),rules:rulesRow(item,policy)}:{}),
         ...(problems.length?{cannot_be_booked:problems.join(' ')}:{})};
     }),{cursor:input.cursor,characters:11000});
     const unitRow=(item:InventoryResource)=>({id:item.id,name:told(calendar,item).name,...hoursRow(calendar,theUnit(item))});
     const own=pageOf(resources.filter(item=>scheduleOf(calendar,theUnit(item))&&(!service||serves(service,item))).map(unitRow),{size:20,characters:4000});
-    const closures=pageOf(calendar.blocks.filter(block=>Date.parse(block.end)>Date.parse(calendar.now)&&matters(calendar,block,target))
+    const closures=pageOf(calendar.blocks.filter(block=>!isTourDateClosure(block)&&Date.parse(block.end)>Date.parse(calendar.now)&&matters(calendar,block,target))
       .sort((a,b)=>a.start.localeCompare(b.start)).map(block=>closureRow(calendar,block)),{size:40,characters:4000});
     return {kind:'result',data:{time_zone:calendar.timezone,
       business:scheduleOf(calendar,BUSINESS)?hoursRow(calendar,BUSINESS):'No opening hours yet, so nothing can be booked.',

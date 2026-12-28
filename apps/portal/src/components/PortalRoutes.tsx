@@ -40,11 +40,19 @@ function RouteWait() {
   </>;
 }
 
-export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, analytics, operator, services, inventory, embed, workers, settings, dashboard, connectedIntegrations, media }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; analytics?: ReactNode; operator?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean; media?: ReactNode }) {
+export function PortalRoutes({ mode, operations, calendar, journey, bookings, bookingDetail, payments, analytics, operator, services, inventory, embed, workers, settings, dashboard, connectedIntegrations, media, canSwitchResources = false }: { mode: "demo" | "connected"; operations?: ReactNode; calendar?: ReactNode; journey?: ReactNode; bookings?: ReactNode; bookingDetail?: ReactNode; payments?: ReactNode; analytics?: ReactNode; operator?: ReactNode; services?: ReactNode; inventory?: ReactNode; embed?: ReactNode; workers?: ReactNode; settings?: ReactNode; dashboard?:ReactNode; connectedIntegrations?:boolean; media?: ReactNode; canSwitchResources?: boolean }) {
   const demo = mode === "demo";
   const location=useLocation();
   const page = (title: string, content: ReactNode) => demo ? content : <UnavailablePage title={title} />;
-  return <Suspense fallback={<RouteWait key={location.pathname} />}><Routes>
+  const current = location.pathname.replace(/\/+$/, "");
+  const resourceSection = current === "/services/resources" || current.startsWith("/services/resources/");
+  const switchResources = (demo || Boolean(canSwitchResources && inventory && media)) && (resourceSection || current === "/media");
+  return <Suspense fallback={<RouteWait key={location.pathname} />}>
+    {switchResources && <nav className="resource-sections" aria-label="Resource sections">
+      <Link aria-current={resourceSection ? "page" : undefined} to="/services/resources">Equipment &amp; inventory</Link>
+      <Link aria-current={current === "/media" ? "page" : undefined} to="/media">Media library</Link>
+    </nav>}
+    <Routes>
     <Route index element={demo ? <DashboardPage /> : dashboard ?? <section><h1>Dashboard</h1><p>Use Bookings to review bookings and requests or Services to manage the connected simple-service catalog. Dashboard metrics are not available yet.</p><p><Link to="/bookings">View bookings</Link> · <Link to="/services">View services</Link></p></section>} />
     <Route path="bookings" element={demo ? <BookingsPage /> : operations ?? bookings} />
     {operations&&<Route path="bookings/legacy" element={bookings}/>}
@@ -79,10 +87,10 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="pricing/*" element={demo ? <Navigate replace to="/services/new" /> : <UnavailablePage title="Pricing" />} />
     <Route path="invoices/*" element={<UnavailablePage title="Invoices"><Link to="/documents">Go to documents</Link></UnavailablePage>} />
     <Route path="embed" element={demo ? <CheckoutConfigPage /> : embed ?? <UnavailablePage title="Embed Builder" />} />
-    <Route path="embed/legacy" element={<Navigate replace to={{pathname:"/embed",search:location.search,hash:location.hash}} />} />
+    <Route path="embed/legacy" element={<Navigate replace to={{pathname:"/embed",search:location.search||(demo?'':'?view=legacy'),hash:location.hash}} />} />
     <Route path="embed/*" element={<UnavailablePage title="Embed Builder" />} />
     <Route path="media" element={demo?<MediaLibraryPage/>:media??<UnavailablePage title="Media library"><p>Connected file storage, uploads and asset usage are not supported by the current runtime contract.</p></UnavailablePage>} />
-    <Route path="integrations" element={!demo&&connectedIntegrations?<Navigate replace to="/settings/integrations"/>:page("Integrations", <IntegrationsPage />)} />
+    <Route path="integrations" element={!demo&&connectedIntegrations?<Navigate replace to={{pathname:"/settings/integrations",search:location.search,hash:location.hash}}/>:page("Integrations", <IntegrationsPage />)} />
     <Route path="integrations/*" element={<UnavailablePage title="Integrations" />} />
     <Route path="settings" element={demo?<SettingsPage />:settings??<UnavailablePage title="Settings" />} />
     <Route path="settings/business" element={demo?<SettingsPage />:settings??<UnavailablePage title="Business settings" />} />

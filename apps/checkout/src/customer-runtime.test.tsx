@@ -55,6 +55,19 @@ afterEach(()=>{
   transport.mockReset();
 });
 
+it('renders the installed service photo and saved site style without sending display choices to booking',async()=>{
+  transport.mockResolvedValueOnce(ok(make('CONFIGURE')));
+  const cover={src:'data:image/webp;base64,QUJD',alt:'Service cover'};
+  await act(async()=>{dispose=mountBooking(target,website.siteId,{calendar:'month',photos:[cover]});});
+  expect(el<HTMLImageElement>('.journey-photos img').getAttribute('src')).toBe(cover.src);
+  expect(el('.journey-photos img').getAttribute('alt')).toBe(cover.alt);
+  expect(el('.adapted-journey').style.getPropertyValue('--site-primary')).toBe(website.profile.primary);
+  expect(el('.adapted-journey').dataset.version).toBe(website.versionId);
+  expect(body(0).siteId).toBe(website.siteId);
+  expect(JSON.stringify(body(0))).not.toContain(cover.src);
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+
 it('shows pickup, return and resource instructions without changing the offered slot',()=>{
   const steps=([
     ['pickup_time','Collect at the counter'],['return_time','Drop off by closing'],
@@ -280,6 +293,16 @@ it('keeps a recoverable state when the Stripe SDK is unavailable and rechecks be
 });
 
 const paypal={customer,processor:'paypal_sandbox'};
+it.each([
+  make('REVIEW',paypal),make('REVIEW',stripeReview),make('CONFIGURE',{website:{...website,versionId:uuid(30)}}),
+])('refuses another provider or another version on the simulation-only test website %#',async state=>{
+  transport.mockResolvedValueOnce(ok(state));
+  await act(async()=>{dispose=mountBooking(target,website.siteId,undefined,website.versionId);});
+  expect(target.shadowRoot!.textContent).toContain('Booking status unavailable');
+  expect(el('[data-phase]')).toBeNull();
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(body(0).command.action).toBe('status');
+});
 const approvalUrl='https://www.sandbox.paypal.com/checkoutnow?token=ABCDEFGHIJKLMNOPQ';
 
 it('opens a verified PayPal approval separately and captures only on a second explicit click',async()=>{

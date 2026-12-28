@@ -126,7 +126,7 @@ function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerifie
         <Link to="/settings/business-type">Business type &amp; template</Link>
         <Link to="/settings/availability">Service availability</Link>
         <Link to="/settings/integrations">Review integrations</Link>
-        {paymentsAvailable&&<Link to="/payments">Open payments</Link>}
+        {paymentsAvailable&&!service&&<Link to="/payments">Open payments</Link>}
         {providers.error?.kind==='unsupported'&&<Link to="/settings/notifications">Notification planning</Link>}
         <Link to="/settings/support">Help with a booking</Link>
       </div>:<ConnectedIntegrationsOverview providers={providers.value} busy={providers.busy}

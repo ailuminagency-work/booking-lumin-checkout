@@ -5,7 +5,7 @@ import {PaidSimplePublisher} from './PaidSimplePublisher';
 import {V5Studio} from './V5Studio';
 import type {RuntimeClient} from '@lumin/runtime-client';
 
-type Props = ComponentProps<typeof PaidSimplePublisher> & {mediaEnabled?:boolean};
+type Props = ComponentProps<typeof PaidSimplePublisher> & {mediaEnabled?:boolean;inventoryEnabled?:boolean;journeyEnabled?:boolean};
 type Profile = 'checking' | 'other' | 'detailing' | 'unavailable';
 
 function detailingClient(client: Props['client']): client is Props['client'] & DetailingBookingFormClient {
@@ -43,6 +43,7 @@ export function ConnectedOwnerBookingForm(props: Props) {
   const editor = profile==='other'?<PaidSimplePublisher {...props} guided/>:
     profile==='detailing'&&detailingClient(client)?<ConnectedDetailingBookingForm client={client} tenantId={tenantId}/>:null;
   if(editor)return <V5Studio key={tenantId+':'+currentAuth} initial={profile==='detailing'?'detailing':'guided'}
+    inventoryEnabled={props.inventoryEnabled} journeyEnabled={props.journeyEnabled}
     client={client as RuntimeClient} tenantId={tenantId} mediaEnabled={props.mediaEnabled}>{editor}</V5Studio>;
   return <section aria-label="Booking Form status">
     <h1>Booking Form</h1>

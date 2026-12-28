@@ -29,7 +29,7 @@ const click=(name:string)=>fireEvent.click(button(name));
 const fill=(value:string)=>fireEvent.change(label(),{target:{value}});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
-async function start(role='BUSINESS_OWNER',notes=false,initial:JourneyDocument|null=null){
+async function start(role='BUSINESS_OWNER',notes=false,initial:JourneyDocument|null=null,entry='/embed?service='+serviceId){
   let snapshot:OwnerJourney={tenantId:tenant,serviceId,timezone:'UTC',inventoryRevision:4,calendarRevision:7,revision:0,
     checkoutOrigin:origin,lastMutationId:null,draft:initial,versions:[],activeVersionId:null,installationId:null,
     issues:initial?inspectJourney(calendar,initial):[],publishedIssues:[]};
@@ -78,11 +78,19 @@ async function start(role='BUSINESS_OWNER',notes=false,initial:JourneyDocument|n
       close:{configurable:true,value:function(this:HTMLDialogElement){this.removeAttribute('open');}},
     });
   }
-  render(<MemoryRouter initialEntries={['/embed?service='+serviceId+(notes?'&notes=1':'')]}>
+  render(<MemoryRouter initialEntries={[entry+(notes?'&notes=1':'')]}>
     <OwnerJourneyPage client={client.settings} tenantId={tenant} role={role} edits={new Map()}/>
   </MemoryRouter>);
   return {trace,writes,read:()=>snapshot,fail:(status:typeof fault)=>{fault=status;}};
 }
+
+it('opens arrangement proposals first on the composer entry without changing the saved journey',async()=>{
+  const {writes}=await start('BUSINESS_OWNER',false,null,'/booking-journey?view=arrange&service='+serviceId);
+  expect(await screen.findByRole('heading',{name:'How should customers book?'})).toBeVisible();
+  click('Edit manually in journey map');
+  expect(await screen.findByRole('region',{name:'Journey canvas'})).toBeVisible();
+  expect(writes).toHaveLength(0);
+});
 
 it('saves a conditional draft, requires review before publication, and restores an immutable version through readback',async()=>{
   const {trace,writes,read}=await start();

@@ -14,24 +14,40 @@ const suggestion=z.strictObject({
   layouts:z.array(z.enum(['single','guided','compact'])).min(1).max(3),
 });
 
-function options(text:string,scope:ArrangementScope,base?:JourneyArrangement){
+/** Shared by the map and assistant. A request may start with a choice only
+ * when it is the first real input of this offering's validated path. */
+export function arrangementOptions(service:InventoryService,document:JourneyDocument,text:string,base=document.arrangement){
+  const doc=JourneyDocument.safeParse(document);
+  if(!doc.success)throw Error('Check labels and conditions in the journey map before arranging.');
+  const [issue]=journeyStructureIssues(service,doc.data);
+  if(issue)throw Error(issue);
   const input=text.trim().toLowerCase();
   if(!input||input.length>800||/[<>{}]/.test(input))throw Error('Describe the booking steps in plain text, up to 800 characters.');
-  const {steps}=scope.document;
+  const {steps}=doc.data;
   const hasExtras=steps.some(s=>s.kind==='addons'&&!s.required);
   const hide=/\b(no|without|hide|remove|exclude|skip|omit|drop|don’t want|don't want) (optional |the |any )?(add[ -]?ons?|extras?|upgrades?)\b/.test(input);
   const include=!hide&&/\b(with|include|add|show|offer|keep|restore) (optional |the |an? |service )*(add[ -]?ons?|extras?|upgrades?)\b/.test(input);
+  const dateFirst=/\b(calendar|dates?|date and time|date & time|availability|schedule)[ -](goes? |comes? |at the )?(first|up front)\b|\bstart (with|at) (the |a )?(calendar|date|availability)\b/.test(input);
+  const packageFirst=/\bpackages?[ -](goes? |comes? |at the )?(first|up front)\b|\bstart (with|at) (the |a )?package\b/.test(input);
   const single=/\b(one|single|1)[ -](card|screen|page|step|form)\b|all[ -]in[ -]one|everything together/.test(input);
-  const guided=/\bguided\b|step[ -]by[ -]step|multiple (steps|screens)|multi[ -]?step/.test(input);
   const compact=/\b(two|2) (parts?|steps?|screens?)\b|compact/.test(input);
+  const guided=/\bguided\b|step[ -]by[ -]step|multiple (steps|screens)|multi[ -]?step/.test(input)
+    ||(!single&&!compact&&(dateFirst||packageFirst||/\bsimple (booking|journey|flow)\b/.test(input)));
   const checkout=/\b(split|separate) (the )?(checkout|payment)|(?:checkout|payment).{0,20}(own|separate) (step|screen)/.test(input);
   const separate=/\b(split|separate) (the |custom )*questions/.test(input);
   const together=/\b(combine|group|merge|keep|put) (the |custom )*questions (with|and|in|together)/.test(input);
   if(/pre[ -]?select|website|external|skip (the )?(package|service)/.test(input))
     throw Error('This journey has no verified website selection. Keep the service in the booking flow.');
-  if(/(calendar|dates?|time|schedule|payment|checkout|contact|details|questions?|add[ -]?ons?) (goes? |comes? |at the )?(first|before|up front)|start (with|at) (the )?(calendar|date|time|payment|contact)|reorder|\bmove\b/.test(input))
+  if(/\b(inquiry|enquiry|lead|quote request)\b/.test(input))
+    throw Error('This booking journey requires a reservation and checkout. An inquiry alone cannot confirm a booking.');
+  const first=steps.find(s=>s.kind!=='service'&&!(s.kind==='addons'&&!s.required&&(hide||(!include&&base?.hideAddons))));
+  if(dateFirst&&first?.kind!=='date'&&first?.kind!=='availability')
+    throw Error('This service needs a selection before scheduling. Keep it first or edit the offering in Services.');
+  if(packageFirst&&first?.kind!=='package')throw Error('This service has no opening package choice. Select a package service in Services first.');
+  if(/\b(payment|checkout|contact|details|questions?|add[ -]?ons?)[ -](goes? |comes? |at the )?(first|before|up front)|\b(calendar|dates?|time|schedule|package) before\b|start (with|at) (the )?(time|payment|contact)|reorder|\bmove\b/.test(input)
+    ||(!dateFirst&&/\btime[ -](goes? |comes? |at the )?(first|up front)\b/.test(input)))
     throw Error('The service fixes the order of required steps. Use the map to move custom questions and notes before review.');
-  if(/\b(inquiry|enquiry|lead|discount|coupon|promotion|deposit|tax|price|charge|refund|publish|confirm now|bypass|waiver|ignore|guarantee|free|pay later|pay offline|no online|quote request|pay on|pay in person|cash)\b/.test(input)
+  if(/\b(discount|coupon|promotion|deposit|tax|price|charge|refund|publish|confirm now|bypass|waiver|ignore|guarantee|free|pay later|pay offline|no online|pay on|pay in person|cash)\b/.test(input)
     ||/\b(skip|remove|hide|omit|disable|drop|without|exclude|no)\b(?! (optional |the |any )?(add[ -]?ons?|extras?|upgrades?)\b)/.test(input))
     throw Error('This tool only groups existing components. Prices, outcomes and required steps stay under the service rules.');
   if(include&&!hasExtras)throw Error('This service has no optional add-ons in its journey. Configure them in Services first.');
@@ -57,13 +73,9 @@ function options(text:string,scope:ArrangementScope,base?:JourneyArrangement){
 // A provider may rank eligible groupings only. The entire patch is constructed
 // here from trusted instances. No provider gets a save or publication callback.
 export function arrangementRequest(scope:ArrangementScope,text:string,previous=scope.document.arrangement){
-  const doc=JourneyDocument.safeParse(scope.document);
-  if(!doc.success)throw Error('Check labels and conditions in the journey map before arranging.');
-  const [issue]=journeyStructureIssues(scope.service,doc.data);
-  if(issue)throw Error(issue);
+  const choices=arrangementOptions(scope.service,scope.document,text,previous);
   const key=stamp(scope);
-  const choices=options(text,scope,previous);
-  const {serviceId,steps}=doc.data;
+  const {serviceId,steps}=scope.document;
   const context={requestId:crypto.randomUUID(),serviceId,revision:scope.revision,
     components:steps.map(({id,kind,required})=>({id,kind,required})),layouts:choices.map(a=>a.layout)};
   function resolve(value:unknown,current:ArrangementScope){

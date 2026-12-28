@@ -20,6 +20,9 @@ export function useAssistantAccess(assistant:AssistantClient|undefined,tenant:st
     return ()=>request.abort();
   },[scope,reload]);
   const active=result?.scope===scope?result:undefined;
-  return {loading:!!assistant&&!!tenant&&revision!==undefined&&!active,available:!!active&&active.error?.kind!=='off',
-    data:active?.data,error:active?.error,refresh:()=>{if(current.current===scope)setReload({});}};
+  // A failed dependency check is not evidence of access. The menu, chat and
+  // payment shortcuts all need the same current owner and business.
+  const data=active?.data?.role==='BUSINESS_OWNER'&&active.data.tenantId===tenant.toLowerCase()?active.data:undefined;
+  return {loading:!!assistant&&!!tenant&&revision!==undefined&&!active,available:!!data,
+    data,error:active?.error,refresh:()=>{if(current.current===scope)setReload({});}};
 }

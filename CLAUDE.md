@@ -1,0 +1,1 @@
+Read [AGENTS.md](AGENTS.md) and [FRONTEND_CONTRACT.md](FRONTEND_CONTRACT.md) before changing Booking Lumin. Verify the current Git revision, component registry and operation owner in this checkout. Preserve any unpublished local work.

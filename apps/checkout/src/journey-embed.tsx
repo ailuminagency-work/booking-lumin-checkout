@@ -43,7 +43,8 @@ class PreviewBoundary extends Component<{children: ReactNode; retry: () => void}
   }
 }
 
-function Reader({siteId, api, retry,appearance}: {siteId:string; api:string; retry:()=>void; appearance:JourneyAppearance}) {
+type PreviewProps={siteId:string;appearance:JourneyAppearance;onVerified?:(versionId:string)=>void};
+function Reader({siteId, api, retry,appearance,onVerified}:PreviewProps & {api:string; retry:()=>void}) {
   const [session, setSession] = useState<WebsiteSession | 'failed'>();
   const [variant, change] = useState<SiteVariant>('READY');
   useEffect(() => {
@@ -72,19 +73,22 @@ function Reader({siteId, api, retry,appearance}: {siteId:string; api:string; ret
       controller.abort();
     };
   }, [api, siteId]);
+  useEffect(()=>{
+    if(session&&session!=='failed')onVerified?.(session.versionId);
+  },[session,onVerified]);
   if (session === 'failed') return <Notice retry={retry}/>;
   if (!session) return <div className="journey-start" role="status">Checking the staging preview…</div>;
   return <AdaptedJourney appearance={appearance} contract={session.contract} versionId={session.versionId} profile={session.profile}
     variant={variant} onVariantChange={change}/>;
 }
 
-function Installation({siteId,appearance}: {siteId:string; appearance:JourneyAppearance}) {
+function Installation(props:PreviewProps) {
   const [attempt, next] = useState(0);
   const api = previewOrigin();
   if (!api) return <Notice/>;
   const retry = () => next(n => n + 1);
   return <PreviewBoundary key={attempt} retry={retry}>
-    <Reader appearance={appearance} siteId={siteId} api={api} retry={retry}/>
+    <Reader {...props} api={api} retry={retry}/>
   </PreviewBoundary>;
 }
 
@@ -108,19 +112,19 @@ function attach(target: HTMLElement, content: ReactNode): () => void {
   return dispose;
 }
 
-export function mount(target: HTMLElement, siteId: string, appearance?:unknown): () => void {
-  return attach(target, <Installation siteId={siteId} appearance={readAppearance(appearance)}/>);
+export function mount(target: HTMLElement, siteId: string, appearance?:unknown, onVerified?:PreviewProps['onVerified']): () => void {
+  return attach(target, <Installation siteId={siteId} appearance={readAppearance(appearance)} onVerified={onVerified}/>);
 }
 
-export function mountBooking(target: HTMLElement, siteId: string, appearance?:unknown): () => void {
+export function mountBooking(target: HTMLElement, siteId: string, appearance?:unknown, simulatedVersion?:string): () => void {
   const api = import.meta.env.VITE_CUSTOMER_RUNTIME_STAGING === 'true' && previewOrigin();
   if (!api) return attach(target, <div className="journey-start" role="alert">Staging reservations are unavailable.</div>);
-  return attach(target, <><style>{bookingCss}</style><BookingInstallation siteId={siteId} api={api} appearance={readAppearance(appearance)}/></>);
+  return attach(target, <><style>{bookingCss}</style><BookingInstallation siteId={siteId} api={api} appearance={readAppearance(appearance)} simulatedVersion={simulatedVersion}/></>);
 }
 
 // Framer can load this module once using a module script and render the
 // element declaratively. Attribute changes never reuse the prior form state.
-function register(tag: string, render: typeof mount) {
+function register(tag: string, render:(target:HTMLElement, siteId:string, appearance?:unknown)=>()=>void) {
   if (customElements.get(tag)) return;
   customElements.define(tag, class extends HTMLElement {
     static observedAttributes = ['site-id','calendar-design','presentation'];

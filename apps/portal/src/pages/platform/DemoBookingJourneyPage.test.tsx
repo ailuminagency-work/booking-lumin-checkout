@@ -8,6 +8,7 @@ import { createStore, demoContext } from "../../data/mockTenant";
 import { rememberDemoDailyBooking, resetDemoDailyBookingMemory } from "../../demo-onboarding/dailyAvailabilityShare";
 import { listJourneyBookings, questionIdForStep, rememberJourneyBooking, restoreJourneyBookings } from "../../demo-onboarding/demoJourney";
 import { applyDemoServiceScope } from "../../demo-onboarding/scopeStore";
+import { DEMO_ONBOARDING_KEY, saveDemoOnboarding } from "../../demo-onboarding/choice";
 import { DemoBookingJourneyPage } from "./DemoBookingJourneyPage";
 
 beforeEach(() => {
@@ -20,6 +21,7 @@ afterEach(() => {
   cleanup();
   localStorage.removeItem("lumin.demo.booking-journey.v1");
   localStorage.removeItem("lumin.demo.journey-bookings.v1");
+  localStorage.removeItem(DEMO_ONBOARDING_KEY);
   document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
   resetDemoDailyBookingMemory();
   vi.useRealTimers();
@@ -457,5 +459,129 @@ describe("owner booking journey", () => {
     rememberDemoDailyBooking(serviceId, "2026-12-22", "checkout-hold");
     transitionBooking(demoContext, created.booking.id, "cancelled", "Owner cancelled", store);
     expect(readDemoDailyShare().booked[`${serviceId}:2026-12-22`]).toBe(1);
+  });
+
+  it("arranges Tours using the current composer, saves it and preserves the vacation fields", () => {
+    saveDemoOnboarding({ ownerName: "Owner", email: "owner@example.test", serviceKey: "tours-experiences" });
+    const {view} = renderJourney("tours-experiences");
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Arrange with AI");
+    click("All in one card");
+    click("Suggest arrangements");
+    click("Use selected arrangement");
+    const preview = within(screen.getByRole("region", { name: "Customer form preview" }));
+    expect(preview.getByLabelText("Vacation start", {selector: "input"})).toBeVisible();
+    expect(preview.getByLabelText("Vacation end", {selector: "input"})).toBeVisible();
+    expect(preview.getByLabelText("Pickup hotel")).toBeVisible();
+    click("Undo arrangement");
+    expect(screen.queryByRole("combobox", {name: "Layout"})).toBeNull();
+    click("Arrange with AI");
+    click("All in one card");
+    click("Suggest arrangements");
+    click("Use selected arrangement");
+    click("Save journey");
+    expect(screen.getByText("Journey saved in this browser.")).toBeVisible();
+    view.unmount();
+    renderJourney("tours-experiences");
+    click("Follow journey");
+    const follow = within(screen.getByRole("region", { name: "Follow booking journey" }));
+    expect(follow.getByLabelText("Vacation start")).toBeVisible();
+    expect(follow.getByLabelText("Vacation end")).toBeVisible();
+    expect(follow.getByLabelText("Pickup hotel")).toBeVisible();
+    expect(follow.getByLabelText("4 travelers")).toBeVisible();
+    expect(follow.getByRole("button", {name:/^Pay /})).toBeVisible();
+  });
+
+  it("lets a tours owner follow a family tour-bus vacation journey", () => {
+    saveDemoOnboarding({
+      ownerName: "Jonathan Wong",
+      email: "jonathan.wong@example.test",
+      serviceKey: "tours-experiences",
+    });
+    const { store } = renderJourney("tours-experiences");
+    expect(screen.getByLabelText("Service")).toHaveDisplayValue("Family Tour Bus");
+    expect(screen.queryByText("Vehicle size")).toBeNull();
+    expect(screen.getByRole("region", { name: "Journey steps" })).toHaveTextContent("Pickup hotel");
+    expect(screen.getByRole("region", { name: "Journey steps" })).toHaveTextContent("Vacation start");
+    expect(screen.getByRole("region", { name: "Journey steps" })).toHaveTextContent("Vacation end");
+    fireEvent.click(screen.getByRole("button", { name: "Follow journey" }));
+    const follow = screen.getByRole("region", { name: "Follow booking journey" });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByLabelText("4 travelers"));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Pickup hotel"), { target: { value: "Harbor Hotel" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Vacation start"), { target: { value: "2026-12-22" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Vacation end"), { target: { value: "2026-12-24" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "9:00 AM" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Full name"), { target: { value: "Maya Family" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Email"), { target: { value: "maya.family@example.test" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByRole("button", { name: /^Pay / }));
+    expect(within(follow).getByRole("status")).toHaveTextContent("Booking confirmed");
+    expect(within(follow).getByRole("status")).toHaveTextContent("Maya Family");
+    const booking = store.bookings.find((row) => row.customer.email === "maya.family@example.test");
+    expect(booking).toBeTruthy();
+    expect(Date.parse(booking!.slotEnd) - Date.parse(booking!.slotStart)).toBeGreaterThan(24 * 60 * 60 * 1000);
+    expect(listJourneyBookings()[0]?.returnDate).toBe("2026-12-24");
+  });
+
+  it("blocks a tours vacation when a later day in the range is full", () => {
+    saveDemoOnboarding({
+      ownerName: "Jonathan Wong",
+      email: "jonathan.wong@example.test",
+      serviceKey: "tours-experiences",
+    });
+    const { store } = renderJourney("tours-experiences");
+    const serviceId = "5e601001-0000-4000-a000-00000000000d";
+    setServiceAvailablePerDay(demoContext, serviceId, 1, store);
+    const created = createDemoJourneyBooking(demoContext, {
+      serviceId,
+      day: "2026-12-23",
+      minuteOfDay: 9 * 60,
+      customer: { name: "Casey Hold", email: "casey.hold@example.test" },
+      addonIds: [],
+      answers: { "q-family": { choiceIds: ["c-four"] } },
+    }, store);
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    rememberJourneyBooking({
+      bookingId: created.booking.id,
+      reference: created.booking.reference,
+      serviceId,
+      serviceName: "Family Tour Bus",
+      date: "2026-12-23",
+      time: "09:00",
+      customerName: "Casey Hold",
+      email: "casey.hold@example.test",
+      phone: "",
+      totalLabel: "$249.00",
+      answers: {},
+      booking: created.booking,
+      dailyCounted: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Follow journey" }));
+    const follow = screen.getByRole("region", { name: "Follow booking journey" });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(follow).getByLabelText("4 travelers"));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Pickup hotel"), { target: { value: "Harbor Hotel" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Vacation start"), { target: { value: "2026-12-22" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    fireEvent.change(within(follow).getByLabelText("Vacation end"), { target: { value: "2026-12-24" } });
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    expect(within(follow).getByText("This day is fully booked.")).toBeInTheDocument();
+    fireEvent.click(within(follow).getByRole("button", { name: "9:00 AM" }));
+    fireEvent.click(within(follow).getByRole("button", { name: "Continue" }));
+    expect(within(follow).getByRole("alert")).toHaveTextContent("fully booked");
   });
 });

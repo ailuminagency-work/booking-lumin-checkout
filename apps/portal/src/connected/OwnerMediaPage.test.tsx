@@ -1,7 +1,7 @@
 import {SettingsError} from "@lumin/runtime-client";
 import {afterEach, expect, it, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
-import {OwnerMediaPage} from './OwnerMediaPage';
+import {OwnerMediaPage,linkedCovers,validateLibrary} from './OwnerMediaPage';
 
 afterEach(cleanup);
 
@@ -49,6 +49,36 @@ it("does not read another role’s media, even when a previously authorized list
 
 const firstPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const secondPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMuIAAAAASUVORK5CYII=";
+it('links the selected service in Media and removes just the link after fresh reads', async () => {
+  const serviceId='81000000-0000-4000-8000-000000000021';
+  const data={tenantId:tenant,assets:[{id:assetId,mimeType:'image/png',altText:'Cover',bytes:atob(firstPng).length,createdAt:'2026-10-01'}]};
+  const link={serviceId,assetId};
+  expect(()=>validateLibrary({...data,covers:[link,link]},tenant)).toThrow();
+  expect(()=>validateLibrary({...data,covers:[{...link,assetId:nextTenant}]},tenant)).toThrow();
+  let covers:typeof link[]=[];
+  const client={
+    media:vi.fn(async()=>({...data,covers})),
+    mediaContent:vi.fn(async()=>({tenantId:tenant,assetId,mimeType:'image/png',contentBase64:firstPng})),
+    inventory:vi.fn(async()=>({tenantId:tenant,services:[{id:serviceId,name:'Sunset',mode:'SHARED'}]})),
+    saveMedia:vi.fn(async(_tenant:string,input:unknown)=>{
+      covers=(input as typeof link).assetId?[link]:[];
+      return {...data,covers};
+    }),
+  };
+  render(<OwnerMediaPage client={client as unknown as Parameters<typeof OwnerMediaPage>[0]['client']} tenantId={tenant} role="BUSINESS_OWNER" inventoryEnabled/>);
+  fireEvent.click(await screen.findByText('Manage'));
+  fireEvent.change(await screen.findByLabelText('Service'),{target:{value:serviceId}});
+  fireEvent.click(screen.getByText('Use as cover'));
+  await screen.findByText('Cover saved for Sunset.');
+  expect(client.saveMedia).toHaveBeenCalledWith(tenant,{action:'setCover',...link,expectedAssetId:null});
+  expect((await linkedCovers(client,tenant,[serviceId])).get(serviceId)?.src).toBe('data:image/png;base64,'+firstPng);
+  fireEvent.click(screen.getByText('Manage'));
+  fireEvent.click(await screen.findByText('Remove cover from Sunset'));
+  await screen.findByText('Cover removed from Sunset.');
+  expect(client.saveMedia).toHaveBeenCalledWith(tenant,{action:'setCover',serviceId,assetId:null,expectedAssetId:assetId});
+  expect((await linkedCovers(client,tenant,[serviceId])).size).toBe(0);
+  expect(screen.getByAltText('Cover')).toBeInTheDocument();
+});
 function mediaClient(failVerification = false) {
   let content = "";
   const library = () => ({

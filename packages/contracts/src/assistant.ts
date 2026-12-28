@@ -169,7 +169,18 @@ export type AssistantTurnInput=z.infer<typeof AssistantTurnInput>;
  * The browser chooses both ids. A new conversationId starts a conversation. A
  * known turnId is never asked twice: the answer is the stream of that turn.
  */
-export const StartAssistantTurn=z.strictObject({conversationId:newId,turnId:newId,mode:AssistantMode,input:AssistantTurnInput});
+// Reviewed business material is reference data for this turn only. In
+// particular, it must never become the owner's own words or a decision.
+export const AssistantCatalogSource=z.discriminatedUnion('kind',[
+  z.strictObject({kind:z.literal('text'),text:prose(ASSISTANT_LIMITS.message).pipe(z.string().min(1))}),
+  z.strictObject({kind:z.literal('image'),src:z.string().max(310000).regex(/^data:image\/(?:jpeg|webp);base64,[a-zA-Z0-9+/]+={0,2}$/)}),
+]);
+export type AssistantCatalogSource=z.infer<typeof AssistantCatalogSource>;
+export const StartAssistantTurn=z.strictObject({
+  conversationId:newId,turnId:newId,mode:AssistantMode,input:AssistantTurnInput,catalogSource:AssistantCatalogSource.optional(),
+}).refine(({mode,input,catalogSource})=>!catalogSource||(
+  mode==='act'&&input.kind==='message'&&(catalogSource.kind==='image'||input.text.length+catalogSource.text.length+2<=ASSISTANT_LIMITS.message)
+));
 export type StartAssistantTurn=z.infer<typeof StartAssistantTurn>;
 export const StopAssistantTurn=z.strictObject({turnId:id});
 export type StopAssistantTurn=z.infer<typeof StopAssistantTurn>;

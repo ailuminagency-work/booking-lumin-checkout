@@ -1,6 +1,6 @@
 import {useEffect,useState,type ComponentProps,type ComponentType} from 'react';
 import type {PaidSimplePublisher} from './PaidSimplePublisher';
-type EditorProps=ComponentProps<typeof PaidSimplePublisher>&{mediaEnabled?:boolean};
+type EditorProps=ComponentProps<typeof PaidSimplePublisher>&{mediaEnabled?:boolean;inventoryEnabled?:boolean;journeyEnabled?:boolean};
 export type BookingFormEditorLoader=()=>Promise<{default:ComponentType<EditorProps>}>;
 const loadOwnerEditor:BookingFormEditorLoader=()=>import('./ConnectedOwnerBookingForm').then(module=>({default:module.ConnectedOwnerBookingForm}));
 type LoadState={status:'loading'}|{status:'error'}|{status:'ready';Editor:ComponentType<EditorProps>};

@@ -1,5 +1,6 @@
 import {beforeEach,describe,expect,it} from 'vitest';
 import type {BusinessType,InventoryResource,OperatingSettings,OperationBooking,OwnerCalendar} from '@lumin/contracts';
+import {tourDateClosures} from '@lumin/contracts';
 import type {AreaModule} from '../kinds';
 import {plannedView,realView} from '../state';
 import {hiddenValues} from '../testing/cards';
@@ -1543,6 +1544,20 @@ describe('closing a business with rentals',()=>{
 
 describe('opening again',()=>{
   const reopen=(...closure_ids:string[])=>talk.use('propose_reopening',{closure_ids});
+  it('reports package dates together and refuses either individual closure before proposing a change',async()=>{
+    const service=running('TOURS_EXPERIENCES');
+    const blocks=tourDateClosures(service,{start:MONDAY+'T05:00:00.000Z',end:'2026-12-31T05:00:00.000Z'})
+      .map((b,i)=>({...b,id:'dd000000-0000-4000-8000-00000000000'+i}));
+    business.state.calendar.blocks.push(...blocks);
+    const overview=await talk.use('get_schedule',{service_id:service});
+    expect(overview).toMatchObject({closures:[],services:[{package_dates:expect.stringContaining('Dec 28, 2026 through Wed, Dec 30, 2026')}]});
+    const day=await talk.use('get_schedule',{service_id:service,date:FRIDAY});
+    expect(JSON.stringify(day)).toContain('package date limit');
+    for(const result of [day,overview])expect(JSON.stringify(result)).not.toMatch(/1899|9999|dd000000/);
+    for(const block of blocks)expect(await reopen(block.id)).toMatchObject(refusal(/Scheduling and edit Limit package dates/));
+    expect(talk.proposals).toHaveLength(0);
+    expect(business.state.calendar.blocks).toEqual(blocks);
+  });
   const free='This time can be booked again, inside the opening hours',except=free+', except for what stays closed because of ';
   it('removes a closure as a whole, and says what still closes a part of it',async()=>{
     const service=running('HOUSEKEEPING');

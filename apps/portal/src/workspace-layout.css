@@ -1,4 +1,15 @@
 /* Owner chrome only. Customer templates keep their own type, scale and accent. */
+.booking-studio .resource-sections {
+  display:flex; flex-wrap:wrap; gap:var(--bl-gap-sm); margin-bottom:var(--bl-gap);
+}
+.booking-studio .resource-sections a {
+  display:inline-flex; align-items:center; min-height:var(--bl-control);
+  font-weight:var(--bl-semibold); padding:6px 14px; color:var(--text);
+  border:var(--bl-line); background:var(--surface); border-radius:var(--bl-radius-control);
+}
+.booking-studio .resource-sections a[aria-current] {
+  color:var(--accent); border-color:currentColor; background:var(--accent-soft);
+}
 .booking-studio .content :is(.page-header,.lx-header,.kit-page-head) {
   align-items:center; gap:var(--bl-gap); margin-bottom:var(--bl-gap-lg);
 }
@@ -56,11 +67,3 @@
   .booking-studio :is(.card-grid,.integration-grid) { grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:var(--bl-gap-lg) }
   .booking-studio .content { padding-inline:clamp(40px,3vw,100px) }
 }
-/* Remain explicit about the missing connection. Only the development entry has this link. */
-.error-screen:has(.visual-preview-link) { margin:0; width:min(100%,460px); border-radius:22px; box-shadow:0 16px 60px #140c3930; color:#1b1747; background:white }
-body:has(#root > .error-screen .visual-preview-link) #root {
-  display:grid; place-items:center; min-height:100dvh; padding:16px;
-  background:radial-gradient(ellipse at top,#392978,#17103c);
-}
-.error-screen .visual-preview-link { display:inline-flex; align-items:center; min-height:44px; padding:8px 16px; text-decoration:none; font-weight:600; background:#5b3df5; color:white; border-radius:10px }
-.error-screen .visual-preview-link:focus-visible { outline:3px solid #5b3df5; outline-offset:3px }

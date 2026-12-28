@@ -27,6 +27,7 @@ function memoryApi(storageRoot: string): OwnerMediaApi {
     },
     async write(actor, tenantId, input) {
       if (actor !== owner || tenantId !== tenant) throw new FlowError('FORBIDDEN');
+      if (input.action === 'setCover') throw new FlowError('NOT_AVAILABLE');
       if (input.action === 'upload') {
         const id = '81000000-0000-4000-8000-000000000010';
         const storageKey = `t/${tenantId}/assets/${id}/original.png`;

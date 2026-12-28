@@ -8,7 +8,10 @@ const previousPortal = 'https://booking-lumin-portal-staging-staging.up.railway.
 // Never forward a query, fragment, draft ID, OAuth code or return URL to another origin.
 export function portalDestination(pathname: string) {
   const path = pathname.replace(/\/+$/, '');
-  if (/^\/(?:services|bookings|payments|embed|settings|settings\/payments|settings\/business-type)$/.test(path)) return stagingPortal + path;
+  if (/^\/(?:services|services\/resources|media|bookings|calendar|calendar\/availability|booking-journey|payments|embed|settings|settings\/payments|settings\/business-type|settings\/integrations)$/.test(path)) return stagingPortal + path;
+  if (path === '/resources') return stagingPortal + '/services/resources';
+  if (path === '/settings/availability' || path === '/availability') return stagingPortal + '/calendar/availability';
+  if (path === '/integrations') return stagingPortal + '/settings/integrations';
   if (/^\/(?:services|resources)(?:\/|$)/.test(path)) return stagingPortal + '/services';
   if (path === '/checkout' || path === '/embed/legacy') return stagingPortal + '/embed';
   return stagingPortal + '/';
@@ -29,4 +32,33 @@ export function isBase44Staging(origin: string) {
     && !import.meta.env.VITE_RUNTIME_ENV && !import.meta.env.VITE_RUNTIME_MODE
     && import.meta.env.VITE_FLOW_LOCAL_HARNESS !== 'true'
     && import.meta.env.VITE_MODE_OWNER_LOCAL_HARNESS !== 'true';
+}
+
+
+// The visual-refinement workspace is an isolated design preview, not an
+// authentication fallback. Match rotated Base44 sandbox hosts for this app;
+// never change production, configured runtimes, or OAuth/private deep links.
+export function base44VisualPreviewPath(
+  origin: string,
+  pathname: string,
+  search: string,
+  hash: string,
+  env: {
+    DEV: boolean;
+    VITE_RUNTIME_ENV?: string;
+    VITE_RUNTIME_MODE?: string;
+    VITE_FLOW_LOCAL_HARNESS?: string;
+    VITE_MODE_OWNER_LOCAL_HARNESS?: string;
+  },
+): string | null {
+  if (!env.DEV || env.VITE_RUNTIME_ENV || env.VITE_RUNTIME_MODE
+    || env.VITE_FLOW_LOCAL_HARNESS === 'true'
+    || env.VITE_MODE_OWNER_LOCAL_HARNESS === 'true'
+    || pathname !== '/' || hash) return null;
+  if (!/^https:\/\/3001-6b1e189bff55cdda4a50c128--b-[a-f0-9]+-[a-f0-9]+\.imported\.base44-preview\.app$/.test(origin)) return null;
+  // Only the non-auth editor preview marker is eligible. Never transfer it.
+  for (const key of new URLSearchParams(search).keys()) {
+    if (key !== '__b44_vs') return null;
+  }
+  return '/visual.html';
 }

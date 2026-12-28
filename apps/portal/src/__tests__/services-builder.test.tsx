@@ -263,6 +263,14 @@ describe("services and pricing builder", () => {
     fireEvent.click(screen.getByRole("link", { name: "Create a service" }));
   }
 
+  it("explains why the photo control is disabled in the service preview", () => {
+    renderCatalog();
+    openDetails();
+    const upload = screen.getByRole("button", { name: /Upload a photo/ });
+    expect(upload).toBeDisabled();
+    expect(upload).toHaveAccessibleDescription("Photo uploads are unavailable in this preview.");
+  });
+
   it("prices only the options the customer selected", () => {
     renderCatalog();
     openDetails();
@@ -549,6 +557,31 @@ describe("services and pricing builder", () => {
     const prompts = within(screen.getByRole("region", { name: "Questions" })).getAllByRole("listitem").map((item) => item.textContent ?? "");
     expect(prompts[0]).toContain("Anything else?");
     expect(prompts[1]).toContain("Which finish?");
+  });
+
+  it("keeps a required written question required after the service is reopened", () => {
+    const store = createStore();
+    renderCatalog(store);
+    openDetails();
+    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Harbor notes" } });
+    fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "40" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit (0)" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add question" }));
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "Pickup notes" } });
+    fireEvent.change(screen.getByLabelText("Answer type"), { target: { value: "text" } });
+    fireEvent.click(screen.getByLabelText("Required"));
+    fireEvent.click(screen.getByRole("button", { name: "Continue to review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const saved = listServices(demoContext, store).find((service) => service.name === "Harbor notes")!;
+    expect(builderDraftFromService(demoContext, saved, store).questions).toEqual([
+      expect.objectContaining({ name: "Pickup notes", kind: "text", required: true }),
+    ]);
+    fireEvent.click(screen.getByRole("link", { name: "Harbor notes" }));
+    fireEvent.click(screen.getByRole("link", { name: "Edit service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    const editQuestions = screen.queryByRole("button", { name: /Edit \(\d+\)/ });
+    if (editQuestions) fireEvent.click(editQuestions);
+    expect(screen.getByLabelText("Required")).toBeChecked();
   });
 
   it("opens the preview on the tenant calendar day and leaves mixed selections unlabelled as recurring", () => {

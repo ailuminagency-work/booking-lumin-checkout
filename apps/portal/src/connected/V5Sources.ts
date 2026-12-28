@@ -4,7 +4,7 @@ import type {ServiceRow} from '@lumin/runtime-client';
 import type {PreviewQuestion,PreviewService,PreviewStep} from '@lumin/flow-ui/src/V5Preview';
 import {orderedSteps, type FormDesign} from '@lumin/flow-ui/src/BookingCard';
 
-export type SourceType='guided'|'detailing'|'request'|'ordered'|'fields';
+export type SourceType='inventory'|'guided'|'detailing'|'request'|'ordered'|'fields';
 export type StudioSource={
   kind:SourceType; services:PreviewService[]; selected?:string; steps:PreviewStep[];
   revision?:number; url?:string; legacy?:string; pending?:boolean; variable?:boolean; flowId?:string;

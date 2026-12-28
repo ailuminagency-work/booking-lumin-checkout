@@ -106,6 +106,55 @@ test('Netlify Portal shares the wrapping cookie lifecycle only on the staging or
   }
 });
 
+test('Service draft handoff is same-origin and cannot resume an owner session', async () => {
+  const origin = 'https://booking-lumin-portal-staging.netlify.app';
+  const id = 'a'.repeat(32);
+  const post = (action, extra = {}) => portalFunction(new Request(origin + portalRoute.path, {
+    method: 'POST', headers: { origin, 'sec-fetch-site': 'same-origin', 'x-portal-session': action, 'x-portal-draft':id, ...extra },
+  }));
+  assert.equal((await post('draft-begin', {origin:'https://other.example.test'})).status, 403);
+  assert.equal((await post('draft-begin', {'x-portal-draft':''})).status, 403);
+  assert.equal((await post('draft-consume', {'x-portal-draft':'invalid'})).status, 403);
+  const start = await post('draft-begin');
+  const key = await start.text();
+  assert.match(key, /^[a-f0-9]{64}$/);
+  const cookie = '__Host-lumin-service-draft-' + id + '=' + key;
+  assert.equal(start.headers.get('set-cookie'), cookie + '; Max-Age=600; Path=/; Secure; HttpOnly; SameSite=Strict');
+  assert.equal(start.headers.get('cache-control'), 'no-store');
+  assert.equal((await post('resume', {cookie})).status, 204);
+  assert.equal((await post('draft-consume', {cookie:'__Host-lumin-resume=' + key})).status, 204);
+  assert.equal((await post('draft-consume', {cookie,'sec-fetch-site':'cross-site'})).status, 403);
+  const take = await post('draft-consume', {cookie});
+  assert.equal(await take.text(), key);
+  assert.ok(take.headers.get('set-cookie').startsWith('__Host-lumin-service-draft-' + id + '=; Max-Age=0;'));
+});
+
+test('Concurrent service drafts consume only their own short-lived cookie and refuse a fifth slot',async t=>{
+  const portal=await withBuild(t,'portal');
+  const slots=new Map();
+  const post=(action,id)=>fetch(portal('/_portal/session'),{method:'POST',headers:{
+    origin:portal('/').origin,'sec-fetch-site':'same-origin','x-portal-session':action,
+    'x-portal-draft':id,cookie:Array.from(slots.values()).join('; '),
+  }});
+  for(const char of ['a','b','c','d']){
+    const id=char.repeat(32);
+    const result=await post('draft-begin',id);
+    assert.equal(result.status,200);
+    slots.set(id,result.headers.get('set-cookie').split(';')[0]);
+    assert.equal(slots.get(id),'__Host-lumin-service-draft-'+id+'='+await result.text());
+  }
+  assert.equal((await post('draft-begin','e'.repeat(32))).status,429);
+  assert.equal((await post('draft-consume','e'.repeat(32))).status,204);
+  for(const [id,slot] of slots){
+    const result=await post('draft-consume',id);
+    assert.equal(await result.text(),slot.split('=')[1]);
+    assert.ok(result.headers.get('set-cookie').startsWith('__Host-lumin-service-draft-'+id+'=; Max-Age=0;'));
+    slots.delete(id);
+    assert.equal((await post('draft-consume',id)).status,204);
+  }
+  assert.equal((await post('draft-begin','e'.repeat(32))).status,200);
+});
+
 test('Portal serves direct navigation and OAuth callback with private, frame-protected HTML', async t => {
   const url = await withBuild(t, 'portal');
   for (const path of ['/', '/bookings/example-id', '/settings?code=fixture&state=fixture']) {

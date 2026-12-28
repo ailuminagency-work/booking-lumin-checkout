@@ -1,8 +1,9 @@
-import {cleanup,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
+import {cleanup,fireEvent,render,renderHook,screen,waitFor,within} from "@testing-library/react";
 import {MemoryRouter} from "react-router-dom";
 import {afterEach,expect,it,vi} from "vitest";
 import {createAssistantFixture,FIXTURE_TENANT as tenant} from "@lumin/runtime-client/src/assistant-fixture";
 import {ConnectedAssistant} from "./ConnectedAssistant";
+import * as photos from "./JourneyAppearanceEditor";
 import {useAssistantAccess} from "./useAssistantAccess";
 import {AssistantError,type AssistantClient} from "@lumin/runtime-client";
 
@@ -11,6 +12,121 @@ function Owner({assistant,actor}:{assistant:AssistantClient;actor:string}){
   return <MemoryRouter>{access.available&&<ConnectedAssistant key={actor} actor={actor} assistant={assistant} tenant={tenant} access={access}/>}</MemoryRouter>;
 }
 afterEach(()=>{cleanup();sessionStorage.clear();vi.restoreAllMocks();});
+
+it("requires a current owner overview before offering the assistant",async()=>{
+  const client=createAssistantFixture("new-business",{pace:0});
+  const overview=await client.overview(tenant);
+  const request=vi.spyOn(client,"overview")
+    .mockRejectedValueOnce(new AssistantError("dependency"))
+    .mockRejectedValueOnce(new AssistantError("forbidden"))
+    .mockResolvedValueOnce({...overview,tenantId:crypto.randomUUID()})
+    .mockResolvedValueOnce(overview);
+  const {result,rerender}=renderHook((revision:number)=>useAssistantAccess(client,tenant,revision),{initialProps:1});
+  for(let revision=1;revision<=4;revision++){
+    rerender(revision);
+    expect(result.current.available).toBe(false);
+    await waitFor(()=>expect(result.current.loading).toBe(false));
+    expect(result.current.available).toBe(revision===4);
+    if(revision!==4)expect(result.current.data).toBeUndefined();
+  }
+  expect(request).toHaveBeenCalledTimes(4);
+});
+
+it("keeps reviewed service text separate from owner instructions, then sends explicitly without approval",async()=>{
+  const client=createAssistantFixture("new-business",{pace:0});
+  const send=vi.spyOn(client,"send"),decide=vi.spyOn(client,"decide");
+  render(<Owner assistant={client} actor="owner"/>);
+  const question=await screen.findByRole("textbox",{name:"Question"});
+  fireEvent.change(question,{target:{value:"Propose these packages"}});
+  expect(screen.queryByLabelText(/^Service list/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Mode"),{target:{value:"act"}});
+  fireEvent.click(screen.getByText("Add service or package details from a file"));
+  fireEvent.change(screen.getByLabelText(/^Service list/),{target:{files:[
+    new File(["Full detail,120,149\r\nWash,45,65"],"private-name.csv")
+  ]}});
+  expect(await screen.findByLabelText("Text to add")).toHaveValue("Full detail,120,149\nWash,45,65");
+  expect(question).toHaveValue("Propose these packages");
+  fireEvent.change(question,{target:{value:"Propose both packages"}});
+  fireEvent.click(screen.getByRole("button",{name:"Add reviewed text to question"}));
+  const text="Propose both packages";
+  expect(question).toHaveValue(text);
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Send"}));
+  expect(send.mock.calls[0]?.[1]).toMatchObject({mode:"act",input:{kind:"message",text},catalogSource:{kind:"text",text:"Full detail,120,149\nWash,45,65"}});
+  await screen.findByRole("textbox",{name:"Question"},{timeout:5000});
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(decide).not.toHaveBeenCalled();
+},10000);
+
+it("reviews a prepared photo before dispatch and keeps uncertain file contents out of browser recovery",async()=>{
+  const client=createAssistantFixture("new-business",{pace:0});
+  const src="data:image/jpeg;base64,/9j/2Q==";
+  vi.spyOn(photos,"preparePhoto").mockResolvedValue({src,alt:""});
+  const send=vi.spyOn(client,"send").mockImplementationOnce(async(_,q)=>{
+    throw new AssistantError("unknown",null,{...q,conversationId:q.conversationId!,turnId:q.turnId!});
+  });
+  const decide=vi.spyOn(client,"decide");
+  const mount=()=>render(<Owner assistant={client} actor="owner"/>);
+  mount();
+  fireEvent.change(await screen.findByLabelText("Question"),{target:{value:"Suggest these prices"}});
+  fireEvent.change(screen.getByLabelText("Mode"),{target:{value:"act"}});
+  fireEvent.click(screen.getByText("Add service or package details from a file"));
+  fireEvent.change(screen.getByLabelText(/^Service image/),{target:{files:[new File(["menu"],"private-name.png",{type:"image/png"})]}});
+  expect(await screen.findByAltText("Service list preview")).toHaveAttribute("src",src);
+  expect(screen.getByRole("button",{name:"Send"})).toBeDisabled();
+  fireEvent.click(screen.getByRole("button",{name:"Add reviewed image to question"}));
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Send"}));
+  await screen.findByRole("button",{name:"Send again"});
+  expect(send.mock.calls[0]?.[1]).toMatchObject({catalogSource:{kind:"image",src}});
+  const recovery=sessionStorage.getItem("lumin.assistant.draft:owner:"+tenant+":pending")!;
+  expect(recovery).not.toContain(src);
+  expect(JSON.parse(recovery)).toMatchObject({requiresFile:true,turnId:send.mock.calls[0]?.[1].turnId});
+  cleanup();mount();
+  await screen.findByText(/file was not saved/);
+  expect(screen.queryByRole("button",{name:"Send again"})).toBeNull();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(decide).not.toHaveBeenCalled();
+});
+
+it("rejects incompatible or oversized material and keeps previews out of the recoverable draft",async()=>{
+  const client=createAssistantFixture("new-business",{pace:0});
+  const send=vi.spyOn(client,"send");
+  render(<Owner assistant={client} actor="owner"/>);
+  const question=await screen.findByRole("textbox",{name:"Question"});
+  fireEvent.change(question,{target:{value:"Services"}});
+  fireEvent.change(screen.getByLabelText("Mode"),{target:{value:"act"}});
+  fireEvent.click(screen.getByText("Add service or package details from a file"));
+  const select=(file:File)=>fireEvent.change(screen.getByLabelText(/^Service list/),{target:{files:[file]}});
+  for(const file of [new File(["abc"],"wrong.pdf"),new File([new Uint8Array([0xff])],"bytes.txt"),new File(["a\0b"],"binary.md")]){
+    select(file);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/UTF-8/);
+    expect(screen.queryByLabelText("Text to add")).toBeNull();
+  }
+  select(new File(["x".repeat(4000)],"large.txt"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/4000 characters in total/);
+  expect(screen.getByRole("button",{name:"Add reviewed text to question"})).toBeDisabled();
+  fireEvent.click(screen.getByRole("button",{name:"Discard file"}));
+  select(new File(["<script>Unreviewed</script>"],"catalog.md"));
+  expect(await screen.findByLabelText("Text to add")).toHaveValue("<script>Unreviewed</script>");
+  expect(document.querySelector("script")).toBeNull();
+  expect(sessionStorage.getItem("lumin.assistant.draft:owner:"+tenant)).toBe("Services");
+  expect(question).toHaveValue("Services");
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("hides file preparation when model answers are scripted or the catalog is read only",async()=>{
+  const client=createAssistantFixture("new-business",{pace:0}),data=await client.overview(tenant);
+  vi.spyOn(client,"overview").mockResolvedValueOnce({...data,connections:{...data.connections,model:"simulated"}})
+    .mockResolvedValueOnce({...data,capabilities:data.capabilities.map(c=>({...c,change:false}))});
+  for(const actor of ["simulation","read-only"]){
+    render(<Owner assistant={client} actor={actor}/>);
+    fireEvent.change(await screen.findByLabelText("Mode"),{target:{value:"act"}});
+    expect(screen.queryByLabelText(/^Service list/)).toBeNull();
+    expect(screen.queryByLabelText(/^Service image/)).toBeNull();
+    cleanup();
+  }
+});
 
 it("recovers unsent words only for the owner who wrote them and never sends automatically",async()=>{
   const client=createAssistantFixture("new-business",{pace:0});
@@ -37,6 +153,27 @@ it("requires a decision and reconciles dependent cards on rejection",async()=>{
   expect(document.getElementById("proposal-2")).toHaveAttribute("data-state","withdrawn");
   expect(document.getElementById("proposal-4")).toHaveAttribute("data-state","waiting");
   expect(decide).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the approved tour ID in the service and arrangement links after a fresh conversation read",async()=>{
+  const client=createAssistantFixture("set-up",{pace:0}),decide=vi.spyOn(client,"decide");
+  const open=()=>render(<Owner assistant={client} actor="owner"/>);
+  open();
+  const approve=await screen.findByRole("button",{name:"Approve all"});
+  expect(decide).not.toHaveBeenCalled();
+  expect(screen.queryByRole("link",{name:/Arrange booking journey/})).toBeNull();
+  fireEvent.click(approve);
+  await screen.findByRole("link",{name:"Arrange booking journey for Sunset tour"});
+  const history=await client.proposals(tenant,{waiting:false});
+  const saved=history.proposals.flatMap(p=>p.receipt?.objects??[]);
+  const services=saved.filter(item=>item.type==="service");
+  expect(services).toHaveLength(1);
+  const id=services[0]!.id;
+  expect(saved.find(item=>item.type==="booking_form")?.id).toBe(id);
+  cleanup();open();
+  expect(await screen.findByRole("link",{name:"Service · Sunset tour"})).toHaveAttribute("href","/services/"+id);
+  expect(screen.getByRole("link",{name:"Arrange booking journey for Sunset tour"})).toHaveAttribute("href","/booking-journey?service="+id+"&view=arrange");
+  expect(decide.mock.calls.map(([,card,action])=>[history.proposals.find(p=>p.id===card.id&&p.digest===card.digest)?.number,action])).toEqual([1,2,3,4,5,6].map(n=>[n,"approve"]));
 });
 
 it("requires an explicit resend after an uncertain question, preserving its identity",async()=>{
