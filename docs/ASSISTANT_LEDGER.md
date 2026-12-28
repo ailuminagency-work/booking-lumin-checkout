@@ -30,7 +30,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-12 | P1 | Payments, communications, documents | PASS | KEEP, gap EXTEND |
 | AI-13 | P0 | Security and reliability | PASS, one operator setting open | KEEP |
 | AI-14 | P1 | Frontend quality | PASS | FIX, EXTEND |
-| AI-15 | P1 | Scenarios A to L | NOT STARTED | — |
+| AI-15 | P1 | Scenarios A to L | IN PROGRESS | EXTEND |
 | AI-16 | P0 | Final report | NOT STARTED | — |
 
 Order of work: AI-00, AI-01, AI-09, AI-02, AI-06, AI-08, AI-04, AI-07, AI-05, AI-03, AI-10, AI-11, AI-12, AI-13, AI-14, AI-15, AI-16.
@@ -131,6 +131,7 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test commands:** `npm test --workspace=@lumin/assistant -- schedule forms bookings guide capabilities`, `npm test --workspace=@lumin/api -- calendar-allocation`, and on a disposable database `apps/api/src/assistant.integration.ts` and `assistant-port.integration.ts`.
 - **Test results:** offline: assistant 1,450, API (assistant, journey, http) 215 and calendar 83, workflow 427, contracts 654, client 57, Portal (assistant, journey) 126, all pass, types clean. Simulated, in a browser: 11 of 11. On the real server and database (simulated payments): all seven kinds of business pass. A customer is quoted 10% less on the departures of the season and the full price on the others, a new price keeps the season, a visitor's request arrives as an enquiry with nothing booked, held or sent, and the published version and the website code are untouched by new package dates.
 - **Known limitation:** a website takes requests only after support has enabled the connection. Nobody is told about a new request. No price for a weekday, no second season in one form, no discount for booking early or for groups. **Dependency:** one booking that reserves several services together needs an extension of the reservation domain (`RESERVATION_GROUP` is a plan only). It is not simulated.
+- **Added in AI-15:** scenario A found that "leaves on Fridays at eight, for three days" could not be set. The calendar can do it, because it follows open time across midnight, but `propose_hours` refused `departures` for every trip past midnight. It now fills the days while the trip is under way, refuses what one opening window a day cannot do (the boat is not back before the next departure, the business is closed at night) and names every other day on which the service still starts. Two trips that need the same boat are now also noticed when one left days before.
 - **Git revision:** `32049f2`, on top of `c07d516` from the other contributor. Their handoff in RELEASE_LEDGER asked to keep request-only forms out of the ranking: `checkedArrangement` refuses them, pinned by tests in the workflow package and on the route.
 - **Next exact action:** AI-04.
 
@@ -344,3 +345,30 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Git revision:** `8f54a65`.
 - **Known limitations:** measured in Chromium only. Safari and Firefox are NOT TESTED here. Where a browser does not know the soft way to close, the panel is gone at once, which works as before.
 - **Next exact action:** AI-15.
+
+## AI-15 Acceptance scenarios
+
+- **Status:** IN PROGRESS. Each scenario runs in the built Portal, with the real owner functions and a disposable PostgreSQL. The words of the AI are scripted: what becomes of them is real, how well a real one understands an owner is scenario L.
+- **Existing implementation:** `scripts/assistant-acceptance.mts` with the stories `setUp`, `besidePages`, `edit`, `pictures`, `files`, `arrangeForm`, `handoff`, `comfort`, `layouts` (scenarios B to G).
+
+| Scenario | Story | Result |
+|---|---|---|
+| A Whole setup from a description | `wholeSetup` | PASS |
+| B Edit | `edit` | PASS |
+| C Files | `files` | PASS |
+| D Media | `pictures` | PASS |
+| E Widget | `besidePages`, `comfort` | PASS |
+| F Journey | `arrangeForm` | PASS |
+| G Booking Form V5 | `handoff` | PASS |
+| H Whole life of a booking | — | NOT STARTED |
+| I Travel | — | NOT STARTED |
+| J Security | — | NOT STARTED |
+| K Recovery | — | NOT STARTED |
+| L Hosted AI | — | BLOCKED: no key, on purpose |
+
+- **Verified gaps, all repaired:**
+  1. A trip over several days could not have fixed departures (see AI-08).
+  2. When a trip gets shorter, its hours could allow a start at midnight on the next day. The card now names every new start time.
+  3. "3-day island package" was not recognized as "Three-day island package". Numbers written as words now count as numbers.
+  4. A boat, crew or tent with a name that is there already was only a warning on the card. Like a service it is now left out, and the assistant hears its id. Cars of one model stay apart by their plates. Numbered ones ("Tent" with a count) say how many are there.
+- **Next exact action:** scenarios I, H, J, K.

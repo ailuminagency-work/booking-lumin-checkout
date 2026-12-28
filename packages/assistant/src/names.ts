@@ -1,13 +1,15 @@
+import {SPELLED} from './reference';
+
 /**
- * Whether two names most likely mean the same service. `Deep clean`, `deep cleaning` and `Deep claen` do. `Office 1` and
- * `Office 2`, `Small van` and `Large van`, or `Premium` and `Premium+` do not.
+ * Whether two names most likely mean the same service. `Deep clean`, `deep cleaning` and `Deep claen` do, as do `Two-day trip`
+ * and `2-day trip`. `Office 1` and `Office 2`, `Small van` and `Large van`, or `Premium` and `Premium+` do not.
  */
 const FILLING=new Set(['a','an','the','and','of','for','with','our','service','services']);
 const stem=(word:string)=>word.length<4?word:word.replace(word.length>6?/(?:(?<=sh|ch|x|ss)es|ings?|(?<!s)s)$/:/(?:(?<=sh|ch|x|ss)es|(?<!s)s)$/,'');
 function wordsOf(name:string):string[]{
   // Only the accents of Latin, Greek and Cyrillic letters. In other scripts a mark can be a vowel, so another word.
   const words=name.normalize('NFKD').replace(/[\u0300-\u036f'’`]/g,'').toLowerCase().replace(/\+/g,' plus ').match(/[\p{L}\p{M}]+|\d+(?:[.,]\d+)?/gu)??[];
-  const telling=words.filter(word=>!FILLING.has(word));
+  const telling=words.map(word=>String(SPELLED[word]??word)).filter(word=>!FILLING.has(word));
   return (telling.length?telling:words).map(stem);
 }
 /** One letter more or less, or two that have changed places. Another letter in the same place is often another word, such as truck and trunk. */

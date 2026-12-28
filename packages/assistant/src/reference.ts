@@ -8,7 +8,8 @@ import type {AssistantProposalStep} from '@lumin/contracts';
 const plain=(text:string)=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
 const wordsOf=(text:string):string[]=>plain(text).match(/[\p{L}\p{N}]{2,}/gu)??[];
 
-const SPELLED:Record<string,number>={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,fifteen:15,twenty:20,thirty:30,'forty-five':45,sixty:60,ninety:90};
+/** Numbers that people write as words. */
+export const SPELLED:Record<string,number>={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,fifteen:15,twenty:20,thirty:30,'forty-five':45,sixty:60,ninety:90};
 const digits=(text:string)=>plain(text).replace(/\bhalf an? hour\b/g,'30 min').replace(/\bquarter of an hour\b/g,'15 min').replace(/\ban? (?=(?:hour|day|week)\b)/g,'1 ')
   .replace(/\bnoon\b/g,'12:00').replace(/\bmidnight\b/g,'0:00').replace(/\b(?:forty-five|[a-z]+)\b/g,word=>String(SPELLED[word]??word));
 

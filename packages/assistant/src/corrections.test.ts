@@ -86,9 +86,9 @@ describe('leaving something out of a waiting card, or changing its order',()=>{
 });
 
 it('shows everything about each of two new things with the same name',async()=>{
-  const business=newBusiness('EVENT_RENTAL',NOW),talk=new PracticeConversation(business,AREAS),tent={name:'Tent',type:'equipment',location_id:business.addLocation('Yard','1 Main Street','pickup')};
-  expect(await talk.use('propose_new_units',{units:[tent,tent]})).toMatchObject({failed:false});
-  const [first,second]=talk.proposal(1).card.steps.filter(step=>step.target.type==='unit');
+  const talk=new PracticeConversation(newBusiness('HOUSEKEEPING',NOW),AREAS),clean={name:'Clean',price:'90',duration_minutes:60,same_name_on_purpose:true};
+  expect(await talk.use('propose_new_services',{services:[clean,clean],jobs_at_the_same_time:1})).toMatchObject({failed:false});
+  const [first,second]=talk.proposal(1).card.steps.filter(step=>step.target.type==='service');
   expect(second!.changes).toEqual(first!.changes);
   expect(second!.changes.length).toBeGreaterThan(0);
 });

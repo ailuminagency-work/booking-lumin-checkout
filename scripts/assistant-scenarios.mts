@@ -10,7 +10,7 @@ export interface Tools {
   /** One question that prepares all of this, approved with one button. */
   carryOut(page:any,owner:Owner,words:string,calls:[name:string,input:object,ref?:string][]):Promise<void>;
 }
-const DAYS=['monday','tuesday','wednesday','thursday','friday','saturday','sunday'],daily=(hours:string)=>Object.fromEntries(DAYS.map(day=>[day,hours]));
+export const DAYS=['monday','tuesday','wednesday','thursday','friday','saturday','sunday'],daily=(hours:string)=>Object.fromEntries(DAYS.map(day=>[day,hours]));
 
 export function scenarios({work,built,viewports,pass,open,openPanel,answered,ask,carryOut}:Tools){
   const stock=(owner:Owner)=>work.areas.inventory!.read(owner.actor,owner.tenant),list=async(owner:Owner)=>(await stock(owner)).services;

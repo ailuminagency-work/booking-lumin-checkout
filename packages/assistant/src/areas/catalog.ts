@@ -596,10 +596,14 @@ function vehicleOf(input:Car,kind:InventoryResourceKind,name:string):{vehicle:In
   return {vehicle:{odometer:0,maintenanceNote:'',...details} as InventoryVehicle,
     lacks:(['make','model','year','plate'] as const).filter(key=>details[key]===undefined)};
 }
+/** The numbers of those that are called `Tent 1`, `Tent 2` and so on. */
+function numbersOf(name:string,taken:readonly string[]):number[]{
+  const start=fold(name)+' ',ends=taken.map(fold).filter(other=>other.startsWith(start)).map(other=>other.slice(start.length).replace('#',''));
+  return ends.filter(end=>/^\d{1,6}$/.test(end)).map(Number);
+}
 /** `Tent 4` and `Tent 5` when there are three already, and `Tent 6 x 12 m #4`, because one more number behind a size cannot be read. */
 function numbered(name:string,count:number,taken:readonly string[]):string[]{
-  const start=fold(name)+' ',ends=taken.map(fold).filter(other=>other.startsWith(start)).map(other=>other.slice(start.length).replace('#',''));
-  const last=Math.max(0,...ends.filter(end=>/^\d{1,6}$/.test(end)).map(Number)),sign=/\d/.test(name)?' #':' ';
+  const last=Math.max(0,...numbersOf(name,taken)),sign=/\d/.test(name)?' #':' ';
   return count===1?[name]:Array.from({length:count},(_,index)=>name+sign+(last+index+1));
 }
 
@@ -849,25 +853,31 @@ export const catalog:AreaModule={
       async run(input,context){
         const current=await context.planned.inventory(),type=current.businessType,kinds=inventoryResourceKinds(type),rented=RENTALS.includes(type);
         const open=current.locations.filter(place=>place.active),steps:StepDraft[]=[],drafts:Unit[]=[];
-        const left:string[]=[],missing:{name:string;lacks:string[]}[]=[],unread:string[]=[];
+        const left:string[]=[],missing:{name:string;lacks:string[]}[]=[],unread:string[]=[],known=new Set<string>(),onTop:string[]=[];
         for(const item of input.units){
           // Those before it on this card count as well.
-          const known=await context.after(steps).inventory(),name=line(item.name),count=item.count??1;
-          const membersOf=(category:string|null|undefined)=>known.resources.filter(unit=>category&&unit.categoryId===category);
+          const stock=await context.after(steps).inventory(),name=line(item.name),count=item.count??1;
+          const membersOf=(category:string|null|undefined)=>stock.resources.filter(unit=>category&&unit.categoryId===category);
           const kind=item.type?NAMES[item.type]:membersOf(item.category_id)[0]?.kind??NAMES[USUAL[type]],work=!!TEAMS[kind];
           if(!kinds.includes(kind))refuse('This business can only have these types of units: '+
             (Object.keys(NAMES) as TypeName[]).filter(one=>kinds.includes(NAMES[one])).join(', ')+'.');
           if(kind==='vehicle'&&count>1)refuse('Every vehicle needs its own plate, so list them one by one instead of using `count` for '+quoted(name)+'.');
           if(rented&&(item.shared||item.capacity))refuse('A rental always takes one whole unit, so leave out shared and capacity for '+
             quoted(name)+'. Ten equal ones are ten units: use count.');
-          const team=item.category_id||!work?null:teamOf(context,known,kind,item.location_id);
+          const team=item.category_id||!work?null:teamOf(context,stock,kind,item.location_id);
           const categoryId=item.category_id??team?.id??null;
           // A crew is like the ones that are there, or they could never be in one category.
-          const like=membersOf(categoryId)[0]??known.resources.find(unit=>work&&unit.kind===kind&&unit.active);
+          const like=membersOf(categoryId)[0]??stock.resources.find(unit=>work&&unit.kind===kind&&unit.active);
           if(item.shared===undefined&&!like&&!work&&item.capacity)refuse('Say whether '+quoted(name)+' is sold by the seat (shared: true) or booked as a '+
             'whole (shared: false). For a private tour leave out capacity: how many guests it takes is the guest_limit of the service.');
           // The first one has room for jobs, even if it is only one, so that crews with more can join it.
           const shared=work?like?.mode!=='exclusive':item.shared??like?.mode==='pooled',details=vehicleOf(item,kind,name);
+          // Cars of one model have their plates. Of anything else a second one with the same name is most likely the same one.
+          const twin=count===1&&stock.resources.find(unit=>fold(unit.name)===fold(name)&&unit.vehicle?.plate===details?.vehicle.plate);
+          const waits=twin&&context.waiting.find(proposal=>proposal.creates.includes(twin.id)),before=numbersOf(name,current.resources.map(unit=>unit.name)).length;
+          if(twin)known.add(steps.some(step=>step.id===twin.id)?quoted(name)+' is in this list twice.':quoted(twin.name)+(waits
+            ?' already waits in proposal #'+waits.number:' is already there with the id '+twin.id+(twin.active?'':', switched off'))+'.');
+          if(count>1&&before)onTop.push('There '+(before===1?'is':'are')+' already '+before+' with the name '+quoted(name)+' and a number. These come on top.');
           missing.push({name,lacks:[...details?.lacks??[],...(shared&&!work&&!item.capacity?['capacity (how many places)']:[])]});
           // Every rental is collected somewhere, and only units at that same place can be rented. A bay is in the shop.
           const only=(rented||kind==='bay')&&open.length===1?open[0]!.id:null;
@@ -875,7 +885,7 @@ export const catalog:AreaModule={
             ?'Say at which location '+quoted(name)+' is: '+open.map(location=>quoted(location.name)+' ('+location.id+')').join(', ')+'.'
             :'Customers collect a rental somewhere, so the location comes first: propose_location with a ref, then use that ref as location_id here.'):null));
           steps.push(...team?.steps??[]);
-          const names=numbered(name,count,known.resources.map(unit=>unit.name)),rest=names.splice(20-steps.length);
+          const names=numbered(name,count,stock.resources.map(unit=>unit.name)),rest=names.splice(20-steps.length);
           if(rest.length)left.push(rest.length===1?quoted(rest[0]!):quoted(name)+' with count '+rest.length);
           for(const each of names){
             const unit:Unit={id:null,name:each,kind,mode:shared?'pooled':'exclusive',capacity:item.capacity??1,active:true,maintenance:false,
@@ -885,6 +895,9 @@ export const catalog:AreaModule={
             if(details&&item.odometer===undefined)unread.push(steps.at(-1)!.id!);
           }
         }
+        if(known.size)refuse([...known].join(' ')+' Leave these out and propose the others. To change one that is there use propose_unit_changes with its id, and to correct one that waits '+
+          'propose it again with the same ref. Several equal ones on one card need `count`. Only when the owner has said that they have another one like it, give it a name of its own, such as '+
+          quoted(line(input.units[0]!.name)+' 2')+', so that both can be told apart.');
         askFor(missing);
         const names=drafts.map(unit=>unit.name),one=drafts.length===1,them=one?'it':'them',fresh=new Set(steps.map(step=>step.id!)),next:string[]=[];
         const after=await context.after(steps).inventory();
@@ -905,7 +918,7 @@ export const catalog:AreaModule={
           ?'Without a category each of '+which(idle)+' needs its own service. If they are equal, put them into one category.'
           :'Next a service has to use '+which(idle)+': propose_new_services, or propose_service_changes for one that is there.');
         return changeOf(context,steps,{title:'Add '+quoted(names[0]!)+(one?'':' and '+(drafts.length-1)+' more'),next,
-          warnings:[...sameNames(context,'unit',names,current.resources),...soldTwice(after,fresh)],consequences:[
+          warnings:[...sameNames(context,'unit',names,current.resources),...onTop,...soldTwice(after,fresh)],consequences:[
             ...await timeZone(context),
             ...[...groups.values()].map(({users,units})=>users.length?listed(users)+' can use '+which(units)+' right away.'
               :which(units,one?'It':'They')+' cannot be booked yet. A service that is switched on has to use '+(units.length===1?'it':'them')+' first.'),

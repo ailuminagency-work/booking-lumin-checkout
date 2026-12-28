@@ -1060,6 +1060,26 @@ describe('a change to a service',()=>{
     departures(round,11,1,12);departures(id,9,4,15);
     expect((await warned({duration_minutes:180}))[0]).toEqual([gone,overlap('"Snorkel trip" and "Harbour round"')]);
   });
+  it.each(['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'] as const)('that takes less time names the new start times of a tour whose hours were cut to its departures: %s',async mode=>{
+    start('TOURS_EXPERIENCES');
+    const warned=async(duration_minutes:number)=>{
+      const {next}=await propose('propose_service_changes',{changes:[{service_id:id,duration_minutes}]});
+      talk.reject(talk.proposals.length);
+      return [card().warnings,next];
+    };
+    const boat=mode==='SCHEDULED_CAPACITY'?{mode:'pooled' as const,capacity:12}:{};
+    id=business.addService({name:'Island package',mode,capacity:12,durationMinutes:4320,resourceId:business.addUnit({name:'Explorer',kind:'vessel',...boat})});
+    business.openWeekdays(id);
+    // Three days from Friday at eight, as propose_hours sets it: the hours go on until Monday at eight.
+    const windows=[[5,480,1440],[6,0,1440],[0,0,1440],[1,0,480]].map(([weekday,startMinute,endMinute])=>({weekday:weekday!,startMinute:startMinute!,endMinute:endMinute!}));
+    for(const schedule of business.state.calendar.schedules)Object.assign(schedule,schedule.scope==='business'?{windows:[0,1,2,3,4,5,6].map(weekday=>({weekday,startMinute:0,endMinute:1440}))}
+      :{windows,policy:{...schedule.policy!,slotIntervalMinutes:1440}});
+    const until=expect.stringContaining('set those times with departures in propose_hours. Until now it could start at ["08:00"].');
+    const crossing=mode==='SCHEDULED_CAPACITY'?['Trips of "Island package" then overlap, for the same boat or guide. While seats are free, guests can still book them.']:[];
+    expect(await warned(2880)).toEqual([['"Island package" can then also start on Saturday: 12:00 AM.',...crossing],until]);
+    expect(await warned(1440)).toEqual([['"Island package" can then also start on Saturday and Sunday: 12:00 AM.',...crossing],until]);
+    expect(await warned(5760)).toEqual([['"Island package" then no longer fits into its hours, so nobody can book it.'],until]);
+  });
   it('from one crew to another with the same name can be seen',async()=>{
     const [first,second]=[business.addUnit({name:'Crew'}),business.addUnit({name:'Crew'})];
     business.state.inventory.services[0]!.resourceId=first;
@@ -1381,10 +1401,27 @@ describe('new units',()=>{
     await propose('propose_new_units',{units:[{name:'Bay',count:2}]});
     expect([rows('Bay 1'),rows('Bay 2')]).toEqual([expect.arrayContaining(['Location: Garage']),expect.arrayContaining(['Location: Garage'])]);
   });
-  it('have a warning for a name that is there already',async()=>{
-    business.addUnit({name:'Vacuum',kind:'equipment'});
-    await propose('propose_new_units',{units:[{name:'vacuum',type:'equipment'}]});
-    expect(card().warnings).toEqual(['There is already a unit called "Vacuum".']);
+  it('are not added a second time, whether they are there, wait on a card or are in the same list',async()=>{
+    const vacuum=business.addUnit({name:'Vacuum',kind:'equipment'}),old=business.addUnit({name:'Old ladder',kind:'equipment',active:false}),ladder={name:'Ladder',type:'equipment'};
+    await refused('propose_new_units',{units:[{name:'vacuum',type:'equipment'},{name:'Old Ladder',type:'equipment'},ladder]},new RegExp('^"Vacuum" is already there with the id '+vacuum+
+      '\\. "Old ladder" is already there with the id '+old+', switched off\\. Leave these out and propose the others\\. .* give it a name of its own, such as "vacuum 2"'));
+    await refused('propose_new_units',{units:[ladder,{...ladder,name:'ladder'}]},/^"ladder" is in this list twice\. .*Several equal ones on one card need `count`/);
+    await propose('propose_new_units',{units:[ladder],ref:'ladder'});
+    await refused('propose_new_units',{units:[ladder]},/^"Ladder" already waits in proposal #1\./);
+    // Correcting the one that waits is no second one.
+    await propose('propose_new_units',{units:[{...ladder,turnaround_minutes:15}],ref:'ladder'});
+    await propose('propose_new_units',{units:[{name:'Vacuum 2',type:'equipment'}]});
+    expect(card().warnings).toEqual([]);
+  });
+  it('that are numbered say how many are there already, because a list that is sent twice looks the same',async()=>{
+    start('EVENT_RENTAL');
+    business.addLocation();
+    const tents={units:[{name:'Tent',count:3}]};
+    await propose('propose_new_units',tents);
+    expect(card().warnings).toEqual([]);
+    await talk.approveAll();
+    await propose('propose_new_units',tents);
+    expect([names(),card().warnings]).toEqual([['Tent 4','Tent 5','Tent 6'],['There are already 3 with the name "Tent" and a number. These come on top.']]);
   });
 });
 

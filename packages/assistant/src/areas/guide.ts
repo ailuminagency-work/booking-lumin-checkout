@@ -255,8 +255,9 @@ about a minimum driver age was answered. ${WAY_OUT}`,
     portal:['Services','Scheduling','Limit package dates','Package outline'],
     text:`A package that customers can book is one service with one price: for each guest (shared trip) or for the whole group (private trip).
 What it includes belongs in its name or in a note on the form. What costs more is an extra or a question, see the topic extras_and_questions.
-Several days: a trip can last up to 7 days. The time counts without a break, nights too. So its hours have to be open around the clock
-on all days of the trip (propose_hours). The boat, the vehicle or the places are taken for the whole time, and check_availability takes that into account.
+Several days: a trip can last up to 7 days. The time counts without a break, nights too. So the business has to be open around the clock
+while it is under way. When it leaves, such as only on Fridays at 8:00, are its departures (propose_hours). It has to be back before the day
+it leaves again. The boat, the vehicle or the places are taken for the whole time, and check_availability takes that into account.
 Longer than 7 days is possible only as a rental.
 Only on certain dates, such as June 1 to August 31: propose_package_dates. The whole trip has to fit between them.
 In the Portal: the service in "Services", then "Scheduling", "Limit package dates".
@@ -288,7 +289,7 @@ Not possible:
 - A daily lunch break or two time spans on one day. For a short time close it day by day, ${LIMIT.stepsPerProposal} on one card, up to the last day that can be booked.
   For good use two services with the same units, price and duration. The present one gets the morning as its own hours (propose_hours),
   a new one the afternoon and a form of its own.
-- Hours past midnight. They end at midnight at the latest. Only a business open around the clock can work through the night.
+- Hours past midnight. They end at midnight at the latest. The rest needs hours on the next day, which then has no others.
 - Closures that repeat, or public holidays by themselves.
 - New hours from a later date on. Change them on that day.
 - Closing only a rental counter. A closure blocks whole rentals.`,

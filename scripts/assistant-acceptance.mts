@@ -9,6 +9,7 @@ import {ModelProblem} from '@lumin/assistant';
 import {pricePage,rowsOf,wordFile} from './assistant-files.mts';
 import {buildPortal,call,say,serveWorkspace,use,type Owner,type Workspace} from './assistant-harness.mts';
 import {scenarios} from './assistant-scenarios.mts';
+import {stories as longStories} from './assistant-stories.mts';
 import {withWaveOneDatabase} from './wave1-postgres.mjs';
 
 assert.ok(process.execArgv.some((arg,index,args)=>args[index-1]==='--import'&&resolve(arg)===resolve('apps/api/scripts/deny-external-network.mjs')),'Use network denial guard');
@@ -42,8 +43,9 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     return page;
   }
   try{
-    const {edit,comfort}=scenarios({work,built,viewports:VIEWPORTS,pass,open,openPanel:(page:any)=>openPanel(page),answered:(root:any)=>answered(root),ask:(root:any,words:string,mode:'act'|'explain',owner:Owner)=>ask(root,words,mode,owner),carryOut});
-    const stories={setUp,besidePages,edit,pictures,files,arrangeForm,handoff,comfort,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
+    const tools={work,built,viewports:VIEWPORTS,pass,open,openPanel:(page:any)=>openPanel(page),answered:(root:any)=>answered(root),ask:(root:any,words:string,mode:'act'|'explain',owner:Owner)=>ask(root,words,mode,owner),carryOut};
+    const {edit,comfort}=scenarios(tools),{wholeSetup}=longStories(tools);
+    const stories={setUp,wholeSetup,besidePages,edit,pictures,files,arrangeForm,handoff,comfort,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
     const tour=await work.signUp('TOURS_EXPERIENCES','Island Tours');
     const panel=(page:any)=>page.getByRole('dialog',{name:'Operator AI'});
     const openPanel=async(page:any)=>{await page.getByRole('button',{name:/^Open Operator AI/}).click();await panel(page).getByRole('textbox',{name:'Question'}).waitFor();return panel(page);};

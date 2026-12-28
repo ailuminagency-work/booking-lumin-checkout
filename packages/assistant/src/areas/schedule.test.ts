@@ -605,8 +605,8 @@ describe('departures',()=>{
   });
   it.each<[string,object,string]>([
     ['after closing time',{departures:['10:00','18:00']},'These departures need 10:00 AM - 9:00 PM. On Monday the business is only open 8:00 AM - 8:00 PM.'],
-    ['past midnight',{departures:['22:00']},'Trips that run past midnight cannot be offered this way.'],
-    ['before anybody can prepare them',{departures:['00:15'],prep_minutes:30},'do not fit into one day together with 3 hours for the trip and the time around it'],
+    ['before anybody can prepare them',{departures:['00:15'],prep_minutes:30},'The time before the trip would have to begin on the day before, which is not possible. '+
+      'Choose a later departure, or put that time into cleanup_minutes.'],
     ['with time before them when they are further apart than the first is from midnight',{departures:['08:00','17:00'],prep_minutes:30},
       'Departures this far apart cannot have time before the trip, because start times are counted from opening. Put that time into cleanup_minutes, or make a second service for one of the departures.'],
     ['in the wrong format',{departures:['10am']},'Write departures like 09:30, not "10am".'],
@@ -615,6 +615,116 @@ describe('departures',()=>{
     ['too close to each other',{departures:['10:00','10:02']},'at least 5 minutes apart'],
   ])('are refused %s',async(_,input,reason)=>{
     expect(await hours({for:'services',service_ids:[tour()],...input})).toMatchObject(refusal(reason));
+  });
+  describe('of trips that are under way at midnight',()=>{
+    const CLOCK=Object.fromEntries(Object.keys(EVERY_DAY).map(day=>[day,'00:00-24:00'])),NIGHTS=/The whole trip has to lie within the opening hours, nights too\./;
+    /** A new trip that takes this many hours, in a business that is open day and night. */
+    function voyage(hoursLong:number,over:object={},boat:Partial<InventoryResource>={}){
+      const service=tour({name:'Island package',durationMinutes:hoursLong*60,...over},boat);
+      business.state.calendar.schedules.splice(1);
+      business.state.calendar.schedules[0]!.windows=[0,1,2,3,4,5,6].map(weekday=>({weekday,startMinute:0,endMinute:1440}));
+      return service;
+    }
+    /** What the server offers in the next two weeks, e.g. `friday 08:00`. */
+    const fortnight=async(service:string)=>(await Promise.all(Array.from({length:14},async(_,index)=>{
+      const date=addDays(FRIDAY,index),day=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'][new Date(date).getUTCDay()]!,times=await offered(service,date);
+      return times?[day+' '+times]:[];
+    }))).flat();
+    it.each<[string,number,string[],string[],object,number]>([
+      ['three days from Friday morning',72,['08:00'],['friday'],{},0],['one night',4,['22:00'],['friday'],{},0],['two in one night',6,['20:00','22:00'],['saturday'],{},0],
+      ['two days, twice a week',48,['08:00'],['monday','thursday'],{},0],['exactly until midnight',16,['08:00'],['friday','saturday'],{},0],
+      ['with time around it',72,['08:00'],['friday'],{prep_minutes:60,cleanup_minutes:120,travel_minutes:30},45],['nearly a week',154,['08:00'],['saturday'],{},0],
+      ['several with time before them',30,['12:00','13:00','14:00'],['sunday'],{prep_minutes:90},0],
+    ])('are exactly those the owner names: %s',async(_,long,departures,departure_days,rules,turnaroundMinutes)=>{
+      for(const mode of ['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT']){
+        const service=voyage(long,{mode},{turnaroundMinutes});
+        await done(hours({for:'services',service_ids:[service],departures,departure_days,...rules}));
+        const week=departure_days.map(day=>day+' '+departures.join(' '));
+        const from=[...week,...week].sort((a,b)=>0),got=await fortnight(service);
+        expect(got.length).toBe(from.length);
+        expect(new Set(got)).toEqual(new Set(week));
+      }
+    });
+    it('are shown with the days they need',async()=>{
+      const service=voyage(72);
+      await done(hours({for:'services',service_ids:[service],departures:['08:00'],departure_days:['friday']}));
+      expect(card().title).toBe('Departures of "Island package" on Friday: 8:00 AM');
+      expect(rows().slice(0,9)).toEqual(['Monday: - -> 12:00 AM - 8:00 AM','Tuesday: - -> closed','Wednesday: - -> closed','Thursday: - -> closed','Friday: - -> 8:00 AM - midnight',
+        'Saturday: - -> open 24 hours','Sunday: - -> open 24 hours','Notice before a booking: - -> 2 hours','Can be booked ahead: - -> 60 days']);
+      expect(rows()).toEqual(expect.arrayContaining(['Start times: - -> on Friday at 8:00 AM','Start times on Fri, Dec 25, 2026, as long as nothing is booked: - -> 8:00 AM']));
+      expect(card().warnings).toEqual([]);
+      expect(last().receipt!.lines[0]).toContain('Start times: on Friday at 8:00 AM.');
+    });
+    it('leave the other days as they are, and say how the owner gets only the new ones',async()=>{
+      const service=voyage(48),input={for:'services',service_ids:[service]},spare={friday:'closed',saturday:'closed',sunday:'closed'};
+      await done(hours({...input,departures:['08:00'],departure_days:['friday']}));
+      const tuesday={...input,departures:['09:00'],departure_days:['tuesday']},drafted=await hours(tuesday);
+      expect(drafted.next).toContain('"Island package" still starts on Friday as well. If the owner wants only the days named in departure_days, give days '+JSON.stringify(spare)+' too.');
+      await done(Promise.resolve(drafted));
+      expect(await fortnight(service)).toEqual(['friday 08:00','tuesday 09:00','friday 08:00','tuesday 09:00']);
+      // Asked for once more, nothing changes, which is no proof that it only leaves on Tuesday.
+      expect(await hours(tuesday)).toMatchObject(refusal(/^Nothing would change\. .*"Island package" still starts on Friday as well\./));
+      const only=await hours({...tuesday,days:spare});
+      expect(only.next??'').not.toContain('as well');
+      await done(Promise.resolve(only));
+      expect(await fortnight(service)).toEqual(['tuesday 09:00','tuesday 09:00']);
+      expect(saved('service',service)!.windows.map(({weekday})=>weekday)).toEqual([2,3,4]);
+    });
+    it('can be set together with the hours of the business, which then has to be open at night as well',async()=>{
+      const service=voyage(72),input={for:'business',service_ids:[service],departures:['08:00'],departure_days:['friday']};
+      expect(await hours({...input,days:Object.fromEntries(Object.keys(EVERY_DAY).map(day=>[day,'08:00-20:00']))})).toMatchObject(refusal(
+        'These departures need Monday 12:00 AM - 8:00 AM, Friday 8:00 AM - midnight, Saturday and Sunday open 24 hours. The whole trip has to lie within the opening hours, '+
+        'nights too. On Friday the business is only open 8:00 AM - 8:00 PM. Change those hours'));
+      await done(hours({...input,days:{...CLOCK,tuesday:'08:00-20:00',wednesday:'08:00-20:00'}}));
+      expect(await fortnight(service)).toEqual(['friday 08:00','friday 08:00']);
+    });
+    it.each<[string,number,object,string|RegExp]>([
+      ['every day',3,{departures:['22:00']},'A trip of "Island package" that leaves on Monday is not over before Tuesday, when another one leaves. '+
+        'A day has only one opening window, so both cannot be offered. Name days that are further apart in departure_days, or make a second service'],
+      ['before the last one is back',72,{departures:['08:00'],departure_days:['friday','monday']},'that leaves on Friday is not over before Monday, when another one leaves.'],
+      ['a whole week later',168,{departures:['08:00'],departure_days:['saturday']},'is not over before the next Saturday, when another one leaves. A day has only one opening window, '+
+        'so both cannot be offered. Ask the owner when it really ends, and set a duration that is over on the day before.'],
+      ['with other hours for a day at sea',72,{departures:['08:00'],departure_days:['friday'],days:{sunday:'closed'}},
+        'that leaves on Friday is still under way on Sunday. Leave Sunday out of days. It gets the hours the trip needs.'],
+    ])('are refused %s',async(_,long,input,reason)=>{
+      expect(await hours({for:'services',service_ids:[voyage(long)],...input})).toMatchObject(refusal(reason));
+    });
+    it('are compared with trips on the days after them, for the same boat',async()=>{
+      const service=voyage(72),resourceId=business.state.inventory.resources[0]!.id;
+      const day=business.addService({name:'Day trip',mode:'SCHEDULED_CAPACITY',capacity:12,durationMinutes:240,resourceId});
+      await done(hours({for:'services',service_ids:[service],departures:['08:00'],departure_days:['friday']}));
+      const leave=async(departure_days:string[],time='10:00')=>{
+        await hours({for:'services',service_ids:[day],departures:[time],departure_days});
+        talk.reject(talk.proposals.length);
+        return card().warnings;
+      };
+      const both='"Day trip" and "Island package" use the same boat or guide, and some of their trips overlap. While seats are free, guests can still book them. '+
+        'Set departures that never overlap.';
+      expect([await leave(['sunday']),await leave(['monday'],'07:00')]).toEqual([[both],[both]]);
+      expect([await leave(['tuesday','wednesday','thursday']),await leave(['monday'])]).toEqual([[],[]]);
+      // The other way round, and a trip that could leave again while it is still away.
+      await done(hours({for:'services',service_ids:[day],departures:['10:00'],departure_days:['tuesday','sunday']}));
+      await hours({for:'services',service_ids:[service],departures:['09:00'],departure_days:['friday']});
+      expect(card().warnings).toEqual([both.replace('"Day trip" and "Island package"','"Island package" and "Day trip"')]);
+      const again=business.addService({name:'Two nights',mode:'SCHEDULED_CAPACITY',capacity:12,durationMinutes:2880,resourceId:business.addUnit({name:'Swift',kind:'vessel',mode:'pooled',capacity:12})});
+      await hours({for:'services',service_ids:[again],start_every_minutes:1440});
+      expect(card().warnings).toEqual(['"Two nights" can start once a day, but takes 2 days. While seats are free, guests can book start times that overlap, for the same boat or guide. '+
+        'If it leaves at fixed times, those have to be set as departures.']);
+    });
+    it('need a boat that is there day and night',async()=>{
+      const service=voyage(72),boat=business.state.inventory.resources[0]!.id;
+      await done(hours({for:'units',unit_ids:[boat],days:{sunday:'08:00-20:00'}}));
+      const refused=await hours({for:'services',service_ids:[service],departures:['08:00'],departure_days:['friday']});
+      expect(refused).toMatchObject(refusal('On Friday no unit of "Island package" is available that long.'));
+      expect(refused).toMatchObject(refusal(NIGHTS));
+    });
+    it('never open more than what the owner named, also when the next day is open from midnight on',async()=>{
+      const service=voyage(16);
+      await done(hours({for:'services',service_ids:[service],days:CLOCK,start_every_minutes:60}));
+      // Until midnight on Friday and open on Saturday, the boat could leave at 9 as well.
+      expect(await hours({for:'services',service_ids:[service],departures:['08:00'],departure_days:['friday']})).toMatchObject(refusal(
+        /^Together with the hours of the days around it, Friday would start at 8:00 AM to 11:00 PM, every hour instead of 8:00 AM\. Close the day before or after it/));
+    });
   });
   it('need a boat that is there as long',async()=>{
     const service=tour(),boat=business.state.inventory.resources[0]!.id;
@@ -1155,7 +1265,7 @@ describe('a proposal for hours',()=>{
   const service=()=>({for:'services',service_ids:[business.state.inventory.services[0]!.id]}),unit=()=>({for:'units',unit_ids:[business.state.inventory.resources[0]!.id]});
   it.each<[string,()=>object,string|RegExp]>([
     ['a lunch break',()=>({for:'business',days:{monday:'09:00-12:00, 13:00-17:00'}}),/^Monday: Booking Lumin has one opening window per day\. .*a closure cannot repeat/],
-    ['hours past midnight',()=>({for:'business',days:{friday:'20:00-02:00'}}),'Hours that run past midnight are not possible.'],
+    ['hours past midnight',()=>({for:'business',days:{friday:'20:00-02:00'}}),'What lies after midnight belongs to the next day, which can then have no other hours.'],
     ['words instead of hours',()=>({for:'business',days:{friday:'9 to 5'}}),'Friday: write the hours like 09:00-17:00.'],
     ['hours with a remark',()=>({for:'business',days:{friday:'09:00-17:00 by appointment'}}),'Friday: write the hours like 09:00-17:00.'],
     ['a time that does not exist',()=>({for:'business',days:{friday:'09:00-25:00'}}),'Friday: write the hours like 09:00-17:00.'],

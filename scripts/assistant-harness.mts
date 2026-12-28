@@ -15,8 +15,11 @@ import type {Pool} from 'pg';
 import {createSimulatedModel,type AssistantModel} from '@lumin/assistant';
 import {call,scriptedModel,type Scripted} from '@lumin/assistant/src/testing/conversation';
 import {ownerSetupQuestions,type BusinessType,type OwnerSetupDocument} from '@lumin/contracts';
+import {BookingRequest,BookingState} from '@lumin/workflow';
 import {composeAssistant} from '../apps/api/src/assistant-composition';
+import type {AssistantService} from '../apps/api/src/assistant-service';
 import {createBusinessApi} from '../apps/api/src/business';
+import {createRuntimeApi} from '../apps/api/src/customer-runtime';
 import {createFlowHttpServer} from '../apps/api/src/http';
 import {CHECKOUT_ORIGIN,ownerAreas} from '../apps/api/src/owner-areas';
 import {createOwnerBookingPeriodCountsReader} from '../apps/api/src/owner-booking-period-counts';
@@ -80,16 +83,20 @@ export async function serveWorkspace(pool:Pool,built:Built){
     return scriptedModel(script.shift()??say('That is all for now.')).reply(request,listener,signal);
   }};
   const {user,password,database,port}=pool.options as {user:string;password:string;database:string;port:number};
-  const runtime=composeAssistant(flags,{connectionString:`postgres://${user}:${encodeURIComponent(password)}@127.0.0.1:${port}/${database}`,ownerOrigins:[built.portal],
+  const start=()=>composeAssistant(flags,{connectionString:`postgres://${user}:${encodeURIComponent(password)}@127.0.0.1:${port}/${database}`,ownerOrigins:[built.portal],
     customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds,serving:()=>true,log:event=>reports.push(event),model})!;
+  let runtime=start();
+  /** Whichever process of the assistant answers now. */
+  const service=new Proxy({} as AssistantService,{get:(_,name)=>Reflect.get(runtime.service!,name)});
   const areas=ownerAreas(flags,pool,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds}),business=createBusinessApi(pool),setup=createOwnerSetupApi(pool);
+  const booking=createRuntimeApi(pool,CHECKOUT_ORIGIN,{siteIds});
   // Several browsers at once ask from one address. For the limits of the server a minute is over after two seconds.
   const begun=Date.now();
   const api=createFlowHttpServer({now:()=>begun+(Date.now()-begun)*30,repository:createFlowRepository(pool),authenticateOwner:async(token:string)=>owners.find(owner=>owner.token===token)?.actor??null,
     ownerOrigins:[built.portal],customerOrigins:[CHECKOUT_ORIGIN],businessOnboarding:true,businessCreate:business.create,businessProfile:business.read,ownerSetup:setup,
     ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),tenantProfile:createTenantProfileReader(pool),notificationAuthoring:true,notificationPlannerConfig:areas.notifications!,
     operatingSettings:areas.settings,ownerInventory:areas.inventory,ownerCalendar:areas.calendar,ownerJourney:areas.journey,ownerOperations:areas.operations,website:areas.website,
-    ownerMedia:areas.media!,ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),assistant:runtime.service!});
+    ownerMedia:areas.media!,ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),booking,assistant:service});
   const identities=new Map<string,Server>();
   /** One address for the sign-in of all owners. Each has the fixture of the other browser runs behind it. */
   const identity=createServer((request,response)=>{
@@ -135,7 +142,18 @@ export async function serveWorkspace(pool:Pool,built:Built){
     const document:OwnerSetupDocument={step:'review',source:'manual',websiteUrl:'',businessType:type,timezone:'America/Aruba',name,slug:email.split('@')[0]!,currency:'USD',facts:[],answers:wanted()};
     await setup.write(actor,{revision:0,action:'save',document});
     const {profile}=await setup.write(actor,{revision:1,action:'create',document});
-    const owner:Owner={actor,tenant:profile!.tenantId,type,name,email,password:'Fixture-'+randomUUID(),token:randomUUID()};
+    return enter({actor,tenant:profile!.tenantId,type,name,email});
+  }
+  /** Somebody who works for a business and signs in with an account of their own. */
+  async function employ({tenant,type,name}:Owner):Promise<Owner>{
+    const actor=randomUUID(),email='staff-'+actor.slice(0,8)+'@example.test';
+    await pool.query('insert into auth.users(id,email) values($1,$2)',[actor,email]);
+    await pool.query("insert into public.tenant_members(tenant_id,user_id,role) values($1,$2,'BUSINESS_STAFF')",[tenant,actor]);
+    return enter({actor,tenant,type,name,email});
+  }
+  /** Can sign in from now on. */
+  async function enter(person:Omit<Owner,'password'|'token'>):Promise<Owner>{
+    const owner:Owner={...person,password:'Fixture-'+randomUUID(),token:randomUUID()};
     owners.push(owner);
     const own=createDetailingFixtureIdentity(pool,{...owner,ownerOrigin:built.portal});
     own.listen(0,'127.0.0.1');
@@ -144,7 +162,16 @@ export async function serveWorkspace(pool:Pool,built:Built){
     identities.set(owner.token,own);
     return owner;
   }
-  return {script,requests,reports,siteIds,model,areas,service:runtime.service!,signUp,
+  /** Somebody new who opens the form of a service on the website of the business, and sends what the form there sends. */
+  async function visitor({tenant}:Owner,serviceId:string){
+    const {rows:[site]}=await pool.query("select i.id,a.profile->>'origin' as origin from public.website_installations i join public.website_adaptations a on a.tenant_id=i.tenant_id and a.service_id=i.service_id where i.tenant_id=$1 and i.service_id=$2 and i.active",[tenant,serviceId]);
+    if(!siteIds.includes(site.id))siteIds.push(site.id);
+    const sessionKey=randomUUID();
+    return async(command:unknown)=>BookingState.parse(await booking.execute(site.origin,BookingRequest.parse({siteId:site.id,sessionKey,command})));
+  }
+  return {pool,script,requests,reports,siteIds,model,areas,service,signUp,employ,visitor,
+    /** A new version goes online: what is being answered ends as interrupted, and another process goes on. */
+    async restart(){await runtime.stop();runtime=start();},
     /** The harness asks faster than any person. */
     rest:(owner:Owner)=>pool.query(`update lumin.assistant_turns set started_at=started_at-interval '2 minutes' where tenant_id=$1`,[owner.tenant]),
     async close(){
