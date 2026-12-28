@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { getTenant } from "../data/api";
 import { usePortal } from "./PortalProvider";
 import { PortalIcon } from "./icons";
+import { BreadcrumbDestinations } from "./PortalBreadcrumbs";
 import { LuminMark } from "./PortalStart";
 import "./portal-entry-navigation.css";
 import "./portal-shell.css";
@@ -186,7 +187,8 @@ export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false
       const viaGate = gated.has(item.to);
       const shown = item;
       const target = mode !== "connected" ? item.to : viaGate ? item.to : CONNECTED_TARGETS[item.to] ?? item.to;
-      return { ...shown, end: shown.end ?? false, target };
+      const label = mode === "connected" && item.to === "/" ? "Home" : item.label;
+      return { ...shown, label, end: shown.end ?? false, target };
     });
   const screen = path.replace(/\/+$/, "") || "/";
   const alias = screen === "/media" && hasMedia && !mediaOnly ? "/services/resources"
@@ -244,9 +246,9 @@ export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false
             const group = item.group !== items[i - 1]?.group ? item.group : undefined;
             const active = item.target === current;
             const link = <li key={item.to}><Link to={item.target} aria-current={active ? "page" : undefined}
-            onClick={navigateFromDrawer} title={mode === 'connected' && item.to === '/' ? 'Home' : item.label}
+            onClick={navigateFromDrawer} title={item.label}
             className={active ? "nav-link active" : "nav-link"}>
-            <PortalIcon name={item.glyph}/><span>{mode === "connected" && item.to === "/" ? "Home" : item.label}</span>
+            <PortalIcon name={item.glyph}/><span>{item.label}</span>
           </Link></li>;
             return group ? [<li key={"g-" + group} className="nav-group" aria-hidden="true">{group}</li>, link] : [link];
           })}</ul>
@@ -265,7 +267,9 @@ export function PortalShell({children,tenantName,roleLabel,mode,sessionBar=false
           <span className="workspace-mode">{mode === "demo" ? "Demo" : "Connected workspace"}</span>
           {mode === "demo" && <p className="workspace-notice" role="note">Demo workspace  -  sample data stays in this app and is not synchronized.</p>}
         </div>}
-        {children}
+        <BreadcrumbDestinations.Provider value={showNavigation ? items : []}>
+          {children}
+        </BreadcrumbDestinations.Provider>
       </main>
     </div>
   </div>;

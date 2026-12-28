@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { LuminMark, useSlowStart } from "./PortalStart";
+import { PortalBreadcrumbs } from "./PortalBreadcrumbs";
 const AvailabilityPage = lazy(() => import("../pages/Availability").then(module => ({ default: module.AvailabilityPage })));
 const BookingsPage = lazy(() => import("../pages/Bookings").then(module => ({ default: module.BookingsPage })));
 const DemoCalendarPage = lazy(() => import("../pages/platform/DemoCalendar").then(module => ({ default: module.DemoCalendarPage })));
@@ -47,7 +48,9 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
   const current = location.pathname.replace(/\/+$/, "");
   const resourceSection = current === "/services/resources" || current.startsWith("/services/resources/");
   const switchResources = (demo || Boolean(canSwitchResources && inventory && media)) && (resourceSection || current === "/media");
-  return <Suspense fallback={<RouteWait key={location.pathname} />}>
+  return <>
+    <PortalBreadcrumbs />
+    <Suspense fallback={<RouteWait key={location.pathname} />}>
     {switchResources && <nav className="resource-sections" aria-label="Resource sections">
       <Link aria-current={resourceSection ? "page" : undefined} to="/services/resources">Equipment &amp; inventory</Link>
       <Link aria-current={current === "/media" ? "page" : undefined} to="/media">Media library</Link>
@@ -96,5 +99,5 @@ export function PortalRoutes({ mode, operations, calendar, journey, bookings, bo
     <Route path="settings/business" element={demo?<SettingsPage />:settings??<UnavailablePage title="Business settings" />} />
     <Route path="settings/*" element={!demo&&settings?settings:<UnavailablePage title="Settings" />} />
     <Route path="*" element={<section><h1>Page not found</h1><Link to="/">Return to Dashboard</Link></section>} />
-  </Routes></Suspense>;
+  </Routes></Suspense></>;
 }

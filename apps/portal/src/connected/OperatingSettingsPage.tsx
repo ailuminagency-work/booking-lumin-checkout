@@ -10,6 +10,7 @@ import {ConnectedIntegrationsOverview} from './ConnectedIntegrationsOverview';
 import {ProviderEditor, providerStatus} from './ProviderEditor';
 import {PaymentProcessors, processorService, processorSummary} from './PaymentProcessors';
 import type {ProcessorJourney} from './route-reload-hint';
+import {sections} from './settings-sections';
 import './operating-settings.css';
 
 type Props={client:RuntimeClient;tenantId:string;role?:string;paymentsAvailable?:boolean;productionOwner?:boolean;onIdentityVerified?:()=>void;returnJourney?:ProcessorJourney};
@@ -48,23 +49,6 @@ function ReadState({snapshot}:{snapshot:Snapshot<unknown>&{refresh:()=>void}}){
   return <div role="alert">The server could not verify these settings. <button onClick={snapshot.refresh}>Retry</button></div>;
 }
 
-const sections={
-  business:['Business','Identity, phone, timezone and currency'],
-  locations:['Locations','Addresses and operational roles'],
-  defaults:['Booking defaults','Minimum notice, horizon and interval'],
-  payments:['Payments','Payment processors'],
-  calendar:['Calendar','Test calendar access and verification'],
-  notifications:['Notifications','Email and SMS connections'],
-  domains:['Website','Website address and setup source'],
-  integrations:['Integrations','Connection health'],
-  availability:['Availability','Service availability'],
-  documents:['Documents & invoices','Booking documents'],
-  team:['Team & permissions','Workspace access'],
-  subscription:['Subscription & usage','Plan details'],
-  developer:['Developer access','Webhooks and API keys'],
-  security:['Security','Account security'],
-  support:['Support','Help with a booking'],
-} as const;
 type Section=keyof typeof sections;
 const groups=['business','locations','defaults','payments','calendar','notifications','domains'] as const;
 const integrations=['payments','calendar','notifications'] as const;

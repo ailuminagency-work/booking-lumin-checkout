@@ -1,0 +1,66 @@
+.bc1-nav {
+  --bc1-current:#171717;
+  --bc1-ease:cubic-bezier(.76,0,.24,1);
+  display:flex; align-items:center; min-width:0; margin:0 auto var(--bl-gap-sm); container:breadcrumb / inline-size;
+  max-inline-size:var(--bl-catalog-width); font:500 clamp(.875rem,1vw + .25rem,var(--bl-body))/1.4 var(--ops-font);
+  white-space:nowrap; font-kerning:none; color:var(--ops-muted);
+}
+.bc1-nav:has(~ .owner-journey) { max-inline-size:160rem }
+.bc1-nav:has(~ .v5-studio,~ .owner-journey .ja,~ .owner-inventory :is(.inventory-editor-workspace,.inventory-detail-view)) { max-inline-size:var(--bl-editor-width) }
+.bc1-list { display:flex; align-items:center; min-width:0; min-height:44px; margin:0; padding:0; list-style:none }
+@container breadcrumb (max-width:360px) {
+  .bc1-nav .bc1-sep { margin-inline:2px }
+}
+.bc1-item { display:flex; align-items:center; flex:none }
+.bc1-item-current { flex:0 1 auto; min-width:0; overflow:hidden }
+.bc1-sep { display:flex; flex:none; color:var(--ops-muted); margin-inline:7px }
+.bc1-current { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; padding-inline:2px; color:var(--bc1-current); font-weight:var(--bl-semibold) }
+.bc1-nav .bc1-link {
+  display:inline-flex; flex-direction:column; justify-content:center; align-items:flex-start;
+  padding-inline:2px; min-height:44px; border-radius:var(--bl-gap-xs); color:inherit; text-decoration:none;
+}
+a.bc1-link::after { content:attr(data-text); height:0; overflow:hidden; visibility:hidden; font-weight:var(--bl-semibold) }
+.bc1-link:focus-visible { outline:var(--bl-focus); outline-offset:2px }
+.bc1-sr { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%) }
+.bc1-label { display:inline-flex; white-space:pre }
+.bc1-char { position:relative; overflow:hidden; display:inline-block }
+.bc1-char-top,.bc1-char-bottom {
+  display:block; transition:transform .4s var(--bc1-ease); transition-delay:min(calc(var(--i) * 18ms),200ms);
+}
+.bc1-char-bottom { position:absolute; top:100%; left:0; color:var(--bc1-current) }
+.bc1-link:hover :is(.bc1-char-top,.bc1-char-bottom) {
+  transform:translateY(-100%); transition-delay:min(calc(var(--i) * 30ms),200ms);
+}
+.bc1-link[data-bc1-locked] :is(.bc1-char-top,.bc1-char-bottom) { transition:none }
+
+@keyframes bc1-rise { from { transform:translateY(100%) } to { transform:translateY(0) } }
+@keyframes bc1-fade { from { opacity:0 } to { opacity:1 } }
+@keyframes bc1-title { from { transform:translateY(100%); clip-path:inset(0 0 100%) } to { transform:none; clip-path:inset(0) } }
+@keyframes bc1-roll-out { to { transform:translateY(-100%) } }
+@keyframes bc1-collapse { to { grid-template-columns:0fr } }
+@media (prefers-reduced-motion:no-preference) {
+  .bc1-play :is(.bc1-char-top,.bc1-current,.bc1-sep) {
+    animation:bc1-rise .6s var(--bc1-ease) backwards; animation-delay:calc(80ms + var(--e) * 30ms);
+  }
+  .bc1-play .bc1-sep { animation-name:bc1-fade }
+  /* Lift the actual page title as a unit, without splitting names or remounting the page. */
+  .bc1-nav:is(.bc1-play,.bc1-back) ~ :is(section,div,article) :is(header,.page-header,.lx-header,.kit-page-head) h1,
+  .bc1-nav:is(.bc1-play,.bc1-back) ~ section > h1 {
+    animation:bc1-title .6s cubic-bezier(.76,0,.24,1) 80ms backwards;
+  }
+}
+.bc1-leaving { display:grid; grid-template-columns:1fr; min-width:0; pointer-events:none; animation:bc1-collapse 160ms cubic-bezier(.22,1,.36,1) 340ms forwards }
+.bc1-leaving > div { display:flex; overflow:hidden }
+.bc1-nav .bc1-leaving :is(.bc1-current,.bc1-link) { display:flex; flex-direction:row; align-items:center; padding:0 }
+.bc1-leaving .bc1-label { padding-inline:2px }
+.bc1-leaving .bc1-char-bottom { display:none }
+.bc1-leaving .bc1-char-top { animation:bc1-roll-out 250ms cubic-bezier(.55,0,.85,.25) forwards }
+.bc1-leaving .bc1-sep { animation:bc1-fade 180ms ease reverse forwards }
+.bc1-leaving :is(.bc1-char-top,.bc1-sep) { animation-delay:min(calc(var(--e) * 13ms),90ms) }
+@media (prefers-reduced-motion:reduce) {
+  .bc1-char-bottom { display:none }
+  .bc1-char-top,.bc1-link:hover .bc1-char-top { transform:none; transition:color var(--bl-fast) ease }
+  .bc1-link:hover .bc1-char-top { color:var(--bc1-current) }
+  .bc1-leaving { animation:bc1-fade var(--bl-fast) ease reverse forwards }
+  .bc1-leaving :is(.bc1-char-top,.bc1-sep) { animation:none }
+}

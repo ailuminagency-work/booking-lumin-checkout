@@ -1,0 +1,17 @@
+export const sections={
+  business:['Business','Identity, phone, timezone and currency'],
+  locations:['Locations','Addresses and operational roles'],
+  defaults:['Booking defaults','Minimum notice, horizon and interval'],
+  payments:['Payments','Payment processors'],
+  calendar:['Calendar','Test calendar access and verification'],
+  notifications:['Notifications','Email and SMS connections'],
+  domains:['Website','Website address and setup source'],
+  integrations:['Integrations','Connection health'],
+  availability:['Availability','Service availability'],
+  documents:['Documents & invoices','Booking documents'],
+  team:['Team & permissions','Workspace access'],
+  subscription:['Subscription & usage','Plan details'],
+  developer:['Developer access','Webhooks and API keys'],
+  security:['Security','Account security'],
+  support:['Support','Help with a booking'],
+} as const;

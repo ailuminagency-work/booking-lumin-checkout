@@ -262,6 +262,7 @@ const ICONS: Record<string, ReactNode> = {
       <path d="m15.9 15.9 4.1 4.1" />
     </>
   ),
+  caretRight: <path d="M9 6.5v11l7-5.5z" fill="currentColor" />,
   plus: <path d="M12 5.5v13M5.5 12h13" />,
   download: (
     <>
