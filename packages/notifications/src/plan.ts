@@ -42,6 +42,8 @@ function renderOne(
 
   const template = resolveTemplate(config, trigger, channel, locale);
   if (!template) return undefined; // no template configured => no message
+  const providerTemplate = providerTemplateFor(trigger);
+  if (!providerTemplate) return undefined;
 
   const subject =
     channel === "email" && template.subject !== undefined
@@ -62,7 +64,7 @@ function renderOne(
     channel,
     reminderId,
     to,
-    providerTemplate: providerTemplateFor(trigger),
+    providerTemplate,
     subject,
     body: interpolate(template.body, vars),
     variables: vars,
@@ -82,6 +84,11 @@ export function planNotifications(
   config: NotificationConfig,
   _now: string,
 ): RenderedNotification[] {
+  // Old events can arrive after cancellation. A status label must come from
+  // the currently loaded booking, never from a stale event or a payment alone.
+  if (config.tenantId !== context.tenant.id) return [];
+  const { state } = context.booking;
+  if (event !== `booking.${state}` && !(event === "payment.refunded" && state === "refunded")) return [];
   const policy = config.events.find((e) => e.event === event);
   if (!policy || policy.channels.length === 0) return [];
 
@@ -118,27 +125,31 @@ export function dueReminders(
   now: string,
   horizonMinutes: number,
 ): RenderedNotification[] {
-  if (context.booking.state !== "confirmed") return [];
+  if (config.tenantId !== context.tenant.id || context.booking.state !== "confirmed") return [];
+  if (!Number.isFinite(horizonMinutes) || horizonMinutes < 0) return [];
 
   const nowMs = toMs(now);
   const slotStartMs = toMs(context.booking.slotStart);
   if (Number.isNaN(nowMs) || Number.isNaN(slotStartMs)) return [];
   const horizonEndMs = nowMs + horizonMinutes * 60_000;
+  if (!Number.isFinite(horizonEndMs)) return [];
 
   const locale = resolveContextLocale(context, config);
   const vars = buildVariables(context, config, locale);
 
   const out: RenderedNotification[] = [];
+  const seen = new Set<string>();
   for (const rule of config.reminders) {
+    if (!Number.isSafeInteger(rule.offsetMinutes) || rule.offsetMinutes <= 0) continue;
     const fireMs = slotStartMs - rule.offsetMinutes * 60_000;
     if (fireMs < nowMs || fireMs > horizonEndMs) continue; // not due in window
 
-    const seenChannels = new Set<NotificationChannel>();
     for (const channel of rule.channels) {
-      if (seenChannels.has(channel)) continue;
-      seenChannels.add(channel);
       const rendered = renderOne(context, config, "reminder", channel, locale, vars, rule.id);
-      if (rendered) out.push(rendered);
+      if (rendered && !seen.has(rendered.dedupeKey)) {
+        seen.add(rendered.dedupeKey);
+        out.push(rendered);
+      }
     }
   }
   return out;

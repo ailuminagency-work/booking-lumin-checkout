@@ -16,6 +16,7 @@ export type SaveJourney=z.infer<typeof SaveJourney>;
 
 export function matchesJourney(doc:JourneyDocument,contract:JourneyContract){
   return doc.serviceId===contract.serviceId&&JSON.stringify(doc.arrangement)===JSON.stringify(contract.arrangement)&&
+    doc.inquiryOnly===contract.inquiryOnly&&JSON.stringify(doc.promotion)===JSON.stringify(contract.promotion)&&
     doc.steps.length===contract.steps.length&&
     doc.steps.every((step,i)=>{
       const other=contract.steps[i];

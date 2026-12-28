@@ -38,6 +38,15 @@ Use apps/portal/src/components/PortalRoutes.tsx for routing and Layout.tsx for a
 
 Use @lumin/runtime-client, @lumin/contracts, @lumin/workflow and the existing service adapters. Only the server can authorize tenant-scoped reads and mutations, calculate availability, holds and prices, verify payments, confirm bookings and enqueue delivery. Preserve storage policies, migrations, identity and role checks. A feature flag alone cannot grant access. Do not write demo records, local suggestions, example customers or provider credentials to a connected account. Handle unavailable, pending, denied and failed states explicitly. Never fall back to sample data after a connected read fails.
 
+## Operational compatibility for the integrated pilot
+
+No new page or alternative API. Keep the existing tenant, service ID, expected revision, mutation key, publication approval and installation checks. Tool authors should read the current Journey document, propose one patch, validate the complete result, and use the same authorized draft operation after approval. Permission to edit a draft never authorizes publication or installation.
+
+- In Journey settings, `promotion` is a single optional object with `serviceId`, `currency`, `enabled`, `startsOn`, `endsOn`, `kind` and `value`. Only shared or exclusive scheduled Tours qualify. Date strings are inclusive local departure dates. Use integer basis points for `percentage` and minor units once per booking for `fixed`. The server decides eligibility, the fare adjustment and the total. Never supply a customer discount or stack rules. A new version and installation are required to change a published offer.
+- For personalized quotations, set `inquiryOnly` to true instead of supplying a promotion. The existing service and publication prerequisites still apply. V5 shows a read-only preview. The website runtime accepts `inquire` only on the installed request version. The request persists in the existing Leads list. An inquiry receipt conveys no price guarantee, reservation, payment, delivery or booking confirmation. Omit this property to return the draft to booking mode.
+- Receipts and confirmation records use the existing booking detail permissions within Bookings. An owner download is not proof of delivery or a signed waiver. Combined inventory remains unavailable for customer checkout.
+- The opt-in production owner profile is restricted to verified existing memberships and compatible operations. It requires matching configuration in the portal, session function and API. It prohibits staging identities, test checkout records, messaging, paid assistant access and publication in this profile. Keep it disabled until independent release review.
+
 ## Required evidence
 
 - Review imports, active and bookmarked routes, permission gates, handlers and references before retirement. Preserve old paths until tests cover the replacement and a recovery point is verified.

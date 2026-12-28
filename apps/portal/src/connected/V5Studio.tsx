@@ -1,7 +1,8 @@
 import {useCallback,useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Link} from 'react-router-dom';
 import type {RuntimeClient} from '@lumin/runtime-client';
-import {V5Preview,type PreviewService} from '@lumin/flow-ui/src/V5Preview';
+import {V5Frame,V5Preview,V5ServiceTitle,type PreviewService} from '@lumin/flow-ui/src/V5Preview';
+import {InquiryFields} from '@lumin/flow-ui/src/InquiryFields';
 import {defaultFormDesign} from '@lumin/flow-ui/src/BookingCard';
 import {V5Inspector} from './V5Inspector';
 import {V5Logo} from './V5Logo';
@@ -12,6 +13,7 @@ import {DeviceButtons,screenChoices,StudioDialog,V5Share,verifiedLink} from './V
 import {StudioSources,guidedPath,serviceQuestion,type SourceType,type StudioSource} from './V5Sources';
 import {RequestFormEditor} from './RequestFormEditor';
 import {useInventoryStudio} from './V5Inventory';
+import '@lumin/flow-ui/src/journey-surface.css';
 import './v5-studio.css';
 
 const names={inventory:'Services',guided:'Booking with payment',detailing:'Auto Detailing',request:'Request only',ordered:'Ordered journey',fields:'Journey with questions'};
@@ -71,7 +73,7 @@ function Studio({client,tenantId,initial,children,mediaEnabled,catalog}:Props&{c
   const [index,setIndex]=useState(0);
   const [device,setDevice]=useState('Desktop');
   const previousScreen=useRef(0);
-  const [testing,setTesting]=useState(false);
+  const [testMode,setTesting]=useState(false);
   const [scenario,setScenario]=useState('default');
   const [context,setContext]=useState('');
   const [logo,setLogo]=useState<{id:string;name:string;src:string}>();
@@ -96,7 +98,9 @@ function Studio({client,tenantId,initial,children,mediaEnabled,catalog}:Props&{c
   const differentService=kind==='guided'&&!!source?.selected&&serviceId!==source.selected;
   const path=differentService?guidedPath(defaultFormDesign):source?.steps??[];
   const variable=!differentService&&!!source?.variable;
-  const steps=screenChoices(path),current=index<steps.length?index:0;
+  const inquiry=inventory?.workspace?.draft?.inquiryOnly?inventory.selected:undefined;
+  const testing=testMode&&!inquiry;
+  const steps=inquiry?path:screenChoices(path),current=index<steps.length?index:0;
   const available=!!serviceId&&path.length>0;
   const managing=!inventory&&(setup||!available&&!share);
   const activeLogo=form.logoId===logo?.id?logo:undefined;
@@ -210,11 +214,16 @@ function Studio({client,tenantId,initial,children,mediaEnabled,catalog}:Props&{c
   function stage(full:boolean){
     return <div className="vs-stage" data-theme={value.theme} data-device={device}>
       <div className="vs-size">
-        <V5Preview key={[kind,serviceId,full?'full':testing?'test':'design',scenario,source?.flowId,source?.revision].join(':')}
+        {inquiry&&services[0]?.currency?<V5Frame value={value} index={0} steps={path} logo={activeLogo?.src} onInspect={full?undefined:inspect}>
+          <div className="journey-surface">
+            <V5ServiceTitle title={inquiry.name} description="Quote request preview · Sending is disabled."/>
+            <InquiryFields currency={services[0].currency} preview/>
+          </div>
+        </V5Frame>:<V5Preview key={[kind,serviceId,full?'full':testing?'test':'design',scenario,source?.flowId,source?.revision].join(':')}
           value={value} services={dialog==='embed'||dialog==='hosted'?services.map(s=>({...s,image:undefined})):services} serviceId={serviceId} onService={selectService} steps={full||testing?path:steps}
           index={full?fullIndex:current} onIndex={full?setFullIndex:setIndex} testing={full||testing}
           scenario={full?'default':scenario} variable={variable} logo={dialog==='embed'||dialog==='hosted'?undefined:activeLogo?.src}
-          onInspect={full||testing?undefined:inspect}/>
+          onInspect={full||testing?undefined:inspect}/>}
       </div>
     </div>;
   }
@@ -280,7 +289,7 @@ function Studio({client,tenantId,initial,children,mediaEnabled,catalog}:Props&{c
               <label className="vs-select">Preview screen<select value={current} disabled={testing} onChange={e=>setIndex(Number(e.target.value))}>
                 {steps.map((s,i)=><option value={i} key={s.id+i}>{s.label}{path.filter(row=>row.label===s.label).length>1?' · '+(i+1):''}</option>)}</select></label>
               <span className="vs-state" role="status" data-verified={persisted&&!testing&&!steps[current]?.sample&&!partial}>{status}</span>
-              <button type="button" className="vs-btn" onClick={()=>{if(!testing)previousScreen.current=current;reset();if(testing)setIndex(previousScreen.current);setTesting(!testing);}}>{testing?'Exit test':'▷ Test journey'}</button>
+              {!inquiry&&<button type="button" className="vs-btn" onClick={()=>{if(!testing)previousScreen.current=current;reset();if(testing)setIndex(previousScreen.current);setTesting(!testing);}}>{testing?'Exit test':'▷ Test journey'}</button>}
             </div>
             {testing&&<label className="vs-select vs-scenario">Test case<select value={scenario} onChange={e=>{setScenario(e.target.value);setIndex(0);}}>
               {testCases.map(([key,label])=><option value={key} key={key}>{label}</option>)}</select></label>}

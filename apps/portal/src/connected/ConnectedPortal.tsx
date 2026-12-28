@@ -23,6 +23,7 @@ import {OperatingSettingsPage} from './OperatingSettingsPage';
 import {OwnerOperationsPage} from './OwnerOperationsPage';
 import {createVerifier} from './connection-proof';
 import {stagingPortal} from '../base44-staging';
+import type {productionPortal} from '../production-owner';
 import {ConnectedSignIn} from './ConnectedSignIn';
 import {ServiceDraftContext,ServiceDraftRecovery} from './service-draft';
 import {PortalStart} from '../components/PortalStart';
@@ -101,10 +102,12 @@ const buildPublicationFlags:PublicationFlags={
 export function ConnectedPortal({
  config,
  staging=false,
+ production,
  publicationFlags=buildPublicationFlags,
 }:{
  config:RuntimeConfig;
  staging?:boolean;
+ production?:ReturnType<typeof productionPortal>;
  publicationFlags?:PublicationFlags;
 }){
  const attentionAcknowledgmentEnabled=import.meta.env.VITE_PAYMENT_ATTENTION_ACKNOWLEDGMENT==='true';
@@ -113,12 +116,13 @@ export function ConnectedPortal({
  const wave1=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_SETUP_STAGING==='true';
  // A static pilot can serve the same reload handler without enabling unrelated setup endpoints.
  const pilot=staging&&window.location.origin===stagingPortal;
- const resumeEnabled=wave1||(pilot&&!!config.bookingApiOrigin&&import.meta.env.VITE_PORTAL_RESUME_STAGING==='true');
- const operatingSettings=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OPERATING_SETTINGS_STAGING==='true';
- const inventoryEnabled=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_INVENTORY_STAGING==='true';
- const mediaEnabled=staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_MEDIA_STAGING==='true';
- const calendarEnabled=inventoryEnabled&&operatingSettings&&import.meta.env.VITE_OWNER_CALENDAR_STAGING==='true';
- const journeyEnabled=calendarEnabled&&import.meta.env.VITE_OWNER_JOURNEY_STAGING==='true';
+ const canonical=production?.portal??(pilot?stagingPortal:undefined);
+ const resumeEnabled=!!production||wave1||(pilot&&!!config.bookingApiOrigin&&import.meta.env.VITE_PORTAL_RESUME_STAGING==='true');
+ const operatingSettings=production?.settings??(staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OPERATING_SETTINGS_STAGING==='true');
+ const inventoryEnabled=production?.inventory??(staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_INVENTORY_STAGING==='true');
+ const mediaEnabled=production?.media??(staging&&!!config.bookingApiOrigin&&import.meta.env.VITE_OWNER_MEDIA_STAGING==='true');
+ const calendarEnabled=production?.calendar??(inventoryEnabled&&operatingSettings&&import.meta.env.VITE_OWNER_CALENDAR_STAGING==='true');
+ const journeyEnabled=staging&&calendarEnabled&&import.meta.env.VITE_OWNER_JOURNEY_STAGING==='true';
  // This staging server supports saved connection observations but predates owner operations.
  const savedOnly=staging&&!operatingSettings&&!inventoryEnabled&&config.bookingApiOrigin==='https://booking-lumin-api-staging.onrender.com'&&import.meta.env.VITE_STAGING_SAVED_CONNECTIONS==='true';
  const setupRoute=location.pathname.replace(/\/+$/,'')==='/settings/business-type';
@@ -144,7 +148,7 @@ export function ConnectedPortal({
  useEffect(()=>{verifiedActor.current=undefined;},[client]);
  useEffect(()=>()=>periodRead.current?.abort(),[client]);
  useEffect(()=>{generation.current++;sessionGeneration.current++;verifiedAuth.current=undefined;setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setReadFailures(noReadFailures);setEmail('');setPassword('');setError('');setBusy(false);return()=>{generation.current++;sessionGeneration.current++;client?.signOut();}},[client]);
- const canShare=resumeEnabled&&pilot&&window.top===window&&typeof BroadcastChannel!=='undefined';
+ const canShare=resumeEnabled&&!!canonical&&window.top===window&&typeof BroadcastChannel!=='undefined';
  const [restoring,setRestoring]=useState(()=>resumeEnabled&&(hasPortalResume()||canShare));
  const [needsType,setNeedsType]=useState(false);
  const [resumeUnavailable,setResumeUnavailable]=useState(false);
@@ -348,8 +352,8 @@ export function ConnectedPortal({
    const state=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
    const {verifier,challenge}=await createVerifier();
    if(at!==sessionGeneration.current)return;
-   const redirect=new URL(pilot?stagingPortal+'/':window.location.href);redirect.search='';redirect.hash='';redirect.searchParams.set(googleOAuthRedirectStateParam,state);
-   const authorize=client.googleAuthorizeUrl(redirect.href,{state,codeChallenge:challenge,allowedOrigins:[pilot?stagingPortal:window.location.origin]});
+   const redirect=new URL(canonical?canonical+'/':window.location.href);redirect.search='';redirect.hash='';redirect.searchParams.set(googleOAuthRedirectStateParam,state);
+   const authorize=client.googleAuthorizeUrl(redirect.href,{state,codeChallenge:challenge,allowedOrigins:[canonical??window.location.origin]});
    await serviceDraft.beforeGoogle(state);
    if(at!==sessionGeneration.current)return;
    saveGoogleBinding(state,verifier);
@@ -413,7 +417,7 @@ export function ConnectedPortal({
  const creation=signedIn&&staging&&config.bookingApiOrigin?client?.businessCreationState():undefined,creationLocked=creation?.phase==='checking'||creation?.phase==='creating'||creation?.phase==='unknown'||(creation&&client?.simpleOfferLocked());
  async function openCreatedBusiness(profile:BusinessProfile){if(!client)return;const at=sessionGeneration.current,context=generation.current;const own=await client.memberships();if(context!==generation.current)throw Error('The selected business changed. Open the created business again after reviewing its receipt.');if(at!==sessionGeneration.current)throw Error('The signed-in account changed. Sign in again before opening the created business.');if(!own.some(member=>member.tenant_id===profile.tenantId&&member.role==='BUSINESS_OWNER'))throw Error('The created business owner membership could not be verified. The creation receipt is retained. Refresh it before opening.');setMembers(own);setTenant(profile.tenantId);await load(profile.tenantId);}
  const role = members.find(member => member.tenant_id === tenant)?.role;
- const operationsEnabled=calendarEnabled&&role==='BUSINESS_OWNER'&&import.meta.env.VITE_OWNER_OPERATIONS_STAGING==='true';
+ const operationsEnabled=calendarEnabled&&role==='BUSINESS_OWNER'&&(production?.operations??(import.meta.env.VITE_OWNER_OPERATIONS_STAGING==='true'));
  const attentionEnabled=!savedOnly&&!!config.bookingApiOrigin&&import.meta.env.VITE_PAYMENT_ATTENTION_VISIBILITY==='true';
  const paymentsAvailable=!!(operationsEnabled||(savedOnly&&role==='BUSINESS_OWNER')||attentionEnabled&&(role==='BUSINESS_OWNER'||role==='BUSINESS_STAFF'));
  // The finished sidebar lists a screen only when its connected screen is live for this owner.
@@ -548,20 +552,20 @@ export function ConnectedPortal({
       !operationsRoute&&!ownRefreshRoute&&!(assistantAccess.available&&location.pathname.replace(/\/+$/,'')==='/operator')&&(!paymentsAvailable||!/^\/payments(?:\/|$)/.test(location.pathname))&&(!calendarEnabled||!location.pathname.startsWith('/calendar'))&&(!journeyEnabled||location.pathname.replace(/\/+$/,'')!=='/booking-journey')&&
       <button disabled={busy} onClick={() => void load(tenant)}>Refresh</button>}</>}
    </div>{firstBusinessEligible?<>{setupPanel}</>:retainedSetup&&!setupRoute?<p role="status">A business setup action is pending or retained in this session. Keep its original reviewed details; do not create a replacement. <Link to="/settings/business-type#connected-business-setup">Review retained business setup</Link></p>:null} {!inventoryEnabled&&(!savedOnly||location.pathname.replace(/\/+$/,'')==='/services')&&<ConnectedDetailingCatalog client={client} tenantId={tenant} role={role} staging={staging} apiConfigured={!!config.bookingApiOrigin} contextBusy={busy} onStateChange={()=>setCreationRevision(value=>value+1)}/>} {members.length === 0 ? <p>No business membership is assigned to this account.</p> : reloadRedirectPending&&location.pathname!=='/'?<section><h1>Business selection changed</h1><p role="status">Opening Dashboard to verify your selected business.</p><Link to="/">Return to Dashboard</Link></section>:<PortalRoutes key={pageSerial} mode="connected"
-    payments={paymentsAvailable?<ConnectedPayments key={tenant+':'+client.authContextRevision()} client={client} tenantId={tenant} role={role}
+    payments={paymentsAvailable?<ConnectedPayments productionOwner={!!production} key={tenant+':'+client.authContextRevision()} client={client} tenantId={tenant} role={role}
       savedOnly={savedOnly} recordsEnabled={operationsEnabled} attentionEnabled={attentionEnabled} acknowledgmentEnabled={attentionAcknowledgmentEnabled}
-      providerSettings={operatingSettings&&role==='BUSINESS_OWNER'} assistantAvailable={assistantAccess.available}
+      providerSettings={staging&&operatingSettings&&role==='BUSINESS_OWNER'} assistantAvailable={assistantAccess.available}
       canPreviewBookingForm={staging&&!!config.bookingApiOrigin&&role==='BUSINESS_OWNER'}
       canOpenServices={inventoryEnabled&&role==='BUSINESS_OWNER'}/>:undefined}
     operator={/* AssistantDock below is the page. */assistantAccess.available?<></>:assistantAccess.loading?<p role="status">Checking assistant access…</p>:undefined}
     analytics={operationsEnabled?<ConnectedAnalytics key={tenant+':'+client.authContextRevision()} client={client.settings} tenantId={tenant}/>:undefined}
     operations={operationsEnabled?<OwnerOperationsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname}
-      client={client.settings} tenantId={tenant} legacy={bookingDetail}/>:undefined}
+      client={client.settings} tenantId={tenant} legacy={bookingDetail} documents={ownerBookingApi?client:undefined}/>:undefined}
     journey={journeyEnabled?<ConnectedRouteLoader title="Booking Journey" load={loadJourney} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{edits:journeyEdits,client:client.settings,tenantId:tenant,role,mediaEnabled}}/>:undefined} connectedIntegrations={operatingSettings} canSwitchResources={role==='BUSINESS_OWNER'} calendar={calendarEnabled?<OwnerCalendarPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client.settings} tenantId={tenant} role={role}/>:undefined} media={mediaEnabled?<OwnerMediaPage inventoryEnabled={inventoryEnabled} key={tenant+":"+client.authContextRevision()} client={client.settings} tenantId={tenant} role={role}/>:undefined} dashboard={<>{operationsEnabled?
       <ConnectedDashboard key={tenant+':'+client.authContextRevision()} client={client.settings} tenantId={tenant} businessName={businessName}
         periodCounts={!savedOnly&&config.bookingApiOrigin?currentPeriodCounts:undefined} periodCountsStatus={periodCountsStatus}
         refreshPeriodCounts={config.bookingApiOrigin?refreshPeriodCounts:undefined} analyticsHref="/analytics"/>:
-      <ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={!savedOnly&&config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>}{attentionEnabled&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage returnJourney={returnJourney} paymentsAvailable={paymentsAvailable} key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role} onIdentityVerified={()=>refreshIdentity(value=>value+1)}/>:<ConnectedSettings paymentsAvailable={paymentsAvailable} nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<ConnectedRouteLoader title="Services & Resources" load={loadInventory} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{client:client.settings,tenantId:tenant,role,journeyEnabled,calendarEnabled,mediaEnabled,journeyEdits,legacy:serviceList}}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader inventoryEnabled={inventoryEnabled} journeyEnabled={journeyEnabled} mediaEnabled={mediaEnabled} key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
+      <ConnectedOverview bookings={drafts} services={services} loading={busy} readFailures={readFailures} periodCounts={!savedOnly&&config.bookingApiOrigin?currentPeriodCounts:undefined} onRefresh={()=>void load(tenant)}/>}{attentionEnabled&&<ConnectedPaymentAttention client={client} tenantId={tenant} role={role} acknowledgmentEnabled={attentionAcknowledgmentEnabled}/>}</>} settings={operatingSettings&&!setupRoute? <OperatingSettingsPage productionOwner={!!production} returnJourney={returnJourney} paymentsAvailable={paymentsAvailable} key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client} tenantId={tenant} role={role} onIdentityVerified={()=>refreshIdentity(value=>value+1)}/>:<ConnectedSettings paymentsAvailable={paymentsAvailable} nested={operatingSettings} client={client} tenantId={tenant} role={role} setupAvailable={staging&&!!config.bookingApiOrigin} setupControls={setupRoute&&role==='BUSINESS_OWNER'?setupPanel:undefined}/>} bookings={bookingList} bookingDetail={bookingDetail} services={serviceList()} inventory={inventoryEnabled?<ConnectedRouteLoader title="Services & Resources" load={loadInventory} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{client:client.settings,tenantId:tenant,role,journeyEnabled,calendarEnabled,mediaEnabled,journeyEdits,legacy:serviceList}}/>:undefined} embed={staging&&config.bookingApiOrigin?(role!=='BUSINESS_OWNER'?<section><p role="alert">Only a business owner can publish a staging paid form.</p></section>:<>{readFailures.services&&<p role="status">The service catalog could not be verified. Refresh to try again.</p>}<ConnectedBookingFormLoader inventoryEnabled={inventoryEnabled} journeyEnabled={journeyEnabled} mediaEnabled={mediaEnabled} key={tenant} client={client} tenantId={tenant} role={role} services={services} staging={staging} customerFieldPublicationAvailable={staging&&publicationFlags.customerFields==='true'} conditionalPublicationAvailable={staging&&publicationFlags.conditionalCustomerFields==='true'} catalogLoading={busy||readFailures.services}/></>):undefined} />}</>}
   {client&&assistantAccess.available&&<AssistantDestinations.Provider value={{operationsEnabled,inventoryEnabled,journeyEnabled,calendarEnabled,operatingSettings}}>
     <AssistantDock key={tenant+':'+authRevision} tenant={tenant} actor={client.businessImportActor?.()} assistant={client.assistant} access={assistantAccess}
       reloadPage={()=>{setPageSerial(serial=>serial+1);void load(tenant);}}/>

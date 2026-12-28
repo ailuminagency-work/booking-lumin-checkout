@@ -58,6 +58,8 @@ export async function runBooking(api:string,siteId:string,sessionKey:string,comm
        (typeof window!=='undefined'&&state.website.profile.origin!==window.location.origin))throw new Error();
     if('quoteId' in command&&command.action!=='restart'&&state.quote?.id!==command.quoteId)
       throw new BookingFailure('BOOKING_CONFLICT');
+    if(command.action==='inquire'&&(state.website.versionId!==command.versionId||!state.inquiryReceipt))
+      throw new BookingFailure('BOOKING_CONFLICT');
     if(command.action==='pay'&&(state.phase==='REVIEW'||state.phase==='ACTION_REQUIRED')){
       const wallet=command.testInstrument==='paypal_sandbox'||command.testInstrument==='paypal_capture';
       if(wallet!==(state.processor==='paypal_sandbox'))throw new BookingFailure('PAYMENT_UNKNOWN');

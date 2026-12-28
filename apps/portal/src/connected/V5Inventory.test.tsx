@@ -41,6 +41,25 @@ function start(path='/embed',response=saved,rows=inventory,journeyEnabled=true){
 const choose=(value:string)=>fireEvent.change(screen.getByLabelText('Service'),{target:{value}});
 afterEach(()=>{cleanup();vi.clearAllMocks();});
 
+it('uses the saved inquiry fields in both previews without simulating the retained booking path',async()=>{
+  const inquiry:OwnerJourney={...saved,draft:{...saved.draft!,inquiryOnly:true}};
+  const source=inventoryPreview(inventory,service.id,inquiry);
+  expect(source.steps.map(s=>s.kind)).toEqual(['request']);
+  expect(source.services[0]?.price).toBeUndefined();
+  start(bookingFormPath(service.id),inquiry);
+  const view=await screen.findByRole('region',{name:'Live preview'});
+  expect(within(view).getByLabelText('Maximum budget (USD)')).toBeDisabled();
+  expect(within(view).getByRole('button',{name:'Request a quote'})).toBeDisabled();
+  expect(within(view).queryByRole('button',{name:/Test journey/})).toBeNull();
+  expect(within(within(view).getByLabelText('Preview screen')).getAllByRole('option')).toHaveLength(1);
+  expect(within(view).queryByText('$65.00')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Preview'}));
+  const full=within(await screen.findByRole('dialog'));
+  expect(full.getByRole('button',{name:'Request a quote'})).toBeDisabled();
+  expect(full.queryByRole('button',{name:'Simulate payment'})).toBeNull();
+  expect(full.getByLabelText('Preferred start date')).toBeDisabled();
+});
+
 it('binds the first active inventory ID, saved single card, cover, price, add-on and existing appearance save',async()=>{
   const src='data:image/jpeg;base64,AA==';
   vi.mocked(readServiceCovers).mockResolvedValueOnce(new Map([[service.id,{src,alt:''}]]));

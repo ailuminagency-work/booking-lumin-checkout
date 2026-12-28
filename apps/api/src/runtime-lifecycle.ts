@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import type {PoolClient} from 'pg';
 import {
-  toInventoryService,type CalendarCheck,type OwnerCalendar,type PriceBreakdown,type Selection,
+  toInventoryService,type CalendarCheck,type OwnerCalendar,type PriceBreakdown,type Selection,type SeasonalPromotion,
 } from '@lumin/contracts';
 import {createPricingEngine} from '@lumin/core';
 import {allocateCalendarHold,checkCalendarAllocation,type CalendarHold} from './calendar-allocation';
@@ -16,12 +16,16 @@ const pricingEngine=createPricingEngine();
 // The caller holds the tenant and service locks in one transaction covering the
 // website session, mutation receipt, draft and ALL allocations. Never commit here.
 export async function holdRuntime(client:PoolClient,calendar:OwnerCalendar,check:CalendarCheck,
-  selection:Selection,pricing:PriceBreakdown,quoteId:string):Promise<CalendarHold & {reference:string}>{
+  selection:Selection,pricing:PriceBreakdown,quoteId:string,promotion?:SeasonalPromotion):Promise<CalendarHold & {reference:string}>{
   const tenant=calendar.tenantId;
   const entry=calendar.inventory.services.find(s=>s.id===check.serviceId);
   const service=entry&&toInventoryService(entry,tenant,calendar.inventory.currency);
   if(!service||selection.serviceId!==service.id)throw new FlowError('NOT_AVAILABLE');
-  if(!isDeepStrictEqual(pricingEngine.price(service,selection),pricing))throw new FlowError('CONFLICT');
+  // Recompute from the actual slot in business time independently of the
+  // date answer used by the quote. An inconsistent discount cannot be held.
+  const tour=promotion?{promotion,
+    departureDate:new Intl.DateTimeFormat('sv-SE',{timeZone:calendar.timezone}).format(new Date(check.start))}:undefined;
+  if(!isDeepStrictEqual(pricingEngine.price(service,selection,tour),pricing))throw new FlowError('CONFLICT');
   const proof=checkCalendarAllocation(calendar,check);
   // A retry can appear sold out because this draft already occupies the
   // last unit. The shared allocator distinguishes that case by booking ID.

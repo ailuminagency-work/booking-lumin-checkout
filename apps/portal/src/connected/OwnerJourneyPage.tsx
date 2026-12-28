@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Link,useNavigate,useSearchParams} from 'react-router-dom';
-import type {InventoryService,OwnerInventory} from '@lumin/contracts';
+import {formatMoney,type InventoryService,type OwnerInventory} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {defaultJourney,JourneyDocument,type JourneyContract,type OwnerJourney,type SaveJourney} from '@lumin/workflow';
 import {parseJourneyImport} from './JourneyTemplate';
@@ -178,6 +178,7 @@ function Composer({client,tenantId,mediaEnabled,inventory,service,workspace,init
   const dirty=!same(saved,draft);
   const active=snapshot.versions.find(v=>v.versionId===snapshot.activeVersionId);
   const historical=snapshot.versions.find(v=>v.versionId===history);
+  const reviewed=decision==='publish'?validation:historical?.contract;
   const published=active&&same(active.document,snapshot.draft)&&!snapshot.publishedIssues.length;
   const contract=validation??(!dirty&&published?active?.contract:undefined);
   const draftValid=JourneyDocument.safeParse(draft);
@@ -428,6 +429,18 @@ function Composer({client,tenantId,mediaEnabled,inventory,service,workspace,init
         <button type="button" disabled={dirty||unavailable||design.pending} onClick={()=>openWebsite(true)}>Website &amp; installation</button>}
       <button type="button" disabled={dirty||unavailable||design.pending} onClick={reload}>Refresh</button>
     </div>}
+    {!fatal&&<section className="jc-panel" aria-label="Customer outcome">
+      <label><input type="checkbox" checked={!!draft.inquiryOnly} disabled={unavailable||!!draft.promotion}
+        onChange={event=>{
+          const next={...draft};
+          if(event.target.checked)next.inquiryOnly=true;
+          else delete next.inquiryOnly;
+          change(next);
+        }}/> Collect quote requests only</label>
+      {draft.promotion?<p>Remove the seasonal promotion before switching to requests.</p>:
+        draft.inquiryOnly?<p>Guests send contact details, dates, budget and preferences to Leads. Booking steps are kept for switching back. No availability is reserved and no payment is taken. Preview the request, then save and publish to update the website.</p>:
+        <p>The reservation journey uses the existing availability and payment requirements.</p>}
+    </section>}
     <div ref={notice} tabIndex={-1} className="journey-notice">
       {busy||message?<p role="status">{busy||message}</p>:null}
       {error&&<p role="alert">{error}</p>}
@@ -445,10 +458,10 @@ function Composer({client,tenantId,mediaEnabled,inventory,service,workspace,init
       {locked&&!fatal&&<><p>Reloading replaces any unsaved changes with the latest saved draft.</p>
         <button type="button" onClick={()=>{edits.delete(key);reload();}}>Reload journey</button></>}
     </div>
-    {!fatal&&!locked&&<JourneyAvailability key={key+'/'+snapshot.revision+'/'+design.appearance.calendar} tenantId={tenantId} design={design.appearance.calendar}
+    {!fatal&&!locked&&!draft.inquiryOnly&&<JourneyAvailability key={key+'/'+snapshot.revision+'/'+design.appearance.calendar} tenantId={tenantId} design={design.appearance.calendar}
       client={client} service={service} workspace={snapshot} disabled={unavailable}/>}
     {!fatal&&!locked&&<AppearanceEditor model={design} name={service.name}/>}
-    {!fatal&&!locked&&typeof client.journeyPaymentStatus==='function'&&<JourneyPayments client={client} tenant={tenantId}
+    {!fatal&&!locked&&!draft.inquiryOnly&&typeof client.journeyPaymentStatus==='function'&&<JourneyPayments client={client} tenant={tenantId}
       serviceId={service.id} editing={dirty||design.pending} disabled={unavailable}/>}
     {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">
       <JourneyEditor document={draft} inventory={inventory} service={service} change={change} contract={contract} resource={unit}
@@ -461,11 +474,15 @@ function Composer({client,tenantId,mediaEnabled,inventory,service,workspace,init
       <p>{service.name} · Revision {decision==='publish'?snapshot.revision:historical?.revision}</p>
       <p>{snapshot.timezone}{pickup?' · Pickup at '+pickup.name:''}</p>
       <p>New staging sessions will preview this version. The form cannot take bookings or payments. Existing sessions and bookings stay unchanged.</p>
+      {reviewed?.inquiryOnly&&<p>Quote requests only · The enabled website sends requests to Leads. No booking, reservation or payment is created.</p>}
+      {reviewed?.promotion&&<p>Seasonal promotion · {reviewed.promotion.enabled?'Enabled':'Disabled'} · {reviewed.promotion.kind==='fixed'?
+        formatMoney({amount:reviewed.promotion.value,currency:reviewed.promotion.currency},'en-US','code')+' off per booking':
+        reviewed.promotion.value/100+'% off the tour fare'} · Departures from {reviewed.promotion.startsOn} through {reviewed.promotion.endsOn}.</p>}
       {active&&import.meta.env.VITE_WEBSITE_ADAPTATION_STAGING==='true'&&
         <p><strong>Check your website installation.</strong> Switching versions can stop an existing website form from loading.
           After confirming, open Website &amp; installation and follow any update instructions.</p>}
       {decision==='rollback'&&<p>Your current draft will be preserved.</p>}
-      {decision==='publish'&&validation&&<section className="jc-publication-review">
+      {decision==='publish'&&validation&&!validation.inquiryOnly&&<section className="jc-publication-review">
         <h3 id="jc-reviewed-steps">Validated steps</h3>
         <ol aria-labelledby="jc-reviewed-steps">{validation.steps.map(step=><li key={step.id}>
           <strong>{step.label}</strong>

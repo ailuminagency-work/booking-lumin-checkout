@@ -76,6 +76,10 @@ export function AdaptedJourney({contract, versionId, profile, variant, onVariant
   const selector = useRef<HTMLSelectElement>(null);
   const [generation, reset] = useState(0);
   const [title, guidance] = examples[variant];
+  if(contract.inquiryOnly)return <AdaptedShell profile={profile} state="READY" versionId={versionId}>
+    <JourneyPhotos appearance={appearance} name={contract.serviceName}/>
+    <JourneySurface contract={contract} versionId={versionId}/>
+  </AdaptedShell>;
   return <AdaptedShell profile={profile} state={variant} versionId={versionId}>
     <div className="site-preview">
       <strong>Staging preview · No reservations or payments</strong>

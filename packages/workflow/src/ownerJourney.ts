@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {
   BusinessTimezone,BusinessType,CurrencyCode,InventoryService,InventoryServiceMode,OwnerCalendar,TenantId,
-  inventoryScopeError,toInventoryService,type CalendarSchedule,type InventoryResource,type Service,
+  SeasonalPromotion,canPromotePrice,inventoryScopeError,toInventoryService,type CalendarSchedule,type InventoryResource,type Service,
 } from '@lumin/contracts';
 import {WorkflowConfig,type Answers} from './types';
 import {evaluate} from './conditions';
@@ -78,7 +78,11 @@ export function journeyScreens<T extends Pick<JourneyStep,'kind'|'required'>>(st
 export const JourneyDocument=z.object({
   serviceId:uuid,steps:z.array(JourneyStep).min(1).max(56),
   arrangement:JourneyArrangement.optional(),
+  promotion:SeasonalPromotion.optional(),
+  inquiryOnly:z.literal(true).optional(),
 }).strict().refine(d=>new Set(d.steps.map(s=>s.id)).size===d.steps.length,'Step identifiers must be unique.')
+  .refine(d=>!(d.inquiryOnly&&d.promotion),'Remove the promotion before switching to quote requests.')
+  .refine(d=>!d.promotion||d.promotion.serviceId===d.serviceId,'Choose a promotion for this offering.')
   .refine(d=>d.steps.filter(custom).length<=10,'Use at most ten custom steps.');
 export type JourneyDocument=z.infer<typeof JourneyDocument>;
 
@@ -175,11 +179,17 @@ export const JourneyContract=z.object({
   periodMinutes:z.number().int().positive().nullable(),minPeriods:z.number().int().positive().nullable(),maxPeriods:z.number().int().positive().nullable(),
   paymentMode:z.literal('staging_mock'),runtimeScope:z.literal('preview_only'),
   arrangement:JourneyArrangement.optional(),
+  promotion:SeasonalPromotion.optional(),
+  inquiryOnly:z.literal(true).optional(),
   requiredOperations:terms,requiredStates:terms,forbiddenLocalAuthority:terms,
   steps:z.array(publicStep).min(1).max(56),workflow:WorkflowConfig,
 }).strict().superRefine((contract,ctx)=>{
   const required=requirements(contract.steps);
   const mismatch=(field:string)=>ctx.addIssue({code:'custom',message:'Inconsistent journey '+field+'.'});
+  if(contract.promotion&&contract.inquiryOnly)mismatch('inquiry outcome');
+  if(contract.promotion&&(contract.promotion.serviceId!==contract.serviceId||
+    contract.promotion.currency!==contract.currency||contract.businessType!=='TOURS_EXPERIENCES'||
+    !['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'].includes(contract.mode)))mismatch('promotion');
   for(const key of ['requiredOperations','requiredStates','forbiddenLocalAuthority'] as const){
     if(JSON.stringify(contract[key])!==JSON.stringify(required[key]))mismatch(key);
   }
@@ -276,6 +286,8 @@ function inspect(calendar:OwnerCalendar,doc:JourneyDocument,structureOnly=false)
   if(!s)return ['Select an offering from this business.'];
   if(s.mode==='RESERVATION_GROUP')return ['Reservation groups cannot be published.'];
   const issues:string[]=[];
+  if(doc.promotion&&(calendar.inventory.businessType!=='TOURS_EXPERIENCES'||doc.promotion.currency!==calendar.inventory.currency))
+    issues.push('Check the business type and currency for this promotion.');
   if(!structureOnly){
     if(!s.active)issues.push('Activate this offering before publishing.');
     const resourceIssue=inventoryScopeError(calendar.inventory,{
@@ -292,6 +304,9 @@ function inspect(calendar:OwnerCalendar,doc:JourneyDocument,structureOnly=false)
 export function journeyStructureIssues(s:InventoryService,doc:JourneyDocument,capacity=s.capacity):string[]{
   if(s.id!==doc.serviceId||s.mode==='RESERVATION_GROUP')return ['Choose a supported service in this business.'];
   const issues:string[]=[];
+  if(doc.promotion&&(!['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'].includes(s.mode)||
+    doc.promotion.serviceId!==s.id||!canPromotePrice(s.price,doc.promotion)))
+    issues.push('Use a discount that reduces the tour price and leaves a positive charge for one guest.');
   const expected=defaultJourney(s);
   const core=doc.steps.filter(v=>!custom(v));
   if(core.length!==expected.steps.length||expected.steps.some((required,i)=>{
@@ -415,7 +430,7 @@ function describe(step:JourneyStep,s:InventoryService,catalog:Service,scope:Cata
 // Only what JourneySurface can display. No tenant, binding, workflow, price,
 // calendar revision or session data. A draft cannot stand in for a server contract.
 export type JourneyDisplay=Pick<JourneyContract,'serviceName'|'currency'|'serviceArea'|'durationMinutes'|
-  'periodMinutes'|'minPeriods'|'maxPeriods'|'arrangement'>&{
+  'periodMinutes'|'minPeriods'|'maxPeriods'|'arrangement'|'inquiryOnly'>&{
   timezone?:string;
   steps:(JourneyStep&Pick<PublicStep,'inputType'|'choices'|'min'|'max'>)[];
 };
@@ -434,6 +449,7 @@ export function journeyDraftDisplay({document,service,inventory,demoService,time
     serviceName:s.name,currency:source.currency,timezone:timezone?BusinessTimezone.parse(timezone):undefined,
     serviceArea:s.detailing?.serviceArea||null,durationMinutes:s.durationMinutes,periodMinutes:s.rental?.periodMinutes??null,
     minPeriods:s.rental?.minPeriods??null,maxPeriods:s.rental?.maxPeriods??null,arrangement:doc.arrangement,
+    ...(doc.inquiryOnly?{inquiryOnly:true}:{}),
     steps:doc.steps.map(step=>{
       // Local item choices belong to the existing service row in the walkthrough.
       if(demoService?.items.length&&step.kind==='service')return {...step,inputType:'multi',min:1,max:null,
@@ -461,6 +477,8 @@ export function compileJourney(input:OwnerCalendar,document:JourneyDocument):Jou
   const steps=doc.steps.map((step,index)=>({...step,...describe(step,s,catalog,inventory,maxGuests),next:doc.steps[index+1]?.id??null}));
   return JourneyContract.parse({
     ...(doc.arrangement?{arrangement:doc.arrangement}:{}),
+    ...(doc.promotion?{promotion:doc.promotion}:{}),
+    ...(doc.inquiryOnly?{inquiryOnly:true}:{}),
     schemaVersion:1,tenantId:calendar.tenantId,serviceId:s.id,serviceName:s.name,businessType:inventory.businessType,
     mode:s.mode,timezone:calendar.timezone,currency:inventory.currency,inventoryRevision:inventory.revision,calendarRevision:calendar.revision,
     categoryId:s.categoryId,fulfillment:s.detailing?.serviceMode??null,guestLimit:maxGuests,

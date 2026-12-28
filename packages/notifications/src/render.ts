@@ -39,6 +39,9 @@ export function buildVariables(
   locale: string,
 ): Record<string, string> {
   const { tenant, booking } = context;
+  // Automatic confirmations also call this renderer directly. Never interpolate
+  // one business's customer data into a different business's approved words.
+  if (config.tenantId !== tenant.id) throw new Error("NOTIFICATION_TENANT_MISMATCH");
   const tz = config.timezone;
   const vars: Record<string, string> = {
     tenantName: tenant.name,
@@ -99,18 +102,20 @@ export function resolveTemplate(
   return byDefault ?? candidates[0];
 }
 
-/** Map a trigger to the fixed provider template id a NotificationInput carries. */
-export function providerTemplateFor(trigger: TemplateTrigger): ProviderTemplateId {
+/** Only send triggers the fixed provider template contract can actually express. */
+export function providerTemplateFor(trigger: TemplateTrigger): ProviderTemplateId | undefined {
   switch (trigger) {
+    case "booking.confirmed":
+      return "booking_confirmed";
     case "reminder":
       return "booking_reminder";
     case "booking.cancelled":
-    case "booking.failed":
       return "booking_cancelled";
     case "booking.refunded":
     case "payment.refunded":
       return "refund_issued";
     default:
-      return "booking_confirmed";
+      // In particular a payment event is neither a booking nor a receipt.
+      return undefined;
   }
 }

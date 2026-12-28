@@ -12,6 +12,7 @@ import {calendarServicePolicy} from './owner-calendar';
 import {FlowError} from './repository';
 import {configure,dateValue,RuntimeProblem,validateCustomer} from './runtime-configuration';
 import {commitRuntime,expireRuntime,holdRuntime} from './runtime-lifecycle';
+import {saveInquiry} from './create-lead';
 
 type Attempt='SUCCEEDED'|'PROCESSING'|'UNKNOWN'|'FAILED'|'ACTION_REQUIRED';
 export type RuntimeOptions={siteIds:readonly string[];simulate?:(quoteId:string)=>Attempt};
@@ -54,13 +55,17 @@ async function scope(client:PoolClient,checkout:string,origin:string,request:Sco
   const now=new Date(raw.now).toISOString();
   // Reading a committed receipt is separate from opening a new checkout.
   // A later publication cannot change the version on the customer's receipt.
-  if(previous?.phase==='CONFIRMED'&&raw.receiptAllowed&&session.version_id===previous.website.versionId&&
+  if((previous?.phase==='CONFIRMED'||previous?.inquiryReceipt)&&raw.receiptAllowed&&
+     session.version_id===previous.website.versionId&&previous.website.contract.serviceId===raw.serviceId&&
      previous.website.contract.tenantId===raw.tenantId&&previous.website.profile.origin===origin&&
      previous.website.siteId===siteId){
+    if(previous.inquiryReceipt&&command.action!=='status'&&command.action!=='inquire')
+      throw new RuntimeProblem('CAPABILITY_UNSUPPORTED');
     const state={...previous,now};
     output(state);
     return {initial:state,state,calendar:null,contract:previous.website.contract};
   }
+  if(previous?.inquiryReceipt)throw new FlowError('FORBIDDEN');
   if(!raw.active||!raw.bound||!raw.document||session&&session.version_id!==raw.website.versionId){
     if(previous&&pending(previous))throw new RuntimeProblem('PAYMENT_UNKNOWN');
     // A price edit invalidates the publication binding as well. Distinguish
@@ -71,28 +76,32 @@ async function scope(client:PoolClient,checkout:string,origin:string,request:Sco
       const service=current?.active&&toInventoryService(current,raw.tenantId,inventory.currency);
       if(service){
         let price:PriceBreakdown;
-        try{price=createPricingEngine().price(service,previous.selection);}
+        const promotion=previous.website.contract.promotion;
+        try{price=createPricingEngine().price(service,previous.selection,promotion?
+          {promotion,departureDate:dateValue(previous.answers.date)??''}:undefined);}
         catch{throw new RuntimeProblem('JOURNEY_UPDATED');}
         if(!equal(price,previous.pricing))throw new RuntimeProblem('PRICE_CHANGED');
       }
     }
     throw new RuntimeProblem('JOURNEY_UPDATED');
   }
-  if(!raw.providerEnabled&&command.action!=='restart'&&
+  const website=WebsiteSession.parse(raw.website),contract=website.contract;
+  if(contract.inquiryOnly?command.action!=='inquire'&&command.action!=='status':command.action==='inquire')
+    throw new RuntimeProblem('CAPABILITY_UNSUPPORTED');
+  if(!contract.inquiryOnly&&!raw.providerEnabled&&command.action!=='restart'&&
     (command.action!=='status'||previous&&pending(previous)))
     throw new RuntimeProblem(previous&&pending(previous)?'PAYMENT_UNKNOWN':'INTEGRATION_UNAVAILABLE');
-  const website=WebsiteSession.parse(raw.website),contract=website.contract;
   if(website.profile.origin!==origin||website.siteId!==siteId||contract.tenantId!==raw.tenantId||
     contract.serviceId!==raw.serviceId)throw new FlowError('FORBIDDEN');
   const inventory=readInventoryState(raw.calendar.inventory,raw.tenantId);
   const calendar=OwnerCalendar.parse({...raw.calendar,inventory});
   if(publishedIssues(calendar,JourneyDocument.parse(raw.document),contract).length)
     throw new RuntimeProblem('JOURNEY_UPDATED');
-  const minimumAge=contract.periodMinutes&&raw.setup?.ageRule==='Yes'?Number(raw.setup.minimumAge):null;
-  if(contract.periodMinutes&&(!['Yes','No'].includes(raw.setup?.ageRule)||
+  const minimumAge=!contract.inquiryOnly&&contract.periodMinutes&&raw.setup?.ageRule==='Yes'?Number(raw.setup.minimumAge):null;
+  if(!contract.inquiryOnly&&(contract.periodMinutes&&(!['Yes','No'].includes(raw.setup?.ageRule)||
        contract.businessType==='TOURS_EXPERIENCES'&&raw.setup?.paymentPolicy!=='Full payment'||
        minimumAge!==null&&(!Number.isSafeInteger(minimumAge)||minimumAge<1||minimumAge>120))||
-    ['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'].includes(contract.mode)&&raw.setup?.paymentPolicy!=='Full payment')
+    ['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'].includes(contract.mode)&&raw.setup?.paymentPolicy!=='Full payment'))
     throw new RuntimeProblem('CAPABILITY_UNSUPPORTED');
   const initial:Stored={website,phase:'CONFIGURE',answers:{},options:[],customer:{},quote:null,hold:null,
     minimumAge,paymentId:null,reference:null,now};
@@ -212,6 +221,9 @@ function runtimeCore(checkoutOrigin:string,options:RuntimeOptions){
         acknowledged=true;
       }
     }
+    // The matching inquire digest returned above. Any new mutation on this
+    // terminal session must fail even if the published outcome has changed.
+    if(state.inquiryReceipt)return command.action==='status'?output(state):conflict();
     if('quoteId' in command&&quote?.id!==command.quoteId)return conflict();
     if(state.phase==='CONFIRMED'){
       if(!acknowledged&&command.action!=='status'&&command.action!=='pay')return conflict();
@@ -267,6 +279,10 @@ function runtimeCore(checkoutOrigin:string,options:RuntimeOptions){
     }
     switch(command.action){
       case 'status':return output(state);
+      case 'inquire':
+        // The site/version lock, lead and mutation receipt share one transaction.
+        state.inquiryReceipt=await saveInquiry(client,state,command);
+        break;
       case 'availability':case 'quote':{
         if(quote)return conflict();
         const build=configure(calendar,contract,command.answers);
@@ -295,7 +311,7 @@ function runtimeCore(checkoutOrigin:string,options:RuntimeOptions){
         if(state.phase==='EXPIRED')throw new RuntimeProblem('HOLD_EXPIRED');
         if(!quote||state.phase!=='QUOTED')return conflict();
         const {check,selection,pricing}=verify(state,calendar);
-        const hold=await holdRuntime(client,calendar,check,selection,pricing,quote.id);
+        const hold=await holdRuntime(client,calendar,check,selection,pricing,quote.id,contract.promotion);
         state.allocation=hold;
         state.hold={id:hold.holdId,expiresAt:new Date(hold.expiresAt).toISOString()};
         state.phase='HELD';
@@ -371,7 +387,7 @@ export function createRuntimeApi(pool:Pool,checkoutOrigin:string,options:Runtime
         if(request.command.action==='pay')throw new RuntimeProblem('PAYMENT_UNKNOWN');
         throw error;
       });
-    if(fresh.quote?.id!==result.quote?.id)return conflict();
+    if(fresh.quote?.id!==result.quote?.id||fresh.inquiryReceipt!==result.inquiryReceipt)return conflict();
     return fresh;
   }};
 }

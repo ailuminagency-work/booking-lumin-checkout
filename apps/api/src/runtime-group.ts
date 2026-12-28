@@ -36,7 +36,8 @@ export async function reserveRuntimeGroup(pool:Pool,checkout:string,siteIds:read
       const result:BookingState[]=[];
       for(const {send,quoteId} of refs){
         const s=await send({action:'status'});
-        if(s.website.contract.tenantId!==tenantId||s.quote?.id!==quoteId||s.quote.currency!==group.currency||
+        if(s.website.contract.inquiryOnly||s.inquiryReceipt||s.website.contract.tenantId!==tenantId||
+          s.quote?.id!==quoteId||s.quote.currency!==group.currency||
           (s.phase!==phase&&!(receipt&&phase==='CONFIRMED'&&s.phase==='COMPLETED')))return conflict();
         result.push(s);
       }
@@ -70,6 +71,15 @@ export async function reserveRuntimeGroup(pool:Pool,checkout:string,siteIds:read
       if(result.rowCount!==1)return conflict();
     }
     const confirmed=await states('CONFIRMED');
+    // Each status verifies its own payment. Also reconcile the stored aggregate
+    // before acknowledging either a first settlement or an idempotent replay.
+    const verified=await client.query(
+      'select 1 from public.website_group_receipts r where r.id=$1 and r.tenant_id=$2 '+
+      'and r.digest=$3 and r.amount=$4 and r.currency=$5 and r.booking_ids=('+
+      'select array_agg(id order by id) from public.bookings where tenant_id=$2 '+
+      "and payment_id=any($6::uuid[]) and state in ('confirmed','completed') having count(*)=$7)",
+      [group.id,tenantId,digest,group.due,group.currency,confirmed.map(s=>s.paymentId),legs.length]);
+    if(verified.rowCount!==1)return conflict();
     return {groupId:group.id,due:group.due,currency:group.currency,references:confirmed.map(s=>s.reference!)};
   });
 }

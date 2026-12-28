@@ -56,6 +56,7 @@ import {createPaymentProcessors,sandboxProcessors} from './payment-processors';
 import {createOwnerMediaApi,ownerMediaStorageFromEnv} from './owner-media';
 import {createJourneyStripeHttp,journeyStripeHttpPreflight} from './journey-stripe-http';
 import {CHECKOUT_ORIGIN,ownerAreas} from './owner-areas';
+import {checkOwnerSchema,productionOwner} from './production-owner';
 import {createJourneyPayments} from './journey-wallet';
 import {createStyleDiscovery} from './website-discovery';
 import {createPaidPublicationRollback} from './paid-publication-rollback';
@@ -143,6 +144,7 @@ async function main(): Promise<void> {
   const publicKey = required("SUPABASE_ANON_KEY");
   const ownerOrigins = originList("OWNER_ORIGINS");
   const customerOrigins = originList("CUSTOMER_ORIGINS");
+  const production = productionOwner(process.env, ownerOrigins, customerOrigins);
   const listenPort = port();
   const releaseMetadata = readReleaseMetadata(process.env);
   const observeRequest = createRequestTelemetry(process.env);
@@ -183,6 +185,7 @@ async function main(): Promise<void> {
     // Never log connection error detail (may embed the connection string).
   });
   const readMigrationAttestation = createMigrationAttestationReader(pool);
+  if (production) await checkOwnerSchema(pool, readMigrationAttestation);
   const migrationAttestationHandler = createMigrationAttestationHandler({
     environment: process.env.BOOKING_LUMIN_ENV,
     // The handler extracts the raw token and maps verifier failures to 401.
@@ -212,7 +215,7 @@ async function main(): Promise<void> {
     process.env.BOOKING_LUMIN_CUSTOMER_RUNTIME==='1'&&ownerBookingOperationsEnabled(process.env)&&mockPaymentsEnabled(process.env);
   const journeyTestSiteIds=journeyTestBooking?
     (process.env.BOOKING_LUMIN_TEST_BOOKING_SITES??'').split(',').map(id=>id.trim()).filter(Boolean):[];
-  const areas=ownerAreas(process.env,pool,{customerOrigins,testBookingSiteIds:journeyTestSiteIds});
+  const areas=ownerAreas(process.env,pool,{customerOrigins,testBookingSiteIds:journeyTestSiteIds,production});
   // Loaded only when it is wanted. A server without it is the same as before, also in memory.
   const assistant=!process.env.BOOKING_LUMIN_ASSISTANT?.trim()&&!process.env.BOOKING_LUMIN_MESSAGING?.trim()?null
     :(await import('./assistant-composition')).composeAssistant(process.env,{connectionString:databaseUrl,ownerOrigins,customerOrigins,testBookingSiteIds:journeyTestSiteIds,
@@ -248,7 +251,7 @@ async function main(): Promise<void> {
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_TEST_CONNECTIONS==='1'
       ?{providerSettings:createProviderSettingsApi(pool)}:{}),
     ...(areas.inventory?{ownerInventory:areas.inventory}:{}),
-    ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_MEDIA==='1'
+    ...(production?.media || (process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_OWNER_MEDIA==='1')
       ?{ownerMedia:createOwnerMediaApi(pool,ownerMediaStorageFromEnv(process.env))}:{}),
     ...(process.env.BOOKING_LUMIN_STRIPE_BOOKING_SITE&&journeyTestSiteIds.includes(process.env.BOOKING_LUMIN_STRIPE_BOOKING_SITE)&&
       journeyStripeHttpPreflight(process.env).configured
@@ -362,10 +365,11 @@ async function main(): Promise<void> {
   // The first provenance check runs BEFORE the socket opens, so a process
   // paired with a simulated-money database never serves a single request. An
   // unreadable database yields 'unknown', not 'unsafe', and does not block
-  // startup: there the in-database gate is what refuses.
+  // startup for legacy deployments. The production owner profile requires
+  // affirmative verification before serving any request.
   void simulatedPaymentGuard.check().then(
     (verdict) => {
-      if (verdict.status === 'unsafe') {
+      if (verdict.status === 'unsafe' || (production && verdict.status !== 'safe')) {
         console.error("@lumin/api refused to start: " + (simulatedPaymentGuard.reason() ?? "payment provenance mismatch"));
         process.exit(1);
         return;
@@ -373,7 +377,7 @@ async function main(): Promise<void> {
       startListening();
     },
     // The reader never rejects; listen anyway rather than hang on a surprise.
-    () => startListening(),
+    () => production ? process.exit(1) : startListening(),
   );
 
   // ---- Staging-only confirmation delivery driver --------------------------

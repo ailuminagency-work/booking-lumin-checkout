@@ -29,10 +29,10 @@ const click=(name:string)=>fireEvent.click(button(name));
 const fill=(value:string)=>fireEvent.change(label(),{target:{value}});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
-async function start(role='BUSINESS_OWNER',notes=false,initial:JourneyDocument|null=null,entry='/embed?service='+serviceId){
+async function start(role='BUSINESS_OWNER',notes=false,initial:JourneyDocument|null=null,entry='/embed?service='+serviceId,context=calendar){
   let snapshot:OwnerJourney={tenantId:tenant,serviceId,timezone:'UTC',inventoryRevision:4,calendarRevision:7,revision:0,
     checkoutOrigin:origin,lastMutationId:null,draft:initial,versions:[],activeVersionId:null,installationId:null,
-    issues:initial?inspectJourney(calendar,initial):[],publishedIssues:[]};
+    issues:initial?inspectJourney(context,initial):[],publishedIssues:[]};
   const trace:string[]=[],writes:SaveJourney[]=[];
   let fault:409|401|undefined;
   const ok=(data:unknown)=>Response.json({ok:true,data});
@@ -42,11 +42,11 @@ async function start(role='BUSINESS_OWNER',notes=false,initial:JourneyDocument|n
     if(url.pathname==='/auth/v1/user')return Response.json({id:id(3)});
     expect(url.searchParams.get('tenantId')).toBe(tenant);
     trace.push(`${opts?.method} ${url.pathname}`);
-    if(url.pathname==='/api/owner-inventory')return ok(inventory);
+    if(url.pathname==='/api/owner-inventory')return ok(context.inventory);
     if(url.pathname==='/api/owner-journey/validate'){
       const doc=JSON.parse(String(opts?.body)) as JourneyDocument;
-      const issues=inspectJourney(calendar,doc);
-      return ok({tenantId:tenant,serviceId,issues,contract:issues.length?null:compileJourney(calendar,doc)});
+      const issues=inspectJourney(context,doc);
+      return ok({tenantId:tenant,serviceId,issues,contract:issues.length?null:compileJourney(context,doc)});
     }
     if(url.pathname!=='/api/owner-journey')throw Error('Unexpected fixture request');
     if(opts?.method==='GET')return ok(snapshot);
@@ -59,11 +59,11 @@ async function start(role='BUSINESS_OWNER',notes=false,initial:JourneyDocument|n
     snapshot={...snapshot,revision:snapshot.revision+1,lastMutationId:command.idempotencyKey};
     if(command.action==='save'){
       snapshot.draft=command.document;
-      snapshot.issues=inspectJourney(calendar,command.document);
+      snapshot.issues=inspectJourney(context,command.document);
     }
     else if(command.action==='publish'){
       const doc=snapshot.draft!;
-      const version={document:doc,contract:compileJourney(calendar,doc),publishedAt:'2030-06-19T11:00:00Z',
+      const version={document:doc,contract:compileJourney(context,doc),publishedAt:'2030-06-19T11:00:00Z',
         revision:snapshot.revision,versionId:id(snapshot.revision+10)};
       snapshot={...snapshot,activeVersionId:version.versionId,versions:[version,...snapshot.versions],installationId:id(9)};
     }else snapshot.activeVersionId=command.versionId;
@@ -83,6 +83,57 @@ async function start(role='BUSINESS_OWNER',notes=false,initial:JourneyDocument|n
   </MemoryRouter>);
   return {trace,writes,read:()=>snapshot,fail:(status:typeof fault)=>{fault=status;}};
 }
+
+it('reviews exact fare reductions for the version about to be published or restored',async()=>{
+  const tour:InventoryService={...service,name:'Sunset tour',mode:'SCHEDULED_CAPACITY',detailing:null,
+    resourceId:id(20),locationId:id(21)};
+  const schedule=OwnerCalendar.parse({...calendar,inventory:{...inventory,businessType:'TOURS_EXPERIENCES',
+    services:[tour],locations:[{id:id(21),name:'Harbor',active:true}],resources:[{
+      id:id(20),name:'Boat',locationId:id(21),active:true,maintenance:false,vehicle:null,categoryId:null,
+      kind:'vessel',mode:'pooled',capacity:1,turnaroundMinutes:0}]}});
+  const initial:JourneyDocument={...defaultJourney(tour),promotion:{serviceId,currency:'USD',kind:'fixed',
+    enabled:true,value:1275,startsOn:'2030-06-19',endsOn:'2030-06-21'}};
+  const {read}=await start('BUSINESS_OWNER',false,initial,undefined,schedule);
+  await screen.findByRole('tab',{name:'Journey Builder'});
+  click('Publish');
+  const fixed=/Enabled · USD\s12\.75 off per booking · Departures from 2030-06-19 through 2030-06-21/;
+  expect(await screen.findByRole('dialog')).toHaveTextContent(fixed);
+  click('Confirm publication');await screen.findByText('Journey published and verified.');
+  const version=read().activeVersionId!;
+  fireEvent.click(tab('Settings'));
+  fireEvent.change(screen.getByLabelText('Discount type'),{target:{value:'percentage'}});
+  fireEvent.change(screen.getByLabelText('Percentage off'),{target:{value:'20.25'}});
+  fireEvent.click(screen.getByLabelText('Enable on publication'));
+  click('Apply promotion to draft');
+  click('Save draft');await screen.findByText('Draft saved and verified.');
+  click('Publish');
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Disabled · 20.25% off the tour fare');
+  click('Confirm publication');await screen.findByText('Journey published and verified.');
+  fireEvent.click(tab('Version History'));
+  fireEvent.change(screen.getByLabelText('Published version'),{target:{value:version}});
+  click('Rollback');
+  expect(await screen.findByRole('dialog')).toHaveTextContent(fixed);
+},15000);
+
+it('saves and publishes an inquiry separately from the unchanged reservation template',async()=>{
+  const {read}=await start();
+  const toggle=await screen.findByRole('checkbox',{name:'Collect quote requests only'});
+  fireEvent.click(toggle);
+  click('Save draft');await screen.findByText('Draft saved and verified.');
+  expect(read().draft?.inquiryOnly).toBe(true);
+  expect(read().draft?.steps).toEqual(defaultJourney(service).steps);
+  click('Preview');
+  const preview=await screen.findByRole('dialog',{name:'Preview'});
+  expect(within(preview).getByRole('button',{name:'Request a quote'})).toBeDisabled();
+  expect(within(preview).queryByText('Review booking')).toBeNull();
+  click('Close preview');
+  click('Publish');await screen.findByText(/Quote requests only ·/);
+  click('Confirm publication');await screen.findByText('Journey published and verified.');
+  expect(read().versions[0]?.contract.inquiryOnly).toBe(true);
+  fireEvent.click(toggle);
+  expect(screen.getByRole('region',{name:'Journey canvas'})).toBeVisible();
+  expect(read().draft?.inquiryOnly).toBe(true);
+});
 
 it('opens arrangement proposals first on the composer entry without changing the saved journey',async()=>{
   const {writes}=await start('BUSINESS_OWNER',false,null,'/booking-journey?view=arrange&service='+serviceId);
