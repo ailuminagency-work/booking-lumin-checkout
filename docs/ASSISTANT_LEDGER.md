@@ -28,7 +28,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-10 | P1 | Website connection | PASS | KEEP |
 | AI-11 | P0 | Provider readiness | PASS offline and simulated, BLOCKED hosted | KEEP, FIX |
 | AI-12 | P1 | Payments, communications, documents | PASS | KEEP, gap EXTEND |
-| AI-13 | P0 | Security and reliability | NOT STARTED | KEEP, new parts to check |
+| AI-13 | P0 | Security and reliability | PASS, one operator setting open | KEEP |
 | AI-14 | P1 | Frontend quality | NOT STARTED | EXTEND |
 | AI-15 | P1 | Scenarios A to L | NOT STARTED | — |
 | AI-16 | P0 | Final report | NOT STARTED | — |
@@ -265,4 +265,50 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test commands:** `npm test --workspace=@lumin/assistant -- payments guide capabilities messages`, `npm test --workspace=@lumin/api -- assistant-port owner-payment-connections`, `assistant-port.integration.ts`, `owner-payment-connections.integration.ts`, `assistant.integration.ts` on a disposable PostgreSQL.
 - **Test results:** offline: assistant 1,541, API 3,229 (all of it), all pass, types clean. PostgreSQL: an owner sees the account of the own business and nobody else's, a stranger and another owner are refused, and emails and texts leave once, through a test connection.
 - **Known limitation:** messages of their own for a move, a cancellation, a payment and for the owner (OPS-06 in RELEASE_LEDGER.md) do not exist. The assistant says so, and offers a message to the customer in the same proposal as a move or a cancellation. Delivery by a real provider is NOT TESTED: nothing may be sent without approval. Contracts, signatures and waivers are not part of the product, and the assistant says that too.
+- **Git revision:** `c3be7f6`.
 - **Next exact action:** AI-13.
+
+## AI-13 Security and operational reliability
+
+- **Status:** PASS (engineering). One setting of the hosted servers is an operator's task, see below.
+- **Existing implementation:** the checks were there and tested one by one: the door (`assistant-http.test.ts`), the rows of the database (`supabase/tests/assistant_tests.sql`), storage, crashes and approvals (`assistant-store.integration.ts`), the owner functions (`assistant-port.integration.ts`), the engine and the provider (`packages/assistant`).
+- **Verified gap:** nobody had tried all doors at once, from outside, on a real database with real bookings behind them. That is new: `apps/api/src/assistant-attack.ts`, called by `assistant.integration.ts` on the seven businesses it has set up. It goes through the real web server, the real check of a sign-in, a login like the one of production, the real client of the AI and PostgreSQL. **It found no hole**, so nothing in the product had to change.
+- **How far the test can be trusted:** what a stranger is refused is granted to the owner with the same words; an id of another business has to be answered word for word like one that nobody has; every table is compared before and after; a route or an input that is not tried fails the test. Two holes that were made on purpose in a throwaway database (employees count as owners; the notes of all businesses in one heap) were both noticed.
+- **Audit, point by point:**
+
+| Point | Result | Evidence |
+|---|---|---|
+| Authentication | 10 kinds of wrong sign-in or wrong website at 22 doors: 401 or 403, nothing seen | attack, `supabase-auth.test.ts` |
+| Tenant isolation | another owner, an employee and a stranger: 403 at every door, 56 filled tables unchanged | attack, `assistant_tests.sql`, port integration |
+| Owner identity | a second owner of the same business sees the shared notes, not the conversations and cards of the first | store integration, `assistant_tests.sql` |
+| Role permissions | only `BUSINESS_OWNER`; whoever loses the role loses the waiting cards and the running answer as well | attack, `assistant-http.test.ts` |
+| Authorization on the server | checked in every transaction by `lumin.assistant_scope()`, and again by each owner function | attack |
+| Tool allowlist | names such as `execute_sql`, `run_command`, `http_request`, `refund_payment`, `approve_proposal`: there is no such tool. No tool takes SQL, a command, code or a free address. Only `read_website` reaches an address, never an inner one, and only where it is switched on | attack, `assistant-port.test.ts` |
+| Input validation | 45 tools with 7 senseless inputs each, 49 requests that no browser sends: refused, nothing stored | attack |
+| Answers of a given shape | checked against the schema and then against the form, otherwise thrown away | `model.test.ts`, `assistant-http.test.ts` |
+| Prompt injection | links, pictures and markup never reach the owner; an AI that obeys somebody else can only leave a card, which the owner reads before anything happens | attack, `engine.test.ts`, `forms.test.ts` |
+| Instructions in a file | with a file only the tools for an inventory exist; 15 others were called and do not | attack, story `files` |
+| Records of another business | 52 inputs of tools and 13 requests with a stolen id: the same answer as for an invented one | attack |
+| Old service ids | an id that is gone, switched off or only proposed is named as such; a card about a service that has changed is outdated | `catalog.test.ts`, `once` and `look` in `assistant.integration.ts` |
+| Old proposals | a wrong digest, too late, after a no: nothing happens, and the card says why | attack, store integration |
+| Changes at the same time | facts are read again inside the transaction before each step | store integration, `assistant.integration.ts` |
+| Repeated approvals | ten at the same moment: one is carried out, one line in the record | attack |
+| Idempotent requests | question, decision, note and setting carry an id of the browser; the same one twice is answered with the first result | `assistant-http.test.ts`, store integration |
+| Interrupted network | the answer goes on and can be watched again; when the answer to an approval got lost, the next click shows what really happened | `assistant-http.test.ts`, store integration |
+| Sessions that end | asked about every time: signed out or over is 401 at once, also a moment after it was accepted | attack |
+| Recovery | a process that dies leaves an interrupted answer with everything it had done, and Continue goes on from there | store integration |
+| Cancelling | the owner, a restart and a lost lease stop an answer; what waited for it is free again | `assistant-http.test.ts`, store integration |
+| Record | every decision with owner and time in `audit_events`, by ids only, and the card itself, which not even the administrator of the database can change | attack, `assistant_tests.sql` |
+| Failures of the provider | see AI-11 | `assistant-provider.test.ts` |
+| Rate limits | per address before the sign-in, per owner after it, per business in the database; one owner's flood stops nobody else | attack, `assistant-http.test.ts` |
+| Cost limits | the most that a request can cost is reserved before it is sent, per business and month and for all per day | store integration |
+| Keys and passwords | not in an answer, a log line or a table | attack |
+
+- **All or nothing:** the steps of one card are one transaction. Several cards are several decisions: "Approve all" goes from card to card and stops at the first one that does not work, and what was done and what still waits stands on each card. Messages are queued in the transaction of their card and leave afterwards. One whose outcome nobody knows is marked `unconfirmed` and not sent a second time.
+- **The comment of Cursor's security agent about one shared count behind the proxy** (`http.ts`) is answered by `83d4892`, which is older than this section: the address of a visitor is read from the proxy whose networks `BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS` names, and the production build stops without that value (`proxy-address.test.ts`, `check-render-proxy.mjs`). The assistant has counts of its own anyway. **For an operator:** the value has to be set on the hosted servers. It was not set or changed from here.
+- **Files modified:** `apps/api/src/assistant-attack.ts` (new), `apps/api/src/assistant.integration.ts`, docs/ASSISTANT.md.
+- **Dependencies:** none.
+- **Test commands:** `npm run test:integration --workspace=@lumin/api`, or only `assistant.integration.ts` on a disposable PostgreSQL. `ONLY=TOURS_EXPERIENCES,AUTO_DETAILING` is enough for the attack.
+- **Test results:** all seven kinds of business and the whole attack pass in 70 seconds, with 1,097 requests through the real client of the AI and none that the stand-in for the provider refuses.
+- **Known limitations:** (1) all businesses share one limit per day, so somebody with many accounts could use it up for the others until midnight UTC. The limit protects the bill. There is no switch that stops only the assistant of one business: suspending the business stops it together with everything else. (2) How a real model reacts to orders in a text is NOT TESTED without a key. The rules above do not count on its judgement. (3) Hosted: NOT TESTED, staging still runs an older revision.
+- **Next exact action:** AI-14.

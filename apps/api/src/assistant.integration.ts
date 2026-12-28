@@ -5,6 +5,7 @@ import {createClaudeModel,createSimulatedModel} from '@lumin/assistant';
 import {strictProvider} from '@lumin/assistant/src/testing/provider';
 import {ownerSetupQuestions,type AssistantEvent,type AssistantProposal,type BusinessType,type OwnerSetupDocument} from '@lumin/contracts';
 import {assistedArrangement,BookingRequest,BookingState,decodeAppearance,defaultAppearance,encodeAppearance,type ArrangementQuestion} from '@lumin/workflow';
+import {attack,type Call,type Member,type Person,type Result} from './assistant-attack';
 import {composeAssistant} from './assistant-composition';
 import {createBookingAppearanceApi} from './booking-appearance';
 import {createRuntimeApi} from './customer-runtime';
@@ -30,21 +31,24 @@ for(const name of ['OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_CALENDAR','OWNE
 const scripted=createSimulatedModel({pace:0});
 const row=async(text:string,values:unknown[])=>(await pool.query(text,values)).rows[0];
 
-/** Runs exactly one tool, or answers from the script of the demo. */
-let next:{name:string;input:unknown}|null=null,seen:any;
+/** What the AI does with the next question: these calls, and then these words. Without a plan the script of the demo answers. */
+interface Plan {calls:readonly Call[];says:string;asked:boolean;results:Result[]}
+let plan:Plan|null=null;
+const prepare=(calls:readonly Call[],says='Done.'):Plan=>plan={calls,says,asked:false,results:[]};
 const provider=strictProvider(async({system,messages})=>{
-  if(!next&&seen!=='tool'){
+  if(!plan){
     const {content}=await scripted.reply({system:system[0]!.text,tools:[],messages,label:''},{block:()=>undefined,text:()=>undefined,restart:()=>undefined,spent:()=>undefined,again:async()=>undefined},new AbortController().signal);
     return {content};
   }
-  if(next){
-    const call={type:'tool_use',id:'call_'+randomUUID(),name:next.name,input:next.input as never};
-    next=null;seen='tool';
-    return {content:[call]};
+  if(plan.calls.length&&!plan.asked){
+    plan.asked=true;
+    return {content:plan.calls.map(({name,input})=>({type:'tool_use',id:'call_'+randomUUID(),name,input:input as never}))};
   }
-  const result=messages.filter(message=>message.role==='user').at(-1)!.content.find(block=>block.type==='tool_result')!;
-  seen={...JSON.parse(String(result.content)),failed:result.is_error===true};
-  return {content:[{type:'text',text:'Done.'}]};
+  if(plan.asked)plan.results.push(...messages.filter(message=>message.role==='user').at(-1)!.content.filter(block=>block.type==='tool_result')
+    .map(result=>({...JSON.parse(String(result.content)),failed:result.is_error===true})));
+  const {says}=plan;
+  plan=null;
+  return {content:[{type:'text',text:says}]};
 });
 const reports:object[]=[],model=createClaudeModel({apiKey:'offline-key',model:'integration',fetch:provider.fetch,report:event=>reports.push(event),wait:async()=>undefined});
 const {PGPORT='5432',PGDATABASE,PGPASSWORD='unused'}=process.env;
@@ -92,10 +96,9 @@ async function ask({actor,tenant,chat}:Owner,words:string,catalogSource?:{kind:'
 }
 /** What the model gets back from one tool. Fails when the tool refuses, unless a refusal is expected. */
 async function use(owner:Owner,name:string,input:unknown,expected?:RegExp):Promise<any>{
-  next={name,input};seen=null;
+  const {results}=prepare([{name,input}]);
   const {proposals}=await ask(owner,'(integration) please');
-  const result=seen as {failed:boolean;error?:string;proposal?:number};
-  seen=null;
+  const result=results[0]!;
   if(expected)assert.match(result.error??'(no refusal)',expected,name);
   else assert.equal(result.failed,false,name+': '+result.error);
   return {...result,card:proposals.find(item=>item.number===result.proposal)};
@@ -249,7 +252,13 @@ async function packages(owner:Owner,serviceId:string,booking:{reference:string;s
 }
 
 const TYPES:BusinessType[]=['HOUSEKEEPING','JUNK_REMOVAL','AUTO_DETAILING','VEHICLE_RENTAL','TOURS_EXPERIENCES','EQUIPMENT_RENTAL','EVENT_RENTAL'];
-const only=process.env.ONLY?.split(','),done:{owner:Owner;serviceId:string;picture:string;reference:string|null}[]=[],arranged=new Map<string,ArrangementQuestion>();
+const only=process.env.ONLY?.split(','),done:(Member&{owner:Owner})[]=[],arranged=new Map<string,ArrangementQuestion>();
+/** What the editor of a booking form sends to ask how to arrange it, and what it knows itself. */
+async function arrangementOf(owner:Person,serviceId:string,words:string){
+  const areas=ownerAreas(env,pool,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds}),read=async()=>areas.journey!.read(owner.actor,owner.tenant,serviceId),form=await read(),inventory=await areas.inventory!.read(owner.actor,owner.tenant);
+  const scope={service:inventory.services.find(({id})=>id===serviceId)!,document:form.draft!,revision:form.revision,tenant:owner.tenant,inventoryRevision:inventory.revision,calendarRevision:form.calendarRevision};
+  return {read,form,scope,request:assistedArrangement(scope,words)};
+}
 assert.deepEqual(only?.filter(name=>!TYPES.includes(name as BusinessType))??[],[],'every name in ONLY is a kind of business');
 /** A time the server offers for this booking on another day. */
 /** One service stays one, whatever is asked for or approved again, or done by hand meanwhile. A copy is a second one on purpose, and a change is none. */
@@ -341,10 +350,8 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   assert.deepEqual((await use(owner,'get_booking_form',{})).services.filter((item:{id:string})=>item.id===serviceId).map((item:{form:string;website:string})=>[item.form,item.website]),[['published',SITE]]);
   await change(owner,'propose_automatic_messages',{confirmation_email:'on',reminders:[{before:'1 day',email:'on'}]});
   // The page of the form asks how to arrange it. The answer is a choice for the editor: the saved form, its versions and the website stay as they are.
-  const areas=ownerAreas(env,pool,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds}),read=async()=>areas.journey!.read(owner.actor,owner.tenant,serviceId),form=await read();
-  const inventory=await areas.inventory!.read(owner.actor,owner.tenant),used=()=>row('select units,model_calls,turns from lumin.assistant_usage where tenant_id=$1',[owner.tenant]),cost=await used();
-  const scope={service:inventory.services.find(({id})=>id===serviceId)!,document:form.draft!,revision:form.revision,tenant:owner.tenant,inventoryRevision:inventory.revision,calendarRevision:form.calendarRevision};
-  const request=assistedArrangement(scope,'My customers are in a hurry, so one card'),answer=await service.arrange(owner.actor,owner.tenant,request.question,new AbortController().signal);
+  const {read,form,scope,request}=await arrangementOf(owner,serviceId,'My customers are in a hurry, so one card'),used=()=>row('select units,model_calls,turns from lumin.assistant_usage where tenant_id=$1',[owner.tenant]),cost=await used();
+  const answer=await service.arrange(owner.actor,owner.tenant,request.question,new AbortController().signal);
   assert.deepEqual(request.resolve(answer,scope)[0]!.document,{...form.draft,arrangement:{layout:'single'}},type);
   assert.deepEqual(await read(),form);
   const now=await used();
@@ -434,12 +441,16 @@ if(done.length>1){
   await use(mine.owner,'get_booking',{booking:other.reference},/no booking|not found|cannot find/i);
   console.log('PASS '+done.length+' businesses side by side, nobody reaches another one');
 }
+// And now on purpose, through the web server: one of them, and everybody else, against another one.
+const [target,intruder]=['TOURS_EXPERIENCES','AUTO_DETAILING'].map(type=>done.find(({owner})=>owner.type===type));
+const cancelled=target&&intruder?(await attack({pool,service,reports,asked:provider.requests,prepare,change:(owner,name,input)=>change(done.find(item=>item.owner.actor===owner.actor)!.owner,name,input),
+  arrangement:async(owner,serviceId)=>(await arrangementOf(owner,serviceId,'Everything on one page')).request.question,secrets:['offline-key','lumin_harness_api']},target,intruder)).cancelled:0;
 // The sender starts, and everything that was approved or is due leaves: the cancellation, the new time, the note to all of one day, and one confirmation each.
 const outbox=async()=>(await pool.query("select coalesce(automatic,'approved')||' '||channel||' '||state||coalesce(' '||problem,'') as line,count(*)::integer as n from lumin.outbound_messages group by 1 order by 1")).rows.map(({line,n})=>line+' '+n);
 const booked=done.filter(item=>item.reference).length;
 runtime.start();
 for(let wait=0;wait<150&&!(await outbox()).some(line=>line.startsWith('confirmation'))||(await outbox()).some(line=>/queued|sending/.test(line));wait++)await new Promise(resolve=>setTimeout(resolve,200));
-const sent=booked?['approved email sent '+booked*2,'approved sms sent '+booked,'confirmation email sent '+booked]:[];
+const sent=booked?[...(cancelled?['approved email cancelled CANCELLED '+cancelled]:[]),'approved email sent '+booked*2,'approved sms sent '+booked,'confirmation email sent '+booked]:[];
 assert.deepEqual(await outbox(),sent);
 // Moving a booking after its confirmation has left does not confirm it a second time.
 for(const {owner,reference} of done)if(reference){
