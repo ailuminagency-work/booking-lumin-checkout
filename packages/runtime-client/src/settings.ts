@@ -3,7 +3,7 @@ import {OwnerPaymentConnections,derivePaymentConnectionHealth,OwnerInventory, Sa
 import {MovePreview,OwnerOperations,PreviewOwnerMove,SaveOwnerOperation,operationMatches,ownerCommandBytes} from '@lumin/contracts';
 import {JourneyDocument,JourneyValidation,OwnerJourney,SaveJourney,matchesJourney} from '@lumin/workflow';
 import {WebsiteWorkspace,ChangeWebsite,WebsiteOrigin,StyleProposal} from '@lumin/workflow';
-import {CalendarCheck, CalendarDate, CalendarProof, OwnerCalendar, SaveOwnerCalendar, calendarMatches} from '@lumin/contracts';
+import {CalendarCheck, CalendarDate, CalendarProof, OwnerCalendar, SaveOwnerCalendar, calendarMatches, savedCalendarRevision} from '@lumin/contracts';
 import {OperatingSettings, operatingSettingsMatch, SaveOperatingSettings, ProviderSettingsRequest, ProviderSettingsState} from '@lumin/contracts';
 
 export class SettingsError extends Error {
@@ -69,7 +69,7 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
   async function media(tenant:string,actor=auth()){
     const data=await call(actor,'owner-media',tenant) as {tenantId?:string;assets?:unknown};
     if(data?.tenantId!==tenant.toLowerCase()||!Array.isArray(data.assets))throw new SettingsError('dependency');
-    return data as {tenantId:string;assets:Array<{id:string;mimeType:string;bytes:number;altText:string|null;createdAt:string}>};
+    return data as {tenantId:string;covers?:Array<{serviceId:string;assetId:string}>;assets:Array<{id:string;mimeType:string;bytes:number;altText:string|null;createdAt:string}>};
   }
   async function mediaContent(tenant:string,assetId:string,actor=auth()){
     if(!uuid.test(assetId))throw new SettingsError('invalid');
@@ -81,7 +81,7 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
     const actor=auth();
     const data=await call(actor,'owner-media',tenant,body) as {tenantId?:string;assets?:unknown};
     if(data?.tenantId!==tenant.toLowerCase()||!Array.isArray(data.assets))throw new SettingsError('dependency');
-    return data as {tenantId:string;assets:Array<{id:string;mimeType:string;bytes:number;altText:string|null}>};
+    return data as {tenantId:string;covers?:Array<{serviceId:string;assetId:string}>;assets:Array<{id:string;mimeType:string;bytes:number;altText:string|null}>};
   }
   async function inventory(tenant:string,actor=auth()){
     const result=OwnerInventory.safeParse(await call(actor,'owner-inventory',tenant));
@@ -273,7 +273,7 @@ export function createSettingsClient(origin:string|undefined,transport:typeof fe
       }
       try{
         const current=await calendar(tenant,date,days,actor);
-        if(current.revision>input.revision+1||current.inventory.revision!==input.inventoryRevision||
+        if(current.revision>savedCalendarRevision(input)||current.inventory.revision!==input.inventoryRevision||
           current.timezone!==input.timezone)throw new SettingsError('stale');
         if(!calendarMatches(current,input))throw new SettingsError('unknown');
         return current;

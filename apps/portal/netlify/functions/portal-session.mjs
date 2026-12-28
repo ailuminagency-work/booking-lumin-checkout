@@ -16,6 +16,7 @@ export default async function handler(request) {
     origin: headers.get('origin'),
     site: headers.get('sec-fetch-site'),
     action: headers.get('x-portal-session'),
+    draftId: headers.get('x-portal-draft'),
     cookie: headers.get('cookie') ?? '',
   });
   return new Response(result.body, { status: result.status, headers: result.headers });

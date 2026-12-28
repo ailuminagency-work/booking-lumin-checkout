@@ -7,6 +7,7 @@ import {parseJourneyImport} from './JourneyTemplate';
 import {JourneyAvailability} from './JourneyAvailability';
 import {JourneyPayments} from './JourneyPayments';
 import {AppearanceEditor,useJourneyAppearance} from './JourneyAppearanceEditor';
+import {linkedCovers} from './OwnerMediaPage';
 import {JourneyPhotos} from '@lumin/flow-ui/src/JourneyPresentation';
 import {JourneySurface} from '@lumin/flow-ui';
 import {configuredStagingCheckoutOrigin} from './stagingCheckoutOrigin';
@@ -22,7 +23,7 @@ import './owner-journey.css';
 // Ephemeral, scoped to a single Portal authentication generation. This never
 // changes the saved revision or the document approved by the backend.
 export type PendingJourney={revision:number;inventoryRevision:number;calendarRevision:number;document:JourneyDocument};
-type Props={client:RuntimeClient['settings'];tenantId:string;role?:string;edits:Map<string,PendingJourney>;serviceId?:string};
+type Props={client:RuntimeClient['settings'];tenantId:string;role?:string;edits:Map<string,PendingJourney>;serviceId?:string;mediaEnabled?:boolean};
 type Loaded={inventory:OwnerInventory;service:InventoryService;workspace:OwnerJourney;initial:JourneyDocument};
 const messages={
   stale:'The draft, catalog or schedule changed. Reload and review the current version before editing.',
@@ -140,9 +141,22 @@ function JourneyHeading({children}:{children?:React.ReactNode}){
 type Decision='publish'|'rollback';
 type ComposerProps=Props&Loaded&{choose:(id:string)=>void;reload:()=>void;
   settingsLink:(shown:boolean)=>void};
-function Composer({client,tenantId,inventory,service,workspace,initial,choose,reload,edits,settingsLink}:ComposerProps){
+function Composer({client,tenantId,mediaEnabled,inventory,service,workspace,initial,choose,reload,edits,settingsLink}:ComposerProps){
   const key=tenantId+'/'+service.id;
   const design=useJourneyAppearance(key);
+  // Owner-only preview. The published website keeps its explicitly approved photos.
+  const [libraryPhoto,setLibraryPhoto]=useState<{src:string;alt:string}>();
+  useEffect(()=>{
+    let active=true;
+    setLibraryPhoto(undefined);
+    if(mediaEnabled)void linkedCovers(client,tenantId,[service.id],()=>active).then(covers=>{
+      const photo=covers.get(service.id);
+      if(active&&photo)setLibraryPhoto({src:photo.src,alt:photo.alt.slice(0,160)});
+    }).catch(()=>{ /* Private media is optional. */ });
+    return ()=>{active=false;};
+  },[client,mediaEnabled,tenantId,service.id]);
+  const previewAppearance=libraryPhoto
+    ? {...design.draft,photos:[libraryPhoto,...design.draft.photos].slice(0,4)} : design.draft;
   const [retained]=useState(()=>edits.get(key));
   const stale=!!retained&&(retained.revision!==workspace.revision||retained.inventoryRevision!==workspace.inventoryRevision||
     retained.calendarRevision!==workspace.calendarRevision);
@@ -439,7 +453,7 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
     {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">
       <JourneyEditor document={draft} inventory={inventory} service={service} change={change} contract={contract} resource={unit}
         startInComposer={!retained&&!query.has('notes')&&(query.get('view')==='arrange'||(query.get('tab')==='journey'&&!workspace.draft))}
-        appearance={design.appearance} revision={snapshot.revision} timezone={snapshot.timezone} calendarRevision={snapshot.calendarRevision}
+        appearance={libraryPhoto?{...design.appearance,photos:[libraryPhoto,...design.appearance.photos].slice(0,4)}:design.appearance} revision={snapshot.revision} timezone={snapshot.timezone} calendarRevision={snapshot.calendarRevision}
         validate={()=>void perform('validate')} canValidate={draftValid.success} settings={settings} history={versions} fileTools={fileTools}
         validationState={editorHint} publicationState={publicationState}/>
     </fieldset>}
@@ -467,7 +481,8 @@ function Composer({client,tenantId,inventory,service,workspace,initial,choose,re
         <button onClick={closePreview}>Close preview</button>
       </div>
       <div style={{maxWidth:size,margin:'1rem auto 0'}}><div className="adapted-journey journey-design-preview">
-        <JourneyPhotos appearance={design.draft} name={service.name}/>
+        {!preview.versionId&&libraryPhoto&&<small>Private Media cover · owner preview only</small>}
+        <JourneyPhotos appearance={preview.versionId?design.draft:previewAppearance} name={service.name}/>
         <JourneySurface {...preview} calendar={design.draft.calendar}/></div></div>
     </JourneyDialog>}
   </>;

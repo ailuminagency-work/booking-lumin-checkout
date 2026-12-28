@@ -5,6 +5,7 @@ import "./platform/owner-pages.css";
 import "./asset-register.css";
 
 export type Asset = {
+  coverServices?: string[];
   id: string;
   label: string;
   altText: string | null;
@@ -16,12 +17,12 @@ export type Asset = {
   src?: string;
   sample?: boolean;
 };
-type Service = {id: string; name: string};
+type Service = {id: string; name: string; outline?: boolean};
 export type AssetChange =
   | { action: "upload"; file: File; src: string; altText: string }
   | { action: "replace"; file: File; src: string; asset: Asset }
   | { action: "delete"; asset: Asset }
-  | { action: "cover"; asset: Asset; service: Service };
+  | { action: "cover"; asset: Asset; service: Service; remove?: boolean };
 type Props = {
   assets: Asset[];
   services?: Service[];
@@ -61,6 +62,18 @@ async function readImage(file: File) {
     bitmap.close();
   }
   return src;
+}
+
+function ImagePicker({label, disabled}: {label:string; disabled?:boolean}) {
+  return <label>{label}<input type="file" accept={types.join(",")} required disabled={disabled}
+    onPaste={event => {
+      const files = event.clipboardData.files;
+      if (files.length !== 1 || !files[0]?.type.startsWith("image/")) return;
+      event.preventDefault();
+      const transfer = new DataTransfer();
+      transfer.items.add(files[0]);
+      event.currentTarget.files = transfer.files;
+    }}/></label>;
 }
 
 export function MediaAssets({assets, scope, change, services, loading, error, reload, usage}: Props) {
@@ -117,7 +130,8 @@ export function MediaAssets({assets, scope, change, services, loading, error, re
           altText:alt || file.name.slice(0, 200)}), form);
       }}>
         <fieldset className="owp-filters" disabled={disabled}>
-          <label>Upload image<input type="file" accept={types.join(",")} required /></label>
+          <ImagePicker label="Upload image"/>
+          <small>Choose a file or paste an image into the file field.</small>
           <label>Alt text<input type="text" name="alt" maxLength={200} placeholder="Describe the image" /></label>
         </fieldset>
         <button disabled={disabled} className="kit-btn kit-btn-primary">Add asset</button>
@@ -157,7 +171,12 @@ export function MediaAssets({assets, scope, change, services, loading, error, re
           </div>
           {change && manage === asset.id && <>
             {asset.sample && <p className="owp-note">This sample has no file. Replace it to use or download an image.</p>}
-            {asset.src && !!services?.length && <form onSubmit={event => {
+            {services?.filter(s => asset.coverServices?.includes(s.id)).map(service =>
+              <button className="kit-btn" key={service.id} type="button" disabled={disabled}
+                onClick={() => void submit(async () => ({action:"cover", asset, service, remove:true}))}>
+                Remove cover from {service.name}
+              </button>)}
+            {asset.src && services?.some(s=>!s.outline) && <form onSubmit={event => {
               event.preventDefault();
               const id = new FormData(event.currentTarget).get("service");
               const service = services.find(s => s.id === id);
@@ -165,9 +184,11 @@ export function MediaAssets({assets, scope, change, services, loading, error, re
             }}>
               <label>Service<select name="service" required disabled={disabled}>
                 <option value="">Choose a service</option>
-                {services.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {services.filter(s=>!s.outline).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select></label>
-              <p className="owp-note">This replaces the service cover in this browser. Future library changes will leave the copy intact.</p>
+              <p className="owp-note">{asset.coverServices
+                ? "This updates the service cover for this business. Replacing the image updates every linked service. Published pages stay unchanged."
+                : "This replaces the service cover in this browser. Future library changes will leave the copy intact."}</p>
               <button className="kit-btn" disabled={disabled}>Use as cover</button>
             </form>}
             <form onSubmit={e => {
@@ -175,7 +196,7 @@ export function MediaAssets({assets, scope, change, services, loading, error, re
               const file = e.currentTarget.querySelector("input")?.files?.[0];
               if (file) void submit(async () => ({action:"replace", asset, file, src:await readImage(file)}));
             }}>
-              <label>Replace {asset.label}<input type="file" accept={types.join(",")} required disabled={disabled}/></label>
+              <ImagePicker label={"Replace "+asset.label} disabled={disabled}/>
               <button disabled={disabled} className="kit-btn">Replace image</button>
             </form>
             {deleting === asset.id ? <>
@@ -184,7 +205,8 @@ export function MediaAssets({assets, scope, change, services, loading, error, re
                 <button className="kit-btn" disabled={disabled} onClick={() => void submit(async () => ({action:"delete", asset}))}>Confirm delete</button>
                 <button className="kit-btn" disabled={disabled} onClick={() => setDeleting("")}>Cancel</button>
               </div>
-            </> : <button className="kit-btn" disabled={disabled} onClick={() => setDeleting(asset.id)}>Delete</button>}
+            </> : asset.coverServices?.length ? <p>Remove the service covers before deleting this image.</p> :
+              <button className="kit-btn" disabled={disabled} onClick={() => setDeleting(asset.id)}>Delete</button>}
           </>}
         </article>)}
       </div>

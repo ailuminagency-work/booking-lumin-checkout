@@ -1,7 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import {describe,expect,it} from 'vitest';
-import {OwnerCalendar,type CalendarCheck,type CalendarEvent,type InventoryService,type InventoryResource} from '@lumin/contracts';
+import {OwnerCalendar,tourDateClosures,type CalendarCheck,type CalendarEvent,type InventoryService,type InventoryResource} from '@lumin/contracts';
 import {calendarDepartures,calendarObstacle,checkCalendarAllocation,withOccupancy} from './calendar-allocation';
+import {compileJourney,defaultJourney} from '@lumin/workflow';
+import {configure} from './runtime-configuration';
 
 const start='2030-06-10T10:00:00.000Z';
 const at=(minutes:number)=>new Date(Date.parse(start)+minutes*60000).toISOString();
@@ -37,6 +39,86 @@ function fixture(rental=false){
   return {calendar,options,why,event,business:calendar.schedules[0]!,schedule:calendar.schedules[1]!,
     policy:calendar.schedules[1]!.policy!,unit:calendar.inventory.resources[0]!,service:calendar.inventory.services[0]!};
 }
+
+describe('connected fixed-duration tour packages',()=>{
+  function tour(shared=true){
+    const f=fixture();
+    f.calendar.inventory.businessType='TOURS_EXPERIENCES';
+    Object.assign(f.unit,{kind:'vessel',capacity:shared?8:1,mode:shared?'pooled':'exclusive'});
+    Object.assign(f.service,{mode:shared?'SCHEDULED_CAPACITY':'EXCLUSIVE_RESOURCE_SLOT',capacity:6,
+      durationMinutes:2*day,addons:[{id:'lunch',name:'Lunch',price:500}]});
+    f.policy.capacity=shared?6:1;
+    f.policy.slotIntervalMinutes=120;
+    f.business.windows=windows(0,day);
+    return f;
+  }
+  it.each([true,false])('reserves the entire span and applies the correct guest price (shared=%s)',shared=>{
+    const {calendar,service,unit,options,schedule}=tour(shared);
+    const contract=compileJourney(calendar,defaultJourney(service));
+    const answers={date:calendar.date,guests:4,addons:['lunch']};
+    const quote=configure(calendar,contract,answers);
+    expect(quote.amounts.due).toBe(shared?4500:1500);
+    const chosen=quote.options().find(o=>o.start===start)!;
+    expect(chosen).toMatchObject({resourceId:unit.id,end:at(2*day)});
+    expect(quote.prove(chosen).check).toMatchObject({serviceId:service.id,quantity:4,periods:1});
+    expect(()=>quote.prove({...chosen,end:at(day)})).toThrow();
+    expect(()=>configure(calendar,contract,{...answers,guests:7})).toThrow();
+    expect(options({periods:2})).toEqual([]);
+    schedule.special=[{date:'2030-06-11',startMinute:0,endMinute:day-1}];
+    expect(options()).toEqual([]);
+    schedule.special=[];
+    calendar.blocks=[{scope:'resource',id:randomUUID(),targetId:unit.id,label:'Maintenance',kind:'maintenance',
+      start:at(day),end:at(day+1)}];
+    expect(options()).toEqual([]);
+    expect(()=>configure({...calendar},contract,answers).prove(chosen)).toThrow();
+  });
+  it('limits only the promotional package and includes the entire occupied interval',()=>{
+    const {calendar,service,schedule,policy}=tour();
+    const regular={...service,id:randomUUID(),name:'Regular package',price:2000};
+    calendar.inventory.services.push(regular);
+    calendar.schedules.push({...schedule,targetId:regular.id});
+    calendar.blocks=tourDateClosures(service.id,{start:'2030-06-10T00:00:00.000Z',end:'2030-06-13T00:00:00.000Z'})
+      .map(b=>({...b,id:randomUUID()}));
+    const offer=(s:InventoryService,date:string)=>configure({...calendar},compileJourney(calendar,defaultJourney(s)),{date,guests:3});
+    expect(offer(service,'2030-06-09').options()).toEqual([]);
+    expect(offer(service,'2030-06-10').amounts.total).toBe(3000);
+    const last=offer(service,'2030-06-11').options();
+    expect(last).toHaveLength(1);
+    expect(last[0]!.end).toBe('2030-06-13T00:00:00.000Z');
+    expect(offer(service,'2030-06-12').options()).toEqual([]);
+    expect(offer(regular,'2030-06-12').options().length).toBeGreaterThan(0);
+    policy.cleanupMinutes=1;
+    expect(offer(service,'2030-06-11').options()).toEqual([]);
+    expect(()=>offer(service,'2030-06-11').prove(last[0]!)).toThrow();
+  });
+  it('prices independent offers against the same pool and rechecks another package’s intervening hold',()=>{
+    const {calendar,service,schedule,event,options}=tour();
+    const sister={...service,id:randomUUID(),name:'Another departure package',price:2000};
+    calendar.inventory.services.push(sister);
+    calendar.schedules.push({...schedule,targetId:sister.id});
+    const quote=(s:InventoryService)=>configure(calendar,compileJourney(calendar,defaultJourney(s)),{date:calendar.date,guests:4});
+    expect(quote(service).amounts.total).toBe(4000);
+    expect(quote(sister).amounts.total).toBe(8000);
+    calendar.events=[{...event(day,day+30,'held'),serviceId:sister.id,quantity:5}];
+    expect(options({quantity:4})).toEqual([]);
+    expect(options({quantity:3})[0]?.remaining).toBe(3);
+    expect(quote(service).options()).toEqual([]);
+    calendar.events=[];
+    expect(options({quantity:6})[0]?.remaining).toBe(6);
+  });
+  it.each([
+    ['2030-03-09','2030-03-09T15:00:00.000Z','2030-03-11T15:00:00.000Z','11:00'],
+    ['2030-11-02','2030-11-02T14:00:00.000Z','2030-11-04T14:00:00.000Z','09:00'],
+  ])('uses elapsed time through the clock change on %s', (date,departure,end,localEnd)=>{
+    const {calendar,service}=tour();
+    Object.assign(calendar,{date,timezone:'America/New_York',now:date+'T00:00:00Z'});
+    const offer=configure(calendar,compileJourney(calendar,defaultJourney(service)),{date,guests:2});
+    const slot=offer.options().find(o=>o.start===departure)!;
+    expect(slot.end).toBe(end);
+    expect(offer.prove(slot).match.occupiedEnd).toBe(end);
+    expect(new Intl.DateTimeFormat('en-GB',{timeZone:calendar.timezone,hour:'2-digit',minute:'2-digit'}).format(new Date(slot.end))).toBe(localEnd);
+  });
+});
 
 describe('calendar allocation proof',()=>{
   it.each([

@@ -6,6 +6,7 @@ import {defaultFormDesign} from '@lumin/flow-ui/src/BookingCard';
 import {V5Inspector} from './V5Inspector';
 import {V5Logo} from './V5Logo';
 import {useV5Appearance} from './useV5Appearance';
+import {linkedCovers} from './OwnerMediaPage';
 import {readServiceCovers} from './JourneyAppearanceEditor';
 import {DeviceButtons,screenChoices,StudioDialog,V5Share,verifiedLink} from './V5Presentation';
 import {StudioSources,guidedPath,serviceQuestion,type SourceType,type StudioSource} from './V5Sources';
@@ -17,18 +18,21 @@ const names={inventory:'Services',guided:'Booking with payment',detailing:'Auto 
 type Props={client:RuntimeClient;tenantId:string;initial:'guided'|'detailing';children:ReactNode;mediaEnabled?:boolean;inventoryEnabled?:boolean;journeyEnabled?:boolean};
 type Dialog='save'|'reload'|'leave'|'preview'|'hosted'|'embed'|'logo';
 
-function useServiceMedia(client:RuntimeClient,tenantId:string,kind:SourceType,source:StudioSource|undefined,serviceId:string){
+function useServiceMedia(client:RuntimeClient,tenantId:string,kind:SourceType,source:StudioSource|undefined,serviceId:string,mediaEnabled?:boolean){
   const [cover,setCover]=useState<{id:string;src:string}>();
   const [detail,setDetail]=useState<{source:StudioSource;service:PreviewService}>();
   useEffect(()=>{
     let current=true;
     setCover(undefined);
-    if(serviceId)void readServiceCovers(tenantId,[serviceId]).then(covers=>{
-      const image=covers.get(serviceId);
+    if(serviceId)void Promise.all([
+      readServiceCovers(tenantId,[serviceId]).catch(()=>undefined),
+      kind==='inventory'&&mediaEnabled ? linkedCovers(client.settings,tenantId,[serviceId],()=>current) : undefined,
+    ]).then(([covers,shared])=>{
+      const image=shared?.get(serviceId)??covers?.get(serviceId);
       if(current&&image)setCover({id:serviceId,src:image.src});
     }).catch(()=>{ /* A browser-only cover is optional. */ });
     return ()=>{current=false;};
-  },[tenantId,serviceId]);
+  },[client,mediaEnabled,kind,tenantId,serviceId]);
   useEffect(()=>{
     let current=true;
     setDetail(undefined);
@@ -88,7 +92,7 @@ function Studio({client,tenantId,initial,children,mediaEnabled,catalog}:Props&{c
   const source=inventory?inventory.source:sources[kind];
   const serviceId=inventory?inventory.selected?.id??'':source?.services.find(s=>s.id===choice)?.id||source?.services.find(s=>s.id===source.selected)?.id||source?.services[0]?.id||'';
   const journeyPath=inventory?.journeyEnabled&&serviceId?'/booking-journey?service='+encodeURIComponent(serviceId):'';
-  const {services,image,partial}=useServiceMedia(client,tenantId,kind,source,serviceId);
+  const {services,image,partial}=useServiceMedia(client,tenantId,kind,source,serviceId,mediaEnabled);
   const differentService=kind==='guided'&&!!source?.selected&&serviceId!==source.selected;
   const path=differentService?guidedPath(defaultFormDesign):source?.steps??[];
   const variable=!differentService&&!!source?.variable;

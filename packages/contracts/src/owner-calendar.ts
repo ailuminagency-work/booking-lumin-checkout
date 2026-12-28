@@ -45,6 +45,30 @@ const validBlock=(b:z.infer<typeof blockFields>)=>validTarget(b)&&positive(b)&&
 export const CalendarBlock=blockFields.extend({id}).refine(validBlock);
 export type CalendarBlock=z.infer<typeof CalendarBlock>;
 
+// Outside the selectable calendar (1900–9998). Two ordinary service closures
+// enforce a limited package at allocation and confirmation, including buffers.
+const first='1899-01-01T00:00:00.000Z',last='9999-01-01T00:00:00.000Z';
+const tourDates=z.object({
+  previous:z.tuple([id,id]).nullable(),
+  next:z.object({start:minute,end:minute}).strict().refine(p=>positive(p)&&p.start>first&&p.end<last,
+    'Choose a valid package date range.').nullable(),
+}).strict().refine(p=>!!(p.previous||p.next),'No package dates to change.');
+export type TourDates=z.infer<typeof tourDates>;
+export function tourDateClosures(targetId:string,range:NonNullable<TourDates['next']>):Omit<CalendarBlock,'id'>[]{
+  const service={scope:'service',targetId,kind:'closure'} as const;
+  return [
+    {...service,start:first,end:range.start,label:'Before package dates'},
+    {...service,start:range.end,end:last,label:'After package dates'},
+  ];
+}
+export function isTourDateClosure(b:Omit<CalendarBlock,'id'>){
+  return b.scope==='service'&&((b.start===first&&b.label==='Before package dates')||
+    (b.end===last&&b.label==='After package dates'));
+}
+export function tourDateLimits(blocks:CalendarBlock[],serviceId:string){
+  return blocks.filter(b=>b.targetId===serviceId&&isTourDateClosure(b)).sort((a,b)=>a.start.localeCompare(b.start));
+}
+
 export const CalendarEvent=z.object({
   id:z.string().min(1).max(256),
   kind:z.enum(['confirmed','cancelled','pending','held','maintenance','closure','unavailable','assignment','job','completed']),
@@ -55,8 +79,10 @@ export type CalendarEvent=z.infer<typeof CalendarEvent>;
 
 const base={revision,inventoryRevision:revision,timezone:BusinessTimezone,idempotencyKey:key};
 export const SaveOwnerCalendar=z.discriminatedUnion('action',[
-  z.object({...base,action:z.literal('schedule'),schedule:CalendarSchedule}).strict(),
-  z.object({...base,action:z.literal('block'),block:blockFields.refine(validBlock,'Check the type, target and time range.')}).strict(),
+  z.object({...base,action:z.literal('schedule'),schedule:CalendarSchedule,tourDates:tourDates.optional()}).strict()
+    .refine(v=>!v.tourDates||v.schedule.scope==='service','Choose an offering for the package dates.'),
+  z.object({...base,action:z.literal('block'),block:blockFields.refine(b=>validBlock(b)&&!isTourDateClosure(b),
+    'Check the type, target and time range.')}).strict(),
   z.object({...base,action:z.literal('remove'),blockId:id}).strict(),
 ]);
 export type SaveOwnerCalendar=z.infer<typeof SaveOwnerCalendar>;
@@ -92,14 +118,25 @@ export const CalendarProof=z.object({
   proof.options.every(o=>Date.parse(o.occupiedStart)<=Date.parse(proof.start)&&Date.parse(o.occupiedEnd)>=Date.parse(proof.end)));
 export type CalendarProof=z.infer<typeof CalendarProof>;
 
+export function savedCalendarRevision(input:SaveOwnerCalendar){
+  const dates=input.action==='schedule'?input.tourDates:undefined;
+  return input.revision+1+(dates?.previous?2:0)+(dates?.next?2:0);
+}
 export function calendarMatches(current:OwnerCalendar,input:SaveOwnerCalendar){
-  if(current.revision!==input.revision+1||current.lastMutationId!==input.idempotencyKey||
+  if(current.revision!==savedCalendarRevision(input)||current.lastMutationId!==input.idempotencyKey||
     current.inventory.revision!==input.inventoryRevision||current.timezone!==input.timezone)return false;
   if(input.action==='remove')return !current.blocks.some(b=>b.id===input.blockId);
   if(input.action==='block'){
     return current.blocks.some(({id:_,...b})=>JSON.stringify(b)===JSON.stringify(input.block));
   }
   const expected=input.schedule;
+  if(input.tourDates){
+    const {previous,next}=input.tourDates;
+    if(previous&&current.blocks.some(b=>previous.includes(b.id)))return false;
+    const found=tourDateLimits(current.blocks,expected.targetId!);
+    const wanted=next?tourDateClosures(expected.targetId!,next):[];
+    if(found.length!==wanted.length||found.some((b,i)=>b.start!==wanted[i]!.start||b.end!==wanted[i]!.end))return false;
+  }
   const actual=current.schedules.find(s=>s.targetId===expected.targetId&&s.scope===expected.scope);
   return !!actual&&JSON.stringify(actual)===JSON.stringify(expected);
 }

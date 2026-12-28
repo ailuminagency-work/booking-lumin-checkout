@@ -61,3 +61,22 @@ it('shows local choices, honors no add-ons and never writes just from choosing a
   expect(change).toHaveBeenCalledExactlyOnceWith({...document,arrangement:{layout:'guided',hideAddons:true}});
   expect(showLive).toHaveBeenCalledWith(true);
 });
+
+it('keeps the same service and required steps when restoring add-ons in a follow-up',()=>{
+  const {change}=open();
+  fireEvent.change(screen.getByLabelText('Refine arrangement'),{target:{value:'Guided steps with optional add-ons.'}});
+  fireEvent.click(button('Update suggestions'));
+  expect(screen.getByRole('radio',{name:'Guided steps'})).toBeChecked();
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(button('Use selected arrangement'));
+  expect(change).toHaveBeenCalledExactlyOnceWith({...document,arrangement:{layout:'guided'}});
+});
+
+it('explains inquiry-only requests without changing or publishing the booking draft',()=>{
+  const {change}=open();
+  fireEvent.change(screen.getByLabelText('Refine arrangement'),{target:{value:'Inquiry only'}});
+  fireEvent.click(button('Update suggestions'));
+  expect(screen.getByRole('alert')).toHaveTextContent(/requires a reservation and checkout/);
+  expect(button('Use selected arrangement')).toBeDisabled();
+  expect(change).not.toHaveBeenCalled();
+});

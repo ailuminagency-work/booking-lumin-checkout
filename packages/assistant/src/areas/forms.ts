@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import type {InventoryService,OwnerCalendar,OwnerInventory} from '@lumin/contracts';
 import {
-  inspectJourneyStructure,validCustomerFieldText,WebsiteOrigin,
+  arrangementOptions,inspectJourneyStructure,validCustomerFieldText,WebsiteOrigin,
   type JourneyDocument,type JourneyStep,type JourneyVersion,type SiteProfile,
 } from '@lumin/workflow';
 import {effective,same} from '../changes';
@@ -106,7 +106,8 @@ function differences(from:JourneyDocument,to:JourneyDocument):string[]{
   pair((old,row)=>isOwn(old)&&isOwn(row)&&old.text===row.text);
   pair((old,row)=>old.id===row.id);
   const places=after.flatMap(row=>isOwn(row)&&was.has(row)?[before.indexOf(was.get(row)!)]:[]);
-  return [...after.flatMap(row=>{
+  const screens=describeForm(to).find(([key])=>key==='Customer screens')?.[1]??'default';
+  return [...(same(from.arrangement??null,to.arrangement??null)?[]:['customer screens: '+screens]),...after.flatMap(row=>{
     const old=was.get(row),now=withRule(row);
     return !old?['new: '+now]:withRule(old)===now?[]:[withRule(old)+' becomes '+now];
   }),...left.map(row=>'without '+withRule(row)),...(places.some((place,index)=>index&&place<places[index-1]!)?['the questions and notes in another order']:[])];
@@ -150,6 +151,7 @@ const shown={
 };
 const FormInput=z.strictObject({
   service_ids:z.array(id).min(1).max(5).describe('The services whose forms get all of these changes. For different changes make separate calls.'),
+  arrange_steps:z.string().trim().min(1).max(800).optional().describe('To arrange a Booking Journey, pass the owner’s grouping request, one saved service_id in service_ids, publish false and no other edits. One card, guided or compact steps. Date or package first only if already the first choice. Only optional add-ons may be hidden. No inquiry-only or payment changes.'),
   add_questions:z.array(z.strictObject({
     text:words.describe('The question as customers read it, e.g. "Is there a gate code?"'),required:z.boolean().describe('Whether customers have to answer it.'),...shown,
   })).max(10).optional().describe('New questions, at the end.'),
@@ -333,7 +335,8 @@ const getBookingForm=defineTool({
     const versions=form.versions.slice(0,10);
     // To change a text, the model has to know all of it.
     return {kind:'result',readable:contactsOf(textsOn(draft,...versions.map(version=>version.document))),data:{
-      ...about,website:status?.site?.origin??null,steps:rowsOf(draft).map(({step,text,rule})=>({step,text,...(rule?{rule}:{})})),
+      ...about,website:status?.site?.origin??null,...(draft.arrangement?{arrangement:draft.arrangement}:{}),
+      steps:rowsOf(draft).map(({step,text,rule})=>({step,text,...(rule?{rule}:{})})),
       ...(live&&!same(live.document,draft)?{notOnlineYet:inOneLine(differences(live.document,draft))||'nothing that customers would notice'}:{}),
       ...(hints.length?{hints}:{}),
       versions:versions.map((version,index)=>({
@@ -352,17 +355,31 @@ const proposeBookingForm=defineTool({
     'or puts one back online after a change. On a website the form then stops loading until the owner replaces its code, '+
     'so make all changes in one call. Added questions are answered in free text. Choices and prices belong to the service itself '+
     '(propose_service_changes). A new form for cleaning or junk removal also asks "What is the service address?" and requires the phone number. '+
-    'remove and phone_required leave that out.',
+    'remove and phone_required leave that out. To group existing steps, use arrange_steps and publish false. Ask the owner to review the draft in Booking Journey before publishing separately.',
   input:FormInput,
   label:()=>'Drafting the booking form',
   async run(input,context){
     const calendar=await context.planned.calendar(),{inventory}=calendar,ids=[...new Set(input.service_ids)];
+    if(input.arrange_steps){
+      if(input.publish||ids.length!==1||Object.keys(input).some(k=>!['service_ids','arrange_steps','publish'].includes(k)))
+        throw new CannotPropose('Arrange one saved service at a time with publish false. Make other edits separately.');
+      bookable(await context.business.inventory(),ids[0]!);
+    }
     const items:Wanted[]=[],fresh:InventoryService[]=[],asked:string[]=[],unasked:string[]=[],present:JourneyDocument[]=[];
     for(const serviceId of ids){
       const service=bookable(inventory,serviceId),form=await context.planned.journey(serviceId);
       const waits=context.waiting.find(proposal=>isAbout(proposal,serviceId,'journey.'));
       const {document:base,review}=form.draft?fitted(service,form.draft,liveOf(form)):{document:firstForm(service,inventory.businessType),review:[]};
-      const document=edited(base,input,service,calendar,ids.length>1?'With several services name the questions by their text, because each form has its own numbers.'
+      let document:JourneyDocument;
+      if(input.arrange_steps){
+        // Never refit or rewrite a saved draft just to change the grouping.
+        const current=form.draft??base;
+        let options;
+        try{options=arrangementOptions(service,current,input.arrange_steps);}
+        catch(error){throw new CannotPropose(error instanceof Error?error.message:'Check the service and its journey first.');}
+        if(options.length!==1)throw new CannotPropose('Ask the owner to choose one card, guided or compact steps in Booking Journey.');
+        document={...current,arrangement:options[0]!};
+      }else document=edited(base,input,service,calendar,ids.length>1?'With several services name the questions by their text, because each form has its own numbers.'
         :waits?'Proposal #'+waits.number+' changes this form too, so the numbers may have moved. Name the question by its text.':null);
       items.push({service,document,review});
       if(form.draft)present.push(form.draft);else fresh.push(service);

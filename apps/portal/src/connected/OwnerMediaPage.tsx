@@ -34,6 +34,38 @@ export function validateLibrary(library: Awaited<ReturnType<Settings["saveMedia"
       throw new SettingsError("dependency");
     seen.add(item.id);
   }
+  const linked = new Set<string>();
+  if (library.covers !== undefined && !Array.isArray(library.covers)) throw new SettingsError("dependency");
+  for (const link of library.covers ?? []) {
+    if (!link || typeof link.serviceId !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(link.serviceId)
+      || !seen.has(link.assetId) || linked.has(link.serviceId)) throw new SettingsError("dependency");
+    linked.add(link.serviceId);
+  }
+}
+
+export async function linkedCovers(client:Partial<Pick<Settings,"media"|"mediaContent">>, tenant:string, ids:string[], current=()=>true) {
+  const result = new Map<string,{src:string;alt:string;linked:true;assetId:string}>();
+  if (!client.media || !client.mediaContent) return result;
+  const library = await client.media(tenant);
+  validateLibrary(library, tenant);
+  const selected = new Set(ids);
+  const links = library.covers?.filter(link => selected.has(link.serviceId)) ?? [];
+  for (const asset of library.assets) {
+    const matches = links.filter(link => link.assetId === asset.id);
+    if (!matches.length) continue;
+    if (!current()) break;
+    try {
+      const file = await client.mediaContent(tenant, asset.id);
+      if (file.tenantId !== tenant || file.assetId !== asset.id) throw new SettingsError("forbidden");
+      if (file.mimeType !== asset.mimeType || !safeImage(file.mimeType, file.contentBase64)
+        || atob(file.contentBase64).length !== asset.bytes) continue;
+      const src = "data:" + file.mimeType + ";base64," + file.contentBase64;
+      for (const match of matches) result.set(match.serviceId, {src,alt:asset.altText ?? "",linked:true,assetId:asset.id});
+    } catch (e) {
+      if (e instanceof SettingsError && (e.kind === "forbidden" || e.kind === "session")) throw e;
+    }
+  }
+  return result;
 }
 
 export function OwnerMediaPage(props: Props) {
@@ -43,7 +75,7 @@ export function OwnerMediaPage(props: Props) {
 
 function Library({client, tenantId, inventoryEnabled}: Props) {
   const [assets, setAssets] = useState<Asset[]>([]);
-  const [services, setServices] = useState<{id:string; name:string}[]>([]);
+  const [services, setServices] = useState<{id:string; name:string; outline:boolean}[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
@@ -56,6 +88,7 @@ function Library({client, tenantId, inventoryEnabled}: Props) {
     for (const item of library.assets) {
       if (sequence.current !== seq) return [];
       const asset: Asset = {id:item.id, mimeType:item.mimeType, bytes:item.bytes, altText:item.altText,
+        coverServices:library.covers?.filter(c => c.assetId === item.id).map(c => c.serviceId),
         label:item.altText ?? "Image " + item.id.slice(0, 8)};
       try {
         const content = await client.mediaContent(tenantId, item.id);
@@ -85,7 +118,7 @@ function Library({client, tenantId, inventoryEnabled}: Props) {
     if (inventoryEnabled && client.inventory) {
       void client.inventory(tenantId).then(data => {
         if (seq === sequence.current && data.tenantId === tenantId) {
-          setServices(data.services.filter(s => s.mode !== "RESERVATION_GROUP").map(({id, name}) => ({id, name})));
+          setServices(data.services.map(({id,name,mode}) => ({id,name,outline:mode==="RESERVATION_GROUP"})));
         }
       }, e => {
         // A failed inventory request can reveal a lost session after a successful media read.
@@ -104,7 +137,29 @@ function Library({client, tenantId, inventoryEnabled}: Props) {
     const seq = sequence.current;
     if (request.action === "cover") {
       const {asset, service} = request;
-      if (!asset.src || !services.some(s => s.id === service.id)) throw new MediaError("Choose an available service and image.");
+      if ((!asset.src && !request.remove) || !services.some(s => s.id === service.id)) throw new MediaError("Choose an available service and image.");
+      if (asset.coverServices) {
+        const expectedAssetId = assets.find(a => a.coverServices?.includes(service.id))?.id ?? null;
+        const assetId = request.remove ? null : asset.id;
+        try {
+          if (request.remove && expectedAssetId !== asset.id) throw new SettingsError("stale");
+          const receipt = await client.saveMedia(tenantId, {action:"setCover", serviceId:service.id, assetId, expectedAssetId});
+          if (seq !== sequence.current) throw new SettingsError("unknown");
+          validateLibrary(receipt, tenantId);
+          const next = await read(seq);
+          if (seq !== sequence.current || !receipt.covers || !next.some(a => a.id === asset.id && a.coverServices)
+            || (receipt.covers.find(c => c.serviceId === service.id)?.assetId ?? null) !== assetId
+            || (next.find(a => a.coverServices?.includes(service.id))?.id ?? null) !== assetId)
+            throw new SettingsError("unknown");
+          setAssets(next);
+          return (request.remove ? "Cover removed from " : "Cover saved for ") + service.name + ".";
+        } catch (e) {
+          const message = messages[e instanceof SettingsError ? e.kind : "unknown"];
+          if (seq === sequence.current) { setAssets([]); setError(message); }
+          throw new MediaError(message);
+        }
+      }
+      if (!asset.src || request.remove) throw new MediaError(messages.unsupported);
       try {
         const {preparePhoto, saveServiceCover} = await import("./JourneyAppearanceEditor");
         const bytes = Uint8Array.from(atob(asset.src.split(",")[1]!), char => char.charCodeAt(0));
@@ -144,5 +199,5 @@ function Library({client, tenantId, inventoryEnabled}: Props) {
   }
   return <MediaAssets key={refresh + error} assets={assets} services={services} loading={loading} error={error}
     change={!error ? change : undefined} reload={() => setRefresh(v => v + 1)}
-    scope="Images belong to this business. Service cover copies stay in this browser and do not publish a booking form." />;
+    scope="Images belong to this business. Changing a cover does not publish a booking form." />;
 }

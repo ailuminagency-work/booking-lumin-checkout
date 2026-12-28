@@ -4,6 +4,12 @@ The accepted source during consolidation is [PR #362](https://github.com/ailumin
 
 ## Connected offering and website checks
 
+Service images can remain in the browser or be explicitly saved to the existing business Media library. A linked cover is keyed by tenant and offering, with an expected asset ID to detect stale edits. Services, Journey and V5 may display the private cover to the authorized owner. Website publication must never implicitly copy it. Apply 0184_service_media_covers before deploying the matching owner API. Older portals can keep using the existing library.
+
+The existing session endpoint supports a separate ten-minute service draft handoff. Reauthenticate first, then check the owner, tenant, offering and inventory revision before offering recovery. Never replay a write, restore another user's draft or store the image in a handoff.
+
+Assistant material needs owner review and uses the existing proposal and approval controls. Arrangement requests group eligible existing steps only. Preserve the booking and payment requirements. An inquiry cannot be treated as a paid booking. Independent tour offers use their own price and can share a resource. A travel date window constrains the entire occupied interval through the existing service calendar.
+
 The inventory service ID is the selection key for a signed-in owner. Both the service detail and the Journey map open `/embed?service=<id>`. V5 reads the selected business inventory and the matching Journey revision. It derives display data only. Keep draft previews, site design proposals and published versions distinct. An unknown selection or mismatched revision must never display a substitute offering. Earlier contracts are reachable through `/embed?view=legacy`. A combined reservation group has no standalone booking screen.
 
 Only the canonical staging owner portal may resume a second top-level tab from a verified single-business owner. Share an encrypted reload envelope only. Validate the server cookie, Supabase user, role and membership again. Signing out or switching account invalidates the other tabs.

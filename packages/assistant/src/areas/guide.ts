@@ -288,22 +288,21 @@ Why is a time not offered? check_availability says it. In the Portal: "Check a t
     title:'The booking form: questions, publishing, versions, and why a change takes it offline',
     portal:['Booking Journey','Offering','Save draft','Publish','Confirm publication','Test Journey','Version History','Rollback'],
     text:`Every service has its own booking form. The steps for date, price, contact details and payment are fixed. Their wording can change.
-Name and email are always required. The phone number can be required or optional. Customers need no account.
-After the phone number there is room for up to 10 questions or notes. Customers answer in free text.
-A question or note can be shown only for mobile work, only for work in the shop, or only to groups above a number of guests.
-You can prepare, publish and restore forms (propose_booking_form, propose_earlier_form).
+Name and email are required. Phone can be optional. Customers need no account.
+Add up to 10 questions or notes after phone. Answers are free text. Show them to everyone or only for mobile work, shop work or groups above a guest count.
+To group steps, read get_booking_form and use propose_booking_form with arrange_steps, one saved service and publish false.
+Group the existing choices in one card, guided or compact steps. An inquiry cannot replace checkout. Review the draft before publishing.
 In the Portal: "Booking Journey", choose the service under "Offering", then "Save draft", "Publish", "Confirm publication".
 "Test Journey" shows the form and books nothing.
-Publishing needs a service that is switched on, and saved opening hours for the business and the service.
-A published form goes offline by itself when the service, its units, its hours or the name of its location change,
-so that customers never see old prices or times.
-The proposal that causes it publishes it again by itself. After a change in the Portal it has to be published again, there or by you with propose_booking_form.
+Publishing requires an active service and saved business and service hours.
+Changes to the service, its units, hours or location name take the published form offline.
+The proposal includes republication. After a manual edit, publish again in the Portal or with propose_booking_form.
 Closures and bookings never take a form offline.
-You can bring back the questions and texts of an earlier version at any time. Prices, hours and units stay as they are today.
+Restore earlier questions and texts with propose_earlier_form. Current prices, hours and units stay.
 In the Portal ("Version History", "Rollback") this works only while service, units and hours are the same as when it was published.
 Publishing cannot be taken back. To stop new bookings, switch the service off, or enter a closure if bookings are still to come.
 Every new version needs new code on the website, see the topic website.
-Today publishing gives a preview: customers can look at the form, but they cannot book or pay with it.`,
+Preview code cannot take bookings or payments. Check the installation and its permissions separately.`,
   },
   website:{
     title:'Putting the booking form on a website: address, look, code, and who has to do what',

@@ -6,7 +6,7 @@ Counts describe static JSX sites. A mapped control can render many times and a c
 
 | App | Modules | Components | Actions | Fields | Tab sites | Overlays | Links | Editors | Settings sites | Review |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| portal | 188 | 368 | 788 | 718 | 21 | 41 | 267 | 52 | 136 | 0 |
+| portal | 190 | 371 | 793 | 722 | 21 | 41 | 268 | 52 | 136 | 0 |
 | checkout | 49 | 71 | 104 | 89 | 0 | 2 | 1 | 6 | 12 | 0 |
 | command-center | 22 | 25 | 26 | 28 | 0 | 0 | 43 | 0 | 0 | 0 |
 

@@ -36,6 +36,15 @@ const group:InventoryService={...rental,mode:'RESERVATION_GROUP',price:0,duratio
   locationId:null,turnaroundMinutes:0,taxRateBp:0,rental:null,addons:[]};
 
 describe('owner inventory configuration and isolation',()=>{
+  it.each(['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'] as const)('allows up to seven elapsed days for %s only',mode=>{
+    const trip={mode,categoryId:null,resourceId,rental:null,turnaroundMinutes:0,capacity:6,durationMinutes:7*1440};
+    const saved=SaveOwnerInventory.parse(service(trip));
+    if(saved.action!=='service')throw new Error('Expected a service');
+    expect(InventoryService.parse(saved.service).durationMinutes).toBe(10080);
+    expect(toInventoryService({...rental,...trip},tenantId,'USD')?.durationMinutes).toBe(10080);
+    expect(SaveOwnerInventory.safeParse(service({...trip,durationMinutes:10081})).success).toBe(false);
+    expect(SaveOwnerInventory.safeParse(service({...trip,mode:'TIME_SLOT_SERVICE',capacity:1,durationMinutes:1441})).success).toBe(false);
+  });
   it.each(BusinessType.options)('uses capabilities already selected for %s',type=>{
     const supported=inventoryModes(type);
     expect(supported.length).toBeGreaterThan(0);

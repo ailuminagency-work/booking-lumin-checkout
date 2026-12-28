@@ -88,6 +88,7 @@ export async function createFrontendServer(app, directory, {
       const { origin, host, cookie } = request.headers;
       const { status, headers, body } = portalSession({
         origin, host, cookie, site: request.headers['sec-fetch-site'], action: request.headers['x-portal-session'],
+        draftId: request.headers['x-portal-draft'],
       });
       response.writeHead(status, headers).end(body);
       return;

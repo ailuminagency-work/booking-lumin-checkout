@@ -90,6 +90,22 @@ describe('journey presentation and bounded proposals',()=>{
     expect(groups[0]?.map(s=>s.kind)).toEqual(['service','availability','quote','hold']);
     expect(groups.flat()).toEqual(steps.slice(0,-1));
   });
+  it.each([
+    ['TIME_SLOT_SERVICE','Simple booking','availability'],
+    ['TIME_SLOT_SERVICE','Calendar first','availability'],
+    ['CONFIGURABLE_PACKAGE','Package-first booking with optional add-ons','package'],
+    ['SCHEDULED_CAPACITY','Date-first booking','date'],
+    ['EXCLUSIVE_RESOURCE_SLOT','Start with a date','date'],
+  ] as const)('opens %s with its first supported input for "%s"',(mode,prompt,kind)=>{
+    const original=fixture(mode).service;
+    const service=mode==='TIME_SLOT_SERVICE'?{...original,addons:[],questions:[]}:original;
+    const document=defaultJourney(service),scope={...scenario().scope,service,document};
+    const request=arrangementRequest(scope,prompt),choices=request.resolve(request.local,scope);
+    expect(choices).toHaveLength(1);
+    expect(choices[0]!.groups[0]?.[1]?.kind).toBe(kind);
+    expect(choices[0]!.groups.flat()).toEqual(document.steps.slice(0,-1));
+    expect(choices[0]!.document.steps).toEqual(document.steps);
+  });
   it('honors the one-card example without exposing data or dropping required, repeated or conditional inputs',()=>{
     const {scope,doc,compile}=scenario();
     const text='Customers choose a package, select a date and time, enter their details and pay. Keep it in one card. No add-ons.';

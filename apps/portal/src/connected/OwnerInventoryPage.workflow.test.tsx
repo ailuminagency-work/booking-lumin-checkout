@@ -258,3 +258,91 @@ describe('Services to Booking Journey',()=>{
     expect(trace).toEqual([read,update,read]);
   });
 });
+
+describe('Optional business cover in the service wizard',()=>{
+  it.each(['create','replace','local','older API','conflict','lost response','read failed','wrong bytes','wrong business'])(
+    'verifies the service separately and never replays an upload after %s',async scenario=>{
+    const creating=scenario==='create',serviceId=creating?createdId:original.id;
+    const previous=id(8),fresh=id(9);
+    const image='/9j/2Q==',photo={src:'data:image/jpeg;base64,'+image,alt:'Boat'};
+    vi.spyOn(photos,'preparePhoto').mockResolvedValue(photo);
+    vi.spyOn(photos,'readServiceCovers').mockResolvedValue(new Map());
+    const local=vi.spyOn(photos,'saveServiceCover').mockResolvedValue();
+    let inventory:OwnerInventory={tenantId,businessType:'HOUSEKEEPING',revision:3,lastMutationId:id(3),
+      lastObjectId:original.id,services:[original],currency:'USD',locations:[],categories:[],resources:[]};
+    const mediaWrites:unknown[]=[],inventoryWrites:SaveOwnerInventory[]=[];
+    let reads=0,assigned=false,unavailable=scenario==='read failed';
+    const library=()=>{
+      const asset=(key:string)=>({id:key,mimeType:'image/jpeg',bytes:4,altText:'Boat'});
+      return {tenantId,assets:assigned?[asset(fresh),asset(previous)]:[asset(previous)],
+        covers:scenario==='older API'?undefined:assigned?[{serviceId,assetId:fresh}]:creating?[]:[{serviceId,assetId:previous}]};
+    };
+    const ok=(data:unknown)=>Response.json({ok:true,data});
+    const transport:typeof fetch=async(input,init)=>{
+      const url=new URL(String(input));
+      if(url.pathname==='/auth/v1/token')return Response.json({access_token:'owner-fixture'});
+      if(url.pathname==='/auth/v1/user')return Response.json({id:id(7)});
+      if(url.searchParams.get('tenantId')!==tenantId)throw Error('Wrong scope');
+      if(url.pathname==='/api/owner-inventory'){
+        if(init?.method==='GET')return ok(inventory);
+        const request=SaveOwnerInventory.parse(JSON.parse(String(init?.body)));
+        inventoryWrites.push(request);
+        if(request.action!=='service')throw Error('Wrong action');
+        inventory=OwnerInventory.parse({...inventory,revision:4,lastMutationId:request.idempotencyKey,lastObjectId:serviceId,
+          services:[...(creating?[original]:[]),{...request.service,id:serviceId}]});
+        return ok(inventory);
+      }
+      if(url.pathname==='/api/owner-media/content'){
+        const assetId=url.searchParams.get('assetId');
+        if(assetId===fresh)reads++;
+        return ok({tenantId:scenario==='wrong business'&&assigned?id(6):tenantId,assetId,mimeType:'image/jpeg',
+          contentBase64:scenario==='wrong bytes'&&assigned?'/9j/AA==':image});
+      }
+      if(url.pathname!=='/api/owner-media')throw Error('Unexpected request');
+      if(init?.method==='GET')return unavailable&&assigned?new Response(null,{status:503}):ok(library());
+      mediaWrites.push(JSON.parse(String(init?.body)));
+      if(scenario==='conflict')return new Response(null,{status:409});
+      assigned=true;
+      if(scenario==='lost response')throw Error('Connection lost after commit');
+      return ok(library());
+    };
+    const client=createRuntimeClient({url:'https://identity.example.test',publishableKey:'sb_publishable_fixture',
+      tenantId,bookingApiOrigin:'https://api.example.test'},transport);
+    await client.signIn('owner@example.test','fixture');
+    render(<MemoryRouter initialEntries={[creating?'/services/new':'/services/'+serviceId+'/edit']}><Routes>
+      <Route path="/services/*" element={<OwnerInventoryPage role="BUSINESS_OWNER" client={client.settings}
+        mediaEnabled tenantId={tenantId} legacy={()=>null}/>}/>
+    </Routes></MemoryRouter>);
+    await heading(creating?'Service setup':'Setup');
+    if(!creating)toggle('Cover image');
+    details();
+    fireEvent.change(screen.getByLabelText('Cover image file'),{target:{files:[new File(['test'],'cover.jpg',{type:'image/jpeg'})]}});
+    await screen.findByRole('button',{name:'Remove image'});
+    const enable='Save to business Media';
+    if(scenario==='older API')expect(screen.queryByLabelText(enable)).toBeNull();
+    else expect(await screen.findByLabelText(enable)).not.toBeChecked();
+    const shared=scenario!=='local'&&scenario!=='older API';
+    if(shared)toggle(enable);
+    click(creating?'Review service':'Review');
+    expect(screen.getByText(shared?'Business Media':'This browser only')).toBeVisible();
+    click('Save service');
+    if(['conflict','read failed','wrong bytes','wrong business'].includes(scenario)){
+      expect(await screen.findByRole('alert')).toHaveTextContent('Deep clean is saved');
+      expect(screen.getByRole('link',{name:'Review Media'})).toHaveAttribute('href','/media');
+      if(scenario==='conflict')expect(screen.queryByRole('button',{name:'Check Media again'})).toBeNull();
+      if(scenario==='read failed'){
+        unavailable=false;
+        click('Check Media again');
+        expect(await screen.findByText('Saved and verified.')).toBeVisible();
+      }
+    }else{
+      expect(await screen.findByText('Saved and verified.')).toBeVisible();
+      if(shared)expect(reads).toBeGreaterThan(0);
+    }
+    expect(inventoryWrites).toHaveLength(1);
+    expect(JSON.stringify(inventoryWrites)).not.toContain(image);
+    expect(local).toHaveBeenCalledTimes(shared?0:1);
+    expect(mediaWrites).toEqual(shared?[{action:'upload',mimeType:'image/jpeg',altText:'Boat',contentBase64:image,
+      cover:{serviceId,expectedAssetId:creating?null:previous}}]:[]);
+  });
+});

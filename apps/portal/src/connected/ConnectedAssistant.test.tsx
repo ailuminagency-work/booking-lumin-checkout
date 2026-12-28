@@ -3,6 +3,7 @@ import {MemoryRouter} from "react-router-dom";
 import {afterEach,expect,it,vi} from "vitest";
 import {createAssistantFixture,FIXTURE_TENANT as tenant} from "@lumin/runtime-client/src/assistant-fixture";
 import {ConnectedAssistant} from "./ConnectedAssistant";
+import * as photos from "./JourneyAppearanceEditor";
 import {useAssistantAccess} from "./useAssistantAccess";
 import {AssistantError,type AssistantClient} from "@lumin/runtime-client";
 
@@ -31,7 +32,7 @@ it("requires a current owner overview before offering the assistant",async()=>{
   expect(request).toHaveBeenCalledTimes(4);
 });
 
-it("adds only reviewed service text to a draft, then sends explicitly without approval",async()=>{
+it("keeps reviewed service text separate from owner instructions, then sends explicitly without approval",async()=>{
   const client=createAssistantFixture("new-business",{pace:0});
   const send=vi.spyOn(client,"send"),decide=vi.spyOn(client,"decide");
   render(<Owner assistant={client} actor="owner"/>);
@@ -47,15 +48,46 @@ it("adds only reviewed service text to a draft, then sends explicitly without ap
   expect(question).toHaveValue("Propose these packages");
   fireEvent.change(question,{target:{value:"Propose both packages"}});
   fireEvent.click(screen.getByRole("button",{name:"Add reviewed text to question"}));
-  const text="Propose both packages\n\nFull detail,120,149\nWash,45,65";
+  const text="Propose both packages";
   expect(question).toHaveValue(text);
   expect(send).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button",{name:"Send"}));
-  expect(send.mock.calls[0]?.[1]).toMatchObject({mode:"act",input:{kind:"message",text}});
+  expect(send.mock.calls[0]?.[1]).toMatchObject({mode:"act",input:{kind:"message",text},catalogSource:{kind:"text",text:"Full detail,120,149\nWash,45,65"}});
   await screen.findByRole("textbox",{name:"Question"},{timeout:5000});
   expect(send).toHaveBeenCalledTimes(1);
   expect(decide).not.toHaveBeenCalled();
 },10000);
+
+it("reviews a prepared photo before dispatch and keeps uncertain file contents out of browser recovery",async()=>{
+  const client=createAssistantFixture("new-business",{pace:0});
+  const src="data:image/jpeg;base64,/9j/2Q==";
+  vi.spyOn(photos,"preparePhoto").mockResolvedValue({src,alt:""});
+  const send=vi.spyOn(client,"send").mockImplementationOnce(async(_,q)=>{
+    throw new AssistantError("unknown",null,{...q,conversationId:q.conversationId!,turnId:q.turnId!});
+  });
+  const decide=vi.spyOn(client,"decide");
+  const mount=()=>render(<Owner assistant={client} actor="owner"/>);
+  mount();
+  fireEvent.change(await screen.findByLabelText("Question"),{target:{value:"Suggest these prices"}});
+  fireEvent.change(screen.getByLabelText("Mode"),{target:{value:"act"}});
+  fireEvent.click(screen.getByText("Add service or package details from a file"));
+  fireEvent.change(screen.getByLabelText(/^Service image/),{target:{files:[new File(["menu"],"private-name.png",{type:"image/png"})]}});
+  expect(await screen.findByAltText("Service list preview")).toHaveAttribute("src",src);
+  expect(screen.getByRole("button",{name:"Send"})).toBeDisabled();
+  fireEvent.click(screen.getByRole("button",{name:"Add reviewed image to question"}));
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Send"}));
+  await screen.findByRole("button",{name:"Send again"});
+  expect(send.mock.calls[0]?.[1]).toMatchObject({catalogSource:{kind:"image",src}});
+  const recovery=sessionStorage.getItem("lumin.assistant.draft:owner:"+tenant+":pending")!;
+  expect(recovery).not.toContain(src);
+  expect(JSON.parse(recovery)).toMatchObject({requiresFile:true,turnId:send.mock.calls[0]?.[1].turnId});
+  cleanup();mount();
+  await screen.findByText(/file was not saved/);
+  expect(screen.queryByRole("button",{name:"Send again"})).toBeNull();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(decide).not.toHaveBeenCalled();
+});
 
 it("rejects incompatible or oversized material and keeps previews out of the recoverable draft",async()=>{
   const client=createAssistantFixture("new-business",{pace:0});
@@ -91,6 +123,7 @@ it("hides file preparation when model answers are scripted or the catalog is rea
     render(<Owner assistant={client} actor={actor}/>);
     fireEvent.change(await screen.findByLabelText("Mode"),{target:{value:"act"}});
     expect(screen.queryByLabelText(/^Service list/)).toBeNull();
+    expect(screen.queryByLabelText(/^Service image/)).toBeNull();
     cleanup();
   }
 });

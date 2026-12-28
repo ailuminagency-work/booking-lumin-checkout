@@ -1,5 +1,17 @@
 # Booking Lumin feature ownership
 
+## Functional changes from the Harbor staging baseline
+
+| Surface | Authoritative operation | Limits |
+|---|---|---|
+| Services and Media | Owner inventory saves the offering first. Owner Media stores and verifies the image and assignment. A second save cannot silently replace another tab's cover. | Browser galleries and public installation photos remain separate. A failed photo does not recreate the service. |
+| Service recovery | Portal session handoff plus current authenticated membership and inventory revision | Ten minutes, explicit restore, no selected files or automatic submissions |
+| Global assistant | Existing assistant tools for catalog, hours and draft form proposals | Review uploaded material separately. Apply only after approval. Hosted inference requires a configured model and credential. |
+| Journey | Shared arrangement validator in the workflow package | Service eligibility controls date and package order. No automatic publishing or inquiry conversion. |
+| Tours | Inventory duration, owner calendar and existing allocation path | Up to seven elapsed days for supported guest offers. A date-limited offer keeps its own price. No automatic discounts or atomic multi-leg itinerary. |
+
+Run `node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-service-media.mts` to replay the migrations and exercise tenant boundaries, stale tabs, replacement, removal and rollback in the existing disposable database harness.
+
 Use this guide with [the route and component registry](PORTAL_REGISTRY.md). The implementation of an action belongs to its business operation. A shortcut opens that action with the same service, business, permissions and pending-change checks. A missing capability stays unavailable. Demo data never fills a connected view.
 
 ## Selection and publication

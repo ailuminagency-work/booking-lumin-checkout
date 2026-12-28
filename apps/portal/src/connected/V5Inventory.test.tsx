@@ -46,7 +46,8 @@ it('binds the first active inventory ID, saved single card, cover, price, add-on
   vi.mocked(readServiceCovers).mockResolvedValueOnce(new Map([[service.id,{src,alt:''}]]));
   const api=start();
   expect(await screen.findByText(/Saved journey/)).toBeVisible();
-  expect(screen.getByTestId('location')).toHaveTextContent('?service='+service.id);
+  // The router commits the selection after the inventory response renders.
+  await waitFor(()=>expect(screen.getByTestId('location')).toHaveTextContent('?service='+service.id));
   expect(api.journey).toHaveBeenCalledWith(tenant,service.id);
   expect(readServiceCovers).toHaveBeenCalledWith(tenant,[service.id]);
   expect(await screen.findByAltText(service.name)).toHaveAttribute('src',src);

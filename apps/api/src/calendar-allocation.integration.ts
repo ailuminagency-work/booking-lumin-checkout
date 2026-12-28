@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
-import type {CalendarCheck,CalendarSchedule,InventoryResource,InventoryService,OwnerSetupDocument} from '@lumin/contracts';
+import {tourDateLimits,type CalendarCheck,type CalendarSchedule,type InventoryResource,type InventoryService,type OwnerSetupDocument} from '@lumin/contracts';
 import {createOwnerSetupApi} from './owner-setup';
 import {createOperatingSettingsApi} from './operating-settings';
 import {createOwnerInventoryApi} from './owner-inventory';
@@ -263,4 +263,40 @@ export async function testCalendarAllocation(pool:Pool){
   assert.equal(charterClaim.quantity,40);
   assert.equal((await c.check(charter)).options.length,0);
   assert.equal((await pool.query('select quantity from public.resource_reservations where id=$1',[charterClaim.reservationId])).rows[0].quantity,1);
+
+  // Distinct packages must contend for the same physical seats throughout
+  // the longer trip, even when their service IDs and prices differ.
+  const ship=await c.unit({name:'Island route',kind:'vessel',mode:'pooled',capacity:8});
+  const overnight=await c.offering({mode:'SCHEDULED_CAPACITY',resourceId:ship,name:'Two-day sail',
+    price:12000,capacity:8,durationMinutes:2880},{capacity:8});
+  const other=await c.offering({mode:'SCHEDULED_CAPACITY',resourceId:ship,name:'Morning sail',
+    price:3000,capacity:8},{capacity:8});
+  const reopened=await inventory.read(c.actor,c.tenant);
+  assert.equal(reopened.services.find(s=>s.id===overnight.serviceId)?.durationMinutes,2880);
+  assert.equal(reopened.services.find(s=>s.id===other.serviceId)?.price,3000);
+  const before=await calendar.read(c.actor,c.tenant,null,7);
+  const schedule=before.schedules.find(s=>s.targetId===overnight.serviceId)!;
+  const dates={action:'schedule' as const,...key(),schedule,inventoryRevision:before.inventory.revision,
+    timezone:before.timezone,revision:before.revision,
+    tourDates:{previous:null,next:{start:plus(start,-540),end:plus(start,3*1440-540)}}};
+  const saved=await calendar.write(c.actor,c.tenant,dates,null,7);
+  assert.equal(saved.revision,before.revision+3);
+  assert.equal((await calendar.write(c.actor,c.tenant,dates,null,7)).revision,saved.revision);
+  const limits=tourDateLimits(saved.blocks,overnight.serviceId);
+  assert.equal(limits.length,2);
+  assert.equal((await c.check({...overnight,start:plus(start,-1440)})).options.length,0);
+  assert.equal((await c.check({...overnight,start:plus(start,1440)})).options.length,0);
+  const six={...overnight,quantity:6};
+  const multi=await c.hold(await c.draft(six),six);
+  assert.equal(multi.occupiedEnd,plus(start,2880));
+  assert.equal(multi.quantity,6);
+  const inside={...other,start:plus(start,1440)};
+  assert.equal((await c.check(inside)).options[0]?.remaining,2);
+  await priorBooking(c.tenant,multi);
+  await assert.rejects(calendar.write(c.actor,c.tenant,{...dates,...key(),revision:saved.revision,
+    tourDates:{previous:[limits[0]!.id,limits[1]!.id],next:{start:plus(start,1440-540),end:plus(start,4*1440-540)}}},
+    null,7),{code:'CONFLICT'});
+  assert.deepEqual(tourDateLimits((await calendar.read(c.actor,c.tenant,null,7)).blocks,overnight.serviceId),limits);
+  assert.equal((await c.check({...inside,quantity:3})).options.length,0);
+  assert.equal((await c.check({...other,start:plus(start,2880)})).options[0]?.remaining,8);
 }

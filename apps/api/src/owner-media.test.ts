@@ -30,7 +30,18 @@ type ObjectRow = {tenant_id: string; storage_key: string; content_type: string; 
 function database(role: string | null = 'BUSINESS_OWNER') {
   const assets: Asset[] = [];
   const objects: ObjectRow[] = [];
+  const covers = new Map<string,string>();
   const query = async (sql: string, params: unknown[] = []) => {
+    if (sql.includes('from public.services')) return {rows:[], rowCount:params[0]===tenant && params[1]===other?1:0};
+    if (sql.includes('public.media_service_covers')) {
+      const id = String(params[1]);
+      if (sql.startsWith('insert')) covers.set(id,String(params[2]));
+      if (sql.startsWith('delete')) covers.delete(id);
+      const rows = sql.startsWith('select 1') ? [...covers.values()].filter(v=>v===id) :
+        sql.includes('for update') ? covers.has(id)?[{asset_id:covers.get(id)}]:[] :
+        [...covers].map(([serviceId,assetId])=>({serviceId,assetId}));
+      return {rows,rowCount:rows.length};
+    }
     if (sql === 'begin' || sql === 'commit' || sql === 'rollback' || sql.startsWith('set local')) return {rows: [], rowCount: 0};
     if (sql.includes('from public.tenant_members')) {
       const tenantId = params[0];
@@ -93,6 +104,23 @@ function database(role: string | null = 'BUSINESS_OWNER') {
 }
 
 describe('owner media library', () => {
+  it('links an existing owner asset, rejects stale tabs and missing targets, and detaches without deleting bytes', async () => {
+    const {api,objects}=database();
+    const uploaded=await api.write(owner,tenant,{action:'upload',mimeType:'image/png',contentBase64:png});
+    const assetId=uploaded.assets[0]!.id;
+    const set={action:'setCover' as const,serviceId:other,assetId,expectedAssetId:null};
+    await expect(api.write(owner,tenant,{...set,serviceId:staff})).rejects.toMatchObject({code:'NOT_AVAILABLE'});
+    await expect(api.write(owner,tenant,{...set,assetId:staff})).rejects.toMatchObject({code:'NOT_AVAILABLE'});
+    await expect(api.write(owner,other,set)).rejects.toThrow();
+    const linked=[{serviceId:other,assetId}];
+    expect((await api.write(owner,tenant,set)).covers).toEqual(linked);
+    await expect(api.write(owner,tenant,set)).rejects.toMatchObject({code:'CONFLICT'});
+    await expect(api.write(owner,tenant,{action:'delete',assetId})).rejects.toMatchObject({code:'CONFLICT'});
+    await api.write(owner,tenant,{action:'replace',assetId,mimeType:'image/png',contentBase64:replacement});
+    expect((await api.read(owner,tenant)).covers).toEqual(linked);
+    expect((await api.write(owner,tenant,{...set,assetId:null,expectedAssetId:assetId})).covers).toEqual([]);
+    expect(objects).toHaveLength(1);
+  });
   it('uploads, retrieves, replaces, and deletes an owner image', async () => {
     const {api, objects} = database();
     const uploaded = await api.write(owner, tenant, {action: 'upload', mimeType: 'image/png', altText: 'Cover', contentBase64: png});
@@ -169,6 +197,7 @@ describe('filesystem media durability', () => {
         });
         return {rows: [], rowCount: 1};
       }
+      if (sql.includes('from public.media_service_covers')) return {rows: [], rowCount: 0};
       if (sql.includes('order by')) {
         const rows = assets.filter((asset) => asset.tenant_id === params[0]).map((asset) => ({...asset}));
         return {rows, rowCount: rows.length};
@@ -284,6 +313,7 @@ describe('filesystem media durability', () => {
         });
         return {rows: [], rowCount: 1};
       }
+      if (sql.includes('from public.media_service_covers')) return {rows: [], rowCount: 0};
       if (sql.includes('order by')) return {rows: assets.filter((asset) => asset.tenant_id === params[0]), rowCount: assets.length};
       if (sql.startsWith('select') && sql.includes('from public.media_assets')) {
         const row = assets.find((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
@@ -335,6 +365,7 @@ describe('filesystem media durability', () => {
         });
         return {rows: [], rowCount: 1};
       }
+      if (sql.includes('from public.media_service_covers')) return {rows: [], rowCount: 0};
       if (sql.includes('order by')) return {rows: assets.filter((asset) => asset.tenant_id === params[0]), rowCount: assets.length};
       if (sql.startsWith('select') && sql.includes('from public.media_assets')) {
         const row = assets.find((asset) => asset.tenant_id === params[0] && asset.id === params[1]);
@@ -399,6 +430,7 @@ describe('filesystem media durability', () => {
         });
         return {rows: [], rowCount: 1};
       }
+      if (sql.includes('from public.media_service_covers')) return {rows: [], rowCount: 0};
       if (sql.includes('order by')) return {rows: assets.filter((asset) => asset.tenant_id === params[0]), rowCount: assets.length};
       if (sql.startsWith('select') && sql.includes('from public.media_assets')) {
         const row = assets.find((asset) => asset.tenant_id === params[0] && asset.id === params[1]);

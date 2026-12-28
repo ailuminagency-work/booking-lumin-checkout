@@ -29,11 +29,19 @@ export type OwnerMediaAsset = z.infer<typeof OwnerMediaAsset>;
 export const OwnerMediaLibrary = z.object({
   tenantId: Id,
   assets: z.array(OwnerMediaAsset),
+  covers: z.array(z.object({serviceId:Id, assetId:Id}).strict()).optional(),
 }).strict();
 
 export const OwnerMediaWrite = z.discriminatedUnion('action', [
   z.object({
+    action: z.literal('setCover'),
+    serviceId: Id,
+    expectedAssetId: Id.nullable(),
+    assetId: Id.nullable(),
+  }).strict(),
+  z.object({
     action: z.literal('upload'),
+    cover: z.object({serviceId:Id, expectedAssetId:Id.nullable()}).strict().optional(),
     mimeType: Mime,
     altText: z.string().min(1).max(200).nullable().optional(),
     contentBase64: z.string().min(1).max(2_100_000),
@@ -66,7 +74,7 @@ export type OwnerMediaApi = {
 
 const extFor = (mime: z.infer<typeof Mime>) => mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : 'webp';
 
-function decodeImage(mime: z.infer<typeof Mime>, contentBase64: string): Uint8Array {
+export function decodeImage(mime: z.infer<typeof Mime>, contentBase64: string): Uint8Array {
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(contentBase64) || contentBase64.length % 4 !== 0) throw new FlowError('INVALID_REQUEST');
   const bytes = Buffer.from(contentBase64, 'base64');
   if (bytes.length < 1 || bytes.length > MAX_BYTES || bytes.toString('base64') !== contentBase64) throw new FlowError('INVALID_REQUEST');
@@ -114,7 +122,14 @@ async function listAssets(client: PoolClient, tenant: string) {
        from public.media_assets where tenant_id = $1 order by created_at desc, id`,
     [tenant],
   );
-  return OwnerMediaLibrary.parse({tenantId: tenant, assets: rows.rows.map(rowAsset)});
+  const assets = rows.rows.map(rowAsset);
+  const links = await client.query(
+    'select service_id as "serviceId", asset_id as "assetId" from public.media_service_covers where tenant_id=$1 order by service_id',
+    [tenant],
+  );
+  const ids = new Set(assets.map(a => a.id));
+  if (links.rows.some(c => !ids.has(c.assetId))) throw new FlowError('CONFLICT');
+  return OwnerMediaLibrary.parse({tenantId: tenant, assets, covers: links.rows});
 }
 
 type Queryable = {query: (sql: string, params?: unknown[]) => Promise<QueryResult>};
@@ -268,7 +283,39 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
     write: (actor, tenant, input) => withOwner(actor, tenant, async (client, _owner, tenantId, store, hooks) => {
       const body = OwnerMediaWrite.parse(input);
       const external = store.providerName !== 'postgres-media-storage';
-      if (body.action === 'upload') {
+      async function setCover({serviceId,assetId,expectedAssetId}:{serviceId:string;assetId:string|null;expectedAssetId:string|null}) {
+        // Serialize assignments even when there is no previous cover row.
+        const service = await client.query(
+          `select id from public.services where tenant_id=$1 and id=$2
+           and ($3::boolean or (inventory->>'mode' is not null and inventory->>'mode'<>'RESERVATION_GROUP')) for update`,
+          [tenantId, serviceId, assetId===null],
+        );
+        if (!service.rowCount) throw new FlowError('NOT_AVAILABLE');
+        if (assetId) {
+          const asset = await client.query(
+            "select id from public.media_assets where tenant_id=$1 and id=$2 and kind='image' for share",
+            [tenantId, assetId],
+          );
+          if (!asset.rowCount) throw new FlowError('NOT_AVAILABLE');
+        }
+        const key = [tenantId, serviceId];
+        const previous = await client.query(
+          'select asset_id from public.media_service_covers where tenant_id=$1 and service_id=$2 for update', key,
+        );
+        if ((previous.rows[0]?.asset_id ?? null) !== expectedAssetId) throw new FlowError('CONFLICT');
+        if (assetId) {
+          await client.query(
+            `insert into public.media_service_covers (tenant_id, service_id, asset_id) values ($1,$2,$3)
+             on conflict (tenant_id, service_id) do update set asset_id=excluded.asset_id`,
+            [...key, assetId],
+          );
+        } else {
+          await client.query('delete from public.media_service_covers where tenant_id=$1 and service_id=$2', key);
+        }
+      }
+      if (body.action === 'setCover') {
+        await setCover(body);
+      } else if (body.action === 'upload') {
         const bytes = decodeImage(body.mimeType, body.contentBase64);
         const id = randomUUID();
         const key = assetStorageKey(tenantId, id, extFor(body.mimeType));
@@ -287,6 +334,7 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
              values ($1,$2,$3,$4,$5,$6,$7)`,
             [id, tenantId, kindFor(), key, body.mimeType, bytes.byteLength, body.altText ?? null],
           );
+          if (body.cover) await setCover({...body.cover,assetId:id});
         } catch (error) {
           await store.delete(tenantId, key).catch(() => {});
           throw error;
@@ -342,6 +390,8 @@ export function createOwnerMediaApi(pool: Pool, storage?: MediaStorageProvider):
         if (external) await lockExternalAsset(client, tenantId, body.assetId, hooks);
         const current = (await client.query('select storage_key from public.media_assets where tenant_id = $1 and id = $2 for update', [tenantId, body.assetId])).rows[0];
         if (!current) throw new FlowError('NOT_AVAILABLE');
+        const linked = await client.query('select 1 from public.media_service_covers where tenant_id=$1 and asset_id=$2 limit 1', [tenantId,body.assetId]);
+        if (linked.rowCount) throw new FlowError('CONFLICT');
         if (external) {
           hooks.afterCommit = () => store.delete(tenantId, current.storage_key);
           hooks.confirmCommit = async () => (await liveAsset(client, tenantId, body.assetId)) ? 'rolled_back' : 'committed';

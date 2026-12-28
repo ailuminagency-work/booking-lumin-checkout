@@ -44,6 +44,16 @@ function setup(role:string,publish:()=>Promise<Response>,readCatalog:()=>Promise
  vi.stubGlobal('fetch',fetcher);render(<MemoryRouter initialEntries={['/embed']}><ConnectedPortal config={config} staging/></MemoryRouter>);return fetcher;
 }
 async function login(){fireEvent.change(screen.getByLabelText('Email'),{target:{value:'owner@example.test'}});fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fixture-only'}});fireEvent.click(screen.getByText('Sign in'));await screen.findByText('Sign out');}
+it('removes the signed-out owner’s assistant text across businesses without clearing other actors or service storage',async()=>{
+ setup('BUSINESS_OWNER',async()=>json({}));
+ await login();
+ const own='lumin.assistant.draft:'+user+':',other='lumin.assistant.draft:'+service+':'+tenant;
+ for(const key of [own+tenant,own+tenant+':pending',own+service,other,'unrelated'])sessionStorage.setItem(key,'private');
+ fireEvent.click(screen.getByRole('button',{name:'Sign out'}));
+ await screen.findByRole('heading',{name:'Sign in to your business'});
+ for(const key of [own+tenant,own+tenant+':pending',own+service])expect(sessionStorage.getItem(key)).toBeNull();
+ for(const key of [other,'unrelated'])expect(sessionStorage.getItem(key)).toBe('private');
+});
 it.each(['save','read'])('returns to sign-in after an expired pending import %s and keeps exact scope for recovery',async(boundary)=>{
  vi.stubEnv('VITE_BUSINESS_IMPORT_STAGING','true');
  const draftId='44444444-4444-4444-8444-444444444444';
@@ -79,6 +89,9 @@ it.each(['save','read'])('returns to sign-in after an expired pending import %s 
  render(<MemoryRouter initialEntries={['/services']}><ConnectedPortal config={config} staging/></MemoryRouter>);
  await login();
  const region=await screen.findByRole('region',{name:'Pending website import drafts'});
+ const assistantDraft='lumin.assistant.draft:'+user+':'+tenant;
+ sessionStorage.setItem(assistantDraft,'unsubmitted question');
+ sessionStorage.setItem(assistantDraft+':pending','private text');
  const entry=within(region).getByLabelText('Structured website draft JSON');
  await waitFor(()=>expect(entry).toBeEnabled());
  fireEvent.change(entry,{target:{value:JSON.stringify(draft)}});
@@ -86,6 +99,8 @@ it.each(['save','read'])('returns to sign-in after an expired pending import %s 
  fireEvent.click(within(region).getByRole('button',{name:'Save pending import draft'}));
  await screen.findByRole('heading',{name:'Sign in to your business'});
  expect(screen.getByText('Please sign in again to view your business records.')).toBeVisible();
+ expect(sessionStorage.getItem(assistantDraft)).toBeNull();
+ expect(sessionStorage.getItem(assistantDraft+':pending')).toBeNull();
  expect(screen.queryByRole('region',{name:'Pending website import drafts'})).toBeNull();
  expect(screen.queryByText(/Synthetic Studio/)).toBeNull();
  expect(writes).toHaveLength(1);

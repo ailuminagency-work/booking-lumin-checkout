@@ -124,6 +124,54 @@ const otherSkills:AreaModule={
   })],
 };
 
+describe('arranging an existing offering through the same Booking Journey operation',()=>{
+  it.each([
+    ['HOUSEKEEPING','Simple booking','guided'],
+    ['TOURS_EXPERIENCES','Start with the date','guided'],
+    ['AUTO_DETAILING','Package first in one card. Include optional add-ons.','single'],
+  ] as const)('proposes a grouping, needs approval, saves only a draft and reads it back for %s',async(type,request,layout)=>{
+    start(type);
+    const id=offer();open(id);
+    const form=await drafted('propose_booking_form',{service_ids:[id],publish:false,arrange_steps:request});
+    expect(form.kinds).toEqual(['journey.save']);
+    expect(form.card.steps[0]!.changes).toContainEqual({field:'Customer screens',before:null,after:layout});
+    expect((await business.port().journey!.read(id)).draft).toBeNull();
+    expect(await talk.approve(1)).toMatchObject({outcome:'applied'});
+    expect(saved(id)).toMatchObject({serviceId:id,arrangement:{layout}});
+    expect((await business.port().journey!.read(id)).activeVersionId).toBeNull();
+    expect(await talk.use('get_booking_form',{service_id:id})).toMatchObject({arrangement:{layout}});
+  });
+
+  it('keeps approved text, prices, conditions and published versions through a follow-up about optional add-ons',async()=>{
+    start('AUTO_DETAILING');
+    const id=offer();open(id);
+    await drafted('propose_booking_form',{service_ids:[id],add_questions:[{text:'Where should we park?',required:true,only_for:'mobile'}]});
+    await talk.approveAll();
+    const prior=await business.port().journey!.read(id);
+    const arrange=(arrange_steps:string)=>drafted('propose_booking_form',{service_ids:[id],publish:false,arrange_steps});
+    await arrange('One card. No add-ons.');await talk.approveAll();
+    expect(saved(id)).toEqual({...prior.draft,arrangement:{layout:'single',hideAddons:true}});
+    await arrange('Restore optional add-ons.');await talk.approveAll();
+    expect(saved(id)).toEqual({...prior.draft,arrangement:{layout:'single'}});
+    const after=await business.port().journey!.read(id);
+    expect(after.activeVersionId).toBe(prior.activeVersionId);
+    expect(after.versions).toEqual(prior.versions);
+    expect((await business.port().inventory!.read()).services[0]!.addons[0]!.price).toBe(2500);
+  });
+
+  it('refuses incompatible dates, inquiry-only, implicit publication and mixed edits',async()=>{
+    start('AUTO_DETAILING');
+    const id=offer();open(id);
+    const request={service_ids:[id],publish:false,arrange_steps:'One card'};
+    for(const patch of [{publish:true},{phone_required:false}])
+      await refused('propose_booking_form',{...request,...patch},/publish false/);
+    await refused('propose_booking_form',{...request,arrange_steps:'Date first'},/before scheduling/);
+    await refused('propose_booking_form',{...request,arrange_steps:'Inquiry only'},/cannot confirm a booking/);
+    await refused('propose_booking_form',{...request,arrange_steps:'Compare arrangements'},/choose one card/);
+    expect((await business.port().journey!.read(id)).draft).toBeNull();
+  });
+});
+
 describe('from a new service to a form on the website',()=>{
   /** What stands between the title and the end that all forms share. */
   const asks:Record<BusinessType,string[]>={

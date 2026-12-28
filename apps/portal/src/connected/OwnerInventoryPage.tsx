@@ -7,15 +7,50 @@ import {InventoryForm,modeNames,ServiceReadiness,type EditTarget} from './Invent
 import {bookingFormPath} from './offering-selection';
 import './service-catalog.css';
 import './inventory.css';
+import {linkedCovers,validateLibrary} from './OwnerMediaPage';
 import {readServiceCovers,saveServiceCover} from './JourneyAppearanceEditor';
 import {ConnectedServiceScheduling} from './ConnectedServiceScheduling';
 import {OwnerJourneyPage,type PendingJourney} from './OwnerJourneyPage';
 import './catalog-links.css';
 
-type JourneyClient=Pick<RuntimeClient['settings'],'inventory'|'journey'|'saveJourney'|'validateJourney'>;
-type CatalogProps={client:Pick<RuntimeClient['settings'],'inventory'|'saveInventory'> & Partial<Pick<RuntimeClient['settings'],'calendar'|'saveCalendar'|'journey'|'saveJourney'|'validateJourney'>>;tenantId:string;journeyEnabled?:boolean;calendarEnabled?:boolean;journeyEdits?:Map<string,PendingJourney>;legacy:(ids:Set<string>)=>ReactNode};
-type Cover={src:string;alt:string};
-type PhotoRetry={cover:Cover;notes:boolean};
+type JourneyClient=Pick<RuntimeClient['settings'],'inventory'|'journey'|'saveJourney'|'validateJourney'|'media'|'mediaContent'>;
+type CatalogProps={client:Pick<RuntimeClient['settings'],'inventory'|'saveInventory'> & Partial<Pick<RuntimeClient['settings'],'calendar'|'saveCalendar'|'journey'|'saveJourney'|'validateJourney'|'media'|'mediaContent'|'saveMedia'>>;tenantId:string;journeyEnabled?:boolean;calendarEnabled?:boolean;mediaEnabled?:boolean;journeyEdits?:Map<string,PendingJourney>;legacy:(ids:Set<string>)=>ReactNode};
+type Cover={src:string;alt:string;linked?:boolean};
+type MediaTarget={editorId:string|null;expectedAssetId:string|null;priorIds:Set<string>};
+type PhotoRetry={cover:Cover;notes:boolean;media?:MediaTarget;receiptId?:string;conflict?:boolean};
+
+// The service save has already been verified. A missing upload response
+// permits only a read of the link and exact bytes, never another POST.
+async function checkBusinessCover(client:CatalogProps['client'],tenant:string,id:string,photo:PhotoRetry,current:()=>boolean){
+  if(!client.media||!client.mediaContent||!photo.media||!current())throw new SettingsError('unknown');
+  const library=await client.media(tenant);
+  validateLibrary(library,tenant);
+  const assetId=library.covers?.find(c=>c.serviceId===id)?.assetId;
+  const asset=library.assets.find(a=>a.id===assetId);
+  if(!asset||photo.media.priorIds.has(asset.id)||(photo.receiptId&&photo.receiptId!==asset.id)||
+     asset.altText!==(photo.cover.alt.trim()||null)||!current())throw new SettingsError('unknown');
+  const content=await client.mediaContent(tenant,asset.id);
+  if(content.tenantId!==tenant||content.assetId!==asset.id||content.mimeType!==asset.mimeType||
+     'data:'+content.mimeType+';base64,'+content.contentBase64!==photo.cover.src||
+     atob(content.contentBase64).length!==asset.bytes)throw new SettingsError('unknown');
+}
+
+async function uploadBusinessCover(client:CatalogProps['client'],tenant:string,id:string,photo:PhotoRetry,current:()=>boolean){
+  if(!client.saveMedia||!photo.media||!current())throw new SettingsError('unsupported');
+  const {expectedAssetId}=photo.media;
+  const [header,contentBase64]=photo.cover.src.split(',');
+  if(!contentBase64||!header||!['data:image/webp;base64','data:image/jpeg;base64'].includes(header))throw new SettingsError('invalid');
+  try{
+    const receipt=await client.saveMedia(tenant,{action:'upload',mimeType:header.slice(5,-7),contentBase64,
+      altText:photo.cover.alt.trim()||null,cover:{serviceId:id,expectedAssetId}});
+    validateLibrary(receipt,tenant);
+    photo.receiptId=receipt.covers?.find(c=>c.serviceId===id)?.assetId;
+    if(!photo.receiptId)throw new SettingsError('dependency');
+  }catch(error){
+    if(error instanceof SettingsError&&error.kind!=='unknown')throw error;
+  }
+  await checkBusinessCover(client,tenant,id,photo,current);
+}
 const journeyPath=(id:string,notes=false)=>'/services/'+encodeURIComponent(id)+'?tab=journey'+(notes?'&notes=1&service='+encodeURIComponent(id):'');
 const journeyClient=(client:CatalogProps['client']):client is CatalogProps['client']&JourneyClient=>
   typeof client.journey==='function'&&typeof client.saveJourney==='function'&&typeof client.validateJourney==='function';
@@ -139,12 +174,13 @@ export function OwnerInventoryPage(props:CatalogProps & {role?:string}){
   return <Catalog key={props.tenantId} {...props}/>;
 }
 
-function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=false,journeyEdits,role}:CatalogProps & {role?:string}){
+function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=false,mediaEnabled=false,journeyEdits,role}:CatalogProps & {role?:string}){
   const [data,setData]=useState<OwnerInventory>();
   const [failure,setFailure]=useState<Failure>();
   const [edit,setEdit]=useState<EditTarget>();
   const [saved,setSaved]=useState('');
   const [covers,setCovers]=useState<Map<string,Cover>>(()=>new Map());
+  const [mediaTarget,setMediaTarget]=useState<MediaTarget>();
   const [retries,setRetries]=useState<Map<string,PhotoRetry>>(()=>new Map());
   const [retrying,setRetrying]=useState('');
   const [saving,setSaving]=useState(false);
@@ -170,6 +206,21 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
   const resourcePath=path.startsWith('/services/resources/');
   const resourceDetail=data?.resources.find(r=>path==='/services/resources/'+r.id);
   const title=resources?'Resources':categories?'Categories':'Offerings';
+  const editorId=creating?null:edit?.action==='service'?edit.item?.id:undefined;
+  const businessMedia=mediaEnabled&&editorId!==undefined&&mediaTarget?.editorId===editorId?mediaTarget:undefined;
+  useEffect(()=>{
+    setMediaTarget(undefined);
+    if(!mediaEnabled||editorId===undefined||!client.media||!client.saveMedia||!client.mediaContent)return;
+    let active=true;
+    // Establish the comparison before the owner's choice. An unavailable
+    // Media library must not turn an unknown cover into an empty one.
+    void client.media(tenantId).then(library=>{
+      validateLibrary(library,tenantId);
+      if(active&&library.covers)setMediaTarget({editorId,priorIds:new Set(library.assets.map(asset=>asset.id)),
+        expectedAssetId:library.covers.find(c=>c.serviceId===editorId)?.assetId??null});
+    }).catch(()=>{/* Local gallery saving is independent of Media. */});
+    return ()=>{active=false;};
+  },[client,tenantId,mediaEnabled,editorId]);
   const reset=()=>{setEdit(undefined);setSaved('');setFailure(undefined);setQuery('');setFilter('all');};
   useEffect(()=>{
     let active=true;
@@ -210,11 +261,14 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
     if(!ids.length)return;
     let active=true;
     // Missing/blocked local storage does not invalidate a server catalog.
-    void readServiceCovers(tenantId,ids).then(result=>{if(active)setCovers(result);},()=>{
+    void Promise.all([
+      readServiceCovers(tenantId,ids).catch(()=>new Map<string,Cover>()),
+      mediaEnabled ? linkedCovers(client,tenantId,ids,()=>active) : new Map<string,Cover>(),
+    ]).then(([local,shared])=>{if(active)setCovers(new Map([...local,...shared]));},()=>{
       if(active)setCovers(new Map());
     });
     return ()=>{active=false;};
-  },[tenantId,data,detail,creating,edit,resources,categories,resourcePath,failure?.reload,retrying]);
+  },[client,mediaEnabled,tenantId,data,detail,creating,edit,resources,categories,resourcePath,failure?.reload,retrying]);
   useEffect(()=>{if(failure||saved)notice.current?.focus();},[failure,saved]);
   function reload(){
     reset();setData(undefined);setSerial(v=>v+1);
@@ -226,7 +280,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
   function leave(to:string,replace:boolean){
     leaving.current=path;navigate(to,{replace});
   }
-  async function save(change:unknown,cover?:Cover,notes=false){
+  async function save(change:unknown,cover?:Cover,notes=false,shareCover=false){
     if(!data||busy.current||failure?.reload)return;
     setSaved('');
     const body=SaveOwnerInventory.safeParse({...change as object,revision:data.revision,idempotencyKey:crypto.randomUUID()});
@@ -236,6 +290,9 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
       return;
     }
     const request=body.data;
+    if(shareCover&&(!cover||request.action!=='service'||!businessMedia||businessMedia.editorId!==request.service.id)){
+      setFailure({message:'Review the image and Media connection before saving.'});return;
+    }
     const problem=inventoryScopeError(data,request);
     if(problem){setFailure({message:problem});return;}
     setFailure(undefined);busy.current=true;setSaving(true);
@@ -253,12 +310,20 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
       const prepareNotes=!!(newService&&notes&&journeyEnabled&&request.action==='service'&&request.service.mode!=='RESERVATION_GROUP');
       let photoFailed=false;
       if(savedService&&cover){
-        // The inventory receipt is final. A local design failure is independent
-        // and must never send the owner back through service creation.
-        try{await saveServiceCover(tenantId,id,cover);}
-        catch{photoFailed=true;}
+        const photo:PhotoRetry={cover,notes:prepareNotes,media:shareCover?businessMedia:undefined};
+        try{
+          if(shareCover)await uploadBusinessCover(client,tenantId,id,photo,()=>mounted.current);
+          else await saveServiceCover(tenantId,id,cover);
+        }catch(error){
+          photoFailed=true;
+          photo.conflict=error instanceof SettingsError&&error.kind==='stale';
+        }
         if(!mounted.current)return;
-        if(photoFailed)setRetries(previous=>new Map(previous).set(id,{cover,notes:prepareNotes}));
+        setRetries(previous=>{
+          const updated=new Map(previous);
+          if(photoFailed)updated.set(id,photo);else updated.delete(id);
+          return updated;
+        });
       }
       setData(next);reset();
       if(currentPath.current===path){
@@ -276,10 +341,11 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
     if(busy.current||!data?.services.some(service=>service.id===id))return;
     busy.current=true;setRetrying(id);
     try{
-      await saveServiceCover(tenantId,id,retry.cover);
+      if(retry.media)await checkBusinessCover(client,tenantId,id,retry,()=>mounted.current);
+      else await saveServiceCover(tenantId,id,retry.cover);
       if(!mounted.current)return;
       setRetries(previous=>{const next=new Map(previous);next.delete(id);return next;});
-      setCovers(previous=>new Map(previous).set(id,retry.cover));
+      setCovers(previous=>new Map(previous).set(id,retry.media?{...retry.cover,linked:true}:retry.cover));
       if(retry.notes&&journeyEnabled&&currentPath.current===path)navigate(journeyPath(id,true));
     }catch{
       if(mounted.current)notice.current?.focus();
@@ -324,16 +390,22 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
           const retry=retries.get(service.id);
           if(!retry||!(detail?.id===service.id||path==='/services'))return null;
           return <div key={service.id} role="alert" className="catalog-message catalog-cover-retry">
-            <p>{service.name} is saved. Its cover could not be saved in this browser.
+            {retry.media?<><p>{service.name} is saved. {retry.conflict?
+              'Another edit changed the business cover. Your image did not replace it.':
+              'The business cover could not be verified. Check Media before uploading another image.'}</p>
+              {!retry.conflict&&<button type="button" disabled={locked} onClick={()=>void retryPhoto(service.id,retry)}>
+                {retrying===service.id?'Checking Media…':'Check Media again'}</button>}
+              <Link to="/media">Review Media</Link>
+            </>:<><p>{service.name} is saved. Its cover could not be saved in this browser.
               Check browser storage and available photo space, then retry the photo.
               {retry.notes&&' Open Booking Journey to finish adding customer notes.'}</p>
             <button type="button" disabled={locked} onClick={()=>void retryPhoto(service.id,retry)}>
               {retrying===service.id?'Retrying photo…':'Retry photo'}
-            </button>
+            </button></>}
           </div>;
         })}
       </div>
-      {data&&!failure?.reload&&(editor?<InventoryForm key={path+editor.action} target={editor} data={data} busy={saving}
+      {data&&!failure?.reload&&(editor?<InventoryForm key={path+editor.action} target={editor} data={data} busy={saving} businessMedia={businessMedia}
         journeyEnabled={journeyEnabled} save={save} cancel={()=>{reset();if(creating)navigate('/services',{replace:true});else if(editingService&&detailId)leave('/services/'+detailId,true);}}/>:
         list?<><div className="catalog-heading"><h2>{title}</h2>
           <button type="button" className="inventory-primary" disabled={locked} onClick={()=>{
@@ -389,20 +461,20 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
           {previewTab?<section className="inventory-detail" aria-label="Read-only preview">
             <p className="catalog-message" role="note">Read-only preview. This does not create a booking, hold a time, or take a payment.</p>
             <div className="inventory-detail">{thumbnail(detail)}
-              {covers.has(detail.id)&&<p className="catalog-cover-label">Cover saved in this browser</p>}
+              {covers.has(detail.id)&&<p className="catalog-cover-label">{covers.get(detail.id)?.linked?'Cover from Media':'Cover saved in this browser'}</p>}
               <Summary data={data} item={detail} detail/></div>
             <p><Link to={journeyEnabled&&detail.mode!=='RESERVATION_GROUP'?bookingFormPath(detail.id):'/embed'}>Open Booking Form</Link>
               {journeyEnabled&&detail.mode!=='RESERVATION_GROUP'?<> · <Link to={journeyPath(detail.id)}>Open Booking Journey</Link></>:null}</p>
             <p>Booking Form keeps the glass customer card. {journeyEnabled&&detail.mode!=='RESERVATION_GROUP'?'Open Booking Journey to preview the saved steps for this service.':''}</p>
           </section>:
           journeyTab&&journeyEnabled&&journeyClient(client)?
-            <OwnerJourneyPage client={client as RuntimeClient['settings']} tenantId={tenantId} role={role} edits={journeyEdits??new Map()} serviceId={detail.id}/>:
+            <OwnerJourneyPage mediaEnabled={mediaEnabled} client={client as RuntimeClient['settings']} tenantId={tenantId} role={role} edits={journeyEdits??new Map()} serviceId={detail.id}/>:
           journeyTab&&journeyEnabled?<p className="catalog-message"><Link to={'/booking-journey?service='+encodeURIComponent(detail.id)}>Open Booking Journey for {detail.name}</Link></p>:
           <><div className="catalog-heading"><State item={detail}/><div className="inventory-actions">
             <button className="inventory-primary" disabled={locked} onClick={()=>start({action:'service',item:detail})}>Edit</button>{action(detail)}</div></div>
             <div className="inventory-detail-grid">
               <div className="inventory-detail">{thumbnail(detail)}
-                {covers.has(detail.id)&&<p className="catalog-cover-label">Cover saved in this browser</p>}
+                {covers.has(detail.id)&&<p className="catalog-cover-label">{covers.get(detail.id)?.linked?'Cover from Media':'Cover saved in this browser'}</p>}
                 <Summary data={data} item={detail} detail/></div>
               <ServiceReadiness data={data} item={detail}/>
             </div>

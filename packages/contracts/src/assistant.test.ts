@@ -1,5 +1,20 @@
 import {describe,expect,it} from 'vitest';
-import {ASSISTANT_RISK,AssistantTurnInput,assistantReplyBlocks,visibleText,type AssistantReplySpan} from './assistant';
+import {ASSISTANT_RISK,AssistantTurnInput,StartAssistantTurn,assistantReplyBlocks,visibleText,type AssistantReplySpan} from './assistant';
+
+it('bounds a single catalog reference to an explicit owner question in proposal mode',()=>{
+  const request={conversationId:crypto.randomUUID(),turnId:crypto.randomUUID(),mode:'act',
+    input:{kind:'message',text:'Prepare'},catalogSource:{kind:'text',text:'Interior,59'}};
+  const parse=(patch:object)=>StartAssistantTurn.safeParse({...request,...patch}).success;
+  expect(parse({})).toBe(true);
+  expect(parse({mode:'explain'})).toBe(false);
+  expect(parse({input:{kind:'continue'}})).toBe(false);
+  for(const catalogSource of [
+    {kind:'text',text:'x'.repeat(4000)},{kind:'text',text:'x\u0000y'},
+    {kind:'image',src:'https://example.com/menu.png'},{kind:'image',src:'data:image/svg+xml;base64,foo'},
+    {kind:'image',src:'data:image/jpeg;base64,'+'a'.repeat(310000)},[request.catalogSource],
+    {...request.catalogSource,approved:true},
+  ])expect(parse({catalogSource})).toBe(false);
+});
 
 const words=(spans:AssistantReplySpan[])=>spans.map(({text})=>text).join('');
 /** Every block in one line: `ol 24: Dezember | Januar`. */
