@@ -7,6 +7,8 @@ import {
   Selection,
   Service,
   ServiceQuestion,
+  TourPriceContext,
+  canPromotePrice,
 } from "@lumin/contracts";
 
 /**
@@ -21,7 +23,8 @@ import {
  *   1. additive lines: base, items, addons, question deltas / quantities, rental
  *   2. multiplier lines: for each selected choice with priceMultiplierBp ≠ 10000
  *      (in service question/choice order) subtotal = round(subtotal × bp / 10000)
- *   3. tax = round(subtotal × taxRateBp / 10000); total = subtotal + tax
+ *   3. optional seasonal reduction on the eligible tour fare only
+ *   4. tax = round(subtotal × taxRateBp / 10000); total = subtotal + tax
  * Deposit is never taxed and never part of subtotal/total.
  */
 export function createPricingEngine(): PricingEngine {
@@ -57,7 +60,7 @@ function applyBasisPoints(amount: number, rate: number): number {
   return result;
 }
 
-function price(service: Service, selection: Selection): PriceBreakdown {
+function price(service: Service, selection: Selection, tour?: TourPriceContext): PriceBreakdown {
   const currency = service.currency;
   const m = (amount: number): Money => ({ amount, currency });
 
@@ -218,6 +221,30 @@ function price(service: Service, selection: Selection): PriceBreakdown {
       });
     }
     subtotal = next;
+  }
+
+  if (tour !== undefined) {
+    const context = TourPriceContext.safeParse(tour);
+    if (!context.success) invalid("invalid seasonal promotion");
+    const {promotion, departureDate} = context.data;
+    // Scheduled tours charge each guest. Exclusive trips charge a single
+    // base fare. Never discount optional extras, tax, deposits or fees.
+    const guest = service.questions.find(q => q.id === "guests");
+    const fares = lines.filter(l => l.code === "base" || l.code === "question:guests");
+    const fare = fares[0];
+    if (promotion.serviceId !== service.id || promotion.currency !== currency ||
+        service.archetype !== "configurable" || guest?.kind !== "quantity" || !guest.required ||
+        !fare || fares.length !== 1 || !canPromotePrice(fare.amount.amount, promotion))
+      invalid("promotion is not eligible for this tour");
+    if (promotion.enabled && departureDate >= promotion.startsOn && departureDate <= promotion.endsOn) {
+      if (multipliers.length || lines.some(l => l.amount.amount < 0)) invalid("cannot stack discounts");
+      const eligible = fare.amount.amount * fare.quantity;
+      const discount = promotion.kind === "fixed" ? promotion.value : applyBasisPoints(eligible, promotion.value);
+      if (discount <= 0 || discount >= eligible) invalid("invalid promotional fare");
+      lines.push({code: "promotion", label: "Seasonal discount", amount: m(-discount), quantity: 1});
+      subtotal -= discount;
+      assertSafe(subtotal);
+    }
   }
 
   // D2: discounts must never drive the price below zero — that is a mispriced

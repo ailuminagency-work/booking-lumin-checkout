@@ -1,5 +1,6 @@
 import {JourneyCalendar,dateBounds,dateAttributes,validReturnDate,type CalendarDesign} from './journey-calendar';
 import {Fragment,useRef,useState} from 'react';
+import {InquiryFields} from './InquiryFields';
 import {journeyScreens,journeyVisible,type JourneyDisplay,type Answers} from '@lumin/workflow';
 
 const explanations:Record<string,string>={
@@ -20,6 +21,11 @@ export function JourneySurface({contract,versionId,showProgress=false,calendar='
   const [answers,setAnswers]=useState<Answers>(()=>Object.fromEntries(
     contract.steps.filter(s=>s.required&&s.inputType==='select'&&s.choices.length===1&&
       ['package','category','pickup_location','location'].includes(s.kind)).map(s=>[s.id,s.choices[0]!.id])));
+  if(contract.inquiryOnly)return <div className="journey-surface" data-testid="journey-surface" data-version={versionId}>
+    <h2>{contract.serviceName}</h2>
+    <p>Quote request preview · Sending is disabled.</p>
+    <InquiryFields currency={contract.currency} preview/>
+  </div>;
   const clock={website:{contract},now:new Date().toISOString()};
   const update=(id:string,value:Answers[string])=>setAnswers(previous=>{
     const next={...previous,[id]:value};

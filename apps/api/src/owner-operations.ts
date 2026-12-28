@@ -10,6 +10,7 @@ import {JourneyContract,WebsiteOrigin,type BookingState} from '@lumin/workflow';
 import {readCalendarSnapshot} from './owner-calendar';
 import {configure,RuntimeProblem} from './runtime-configuration';
 import {FlowError} from './repository';
+import {insertLead} from './create-lead';
 
 export type OwnerOperationsApi={
   read:(actor:string,tenant:string,receipt?:string)=>Promise<OwnerOperations>;
@@ -211,10 +212,7 @@ type LeadInput=Extract<SaveOwnerOperation,{leadId:string}|{action:'createLead'}>
 async function mutateLead(c:PoolClient,view:OwnerOperations,input:LeadInput):Promise<string>{
   if(input.action==='createLead'){
     if(!view.services.some(s=>s.id===input.serviceId&&s.active))return invalid();
-    const created=await c.query(`insert into lumin.owner_leads(tenant_id,name,email,phone,service_id,requested_date,notes)
-      values($1,$2,lower($3),$4,$5,$6,$7) returning id`,[view.tenantId,input.name,input.email,input.phone,
-      input.serviceId,input.requestedDate,input.notes]);
-    return created.rows[0].id;
+    return insertLead(c,view.tenantId,input);
   }
   const lead=view.leads.find(l=>l.id===input.leadId&&l.revision===input.revision)??conflict();
   if(!['NEW','CONTACTED'].includes(lead.state)||input.action==='contactLead'&&lead.state!=='NEW')return conflict();

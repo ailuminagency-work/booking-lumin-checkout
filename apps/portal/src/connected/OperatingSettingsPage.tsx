@@ -12,7 +12,7 @@ import {PaymentProcessors, processorService, processorSummary} from './PaymentPr
 import type {ProcessorJourney} from './route-reload-hint';
 import './operating-settings.css';
 
-type Props={client:RuntimeClient;tenantId:string;role?:string;paymentsAvailable?:boolean;onIdentityVerified?:()=>void;returnJourney?:ProcessorJourney};
+type Props={client:RuntimeClient;tenantId:string;role?:string;paymentsAvailable?:boolean;productionOwner?:boolean;onIdentityVerified?:()=>void;returnJourney?:ProcessorJourney};
 type Snapshot<T>={value?:T;error?:SettingsError;busy:boolean};
 
 function useVerifiedRead<T>(enabled:boolean,read:()=>Promise<T>){
@@ -89,15 +89,16 @@ export function OperatingSettingsPage(props:Props){
 
 // ConnectedPortal keys this to the selected tenant, auth revision and pathname.
 // Changing any of them discards pending dialogs, responses and unsaved drafts.
-function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerified,returnJourney}:Props){
+function OwnerSettings({client,tenantId,role,paymentsAvailable,productionOwner=false,onIdentityVerified,returnJourney}:Props){
   const path=useLocation().pathname.replace(/\/+$/,'').split('/').slice(2).join('/');
   const id=Object.hasOwn(sections,path)?path as Section:null;
   const home=path==='',overview=home||id==='integrations';
-  const profile=useVerifiedRead(overview||groups.some(group=>group===id),
+  const connectionPage=id==='integrations'||integrations.some(section=>section===id);
+  const profile=useVerifiedRead(!(productionOwner&&connectionPage)&&(overview||groups.some(group=>group===id)),
     ()=>client.settings.read(tenantId));
-  const providers=useVerifiedRead(overview||id==='payments'||id==='calendar'||id==='notifications',
+  const providers=useVerifiedRead(!productionOwner&&(home||connectionPage),
     ()=>client.settings.providers(tenantId));
-  const service=processorService(client.settings);
+  const service=productionOwner?undefined:processorService(client.settings);
   const processors=useVerifiedRead(!!service&&(overview||id==='payments'),
     ()=>service!.paymentProcessors(tenantId));
   useEffect(()=>{
@@ -108,10 +109,19 @@ function OwnerSettings({client,tenantId,role,paymentsAvailable,onIdentityVerifie
     return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
   },[overview,id,processors.value]);
   let body:ReactNode;
-  if(overview){
+  if(productionOwner&&connectionPage){
+    body=<>
+      <p role="status">Provider setup and connection checks are unavailable in this workspace.</p>
+      <div className="settings-actions">
+        {paymentsAvailable&&(id==='payments'||id==='integrations')&&<Link to="/payments">Open payments</Link>}
+        {id==='integrations'&&<Link to="/settings/domains">Open website settings</Link>}
+        {id==='calendar'&&<Link to="/settings/availability">Review service availability</Link>}
+      </div>
+    </>;
+  }else if(overview){
     // A workspace can support merchant onboarding independently of the test adapters.
-    const tiles=(home?groups:integrations).filter(key=>providers.error?.kind!=='unsupported'||
-      (key==='payments'&&service)||!integrations.some(id=>id===key));
+    const tiles=(home?groups:integrations).filter(key=>!integrations.some(id=>id===key)||
+      (!productionOwner&&(providers.error?.kind!=='unsupported'||(key==='payments'&&service))));
     body=<>
       <ReadState snapshot={profile}/>
       {profile.value&&<p>{profile.value.name} · {profile.value.timezone}</p>}

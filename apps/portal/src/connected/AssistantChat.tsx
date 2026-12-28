@@ -1,6 +1,6 @@
-import {useEffect,useRef,useState} from 'react';
+import {Fragment,useEffect,useRef,useState,type ReactNode} from 'react';
 import {ProposalCard} from './AssistantProposalCard';
-import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,AssistantCatalogSource,type StartAssistantTurn,type AssistantOverview,assistantReplyBlocks,type AssistantDecision,type AssistantProposal,type AssistantReplySpan,type AssistantTurn,AssistantTurnInput} from '@lumin/contracts';
+import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,AssistantCatalogSource,type AssistantPlace,type StartAssistantTurn,type AssistantOverview,assistantReplyBlocks,type AssistantDecision,type AssistantProposal,type AssistantReplySpan,type AssistantTurn,AssistantTurnInput} from '@lumin/contracts';
 import {mergeById,type AssistantClient,type AssistantError,type FollowOptions,type LiveTurn} from '@lumin/runtime-client';
 
 export type PendingQuestion=StartAssistantTurn&{requiresFile?:true};
@@ -8,8 +8,11 @@ type Props={
   assistant:AssistantClient;tenant:string;id?:string;changed:()=>void;overview:AssistantOverview;
   refresh:number;pending?:PendingQuestion;remember:(question:StartAssistantTurn)=>void;resolve:(turnId:string)=>void;
   draft:{current:string};onPanel:(name:'notes'|'messages')=>void;
+  /** The page and record that go with the next question, what is said about them above the field, and questions to begin with. */
+  place?:AssistantPlace;about?:ReactNode;hints?:string[];
+  applied?:()=>void;
 };
-export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh,pending,remember,resolve}:Props){
+export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh,pending,remember,resolve,place,about,hints,applied}:Props){
   const [mode,setMode]=useState<'act'|'explain'>('explain');
   const [earlier,setEarlier]=useState(false),[reading,setReading]=useState(false);
   const [loaded,setLoaded]=useState(!id),[stopping,setStopping]=useState(false);
@@ -24,7 +27,10 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     if(live.link==='live')resolve(live.turn.id);
     setTurns(old=>mergeById(old,[live.turn]));setCards(old=>mergeById(old,live.proposals));setLoaded(true);setLink(live.link);setFull(live.conversation.state==='full');};
   const write=(words:string)=>{setText(words);draft.current=words;};
-  const onDecision=({proposal,others}:AssistantDecision)=>setCards(old=>mergeById(old,[proposal,...others]));
+  const onDecision=({proposal,others,outcome}:AssistantDecision)=>{
+    setCards(old=>mergeById(old,[proposal,...others]));
+    if(outcome==='applied')applied?.();
+  };
 
   /** Shows an answer until it ends, one way or the other. */
   const watched=useRef(false);
@@ -59,6 +65,7 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
   };
   const ask=(input:AssistantTurnInput)=>{
     if(!pending)send({mode,input,conversationId:conversationId??crypto.randomUUID(),turnId:crypto.randomUUID(),
+      ...(place&&input.kind==='message'?{place}:{}),
       ...(source&&catalogAllowed&&mode==='act'&&input.kind==='message'?{catalogSource:source}:{})});
   };
   function load(){
@@ -125,22 +132,27 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
   const tooLong=text.length+(source?.kind==='text'?source.text.length+2:0)>ASSISTANT_LIMITS.message;
   const canSend=ready&&!!text.trim()&&!tooLong&&!reviewing&&(!source||catalogAllowed&&mode==='act');
   const canPrepareCatalog=ready&&catalogAllowed;
+  const writable=loaded&&!lost&&!running&&!link&&!full,field=useRef<HTMLTextAreaElement>(null);
+  // Just opened beside a page: go on to the question once it can be written, unless the owner is somewhere else by then.
+  useEffect(()=>{if(writable&&document.activeElement?.hasAttribute('data-assistant-panel'))field.current?.focus({preventScroll:true});},[writable]);
+  const show=(card:AssistantProposal)=><ProposalCard key={card.id} card={card} busy={deciding||reading} onPanel={onPanel} timezone={overview.business.timezone} now={overview.now} decide={decision=>decide(card,decision)}
+    again={ready&&['stale','failed'].includes(card.status)&&card.decidedAt!>(last?.startedAt??'')&&assistant.mayContinue(turns,[card])?()=>ask({kind:'continue'}):undefined}/>;
   return <>
     {earlier&&<button disabled={reading||deciding||!!link} onClick={previous}>{reading?'Loading…':'Earlier turns'}</button>}
     {loaded&&!lost&&!turns.length&&<p>Ask about your business or prepare a change. You review proposals before anything changes.</p>}
-    {loaded&&turns.map(turn=><article key={turn.id}>
-      {turn.request===null?<hr/>:<p dir="auto" style={{whiteSpace:'pre-line'}}>{turn.request}</p>}
+    {/* Cards that still wait although their question is further back. */}
+    {cards.filter(card=>!turns.some(turn=>turn.id===card.turnId)).map(show)}
+    {loaded&&turns.map(turn=><Fragment key={turn.id}><article>
+      {turn.request===null?<hr/>:<p dir="auto" className="assistant-request"><span className="visually-hidden">You: </span>{turn.request}</p>}
       <Reply text={turn.reply}/>
       {turn.activities.map(({id,label,state})=><small key={id}>{label} ({state}) </small>)}
       {turn.problem?<p>{turn.problem.message}</p>:turn.status==='stopped'&&<p>Stopped</p>}
-    </article>)}
-    {cards.map(card=><ProposalCard key={card.id} card={card} busy={deciding||reading} onPanel={onPanel} timezone={overview.business.timezone} now={overview.now} decide={decision=>decide(card,decision)}
-      again={ready&&['stale','failed'].includes(card.status)&&card.decidedAt!>(last?.startedAt??'')&&assistant.mayContinue(turns,[card])?()=>ask({kind:'continue'}):undefined}/>)}
+    </article>{cards.filter(card=>card.turnId===turn.id).map(show)}</Fragment>)}
     {waiting>0&&<p>Waiting for your decision: {waiting} {assistant.approvable(cards).length>1&&<button disabled={deciding||reading} onClick={approveAll}>Approve all</button>}</p>}
     {said&&<p role="status">{said}</p>}
     {error&&<p role="alert">{error.message}</p>}
     {link==='sending'?<p role="status">Sending …</p>:link==='reconnecting'&&<p role="status">Connecting …</p>}
-    {running&&link&&<button disabled={stopping||last.stopRequested} onClick={()=>{setStopping(true);void assistant.stop(tenant,last.id).catch(setError).finally(()=>setStopping(false));}}>{stopping||last.stopRequested?'Stopping …':'Stop'}</button>}
+    {running&&link&&<button data-answering="" disabled={stopping||last.stopRequested} onClick={()=>{setStopping(true);void assistant.stop(tenant,last.id).catch(setError).finally(()=>setStopping(false));}}>{stopping||last.stopRequested?'Stopping …':'Stop'}</button>}
     {!link&&loaded&&lost&&<>
       <p role="status">{lost.requiresFile?'Delivery is uncertain. The file was not saved. Check the conversation before dismissing this request and attaching the file again.':'Delivery is uncertain. Check the conversation or retry the same request.'}</p>
       {lost.input.kind==='message'&&last?.id!==lost.turnId&&<blockquote dir="auto">{lost.input.text}</blockquote>}
@@ -152,14 +164,17 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     {!link&&conversationId&&(error||running)&&<button onClick={load}>Load again</button>}
     {ready&&assistant.mayContinue(turns,cards)&&<button onClick={()=>ask({kind:'continue'})}>{last!.status==='failed'?'Try again':'Continue'}</button>}
     {full&&<p>This conversation is full. Start a new one to carry on.</p>}
-    {loaded&&!lost&&!running&&!link&&!full&&<form onSubmit={event=>{event.preventDefault();if(canSend)ask({kind:'message',text});}}>
+    {writable&&about}
+    {ready&&!text&&!!hints?.length&&<div className="assistant-hints" role="group" aria-label="Questions to begin with">{hints.map(hint=>
+      <button type="button" key={hint} onClick={()=>{setMode(hint.endsWith('?')?'explain':'act');write(hint);field.current?.focus();}}>{hint}</button>)}</div>}
+    {writable&&<form onSubmit={event=>{event.preventDefault();if(canSend)ask({kind:'message',text});}}>
       <label>Mode<select value={mode} onChange={event=>setMode(event.target.value==='act'?'act':'explain')}>
         <option value="explain">{ASSISTANT_CONTROLS.explain}</option><option value="act">{ASSISTANT_CONTROLS.act}</option>
       </select></label>
       {canPrepareCatalog&&(mode==='act'?source?<><ReferencePreview source={source}/><button type="button" onClick={()=>setSource(undefined)}>Remove file</button></>:
         <CatalogFile question={text} attach={setSource} reviewPending={setReviewing}/>:
         <small>Choose {ASSISTANT_CONTROLS.act} to propose services or packages from your description, text file or image.</small>)}
-      <label>Question<textarea dir="auto" autoFocus={last?.question} value={text} onChange={event=>write(event.target.value)}/></label>
+      <label>Question<textarea ref={field} dir="auto" autoFocus={last?.question} value={text} onChange={event=>write(event.target.value)}/></label>
       {tooLong&&<p role="alert">Use up to {ASSISTANT_LIMITS.message} characters{source?' including the file':''}.</p>}
       <button disabled={!canSend}>Send</button>
     </form>}

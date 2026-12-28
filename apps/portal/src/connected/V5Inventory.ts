@@ -37,6 +37,11 @@ export function inventoryPreview(inventory:OwnerInventory,serviceId:string,works
   }
   const display=journeyDraftDisplay({inventory,service,document:workspace?.draft??defaultJourney(service),timezone:workspace?.timezone});
   const {currency}=inventory;
+  // Preserve the reservation template for switching back without projecting
+  // its checkout steps or example prices into the request preview.
+  if(display.inquiryOnly)return {kind:'inventory',selected:service.id,revision:workspace?.revision,
+    services:[{id:service.id,name:service.name,currency}],
+    steps:[{id:'inquiry',kind:'request',label:'Quote request'}]};
   const needsCalendar=!display.steps.some(s=>s.inputType==='date');
   const steps=journeyScreens(display.steps,display.arrangement).map((group):PreviewStep=>{
     const first=group[0]!;

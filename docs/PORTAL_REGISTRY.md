@@ -6,8 +6,8 @@ Counts describe static JSX sites. A mapped control can render many times and a c
 
 | App | Modules | Components | Actions | Fields | Tab sites | Overlays | Links | Editors | Settings sites | Review |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| portal | 190 | 371 | 793 | 722 | 21 | 41 | 268 | 52 | 136 | 0 |
-| checkout | 49 | 71 | 104 | 89 | 0 | 2 | 1 | 6 | 12 | 0 |
+| portal | 193 | 373 | 805 | 731 | 21 | 41 | 271 | 52 | 139 | 0 |
+| checkout | 49 | 71 | 105 | 91 | 0 | 2 | 1 | 6 | 12 | 0 |
 | command-center | 22 | 25 | 26 | 28 | 0 | 0 | 43 | 0 | 0 | 0 |
 
 ## Owner portal
@@ -64,8 +64,9 @@ The portal router shares declarations across modes. A demo renderer is only a po
 
 | Slot | Controller or loader |
 | --- | --- |
+| `key` | `pageSerial` |
 | `payments` | `ConnectedPayments` |
-| `operator` | `ConnectedAssistant`, `p` |
+| `operator` | `p` |
 | `analytics` | `ConnectedAnalytics` |
 | `operations` | `OwnerOperationsPage` |
 | `journey` | `loadJourney` |
@@ -143,7 +144,7 @@ The signed-in Command Center uses [ConnectedCommandCenter](../apps/command-cente
 | [portal/src/connected/BookingStudio.tsx](../apps/portal/src/connected/BookingStudio.tsx) | `Choices`, `StepDesign`, `GuidedInstall`, `GuidedCanvas` |
 | [portal/src/connected/ConnectedBookingFormWorkspace.tsx](../apps/portal/src/connected/ConnectedBookingFormWorkspace.tsx) | `ConnectedBookingFormWorkspace` |
 | [portal/src/connected/ConnectedNotificationSettings.tsx](../apps/portal/src/connected/ConnectedNotificationSettings.tsx) | `ConnectedNotificationSettings` |
-| [portal/src/connected/ConnectedPortal.tsx](../apps/portal/src/connected/ConnectedPortal.tsx) | `ConnectedPortal`, `ConnectedAssistant` |
+| [portal/src/connected/ConnectedPortal.tsx](../apps/portal/src/connected/ConnectedPortal.tsx) | `ConnectedPortal` |
 | [portal/src/connected/ConnectedSettings.tsx](../apps/portal/src/connected/ConnectedSettings.tsx) | `ConnectedSettings` |
 | [portal/src/connected/OperatingSettingsPage.tsx](../apps/portal/src/connected/OperatingSettingsPage.tsx) | `ReadState`, `OperatingSettingsPage`, `OwnerSettings` |
 | [portal/src/connected/OwnerCalendarPage.tsx](../apps/portal/src/connected/OwnerCalendarPage.tsx) | `OwnerCalendarPage`, `CalendarContent` |

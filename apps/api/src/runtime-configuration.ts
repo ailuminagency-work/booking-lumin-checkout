@@ -95,7 +95,8 @@ export function configure(calendar:OwnerCalendar,contract:JourneyContract,answer
   const selection=Selection.parse({serviceId:service.id,answers:selected,addonIds,...(rental?{rentalPeriods:periods}:{})});
   const quantity=selected.guests?.quantity??1;
   const pricing=(()=>{
-    try{return createPricingEngine().price(catalog,selection);}
+    try{return createPricingEngine().price(catalog,selection,contract.promotion?
+      {promotion:contract.promotion,departureDate:date}:undefined);}
     catch{return invalid('selection');}
   })();
   const total=pricing.total.amount,deposit=pricing.deposit.amount,due=total+deposit;

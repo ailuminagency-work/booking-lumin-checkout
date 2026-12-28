@@ -9,10 +9,10 @@ import { instantLabel } from "./calendar-time";
 import { PaymentWorkspace, type WorkspaceClient } from "./PaymentWorkspace";
 
 export type PaymentsClient = PaymentAttentionClient & WorkspaceClient & { settings: Pick<RuntimeClient["settings"], "readOwnerOperations"> };
-export function ConnectedPayments({ client, tenantId, role, recordsEnabled, attentionEnabled, acknowledgmentEnabled, providerSettings = false, savedOnly = false,
+export function ConnectedPayments({ client, tenantId, role, recordsEnabled, attentionEnabled, acknowledgmentEnabled, providerSettings = false, savedOnly = false, productionOwner = false,
   assistantAvailable, canPreviewBookingForm, canOpenServices }: {
   client: PaymentsClient; tenantId: string; role?: string; recordsEnabled: boolean;
-  attentionEnabled: boolean; acknowledgmentEnabled: boolean; providerSettings?: boolean; savedOnly?: boolean;
+  attentionEnabled: boolean; acknowledgmentEnabled: boolean; providerSettings?: boolean; savedOnly?: boolean; productionOwner?:boolean;
   assistantAvailable?:boolean; canPreviewBookingForm?:boolean; canOpenServices?:boolean;
 }) {
   const { paymentId } = useParams();
@@ -56,7 +56,9 @@ export function ConnectedPayments({ client, tenantId, role, recordsEnabled, atte
     // are given. The snapshot lists a payment only when the recorded amount is that total plus deposit.
     bookingTotal: row.pricing.total, deposit: row.pricing.deposit, pricing: row.pricing,
   }));
-  const scope = data ? `Staging · booking-linked website records only (not a complete ledger). Snapshot: ${instantLabel(data.now, data.timezone)}.` : "Booking-linked records only, not a complete payment ledger.";
+  const scope = !data ? "Booking-linked records only, not a complete payment ledger."
+    : productionOwner ? `Website booking payments only. Snapshot taken ${instantLabel(data.now, data.timezone)}.`
+    : `Staging · booking-linked website records only (not a complete ledger). Snapshot: ${instantLabel(data.now, data.timezone)}.`;
   const status = !canRead ? "Booking-linked payment records are unavailable in this workspace." : loading ? "Loading payment records…" : current?.error;
   const refresh = canRead ? () => setAttempt(value => value + 1) : undefined;
   const matches = rows?.filter(row => row.id === paymentId) ?? [];

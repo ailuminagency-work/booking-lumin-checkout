@@ -61,7 +61,7 @@ export function DocumentsPage({ connected = false, demo = false }: { connected?:
   return <div className="owner-records">
     <LxHeader title="Invoices & documents" subtitle="Receipts, invoices and agreements. The document register is not available in this workspace." eyebrow="Management / Documents" />
     {demo&&!connected&&<BookingSummary/>}
-    {connected&&<p className="lx-panel">Where available, a saved booking may show its own test invoice. <Link to="/bookings">Go to bookings</Link></p>}
+    {connected&&<p className="lx-panel">Open a booking and expand Receipts and confirmations to check recorded sends or download an eligible test receipt. Earlier bookings may have a test invoice. <Link to="/bookings">Go to bookings</Link></p>}
     <details className="demo-guide"><summary>Which invoice features are unavailable?</summary>
     <p className="doc-scope" role="note">{!connected && "Local demo · "}No document register is connected. There is no issuance, delivery or voiding of financial records here.</p>
     <div className="owner-record-grid owner-record-grid-docs">

@@ -3,13 +3,16 @@ import {Link,NavLink,useLocation,useParams} from 'react-router-dom';
 import {SaveOwnerOperation,type OwnerOperations} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {BookingIndex,BookingRecord} from './OperationBookings';
+import type {BookingPaymentSummaryClient} from './ConnectedBookingPaymentSummary';
+import type {ConfirmationReceiptsClient} from './ConnectedConfirmationReceipts';
 import {Customers,Leads} from './OperationContacts';
 import {instantLabel} from './calendar-time';
 import './service-catalog.css';
 import './inventory.css';
 import './owner-operations.css';
 
-type Props={client:RuntimeClient['settings'];tenantId:string;legacy:ReactNode};
+export type BookingDocumentsClient=BookingPaymentSummaryClient & ConfirmationReceiptsClient;
+type Props={client:RuntimeClient['settings'];tenantId:string;legacy:ReactNode;documents?:BookingDocumentsClient};
 export type Workspace={
   data:OwnerOperations;
   saving:boolean;
@@ -27,7 +30,7 @@ const errors={
   unsupported:'Owner operations are unavailable for this business.',
 };
 
-export function OwnerOperationsPage({client,tenantId,legacy}:Props){
+export function OwnerOperationsPage({client,tenantId,legacy,documents}:Props){
   const {bookingId,customerId,leadId}=useParams();
   const {pathname}=useLocation();
   const page=pathname.split('/')[1];
@@ -111,7 +114,8 @@ export function OwnerOperationsPage({client,tenantId,legacy}:Props){
       {workspace&&!locked&&(page==='customers'?
         <Customers data={workspace.data} id={customerId}/>:
         page==='leads'?<Leads key={workspace.data.receipt?.idempotencyKey} {...workspace} id={leadId}/>:
-        booking?<BookingRecord key={booking.revision} {...workspace} booking={booking} client={client}/>:
+        booking?<BookingRecord key={booking.id+':'+booking.revision} {...workspace} booking={booking}
+          client={client} documents={workspace.data.tenantId===tenantId?documents:undefined}/>:
         <BookingIndex data={workspace.data}/>)}
     </section>
   </section>;

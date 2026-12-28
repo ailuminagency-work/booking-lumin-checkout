@@ -3,6 +3,8 @@ import {SandboxPayment} from './sandbox-payment';
 import {StripeCard} from './stripe-card';
 import {JourneyPhotos,type JourneyAppearance} from '@lumin/flow-ui/src/JourneyPresentation';
 import { AdaptedShell } from '@lumin/flow-ui';
+import { InquiryFields } from '@lumin/flow-ui/src/InquiryFields';
+import { InquiryDetails } from '@lumin/workflow';
 import { BookingFailure, runBooking, stripeIntent, type BookingState, type BookingCommand, type BookingProblem } from '@lumin/runtime-client';
 import { AvailableOptions, BookingFields, BookingSummary, authoredLabel, bookingDeadline, configurationFields, customerFields,
   initialConfiguration, updatedConfiguration, customerLimit, customerHint, type Configuration, type Customer, type Issue } from './customer-runtime-form';
@@ -29,6 +31,7 @@ const guidance: Record<BookingProblem | 'STORAGE', string> = {
   STORAGE: 'The booking session could not be saved or restored. Allow tab storage and check the status before continuing.',
 };
 const pendingText: Record<BookingCommand['action'],string> = {
+  inquire:'Sending your quote request…',
   status:'Checking your booking…',availability:'Checking availability…',quote:'Getting your quote…',
   hold:'Securing your selection…',customer:'Checking your details…',pay:'Verifying your test payment…',restart:'Releasing your selection…',
 };
@@ -274,7 +277,7 @@ function Booking({siteId,api,appearance,simulatedVersion}:BookingProps) {
       const canCorrect = (command.action==='availability' || command.action==='quote') &&
         ['INVALID_CONFIGURATION','ELIGIBILITY_FAILED','NOT_AVAILABLE','RESOURCE_CHANGED','CAPACITY_CHANGED'].includes(problem.code) ||
         command.action==='hold' && ['NOT_AVAILABLE','RESOURCE_CHANGED','CAPACITY_CHANGED'].includes(problem.code) ||
-        command.action==='customer' && ['INVALID_CUSTOMER','ELIGIBILITY_FAILED'].includes(problem.code);
+        (command.action==='customer'||command.action==='inquire') && ['INVALID_CUSTOMER','ELIGIBILITY_FAILED'].includes(problem.code);
       reject({code:problem.code,field:problem.field},!canCorrect);
     } finally {
       window.clearTimeout(timer);
@@ -350,6 +353,38 @@ function Booking({siteId,api,appearance,simulatedVersion}:BookingProps) {
 
   const {website} = state;
   const {contract} = website;
+  if(contract.inquiryOnly){
+    const submitRequest=(event:FormEvent<HTMLFormElement>)=>{
+      event.preventDefault();
+      if(pending.current||blocked||state.inquiryReceipt)return;
+      const values=new FormData(event.currentTarget);
+      const details=InquiryDetails.safeParse(Object.fromEntries(Array.from(values.entries())
+        .filter(([,v])=>typeof v==='string'&&v.trim())
+        .map(([k,v])=>[k,k==='guests'?Number(v):v])));
+      if(!details.success)return reject({code:'INVALID_CUSTOMER'},false);
+      void send({action:'inquire',versionId:website.versionId,details:details.data,idempotencyKey:crypto.randomUUID()});
+    };
+    return <AdaptedShell profile={website.profile} versionId={website.versionId} state={state.inquiryReceipt?'RECEIVED':'CONFIGURE'}>
+      <div ref={root} className="journey-surface customer-runtime" data-testid="customer-runtime" data-version={website.versionId}>
+        <JourneyPhotos appearance={appearance} name={contract.serviceName}/>
+        <small>Staging · Test inquiries only</small>
+        <h2 tabIndex={-1}>{contract.serviceName}</h2>
+        {issue&&<div role="alert" tabIndex={-1}>{blocked
+          ?'We could not verify your request. Check its status before sending again. If unavailable, contact the business.'
+          :'Check your details and email. Use a current or future start date and an end date on or after it.'}</div>}
+        {busy&&<p role="status">{busy==='status'?'Checking request status…':pendingText[busy]}</p>}
+        {blocked&&<button type="button" disabled={!!busy} onClick={check}>Check status</button>}
+        {state.inquiryReceipt?<div role="status">
+          <strong>Quote request received · {state.inquiryReceipt}</strong>
+          <p>The business can review your preferences. There is no confirmed booking, guaranteed price or payment.</p>
+        </div>:<form key={website.versionId} onSubmit={submitRequest} autoComplete="off">
+          <fieldset className="booking-body" disabled={!!busy||blocked}>
+            <InquiryFields currency={contract.currency}/>
+          </fieldset>
+        </form>}
+      </div>
+    </AdaptedShell>;
+  }
   const fields = phase==='CONFIGURE' ? configurationFields(contract,answers) : customerFields(state);
   const field = fields.find(f=>f.id===issue?.field);
   const update = (id:string,value:Configuration[string])=>{

@@ -13,8 +13,20 @@ export const BookingOption=z.strictObject({
 }).refine(s=>s.end>s.start);
 export type BookingOption=z.infer<typeof BookingOption>;
 const mutation={idempotencyKey:id},subject={...mutation,quoteId:id};
+// Preferences only. The published session supplies the tenant, offering and
+// currency. No availability, authoritative prices or lead state from the guest.
+const shortText=(limit:number)=>z.string().trim().min(1).max(limit).regex(/^[^\p{Cc}\p{Cf}]+$/u);
+export const InquiryDetails=z.strictObject({
+  name:shortText(200),email:z.string().trim().email().max(254),
+  requestedDate:z.iso.date().optional(),endDate:z.iso.date().optional(),
+  guests:z.number().int().min(1).max(9999).optional(),
+  budget:z.string().regex(/^[1-9]\d{0,8}(?:\.\d{1,2})?$/).optional(),
+  accommodation:shortText(100).optional(),attractions:shortText(150).optional(),details:shortText(400),
+}).refine(x=>!x.endDate||!!x.requestedDate&&x.requestedDate<=x.endDate);
+export type InquiryDetails=z.infer<typeof InquiryDetails>;
 export const BookingCommand=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('status')}),
+  z.strictObject({action:z.literal('inquire'),idempotencyKey:z.uuidv4(),versionId:id,details:InquiryDetails}),
   z.strictObject({action:z.literal('availability'),answers}),
   z.strictObject({action:z.literal('quote'),...mutation,answers,option:BookingOption}),
   z.strictObject({action:z.literal('hold'),...subject}),
@@ -49,6 +61,7 @@ export const BookingState=z.strictObject({
   options:z.array(BookingOption),answers,customer,quote:BookingQuote.nullable(),
   hold:z.strictObject({id,expiresAt:date}).nullable(),minimumAge:z.number().int().min(1).max(120).nullable(),
   paymentId:id.nullable(),reference:z.string().min(1).nullable(),now:date,
+  inquiryReceipt:z.string().regex(/^INQ-[0-9A-F]{16}$/).optional(),
   processor:z.enum(['paypal_sandbox','stripe_connect']).optional(),
   stripeAccountId:z.string().regex(/^acct_[A-Za-z0-9]{8,64}$/).optional(),
   stripePublicKey:z.string().regex(/^pk_test_[A-Za-z0-9]{12,200}$/).optional(),
@@ -57,6 +70,14 @@ export const BookingState=z.strictObject({
   approvalUrl:z.string().regex(/^https:\/\/www\.sandbox\.paypal\.com\/checkoutnow\?token=[A-Z0-9]{17}$/).optional(),
   captureReady:z.literal(true).optional(),
 }).refine(s=>{
+  // An inquiry terminates before scheduling. Never reuse a booking reference
+  // or return the guest's contact details from a saved inquiry session.
+  if(s.website.contract.inquiryOnly){
+    return s.phase==='CONFIGURE'&&s.quote===null&&s.hold===null&&s.paymentId===null&&s.reference===null&&
+      !s.currentAssignment&&!s.processor&&!s.approvalUrl&&!s.captureReady&&!s.stripeAccountId&&!s.stripePublicKey&&
+      !s.stripeStarted&&!s.stripeAuthentication&&!s.options.length&&!Object.keys(s.customer).length&&!Object.keys(s.answers).length;
+  }
+  if(s.inquiryReceipt)return false;
   if(s.processor==='stripe_connect'){
     if(!s.stripeAccountId||!s.stripePublicKey||s.phase!=='REVIEW')return false;
     if(s.stripeAuthentication&&!s.stripeStarted)return false;

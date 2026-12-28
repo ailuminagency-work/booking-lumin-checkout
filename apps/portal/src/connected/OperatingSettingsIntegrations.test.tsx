@@ -68,6 +68,28 @@ const linkNames=()=>screen.getAllByRole('link').map(link=>link.getAttribute('ari
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
+describe('Production owner settings',()=>{
+  it.each(['','/integrations','/payments','/calendar','/notifications'])('skips sandbox and notification capabilities at /settings%s',async section=>{
+    const runtime=client({paymentProcessors:vi.fn(),changePaymentProcessor:vi.fn()});
+    render(<MemoryRouter initialEntries={['/settings'+section]}>
+      <OperatingSettingsPage client={runtime} tenantId={tenant} role="BUSINESS_OWNER" productionOwner paymentsAvailable/>
+    </MemoryRouter>);
+    if(section){
+      expect(screen.getByRole('status')).toHaveTextContent('Provider setup and connection checks are unavailable');
+    }else{
+      expect(await screen.findByText(/Island Tours & Sails/)).toBeVisible();
+      expect(screen.getByRole('link',{name:'Business'})).toHaveAttribute('href','/settings/business');
+      for(const name of ['Payments','Calendar','Notifications'])expect(screen.queryByRole('link',{name})).toBeNull();
+    }
+    if(!section||section==='/payments'||section==='/integrations')
+      expect(screen.getByRole('link',{name:'Open payments'})).toHaveAttribute('href','/payments');
+    expect(screen.queryByText(/Test mode|Notification planning/)).toBeNull();
+    expect(runtime.settings.providers).not.toHaveBeenCalled();
+    expect(runtime.settings.paymentProcessors).not.toHaveBeenCalled();
+    expect(runtime.settings.changePaymentProcessor).not.toHaveBeenCalled();
+  });
+});
+
 describe('Wave 2 integrations route',()=>{
   it('keeps the Payments, Calendar and Notifications tiles above the overview, with their status text',async()=>{
     page(client());

@@ -37,6 +37,7 @@ export const GUIDE={
 - "Integrations": the state of the test connections.
 - "Settings": business details, locations, and the connections for payments, calendar and messages.
 - "Operator AI": this chat on a page of its own, with your settings, your notes, the decisions and the sent messages.
+  On every other page the button "Operator AI" at the bottom right opens the same chat beside it. Then you know which page that is.
 An owner sees only what is switched on for the business. A page that says "This section is not available yet." is not finished. Nothing can be done there.
 The owner can do nearly everything in the Portal that you can prepare. Writing to customers and reminders are possible only with you.`,
   },

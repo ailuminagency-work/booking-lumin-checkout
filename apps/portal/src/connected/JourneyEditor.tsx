@@ -1,4 +1,5 @@
 import {useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import {canPromotePrice,formatMoney,minorUnitFactor,SeasonalPromotion} from '@lumin/contracts';
 import type {JourneyContract,JourneyDocument,JourneyStep} from '@lumin/workflow';
 import {JourneyStepDetails} from './JourneyStepDetails';
 import {JourneyCanvas,StepIcon,conditionLabel,stepType,keepStepVisible} from './JourneyCanvas';
@@ -15,6 +16,51 @@ const custom=(s?:JourneyStep)=>s?.kind==='note'||s?.kind==='question';
 const newId=()=>'custom_'+crypto.randomUUID().replaceAll('-','').slice(0,12);
 const library=[['question','Custom question','Collect a short text answer.'],
   ['note','Information note','Show an instruction without collecting an answer.']] as const;
+
+function TourPromotion({service,document,change,currency,timezone}:
+  Pick<Props,'service'|'document'|'change'|'timezone'>&{currency:string}){
+  const rule=document.promotion;
+  const [kind,choose]=useState<SeasonalPromotion['kind']>(rule?.kind??'percentage');
+  const [error,fail]=useState('');
+  const factor=kind==='percentage'?100:minorUnitFactor(currency);
+  const digits=String(factor).length-1;
+  const limit=formatMoney({amount:service.price,currency},'en-US','code');
+  return <form aria-label="Seasonal promotion" className="jc-panel jc-full-panel" onSubmit={e=>{
+    e.preventDefault();
+    const data=new FormData(e.currentTarget);
+    const [whole,fraction='']=String(data.get('reduction')).trim().split('.');
+    const valid=new RegExp(digits?'^[0-9]+([.][0-9]{1,'+digits+'})?$':'^[0-9]+$');
+    const result=SeasonalPromotion.safeParse({
+      serviceId:service.id,currency,kind,enabled:data.has('enabled'),
+      startsOn:data.get('startsOn'),endsOn:data.get('endsOn'),
+      value:valid.test(String(data.get('reduction')))?Number(whole+fraction.padEnd(digits,'0')):0,
+    });
+    if(!result.success||!canPromotePrice(service.price,result.data)){
+      fail('Check the dates and enter a discount that reduces the fare and leaves a positive price for one guest.');
+      return;
+    }
+    fail('');change({...document,promotion:result.data});
+  }}>
+    <h3>Seasonal promotion</h3>
+    <p>Apply one discount to the tour fare before tax, excluding add-ons. The regular fare is {limit}
+      {service.mode==='SCHEDULED_CAPACITY'?' per guest':' per trip'}. Both departure dates are included ({timezone}).</p>
+    <label>Discount type<select value={kind} onChange={e=>{choose(e.target.value==='fixed'?'fixed':'percentage');fail('');}}>
+      <option value="percentage">Percentage of tour fare</option><option value="fixed">Fixed amount per booking</option>
+    </select></label>
+    <label>{kind==='percentage'?'Percentage off':'Amount off ('+currency+')'}
+      <input key={kind} required inputMode="decimal" maxLength={16} name="reduction"
+        defaultValue={rule?.kind===kind?(rule.value/factor).toFixed(digits):''}/></label>
+    <label>First departure date<input type="date" required name="startsOn" defaultValue={rule?.startsOn}/></label>
+    <label>Last departure date<input type="date" required name="endsOn" defaultValue={rule?.endsOn}/></label>
+    <label><input name="enabled" type="checkbox" defaultChecked={rule?.enabled??true}/> Enable on publication</label>
+    <p>Apply your changes here, then save and publish the journey. The server verifies the discount at checkout.</p>
+    {error&&<p role="alert">{error}</p>}
+    <div className="journey-actions">
+      <button type="submit">Apply promotion to draft</button>
+      {rule&&<button type="button" onClick={()=>{const {promotion,...next}=document;change(next);}}>Remove promotion from draft</button>}
+    </div>
+  </form>;
+}
 
 export function JourneyEditor({service,inventory,document,change,validate,contract,settings,history,validationState,publicationState,canValidate,resource,fileTools,demoSchedule,startInComposer,...context}:Props){
   const {steps}=document;
@@ -80,8 +126,23 @@ export function JourneyEditor({service,inventory,document,change,validate,contra
     replace(next,moving!.id,focus);
   }
   return <JourneyTabs view={view} select={selectView}>{tab=>{
-    if(tab==='settings')return settings;
+    if(tab==='settings')return <>{settings}
+      {!document.inquiryOnly&&inventory?.businessType==='TOURS_EXPERIENCES'&&
+       ['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'].includes(service.mode)?
+        <TourPromotion key={JSON.stringify(document.promotion)} service={service} document={document}
+          change={change} currency={inventory.currency} timezone={context.timezone}/>:
+        document.promotion&&<section className="jc-panel jc-full-panel">
+          <p>This promotion no longer applies to this service. Remove it before publishing.</p>
+          <button type="button" onClick={()=>{const {promotion,...next}=document;change(next);}}>Remove promotion from draft</button>
+        </section>}
+    </>;
     if(tab==='history')return history;
+    if(document.inquiryOnly)return <section className="jc-panel jc-full-panel">
+      <h2>Quote request</h2>
+      <p>Guests can send contact details, preferred dates, budget and preferences. Requests go to Leads.
+        Reservation steps stay in the published configuration but are hidden on the request form. Keep private notes out of these steps.</p>
+      <button type="button" onClick={validate} disabled={!canValidate}>Check request form</button>
+    </section>;
     if(tab==='library')return <section className="jc-panel jc-full-panel">
       <h2 ref={libraryTitle} tabIndex={-1}>Step library</h2>
       <p>{total} of 10 custom steps. Custom steps appear before review; required booking steps come from the offering.</p>
@@ -95,6 +156,9 @@ export function JourneyEditor({service,inventory,document,change,validate,contra
     const map=<>
       <section className="jc-authoring jc-panel" aria-label="Journey authoring">
         <div><strong>Edit your booking flow</strong><p>Select a step from the list or map to edit its settings. Add customer questions and notes before review.</p></div>
+        {document.promotion&&<p>Seasonal promotion {document.promotion.enabled?'enabled':'disabled'} in this draft ·
+          {' '}{document.promotion.kind==='fixed'?formatMoney({amount:document.promotion.value,currency:document.promotion.currency},'en-US','code'):
+          document.promotion.value/100+'%'} off · {document.promotion.startsOn} through {document.promotion.endsOn}. Review in Settings.</p>}
         <div className="jc-authoring-actions">
           <button type="button" onClick={()=>inspect(step.id)}>Edit selected step</button>
           <button type="button" disabled={!canAdd} onClick={()=>add('question')}>Add question</button>

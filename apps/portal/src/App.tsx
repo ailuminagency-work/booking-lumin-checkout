@@ -10,6 +10,7 @@ import { CustomerEmbedPage } from "./pages/CustomerEmbed";
 import { LegacyRedirects } from "./components/LegacyRedirects";
 import { DemoPortal } from "./demo-onboarding/DemoPortal";
 import { readPublicRuntimeConfig } from "@lumin/runtime-client";
+import { productionPortal } from "./production-owner";
 import { isBase44Staging, needsPortalHandoff, portalDestination } from "./base44-staging";
 
 interface ErrorBoundaryState {
@@ -67,7 +68,11 @@ export function PortalApplication() {
   const preview = import.meta.env.DEV && isBase44Staging(window.location.origin);
   if (preview) return <OwnerPortalEntry path={location.pathname} />;
   let runtime: ReturnType<typeof readPublicRuntimeConfig>;
-  try { runtime = readPublicRuntimeConfig(import.meta.env); }
+  let production: ReturnType<typeof productionPortal>;
+  try {
+    runtime = readPublicRuntimeConfig(import.meta.env);
+    production = productionPortal(import.meta.env, runtime, window.location.origin);
+  }
   catch { return <main className="error-screen" role="alert"><h1>Portal unavailable</h1><p>Connected configuration is invalid. No business activity is shown.</p></main>; }
   const explicitDemo = runtime.environment === "demo" && runtime.mode === "demo"
     && import.meta.env.VITE_RUNTIME_ENV === "demo" && import.meta.env.VITE_RUNTIME_MODE === "demo";
@@ -83,7 +88,7 @@ export function PortalApplication() {
       publishableKey: runtime.supabasePublishableKey,
       tenantId: runtime.tenantId,
       bookingApiOrigin: runtime.flowApiOrigin,
-    }} staging={runtime.environment === 'staging'} /> : <DemoWorkspace />}</>;
+    }} staging={runtime.environment === 'staging'} production={production} /> : <DemoWorkspace />}</>;
 }
 
 function DemoWorkspace() {

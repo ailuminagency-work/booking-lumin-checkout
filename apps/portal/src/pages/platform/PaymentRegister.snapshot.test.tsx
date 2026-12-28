@@ -34,9 +34,9 @@ const eight = snapshot([
   booking(4, "failed", 5000), booking(5, "failed", 12000), booking(6, "unknown", 4000),
   booking(7, "partially_refunded", 10000), booking(8, "refunded", 3000),
 ]);
-function renderConnected(read: () => Promise<OwnerOperations>, role = "BUSINESS_OWNER") {
+function renderConnected(read: () => Promise<OwnerOperations>, role = "BUSINESS_OWNER", productionOwner = false) {
   const client = { authContextRevision: () => 0, readPaymentAttention: vi.fn(), settings: { readOwnerOperations: vi.fn(read) } } as unknown as PaymentsClient;
-  const payments = <ConnectedPayments client={client} tenantId={tenant} role={role} recordsEnabled attentionEnabled={false} acknowledgmentEnabled={false} />;
+  const payments = <ConnectedPayments client={client} tenantId={tenant} role={role} productionOwner={productionOwner} recordsEnabled attentionEnabled={false} acknowledgmentEnabled={false} />;
   render(<MemoryRouter initialEntries={["/payments"]}><Routes>
     <Route path="/payments" element={payments} />
     <Route path="/payments/:paymentId" element={payments} />
@@ -48,6 +48,12 @@ const groups = ["Collected", "Pending", "Failed", "Unknown", "Refunds observed"]
 const attention = () => screen.getByRole("complementary", { name: "Payment attention" });
 
 describe("payment snapshot from connected records", () => {
+  it.each([false, true])("labels the payment source for productionOwner=%s without claiming live processing", async productionOwner => {
+    renderConnected(async () => eight, "BUSINESS_OWNER", productionOwner);
+    await screen.findByText("8 of 8 payment records");
+    expect(screen.getByText(productionOwner ? /^Website booking payments only/ : /^Staging · booking-linked/)).toBeVisible();
+    if (productionOwner) expect(screen.queryByText(/Staging|Test environment|Live payments/)).toBeNull();
+  });
   it("counts refunded records without presenting their original charges as refunds", async () => {
     renderConnected(async () => eight);
     await screen.findByText("8 of 8 payment records");

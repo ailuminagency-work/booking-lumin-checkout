@@ -3,7 +3,9 @@ import {inDashboardPeriod} from './dashboard-period';
 import {Link,useLocation,useSearchParams} from 'react-router-dom';
 import {formatMoney,type Money,type OperationBooking,type OwnerOperations} from '@lumin/contracts';
 import type {RuntimeClient} from '@lumin/runtime-client';
-import type {Workspace} from './OwnerOperationsPage';
+import type {Workspace,BookingDocumentsClient} from './OwnerOperationsPage';
+import {ConnectedBookingPaymentSummary} from './ConnectedBookingPaymentSummary';
+import {ConnectedConfirmationReceipts} from './ConnectedConfirmationReceipts';
 import {BookingActions} from './OperationActions';
 import {instantLabel,wallMinute} from './calendar-time';
 
@@ -87,8 +89,9 @@ export function BookingIndex({data}:{data:OwnerOperations}){
   </div>;
 }
 
-export function BookingRecord(props:Workspace&{booking:OperationBooking;client:RuntimeClient['settings']}){
+export function BookingRecord(props:Workspace&{booking:OperationBooking;client:RuntimeClient['settings'];documents?:BookingDocumentsClient}){
   const {data,booking:b}=props;
+  const [showReceipts,setShowReceipts]=useState(false);
   const {hash}=useLocation();
   const payment=useRef<HTMLElement>(null);
   // A plain read never carries a receipt. A receipt marks the snapshot of a
@@ -179,6 +182,13 @@ export function BookingRecord(props:Workspace&{booking:OperationBooking;client:R
           <div><dt>Quote ID</dt><dd>{b.quoteId}</dd></div>
           <div><dt>Journey version</dt><dd>{b.versionId}</dd></div>
         </dl></details>
+        {props.documents&&<details onToggle={event=>setShowReceipts(event.currentTarget.open)}>
+          <summary>Receipts and confirmations</summary>
+          {showReceipts&&<>
+            <ConnectedBookingPaymentSummary client={props.documents} tenantId={data.tenantId} bookingId={b.id}/>
+            <ConnectedConfirmationReceipts client={props.documents} tenantId={data.tenantId} bookingId={b.id}/>
+          </>}
+        </details>}
       </section>
       <section>
         <h2>Activity</h2>

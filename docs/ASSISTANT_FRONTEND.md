@@ -4,17 +4,23 @@ Every business account has one assistant. The backend is finished: it holds the 
 
 Do not build any of this in the front end: prompts, model calls, retries of a question, merging of events, rules about what may be approved, or texts for cards and errors. If a rule seems to be missing, it belongs in the backend or in the client.
 
-## What to build in the Portal
+## What the Portal has
 
-What is missing is the screen. This text can be given to Cursor as it is:
+One assistant, mounted once by `ConnectedPortal`, for the owner of the selected business after the first affirmative answer of `client.assistant.overview`. Without that there is no button, no menu entry and no page.
 
-> Read `docs/ASSISTANT_FRONTEND.md` completely and follow its rules. Build the connected assistant screen of the Portal.
->
-> 1. Add `apps/portal/src/connected/ConnectedAssistant.tsx`, with small components next to it, on top of `client.assistant` of the runtime client. Start from the example in the guide and keep how it behaves. Look at `ConnectedAnalytics.tsx` for how a connected page gets `client` and `tenantId` and drops everything when the owner or the business changes. The look comes from the demo page `apps/portal/src/pages/platform/Operator.tsx`.
-> 2. Give `PortalRoutes` a slot `operator`, the way `analytics` works: `<Route path="operator" element={operator ?? page(…)} />`. Fill it in `ConnectedPortal.tsx` for the owner of a business.
-> 3. Ask `client.assistant.overview` there once after every sign-in and change of business. When it has answered, also with an error, add `'/operator'` to `connectedDestinations`. That shows "Operator AI" in the menu, and `Layout.tsx` stays as it is. Only `kind: 'off'` means that this deployment has no assistant: then keep the page and the menu as they are today. Four test files list the menu or every request: `ConnectedHome`, `ConnectedPayments`, `ConnectedBookingFormLoader` and `__tests__/navigation`. There "Operator AI" comes last, `/api/assistant` is one more request, and nothing else changes.
-> 4. Build and test every state with `createAssistantFixture` first, all samples and all faults, on a phone and on a desktop. Then try it against `npm run assistant:demo`. Work through the list at the end of the guide before you call it finished.
-> 5. Do not change anything in `apps/api`, `packages/assistant`, `packages/contracts` or `packages/runtime-client`. If something is missing there, write down what and why instead of working around it.
+| Component in `apps/portal/src/connected` | What it does |
+|---|---|
+| `AssistantDock` | Keeps the assistant mounted while the owner moves through the Portal. On `/operator` it is the page, on every other page a button and a panel. So a conversation, an answer that is being written and unsent words survive every change of page, and there is never a second client. It is loaded when it is opened for the first time and asks the server for nothing before. |
+| `ConnectedAssistant` | The conversation and everything around it. `compact` is the panel: the conversation and what waits. The lists, settings, notes and sent messages are on the full page. |
+| `AssistantChat`, `AssistantProposalCard`, `AssistantTools` | One conversation, one card with its result, the other views |
+| `assistant-place.ts` | Turns the address of a page into `place`: the part of the product and the id of the open record |
+
+Rules for the panel:
+
+- **The page is a hint.** `place` goes with a question only when the server has answered `client.assistant.capabilities`, because an older server refuses a question with a field it does not know. The owner sees "Knows this page" and can leave it out. The server looks the record up itself and forgets an id that is not there. Never send a name, a text or anything else from a page.
+- **Nothing happens by itself.** A suggested question is only written into the field. A page is read again only when the owner presses "Show the change", because what was typed there would be lost.
+- **A new page** needs an entry in `assistant-place.ts` and, if it is a new part of the product, in `packages/assistant/src/capabilities.ts`.
+- A connection that breaks later leaves the conversation open and offers to load again. Lost access closes it.
 
 ## Three ways to run it
 
