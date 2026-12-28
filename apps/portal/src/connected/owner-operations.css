@@ -26,10 +26,24 @@
 .owner-operations .inventory-editor .inventory-box:has(:checked){background:#edffd8;border-color:var(--ops-ink)}
 .owner-operations .inventory-editor .inventory-box small{display:block;margin-top:.4rem}
 .owner-operations .catalog-body a{max-width:100%}
-.owner-operations .catalog-tools :where(.catalog-filter){flex-basis:11rem}
+/* Keep the four booking filters paired as the rail or assistant takes space. */
+.owner-operations .catalog-tools.booking-filters{display:grid;grid-template-columns:minmax(0,1fr)}
+.owner-operations .booking-filters .catalog-search{grid-column:1/-1}
+.owner-operations .booking-filters button{grid-column:1/-1;justify-self:start}
+.owner-operations .booking-filters :is(input,select){min-height:max(44px,var(--bl-control))}
+.owner-operations .catalog-tools .catalog-search{flex-basis:17rem}
+@container inventory (min-width:20rem){
+  .owner-operations .booking-filters.catalog-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container inventory (min-width:46rem){
+  .owner-operations .booking-filters.catalog-tools{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@container inventory (min-width:65rem){
+  .owner-operations .booking-filters.catalog-tools{grid-template-columns:minmax(17rem,1.6fr) repeat(4,minmax(0,1fr))}
+  .owner-operations .booking-filters .catalog-search{grid-column:auto}
+}
 .owner-operations .operations-grid :is(time,dd){font-variant-numeric:tabular-nums}
 @container inventory (max-width:35rem){
-  .owner-operations .catalog-tools>*{flex-basis:100%}
   .owner-operations .inventory-row>div{max-width:100%}
   .owner-operations nav.catalog-heading button{margin:0}
 }

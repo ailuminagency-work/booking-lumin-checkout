@@ -12,7 +12,7 @@ import {instantLabel,wallMinute} from './calendar-time';
 const money=(value:Money)=>formatMoney(value,'en-US','code');
 const label=(input:string)=>input.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/_/g,' ').toLowerCase().replace(/^./,s=>s.toUpperCase());
 const status=(booking:OperationBooking)=><span className={'catalog-badge'+(booking.state==='confirmed'?' is-active':'')}>
-  {label(booking.state)} · {label(booking.phase)}
+  {label(booking.state)}{booking.state!==booking.phase.toLowerCase()&&' · '+label(booking.phase)}
 </span>;
 
 export type HistoryItem=OperationBooking|NonNullable<OwnerOperations['customers'][number]['earlier']>[number];
@@ -61,9 +61,9 @@ export function BookingIndex({data}:{data:OwnerOperations}){
       :(Date.parse(a.start)-Date.parse(b.start))*(sort==='soonest'?1:-1));
   return <div data-testid="operations-list">
     {windowed&&<p>Confirmed bookings · {period==='week'?'Next 7 days':'Upcoming'} · As of {instantLabel(data.now,data.timezone)}</p>}
-    <div className="catalog-tools">
+    <div className="catalog-tools booking-filters">
       <label className="catalog-search">Search bookings<input ref={searchField} type="search" value={query} onChange={e=>setQuery(e.target.value)}
-        placeholder="Reference, customer or resource"/></label>
+        placeholder="Reference, name or resource"/></label>
       <label className="catalog-filter">Booking state<select value={state} onChange={e=>setState(e.target.value)}>
         <option value="">All states</option>
         {state&&!data.bookings.some(b=>b.state===state)&&<option value={state}>No matching state</option>}
@@ -83,7 +83,7 @@ export function BookingIndex({data}:{data:OwnerOperations}){
       {(query||date||state||service)&&<button type="button" onClick={()=>{setQuery('');setState('');setService('');setDate('');
         searchField.current?.focus();}}>Clear filters</button>}
     </div>
-    <p role="status" className="catalog-result">{rows.length?rows.length+' of '+data.bookings.length+' bookings':
+    <p role="status" className="catalog-result">{rows.length?(data.bookings.length===1?'1 booking':rows.length+' of '+data.bookings.length+' bookings'):
       data.bookings.length?'No bookings match these filters.':'No reservations yet. Check Earlier bookings for previous requests.'}</p>
     <BookingRows data={data} rows={rows}/>
   </div>;

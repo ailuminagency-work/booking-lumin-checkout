@@ -25,5 +25,5 @@ createRoot(root).render(<HashRouter>
       <ConnectedSignIn staging busy={state === 'busy'} email="" password=""
         error={state === 'error' ? 'Unable to sign in. Please try again.' : ''}
         onEmailChange={inactive} onPasswordChange={inactive} onEmailSignIn={event => event.preventDefault()} onGoogleSignIn={inactive} />
-    </PortalShell> : state === 'legacy-visual' ? <DemoPortal preview /> : <ConnectedEditorsPreview />}
+    </PortalShell> : state === 'legacy-visual' ? <DemoPortal preview /> : <ConnectedEditorsPreview operations={state === 'operations'} />}
 </HashRouter>);

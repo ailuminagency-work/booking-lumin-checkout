@@ -95,6 +95,7 @@ describe('Owner operations',()=>{
       expect(past).not.toHaveTextContent(row.reference);
     }
     expect(past).toHaveTextContent(booking.reference);
+    expect(past).toHaveTextContent('Completed · Returned');
   });
   it('sorts earlier and new bookings by scheduled start using customer IDs, with links to the correct records',async()=>{
     const other={...earlier,id:id(42),reference:'Other customer booking'};
@@ -195,7 +196,7 @@ describe('Owner operations',()=>{
     }));
     readOwnerOperations.mockResolvedValue({...snapshot,bookings:[{...booking,actions:[],state:'cancelled',phase:'CANCELLED'}]});
     fireEvent.click(button('Reload current records'));
-    await screen.findByText('Cancelled · Cancelled');
+    expect(await screen.findByText('Cancelled',{selector:'.catalog-badge'})).toBeVisible();
     expect(screen.getByText('Succeeded · test')).toBeTruthy();
     expect(saveOwnerOperation).toHaveBeenCalledTimes(1);
   });

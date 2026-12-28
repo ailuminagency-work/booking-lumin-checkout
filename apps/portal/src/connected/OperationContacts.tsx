@@ -28,7 +28,7 @@ export function Customers({data,id}:{data:OwnerOperations;id?:string}){
       <div className="catalog-tools"><label className="catalog-search">Search customers
         <input type="search" value={query} placeholder="Name, email or phone" onChange={e=>setQuery(e.target.value)}/>
       </label></div>
-      <p className="catalog-result" role="status">{rows.length?rows.length+' of '+data.customers.length+' customers':
+      <p className="catalog-result" role="status">{rows.length?(data.customers.length===1?'1 customer':rows.length+' of '+data.customers.length+' customers'):
         data.customers.length?'No matching customers.':'No customers yet.'}</p>
       <ul className="catalog-rows">{rows.map(c=><li key={c.id} className="inventory-row">
         <div><h3><Link to={'/customers/'+c.id}>{c.name}</Link></h3><p>{c.email}{c.phone&&' · '+c.phone}</p></div>
@@ -159,7 +159,7 @@ export function Leads(props:Workspace&{id?:string}){
         {data.services.some(s=>s.active)?<button type="button" className="inventory-primary" ref={add} onClick={()=>{props.clear();setCreating(true);}}>Add lead</button>:
           <Link to="/services">Enable an offering to add leads</Link>}
       </div>}
-    <p role="status" className="catalog-result">{rows.length?rows.length+' of '+data.leads.length+' leads':
+    <p role="status" className="catalog-result">{rows.length?(data.leads.length===1?'1 lead':rows.length+' of '+data.leads.length+' leads'):
       data.leads.length?'No matching leads.':'No leads yet.'}</p>
     <ul className="catalog-rows">{rows.map(l=><LeadRow lead={l} data={data} key={l.id}/>)}</ul>
   </div>;

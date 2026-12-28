@@ -4,7 +4,7 @@ import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {compileJourney,inspectJourney,type OwnerJourney} from '@lumin/workflow';
 import {RAILWAY_STAGING_CHECKOUT_ORIGIN} from '../src/connected/stagingCheckoutOrigin';
 
-const id=(n:number)=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
+export const id=(n:number)=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
 export const previewTenant=id(1), previewService=id(2);
 const base:InventoryService={
   id:previewService,name:'Harbor guest suite',description:'Guest-suite cleaning, with configurable options and extras.',
@@ -20,7 +20,7 @@ const rows=OwnerInventory.parse({
   lastObjectId:previewService,locations:[],categories:[],resources:[],
   services:[base,{...base,id:id(3),name:'Move-out cleaning',description:'A longer service for vacant rooms.',price:14500,durationMinutes:120,addons:[],questions:[]}],
 });
-function scope(tenant:string){
+export function scope(tenant:string){
   if(tenant!==previewTenant)throw new SettingsError('forbidden');
 }
 function selected(tenant:string,serviceId:string){
@@ -29,7 +29,7 @@ function selected(tenant:string,serviceId:string){
   if(!service)throw new SettingsError('unsupported');
   return service;
 }
-const readOnly=async():Promise<never>=>{throw new SettingsError('unsupported');};
+export const readOnly=async():Promise<never>=>{throw new SettingsError('unsupported');};
 function snapshot(date:string|null=null,days:1|7=1){
   const now=new Date().toISOString();
   return OwnerCalendar.parse({tenantId:previewTenant,timezone:'UTC',revision:0,lastMutationId:null,
