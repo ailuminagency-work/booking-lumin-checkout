@@ -90,6 +90,7 @@ class Recorder {
         return chat;
       }))};
   }
+  domains=async()=>(await this.service.capabilities(OWNER,TENANT)).domains;
   all=async():Promise<AssistantProposal[]>=>(await this.service.proposals(OWNER,TENANT,{waiting:false,cursor:null})).proposals.sort((a,b)=>a.number-b.number);
 }
 
@@ -310,7 +311,7 @@ async function record(name:AssistantScenario):Promise<RecordedScenario>{
     Object.assign(chat.conversation,{state:'running'});
     return {...state,decisions,next:[{type:'text',turnId:turn.id,delta:rest},{type:'done',...end}]};
   }
-  return {...state,next:recipe.carriesOn?joined(await recipe.next!(r)):next&&joined(next),decisions};
+  return {...state,next:recipe.carriesOn?joined(await recipe.next!(r)):next&&joined(next),decisions,...(name==='new-business'?{domains:await r.domains()}:{})};
 }
 
 describe('the sample data for the front end',()=>{

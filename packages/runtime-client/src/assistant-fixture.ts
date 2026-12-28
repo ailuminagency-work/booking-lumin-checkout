@@ -1,6 +1,6 @@
 import {
   ASSISTANT_LIMITS,AssistantRefusal,ChangeAssistantConversation,ChangeAssistantNote,DecideAssistantProposal,SaveAssistantSettings,StartAssistantTurn,
-  type AssistantConversation,type AssistantDecision,type AssistantEvent,type AssistantNote,type AssistantOverview,type AssistantProposal,
+  type AssistantConversation,type AssistantDecision,type AssistantDomainView,type AssistantEvent,type AssistantNote,type AssistantOverview,type AssistantProposal,
   type AssistantSetup,type AssistantSetupStep,type AssistantTurn,type OutboundMessage,
 } from '@lumin/contracts';
 import recordings from './assistant-fixture.json';
@@ -42,6 +42,8 @@ export interface RecordedScenario {
   next:AssistantEvent[]|null;
   /** What deciding leads to, by the number of the proposal. */
   decisions:Record<string,{approve:Outcome;reject:Outcome}>;
+  /** What it can do for each part of the product. Recorded once, because it is the same for all. */
+  domains?:AssistantDomainView[];
 }
 class Refused extends Error {constructor(readonly status:number,readonly reason:string|null=null){super(String(status));}}
 const REFUSALS:Partial<Record<AssistantRefusal,number>>={TOO_FAST:429,BUSINESS_BUSY:429,NOT_FOUND:404};
@@ -223,6 +225,7 @@ export function createAssistantFixture(scenario:AssistantScenario,{fault,pace=30
     }
     switch(path){
       case '':return {...overview,waitingProposals:waiting().length};
+      case '/capabilities':return {tenantId,domains:(recordings as unknown as Record<AssistantScenario,RecordedScenario>)['new-business'].domains};
       case '/setup':return setup;
       case '/notes':return {tenantId,notes};
       case '/conversations':{

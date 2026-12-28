@@ -1779,7 +1779,330 @@
      "steps": []
     }
    }
-  }
+  },
+  "domains": [
+   {
+    "domain": "onboarding",
+    "title": "Setting up the business",
+    "path": "/",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "The checklist shows what is saved and what is missing.",
+    "cannot": [
+     "The kind of business, the currency and the answers from the sign-up cannot be changed."
+    ],
+    "ask": [
+     "What is still missing before I can take bookings?",
+     "Set up my business with me, step by step."
+    ]
+   },
+   {
+    "domain": "services",
+    "title": "Services",
+    "path": "/services",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "Saved as soon as it is approved.",
+    "cannot": [
+     "Services cannot be deleted, only switched off.",
+     "Duration, unit and location cannot change while bookings are still to come."
+    ],
+    "ask": [
+     "Which services do I have, and what do they cost?",
+     "Add a new service."
+    ]
+   },
+   {
+    "domain": "pricing",
+    "title": "Prices, extras and questions",
+    "path": "/services",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "New prices count for new bookings only.",
+    "cannot": [
+     "There are no discounts, coupons or prices for a season or a weekday."
+    ],
+    "ask": [
+     "Change the price of this service.",
+     "Which extras could I offer with it?"
+    ]
+   },
+   {
+    "domain": "packages",
+    "title": "Packages and trips of several days",
+    "path": "/services",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "One price for each guest or for the group, up to 7 days.",
+    "cannot": [
+     "No discount applies by itself.",
+     "One booking cannot reserve several services together.",
+     "Every booking form ends with a booking, not with a request."
+    ],
+    "ask": [
+     "Create a package of several days.",
+     "Which of my trips can be booked, and which are only a plan?"
+    ]
+   },
+   {
+    "domain": "availability",
+    "title": "Opening hours and availability",
+    "path": "/calendar/availability",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "Hours count for new bookings only.",
+    "cannot": [
+     "One day cannot have two time spans, and hours end at midnight.",
+     "Closures cannot repeat by themselves."
+    ],
+    "ask": [
+     "Why can nobody book tomorrow?",
+     "Close the business for a holiday."
+    ]
+   },
+   {
+    "domain": "resources",
+    "title": "Cars, boats, crews and other units",
+    "path": "/services/resources",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "The calendar counts what can be booked only once at a time.",
+    "cannot": [
+     "Units cannot be deleted, only switched off.",
+     "A unit with bookings still to come can only be renamed."
+    ],
+    "ask": [
+     "Which services use this unit?",
+     "Add another crew."
+    ]
+   },
+   {
+    "domain": "media",
+    "title": "Pictures of services",
+    "path": "/media",
+    "look": false,
+    "prepare": false,
+    "state": "manual",
+    "note": "Added and chosen in the media library.",
+    "cannot": [
+     "The assistant does not make or change pictures.",
+     "A cover is shown in the Portal and in previews, not on a website."
+    ],
+    "ask": []
+   },
+   {
+    "domain": "workforce",
+    "title": "Staff",
+    "path": null,
+    "look": false,
+    "prepare": false,
+    "state": "missing",
+    "note": "Crews are units. Staff have no accounts or shifts.",
+    "cannot": [
+     "Staff cannot sign in, and there are no shifts, hours or wages."
+    ],
+    "ask": []
+   },
+   {
+    "domain": "journey",
+    "title": "Booking form: steps and publishing",
+    "path": "/booking-journey",
+    "look": true,
+    "prepare": true,
+    "state": "test",
+    "note": "Drafts and versions are saved. On a website it is a preview.",
+    "cannot": [
+     "Price, contact, review and payment cannot be removed.",
+     "Publishing cannot be taken back, only replaced."
+    ],
+    "ask": [
+     "Show all choices on one card.",
+     "Which questions does this form ask?"
+    ]
+   },
+   {
+    "domain": "form_design",
+    "title": "Look of the booking forms",
+    "path": "/embed",
+    "look": false,
+    "prepare": false,
+    "state": "manual",
+    "note": "Chosen in Booking Form. Saving changes nothing published.",
+    "cannot": [
+     "There is one look for all forms.",
+     "Own code cannot be added."
+    ],
+    "ask": []
+   },
+   {
+    "domain": "website",
+    "title": "Booking form on the website",
+    "path": "/booking-journey",
+    "look": true,
+    "prepare": true,
+    "state": "test",
+    "note": "It shows a preview. Nobody can book with it yet.",
+    "cannot": [
+     "The code has to be put on the website by hand.",
+     "The assistant does not change the website itself."
+    ],
+    "ask": [
+     "How do I put the form on my website?",
+     "Why does the form not show on my website?"
+    ]
+   },
+   {
+    "domain": "calendar",
+    "title": "Calendar",
+    "path": "/calendar",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "Bookings, closures and maintenance, by day or week.",
+    "cannot": [
+     "Nothing can be dragged.",
+     "There is no connection to Google Calendar or Outlook."
+    ],
+    "ask": [
+     "What does my week look like?",
+     "When is this unit free?"
+    ]
+   },
+   {
+    "domain": "bookings",
+    "title": "Bookings",
+    "path": "/bookings",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "Moves, cancellations and notes are saved.",
+    "cannot": [
+     "Nobody can make a booking for a customer or change its price.",
+     "A cancellation cannot be undone, and it pays nothing back."
+    ],
+    "ask": [
+     "Which bookings do I have today?",
+     "Move this booking to another time."
+    ]
+   },
+   {
+    "domain": "customers",
+    "title": "Customers",
+    "path": "/customers",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "A customer appears with the first booking.",
+    "cannot": [
+     "Customers cannot be added, changed, deleted or exported."
+    ],
+    "ask": [
+     "What has this customer booked?",
+     "Write to this customer about the next visit."
+    ]
+   },
+   {
+    "domain": "leads",
+    "title": "Enquiries",
+    "path": "/leads",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "They are entered by hand and reserve nothing.",
+    "cannot": [
+     "An enquiry cannot be edited or deleted, only closed."
+    ],
+    "ask": [
+     "Which enquiries are still open?",
+     "Enter a new enquiry."
+    ]
+   },
+   {
+    "domain": "payments",
+    "title": "Payments",
+    "path": "/payments",
+    "look": true,
+    "prepare": false,
+    "state": "test",
+    "note": "Every payment is a test. No money moves.",
+    "cannot": [
+     "Nobody can be charged or paid back here. Refunds are made at the payment provider.",
+     "The assistant never connects or changes a payment account."
+    ],
+    "ask": [
+     "Which bookings are paid?",
+     "How do I connect a payment account?"
+    ]
+   },
+   {
+    "domain": "communications",
+    "title": "Emails and texts",
+    "path": "/settings/notifications",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "Every message is shown before it leaves.",
+    "cannot": [
+     "No advertising, no messages to people without a booking or enquiry, no WhatsApp."
+    ],
+    "ask": [
+     "Send a confirmation after every booking.",
+     "What did my customers get last week?"
+    ]
+   },
+   {
+    "domain": "documents",
+    "title": "Invoices and documents",
+    "path": null,
+    "look": false,
+    "prepare": false,
+    "state": "missing",
+    "note": "There are no invoices, contracts or signatures.",
+    "cannot": [
+     "Invoices have to be written elsewhere."
+    ],
+    "ask": []
+   },
+   {
+    "domain": "analytics",
+    "title": "Sales figures",
+    "path": "/analytics",
+    "look": true,
+    "prepare": false,
+    "state": "test",
+    "note": "Booked value, not money received.",
+    "cannot": [
+     "No costs, profit, tax report or export."
+    ],
+    "ask": [
+     "How much was booked this month?",
+     "Which service is booked most?"
+    ]
+   },
+   {
+    "domain": "settings",
+    "title": "Business details and locations",
+    "path": "/settings",
+    "look": true,
+    "prepare": true,
+    "state": "real",
+    "note": "Saved as soon as it is approved.",
+    "cannot": [
+     "The time zone is fixed once services, units or hours exist.",
+     "Payment accounts, team, sign-in and security are not touched."
+    ],
+    "ask": [
+     "Is anything missing in my business details?",
+     "Add a location."
+    ]
+   }
+  ]
  },
  "set-up": {
   "overview": {

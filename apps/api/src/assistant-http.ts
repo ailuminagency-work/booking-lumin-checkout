@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {z} from 'zod';
 import {
-  AssistantConversationChanged,AssistantConversations,AssistantDecision,AssistantEvent,AssistantNotes,AssistantOverview,AssistantProposals,AssistantProposalView,
+  AssistantCapabilities,AssistantConversationChanged,AssistantConversations,AssistantDecision,AssistantEvent,AssistantNotes,AssistantOverview,AssistantProposals,AssistantProposalView,
   AssistantSettings,AssistantSetup,AssistantTranscript,AssistantTurnState,CancelOutboundMessage,ChangeAssistantConversation,ChangeAssistantNote,
   DecideAssistantProposal,OutboundMessage,OutboundMessages,SaveAssistantSettings,StartAssistantTurn,StopAssistantTurn,
 } from '@lumin/contracts';
@@ -20,7 +20,7 @@ const streams=new Map<string,number>();
 
 const id=Uuid,cursor=z.string().min(1).max(100);
 const QUERY:Record<string,z.ZodType<Record<string,unknown>>>={
-  '/api/assistant':z.strictObject({}),'/api/assistant/setup':z.strictObject({}),'/api/assistant/notes':z.strictObject({}),
+  '/api/assistant':z.strictObject({}),'/api/assistant/capabilities':z.strictObject({}),'/api/assistant/setup':z.strictObject({}),'/api/assistant/notes':z.strictObject({}),
   '/api/assistant/conversations':z.strictObject({cursor:cursor.optional()}),
   '/api/assistant/conversation':z.strictObject({conversationId:id,before:z.coerce.number().int().min(1).max(1000000).optional()}),
   '/api/assistant/turn':z.strictObject({turnId:id}),'/api/assistant/turn/events':z.strictObject({turnId:id}),
@@ -82,6 +82,7 @@ async function answer(input:AssistantRoute):Promise<void>{
     const q=valid(shape,query) as Record<string,any>;
     switch(path){
       case '/api/assistant':return send(AssistantOverview,await service.overview(actor,tenant));
+      case '/api/assistant/capabilities':return send(AssistantCapabilities,await service.capabilities(actor,tenant));
       case '/api/assistant/setup':return send(AssistantSetup,await service.setup(actor,tenant));
       case '/api/assistant/notes':return send(AssistantNotes,await service.notes(actor,tenant));
       case '/api/assistant/conversations':return send(AssistantConversations,await service.conversations(actor,tenant,q.cursor??null));

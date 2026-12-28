@@ -160,6 +160,7 @@ const PLAIN:Record<string,string>={
   'Rental duration must match one pricing period.':'The duration of a rental is one period of its price.',
   'Choose the rental location.':'A rental needs the location where customers collect it.',
   'Use a duration of 5 to 1,440 minutes.':'The duration has to be between 5 minutes and 24 hours.',
+  'Use a duration of 5 to 10,080 minutes.':'A shared or private trip has to last between 5 minutes and 7 days. Only a rental can be longer.',
   'Only experiences with guest counts accept a guest limit.':'Only tours have a guest limit.',
   'Only rentals and private experiences use turnaround time.':
     'Only rentals and private tours have a time between bookings of their own. For other services it is set on the unit they use.',

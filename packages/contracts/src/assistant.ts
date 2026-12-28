@@ -120,6 +120,34 @@ export const AssistantOverview=z.strictObject({
 }).refine(value=>value.status==='ready'||value.notice!==null);
 export type AssistantOverview=z.infer<typeof AssistantOverview>;
 
+/** The parts of the product, as the owner sees them in the Portal. What the assistant can do for each of them is in packages/assistant/src/capabilities.ts. */
+export const AssistantDomain=z.enum([
+  'onboarding','services','pricing','packages','availability','resources','media','workforce','journey','form_design','website','calendar',
+  'bookings','customers','leads','payments','communications','documents','analytics','settings',
+]);
+export type AssistantDomain=z.infer<typeof AssistantDomain>;
+/**
+ * - `real`: what is approved is saved and counts.
+ * - `test`: it works, but nothing real comes out of it yet.
+ * - `manual`: only the owner does it, in the Portal.
+ * - `missing`: the product does not have it.
+ * - `off`: this deployment has not switched it on.
+ */
+export const AssistantDomainState=z.enum(['real','test','manual','missing','off']);
+export type AssistantDomainState=z.infer<typeof AssistantDomainState>;
+export const AssistantDomainView=z.strictObject({
+  domain:AssistantDomain,title:words,path:z.string().regex(/^\/[a-z/-]*$/).nullable(),
+  /** Whether the assistant can look something up or prepare a change here. */
+  look:z.boolean(),prepare:z.boolean(),state:AssistantDomainState,
+  /** For the owner: how real it is, and what is not possible. */
+  note:words,cannot:z.array(words),
+  /** Questions to begin with. Empty when the assistant cannot help here. */
+  ask:z.array(words),
+});
+export type AssistantDomainView=z.infer<typeof AssistantDomainView>;
+export const AssistantCapabilities=z.strictObject({tenantId:id,domains:z.array(AssistantDomainView)});
+export type AssistantCapabilities=z.infer<typeof AssistantCapabilities>;
+
 /** A separate request, because it looks at the whole business. Load it after the chat is usable. */
 export const AssistantSetupStep=z.strictObject({
   key:z.enum(['business_details','locations','units','services','opening_hours','booking_form','website','messages','taking_bookings']),
@@ -176,8 +204,19 @@ export const AssistantCatalogSource=z.discriminatedUnion('kind',[
   z.strictObject({kind:z.literal('image'),src:z.string().max(310000).regex(/^data:image\/(?:jpeg|webp);base64,[a-zA-Z0-9+/]+={0,2}$/)}),
 ]);
 export type AssistantCatalogSource=z.infer<typeof AssistantCatalogSource>;
+/**
+ * Where the owner is in the Portal, so that "this service" means something. The
+ * browser only names the place. The server looks the record up among those of
+ * the business, and never tells the assistant about one that is not there.
+ */
+export const AssistantPlace=z.strictObject({
+  domain:AssistantDomain,
+  record:z.strictObject({type:z.enum(['service','unit','booking','payment','customer','lead']),id}).nullable(),
+});
+export type AssistantPlace=z.infer<typeof AssistantPlace>;
 export const StartAssistantTurn=z.strictObject({
   conversationId:newId,turnId:newId,mode:AssistantMode,input:AssistantTurnInput,catalogSource:AssistantCatalogSource.optional(),
+  place:AssistantPlace.optional(),
 }).refine(({mode,input,catalogSource})=>!catalogSource||(
   mode==='act'&&input.kind==='message'&&(catalogSource.kind==='image'||input.text.length+catalogSource.text.length+2<=ASSISTANT_LIMITS.message)
 ));

@@ -1,4 +1,6 @@
-import {expect,it} from 'vitest';
+import {readdirSync,readFileSync} from 'node:fs';
+import {describe,expect,it} from 'vitest';
+import {CAPABILITIES} from '@lumin/assistant';
 import {assistantConfiguration} from './assistant-configuration';
 
 const on={BOOKING_LUMIN_ASSISTANT:'1'},key={ANTHROPIC_API_KEY:'secret-key',BOOKING_LUMIN_ASSISTANT_MODEL:'some-model-1'};
@@ -18,4 +20,12 @@ it('never answers from a script outside staging, and never repeats a secret in a
     expect(message).toMatch(/^(?:BOOKING_LUMIN|ANTHROPIC)_/);
     expect(message).not.toMatch(/secret/);
   }
+});
+
+describe('the capability registry of the assistant',()=>{
+  const here=new URL('.',import.meta.url),sources=readdirSync(here).filter(file=>file.endsWith('.ts')&&!file.endsWith('.test.ts')).map(file=>readFileSync(new URL(file,here),'utf8')).join('\n');
+  it.each(Object.entries(CAPABILITIES))('%s names owner functions and switches that this server has',(_domain,{through,flags})=>{
+    expect(through.filter(name=>!new RegExp('export function '+name+'\\(').test(sources))).toEqual([]);
+    expect(flags.filter(flag=>!sources.includes("on('"+flag+"')")&&!sources.includes('BOOKING_LUMIN_'+flag))).toEqual([]);
+  });
 });

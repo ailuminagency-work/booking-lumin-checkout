@@ -1,6 +1,6 @@
 import {readdirSync,readFileSync} from 'node:fs';
 import {expect,it} from 'vitest';
-import {ASSISTANT_LIMITS as LIMIT,CalendarSchedule,InventoryService,ownerSetupQuestions,type BusinessType} from '@lumin/contracts';
+import {ASSISTANT_LIMITS as LIMIT,AssistantCatalogSource,CalendarSchedule,InventoryService,ownerSetupQuestions,type BusinessType} from '@lumin/contracts';
 import {JourneyDocument} from '@lumin/workflow';
 import {modelTools} from '../engine';
 import {SYSTEM_PROMPT} from '../prompt';
@@ -70,16 +70,28 @@ it('mentions every tool that can change something, so that the model knows what 
 const PORTAL=(()=>{
   const source=new URL('../../../../apps/portal/src/',import.meta.url);
   const files=readdirSync(new URL('connected/',source)).filter(file=>file.endsWith('.tsx')&&!file.includes('.test.')).map(file=>'connected/'+file);
-  return [...files,'components/Layout.tsx','components/PortalRoutes.tsx'].map(file=>readFileSync(new URL(file,source),'utf8')).join('\n')
+  // The pages of the menu, the shell around them, and the media library, which the connected Portal shares with the demo.
+  return [...files,'components/Layout.tsx','components/PortalRoutes.tsx','pages/MediaAssets.tsx'].map(file=>readFileSync(new URL(file,source),'utf8')).join('\n')
     .replaceAll('&amp;','&');
 })();
-/** As a whole label between quotes or tags, not as part of a sentence. */
-const isLabel=(name:string)=>new RegExp('[\'"`>]\\s*'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*[\'"`<{]').test(PORTAL);
+/** As a whole label between quotes or tags, not as part of a sentence. A symbol such as ▷ or ✓ may stand in front of it. */
+const isLabel=(name:string)=>new RegExp('[\'"`>]\\s*(?:[▷✓+]\\s+)?'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*[\'"`<{]').test(PORTAL);
 it.each(topics)('$topic quotes only names that the Portal really shows',({text,portal})=>{
   expect([...new Set([...text.matchAll(/"([^"\n]*)"/g)].map(match=>match[1]))].sort()).toEqual([...portal].sort());
   expect(portal.filter(name=>!isLabel(name))).toEqual([]);
   // These are in the menu of the demo, but not in that of a connected business.
-  expect(portal.filter(name=>['Dashboard','Media','Workforce','Documents','Communications','Operator AI'].includes(name))).toEqual([]);
+  expect(portal.filter(name=>['Dashboard','Media','Workforce','Documents','Communications','Policies & Agreements'].includes(name))).toEqual([]);
+});
+it('sends the owner only to screens that the menu of a connected business has',()=>{
+  const layout=readFileSync(new URL('../../../../apps/portal/src/components/Layout.tsx',import.meta.url),'utf8');
+  const connected=readFileSync(new URL('../../../../apps/portal/src/connected/ConnectedPortal.tsx',import.meta.url),'utf8');
+  const menu=[...layout.matchAll(/\{ to: "([^"]+)", label: "([^"]+)"/g)].map(([,path,label])=>({path:path!,label:label!}));
+  // The demo has more screens. A line of the guide begins with the name of the screen it is about.
+  const told=[...GUIDE.portal_screens.text.matchAll(/^- "([^"]+)":/gm)].map(([,name])=>name==='Home'?'Dashboard':name!);
+  expect(menu.length).toBeGreaterThan(15);
+  expect(told).toEqual(menu.map(item=>item.label).filter(label=>!['Workforce','Documents','Communications'].includes(label)));
+  for(const path of ['/services/resources','/media','/calendar','/calendar/availability','/customers','/leads','/analytics','/integrations','/operator'])
+    expect(connected).toMatch(new RegExp("\\['[^\\]]*"+path.replace(/\//g,'\\/')+"'"));
 });
 it('would notice a name that the Portal does not have',()=>{
   expect(isLabel('Booking Journey')&&isLabel('Website & installation')).toBe(true);
@@ -132,6 +144,7 @@ const service=(over:object)=>InventoryService.safeParse({id,name:'Clean',descrip
   ...over}).success;
 const detailing=(types:number,extras:number)=>service({mode:'CONFIGURABLE_PACKAGE',addons:many(extras,extra),
   detailing:{serviceMode:'Shop',serviceArea:'',mobileSurcharge:0,vehicles:many(types,n=>({id:'v'+n,label:'Type '+n,multiplierBp:10000}))}});
+const trip=(mode:'SCHEDULED_CAPACITY'|'EXCLUSIVE_RESOURCE_SLOT',durationMinutes:number)=>service({mode,durationMinutes,resourceId:id,capacity:8});
 const hours=(horizonDays:number,...spans:[number,number][])=>CalendarSchedule.safeParse({scope:'service',targetId:id,special:[],
   windows:spans.map(([start,end])=>({weekday:1,startMinute:start*60,endMinute:end*60})),
   policy:{leadTimeMinutes:60,horizonDays,slotIntervalMinutes:30,capacity:1,prepMinutes:0,cleanupMinutes:0,travelMinutes:0}}).success;
@@ -145,11 +158,16 @@ const LIMITS:[GuideTopic,string,boolean[],boolean[]][]=[
   ['detailing','up to 5 vehicle types and up to 5 extras',[detailing(5,5)],[detailing(6,5),detailing(5,6)]],
   ['services_and_prices','from 5 minutes to 24 hours',[service({durationMinutes:5}),service({durationMinutes:1440})],
     [service({durationMinutes:4}),service({durationMinutes:1441})]],
+  ['services_and_prices','for shared and private trips up to 7 days',[trip('SCHEDULED_CAPACITY',10080),trip('EXCLUSIVE_RESOURCE_SLOT',10080)],
+    [trip('SCHEDULED_CAPACITY',10081),trip('EXCLUSIVE_RESOURCE_SLOT',10081)]],
   ['booking_limits','1 to 365 days',[hours(1),hours(365)],[hours(0),hours(366)]],
   ['hours_and_closures','one time span for each weekday',[hours(30,[8,17])],[hours(30,[8,12],[13,17])]],
   ['hours_and_closures','They end at midnight at the latest',[hours(30,[18,24])],[hours(30,[18,26])]],
   ['booking_form','up to 10 questions or notes',[form(10)],[form(11)]],
 ];
+const file=(source:object)=>AssistantCatalogSource.safeParse(source).success,picture=(type:string)=>file({kind:'image',src:'data:image/'+type+';base64,'+'A'.repeat(400)});
+LIMITS.push(['importing_data','up to '+LIMIT.message+' characters',[file({kind:'text',text:'Wash, 40'}),file({kind:'text',text:'x'.repeat(LIMIT.message)}),picture('webp'),picture('jpeg')],
+  [file({kind:'text',text:'x'.repeat(LIMIT.message+1)}),file({kind:'pdf',src:'data:application/pdf;base64,AAAA'}),file({kind:'image',src:'https://example.com/flyer.webp'})]]);
 it.each(LIMITS)('%s is right about: %s',(topic,words,accepted,refused)=>{
   expect(GUIDE[topic].text).toContain(words);
   expect(accepted).not.toContain(false);
@@ -226,4 +244,43 @@ it('is right that the first services share a crew in a category, and that a seco
   const {services,resources}=business.state.inventory;
   expect([services.length,resources.length,category_id===null]).toEqual([2,2,false]);
   expect(new Set([...services,...resources].map(item=>item.categoryId))).toEqual(new Set([category_id]));
+});
+
+// ---- What the pages of the Portal really do ----------------------------------------
+
+it('tells apart what changes the look, the steps and the website',()=>{
+  // The editor says this itself when the owner saves a design.
+  expect(PORTAL).toContain('Booking rules and existing published links stay unchanged.');
+  expect(GUIDE.form_design.text).toContain('It changes no form that is published or on a website.');
+  expect(GUIDE.booking_form.text).toContain('Saving, publishing and the website are three things.');
+  const everything=topics.map(item=>item.text).join('\n');
+  // The page of this name used to be an old editor. Nobody may be sent away from it again.
+  expect(everything).not.toMatch(/older editor(?! for confirmations)|not there, so always send/);
+});
+it('is right about the three places for pictures',()=>{
+  const {text}=GUIDE.photos_and_logo;
+  expect(PORTAL).toContain('item.bytes > 1_500_000');
+  expect(text).toContain('up to 1.5 MB');
+  expect(PORTAL).toContain('Up to four JPG, PNG or WebP files, 8 MB each.');
+  expect(text).toContain('up to four for each service, up to 8 MB each');
+  expect(PORTAL).toContain('They are not uploaded to a shared media library.');
+  expect(text).toContain('They are kept only in the browser of that computer');
+  expect(PORTAL).toContain('Changing a cover does not publish a booking form.');
+  expect(text).toContain('Changing it changes no published form.');
+});
+it('is right that a trip can last several days, and says so in plain words when it is too long',async()=>{
+  const business=new PracticeBusiness('TOURS_EXPERIENCES'),unit_id=business.addUnit({kind:'vessel',mode:'exclusive'}),conversation=new PracticeConversation(business,AREAS);
+  const days=(count:number)=>conversation.use('propose_new_services',{services:[{name:'Island trip '+count,kind:'private_tour',price:'1800',duration_minutes:count*1440,guest_limit:6,unit_id}]});
+  expect(GUIDE.packages.text).toContain('a trip can last up to 7 days');
+  expect(await days(5)).toMatchObject({failed:false});
+  const refused=await days(8);
+  expect(refused.failed).toBe(true);
+  expect(JSON.stringify(refused)).toContain('between 5 minutes and 7 days');
+});
+it('never promises a package what the booking system cannot do',()=>{
+  const [possible,impossible]=GUIDE.packages.text.split('Not possible:\n');
+  for(const wish of ['Discounts that apply by themselves','One booking that reserves several things together','A package that customers only ask about instead of paying'])
+    expect(impossible).toContain(wish);
+  expect(possible).toContain('nobody can ever book it');
+  expect(possible).toContain('The price is the same on every date.');
 });

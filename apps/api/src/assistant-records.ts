@@ -50,6 +50,8 @@ export function databaseRecords(options:{
     const own=<T>(work:(scope:Scope)=>Promise<T>)=>scoped(pool,actor,tenant,work);
     return {
       port:():WritePort=>patient(completePort(options.owner(pool,actor,tenant),own,messaging)),
+      /** Only checks that this person owns this business. */
+      verify:():Promise<void>=>own(async()=>undefined),
       summary:(limits:UsageLimits)=>own(async scope=>
         ({business:scope.business,profile:await readProfile(scope),usage:await readUsage(scope,limits.month),dayIsFull:await dayIsFull(scope,limits),waiting:await countWaiting(scope)})),
       saveSettings:(input:SaveAssistantSettings)=>own(scope=>saveSettings(scope,input)),

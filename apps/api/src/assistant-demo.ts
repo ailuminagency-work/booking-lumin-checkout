@@ -75,6 +75,7 @@ export function memoryRecords(businesses:ReadonlyMap<string,DemoBusiness>,areas:
 
     return {
       port,
+      verify:async()=>undefined,
       summary:async()=>({business:own(),profile:{settings:demo.settings,label:tenant},usage:usage(),dayIsFull:false,waiting:proposalsOf().filter(({row})=>row.status==='waiting'&&!isExpired(row,clock().getTime())).length}),
       async saveSettings(input){
         if(input.revision!==demo.settings.revision){
