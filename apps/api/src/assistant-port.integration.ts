@@ -35,7 +35,7 @@ type Policy=NonNullable<CalendarSchedule['policy']>;
 type Without<T,K extends PropertyKey>=T extends unknown?Omit<T,K>:never;
 type Saved<A extends SaveOwnerInventory['action']>=Extract<SaveOwnerInventory,{action:A}>;
 const siteIds:string[]=[],flags:Record<string,string>={BOOKING_LUMIN_ENV:'staging'};
-for(const flag of ['OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_CALENDAR','OWNER_OPERATIONS','OWNER_JOURNEY','WEBSITE_ADAPTATION','NOTIFICATION_AUTHORING'])
+for(const flag of ['OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_CALENDAR','OWNER_OPERATIONS','OWNER_JOURNEY','WEBSITE_ADAPTATION','NOTIFICATION_AUTHORING','PAYMENT_CONNECTION_VISIBILITY'])
   flags['BOOKING_LUMIN_'+flag]='1';
 const areasOn=(db:Pool)=>ownerAreas(flags,db,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds});
 const portOn=(db:Pool,actor:string,tenant:string)=>ownerPort(areasOn(db),actor,tenant,{switches:websiteSwitches({sites:siteIds})});
@@ -385,6 +385,7 @@ async function allCalls({port,services,tenant,today,timezone}:Business):Promise<
     ['website.write',it=>it.website!.write({action:'save',serviceId,...next(website),profile:{...website.profile!,radius:0}})],
     ['appearance.read',it=>it.appearance!.read()],
     ['appearance.write',it=>it.appearance!.write({revision:look.revision,design:lookWith('#BE123C'),name:null,key:key()})],
+    ['payments.read',it=>it.payments!.read()],
     ['notifications.read',it=>it.notifications!.read()],
     ['notifications.save',it=>it.notifications!.save({expectedRevision:messages.revision,config:{...messages.config,tenantId:tenant,events:[]}})],
   ];
@@ -394,8 +395,16 @@ async function nobodyElse(one:Business,two:Business){
   const names=Object.entries(one.port).flatMap(([area,functions])=>Object.keys(functions).map(name=>area+'.'+name));
   assert.deepEqual(calls.map(([name])=>name).sort(),names.filter(name=>!/departures|obstacle|Enabled/.test(name)).sort(),'every function is tried');
   await pool.query("insert into public.tenant_members(tenant_id,user_id,role) values($1,$2,'BUSINESS_STAFF')",[one.tenant,employee]);
+  await pool.query(`insert into public.payment_connections(tenant_id,provider,status,account_id,charges_enabled,payouts_enabled,onboarding_complete,blocked_reason,last_observed_at)
+    values($1,'stripe_connect','connected','acct_1234567890abcdef',true,false,true,'payouts_disabled','2026-12-28T12:00:00Z')`,[one.tenant]);
+  const accounts=[{provider:'stripe_connect',health:'degraded',onboardingComplete:true,blockedReason:'payouts_disabled',lastObservedAt:'2026-12-28T12:00:00+00:00'}];
+  assert.deepEqual([await one.port.payments!.read(),await two.port.payments!.read()],[accounts,[]],'its own account, without the number');
   for(const [who,actor] of [['another owner',two.actor],['an employee',employee],['a stranger',await person()],['nobody',key()]] as const)
-    for(const [name,call] of calls)assert.equal((await failure(call(portOn(pool,actor,one.tenant)))).code,'FORBIDDEN',who+' '+name);
+    for(const [name,call] of calls){
+      // Staff may see in the Portal that payments do not work. The assistant itself is only there for owners, see assistant_scope.
+      if(who==='an employee'&&name==='payments.read')assert.deepEqual(await call(portOn(pool,actor,one.tenant)),accounts);
+      else assert.equal((await failure(call(portOn(pool,actor,one.tenant)))).code,'FORBIDDEN',who+' '+name);
+    }
   // Asking one's own business about the services and bookings of another one.
   for(const [name,call] of calls.filter(([name])=>/check|preview|journey|website|inventory.write|calendar.write|operations.write/.test(name))){
     const {code}=await failure(call(two.port));
@@ -447,8 +456,8 @@ async function noConnection(business:Business){
   const nowhere=new Pool({...server,port:1}),port=portOn(nowhere,business.actor,business.tenant);
   for(const [name,call] of await allCalls(business)){
     const {code,cause}=await failure(call(port));
-    // The message settings answer INTERNAL_ERROR themselves and keep the reason to themselves.
-    assert.deepEqual([code,(cause as {code?:string}|undefined)?.code],['INTERNAL_ERROR',name.startsWith('notifications')?undefined:'ECONNREFUSED'],name);
+    // The message settings and the payment accounts answer INTERNAL_ERROR themselves and keep the reason to themselves.
+    assert.deepEqual([code,(cause as {code?:string}|undefined)?.code],['INTERNAL_ERROR',/^(?:notifications|payments)/.test(name)?undefined:'ECONNREFUSED'],name);
   }
   await nowhere.end();
 }

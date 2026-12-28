@@ -2,7 +2,7 @@ import type {z} from 'zod';
 import type {
   AssistantArea,AssistantConnectionStatus,AssistantMode,AssistantNote,AssistantProposalKind,AssistantRisk,CalendarCheck,
   CalendarProof,MovePreview,NotificationPlannerReceipt,OperatingSettings,OutboundMessage,OwnerCalendar,OwnerInventory,OwnerOperations,
-  PreviewOwnerMove,SaveNotificationPlannerConfig,SaveOperatingSettings,SaveOwnerCalendar,SaveOwnerInventory,SaveOwnerOperation,
+  OwnerPaymentConnectionItem,PreviewOwnerMove,SaveNotificationPlannerConfig,SaveOperatingSettings,SaveOwnerCalendar,SaveOwnerInventory,SaveOwnerOperation,
 } from '@lumin/contracts';
 import type {ChangeWebsite,OwnerJourney,SaveJourney,StyleProposal,WebsiteWorkspace} from '@lumin/workflow';
 
@@ -67,6 +67,8 @@ export interface ReadPort {
     siteEnabled(siteId:string):boolean|null;
   };
   media?:{read():Promise<MediaLibrary>};
+  /** The accounts at payment providers, as they were last looked at. There is nothing here that could change one. */
+  payments?:{read():Promise<PaymentAccount[]>};
   appearance?:{read():Promise<FormLook>};
   /** The owner's own message settings: which automatic messages go out, and their texts. */
   notifications?:{read():Promise<NotificationPlannerReceipt|null>};
@@ -84,6 +86,9 @@ export interface ReadPort {
   };
   notes:{list():Promise<AssistantNote[]>};
 }
+
+/** Without the number of the account and without anything secret, which this never had. */
+export type PaymentAccount=Pick<OwnerPaymentConnectionItem,'provider'|'health'|'onboardingComplete'|'blockedReason'|'lastObservedAt'>;
 
 /** One finished message to one person about their own booking or enquiry. */
 export interface OutgoingMessage {

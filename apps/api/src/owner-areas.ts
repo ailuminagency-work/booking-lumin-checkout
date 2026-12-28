@@ -1,6 +1,7 @@
 import type {Pool} from 'pg';
 import type {OwnerCapabilities} from '@lumin/contracts/src/production-owner.mjs';
 import {createBookingAppearanceApi} from './booking-appearance';
+import {paymentConnectionVisibilityEnabled} from './capability-flags';
 import {createNotificationPlannerConfigApi} from './notification-planner-config';
 import {createOperatingSettingsApi} from './operating-settings';
 import {createOwnerCalendarApi} from './owner-calendar';
@@ -8,6 +9,7 @@ import {createOwnerInventoryApi} from './owner-inventory';
 import {createOwnerJourneyApi} from './owner-journey';
 import {createOwnerMediaApi} from './owner-media';
 import {createOwnerOperationsApi} from './owner-operations';
+import {createOwnerPaymentConnectionsReader} from './owner-payment-connections';
 import {createWebsiteApi} from './website-adaptation';
 
 /** The one host that serves published booking forms today. */
@@ -36,6 +38,7 @@ export function ownerAreas(env:Readonly<Record<string,string|undefined>>,db:Pool
     ...(journey&&on('WEBSITE_ADAPTATION')?{website:createWebsiteApi(db,CHECKOUT_ORIGIN,{testBookingSiteIds:[...options.testBookingSiteIds]})}:{}),
     ...((production?.media??on('OWNER_MEDIA'))?{media:createOwnerMediaApi(db,options.mediaStorage)}:{}),
     ...(on('NOTIFICATION_AUTHORING')?{notifications:createNotificationPlannerConfigApi(db)}:{}),
+    ...(paymentConnectionVisibilityEnabled(env)?{payments:{read:createOwnerPaymentConnectionsReader(db)}}:{}),
   };
 }
 export type OwnerAreas=ReturnType<typeof ownerAreas>;

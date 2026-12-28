@@ -78,9 +78,8 @@ import { createStagingConfirmationDeliveryProvider } from './confirmation-delive
 import { createOwnerBookingsListReader, createOwnerBookingDetailReader } from './owner-bookings';
 import { createOwnerBookingPeriodCountsReader } from './owner-booking-period-counts';
 import { createOwnerPaymentReviewsReader } from './owner-payment-reviews';
-import { createOwnerPaymentConnectionsReader } from './owner-payment-connections';
 import { createOwnerBookingCancelWriter } from './owner-booking-cancel';
-import { paidPublicationEnabled, ownerBookingOperationsEnabled, paymentConnectionVisibilityEnabled, paymentAttentionVisibilityEnabled, paymentAttentionAcknowledgmentEnabled } from './capability-flags';
+import { paidPublicationEnabled, ownerBookingOperationsEnabled, paymentAttentionVisibilityEnabled, paymentAttentionAcknowledgmentEnabled } from './capability-flags';
 import { createSimulatedPaymentGuard } from './simulated-payment-readiness';
 /**
  * @lumin/api â€” production entrypoint for the hostable Booking Lumin API service.
@@ -245,7 +244,7 @@ async function main(): Promise<void> {
     }:{}),
     // Its OWN flag: a deployment may want the booking surfaces on before any
     // payment connection exists to look at, and this one is read-only.
-    ...(paymentConnectionVisibilityEnabled(process.env)?{ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool)}:{}),
+    ...(areas.payments?{ownerPaymentConnections:areas.payments.read}:{}),
     tenantProfile: createTenantProfileReader(pool),
     ...(areas.settings?{operatingSettings:areas.settings}:{}),
     ...(process.env.BOOKING_LUMIN_ENV==='staging'&&process.env.BOOKING_LUMIN_TEST_CONNECTIONS==='1'

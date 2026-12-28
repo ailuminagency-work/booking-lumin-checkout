@@ -662,7 +662,7 @@ export const messages:AreaModule={
       name:'list_messages',area:'messages',access:'read',available:port=>!!port.messages&&!!port.operations,
       description:'Shows the emails and texts to customers, approved and automatic ones, newest first: what was sent, what is on its way, and what was not sent '+
         'and why. Use it when the owner asks whether somebody was told, or before you write the same thing again. "sent" means that the sending service '+
-        'accepted it, not that somebody has read it.',
+        'accepted it, not that it has arrived or that somebody has read it.',
       input:z.strictObject({
         booking:z.string().min(1).optional().describe('Only messages about this booking: its id or its reference, e.g. LMN-W3F8K2Q9A1B4C.'),
         status:z.enum(['sent','on_its_way','not_sent','unclear']).optional().describe('unclear: nobody can tell whether it arrived, so it was not sent again.'),

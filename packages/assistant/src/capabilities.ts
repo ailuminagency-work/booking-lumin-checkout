@@ -148,11 +148,11 @@ export const CAPABILITIES:Readonly<Record<AssistantDomain,Capability>>={
     recovery:AGAIN,ask:['Which enquiries are still open?','Enter a new enquiry.'],
   },
   payments:{
-    title:'Payments',path:'/payments',looks:['get_booking','get_sales'],prepares:[],
-    changes:[],through:OPERATIONS,flags:OPERATION_FLAGS,state:'test',
+    title:'Payments',path:'/payments',looks:['get_booking','get_sales','get_payment_accounts'],prepares:[],
+    changes:[],through:[...OPERATIONS,'createOwnerPaymentConnectionsReader'],flags:[...OPERATION_FLAGS,'PAYMENT_CONNECTION_VISIBILITY'],state:'test',
     note:'Every payment is a test. No money moves.',
     cannot:['Nobody can be charged or paid back here. Refunds are made at the payment provider.','The assistant never connects or changes a payment account.'],
-    recovery:'The assistant only reads payments. A payment whose result is not known is never repeated.',ask:['Which bookings are paid?','How do I connect a payment account?'],
+    recovery:'The assistant only reads payments. A payment whose result is not known is never repeated.',ask:['Which bookings are paid?','Is my payment account connected?'],
   },
   communications:{
     title:'Emails and texts',path:'/settings/notifications',looks:['list_messages','get_automatic_messages'],prepares:['propose_message','propose_automatic_messages'],
@@ -165,8 +165,8 @@ export const CAPABILITIES:Readonly<Record<AssistantDomain,Capability>>={
   documents:{
     title:'Invoices and documents',path:null,looks:[],prepares:[],
     changes:[],through:[],flags:[],state:'missing',
-    note:'There are no invoices, contracts or signatures.',
-    cannot:['Invoices have to be written elsewhere.'],
+    note:'There are no real invoices, contracts or signatures.',
+    cannot:['Invoices have to be written elsewhere. The page of a booking only has a test receipt and a test invoice.'],
     recovery:'Nothing is changed by the assistant.',ask:[],
   },
   analytics:{

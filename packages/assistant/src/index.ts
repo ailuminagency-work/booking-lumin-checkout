@@ -14,7 +14,7 @@ export type {AreaModule,Kind,Kinds} from './kinds';
 export {realView} from './state';
 export type {BusinessView} from './state';
 export {RefusedProposal,StaleProposal} from './types';
-export type {BusinessSnapshot,FormLook,Json,MediaLibrary,OutgoingMessage,ReadPort,WebsiteFacts,WritePort} from './types';
+export type {BusinessSnapshot,FormLook,Json,MediaLibrary,OutgoingMessage,PaymentAccount,ReadPort,WebsiteFacts,WritePort} from './types';
 export {maskContact,maskContacts} from './text';
 export {automaticMessage,DueMessage} from './automatic';
 export type {AutomaticMessage} from './automatic';

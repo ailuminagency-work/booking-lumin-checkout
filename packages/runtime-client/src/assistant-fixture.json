@@ -2067,7 +2067,7 @@
     ],
     "ask": [
      "Which bookings are paid?",
-     "How do I connect a payment account?"
+     "Is my payment account connected?"
     ]
    },
    {
@@ -2093,9 +2093,9 @@
     "look": false,
     "prepare": false,
     "state": "missing",
-    "note": "There are no invoices, contracts or signatures.",
+    "note": "There are no real invoices, contracts or signatures.",
     "cannot": [
-     "Invoices have to be written elsewhere."
+     "Invoices have to be written elsewhere. The page of a booking only has a test receipt and a test invoice."
     ],
     "ask": []
    },

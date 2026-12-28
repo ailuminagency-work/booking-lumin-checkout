@@ -12,7 +12,7 @@ import {bindingOf} from '../binding';
 import {canonical} from '../changes';
 import {maskContact} from '../text';
 import {addDays,dateLabel,durationLabel,instantLabel,localDate,timeLabel,toInstant,toLocal,toMinute,fromMinute} from '../time';
-import type {BusinessSnapshot,FormLook,MediaLibrary,OutgoingMessage,WebsiteFacts,WritePort} from '../types';
+import type {BusinessSnapshot,FormLook,MediaLibrary,OutgoingMessage,PaymentAccount,WebsiteFacts,WritePort} from '../types';
 
 /**
  * A business that lives in memory and follows the same contracts as the real
@@ -30,7 +30,7 @@ interface Site {revision:number;profile:SiteProfile|null;site:{id:string;version
 interface State {
   settings:OperatingSettings;inventory:OwnerInventory;calendar:Pick<OwnerCalendar,'revision'|'lastMutationId'|'schedules'|'blocks'>;
   bookings:OperationBooking[];leads:OperationLead[];customers:OwnerOperations['customers'];
-  forms:Record<string,Form>;sites:Record<string,Site>;media:MediaLibrary;look:FormLook;planner:NotificationPlannerReceipt|null;
+  forms:Record<string,Form>;sites:Record<string,Site>;media:MediaLibrary;look:FormLook;planner:NotificationPlannerReceipt|null;accounts:PaymentAccount[];
   notes:AssistantNote[];outbox:(OutgoingMessage&{from:string;replyTo:string|null})[];
   /** The record of all messages, the newest first. */
   sent:OutboundMessage[];
@@ -61,7 +61,7 @@ export class PracticeBusiness {
       inventory:OwnerInventory.parse({tenantId,businessType:type,currency:over.currency??'USD',revision:0,lastMutationId:null,lastObjectId:null,
         locations:[],services:[],resources:[],categories:[]}),
       calendar:{revision:0,lastMutationId:null,schedules:[],blocks:[]},
-      bookings:[],leads:[],customers:[],forms:{},sites:{},media:{assets:[],covers:[]},look:{tenantId,revision:0,design:null,themes:[]},planner:null,notes:[],outbox:[],sent:[],loaded:[],
+      bookings:[],leads:[],customers:[],forms:{},sites:{},media:{assets:[],covers:[]},look:{tenantId,revision:0,design:null,themes:[]},planner:null,accounts:[],notes:[],outbox:[],sent:[],loaded:[],
     };
   }
   id(){return uuid(this.next++);}
@@ -422,6 +422,7 @@ export class PracticeBusiness {
           return structuredClone(this.state.media);
         },
       },
+      payments:{read:async()=>{refuse('payments');return structuredClone(this.state.accounts);}},
       appearance:{
         read:async()=>structuredClone(this.state.look),
         // Like the database: one number guards the look and the themes, and what the page could not read is never saved.

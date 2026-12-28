@@ -27,7 +27,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-09 | P1 | Capability registry | PASS | EXTEND |
 | AI-10 | P1 | Website connection | PASS | KEEP |
 | AI-11 | P0 | Provider readiness | PASS offline and simulated, BLOCKED hosted | KEEP, FIX |
-| AI-12 | P1 | Payments, communications, documents | NOT STARTED | KEEP |
+| AI-12 | P1 | Payments, communications, documents | PASS | KEEP, gap EXTEND |
 | AI-13 | P0 | Security and reliability | NOT STARTED | KEEP, new parts to check |
 | AI-14 | P1 | Frontend quality | NOT STARTED | EXTEND |
 | AI-15 | P1 | Scenarios A to L | NOT STARTED | — |
@@ -248,4 +248,21 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test results:** offline: assistant 1,536, API (assistant, messages, forms, HTTP) 227, workflow 427, contracts 654, client 57, all pass, types clean. PostgreSQL: seven kinds of business, more than 800 requests through the real client, none that the stand-in refuses. Before the repair it refused the first request after every question with a file.
 - **Evidence by category:** offline implementation verified: yes. Simulated provider verified: yes. Real hosted model verified: no. Real hosted model: blocked by the missing key.
 - **Known limitation:** the stand-in knows the rules that are written down. How well a real model understands owners, what an answer costs and how long it takes is unknown until `npm run assistant:check` and `npm run assistant:eval` have run with a key.
+- **Git revision:** `91c22d7`.
 - **Next exact action:** AI-12. With a key: `assistant:check`, `assistant:eval`, then scenario L.
+
+## AI-12 Payments, communications and documents
+
+- **Status:** PASS
+- **Existing implementation:** `get_booking` and `get_sales` read payments and keep test payments apart; the guide has the order for giving money back at the provider; messages are prepared by the server, shown word for word, approved one by one and sent through the Resend and Twilio queue with its limits, opt-outs and checks; one rule for confirmations and reminders.
+- **Verified gap:**
+  1. The assistant knew how an account is connected, but not whether this business has one, in which state it is or what the provider still asks for.
+  2. The page of a booking has a test receipt and a test invoice by now. The assistant said that there is none, and an owner who saw them could have taken them for real ones.
+  3. "Sent" was told apart from "read", but not from "arrived".
+- **Files modified:** `packages/assistant/src/areas/payments.ts` (new: `get_payment_accounts`), `types.ts`, `capabilities.ts`, `areas/guide.ts`, `areas/messages.ts`, `testing/business.ts`; `apps/api/src/owner-areas.ts` (the existing reader of payment accounts is now one of the owner areas, so the Portal and the assistant share it), `assistant-port.ts`, `main.ts`; one sentence in `AssistantTools.tsx`; tests; docs/ASSISTANT.md.
+- **Dependencies:** `BOOKING_LUMIN_PAYMENT_CONNECTION_VISIBILITY`, the switch that the reader already had. Without it the tool is not offered.
+- **Boundaries, each with a test:** no tool and no kind of change connects an account, charges, refunds or sends a receipt; the part of the port for payments has one function, and it reads; the number of an account never leaves the server; a state that is too old is not passed on; no key, card number or password is ever asked for; a paid-back amount is never promised; nothing is sent without the owner's approval of the exact words or of the rule, and never to somebody who opted out.
+- **Test commands:** `npm test --workspace=@lumin/assistant -- payments guide capabilities messages`, `npm test --workspace=@lumin/api -- assistant-port owner-payment-connections`, `assistant-port.integration.ts`, `owner-payment-connections.integration.ts`, `assistant.integration.ts` on a disposable PostgreSQL.
+- **Test results:** offline: assistant 1,541, API 3,229 (all of it), all pass, types clean. PostgreSQL: an owner sees the account of the own business and nobody else's, a stranger and another owner are refused, and emails and texts leave once, through a test connection.
+- **Known limitation:** messages of their own for a move, a cancellation, a payment and for the owner (OPS-06 in RELEASE_LEDGER.md) do not exist. The assistant says so, and offers a message to the customer in the same proposal as a move or a cancellation. Delivery by a real provider is NOT TESTED: nothing may be sent without approval. Contracts, signatures and waivers are not part of the product, and the assistant says that too.
+- **Next exact action:** AI-13.

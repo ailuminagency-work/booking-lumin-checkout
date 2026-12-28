@@ -256,7 +256,7 @@ function Messages({ assistant, tenant, overview, changed }: Scope) {
   const locked = request.busy || request.needsRead;
   return <>
     <h2>Sent messages</h2>
-    <p>Sent means the provider accepted the message. It does not confirm that the recipient read it.
+    <p>Sent means the provider accepted the message. It does not confirm that it arrived or was read.
       Queued messages may wait for space under the daily limit.</p>
     <Feedback {...request} reload={() => load()} />
     {page && !request.error && <button type="button" disabled={request.busy} onClick={() => load()}>Refresh messages</button>}

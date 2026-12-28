@@ -419,13 +419,14 @@ A photo cannot be added to a unit, an extra or a message. Customers cannot uploa
     title:'Emails and texts: who can get them, replies, opt-out, and why one was not sent',
     portal:['Customers'],
     text:`You can write to people who have a booking or an enquiry, about that booking or enquiry (propose_message).
-The owner sees every message exactly as it leaves. After approval it can only be stopped while it still waits under the sent messages. One proposal holds up to ${LIMIT.recipientsPerMessage} messages.
+The owner sees every message exactly as it leaves. After approval it can only be stopped while it still waits. One proposal holds up to ${LIMIT.recipientsPerMessage} messages.
 Address and number come from the booking or enquiry. A text needs a number with a country code, otherwise write an email.
-An email comes from the business via Booking Lumin, and replies go to the email address of the business.
-A text begins with the name of the business and ends with its phone number, because nobody reads replies to it.
+An email comes from the business via Booking Lumin, and replies go to its email address.
+A text begins with the name of the business and ends with its phone number. Nobody reads replies to it.
 Somebody who answers STOP to a text gets no more texts from any business on Booking Lumin. Emails have no such way: stop writing to that person.
 Seven languages are possible: English, Spanish, Portuguese, French, German, Dutch and Italian.
-list_messages shows what became of a message. Reasons why one was not sent:
+list_messages shows what became of a message. Sent means that the sending service took it, not that it arrived.
+Reasons why one was not sent:
 - The person does not want messages, or the address or number does not work.
 - The booking was moved or cancelled before the message left, so its words were no longer true.
 - It was too late. A text is only sent within about two hours of approval and an email within about twelve.
@@ -433,8 +434,8 @@ list_messages shows what became of a message. Reasons why one was not sent:
 - Too many messages to this person or from this business within a day.
 - The sending service is not connected, or refused it, for example because of the country. With a test connection nothing really leaves.
 Not possible: advertising, newsletters, messages to other people, WhatsApp, attachments, sending at a chosen time.
-Offers to former customers: the owner can send them outside Booking Lumin, to people who agreed to get offers.
-Their contacts are in the Portal under "Customers", one by one. There is no export.`,
+Offers to former customers: the owner can send them outside Booking Lumin, to people who agreed to that.
+Their contacts are in the Portal under "Customers", without an export.`,
   },
   automatic_messages:{
     title:'Automatic confirmations after a booking and reminders before it, and how the owner learns of a new booking',
@@ -498,20 +499,22 @@ A step that was forgotten can be recorded later. A booking that nobody completes
     text:`Today no real card can be charged, and the form on websites is only a preview.
 Every payment is a test, simulated or in the test mode of a payment provider. No money moves, so never call it income,
 and there is nothing to pay back, not even in part.
-Customers pay the full price when they book, and the deposit of a rental with it. There is no part payment, no paying on site and no invoice.
-Only the owner connects a payment account, never you and never in this chat: "Settings", "Payments", "Add payment processor", "Connect".
-Today only test accounts of Stripe or PayPal can be connected there ("Sandbox · No live charges").
+Customers pay the full price when they book, and the deposit of a rental with it. No part payment, no paying on site.
+The page of a booking has a test receipt and a test invoice. They are no real documents.
+get_payment_accounts shows the state of an account and what is missing.
+Only the owner connects it, not you: "Settings", "Payments", "Add payment processor", "Connect".
+Today only test accounts of Stripe or PayPal can be connected ("Sandbox · No live charges").
 Never ask for card numbers, keys or passwords.
 Booking Lumin never refunds. Neither you nor a button in the Portal can do it.
 When the owner asks for a refund, always say both: a test payment needs none, and a real one is paid back by the owner, in the account at the payment provider.
-Once customers really pay, this is the right order for giving money back at the payment provider:
-1. Cancel the booking here first (propose_booking_action). That gives up its time and its unit. It moves no money.
+Once customers really pay, this is the order for giving money back at the payment provider:
+1. Cancel the booking here first (propose_booking_action). That frees its time and unit and moves no money.
 2. Then the owner refunds the amount at the payment provider.
-The other way round is a trap. After a full refund at the payment provider only notes are possible here, and the unit stays blocked for that time.
-If a part was refunded at the payment provider, the booking goes on, but it cannot be moved any more.
+The other way round is a trap. After a full refund at the payment provider only notes are possible here, and the unit stays blocked.
+If a part was refunded at the payment provider, the booking goes on, but it can no longer be moved.
 The deposit of a rental: after the return the owner refunds it at the payment provider.
-Never tell anybody that money was paid back or will be, unless the owner says that they do it themselves. You cannot see a refund before the payment provider reports it.
-"Payments" in the menu shows the payments of all bookings under "Transactions".`,
+Never say that money was paid back or will be, unless the owner says that they do it. You cannot see a refund before the payment provider reports it.
+"Payments", "Transactions" shows the payments of all bookings.`,
   },
   sales_and_reports:{
     title:'Sales figures and reports: what counts, what is missing, exports',

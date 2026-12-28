@@ -9,6 +9,7 @@ import type {OwnerCalendarApi} from './owner-calendar';
 import type {OwnerInventoryApi} from './owner-inventory';
 import type {OwnerMediaApi} from './owner-media';
 import type {OwnerOperationsApi} from './owner-operations';
+import type {OwnerPaymentConnectionsReader} from './owner-payment-connections';
 import {FlowError} from './repository';
 import {createOwnerSetupDiscovery,createStyleDiscovery} from './website-discovery';
 
@@ -16,7 +17,7 @@ import {createOwnerSetupDiscovery,createStyleDiscovery} from './website-discover
 export type AssistantAreas={
   settings?:OperatingSettingsApi;inventory?:OwnerInventoryApi;calendar?:OwnerCalendarApi;operations?:OwnerOperationsApi;
   journey?:OwnerJourneyApi;website?:WebsiteApi;notifications?:NotificationPlannerConfigApi;media?:Pick<OwnerMediaApi,'read'|'write'>;
-  appearance?:BookingAppearanceApi;
+  appearance?:BookingAppearanceApi;payments?:{read:OwnerPaymentConnectionsReader};
 };
 /** What the assistant needs besides the owner functions. Made once, because it counts how often an owner looks at websites. */
 export type PortExtras={
@@ -40,7 +41,7 @@ async function looked<T>(work:()=>Promise<T>):Promise<T>{try{return await work()
  * opened or kept here, and two calls never run at once, whatever the caller does.
  */
 export function ownerPort(areas:AssistantAreas,actor:string,tenant:string,extras:PortExtras):Omit<WritePort,'notes'|'snapshot'|'messages'>{
-  const {settings,inventory,calendar,operations,journey,website,notifications,media,appearance}=areas,{pages,switches}=extras,business=tenant.toLowerCase();
+  const {settings,inventory,calendar,operations,journey,website,notifications,media,appearance,payments}=areas,{pages,switches}=extras,business=tenant.toLowerCase();
   let last:Promise<unknown>=Promise.resolve();
   const call=<T extends {tenantId:string}|null>(work:()=>Promise<T>):Promise<T>=>{
     const result=last.then(work).then(value=>{
@@ -97,6 +98,11 @@ export function ownerPort(areas:AssistantAreas,actor:string,tenant:string,extras
     ...(appearance?{appearance:{
       read:()=>call(()=>appearance.read(actor,tenant)),
       write:({revision,design,name,key})=>call(()=>appearance.write(actor,tenant,{revision,design,name,mutationId:key})),
+    }}:{}),
+    ...(payments?{payments:{
+      // The number of an account stays here. Nobody needs it to understand what is missing.
+      read:()=>call(()=>payments.read(actor,tenant)).then(({connections})=>connections.map(({provider,health,onboardingComplete,blockedReason,lastObservedAt})=>
+        ({provider,health,onboardingComplete,blockedReason,lastObservedAt}))),
     }}:{}),
     ...(notifications?{notifications:{
       read:()=>call(()=>notifications.read(actor,tenant)),
