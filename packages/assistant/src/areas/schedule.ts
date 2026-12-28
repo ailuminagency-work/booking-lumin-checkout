@@ -751,7 +751,11 @@ function daysAhead(calendar:OwnerCalendar,services:readonly InventoryService[],o
 async function reasonsOn(port:CalendarPort,calendar:OwnerCalendar,service:InventoryService,date:string,
   quantity=1,periods=service.rental?.minPeriods??1):Promise<string[]>{
   // While others would fit, a start that is too late for the hours is no reason.
-  const fits=fitting(calendar,service)(date),grid=fits.length?fits:gridOn(calendar,service,date),few=grid.filter((_,index)=>index%Math.ceil(grid.length/8)===0);
+  const at=fitting(calendar,service),fits=at(date),grid=fits.length?fits:gridOn(calendar,service,date),today=weekdayOf(date);
+  // Some days are only open because a trip that has left before is still under way.
+  const leaves=fits.length||!grid.length?[]:usualDays(calendar,[]).filter(day=>at(day).some(start=>start+service.durationMinutes>1440)).map(weekdayOf);
+  if(leaves.length&&!leaves.includes(today))return [quoted(service.name)+' does not start on '+dayName(today)+'s, only on '+joined(dayNames(leaves).map(day=>day+'s'))+'.'];
+  const few=grid.filter((_,index)=>index%Math.ceil(grid.length/8)===0);
   const {timezone}=calendar,obstacle=obstaclesOn(port,calendar,service,date,quantity,periods),reasons=new Map<string,string>();
   let skipped='';
   for(const minute of few.length?few:[720]){

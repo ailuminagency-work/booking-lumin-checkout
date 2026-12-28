@@ -360,8 +360,8 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | E Widget | `besidePages`, `comfort` | PASS |
 | F Journey | `arrangeForm` | PASS |
 | G Booking Form V5 | `handoff` | PASS |
-| H Whole life of a booking | — | NOT STARTED |
-| I Travel | — | NOT STARTED |
+| H Whole life of a booking | `lifecycle` | PASS |
+| I Travel | `travel` | PASS |
 | J Security | — | NOT STARTED |
 | K Recovery | — | NOT STARTED |
 | L Hosted AI | — | BLOCKED: no key, on purpose |
@@ -371,4 +371,6 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
   2. When a trip gets shorter, its hours could allow a start at midnight on the next day. The card now names every new start time.
   3. "3-day island package" was not recognized as "Three-day island package". Numbers written as words now count as numbers.
   4. A boat, crew or tent with a name that is there already was only a warning on the card. Like a service it is now left out, and the assistant hears its id. Cars of one model stay apart by their plates. Numbered ones ("Tent" with a count) say how many are there.
-- **Next exact action:** scenarios I, H, J, K.
+  5. The link "Open Website & installation" on a card led to the editor of the form. It now opens the page with the code (`&view=website`).
+  6. For the days on which a trip is still under way, `check_availability` gave a reason that nobody could use ("This takes until 12:00 AM"). It now says on which days the trip leaves.
+- **Next exact action:** scenarios J and K.

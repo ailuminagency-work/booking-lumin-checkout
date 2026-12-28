@@ -2039,6 +2039,18 @@ describe('check_availability',()=>{
       {date:MONDAY,day:'Monday',starts:['09:00','10:00','11:00','12:00','13:00','14:00','15:00']}]);
     expect(result).toMatchObject({service:'Standard clean',time_zone:'America/New_York',note:'Its booking form is not online, so customers cannot book these times yet.'});
   });
+  it('says on which days a trip leaves, and not that it would take too long on the days it is under way',async()=>{
+    open('TOURS_EXPERIENCES');
+    const service=business.addService({name:'Island package',mode:'SCHEDULED_CAPACITY',capacity:12,durationMinutes:4320,resourceId:business.addUnit({name:'Explorer',kind:'vessel',mode:'pooled',capacity:12})});
+    business.openWeekdays();
+    await done(hours({for:'business',days:Object.fromEntries(Object.keys(EVERY_DAY).map(day=>[day,'00:00-24:00'])),service_ids:[service],departures:['08:00'],departure_days:['friday']}));
+    const {days}=await check(service,{date:'2027-01-07',days:3});
+    expect(days).toEqual([{date:'2027-01-07',day:'Thursday',starts:[],why:['The business or this service is not open then.']},{date:'2027-01-08',day:'Friday',starts:[{at:'08:00',places_left:12}]},
+      {date:'2027-01-09',day:'Saturday',starts:[],why:['"Island package" does not start on Saturdays, only on Fridays.']}]);
+    // When something is in the way on the day it leaves, that is the reason.
+    await done(close({what:'units',unit_ids:[business.state.inventory.resources[0]!.id],from:'2027-01-10',label:'New sails'}));
+    expect((await check(service,{date:'2027-01-08'})).days[0]).toMatchObject({starts:[],why:[expect.stringContaining('New sails')]});
+  });
   it('names what is really in the way of a whole day, and not that a visit would end too late',async()=>{
     const service=running('HOUSEKEEPING');
     await done(close({what:'business',from:MONDAY,label:'Stocktaking'}));

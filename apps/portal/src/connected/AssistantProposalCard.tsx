@@ -38,8 +38,9 @@ function destination(type: Exclude<AssistantObjectType, "note" | "message">, id:
     case "service": return (!id || screens.inventoryEnabled) && "/services" + suffix;
     case "unit": return screens.inventoryEnabled && "/services/resources" + suffix;
     case "category": return screens.inventoryEnabled && "/services/categories";
-    case "booking_form":
-    case "website": return screens.journeyEnabled && "/booking-journey" + (id ? "?service=" + encodeURIComponent(id) : "");
+    case "booking_form": return screens.journeyEnabled && "/booking-journey" + (id ? "?service=" + encodeURIComponent(id) : "");
+    // The code for the website is there, and not in the editor of the form.
+    case "website": return screens.journeyEnabled && "/booking-journey" + (id ? "?service=" + encodeURIComponent(id) + "&view=website" : "");
     case "form_look": return "/embed";
     // The fallback availability checker cannot display configured schedules or closures.
     case "schedule":

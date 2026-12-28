@@ -184,7 +184,7 @@ it("shows every result and the two distinct service-specific installation links"
   expect(next.getAllByRole("link")).toHaveLength(2);
   for (const step of receipt.nextSteps) {
     const item = next.getByText(step.text).closest("li")!;
-    expect(within(item).getByRole("link")).toHaveAttribute("href", "/booking-journey?service=" + step.id);
+    expect(within(item).getByRole("link")).toHaveAttribute("href", "/booking-journey?service=" + step.id + "&view=website");
   }
 });
 
@@ -195,6 +195,7 @@ it("opens Portal objects and local Notes and Sent messages from receipts", async
     booking: "/bookings/" + id, lead: "/leads/" + id, service: "/services/" + id, unit: "/services/resources/" + id,
     category: "/services/categories", location: "/settings/locations", schedule: "/settings/availability", block: "/settings/availability",
     business: "/settings/business", automatic_messages: "/settings/notifications", form_look: "/embed", booking_form: "/booking-journey?service=" + id,
+    website: "/booking-journey?service=" + id + "&view=website",
   };
   const types: AssistantObjectType[] = [...Object.keys(routes) as Array<keyof typeof routes>, "message", "note"];
   const objects = types.map(type => ({ type, id, name: "Fixture " + type }));
@@ -241,7 +242,7 @@ it("keeps fallback screens and local panels while gating each optional connected
   expect(links()).toEqual([...scheduling, "/leads/" + id]);
   rerender(show({ ...calendar, journeyEnabled: true }));
   const journey = "/booking-journey?service=" + id;
-  expect(links()).toEqual([...scheduling, journey, journey, journey + "&view=arrange", "/embed?service=" + id]);
+  expect(links()).toEqual([...scheduling, journey, journey + "&view=website", journey + "&view=arrange", "/embed?service=" + id]);
 });
 
 it("leads from an approved form to its journey and to its look with the same service ID, without sending the transcript", async () => {

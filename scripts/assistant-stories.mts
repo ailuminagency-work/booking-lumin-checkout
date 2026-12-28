@@ -116,5 +116,112 @@ People have to book at least 4 hours ahead and not more than 90 days.`;
     pass('It is all there again in another browser. The same description once more adds nothing: the assistant hears what is there already, also when it is spelled differently');
     await later.context().close();
   }
-  return {wholeSetup};
+
+  /** Scenario I: trips of several days, a boat that is shared by seats, one that a single group takes, dates of a package, and the last free seats. */
+  async function travel(){
+    const owner=await work.signUp('TOURS_EXPERIENCES','Blue Lagoon Trips'),page=await open(owner),rules={notice:'2 hours',book_ahead_days:120};
+    await carryOut(page,owner,'Our Explorer takes 16 guests to the islands for three days, every Friday at 8 for the next four weeks, 1,200 dollars each. With our small Swift one family has two nights alone from Saturday at 9, for 2,400 dollars, or a sunset sail every day at 5, for 300.',[
+      ['propose_location',{name:'Lagoon dock',address:'7 Reef Road',type:'departure'},'dock'],
+      ['propose_new_units',{units:[{name:'Explorer',type:'boat',shared:true,capacity:16,location_id:'ref:dock'},{name:'Swift',type:'boat',shared:false,location_id:'ref:dock'}]},'boats'],
+      ['propose_new_services',{services:[{name:'Three-day islands',kind:'shared_tour',price:'1200',duration_minutes:4320,guest_limit:16,unit_id:'ref:boats',location_id:'ref:dock'},
+        {name:'Two nights alone',kind:'private_tour',price:'2400',duration_minutes:2880,guest_limit:6,unit_id:'ref:boats.2',location_id:'ref:dock'},
+        {name:'Private sunset',kind:'private_tour',price:'300',duration_minutes:120,guest_limit:6,unit_id:'ref:boats.2',location_id:'ref:dock'}]},'trips'],
+      ['propose_hours',{for:'business',days:daily('00:00-24:00')}],['propose_hours',{for:'services',service_ids:['ref:trips'],departures:['08:00'],departure_days:['friday'],...rules}],
+      ['propose_hours',{for:'services',service_ids:['ref:trips.2'],departures:['09:00'],departure_days:['saturday'],...rules}],['propose_hours',{for:'services',service_ids:['ref:trips.3'],departures:['17:00'],...rules}],
+      ['propose_package_dates',{service_id:'ref:trips',dates:{first_day:friday(),last_day:friday(24)}}],['propose_booking_form',{service_ids:['ref:trips','ref:trips.2','ref:trips.3'],publish:true}],
+      ['propose_website',{service_ids:['ref:trips','ref:trips.2','ref:trips.3'],address:'https://blue-lagoon.example'}]]);
+    const {services,resources}=await stock(owner),id=(name:string)=>services.find(item=>item.name===name)!.id,[islands,alone,sunset]=['Three-day islands','Two nights alone','Private sunset'].map(id) as [string,string,string],explorer=resources.find(item=>item.name==='Explorer')!.id;
+    const local=(time:string)=>new Date(Date.parse(time)-4*3600000).toISOString().slice(0,16);
+    /** Somebody new on the website asks for one day, and can book what is offered. */
+    const guest=async(service:string,date:string,guests:number)=>{
+      const send=await work.visitor(owner,service),answers={date,guests},{options}=await send({action:'availability',answers});
+      return {starts:options.map(option=>[local(option.start),local(option.end),option.resourceName,option.remaining] as const),async book(name:string){
+        const {quote}=await send({action:'quote',answers,option:options[0],idempotencyKey:randomUUID()}),go=(action:string,more={})=>send({action,quoteId:quote!.id,idempotencyKey:randomUUID(),...more});
+        await go('hold');await go('customer',{customer:{name,email:name.toLowerCase().replace(' ','.')+'@guest.example',phone:'+13055550142'}});
+        const paid=await go('pay');
+        assert.equal(paid.phase,'CONFIRMED');
+        return {reference:paid.reference!,total:quote!.total};
+      }};
+    };
+    const month=async(service:string)=>{const found:(readonly unknown[])[]=[];for(let n=-2;n<33;n++)found.push(...(await guest(service,friday(n),1)).starts);return found;};
+    assert.deepEqual(await month(islands),[0,7,14,21].map(n=>[friday(n)+'T08:00',friday(n+3)+'T08:00','Explorer',16]));
+    assert.deepEqual(await month(alone),[1,8,15,22,29].map(n=>[friday(n)+'T09:00',friday(n+2)+'T09:00','Swift',1]));
+    assert.deepEqual((await month(sunset)).map(([start])=>start),Array.from({length:35},(_,n)=>friday(n-2)+'T17:00'));
+    pass('Customers get the three-day trip only on the Fridays between the package dates, the private nights only on Saturdays, each with its true end');
+
+    const free=async(service:string,date:string,guests=1)=>(await guest(service,date,guests)).starts.map(([,,,left])=>left);
+    const party=await (await guest(islands,friday(),10)).book('Maria Lopez');
+    assert.equal(party.total,10*120000);
+    assert.deepEqual([await free(islands,friday(),7),await free(islands,friday(),6)],[[],[6]]);
+    const family=await (await guest(islands,friday(),6)).book('Tom Baker');
+    assert.deepEqual([await free(islands,friday()),await free(islands,friday(7),16)],[[],[16]]);
+    for(const [service,guests] of [[islands,17],[alone,7]] as const)await assert.rejects(guest(service,friday(service===islands?7:8),guests),{code:'INVALID_CONFIGURATION'},'more than the guest limit');
+    pass('Ten of sixteen places are sold: seven more do not fit, six do, and then the trip is full. The next Friday is untouched');
+
+    // The Swift is away from Saturday at nine to Monday at nine, for whatever it is used.
+    const couple=await (await guest(alone,friday(1),2)).book('Ana Vega');
+    assert.deepEqual(await Promise.all([free(alone,friday(1)),free(sunset,friday(1)),free(sunset,friday(2)),free(sunset,friday(0)),free(sunset,friday(3))]),[[],[],[],[1],[1]]);
+    await (await guest(sunset,friday(9),2)).book('Leo Frank');
+    assert.deepEqual([await free(alone,friday(8)),await free(alone,friday(15))],[[],[1]]);
+    pass('A boat for one group is taken as long as its trip lasts, nights and other services included, and free again afterwards');
+
+    const root=await openPanel(page);
+    let count=0;
+    /** One question, what the assistant looks up or prepares for it, and what it hears back. */
+    const through=async(words:string,calls:readonly Call[])=>{
+      const {heard,then}=listen(),says='Answer '+ ++count+'.';
+      work.script.push(then(several(calls)),then(say(says)));
+      await ask(root,words,'act',owner);
+      await root.getByText(says).waitFor();await answered(root);
+      return (JSON.parse(heard[1]!).content as {is_error?:boolean;content:string}[]).map(item=>({refused:!!item.is_error,...JSON.parse(item.content)}));
+    };
+    const looked=await through('Is there still room on the island trips, and is a sunset sail possible on that Sunday?',[['check_availability',{service_id:islands,date:friday(),time:'08:00'}],['check_availability',{service_id:islands,date:friday(6),days:3,guests:16}],
+      ['check_availability',{service_id:sunset,date:friday(2),time:'17:00'}],['check_availability',{service_id:islands,date:friday(28),time:'08:00'}]]);
+    assert.deepEqual([looked[0].start,looked[0].end,looked[0].free,looked[0].why],[friday()+'T08:00',friday(3)+'T08:00',false,'No places are left.']);
+    assert.deepEqual(looked[1].days.map((item:any)=>[item.date,item.starts,item.why]),[[friday(6),[],['"Three-day islands" is not available on Thursdays.']],[friday(7),[{at:'08:00',places_left:16}],undefined],
+      [friday(8),[],['"Three-day islands" does not start on Saturdays, only on Fridays.']]]);
+    assert.deepEqual([looked[2].free,looked[2].why],[false,'All boats are busy then: 1 of 1.']);
+    assert.match(looked[3].why,/^"Three-day islands" can only be booked for .* to .*\. The whole trip has to fit between these dates\.$/);
+    pass('The assistant counts like the booking page: free places, a full trip, a boat that is away, and the dates of the package, each with its reason');
+
+    // What would leave booked guests ashore is not even prepared, and names them.
+    const refused=await through('The Explorer goes to the workshop on that Sunday, and the package ends that Saturday',[['propose_closure',{what:'units',unit_ids:[explorer],from:friday(2),kind:'maintenance'}],
+      ['propose_package_dates',{service_id:islands,dates:{first_day:friday(),last_day:friday(1)}}],['propose_package_dates',{service_id:islands,dates:{first_day:friday(7),last_day:friday(24)}}]]);
+    for(const item of refused){
+      assert.ok(item.refused);
+      for(const {reference} of [party,family])assert.ok(item.error.includes(reference),item.error);
+    }
+    // A day trip for the boat that is at sea, first every day and then on the other days only.
+    const reef={name:'Reef day',kind:'shared_tour',price:'90',duration_minutes:240,guest_limit:16,unit_id:explorer,location_id:services[0]!.locationId},both='"Reef day" and "Three-day islands" use the same boat or guide, and some of their trips overlap.';
+    const [,daily10]=await through('The Explorer also makes a reef day every day at 10',[['propose_new_services',{services:[reef]},'reef'],['propose_hours',{for:'services',service_ids:['ref:reef'],departures:['10:00'],...rules},'times']]);
+    assert.ok(daily10.warnings[0].startsWith(both),JSON.stringify(daily10));
+    await root.getByText(both,{exact:false}).last().waitFor();
+    const [quiet]=await through('Only while it is not away, then',[['propose_hours',{for:'services',service_ids:['ref:reef'],departures:['10:00'],departure_days:['tuesday','wednesday','thursday'],...rules},'times'],
+      ['propose_booking_form',{service_ids:['ref:reef'],publish:true}],['propose_website',{service_ids:['ref:reef'],address:'https://blue-lagoon.example'}]]);
+    assert.equal(quiet.warnings,undefined);
+    const done=await root.locator('.assistant-proposal[data-state=applied]').count();
+    await root.getByRole('button',{name:'Approve all'}).click();
+    await applied(root,done+4);await answered(root);
+    const reefId=(await stock(owner)).services.find(item=>item.name==='Reef day')!.id;
+    assert.deepEqual(await Promise.all([0,1,2,3,4,5,6].map(n=>free(reefId,friday(n)))),[[],[],[],[],[16],[16],[16]]);
+    pass('It warns when a day trip needs the boat that is away, and refuses a repair or other package dates in the middle of a booked trip');
+
+    // One party goes a week later. Its places are free on the old trip and taken on the new one.
+    const [times]=await through('Tom Baker would like to go one week later',[['find_new_times',{booking:family.reference,dates:[friday(7),friday(8)]}],['propose_booking_action',{booking:family.reference,action:'move',new_start:friday(7)+'T08:00'}]]);
+    assert.deepEqual(times.days.flatMap((item:any)=>item.times??[]),[friday(7)+'T08:00']);
+    await root.getByRole('button',{name:'Approve',exact:true}).click();
+    const sure=root.getByRole('button',{name:'Confirm approval'});
+    if(await sure.isVisible().catch(()=>false))await sure.click();
+    await applied(root,done+5);await answered(root);
+    assert.deepEqual([await free(islands,friday()),await free(islands,friday(7))],[[6],[10]]);
+    const {rows}=await work.pool.query("select b.reference,(b.slot_start at time zone 'America/Aruba')::text as start,(b.slot_end at time zone 'America/Aruba')::text as until,a.resource_id,b.state from public.bookings b join lumin.website_allocations a on a.booking_id=b.id where b.tenant_id=$1 and b.reference=any($2) order by b.slot_start",[owner.tenant,[party.reference,family.reference]]);
+    assert.deepEqual(rows,([[party,0],[family,7]] as const).map(([{reference},n])=>({reference,start:friday(n)+' 08:00:00',until:friday(n+3)+' 08:00:00',resource_id:explorer,state:'confirmed'})));
+    const shown=(date:string)=>new Date(date+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+    await page.goto(built.portal+'/bookings');
+    for(const words of ['4 of 4 bookings','Maria Lopez · '+shown(friday())+', 8:00 AM','Tom Baker · '+shown(friday(7))+', 8:00 AM','Ana Vega · '+shown(friday(1))+', 9:00 AM'])await page.getByText(words,{exact:false}).first().waitFor();
+    await page.getByText(couple.reference,{exact:false}).first().waitFor();
+    pass('A booked party moves to the next Friday: its places are free on the old trip and taken on the new one, in the database, for customers and on the Bookings page');
+    await page.context().close();
+  }
+  return {wholeSetup,travel};
 }

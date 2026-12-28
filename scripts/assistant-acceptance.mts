@@ -10,6 +10,7 @@ import {pricePage,rowsOf,wordFile} from './assistant-files.mts';
 import {buildPortal,call,say,serveWorkspace,use,type Owner,type Workspace} from './assistant-harness.mts';
 import {scenarios} from './assistant-scenarios.mts';
 import {stories as longStories} from './assistant-stories.mts';
+import {lifecycle} from './assistant-lifecycle.mts';
 import {withWaveOneDatabase} from './wave1-postgres.mjs';
 
 assert.ok(process.execArgv.some((arg,index,args)=>args[index-1]==='--import'&&resolve(arg)===resolve('apps/api/scripts/deny-external-network.mjs')),'Use network denial guard');
@@ -44,8 +45,8 @@ await withWaveOneDatabase(async(pool,postgres)=>{
   }
   try{
     const tools={work,built,viewports:VIEWPORTS,pass,open,openPanel:(page:any)=>openPanel(page),answered:(root:any)=>answered(root),ask:(root:any,words:string,mode:'act'|'explain',owner:Owner)=>ask(root,words,mode,owner),carryOut};
-    const {edit,comfort}=scenarios(tools),{wholeSetup}=longStories(tools);
-    const stories={setUp,wholeSetup,besidePages,edit,pictures,files,arrangeForm,handoff,comfort,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
+    const {edit,comfort}=scenarios(tools),{wholeSetup,travel}=longStories(tools);
+    const stories={setUp,wholeSetup,besidePages,edit,pictures,files,arrangeForm,handoff,travel,lifecycle:lifecycle(tools),comfort,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
     const tour=await work.signUp('TOURS_EXPERIENCES','Island Tours');
     const panel=(page:any)=>page.getByRole('dialog',{name:'Operator AI'});
     const openPanel=async(page:any)=>{await page.getByRole('button',{name:/^Open Operator AI/}).click();await panel(page).getByRole('textbox',{name:'Question'}).waitFor();return panel(page);};
@@ -259,9 +260,12 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     /** One question that prepares all of this, approved with one button. */
     async function carryOut(page:any,owner:Owner,words:string,calls:[name:string,input:object,ref?:string][]){
       const root=await openPanel(page);
-      work.script.push({content:calls.map(([name,input,ref],index)=>call('call_'+index+'_'+Date.now(),name,{...input,...(ref?{ref}:{})}))},say('It is all prepared.'));
+      let heard:{is_error?:boolean;content:string}[]=[];
+      work.script.push({content:calls.map(([name,input,ref],index)=>call('call_'+index+'_'+Date.now(),name,{...input,...(ref?{ref}:{})}))},
+        async(request:any)=>{heard=request.messages.at(-1).content;return say('It is all prepared.') as any;});
       await ask(root,words,'act',owner);
       await root.getByText('It is all prepared.').waitFor({timeout:30000});
+      assert.deepEqual(heard.filter(item=>item.is_error).map(item=>item.content),[]);
       const button=calls.length>1?root.getByRole('button',{name:'Approve all'}):root.getByRole('button',{name:'Approve',exact:true});
       await button.click();
       await root.locator('.assistant-proposal[data-state=applied]').nth(calls.length-1).waitFor({timeout:30000});

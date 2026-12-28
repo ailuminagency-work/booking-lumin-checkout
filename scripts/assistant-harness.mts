@@ -27,6 +27,7 @@ import {createOwnerBookingDetailReader} from '../apps/api/src/owner-bookings';
 import {createOwnerPaymentConnectionsReader} from '../apps/api/src/owner-payment-connections';
 import {createOwnerSetupApi} from '../apps/api/src/owner-setup';
 import {createFlowRepository,createTenantProfileReader} from '../apps/api/src/repository';
+import {createWebsiteApi} from '../apps/api/src/website-adaptation';
 import {createDetailingFixtureIdentity} from './detailing-owner-portal-fixture.mts';
 import {createFrontendServer} from './serve-frontend.mjs';
 
@@ -43,19 +44,34 @@ async function freePort(){
   await new Promise(done=>probe.close(done));
   return port;
 }
+/** One application as it goes online, with these settings and no others. */
+async function build(app:'portal'|'checkout',dist:string,settings:Record<string,string>){
+  const cwd=resolve('apps',app);
+  assert.ok(!(await readdir(cwd)).some(file=>/^\.env(?:\.local|\.production(?:\.local)?)?$/.test(file)),'Refusing local .env overrides');
+  const env={...Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('VITE_'))),...settings};
+  await promisify(execFile)(process.execPath,[resolve('node_modules/vite/bin/vite.js'),'build','--outDir',dist,'--logLevel','error'],{cwd,env,windowsHide:true});
+}
 /** The addresses are part of the build, so they are chosen before it. The Portal takes only https for its server and its sign-in. */
 export async function buildPortal(){
   const portal='http://127.0.0.1:'+await freePort(),api='https://127.0.0.1:'+await freePort(),identity='https://127.0.0.1:'+await freePort();
-  const report=await mkdtemp(join(tmpdir(),'lumin-assistant-proof-')),dist=join(report,'portal'),cwd=resolve('apps/portal');
-  assert.ok(!(await readdir(cwd)).some(file=>/^\.env(?:\.local|\.production(?:\.local)?)?$/.test(file)),'Refusing local .env overrides');
-  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('VITE_')));
+  const report=await mkdtemp(join(tmpdir(),'lumin-assistant-proof-')),dist=join(report,'portal'),env:Record<string,string>={};
   for(const name of ['OWNER_SETUP','OPERATING_SETTINGS','OWNER_INVENTORY','OWNER_CALENDAR','OWNER_JOURNEY','WEBSITE_ADAPTATION','OWNER_OPERATIONS','OWNER_MEDIA'])env['VITE_'+name+'_STAGING']='true';
   Object.assign(env,{VITE_RUNTIME_ENV:'staging',VITE_RUNTIME_MODE:'supabase',VITE_BASE_PATH:'/',VITE_API_ORIGIN:api,VITE_FLOW_API_URL:api,VITE_CHECKOUT_ORIGIN:CHECKOUT_ORIGIN,
     VITE_SUPABASE_URL:identity,VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_assistant_fixture'});
-  await promisify(execFile)(process.execPath,[resolve('node_modules/vite/bin/vite.js'),'build','--outDir',dist,'--logLevel','error'],{cwd,env,windowsHide:true});
+  await build('portal',dist,env);
   return {report,dist,portal,api,identity};
 }
 export type Built=Awaited<ReturnType<typeof buildPortal>>;
+/** What a website loads for its customers, on an address of this machine. Only this website may load it. */
+export async function serveCheckout(built:Built,website:string){
+  const dist=join(built.report,'checkout');
+  await build('checkout',dist,{VITE_RUNTIME_ENV:'staging',VITE_RUNTIME_MODE:'supabase',VITE_BASE_PATH:'/',VITE_API_ORIGIN:built.api,VITE_FLOW_API_URL:built.api,VITE_CHECKOUT_ORIGIN:CHECKOUT_ORIGIN,
+    VITE_OWNER_JOURNEY_STAGING:'true',VITE_WEBSITE_ADAPTATION_STAGING:'true',VITE_CUSTOMER_RUNTIME_STAGING:'true'});
+  const server:Server=await createFrontendServer('checkout',dist,{embedOrigins:[website]});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  return {origin:'http://127.0.0.1:'+(server.address() as {port:number}).port,close(){server.closeAllConnections();server.close();}};
+}
 
 /** Everything behind the Portal. `script` holds the next answers of the AI: whatever it says goes through the real engine, tools and approval. */
 export async function serveWorkspace(pool:Pool,built:Built){
@@ -86,16 +102,19 @@ export async function serveWorkspace(pool:Pool,built:Built){
   const start=()=>composeAssistant(flags,{connectionString:`postgres://${user}:${encodeURIComponent(password)}@127.0.0.1:${port}/${database}`,ownerOrigins:[built.portal],
     customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds,serving:()=>true,log:event=>reports.push(event),model})!;
   let runtime=start();
+  runtime.start();
   /** Whichever process of the assistant answers now. */
   const service=new Proxy({} as AssistantService,{get:(_,name)=>Reflect.get(runtime.service!,name)});
   const areas=ownerAreas(flags,pool,{customerOrigins:[CHECKOUT_ORIGIN],testBookingSiteIds:siteIds}),business=createBusinessApi(pool),setup=createOwnerSetupApi(pool);
-  const booking=createRuntimeApi(pool,CHECKOUT_ORIGIN,{siteIds});
+  /** The server takes test bookings from the websites it was started with. Here it learns of a new one at once. */
+  const booking={execute:(origin:string,input:unknown)=>createRuntimeApi(pool,CHECKOUT_ORIGIN,{siteIds}).execute(origin,input)};
+  const website=new Proxy({} as ReturnType<typeof createWebsiteApi>,{get:(_,name)=>Reflect.get(createWebsiteApi(pool,CHECKOUT_ORIGIN,{testBookingSiteIds:siteIds}),name)});
   // Several browsers at once ask from one address. For the limits of the server a minute is over after two seconds.
   const begun=Date.now();
   const api=createFlowHttpServer({now:()=>begun+(Date.now()-begun)*30,repository:createFlowRepository(pool),authenticateOwner:async(token:string)=>owners.find(owner=>owner.token===token)?.actor??null,
     ownerOrigins:[built.portal],customerOrigins:[CHECKOUT_ORIGIN],businessOnboarding:true,businessCreate:business.create,businessProfile:business.read,ownerSetup:setup,
     ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),tenantProfile:createTenantProfileReader(pool),notificationAuthoring:true,notificationPlannerConfig:areas.notifications!,
-    operatingSettings:areas.settings,ownerInventory:areas.inventory,ownerCalendar:areas.calendar,ownerJourney:areas.journey,ownerOperations:areas.operations,website:areas.website,
+    operatingSettings:areas.settings,ownerInventory:areas.inventory,ownerCalendar:areas.calendar,ownerJourney:areas.journey,ownerOperations:areas.operations,website,
     ownerMedia:areas.media!,ownerPaymentConnections:createOwnerPaymentConnectionsReader(pool),ownerBookingDetail:createOwnerBookingDetailReader(pool),booking,assistant:service});
   const identities=new Map<string,Server>();
   /** One address for the sign-in of all owners. Each has the fixture of the other browser runs behind it. */
@@ -171,7 +190,7 @@ export async function serveWorkspace(pool:Pool,built:Built){
   }
   return {pool,script,requests,reports,siteIds,model,areas,service,signUp,employ,visitor,
     /** A new version goes online: what is being answered ends as interrupted, and another process goes on. */
-    async restart(){await runtime.stop();runtime=start();},
+    async restart(){await runtime.stop();runtime=start();runtime.start();},
     /** The harness asks faster than any person. */
     rest:(owner:Owner)=>pool.query(`update lumin.assistant_turns set started_at=started_at-interval '2 minutes' where tenant_id=$1`,[owner.tenant]),
     async close(){
