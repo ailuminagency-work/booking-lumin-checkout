@@ -12,8 +12,8 @@ beforeEach(() => sessionStorage.clear());
 const id = (n: number) => "83000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const csv = (count: number) => ["Name,Price,Duration", ...Array.from({ length: count }, (_, n) => `Package number ${n + 1} with everything that is in it,${n + 20},${(n + 1) * 5} min`)].join("\n");
 
-/** An assistant that answers each question as the test says. */
-async function assistantWith(answers: (Partial<AssistantTurn> | Error)[]) {
+/** An assistant that answers each question as the test says. `busy`: the machine stands still for a moment after every question, so the answer is there before the page has been drawn. */
+async function assistantWith(answers: (Partial<AssistantTurn> | Error)[], busy = false) {
   const fixture = createAssistantFixture("new-business", { pace: 0 }), overview: AssistantOverview = await fixture.overview(FIXTURE_TENANT);
   const asked: Parameters<AssistantClient["send"]>[1][] = [], turns: AssistantTurn[] = [];
   const conversation = (conversationId: string) => ({ id: conversationId, title: "Prices", state: "idle" as const, createdAt: overview.now, updatedAt: overview.now, turnCount: turns.length });
@@ -29,7 +29,9 @@ async function assistantWith(answers: (Partial<AssistantTurn> | Error)[]) {
       turns.push(turn);
       const live: LiveTurn = { conversation: conversation(turn.conversationId), turn, proposals: [], link: "live" };
       onChange?.({ ...live, turn: { ...turn, status: "running", finishedAt: null, problem: null, question: false } });
-      await new Promise(done => setTimeout(done, 5));
+      const answered = new Promise(done => setTimeout(done, 5)), until = performance.now() + (busy ? 12 : 0);
+      while (performance.now() < until);
+      await answered;
       onChange?.(live);
       return live;
     } } as AssistantClient;
@@ -83,6 +85,18 @@ it("waits with the next part while the assistant has a question, and sends the s
   expect(texts()).toEqual(["Add these packages\n\n(Part 1 of 2 of my files. The next one follows by itself.)", "One hour each\n\n(Part 1 of 2 of my files. The next one follows by itself.)", "Add these packages\n\n(Part 2 of 2 of my files. This is the last one.)"]);
   expect(files()[1]).toBe(files()[0]);
   expect(files()[2]).not.toBe(files()[0]);
+}, 15000);
+
+it("sends every part once, also on a machine that is busy at that moment", async () => {
+  const { texts, files } = await assistantWith([], true);
+  await choose(new File([csv(160)], "list.csv"));
+  await screen.findByText(/^4 parts\./);
+  press("Add reviewed 4 parts to question");
+  write("Add these");
+  press("Send");
+  expect(await screen.findByText("All 4 parts are read.", undefined, { timeout: 5000 })).toBeVisible();
+  expect(texts()).toEqual([1, 2, 3, 4].map(part => expect.stringContaining(`(Part ${part} of 4 of my files.`)));
+  expect(new Set(files()).size).toBe(4);
 }, 15000);
 
 it("stops at a part that was not read to its end, and reads it again or goes on when the owner says so", async () => {

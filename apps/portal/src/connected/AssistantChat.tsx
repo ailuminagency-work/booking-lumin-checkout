@@ -157,7 +157,9 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
   // One part can need several cards, and only so many may wait.
   const tooMany=waiting>ASSISTANT_LIMITS.waitingProposals-10;
   const goesOn=!!part&&!!material!.go&&ready&&catalogAllowed&&!tooMany&&withFile(material!.words)<=ASSISTANT_LIMITS.message;
-  useEffect(()=>{if(goesOn)ask('next part');},[goesOn]);
+  // What lets a part go, lets it go once. The page can be drawn again before it knows that the part has gone.
+  const gone=useRef<Material>();
+  useEffect(()=>{if(goesOn&&gone.current!==material){gone.current=material;ask('next part');}},[goesOn]);
   const canPrepareCatalog=ready&&catalogAllowed;
   const writable=loaded&&!lost&&!running&&!link&&!full,field=useRef<HTMLTextAreaElement>(null);
   // Just opened beside a page: go on to the question once it can be written, unless the owner is somewhere else by then.

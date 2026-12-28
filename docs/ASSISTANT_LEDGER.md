@@ -185,6 +185,7 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test commands:** `npm test --workspace=@lumin/portal -- document-text catalog-files AssistantFiles ConnectedAssistant`, `npm test --workspace=@lumin/assistant -- reference guide`, `npm test --workspace=@lumin/api -- assistant-demo`, `scripts/assistant-acceptance.mts … files`.
 - **Test results:** offline: assistant 1,481, API 3,220 (all of it), workflow 427, contracts 654, client 57, Portal 2,562 (all of it), all pass, types clean. Simulated: 20 of 20 in a browser. There a PDF printed by the browser, a Word file and a list of 76 rows become services in the database, with a failing provider and a reload in between, and every row is there once. A script stands in for the AI, but it only gets what the browser has read. The run in the browser found that the PDF library sends messages of its own inside a worker, which no offline test could show.
 - **Known limitation:** the check knows English number words and the units of time of seven languages, so it can name something that the file says in another way. How well a real model reads a list is unknown until one is connected (AI-11).
+- **Repaired afterwards (December 28):** the check of `c3be7f6` failed once in a test about parts of a file, and the reason was in the product: on a machine that was busy at that very moment the same part could go out twice, because the page was drawn again before it knew that the part had gone. What lets a part go now lets it go once. The new test stops the machine at that moment, fails every time without the repair, and passes with it.
 - **Git revision:** `0a2355e`.
 - **Next exact action:** AI-03.
 
@@ -340,5 +341,6 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Dependencies:** none. No package was added. axe ran from a folder outside the repository.
 - **Test commands:** `npm test --workspace=@lumin/portal`, `scripts/assistant-acceptance.mts … comfort layouts`.
 - **Test results:** Portal 2,564 of 2,564, types clean. All 28 browser checks of the assistant pass on the built Portal in one minute, on 320, 390, 768, 1440, 2560 and 5120 points. The story `comfort` passed four times in a row.
+- **Git revision:** `8f54a65`.
 - **Known limitations:** measured in Chromium only. Safari and Firefox are NOT TESTED here. Where a browser does not know the soft way to close, the panel is gone at once, which works as before.
 - **Next exact action:** AI-15.
