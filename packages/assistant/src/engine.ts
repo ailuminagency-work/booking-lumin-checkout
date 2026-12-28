@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,withoutPartNotes,type AssistantActivity,type AssistantMode,type AssistantProblemCode} from '@lumin/contracts';
+import {ASSISTANT_CONTROLS,ASSISTANT_LIMITS,ownWords,type AssistantActivity,type AssistantMode,type AssistantProblemCode} from '@lumin/contracts';
 import {replaceIds} from './changes';
 import {closing,fromServer,ReplyText,toolCalls,toolResult,type Block,type StoredMessage,type ToolCall} from './history';
 import type {Kinds} from './kinds';
@@ -176,7 +176,7 @@ export async function runTurn(input:{
       activities,declined,overflow:false};
   }
 
-  const ownerText=withoutPartNotes(input.ownerText);
+  const ownerText=ownWords(input.ownerText);
   let mine:Promise<string[]>|undefined;
   /** Contacts the model may read although those of customers are hidden: the business's own with its addresses, those of our sender, and what the owner typed. */
   const ownContacts=()=>mine??=(async()=>{

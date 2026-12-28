@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {ASSISTANT_RISK,AssistantTurnInput,StartAssistantTurn,assistantReplyBlocks,filePartNote,visibleText,withoutPartNotes,type AssistantReplySpan} from './assistant';
+import {ASSISTANT_RISK,AssistantTurnInput,StartAssistantTurn,assistantReplyBlocks,filePartNote,ownWords,quotedFromFile,visibleText,type AssistantReplySpan} from './assistant';
 
 it('bounds a single catalog reference to an explicit owner question in proposal mode',()=>{
   const request={conversationId:crypto.randomUUID(),turnId:crypto.randomUUID(),mode:'act',
@@ -64,7 +64,11 @@ it('what the page adds about the parts of a file can be told from the words of t
   expect([filePartNote(1,1),filePartNote(3,12),filePartNote(12,12)]).toEqual(['','\n\n(Part 3 of 12 of my files. The next one follows by itself.)','\n\n(Part 12 of 12 of my files. This is the last one.)']);
   // Also after it was sent, where spaces at the end are gone, and between other messages.
   const said=AssistantTurnInput.parse({kind:'message',text:'Add these, 2 hours each'+filePartNote(3,12)}) as {text:string};
-  expect(withoutPartNotes([said.text,'And these'+filePartNote(4,12),'Part 3 of 12 costs $5'].join('\n'))).toBe('Add these, 2 hours each\nAnd these\nPart 3 of 12 costs $5');
+  expect(ownWords([said.text,'And these'+filePartNote(4,12),'Part 3 of 12 costs $5'].join('\n'))).toBe('Add these, 2 hours each\nAnd these\nPart 3 of 12 costs $5');
+  // Lines of a file in a question are not what the owner says, not even one that begins like a quote itself.
+  const asked=AssistantTurnInput.parse({kind:'message',text:'What about these?\n'+quotedFromFile(['Ironing | $75 | 90 min','> Balcony $25','Two\nlines $9'])+'\nThey take an hour'}) as {text:string};
+  expect(asked.text).toBe('What about these?\n> Ironing | $75 | 90 min\n> > Balcony $25\n> Two lines $9\nThey take an hour');
+  expect(ownWords(asked.text+'\nIt is > 5 km')).toBe('What about these?\nThey take an hour\nIt is > 5 km');
 });
 
 it('a high risk is asked about twice, in words that also fit a change that can be undone, such as a phone number',()=>{

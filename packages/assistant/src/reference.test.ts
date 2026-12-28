@@ -67,9 +67,68 @@ describe('what a card says and the file does not',()=>{
     expect(notInReference(hours('9:00 AM - 5:00 PM',rules),input,'Monday 10 to 6','')).toEqual(['Monday 9:00 AM - 5:00 PM of "Opening hours"','Notice before a booking 2 hours of "Opening hours"','Can be booked ahead 60 days of "Opening hours"','Start times every hour of "Opening hours"']);
     expect(notInReference(hours('9:00 AM - 5:00 PM',rules),input,'Monday 9 to 5. Book two hours before, up to 60 days ahead, every hour','')).toEqual([]);
   });
+  it('knows on which day a time is meant, and that a price or a length is none',()=>{
+    const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+    /** The days on which 9 to 5 is not in the text, if all of them are on the card. */
+    const invented=(file:string,owner='')=>notInReference([{target:{type:'schedule' as const,id:null,name:'Opening hours'},changes:DAYS.map(field=>({field,before:null,after:'9:00 AM - 5:00 PM'}))}],
+      {days:Object.fromEntries(DAYS.map(day=>[day.toLowerCase(),'09:00-17:00']))},file,owner).map(line=>line.slice(0,3)).join(' ');
+    const every='Sun Mon Tue Wed Thu Fri Sat',weekend='Sun Sat';
+    for(const file of ['Wash $9\nWax $5','Deep clean | $120 | 3 hours\nWindows | $9 per window','Tent 9 x 5 m $350','Package 9 for 5 people','2 h or 9 days, 5 guests','9 $ and 5 €','Kayak $9-5 off'])expect(invented(file),file).toBe(every);
+    for(const file of ['Mon-Fri 9-5','Monday to Friday: 9am - 5pm','Weekdays 9:00-17:00','Mo-Fr 9-17 Uhr','Montag bis Freitag 9.00 bis 17.00 Uhr','lunes a viernes de 9 a 17 h','Du lundi au vendredi 9h-17h','maandag t/m vrijdag 9 tot 17 uur','segunda a sexta das 9h as 17h','dal lunedi al venerdi 9-17',
+      '9-5 Monday to Friday','Open Mon, Tue, Wed, Thu and Fri from 9 to 5','Monday\nTuesday\nWednesday\nThursday\nFriday\n9:00 AM - 5:00 PM','Mon | 9 | 17\nTue | 9 | 17\nWed | 9 | 17\nThu | 9 | 17\nFri | 9 | 17'])expect(invented(file),file).toBe(weekend);
+    expect(invented('Open Tuesday to Friday 8-6, Saturday 9-5')).toBe('Sun Mon Tue Wed Thu Fri');
+    expect(invented('Sat 10-2, Sun closed, Mon-Fri 9-5')).toBe(weekend);
+    expect(invented('9-5 Mon-Fri; 10-2 Sat')).toBe(weekend);
+    for(const file of ['Open 9 to 5','Opening hours: 9 - 17','Daily from nine to 5pm','We are closed on Sunday.\nTours leave at 9:00 and 17:00','7 days a week 9-5','Every day 9 AM until 5 PM','Horario: de 9 a 17'])expect(invented(file),file).toBe('');
+    // Nobody writes a sentence in the chat only for this.
+    for(const owner of ['9 5','from 9 in the morning until 5 in the evening','9 to 5 every day'])expect(invented('Wash $9',owner),owner).toBe('');
+    expect(invented('Wash $9','weekdays 9 to 5')).toBe(weekend);
+  });
+  it('knows rental lengths in periods, and the tax',()=>{
+    const kayak=(period:string,minimum:number,maximum:number,shortest:string,longest:string)=>[[{target:{type:'service' as const,id:null,name:'Kayak'},changes:[{field:'Name',before:null,after:'Kayak'},{field:'Price',before:null,after:'USD 100.00 per '+period},{field:'Shortest rental',before:null,after:shortest},{field:'Longest rental',before:null,after:longest}]}],
+      {services:[{name:'Kayak',price:'100',rental:{period,minimum,maximum}}]}] satisfies [object[],object];
+    for(const [period,minimum,maximum,shortest,longest] of [['day',3,14,'3 days','14 days'],['week',2,8,'14 days','56 days'],['4 hours',2,6,'8 hours','1 day'],['30 minutes',4,10,'2 hours','5 hours']] as const){
+      const made=kayak(period,minimum,maximum,shortest,longest);
+      expect(notInReference(...made,'Kayak | $100 per '+period,'Add it'),period).toEqual(['Shortest rental '+shortest+' of "Kayak"','Longest rental '+longest+' of "Kayak"']);
+      expect(notInReference(...made,'Kayak | $100 per '+period+' | min. '+minimum+' | max. '+maximum,'Add it'),period).toEqual([]);
+      expect(notInReference(...made,'Kayak | $100 per '+period,'At least '+minimum+', at most '+maximum),period).toEqual([]);
+    }
+    expect(notInReference(...kayak('week',2,4,'14 days','28 days'),'Kayak $100 a week, from two weeks up to 28 days','')).toEqual([]);
+    // One period is what the price is for.
+    expect(notInReference(...kayak('week',1,4,'7 days','28 days'),'Kayak $100 a week','')).toEqual(['Longest rental 28 days of "Kayak"']);
+    const taxed=(file:string,owner='')=>notInReference([{target:{type:'service',id:null,name:'Wash'},changes:[{field:'Tax added on top',before:null,after:'7%'}]}],{services:[{name:'Wash',price:'9',tax_percent:'7'}]},file,owner);
+    expect(taxed('Wash $9, 7 cars a day')).toEqual(['Tax added on top 7% of "Wash"']);
+    for(const file of ['Wash $9\nAll prices plus 7% tax','Wash $9 (+7 % MwSt)','Wash $9\nSales tax: 7'])expect(taxed(file),file).toEqual([]);
+    expect(taxed('Wash $9','add 7 tax')).toEqual([]);
+  });
   it('is quick, whatever is in the file',()=>{
     const started=performance.now();
-    for(const file of ['1 '.repeat(2000),'1,111'.repeat(800),'9-'.repeat(2000),'a'.repeat(4000),'1.1.1.'.repeat(600),'(('.repeat(2000)])missing(file,file,...Array.from({length:10},(_,n)=>service('Package '+n,'9',30)));
-    expect(performance.now()-started).toBeLessThan(3000);
+    for(const file of ['1 '.repeat(2000),'1,111'.repeat(800),'9-'.repeat(2000),'a'.repeat(4000),'1.1.1.'.repeat(600),'(('.repeat(2000),'9 to '.repeat(900),'mon-'.repeat(1000),'1/2 '.repeat(1000),'half a '.repeat(600),'"a",'.repeat(900),'hour and '.repeat(450),'a\n'.repeat(2000)])
+      missing(file,file,...Array.from({length:10},(_,n)=>service('Package '+n,'9',30)));
+    expect(performance.now()-started).toBeLessThan(4000);
+  });
+  it('is told apart by the number or letter in a name',()=>{
+    const swapped=(file:string,one:[string,string,number],two:[string,string,number],alone=true)=>{
+      const [a,b]=[service(...one),service(...two)],[c,d]=[service(one[0],two[1],two[2]),service(two[0],one[1],one[2])];
+      expect(missing(file,'',a,b),file).toEqual([]);
+      const found=missing(file,'',c,d).join();
+      for(const name of [one[0],two[0]])expect(found,file).toContain('"'+name+'"');
+      // Also when only one of them is on the card.
+      if(alone)expect(missing(file,'',c).join(),file).toContain('"'+one[0]+'"');
+    };
+    swapped('1 bedroom | $90 | 2 h\n2 bedroom | $120 | 3 h\n3 bedroom | $180 | 4 h',['2 bedroom','120',180],['3 bedroom','180',240]);
+    swapped('2 bedroom clean - $120 - 2 h\n3 bedroom clean - $180 - 3 h',['2 bedroom clean','120',120],['3 bedroom clean','180',180]);
+    swapped('1/4 truckload | $180 | 1 hour\n1/2 truckload | $300 | 2 hours\nFull truckload | $550 | 3 hours',['1/4 truckload','180',60],['1/2 truckload','300',120]);
+    swapped('¼ load $180, 1 hour\n½ load $300, 2 hours',['1/4 load','180',60],['1/2 load','300',120]);
+    swapped('Plan A: $20 for 30 min\nPlan B: $35 for 45 min',['Plan A','20',30],['Plan B','35',45]);
+    swapped('Tent 20 x 20 | $350 | 60 min\nTent 20 x 40 | $595 | 90 min',['Tent 20x20','350',60],['Tent 20x40','595',90]);
+    swapped('Standard home clean | $120 | 2 h\nDeep home clean | $220 | 4 h',['Standard home clean','120',120],['Deep home clean','220',240]);
+    // Nobody can say that a paragraph is about something else when only one of the two is known.
+    swapped('Sunset sail\nA relaxing trip along the coast.\nDrinks are included.\nPrice: $75\nDuration: 3 hours\n\nPrivate charter\nThe whole boat for you.\nDrinks are included.\nPrice: $600\nDuration: 4 hours',['Sunset sail','75',180],['Private charter','600',240],false);
+    // The numbers that the server gives to several of one kind are in no file.
+    const kayak=(n:number)=>({target:{type:'unit' as const,id:null,name:'Kayak '+n},changes:[{field:'Name',before:null,after:'Kayak '+n}]});
+    expect(notInReference([kayak(1),kayak(2),kayak(3)],{units:[{name:'Kayak',count:3}]},'3 kayaks, $15 per hour','')).toEqual([]);
+    // A sentence about all of them stays one, also right below the last.
+    expect(missing('Cars $20\nVans $30\nAll of them take 45 minutes','',service('Cars','20',45),service('Vans','30',45))).toEqual([]);
   });
 });

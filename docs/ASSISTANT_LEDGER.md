@@ -420,14 +420,14 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | A6 | medium | `schedule.ts` `clockNights` | When the clocks go back a late trip can also be booked at midnight of the next day, unsaid. The notes stop after five services | Repaired: said for all services in one sentence, with the hours that put it right |
 | A7 | medium | `propose_package_dates` | Taking package dates away makes two trips on one boat overlap, unsaid | Repaired: that card warns of overlaps that are new |
 | A8 | low | `schedule.ts` `overlapping` | A season that is over, or seasons that share one day, are still said to overlap | Repaired: only real dates on which both are sold are compared |
-| B1 | medium | `reference.ts` | Durations and guests in words of other languages are called made up | OPEN |
-| B2 | medium | `business.ts` `bookingsStep` | A form that only takes quote requests waits for support, a price or an address as if it took bookings | OPEN |
-| B3 | medium | `reference.ts` `withCells` | A cell that begins with a space, or a single inch mark, switches the reading of CSV rows off | OPEN |
-| B4 | medium | `reference.ts` | Swapped values of names that differ by one digit ("2 bedroom", "3 bedroom") are not noticed | OPEN |
-| B5 | medium | `reference.ts` | Made-up opening hours and rental lengths are confirmed by any small number | OPEN |
-| B6 | medium | `catalog.ts` `propose_new_units` | The same unit at two places is refused as a double | OPEN |
-| B7 | low | `AssistantFiles.tsx` | Lines of a file that the page puts into the question count as words of the owner | OPEN |
-| B8 | low | `business.ts` | The checklist reads every enabled form each time | OPEN |
+| B1 | medium | `reference.ts` | Durations and guests in words of other languages are called made up | Repaired: `numbers.ts` reads numbers, halves and quarters in words in seven languages |
+| B2 | medium | `business.ts` `bookingsStep` | A form that only takes quote requests waits for support, a price or an address as if it took bookings | Repaired: such a form is found among all published ones and never waits for support or a price |
+| B3 | medium | `reference.ts` `withCells` | A cell that begins with a space, or a single inch mark, switches the reading of CSV rows off | Repaired: a comma before a space is text, and a quote only opens at the start of a cell |
+| B4 | medium | `reference.ts` | Swapped values of names that differ by one digit ("2 bedroom", "3 bedroom") are not noticed | Repaired: the number or letter in a name has to stand in the line, and a line belongs to the name it says in full |
+| B5 | medium | `reference.ts` | Made-up opening hours and rental lengths are confirmed by any small number | Repaired: times are read by weekday, and never from prices, lengths or numbers of people. Rental lengths are compared in periods, the tax as well |
+| B6 | medium | `catalog.ts` `propose_new_units` | The same unit at two places is refused as a double | Repaired: only a double when place and category are the same or not named |
+| B7 | low | `AssistantFiles.tsx` | Lines of a file that the page puts into the question count as words of the owner | Repaired: such lines are quoted, and quoted lines are not the owner's words |
+| B8 | low | `business.ts` | The checklist reads every enabled form each time | Repaired: each published version is opened once in its life |
 | C1 | high | `catalog-files.ts` | Left-out rows are not named when names differ by one letter or digit, share their words, are Chinese or Hindi, or stand in a heading | OPEN |
 | C2 | high | `AssistantChat.tsx` | Corrected words go with one part, all later parts go with the old ones | OPEN |
 | C3 | medium | `AssistantChat.tsx` | A part that is read while the page is reloaded is sent again | OPEN |
@@ -444,5 +444,6 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | D6 | low | this ledger | AI-05 does not say why file contents are not reused | OPEN |
 | D7 | low | this ledger | AI-11 counts 41 tools instead of 45 | OPEN |
 
-- **A1 to A8** have 18 new tests that failed before. A random test of the reviewers (450 approved changes in seven time zones, each compared with the start times of the server) then found six more gaps of the same sort: a last start lost because the next day closes, a rule that changes without a line on the card, special hours in the way of a new departure, a named service that cannot be booked at all, services and rentals behind the hours of one unit, and 24 start times listed one by one. All are repaired; what it still reports is on the card in other words, or is one hour a year when the clocks change.
+- **A1 to A8** have 12 new tests that failed before. A random test of the reviewers (450 approved changes in seven time zones, each compared with the start times of the server) then found six more gaps of the same sort: a last start lost because the next day closes, a rule that changes without a line on the card, special hours in the way of a new departure, a named service that cannot be booked at all, services and rentals behind the hours of one unit, and 24 start times listed one by one. All are repaired, with 7 more tests; what it still reports is on the card in other words, or is one hour a year when the clocks change.
+- **B1 to B8:** 48 price lists in eight languages are a test now (`reference-lists.test.ts`). None of their 268 right values is called made up, neither from a file nor from the chat, and of 1,600 wrong ones 17 go unnoticed, all in rows with several bare numbers. Measured with the lists of the reviewers: false alarms 39 before and 4 now, all four of them right to ask; unnoticed 65 before and 21 now; invented opening hours 6 of 60 unnoticed before and none now. The checklist of a business with 60 published forms takes 0.3 instead of 2.7 seconds from the second time on.
 - **Next exact action:** repair the rest in this order, each with a test that fails before, then the final checks and the report.

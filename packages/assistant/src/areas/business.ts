@@ -242,6 +242,7 @@ function step(key:AssistantSetupStep['key'],label:string,done:string,issues:read
 /**
  * Everything the steps look at. Each part is read once, and no form and no
  * website is opened, because every such read holds up customers who are booking.
+ * Only `bookingsStep` opens the published forms, and each version a single time.
  */
 async function lookAt(view:BusinessView){
   const settings=view.has('settings')?await view.settings():null,chosen=settings?.businessType!==null;
@@ -440,12 +441,15 @@ function neverBooked({type,answers}:Look):string|null{
  * first: what can never work, what is unfinished, what only support can do.
  */
 async function bookingsStep(look:Look,view:BusinessView,steps:readonly CheckedStep[],connections:SiteConnections):Promise<CheckedStep>{
-  const {type,answers,offered,untimed,stuck,squeezed,live,site,origins}=look,key='taking_bookings',label='Taking bookings';
+  const {type,answers,offered,untimed,stuck,squeezed,published,live,site,origins}=look,key='taking_bookings',label='Taking bookings';
   if(!look.chosen||!type)return step(key,label,'',part(look,false,[]));
   const never=neverBooked(look),refusal=(mode:InventoryServiceMode)=>answers&&checkoutRefusal(type,mode,answers);
   if(never)return step(key,label,'',[{...unavailable('No. '+never+' '+WAY_OUT),services:offered}]);
 
-  const refused=offered.filter(service=>refusal(service.mode)),free=offered.filter(costsNothing),installed=live.filter(service=>site(service)?.fits);
+  // A form that only takes quote requests takes no bookings, whatever is enabled and whatever its service costs.
+  const asking:InventoryService[]=[];
+  for(const service of published)if(await onlyRequests(view,service.id))asking.push(service);
+  const refused=offered.filter(service=>refusal(service.mode)),free=offered.filter(service=>costsNothing(service)&&!asking.includes(service)),installed=live.filter(service=>site(service)?.fits);
   const complete=installed.filter(service=>site(service)!.lastLoadedAt&&![refused,free,stuck,squeezed].some(list=>list.includes(service)));
   // One service that is past a step is enough. Contact details, confirmations and the address of a shop stop nobody from booking.
   const past:Partial<Record<AssistantSetupStep['key'],boolean>>={locations:type==='AUTO_DETAILING'||offered.length>0,services:offered.length>0,
@@ -460,17 +464,15 @@ async function bookingsStep(look:Look,view:BusinessView,steps:readonly CheckedSt
     ...about(free,'todo',(names,many)=>names+(many?' have':' has')+' a price of zero, and a booking without anything to pay is refused.'),
     ...origins(offered).filter(origin=>connections.originEnabled(origin)===false).flatMap(origin=>
       about(offered.filter(service=>origins([service]).includes(origin)),'todo',()=>needsSupport(origin,false))),
-    ...about(installed.filter(service=>connections.siteEnabled(site(service)!.id)===false),'todo',
+    ...about(installed.filter(service=>!asking.includes(service)&&connections.siteEnabled(site(service)!.id)===false),'todo',
       names=>'Booking Lumin support has to enable the form of '+names+' for bookings.'),
   ];
-  const working=complete.filter(service=>connections.siteEnabled(site(service)!.id)&&connections.originEnabled(site(service)!.origin)!==false),asking:InventoryService[]=[];
-  for(const service of working)if(await onlyRequests(view,service.id))asking.push(service);
-  const tested=working.filter(service=>!asking.includes(service)),real='Real bookings and payments are not possible yet.';
+  const tested=complete.filter(service=>!asking.includes(service)&&connections.siteEnabled(site(service)!.id)&&connections.originEnabled(site(service)!.origin)!==false),real='Real bookings and payments are not possible yet.';
   const requests=asking.length?(asking.length>1?'The forms of '+named(asking)+' only take':'The form of '+named(asking)+' only takes')+' quote requests, so nobody can book there.':'';
   // Publishing has no other result yet: the `runtimeScope` of a form can only be `preview_only`.
   const last=tested.length?['Only test bookings with simulated payments work today, on '+joined(origins(tested))+'.',real,requests].filter(Boolean).join(' ')
-    :requests?(obstacles.length?'':'Not yet. ')+requests+' '+real
-    :(obstacles.length?'Even then, ':'Not yet. Your side is ready, but ')+'Booking Lumin only shows a preview of the form today, without real bookings or payments.';
+    :published.length&&published.length===asking.length?(obstacles.length?'':'Not yet. ')+requests+' '+real
+    :[(obstacles.length?'Even then, ':'Not yet. Your side is ready, but ')+'Booking Lumin only shows a preview of the form today, without real bookings or payments.',requests].filter(Boolean).join(' ');
   return step(key,label,'',[...obstacles.map((issue,index)=>index?issue:{...issue,text:'Not yet. '+issue.text}),unavailable(last)]);
 }
 

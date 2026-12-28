@@ -1,5 +1,5 @@
 import {beforeEach,describe,expect,it} from 'vitest';
-import {filePartNote,type BusinessType,type InventoryResource,type InventoryService,type OperationBooking} from '@lumin/contracts';
+import {filePartNote,quotedFromFile,type BusinessType,type InventoryResource,type InventoryService,type OperationBooking} from '@lumin/contracts';
 import {modelTools} from '../engine';
 import type {AreaModule} from '../kinds';
 import {plannedView,realView} from '../state';
@@ -104,6 +104,10 @@ describe('from nothing to something customers can book',()=>{
     await read([{name:'Ironing',price:'36',duration_minutes:60},{name:'Balcony',price:'12',duration_minutes:180}]);
     expect(card().warnings).toContain('Not found in your file or in what you wrote: Price USD 36.00 of "Ironing"; Price USD 12.00 of "Balcony"; Duration 3 hours of "Balcony". '+
       'The assistant may have assumed it, so check it before you approve.');
+    // Neither are lines of an earlier file that the page has put into a question.
+    await talk.use('propose_new_services',{services:[{name:'Ironing',price:'75',duration_minutes:90}],jobs_at_the_same_time:2,ref:'list'},
+      {reference:{text:file},ownerText:'Add these, two jobs at the same time\nWhat about them?\n'+quotedFromFile(['Window cleaning | $75 | 90 min'])});
+    expect(card().warnings).toContain('Not found in your file or in what you wrote: Price USD 75.00 of "Ironing"; Duration 1 hour 30 minutes of "Ironing". The assistant may have assumed it, so check it before you approve.');
   });
   it('is one tool call for ten services, with everything the owner said on the card',async()=>{
     await propose('propose_new_services',{services:[{...clean,description:'Kitchen,\nbathrooms and floors.',tax_percent:'7.25',extras:[{name:'Inside windows',price:'30'},{name:'Oven',price:'0'}],
@@ -861,6 +865,15 @@ describe('a copy of a service',()=>{
     expect((await propose('propose_new_services',{services:[{name:'Morning tour',copy_of:tour}]})).next)
       .toContain('The hours, package dates, booking rules, form and pictures of "Sunset tour" do not come along');
   });
+  it('or a change of several rentals asks for every price that is missing at once',async()=>{
+    start('EQUIPMENT_RENTAL');
+    const locationId=business.addLocation(),resourceId=business.addUnit({name:'Kayak',kind:'equipment',locationId}),rental=(name:string,price:number)=>business.addService({name,...daily,price,resourceId,locationId});
+    const [drill,saw,lamp]=[rental('Drill rental',4000),rental('Saw rental',3000),rental('Lamp rental',0)];
+    await refused('propose_service_changes',{changes:[{service_id:drill,rental:{period:'week'}},{service_id:lamp,rental:{period:'week'}},{service_id:saw,rental:{period:'week'}}]},
+      /^Something is still missing: "Drill rental" needs price \(for 7 days, because "Drill rental" costs USD 40\.00 for 1 day\); "Saw rental" needs price \(for 7 days, because "Saw rental" costs USD 30\.00 for 1 day\)\. Ask the owner for all of it at once/);
+    // The price can also stand in an entry of its own.
+    await propose('propose_service_changes',{changes:[{service_id:drill,price:'150'},{service_id:drill,rental:{period:'week'}}]});
+  });
   it('of a rental keeps its terms, and takes the place of another unit',async()=>{
     start('EQUIPMENT_RENTAL');
     const [yard,shop]=[business.addLocation('Yard'),business.addLocation('Shop')],drill=business.addUnit({name:'Drill',kind:'equipment',locationId:yard}),saw=business.addUnit({name:'Saw',kind:'equipment',locationId:shop});
@@ -1438,6 +1451,25 @@ describe('new units',()=>{
     await propose('propose_new_units',{units:[{...ladder,turnaround_minutes:15}],ref:'ladder'});
     await propose('propose_new_units',{units:[{name:'Vacuum 2',type:'equipment'}]});
     expect(card().warnings).toEqual([]);
+  });
+  it('can have the same name at another place or in another category, also on one card',async()=>{
+    start('EVENT_RENTAL');
+    const [miami,orlando]=[business.addLocation('Miami'),business.addLocation('Orlando')],tent={name:'Tent',type:'equipment'},where=()=>card().steps.map(({target,changes})=>target.name+' '+changes.find(({field})=>field==='Location')!.after);
+    await propose('propose_new_units',{units:[{...tent,count:3,location_id:miami},{...tent,count:3,location_id:orlando}]});
+    expect(where()).toEqual(['Tent 1 Miami','Tent 2 Miami','Tent 3 Miami','Tent 4 Orlando','Tent 5 Orlando','Tent 6 Orlando']);
+    talk.reject(talk.proposals.length);
+    await propose('propose_new_units',{units:[{...tent,location_id:miami},{...tent,location_id:orlando}]});
+    expect([where(),card().warnings]).toEqual([['Tent Miami','Tent (Orlando) Orlando'],['Two of these are called "Tent".']]);
+    talk.reject(talk.proposals.length);
+    const [small,large]=[business.addCategory('Small tents'),business.addCategory('Large tents')];
+    await propose('propose_new_units',{units:[{...tent,count:2,location_id:miami,category_id:small},{...tent,location_id:miami,category_id:large}]});
+    talk.reject(talk.proposals.length);
+    // The same place twice is one too many, and so is one of which nobody has said that it is somewhere else.
+    for(const units of [[{...tent,count:3,location_id:miami},{...tent,count:2,location_id:miami}],[{...tent,location_id:miami},{...tent,location_id:orlando},{...tent,location_id:miami}],[{...tent,count:2,location_id:miami,category_id:small},{...tent,location_id:miami}]])
+      await refused('propose_new_units',{units},/^"Tent" is in this list twice\. /);
+    // What is there already is asked about, also for another place: it may only have moved.
+    business.addUnit({name:'Tent',kind:'equipment',locationId:miami});
+    await refused('propose_new_units',{units:[{...tent,location_id:orlando}]},/^"Tent" is already there with the id /);
   });
   it('that are numbered say how many are there already, because a list that is sent twice looks the same',async()=>{
     start('EVENT_RENTAL');

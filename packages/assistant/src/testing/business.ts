@@ -22,6 +22,8 @@ import type {BusinessSnapshot,FormLook,MediaLibrary,OutgoingMessage,PaymentAccou
  * the integration tests against the real modules.
  */
 export const uuid=(n:number)=>'b0000000-0000-4000-8000-'+String(n).padStart(12,'0');
+/** No two versions of a form have the same id, in whatever business. What is known about a version stays true. */
+let published=0;
 const fail=(code:string):never=>{throw Object.assign(new Error(code),{code});};
 const CHECKOUT='https://checkout.example.test';
 
@@ -348,7 +350,7 @@ export class PracticeBusiness {
             if(!form.draft||inspectJourney(calendar,form.draft).length||unchanged)fail('CONFLICT');
             const contract=compileJourney(calendar,form.draft!),pickup=contract.steps.find(step=>step.kind==='pickup_location')?.choices[0];
             if(contract.mode==='DATE_RANGE_RESOURCE'?!pickup||input.reviewedPickup?.id!==pickup.id||input.reviewedPickup.name!==pickup.label:!!input.reviewedPickup)fail('CONFLICT');
-            const versionId=this.id();
+            const versionId=uuid(9e11+ ++published);
             next.versions=[{versionId,revision:form.revision+1,publishedAt:this.now,contract,document:form.draft!,binding:this.binding(input.serviceId)},...form.versions];
             next.active=versionId;next.installation??=this.id();
           }else{

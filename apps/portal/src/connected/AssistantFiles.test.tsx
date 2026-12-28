@@ -72,7 +72,7 @@ it("reads a long list part by part with one press, each with the owner's words, 
   // No card came out of it, so a script names every row, whatever the answers said.
   fireEvent.click(screen.getByText("160 lines of it are on no card"));
   press("Ask about these lines");
-  expect(screen.getByRole("textbox", { name: "Question" })).toHaveDisplayValue(/^These lines of my file are on no card\. What about them\?\nPackage number 1 with/);
+  expect(screen.getByRole("textbox", { name: "Question" })).toHaveDisplayValue(/^These lines of my file are on no card\. What about them\?\n> Package number 1 with/);
 }, 15000);
 
 it("waits with the next part while the assistant has a question, and sends the same part with the answer", async () => {

@@ -732,12 +732,17 @@ describe('the setup checklist',()=>{
     expect(steps.map(step=>step.state)).toEqual(Array(9).fill('todo'));
     expect([steps[0]!.detail,steps[3]!.detail]).toEqual(['Choose the kind of business first.','Comes after the kind of business is chosen.']);
   });
-  it('reads every part once and never opens a form or a website',async()=>{
+  it('reads every part once, never opens a website, and opens a published form only the first time',async()=>{
     await finished('VEHICLE_RENTAL');
-    const reads:string[]=[],port=business.port() as unknown as Record<string,{read?:(...input:unknown[])=>Promise<unknown>}>;
-    for(const [part,api] of Object.entries(port)){const {read}=api;if(read)api.read=(...input)=>{reads.push(part);return read(...input);};}
-    await check(port as unknown as ReadPort);
-    expect(reads).toEqual(['settings','calendar','snapshot','notifications']);
+    const look=async()=>{
+      const reads:string[]=[],port=business.port() as unknown as Record<string,{read?:(...input:unknown[])=>Promise<unknown>}>;
+      for(const [part,api] of Object.entries(port)){const {read}=api;if(read)api.read=(...input)=>{reads.push(part);return read(...input);};}
+      await check(port as unknown as ReadPort);
+      return reads;
+    };
+    // Only the form itself says whether it takes bookings at all, and once it is published it never changes.
+    expect(await look()).toEqual(['settings','calendar','snapshot','notifications','journey']);
+    expect(await look()).toEqual(['settings','calendar','snapshot','notifications']);
   });
   it('gives the assistant the services a step is about, and what waits for approval',async()=>{
     start('HOUSEKEEPING');
@@ -875,6 +880,51 @@ describe('can customers book now?',()=>{
     expect(await bookable()).not.toContain('quote');
     business.enabledOrigins=business.enabledSites=null;
     expect(await bookable()).not.toMatch(/support/);
+  });
+  it('not with a form that only takes quote requests, whatever support has enabled and whatever the service costs',async()=>{
+    const id=await finished('HOUSEKEEPING'),only='The form of "Standard clean" only takes quote requests, so nobody can book there. Real bookings and payments are not possible yet.';
+    const again=async(service:string,over:object)=>{await publish(service,undefined,over);business.state.sites[service]!.site!.versionId=business.state.forms[service]!.active!;};
+    await again(id,{inquiryOnly:true});
+    // Nobody knows what is enabled, or the form is not. It would take no bookings either way.
+    business.enabledOrigins=business.enabledSites=null;
+    expect(await bookable()).toBe('Not yet. '+only);
+    business.enabledOrigins=[SITE];
+    business.enabledSites=['another'];
+    expect(await bookable()).toBe('Not yet. '+only);
+    business.enabledOrigins=[];
+    expect(await bookable()).toBe('Not yet. Booking Lumin support has to enable https://sunny.example before a form can load there. Send them exactly this address. '+only);
+    business.enabledOrigins=null;
+    // A service that is only quoted costs nothing, and its form is published with that.
+    business.state.inventory.services[0]!.price=0;
+    await again(id,{inquiryOnly:true});
+    expect(await bookable()).toBe('Not yet. '+only);
+    // Another form that waits for the day on which real bookings are possible.
+    const second=offer({name:'Deep clean'});
+    business.openWeekdays(second);
+    await publish(second,SITE);
+    load(second);
+    business.enabledSites=null;
+    // The first one is offline by now, which does not make it one for bookings.
+    expect((await stepOf('booking_form')).state).toBe('attention');
+    expect(await bookable()).toBe('Not yet. Your side is ready, but '+PREVIEW+' The form of "Standard clean" only takes quote requests, so nobody can book there.');
+  });
+  it('reads a published form only once, because it never changes',async()=>{
+    const first=await finished('HOUSEKEEPING'),read:string[]=[];
+    const look=async()=>{
+      const port=business.port(),journey=port.journey!;
+      read.length=0;
+      return (await setupSteps(realView({...port,journey:{...journey,read:(service:string)=>{read.push(service);return journey.read(service);}}}),port.website!)).at(-1)!.detail;
+    };
+    expect(await look()).not.toContain('quote requests');
+    expect(read).toEqual([first]);
+    await look();
+    expect(read).toEqual([]);
+    // Another version is another form.
+    await publish(first,undefined,{inquiryOnly:true});
+    expect(await look()).toContain('only takes quote requests');
+    expect(read).toEqual([first]);
+    await look();
+    expect(read).toEqual([]);
   });
   it('counts one finished service as enough, and the others stay in their own steps',async()=>{
     await finished('HOUSEKEEPING');

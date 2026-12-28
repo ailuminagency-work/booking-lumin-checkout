@@ -48,8 +48,10 @@ export const ASSISTANT_LIMITS=Object.freeze({
 });
 /** Said to the assistant with the owner's words when files are read in parts, so that it neither waits for the rest nor asks for it. */
 export const filePartNote=(part:number,of:number)=>of<2?'':`\n\n(Part ${part} of ${of} of my files. ${part<of?'The next one follows by itself.':'This is the last one.'})`;
-/** Only what the owner has written. The numbers of the parts are no prices or times that somebody has confirmed. */
-export const withoutPartNotes=(text:string)=>text.replace(/\n\n\(Part \d+ of \d+ of my files\. (?:The next one follows by itself|This is the last one)\.\)/g,'');
+/** Lines of a file that the page puts into the owner's question. They are quoted, so that nobody takes them for the owner's own words. */
+export const quotedFromFile=(lines:readonly string[])=>lines.map(line=>'> '+line.replace(/\s*\n\s*/g,' ')).join('\n');
+/** Only what the owner has written. The numbers of the parts, and those in lines of a file, are no prices or times that somebody has confirmed. */
+export const ownWords=(text:string)=>text.replace(/\n\n\(Part \d+ of \d+ of my files\. (?:The next one follows by itself|This is the last one)\.\)/g,'').replace(/^> .*(?:\n|$)/gm,'');
 
 // ---- Why a request was refused ----------------------------------------------
 

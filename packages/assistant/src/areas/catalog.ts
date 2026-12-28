@@ -18,7 +18,7 @@ import {
   serviceProblem,services,servicesOf,TEAMS,unitsOf,units,UNIT_TYPES,unusable,type Category,type Change,type Service,type Unit,
 } from './catalog-core';
 import {ownContactsOnly} from './contacts';
-import {backOnline} from './forms-core';
+import {backOnline,onlyRequests} from './forms-core';
 import {isTour,timesAfter} from './schedule';
 
 /** The skill for services, prices, extras and questions, for the units they use, and for categories of units. */
@@ -817,13 +817,13 @@ export const catalog:AreaModule={
         const steps:StepDraft[]=[],done:Done<InventoryService>[]=[],consequences:string[]=[],warnings:string[]=[],frozen=new Set<string>();
         const start=await context.planned.inventory();
         // The warnings go back to the provider, which may have refused what customers wrote.
-        const whose=whoseBooking(context);
+        const whose=whoseBooking(context),missing:{name:string;lacks:string[]}[]=[];
         let inventory=start;
         for(const change of input.changes){
           const old=byId(inventory.services,change.service_id,'service'),{patch,...made}=news(context,servicePatch(change,old,inventory),old);
           // With upcoming bookings the period cannot change at all, which is said when the card is made.
-          const lacks=lacksPrice(change,old,inventory.currency);
-          if(lacks.length&&!(await openBookings(context.planned,{serviceId:old.id})).length)askFor([{name:old.name,lacks}]);
+          const lacks=input.changes.some(other=>other.service_id===change.service_id&&other.price!==undefined)?[]:lacksPrice(change,old,inventory.currency);
+          if(lacks.length&&!(await openBookings(context.planned,{serviceId:old.id})).length)missing.push({name:old.name,lacks});
           const {before,after,sets}=made,name=quoted(nameOnCard(inventory,after)),stuck=await frozenBookings(context.planned,before,after);
           if(stuck.length)warnings.push(counted(stuck.length,'upcoming booking')+' of '+quoted(nameOnCard(inventory,before))+
             ' can then no longer be moved to another day, only cancelled: '+namedBookings(stuck,(await context.planned.operations()).timezone,whose)+
@@ -841,7 +841,10 @@ export const catalog:AreaModule={
           done.push(made);
           inventory={...inventory,services:inventory.services.map(item=>item.id===before.id?after:item)};
         }
-        warnings.push(...freeOnes(inventory.services.filter((_,index)=>!costsNothing(start.services[index]!))));
+        askFor(missing);
+        // A form that only takes quote requests has nothing to pay.
+        for(const service of inventory.services.filter((service,index)=>costsNothing(service)&&!costsNothing(start.services[index]!)))
+          if(!await onlyRequests(context.planned,service.id))warnings.push(...freeOnes([service]));
         const relinked=done.filter(({sets,after})=>after.active&&['active','resourceId','categoryId'].some(key=>sets.has(key)));
         warnings.push(...soldTwice(inventory,new Set(relinked.map(({after})=>after.id))));
         // A service that is the only one counts its own bookings, and that is enough.
@@ -883,10 +886,13 @@ export const catalog:AreaModule={
             'whole (shared: false). For a private tour leave out capacity: how many guests it takes is the guest_limit of the service.');
           // The first one has room for jobs, even if it is only one, so that crews with more can join it.
           const shared=work?like?.mode!=='exclusive':item.shared??like?.mode==='pooled',details=vehicleOf(item,kind,name);
+          // Three tents at one place and three at another are six, when both places are named. So are those of two categories.
+          const apart=(place:string|null|undefined,category:string|null|undefined)=>[[place,item.location_id],[category,item.category_id]].some(([one,other])=>one&&other&&one!==other);
           // Cars of one model have their plates. Of anything else a second one with the same name is most likely the same one.
-          const twin=count===1&&stock.resources.find(unit=>fold(unit.name)===fold(name)&&unit.vehicle?.plate===details?.vehicle.plate);
+          const twin=count===1&&stock.resources.find(unit=>fold(unit.name)===fold(name)&&unit.vehicle?.plate===details?.vehicle.plate&&
+            !(steps.some(step=>step.id===unit.id)&&apart(unit.locationId,unit.categoryId)));
           const waits=twin&&context.waiting.find(proposal=>proposal.creates.includes(twin.id)),before=numbersOf(name,current.resources.map(unit=>unit.name)).length;
-          const double=twin?steps.some(step=>step.id===twin.id):input.units.slice(0,input.units.indexOf(item)).some(one=>(count>1||(one.count??1)>1)&&fold(line(one.name))===fold(name));
+          const double=twin?steps.some(step=>step.id===twin.id):input.units.slice(0,input.units.indexOf(item)).some(one=>(count>1||(one.count??1)>1)&&fold(line(one.name))===fold(name)&&!apart(one.location_id,one.category_id));
           if(double)known.add(quoted(name)+' is in this list twice.');
           else if(twin)known.add(quoted(twin.name)+(waits
             ?' already waits in proposal #'+waits.number:' is already there with the id '+twin.id+(twin.active?'':', switched off'))+'.');

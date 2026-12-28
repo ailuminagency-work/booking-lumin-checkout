@@ -1,81 +1,62 @@
 import type {AssistantProposalStep} from '@lumin/contracts';
+import {stem} from './names';
+import {COUNTED,TIMED,all,amounts,counts,digits,durations,numbers,openings,priced,rates,tally,without} from './numbers';
 
 /**
  * What a card says and neither the owner's file nor the owner's own words do. This is a plain comparison without the AI,
  * because the AI must never be the only one who says that it has not made up a price. It is a hint and no verdict: a file
  * can say it in a way that is not known here, and a price can be worked out from others.
  */
-const plain=(text:string)=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
-const wordsOf=(text:string):string[]=>plain(text).match(/[\p{L}\p{N}]{2,}/gu)??[];
 
-/** Numbers that people write as words. */
-export const SPELLED:Record<string,number>={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,fifteen:15,twenty:20,thirty:30,'forty-five':45,sixty:60,ninety:90};
-const digits=(text:string)=>plain(text).replace(/\bhalf an? hour\b/g,'30 min').replace(/\bquarter of an hour\b/g,'15 min').replace(/\ban? (?=(?:hour|day|week)\b)/g,'1 ')
-  .replace(/\bnoon\b/g,'12:00').replace(/\bmidnight\b/g,'0:00').replace(/\b(?:forty-five|[a-z]+)\b/g,word=>String(SPELLED[word]??word));
+/** The words and numbers of a line in their order. "20 x 40" and "1/2" are one each. */
+const tokensOf=(text:string):string[]=>(text.replace(/(\d)\s*['"″′]?\s*[x×]\s*(?=\d)/g,'$1x').match(/\d+(?:[/x]\d+)*|\p{L}+/gu)??[]).map(token=>/\d/.test(token)?token:stem(token));
+const isWord=(token:string)=>[...token].length>1;
+/** What alone tells "Plan A" from "Plan B", or 2 bedrooms from 3. */
+const telling=(name:readonly string[],index:number)=>/\d/.test(name[index]!)||!isWord(name[index]!)&&(index===0||index===name.length-1);
+/** Whether most words of a name are among others. */
+function most(name:readonly string[],words:ReadonlySet<string>):boolean{
+  const main=name.some(isWord)?name.filter(isWord):name;
+  return main.length>0&&main.filter(word=>words.has(word)).length>=main.length*.6;
+}
+const letters=(name:readonly string[])=>name.filter(token=>isWord(token)&&!/\d/.test(token));
+/** Whether the numbers and single letters of a name stand next to the same word as in the name. "2 bedrooms" is not in "3 bedrooms, 2 hours". */
+const beside=(name:readonly string[],line:readonly string[])=>name.every((token,index)=>!telling(name,index)||line.some((other,at)=>other===token&&
+  (name.length<2||[name[index-1],name[index+1]].some(next=>next!==undefined&&[line[at-1],line[at+1]].includes(next)))));
 
-/** Every way to read a number: 1.250 can be more than a thousand or a little more than one. */
-function readings(token:string):number[]{
-  const number=token.replace(/['’\s]/g,''),mark=Math.max(number.lastIndexOf('.'),number.lastIndexOf(','));
-  if(mark<0)return [Number(number)];
-  const whole=number.slice(0,mark).replace(/[.,]/g,''),rest=number.slice(mark+1);
-  return [Number(whole+'.'+rest),...(rest.length===3?[Number(whole+rest)]:[])];
-}
-const value=(token:string)=>readings(token)[0]!;
-const N='(\\d+(?:[.,]\\d+)?)',LARGE=/\d{1,3}(?:['’ .,]\d{3})+(?:[.,]\d{1,2})?/g;
-const all=(text:string,pattern:string)=>[...text.matchAll(new RegExp(pattern,'g'))];
-const numbers=(text:string)=>new Set([...text.match(LARGE)??[],...text.match(/\d+(?:[.,]\d+)?/g)??[]].flatMap(readings));
+/** A line without the numbers that belong to the name, so that "2 bedrooms" does not stand for two hours. */
+const nameless=(name:readonly string[],line:string)=>name.reduce((rest,token,index)=>{
+  if(!/\d/.test(token))return rest;
+  if(/[/x]/.test(token))return rest.replace(new RegExp('(?<![\\d/])'+token.replace(/x/g,'\\s*[\'"″′]?\\s*[x×]\\s*')+'(?![\\d/])','g'),' ');
+  const around=[['(?<![\\d.,])'+token+'(?=[\\s"\'″′-]*',name[index+1],')'],['(?<=',name[index-1],'\\p{L}*[\\s#-]*)'+token+'(?!\\d|[.,]\\d)']] as const;
+  return around.reduce((text,[start,word,end])=>word&&/^\p{L}+$/u.test(word)?text.replace(new RegExp(start+word+end,'gu'),' '):text,rest);
+},line);
 
-const UNITS:readonly [minutes:number,names:string][]=[
-  [1,'(?:m|mins?|minutes?|minuten?|minutos?|minuti)'],[60,'(?:h|hrs?|hours?|std|stunden?|heures?|horas?|or[ae]|uur|uren)'],
-  [1440,'(?:d|days?|tage?|jours?|dias?|giorn[io]|dag|dagen)'],[10080,'(?:weeks?|wochen?|semaines?|semanas?|settiman[ae]|weken)'],
-];
-function durations(text:string):Set<number>{
-  const found=new Set<number>();
-  for(const [size,names] of UNITS)for(const [,first,second] of all(text,N+'(?:\\s*(?:-|–|to|bis|a)\\s*'+N+')?\\s*-?\\s*'+names+'\\b'))for(const amount of [first,second])if(amount)found.add(Math.round(value(amount)*size));
-  // 1 h 30, 1h30 and 2 days 4 hours.
-  for(const [,hours,minutes] of all(text,'(\\d+)\\s*'+UNITS[1]![1]+'\\.?\\s*(?:and\\s*)?(\\d{1,2})\\b'))found.add(Number(hours)*60+Number(minutes));
-  for(const [,days,hours] of all(text,'(\\d+)\\s*'+UNITS[2]![1]+'\\s*(?:and\\s*)?(\\d{1,2})\\s*'+UNITS[1]![1]+'\\b'))found.add(Number(days)*1440+Number(hours)*60);
-  for(const [,hours,minutes] of all(text,'\\b(\\d{1,2}):(\\d{2})\\b'))found.add(Number(hours)*60+Number(minutes));
-  return found;
-}
-/** Times of a day in minutes. Without "am" or "pm" a time can be either. */
-function clocks(text:string):Set<number>{
-  const found=new Set<number>();
-  for(const [,h,m='0',half] of all(text,'\\b(\\d{1,2})(?:[:.h](\\d{2}))?\\s*(am|pm|a\\.m|p\\.m)?(?![\\d])')){
-    const hour=Number(h),minute=Number(m);
-    if(hour>24||minute>59)continue;
-    if(!half)found.add(hour*60+minute);
-    if(hour<13&&!half?.startsWith('p'))found.add(hour%12*60+minute);
-    if(hour<13&&!half?.startsWith('a'))found.add((hour%12+12)*60+minute);
-  }
-  return found;
-}
-const PEOPLE='(?:guests?|people|persons?|personen|personnes?|personas?|pessoas?|persone|pax|seats?|places?|passengers?|gaste|platze|kids|adults|children)';
-const counts=(text:string)=>new Set([...all(text,N+'\\s*-?\\s*'+PEOPLE+'\\b'),...all(text,'(?:max\\.?|maximum|up to|bis zu|hasta|jusqu.a|fino a)\\s*'+N)].map(([,amount])=>value(amount!)));
-const AMOUNT='('+LARGE.source+'|\\d+(?:[.,]\\d+)?)';
-/** Prices: with a sign or name of money, or with two digits behind the point. */
-const priced=(currency:string)=>['(?:[$€£¥₹]|\\b(?:'+currency.toLowerCase()+'|usd|eur|gbp|chf|awg))\\s*'+AMOUNT,AMOUNT+'\\s*(?:[$€£¥₹]|(?:'+currency.toLowerCase()+'|usd|eur|gbp|chf|awg|dollars?|euros?|pounds?)\\b|[.,]-)','\\b(\\d+[.,]\\d{2})\\b'];
-const amounts=(text:string,currency:string)=>new Set(priced(currency).flatMap(pattern=>all(text,pattern)).flatMap(([,amount])=>readings(amount!)));
-const without=(text:string,patterns:readonly string[])=>patterns.reduce((rest,pattern)=>rest.replace(new RegExp(pattern,'g'),' '),text);
-const TIMED=UNITS.map(([,names])=>N+'\\s*-?\\s*'+names+'\\b(?:\\s*\\d{1,2}\\b)?');
 /** One row of a table. What it does not say is not said by the row below it either. */
 const isRow=(line:string)=>line.includes(' | ')||line.split(/[;\t]/).length>2||line.split(/,\s*/).length>2;
 /**
- * In a CSV file "120,180" can be a price and the minutes, so such a row is also read with one cell after the other. A comma
- * between quotes belongs to its cell, and a comma that is followed by a space never stands inside of a number.
+ * The cells of a CSV row. A comma in front of a space belongs to the text, and so does one between quotes. A quote that does
+ * not stand at the beginning of a cell is an inch, as in 55" TV.
  */
-function withCells(line:string):string{
-  if(/ \| |[;\t]/.test(line))return line;
+function cellsOf(line:string):{cells:string[];quoted:boolean}{
   const cells=[''];
-  let quoted=false;
-  for(const letter of line){
-    if(letter==='"')quoted=!quoted;
-    if(letter===','&&!quoted)cells.push('');else cells[cells.length-1]+=letter;
+  let open=false,quoted=false;
+  for(let at=0;at<line.length;at++){
+    const letter=line[at]!;
+    if(letter==='"'&&(open||!cells.at(-1)!.trim())){
+      if(open&&line[at+1]==='"')cells[cells.length-1]+=line[at++]!;else open=!open;
+      quoted=true;
+    }else if(letter===','&&!open&&/\S/.test(line[at+1]??' '))cells.push('');
+    else cells[cells.length-1]+=letter;
   }
-  return cells.length>2&&cells.every(cell=>!cell.startsWith(' '))?(line.includes('"')?'':line+' | ')+cells.join(' | '):line;
+  return open?cellsOf(line.replaceAll('"',' ')):{cells,quoted};
+}
+/** In a CSV file "120,180" can be a price and the minutes, so such a row is also read with one cell after the other. `once` has every cell only once. */
+function read(line:string):{line:string;once:string}{
+  const {cells,quoted}=/ \| |[;\t]/.test(line)?{cells:[],quoted:false}:cellsOf(line),once=cells.length>2?cells.join(' | '):line;
+  return {line:cells.length>2&&!quoted?line+' | '+once:once,once};
 }
 
-type Kind='money'|'duration'|'count'|'clock';
+type Kind='money'|'duration'|'count'|'clock'|'rate';
 /** The numbers in one row of a card that a file can confirm. */
 function factsIn(field:string,after:string):{kind:Kind;value:number;currency?:string}[]{
   const money=[...after.matchAll(/\b([A-Z]{3}) ([\d,]+(?:\.\d+)?)/g)];
@@ -84,52 +65,93 @@ function factsIn(field:string,after:string):{kind:Kind;value:number;currency?:st
   if(times.length)return times.map(([,hour,minute,half])=>({kind:'clock',value:(Number(hour)%12+(half==='PM'?12:0))*60+Number(minute)}));
   const time=/^(?:every )?(?=\d|hour$)(?:(\d+) days?)? ?(?:(\d+) hours?|(hour))? ?(?:(\d+) minutes?)?$/.exec(after);
   if(time)return [{kind:'duration',value:Number(time[1]??0)*1440+(time[3]?60:Number(time[2]??0)*60)+Number(time[4]??0)}];
+  const rate=/^Tax/.test(field)&&/^(\d+(?:\.\d+)?)%/.exec(after);
+  if(rate)return [{kind:'rate',value:Number(rate[1])}];
   const count=/^(?:up to )?(\d+)(?: (?:places|jobs) at the same time)?$/.exec(after);
   return count&&/^(?:Guests|Places|Booked|Bookings)/.test(field)?[{kind:'count',value:Number(count[1])}]:[];
 }
+/** How long a rental is comes from the number of periods in the input. */
+function rentalsIn(input:string):{periods:readonly number[];lengths:(field:string)=>ReadonlySet<number>}{
+  const periods=all(input,'"period":"(?:per |each )?([^"]+)"').flatMap(([,period])=>[...durations((/^\d/.test(period!)?'':'1 ')+period)]),given=(key:string)=>all(input,'"'+key+'":(\\d+)').map(([,count])=>Number(count));
+  return {periods,lengths:field=>new Set(given(field.startsWith('Shortest')?'minimum':'maximum').flatMap(count=>(periods.length?periods:[60,1440,10080]).map(period=>count*period)))};
+}
+const WEEKDAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+/** A line that is about every service, wherever it stands. */
+const FOR_ALL=/\ball\b(?!-|\s+(?:in|inclusive|day)\b)|\beach(?=\s+\p{L})|\b(?:every|both|alle[nr]?|jede[rsn]?|beiden?|todos?|todas?|cada|ambos|ambas|tous|toutes|chaque|elke?|iedere?|allemaal|tutti|tutte|ogni|entrambi)\b/u;
 
 /**
  * In the words of the card, e.g. `Price USD 49.00 of "Wax"`. `input` is what the AI has written itself: what the server has
  * added from the business is not questioned.
  */
 export function notInReference(steps:readonly Pick<AssistantProposalStep,'target'|'changes'>[],input:unknown,file:string,owner:string):string[]{
-  const text=digits(file),said=digits(owner),claimed=digits(JSON.stringify(input)),ownWords=new Set(wordsOf(said)),claimedWords=new Set(wordsOf(claimed));
-  const most=(name:readonly string[],words:ReadonlySet<string>)=>name.filter(word=>words.has(word)).length>=name.length*.6;
+  const cut=(text:string)=>text.split('\n').map(line=>({...read(line),row:isRow(line)}));
+  const text=cut(digits(file)),said=cut(digits(owner)).map(({line})=>line).join('\n'),claimed=digits(JSON.stringify(input)),ownWords=new Set(tokensOf(said)),claimedWords=new Set(tokensOf(claimed));
   const facts=steps.flatMap(({target,changes})=>changes.flatMap(({field,before,after})=>{
     if(after===null)return [];
     const part=/^(?:Extra|Vehicle type|Answer): (?:.* › )?(.+)$/.exec(field)?.[1],title=field==='Name'?after:part??target.name;
-    return [{field,before,after,part,title,name:wordsOf(digits(title))}];
+    return [{field,before,after,part,title,name:tokensOf(digits(title))}];
   }));
-  // Which lines are about which name: its own row, or its line and what stands right below it.
-  const lines=text.split('\n').map(line=>({line:withCells(line),row:isRow(line),words:new Set(wordsOf(line))})),names=new Map(facts.map(({title,name})=>[title,name])),about=new Map<string,Set<number>>();
-  const named=lines.map(({words})=>[...names].some(([,name])=>name.length>0&&most(name,words)));
+  const lines=text.map(cut=>{const tokens=tokensOf(cut.line);return {...cut,tokens,words:new Set(tokens)};}),names=new Map(facts.map(({title,name})=>[title,name])),about=new Map<string,Set<number>>();
+  const similar=new Map([...names].map(([title,name])=>[title,lines.flatMap(({words},index)=>most(name,words)?[index]:[])])),named=new Set([...similar.values()].flat());
+  // A row for another size is about this service neither, nor does it count for all of them.
+  for(const name of names.values())lines.forEach(({words},index)=>{if(most(letters(name),words))named.add(index);});
+  /** The lines that are about a name and not about one that is nearly the same: the number in it has to be there, and nothing that only the other one is called. */
+  const ownLines=(name:readonly string[],among:readonly number[])=>{
+    const near=[among.filter(index=>beside(name,lines[index]!.tokens)),among.filter(index=>name.every((token,at)=>!telling(name,at)||lines[index]!.words.has(token)))].find(list=>list.length)??among;
+    // An entry with the whole name and a number is the one that is meant, whatever else has most of its words.
+    const entries=near.filter(index=>name.every(token=>lines[index]!.words.has(token))&&lines[index]!.tokens.some(token=>/\d/.test(token)&&!name.includes(token)));
+    const left=(entries.length?entries:near).filter(index=>![...names.values()].some(other=>{
+      const {words}=lines[index]!,mine=name.filter(token=>!other.includes(token)),theirs=other.filter(token=>!name.includes(token));
+      return mine.length?most(other,words)&&theirs.some(token=>words.has(token))&&!mine.some(token=>words.has(token)):theirs.length>0&&other.every(token=>words.has(token));
+    }));
+    return left.length?left:near;
+  };
   for(const [title,name] of names){
-    const own=new Set<number>();
-    if(name.length)lines.forEach(({row,words},index)=>{
-      if(!most(name,words))return;
+    const chosen=ownLines(name,similar.get(title)!),own=new Set<number>();
+    for(const index of chosen){
       own.add(index);
-      for(let next=index+1;!row&&next<index+3&&next<lines.length&&!lines[next]!.row&&!named[next];next++)own.add(next);
-    });
+      // Below a name stands what it costs: two lines, or the whole paragraph when the name is a heading.
+      const heading=!/\d/.test(lines[index]!.tokens.filter(token=>!name.includes(token)).join(' '));
+      for(let next=index+1,whole=heading;!lines[index]!.row&&next<index+9&&next<lines.length&&!lines[next]!.row&&(!named.has(next)||chosen.includes(next));next++){
+        whole&&=!!lines[next]!.line.trim();
+        if(next>index+2&&!whole)break;
+        own.add(next);
+      }
+    }
     about.set(title,own);
   }
-  const taken=new Set([...about.values()].flatMap(own=>[...own])),textOf=(which:(index:number)=>boolean)=>lines.filter((_,index)=>which(index)).map(({line})=>line).join('\n');
+  const taken=new Set([...about.values()].flatMap(own=>[...own])),whole=lines.map(({line})=>line).join('\n');
   // A sentence such as "All of them take 45 minutes" counts for every service. A row about something else does not.
-  const general=textOf(index=>!taken.has(index)&&!lines[index]!.row),known={clocks:new Set([...clocks(text),...clocks(said)]),numbers:numbers(said),durations:durations(said)};
-  const claims={numbers:numbers(claimed),durations:durations(claimed),clocks:clocks(claimed)};
+  const general=lines.filter(({line,row},index)=>!row&&(FOR_ALL.test(line)||!named.has(index)&&!taken.has(index))).map(({line})=>line).join('\n');
+  const known={hours:[openings(whole),openings(said,true)],numbers:numbers(said),durations:durations(said)},rentals=rentalsIn(claimed);
+  const claims={numbers:numbers(claimed),durations:durations(claimed),times:new Set(all(claimed,'\\b(\\d{1,2}):(\\d{2})\\b').map(([,hour,minute])=>Number(hour)*60+Number(minute)))};
   const missing=new Map<string,string[]>(),add=(what:string,of:string)=>missing.set(what,[...new Set([...missing.get(what)??[],of])]);
   const fits=(set:ReadonlySet<number>,kind:Kind,wanted:number)=>set.has(wanted)||kind==='duration'&&(set.has(wanted/60)||set.has(wanted/1440));
+  const spent=new Map<string,string>();
   for(const {field,before,after,part,title,name} of facts){
-    const own=about.get(title)!,found=own.size>0,near=textOf(index=>!found||own.has(index));
+    const own=about.get(title)!,found=own.size>0,near=lines.filter((_,index)=>!found||own.has(index)),day=WEEKDAYS.indexOf(field),rental=/^(?:Shortest|Longest) rental$/.test(field);
     // Only what is new on this card, and only what the AI has given a name to.
     if((field==='Name'||part)&&before===null&&name.length&&!found&&!most(name,ownWords)&&most(name,claimedWords))add('the name',title);
     for(const {kind,value:wanted,currency='usd'} of factsIn(field,after)){
-      const made=kind==='clock'?claims.clocks.has(wanted):fits(claims.numbers,kind,wanted)||kind==='duration'&&claims.durations.has(wanted);
+      const made=kind==='clock'?claims.times.has(wanted):rental?rentals.lengths(field).has(wanted):fits(claims.numbers,kind,wanted)||kind==='duration'&&claims.durations.has(wanted);
       if(!made||before?.includes(after))continue;
-      // Next to its name a bare number is enough, unless it is the number of something else.
-      const there=kind==='clock'?known.clocks.has(wanted):fits(known.numbers,kind,wanted)
-        ||(kind==='money'?numbers(without(near,TIMED)).has(wanted)||amounts(general,currency).has(wanted)
-          :kind==='duration'?known.durations.has(wanted)||durations(near).has(wanted)||durations(general).has(wanted)||fits(numbers(without(near,priced(currency))),kind,wanted)
-          :counts(general).has(wanted)||numbers(without(near,[...priced(currency),...TIMED])).has(wanted));
+      const row=near.map(({line})=>line).join('\n'),sold=[row,general].map(text=>without(text,TIMED));
+      /** Next to its name a bare number is enough, unless it is the number of something else. As often as it is there it can stand for something. */
+      const bare=(meant:readonly number[],others:readonly string[]=COUNTED)=>{
+        const there=tally(without(near.map(({once})=>nameless(name,once)).join('\n'),[...TIMED,...others,...priced(currency)]));
+        return meant.some(number=>{
+          const free=Array.from({length:there.get(number)??0},(_,time)=>[title,number,time].join('\n')).find(key=>!found||(spent.get(key)??field)===field);
+          if(free)spent.set(free,field);
+          return !!free;
+        });
+      };
+      // A rental can be said in periods, as "min. 2" of something that is rented by the week. One period is what the price is for.
+      const there=kind==='clock'?known.hours.some(({any,on})=>any.has(wanted)||(day<0?on:[on[day]!]).some(times=>times.has(wanted)))
+        :kind==='rate'?known.numbers.has(wanted)||rates(whole).has(wanted)
+        :kind==='money'?known.numbers.has(wanted)||sold.some(text=>amounts(text,currency).has(wanted))||bare([wanted])
+        :kind==='count'?known.numbers.has(wanted)||counts(row).has(wanted)||counts(general).has(wanted)||bare([wanted])
+        :fits(known.numbers,kind,wanted)||[known.durations,durations(row),durations(general)].some(set=>set.has(wanted))||(rental
+          ?rentals.periods.some(period=>wanted===period||known.numbers.has(wanted/period)||bare([wanted/period],[])):bare([wanted,wanted/60,wanted/1440]));
       if(!there)add((part?'':field+' ')+after,title);
     }
   }

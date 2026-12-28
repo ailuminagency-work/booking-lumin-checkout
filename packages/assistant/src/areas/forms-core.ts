@@ -184,8 +184,21 @@ export const saveForm=defineKind<z.output<typeof SaveForm>,{draft:Json;name:stri
 
 const PublishForm=z.strictObject({serviceId:id,pickup:z.strictObject({id,name:z.string()}).nullable()});
 const liveOf=(form:JourneyView)=>form.versions.find(version=>version.versionId===form.activeVersionId);
+/** Which published versions only take quote requests. A version never changes, and customers who are booking wait while a form is read. */
+const requestsOnly=new Map<string,boolean>();
 /** Whether customers can only send a quote request with the published form. The state of a form does not say so, only the form does. */
-export const onlyRequests=async(view:BusinessView,serviceId:string):Promise<boolean>=>view.has('journey')&&!!liveOf(await view.journey(serviceId))?.document.inquiryOnly;
+export async function onlyRequests(view:BusinessView,serviceId:string):Promise<boolean>{
+  if(!view.has('journey'))return false;
+  const id=view.has('snapshot')?(await view.form(serviceId))?.versionId:null,known=id?requestsOnly.get(id):undefined;
+  if(known!==undefined)return known;
+  const live=liveOf(await view.journey(serviceId)),only=!!live?.document.inquiryOnly;
+  // One that is only proposed can still be written again under the same id.
+  if(live?.publishedAt){
+    if(requestsOnly.size>9999)requestsOnly.clear();
+    requestsOnly.set(live.versionId,only);
+  }
+  return only;
+}
 export const publishForm=defineKind<z.output<typeof PublishForm>,{draft:Json;live:Json;timezone:string}>({
   kind:'journey.publish',area:'booking_form',object:'booking_form',command:PublishForm,
   // Connecting a website needs the version this creates.
