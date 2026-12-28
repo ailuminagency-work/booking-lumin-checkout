@@ -176,7 +176,7 @@ const FormInput=z.strictObject({
     amount_off:z.string().optional().describe('Off each booking, not each guest, e.g. "20".'),
     first_day:CalendarDate.describe('First departure with this price.'),last_day:CalendarDate.describe('Last departure with it.'),
     switched_on:z.boolean().default(true).describe('False keeps it in the form without using it.'),
-  }).nullable().optional().describe('Only for shared and private tours: one discount on the fare, not on extras, for departures in this time. null takes it off.'),
+  }).nullable().optional().describe('Only for shared and private tours: one discount on the price of the service, not on extras or what answers add, for departures in this time. null takes it off.'),
   publish:z.boolean().default(true).describe('False only saves the form, so that customers do not see the changes yet.'),
 });
 type FormInput=z.output<typeof FormInput>;
@@ -312,7 +312,12 @@ async function formSteps(context:ToolContext,calendar:OwnerCalendar,items:readon
       if(document.inquiryOnly&&!live?.document.inquiryOnly)consequences.push((live?'Customers can no longer book '+name+' with this form.':'Customers cannot book '+name+' with this form.')+
         ' They send a request, which arrives under Leads. Nobody is told about it by itself, so look there regularly.');
       if(live?.document.inquiryOnly&&!document.inquiryOnly)consequences.push('The form of '+name+' takes bookings again instead of requests.');
-      if(document.promotion&&!same(document.promotion,live?.document.promotion))consequences.push('The seasonal price of '+name+' counts for new bookings only, and not for extras.');
+      if(document.promotion?.enabled&&!same(document.promotion,live?.document.promotion)){
+        const asked=service.questions.find(({unitPrice,choices})=>unitPrice||choices.some(({priceDelta})=>priceDelta));
+        consequences.push('The seasonal price of '+name+' counts for new bookings only. It is taken off '+priceLabel(service.price,calendar.inventory.currency)+(service.mode==='SCHEDULED_CAPACITY'?' for each guest':'')+
+          ', not off extras'+(asked?' and not off what answers add, as to '+quoted(asked.prompt):'')+'.',
+          'What is booked at the seasonal price can later only be moved to a day with it, and everything else only to a day without it.');
+      }
       const {kept}=notOnlineYet(form,document);
       if(kept.length)warnings.push('The saved form of '+name+' has other changes that are not online yet. They go online too: '+inOneLine(kept,2000)+'.');
     }else if(missing.length){

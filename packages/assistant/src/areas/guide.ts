@@ -244,6 +244,7 @@ Example: a boat leaves at 9:00 and 14:00 for 3 hours. The service is open from 9
 For a shared trip the distance must not be shorter than the trip. Otherwise the free seats are sold again while the boat is still out.
 Departures without a regular distance: create one service for each departure.
 Cheaper for children: take the child price for each guest and add a question for the number of adults with the difference as the price for each.
+A seasonal price then only lowers the child price.
 There is no smallest number of guests. If too few book, the owner has to cancel.
 Guests are only counted. The booking form can ask for names or ages.
 On a website tours can only be booked if full payment was chosen as the payment policy at sign-up, and rentals only if the question
@@ -462,15 +463,16 @@ The owner gets no message about a new booking. They see it in the Portal under "
     portal:['Bookings','Reschedule','Extend rental','Cancel booking'],
     text:`You can find new times (find_new_times) and prepare a move, a longer rental or a cancellation (propose_booking_action).
 In the Portal: "Bookings", open the booking, then "Reschedule", "Extend rental" or "Cancel booking".
-All of this is possible only before the start. The one exception is a rental whose vehicle is not back from the customer before.
-Moving: to another date, time or free unit. Length and price stay the same. The new time has to fit the opening hours, the notice and the booking window.
+All of this only works before the start, except for a rental whose vehicle is not back from the customer before.
+Moving: to another date, time or free unit. Length and price stay the same. It has to fit the opening hours, the notice and the booking window.
 A move is not possible if the service is switched off, if its price, tax or name changed, or if part of the payment was paid back.
-Longer rental: only if the extra time costs nothing, because no second payment can be taken. Otherwise the customer books the extra time separately.
-Shorter, fewer guests, other extras or another address: this cannot be changed. Cancel it and let the customer book again.
+A tour booked at a seasonal price only moves within that season, any other only outside it.
+Longer rental: only if the extra time costs nothing, because no second payment can be taken. Otherwise the customer books it separately.
+Shorter, fewer guests, other extras, another address: not possible. Cancel it and let the customer book again.
 A cancelled booking no longer takes up its time, its places or its unit. This cannot be undone and moves no money, see the topic payments_and_refunds.
 Customers are not told about a move or a cancellation. After a move they get the automatic reminder with the new time, if reminders are on and it is not too late for one.
 Offer a message to them in the same proposal (propose_booking_action).
-Customers cannot move or cancel by themselves. They have to contact the business.
+Customers cannot move or cancel by themselves.
 A booking is confirmed as soon as it is paid. The owner cannot approve or refuse it first, only cancel it.
 There is no setting for cancellation rules or fees. Write the rules as a note on the form.
 How much a customer gets back is up to the owner, at the payment provider.
@@ -495,12 +497,12 @@ A step that was forgotten can be recorded later. A booking that nobody completes
   },
   payments_and_refunds:{
     title:'Payments, payment accounts, deposits, invoices and refunds',
-    portal:['Settings','Payments','Add payment processor','Connect','Sandbox · No live charges','Transactions'],
+    portal:['Settings','Payments','Add payment processor','Connect','Sandbox · No live charges','Transactions','Receipts and confirmations'],
     text:`Today no real card can be charged, and websites take test bookings at most.
 Every payment is a test, simulated or in the test mode of a payment provider. No money moves, so never call it income,
 and there is nothing to pay back, not even in part.
 Customers pay the full price when they book, and the deposit of a rental with it. No part payment, no paying on site.
-The page of a booking has a test receipt and a test invoice. They are no real documents.
+After a simulated payment a booking has a test receipt under "Receipts and confirmations", no real one.
 get_payment_accounts shows the state of an account and what is missing.
 Only the owner connects it, not you: "Settings", "Payments", "Add payment processor", "Connect".
 Today only test accounts of Stripe or PayPal can be connected ("Sandbox · No live charges").
@@ -511,7 +513,7 @@ Once customers really pay, this is the order for giving money back at the paymen
 1. Cancel the booking here first (propose_booking_action). That frees its time and unit and moves no money.
 2. Then the owner refunds the amount at the payment provider.
 The other way round is a trap. After a full refund at the payment provider only notes are possible here, and the unit stays blocked.
-If a part was refunded at the payment provider, the booking goes on, but it can no longer be moved.
+If a part was refunded there, the booking goes on, but it can no longer be moved.
 The deposit of a rental: after the return the owner refunds it at the payment provider.
 Never say that money was paid back or will be, unless the owner says that they do it. You cannot see a refund before the payment provider reports it.
 "Payments", "Transactions" shows the payments of all bookings.`,
@@ -550,7 +552,8 @@ It needs the same email address and the same service.`,
     title:'Discounts, seasonal prices, coupons, gift cards, special prices',
     portal:['Booking Journey','Settings','Seasonal promotion'],
     text:`One discount applies by itself: for shared and private tours, on departures in one period (seasonal_price of propose_booking_form).
-It is a percentage of the fare or an amount off each booking, not off extras, and counts from the next published version on.
+It is a percentage of the price or an amount off each booking, and counts from the next published version on.
+It only lowers the price of the service itself, not extras and not what answers add, such as a question for the number of adults.
 In the Portal: "Booking Journey", "Settings", "Seasonal promotion".
 There are no coupon codes, gift cards, loyalty points, memberships or tips, and no price for a weekday.
 Nobody can change the price of a single booking. Extras and answers can only add to a price.

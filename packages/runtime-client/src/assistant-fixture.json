@@ -2095,7 +2095,7 @@
     "state": "missing",
     "note": "There are no real invoices, contracts or signatures.",
     "cannot": [
-     "Invoices have to be written elsewhere. The page of a booking only has a test receipt and a test invoice."
+     "Invoices have to be written elsewhere. The page of a booking only has a test receipt."
     ],
     "ask": []
    },
