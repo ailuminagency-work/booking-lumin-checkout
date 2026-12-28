@@ -412,14 +412,14 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 
 | # | Weight | Where | Defect | State |
 |---|---|---|---|---|
-| A1 | high | `schedule.ts` `preview` | The card shows start times of one date only. Departures that are lost on another weekday or date are not named | OPEN |
-| A2 | high | `schedule.ts` `offersAfter` | With five or more services, one whose start times change can be missing from the card | OPEN |
-| A3 | medium | `check_availability` | A rental by the day "does not start on Saturdays", although a longer one can | OPEN |
-| A4 | medium | `check_availability` | An untrue reason when only the cleaning after a trip passes midnight | OPEN |
-| A5 | medium | `schedule.ts` `alongWith` | The hint that keeps the present hours of a service drops its special dates | OPEN |
-| A6 | medium | `schedule.ts` `clockNights` | When the clocks go back a late trip can also be booked at midnight of the next day, unsaid. The notes stop after five services | OPEN |
-| A7 | medium | `propose_package_dates` | Taking package dates away makes two trips on one boat overlap, unsaid | OPEN |
-| A8 | low | `schedule.ts` `overlapping` | A season that is over, or seasons that share one day, are still said to overlap | OPEN |
+| A1 | high | `schedule.ts` `preview` | The card shows start times of one date only. Departures that are lost on another weekday or date are not named | Repaired: the card names every departure that is lost or new on another day or date, for each service that changes |
+| A2 | high | `schedule.ts` `offersAfter` | With five or more services, one whose start times change can be missing from the card | Repaired: the row only has services that change on that day, and what it has no room for is said below it |
+| A3 | medium | `check_availability` | A rental by the day "does not start on Saturdays", although a longer one can | Repaired: the server's own reason is given |
+| A4 | medium | `check_availability` | An untrue reason when only the cleaning after a trip passes midnight | Repaired: the check knows trips that need the next day only for cleaning, or the day before to prepare |
+| A5 | medium | `schedule.ts` `alongWith` | The hint that keeps the present hours of a service drops its special dates | Repaired: the hint has the special dates as well, in parts of 20 services |
+| A6 | medium | `schedule.ts` `clockNights` | When the clocks go back a late trip can also be booked at midnight of the next day, unsaid. The notes stop after five services | Repaired: said for all services in one sentence, with the hours that put it right |
+| A7 | medium | `propose_package_dates` | Taking package dates away makes two trips on one boat overlap, unsaid | Repaired: that card warns of overlaps that are new |
+| A8 | low | `schedule.ts` `overlapping` | A season that is over, or seasons that share one day, are still said to overlap | Repaired: only real dates on which both are sold are compared |
 | B1 | medium | `reference.ts` | Durations and guests in words of other languages are called made up | OPEN |
 | B2 | medium | `business.ts` `bookingsStep` | A form that only takes quote requests waits for support, a price or an address as if it took bookings | OPEN |
 | B3 | medium | `reference.ts` `withCells` | A cell that begins with a space, or a single inch mark, switches the reading of CSV rows off | OPEN |
@@ -444,4 +444,5 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | D6 | low | this ledger | AI-05 does not say why file contents are not reused | OPEN |
 | D7 | low | this ledger | AI-11 counts 41 tools instead of 45 | OPEN |
 
-- **Next exact action:** repair them in this order, each with a test that fails before, then the final checks and the report.
+- **A1 to A8** have 18 new tests that failed before. A random test of the reviewers (450 approved changes in seven time zones, each compared with the start times of the server) then found six more gaps of the same sort: a last start lost because the next day closes, a rule that changes without a line on the card, special hours in the way of a new departure, a named service that cannot be booked at all, services and rentals behind the hours of one unit, and 24 start times listed one by one. All are repaired; what it still reports is on the card in other words, or is one hour a year when the clocks change.
+- **Next exact action:** repair the rest in this order, each with a test that fails before, then the final checks and the report.
