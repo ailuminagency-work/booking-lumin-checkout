@@ -31,7 +31,9 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-13 | P0 | Security and reliability | PASS, one operator setting open | KEEP |
 | AI-14 | P1 | Frontend quality | PASS | FIX, EXTEND |
 | AI-15 | P1 | Scenarios A to L | PASS for A to K, L BLOCKED | EXTEND, FIX |
-| AI-16 | P0 | Final report | IN PROGRESS | FIX |
+| AI-16 | P0 | Final report | PASS, the release itself stays BLOCKED | FIX |
+
+An entry without a line for inspected files has read the files it names as existing implementation and as modified, with their tests.
 
 Order of work: AI-00, AI-01, AI-09, AI-02, AI-06, AI-08, AI-04, AI-07, AI-05, AI-03, AI-10, AI-11, AI-12, AI-13, AI-14, AI-15, AI-16.
 
@@ -379,14 +381,14 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Files modified:** `packages/assistant/src/areas/schedule.ts`, `catalog.ts`, `guide.ts`, `names.ts`, `reference.ts` and their tests; `apps/api/src/steady-pool.ts` (new, with a test), `main.ts` and `assistant-composition.ts` (use it), `assistant-approvals.ts` (words); `apps/portal/src/connected/AssistantProposalCard.tsx` (link); `scripts/assistant-acceptance.mts`, `assistant-harness.mts`, `assistant-scenarios.mts`, new `assistant-stories.mts` (A, I), `assistant-lifecycle.mts` (H), `assistant-dangers.mts` (J, K); `.github/workflows/ci.yml` (the run follows wave 8 in the browser job); docs/ASSISTANT.md.
 - **Dependencies:** PostgreSQL 16, `openssl`, Chromium. No package was added.
 - **Test command:** `node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/assistant-acceptance.mts /path/to/playwright-core/index.mjs`, with story names behind it for a part.
-- **Test results:** 54 of 54 checks in 111 seconds, including both builds, and twice more in 134 seconds while other suites kept the machine busy. No page error, no request to an address outside this machine. Around it: assistant 1,566, API 3,231 (all of it), workflow 427, contracts 654, client 57, Portal 2,565 (all of it), all pass, types clean. Seven kinds of business and the attack on a disposable PostgreSQL pass as well.
+- **Test results** (the last ones are in AI-16): 54 of 54 checks in 111 seconds, including both builds, and twice more in 134 seconds while other suites kept the machine busy. No page error, no request to an address outside this machine. Around it: assistant 1,566, API 3,231 (all of it), workflow 427, contracts 654, client 57, Portal 2,565 (all of it), all pass, types clean. Seven kinds of business and the attack on a disposable PostgreSQL pass as well.
 - **Known limitations:** Chromium only. Until `6b64997` the browser job of `ci.yml` was skipped for pull request #362, because that goes into `main`, so the browser evidence of this entry is the local run named here. Since `dc2d735` the job runs for #362 as well.
 - **Git revision:** `6496f73` (A), `e5968b1` (H, I), and the commit with this entry (J, K).
 - **Next exact action:** AI-16.
 
 ## AI-16 Final review and handoff
 
-- **Status:** IN PROGRESS.
+- **Status:** PASS. The review is finished, everything that was found is repaired or named, and what is left is classified. That is no release: production stays BLOCKED by the points at the end of this entry.
 - **Independent review:** one reviewer who had not seen the reasoning of the author read the whole product change `c7b70648` to `ef4a7e8` and tried every suspicion. No way to another business, no way around an approval, and no untrusted text that acts. 15 defects, all reproduced:
 
 | # | Where | Defect | Repaired |
@@ -532,4 +534,41 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 | `BOOKING_LUMIN_TRUSTED_PROXY_NETWORKS` on the hosted servers | operator | The networks of the proxy in front of them. Without it the production build stops |
 | Emails and texts have never left for a real person | authorization | Accounts, registered senders and the approval in GOVERNANCE.md |
 | Real payments, and forms that take real bookings on a website | product, release | Outside this assignment. The assistant says what holds |
-- **Next exact action:** the final checks and the report.
+- **Files inspected:** the whole difference from `c7b70648` to the last commit, the server functions behind every tool, the pages of the Portal that the assistant explains, RELEASE_LEDGER.md and `ci.yml`.
+- **Files modified in the whole assignment:** 161, named below.
+- **Dependencies:** PostgreSQL 16 and Chromium for the checks. One package was added in the whole assignment: `unpdf` 1.4.0, which reads PDF files in the browser. No migration and no new route for customers.
+- **Acceptance:** every finding reproduced before it was repaired, each repair of code with a test, and each blocker with what it needs and who decides.
+- **Final checks**, December 28 2026, Node 20.20.2, on `d6f026a` with the change of the test clock named below:
+
+| Check | Command | Result |
+|---|---|---|
+| Unit and page tests, all 21 packages | `npm test`, here one package after the other | 12,864 pass, none skipped: assistant 1,677, API 3,260, Portal 2,623, runtime-client 1,856, checkout 850, contracts 659, workflow 427, flow-ui 273, command-center 253, twelve others 986 |
+| Types | `npm run typecheck` | clean |
+| Production builds of Portal, checkout and Command Center | `npm run build` | pass |
+| Registry of routes and components | `node scripts/portal-registry.mjs --check` | up to date |
+| No names of customers in the code | `bash scripts/contamination-check.sh` | clean |
+| Assistant on PostgreSQL 16 with all 182 migrations | `assistant.integration.ts`, `assistant-port.integration.ts`, `assistant-store.integration.ts` in `apps/api/src` | pass: seven kinds of business, the attack, and 1,173 scripted requests to the AI provider, none that it would refuse |
+| Built Portal and website in Chromium | `scripts/assistant-acceptance.mts` | 57 of 57 checks in 103 seconds, twice in a row |
+| GitHub, run 52403643852 on `d6f026a` | `ci.yml` | all five jobs pass: tests with types and builds, database with the RLS attack, HTTP journeys, functions, and the browser job with waves 1 to 8 and this acceptance |
+
+- **The test clock:** two complete browser runs failed at the last story. Six browsers load pages at once from one address and met the server's limit of 120 requests a minute, because the clock of the test only ran faster and did not follow the number of requests (two refused requests recorded, at exactly 120). Now it follows them (`assistant-harness.mts`), however fast the machine is.
+- **Seen on the way, not part of the assistant:** when a request is refused or fails while a page of the Portal is loaded again, `ConnectedPortal.tsx` signs the owner out ("Please sign in again"). Loading a page takes 4 to 10 requests of those 120, so one owner hardly gets there, many behind one address can.
+- **Known limitations:** Chromium only. All answers of an AI are scripted (scenario L). Only AI reviewers have looked at the assistant so far, no person.
+- **Git revisions:** 36 commits, `git log --author=Claude --oneline c7b7064..`, from `3a62d9c` to the one with this entry.
+- **Next exact action:** an independent review of #362 by a person. Then REL-01 and REL-02. With a key and permission to spend: `npm run assistant:check`, `npm run assistant:eval`, then scenario L on staging.
+
+<details><summary>Files of the whole assignment</summary>
+
+- `packages/assistant` (53): `src/areas/bookings-core.ts`, `src/areas/bookings.test.ts`, `src/areas/bookings.ts`, `src/areas/business.test.ts`, `src/areas/business.ts`, `src/areas/catalog-core.ts`, `src/areas/catalog.test.ts`, `src/areas/catalog.ts`, `src/areas/forms-core.test.ts`, `src/areas/forms-core.ts`, `src/areas/forms.test.ts`, `src/areas/forms.ts`, `src/areas/guide.test.ts`, `src/areas/guide.ts`, `src/areas/index.ts`, `src/areas/look.test.ts`, `src/areas/look.ts`, `src/areas/media.test.ts`, `src/areas/media.ts`, `src/areas/messages.ts`, `src/areas/payments.test.ts`, `src/areas/payments.ts`, `src/areas/schedule-cards.test.ts`, `src/areas/schedule-year.test.ts`, `src/areas/schedule.test.ts`, `src/areas/schedule.ts`, `src/arrange.test.ts`, `src/arrange.ts`, `src/capabilities.test.ts`, `src/capabilities.ts`, `src/corrections.test.ts`, `src/engine.ts`, `src/history.ts`, `src/index.ts`, `src/kinds.ts`, `src/model.test.ts`, `src/model.ts`, `src/names.test.ts`, `src/names.ts`, `src/numbers.ts`, `src/place.test.ts`, `src/place.ts`, `src/plan.ts`, `src/prompt.ts`, `src/reference-lists.test.ts`, `src/reference.test.ts`, `src/reference.ts`, `src/simulated.ts`, `src/state.ts`, `src/testing/business.ts`, `src/testing/provider.ts`, `src/time.ts`, `src/types.ts`
+- `apps/api` (34): `src/assistant-approvals.ts`, `src/assistant-attack.ts`, `src/assistant-cases.test.ts`, `src/assistant-cases.ts`, `src/assistant-composition.ts`, `src/assistant-configuration.test.ts`, `src/assistant-demo.test.ts`, `src/assistant-demo.ts`, `src/assistant-fixture.test.ts`, `src/assistant-http.test.ts`, `src/assistant-http.ts`, `src/assistant-port.integration.ts`, `src/assistant-port.test.ts`, `src/assistant-port.ts`, `src/assistant-provider.test.ts`, `src/assistant-records.ts`, `src/assistant-service.ts`, `src/assistant-store.integration.ts`, `src/assistant-store.ts`, `src/assistant-times.test.ts`, `src/assistant-truth.test.ts`, `src/assistant.integration.ts`, `src/booking-appearance.test.ts`, `src/booking-appearance.ts`, `src/calendar-allocation.test.ts`, `src/calendar-allocation.ts`, `src/http.ts`, `src/main.ts`, `src/owner-areas.ts`, `src/owner-media.test.ts`, `src/owner-media.ts`, `src/production-owner.test.ts`, `src/steady-pool.test.ts`, `src/steady-pool.ts`
+- `apps/portal` (42): `package.json`, `src/connected/AssistantAtHand.test.tsx`, `src/connected/AssistantChat.tsx`, `src/connected/AssistantDestinations.tsx`, `src/connected/AssistantDock.test.tsx`, `src/connected/AssistantDock.tsx`, `src/connected/AssistantFiles.test.tsx`, `src/connected/AssistantFiles.tsx`, `src/connected/AssistantLookPreview.tsx`, `src/connected/AssistantPicture.tsx`, `src/connected/AssistantProposalCard.test.tsx`, `src/connected/AssistantProposalCard.tsx`, `src/connected/AssistantTools.tsx`, `src/connected/CalendarScheduleEditor.tsx`, `src/connected/ConnectedAssistant.test.tsx`, `src/connected/ConnectedAssistant.tsx`, `src/connected/ConnectedPortal.tsx`, `src/connected/JourneyArrangementPreview.test.tsx`, `src/connected/JourneyArranger.test.tsx`, `src/connected/JourneyArranger.tsx`, `src/connected/JourneyEditor.tsx`, `src/connected/OwnerMediaPage.test.tsx`, `src/connected/OwnerMediaPage.tsx`, `src/connected/V5Inspector.tsx`, `src/connected/assistant-chosen.test.tsx`, `src/connected/assistant-dock.css`, `src/connected/assistant-look-preview.css`, `src/connected/assistant-place.test.ts`, `src/connected/assistant-place.ts`, `src/connected/assistant-proposal-card.css`, `src/connected/assistant.css`, `src/connected/catalog-files.test.ts`, `src/connected/catalog-files.ts`, `src/connected/document-text.test.ts`, `src/connected/document-text.ts`, `src/connected/document-text.worker.ts`, `src/connected/left-out-lines.test.ts`, `src/connected/left-out-lines.ts`, `src/connected/useAssistantAccess.ts`, `src/pages/MediaAssets.tsx`, `src/test-utils/assistant-page.tsx`, `vite.config.ts`
+- `packages/contracts` (4): `src/assistant.test.ts`, `src/assistant.ts`, `src/price-lists.test.ts`, `src/price-lists.ts`
+- `packages/runtime-client` (4): `src/assistant-fixture.json`, `src/assistant-fixture.test.ts`, `src/assistant-fixture.ts`, `src/assistant.ts`
+- `packages/workflow` (4): `src/formAppearance.ts`, `src/index.ts`, `src/journeyProposals.ts`, `src/ownerJourney.test.ts`
+- `packages/flow-ui` (2): `src/v5-appearance.ts`, `src/v5-codec.ts`
+- `scripts` (8): `scripts/assistant-acceptance.mts`, `scripts/assistant-dangers.mts`, `scripts/assistant-eval.mts`, `scripts/assistant-files.mts`, `scripts/assistant-harness.mts`, `scripts/assistant-lifecycle.mts`, `scripts/assistant-scenarios.mts`, `scripts/assistant-stories.mts`
+- `docs` (7): `docs/ASSISTANT.md`, `docs/ASSISTANT_FRONTEND.md`, `docs/ASSISTANT_LEDGER.md`, `docs/BOOKING_FORM_V5.md`, `docs/JOURNEY_ARRANGEMENTS.md`, `docs/PORTAL_REGISTRY.md`, `docs/WORKSPACE_FEATURES.md`
+- `.github` (1): `.github/workflows/ci.yml`
+- top folder (2): `FRONTEND_CONTRACT.md`, `package-lock.json`
+
+</details>

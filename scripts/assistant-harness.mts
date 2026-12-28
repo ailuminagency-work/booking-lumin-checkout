@@ -110,9 +110,9 @@ export async function serveWorkspace(pool:Pool,built:Built){
   /** The server takes test bookings from the websites it was started with. Here it learns of a new one at once. */
   const booking={execute:(origin:string,input:unknown)=>createRuntimeApi(pool,CHECKOUT_ORIGIN,{siteIds}).execute(origin,input)};
   const website=new Proxy({} as ReturnType<typeof createWebsiteApi>,{get:(_,name)=>Reflect.get(createWebsiteApi(pool,CHECKOUT_ORIGIN,{testBookingSiteIds:siteIds}),name)});
-  // Several browsers at once ask from one address. For the limits of the server a minute is over after two seconds.
-  const begun=Date.now();
-  const api=createFlowHttpServer({now:()=>begun+(Date.now()-begun)*30,repository:createFlowRepository(pool),authenticateOwner:async(token:string)=>owners.find(owner=>owner.token===token)?.actor??null,
+  // Several browsers at once ask from one address. For the limits of the server two seconds pass between any two requests, however fast this machine is.
+  let instant=Date.now();
+  const api=createFlowHttpServer({now:()=>instant+=2000,repository:createFlowRepository(pool),authenticateOwner:async(token:string)=>owners.find(owner=>owner.token===token)?.actor??null,
     ownerOrigins:[built.portal],customerOrigins:[CHECKOUT_ORIGIN],businessOnboarding:true,businessCreate:business.create,businessProfile:business.read,ownerSetup:setup,
     ownerBookingPeriodCounts:createOwnerBookingPeriodCountsReader(pool),tenantProfile:createTenantProfileReader(pool),notificationAuthoring:true,notificationPlannerConfig:areas.notifications!,
     operatingSettings:areas.settings,ownerInventory:areas.inventory,ownerCalendar:areas.calendar,ownerJourney:areas.journey,ownerOperations:areas.operations,website,
