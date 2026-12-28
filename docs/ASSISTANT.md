@@ -124,7 +124,7 @@ After 90 days the server erases what the assistant looked up for an answer, also
 Found while building the assistant. It knows these limits and says so, but only a change of the product removes them:
 
 - Production owner configuration supports the assistant's records only. Test AI answers, form publication and customer bookings on approved staging deployments. No permission for production payments or messaging follows from this profile.
-- Equipment and event rentals, tours without "Full payment", and rentals without an answer about the driver's age can never be booked on a website (`apps/api/src/customer-runtime.ts`, the check that ends in `CAPABILITY_UNSUPPORTED`). Their forms can still collect quote requests.
+- Tours without "Full payment", and rentals of a vehicle or tours business without an answer about the driver's age, can never be booked on a website (`apps/api/src/customer-runtime.ts`, the check that ends in `CAPABILITY_UNSUPPORTED`). Their forms can still collect quote requests. Equipment and event rentals are not asked about drivers and can be booked.
 - Every new version of a booking form makes the code on the owner's website useless until the owner replaces it (`0167_website_adaptation.sql`), and each website address has to be enabled by the operator (`BOOKING_LUMIN_EMBED_ORIGINS`).
 - Owners are not told about a new booking.
 - After a new price or name of a service its upcoming bookings can only be cancelled, not moved. A unit with upcoming bookings can only be renamed.

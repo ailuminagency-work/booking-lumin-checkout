@@ -85,10 +85,12 @@ export async function prepareProposal(draft:ProposalDraft,input:{
   const offline=await takenOffline(planned,steps,kinds);
   if(offline.length)steps[0]!.offline=offline;
   const {needs,after}=relations(steps,[...creates,...aside],input.waiting,kinds);
+  after.push(...await spoiled(steps,after,input.waiting,input.real,kinds));
+  after.push(...await countedOn({steps,shown},after,input.waiting,input.real,kinds));
   return {
     card:{area:draft.area,title:draft.title,steps:shown,message,consequences:[...draft.consequences],warnings:[...draft.warnings??[]],
       risk:draft.risk,evidence:{readAt:input.now.toISOString(),items:[...draft.evidence??[]]}},
-    steps,creates:[...creates,...aside],needs,after:[...after,...await spoiled(steps,after,input.waiting,input.real,kinds)],expiresAt:latest(draft,input.now),
+    steps,creates:[...creates,...aside],needs,after,expiresAt:latest(draft,input.now),
   };
 }
 
@@ -117,20 +119,43 @@ function relations(steps:readonly StoredStep[],own:readonly string[],waiting:rea
 }
 
 const isMessage=(proposal:Waiting)=>proposal.steps.some(step=>step.kind==='messages.send');
+/** Those that are decided before a proposal anyway, with everything that comes before them, and all others except messages. */
+function split(waiting:readonly Waiting[],after:readonly string[]):{first:ReadonlySet<string>;rest:Waiting[]}{
+  const first=new Set(after);
+  // They are in the order in which they can be applied, so one way back finds everything behind these.
+  for(const proposal of [...waiting].reverse())if(first.has(proposal.id))proposal.after.forEach(id=>first.add(id));
+  return {first,rest:waiting.filter(proposal=>!first.has(proposal.id)&&!isMessage(proposal))};
+}
 /**
  * Waiting proposals that come first although no name says so: those that would no longer fit if this one were applied
  * before them, and those that take a form offline which this one counts as offline. A message only gets a warning.
  */
 async function spoiled(steps:readonly StoredStep[],after:readonly string[],waiting:readonly Waiting[],real:BusinessView,kinds:Kinds):Promise<string[]>{
-  const first=new Set(after);
-  // They are in the order in which they can be applied, so one way back finds everything behind these.
-  for(const proposal of [...waiting].reverse())if(first.has(proposal.id))proposal.after.forEach(id=>first.add(id));
-  const rest=waiting.filter(proposal=>!first.has(proposal.id)&&!isMessage(proposal));
+  const {first,rest}=split(waiting,after);
   if(!rest.length)return [];
   const before=plannedView(real,waiting.filter(proposal=>first.has(proposal.id)).flatMap(proposal=>proposal.steps),kinds);
   const silent=(await takenOffline(before,steps,kinds)).filter(id=>!steps[0]!.offline?.includes(id));
   const unfit=await outdatedAfter(steps,rest,before,kinds),anyway=unfit.length?await outdatedAfter([],rest,before,kinds):[];
   return rest.filter(({id,steps:[step]})=>step?.offline?.some(form=>silent.includes(form))||unfit.includes(id)&&!anyway.includes(id)).map(({id})=>id);
+}
+
+/**
+ * Waiting proposals that a new one counts on although no name says so: without them it would not fit. Its card says for example
+ * what other hours do on a day on which a closure that waits takes the afternoon. It goes with them when the owner rejects them.
+ */
+async function countedOn(proposal:Pick<Waiting,'steps'|'shown'>,after:readonly string[],waiting:readonly Waiting[],real:BusinessView,kinds:Kinds):Promise<string[]>{
+  const {first,rest}=split(waiting,after);
+  const fitsWith=(others:readonly Waiting[])=>fits(plannedView(real,waiting.filter(other=>first.has(other.id)||others.includes(other)).flatMap(({steps})=>steps),kinds),proposal,kinds);
+  if(!rest.length||await fitsWith([])||!await fitsWith(rest))return [];
+  let needed=rest;
+  // Leave out one after the other, with what was written on top of it, as long as the new one still fits.
+  for(const other of rest){
+    const gone=new Set([other.id]);
+    for(const {id,after} of needed)if(after.some(one=>gone.has(one)))gone.add(id);
+    const left=needed.filter(({id})=>!gone.has(id));
+    if(left.length<needed.length&&await fitsWith(left))needed=left;
+  }
+  return needed.map(({id})=>id);
 }
 
 /** A proposal of one conversation as the server stores it. */
@@ -211,7 +236,7 @@ export function waitingOf(proposals:readonly ProposalState[]):Waiting[]{
   return ready;
 }
 /** Whether a waiting proposal can still be applied to the business as it is in this view, and its card still says what it does. */
-async function fits(planned:BusinessView,proposal:Waiting,kinds:Kinds):Promise<boolean>{
+async function fits(planned:BusinessView,proposal:Pick<Waiting,'steps'|'shown'>,kinds:Kinds):Promise<boolean>{
   const steps:PlannedStep[]=[],rows:AssistantProposalStep[]=[];
   try{
     for(const step of proposal.steps){
@@ -249,7 +274,21 @@ export async function unfitWithout(id:string,proposals:readonly ProposalState[],
   const lost=dependentsOf(gone.creates,proposals),followers=followersOf(id,proposals),open=waitingOf(proposals.filter(proposal=>proposal!==gone&&!lost.has(proposal.id)));
   // One without an order can still show its new name, or count on a form that it takes offline.
   const [before,after]=[false,true].map(later=>open.filter(proposal=>(followers.has(proposal.id)||proposal.number>gone.number)===later)) as [Waiting[],Waiting[]];
-  return outdatedAfter(before.flatMap(proposal=>proposal.steps),after,real,kinds);
+  const first=before.flatMap(proposal=>proposal.steps),unfit=await outdatedAfter(first,after,real,kinds),was=waitingOf(proposals).find(proposal=>proposal.id===id);
+  if(!was)return unfit;
+  // What it would have taken away was already gone for those that came after it. Now they take it away, and do not say so.
+  let [then,now]=[plannedView(real,[...first,...was.steps],kinds),plannedView(real,first,kinds)];
+  for(const proposal of after)if(!unfit.includes(proposal.id)){
+    const known=new Set(await lossesOf(then,proposal.steps,kinds));
+    if(!(await lossesOf(now,proposal.steps,kinds)).every(loss=>known.has(loss))){unfit.push(proposal.id);continue;}
+    [then,now]=[plannedView(then,proposal.steps,kinds),plannedView(now,proposal.steps,kinds)];
+  }
+  return unfit;
+}
+async function lossesOf(view:BusinessView,steps:readonly PlannedStep[],kinds:Kinds):Promise<string[]>{
+  const losses:string[]=[];
+  for(const [index,{kind,command}] of steps.entries())losses.push(...await kindOf(kinds,kind).loses?.(plannedView(view,steps.slice(0,index),kinds),command)??[]);
+  return losses;
 }
 /**
  * Waiting messages that would say something untrue once this is applied, such as "see you on Friday" about a visit

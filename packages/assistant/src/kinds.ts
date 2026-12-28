@@ -67,6 +67,11 @@ export interface Kind<C=unknown,F extends Json=Json> {
   facts(view:BusinessView,command:C):Promise<F>;
   /** Whether the decision still stands with the facts of now, or in words why not. Without it they have to be the same. */
   holds?(then:F,now:F):boolean|string;
+  /**
+   * Everything that is lost with it, said on the card or not, one entry for each thing. Only asked when another one, which counted
+   * while this was written, is not applied after all: what that would have taken is on this card nowhere.
+   */
+  loses?(view:BusinessView,command:C):Promise<string[]>;
   /** The card. Must change whenever any value in the command changes. */
   show(command:C,facts:F,view:BusinessView):Promise<Shown>|Shown;
   /** Why the server would refuse it, or null. Asked when drafting and again on approval. */

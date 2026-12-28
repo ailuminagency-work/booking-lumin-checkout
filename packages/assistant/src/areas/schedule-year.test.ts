@@ -49,13 +49,20 @@ function names(list:string,date:string):How|null{
   return list.includes(plural(date))?'day':/more dates/.test(list)?'perhaps':null;
 }
 interface Said {line:string;how:How;wherever?:boolean;lost?:number[]|'all';more?:number[]|'all';/** All start times that day. */now?:number[]}
+/** From when to when units are taken out, in the clock of the business. */
+type Away={from:string;to:string};
 /** What the sentences of a card say about one service on one day. */
-function sentences(lines:readonly string[],name:string,date:string):Said[]{
+function sentences(lines:readonly string[],name:string,date:string,away:readonly Away[],rental:boolean):Said[]{
   return lines.filter(line=>line.includes('"'+name+'"')).flatMap((line):Said[]=>{
     const about=(days:string,what:Omit<Said,'line'|'how'>):Said[]=>{const how=names(days,date);return how?[{line,how,...what}]:[];};
     const night=/ (cannot|can also) be booked(?: for (.*?))? on (.*?)\. /.exec(line);
     if(night)return about(night[3]!,night[1]!=='cannot'?{more:timesIn(night[2]!)}:{lost:night[2]?timesIn(night[2]):'all'});
-    if(/ cannot be booked (at all|then)|nobody can book it|^Nothing is left to book for/.test(line))return [{line,how:'perhaps',lost:'all'}];
+    if(/ cannot be booked then, because /.test(line)){
+      // Only the days themselves, and before them what would still be out, which is on the card for rentals.
+      const during=away.some(({from,to})=>date>=from.slice(0,10)&&date+'T00:00'<to);
+      return during||rental&&away.some(({from})=>date<from)?[{line,how:during&&!rental?'date':'perhaps',lost:'all',wherever:true}]:[];
+    }
+    if(/ cannot be booked at all|nobody can book it|^Nothing is left to book for/.test(line))return [{line,how:'perhaps',lost:'all'}];
     const special=/ do(?:es)? not start on (.*), because of special hours\.| starts? at (.*) instead of .* on (.*), because of special hours\./.exec(line);
     if(special)return about(special[1]??special[3]!,{lost:'all',now:special[2]?timesIn(special[2]):[]});
     const longer=/ cannot be picked up (on .*?), because .* closed\./.exec(line);
@@ -107,6 +114,8 @@ class World {
 }
 
 interface Step {command:{scope:string;targetId:string|null;week?:'business hours'|Partial<Record<Day,unknown>>;special?:Record<string,unknown>;starts?:{date:string;of:{name:string|null;was:number[]|null;at:number[]}[]};from?:string;to?:string};kind:string}
+/** Why a card says that start times are lost, if it says so. */
+const REASONS=[['hours',/ would not fit into | could not be brought back within /],['counted',/, counted from the beginning of |, at the beginning of /],['closed',/ is closed or in maintenance then/]] as const;
 /** Days that are worth a look: the next weeks, everything around special hours, closures and changes of the clocks, the first weeks of package dates, and some others. */
 function worth(calendars:readonly OwnerCalendar[],today:string,{int}:Dice):string[]{
   const zone=calendars[0]!.timezone,year=Array.from({length:364},(_,index)=>addDays(today,index+1)),noon=(date:string)=>Date.parse(date+'T12:00:00Z')-Date.parse(toInstant(date+'T12:00',zone)!);
@@ -121,11 +130,13 @@ function worth(calendars:readonly OwnerCalendar[],today:string,{int}:Dice):strin
  * Around a change of the clocks nearly everything moves by an hour, so there only a day without any start counts. And everything that the
  * card says and that is not so.
  */
-async function mistakes(world:World,before:OwnerCalendar,dates:readonly string[]):Promise<string[]>{
+async function mistakes(world:World,before:OwnerCalendar,dates:readonly string[],away:readonly Away[]=[]):Promise<string[]>{
   const after=await world.calendar(),last=world.talk.proposals.at(-1)!,{card}=last,lines=[...card.consequences,...card.warnings],zone=after.timezone,found:string[]=[];
   const steps=last.steps as unknown as Step[],hours=steps.filter(({kind})=>kind==='calendar.schedule').map(({command})=>command),timed=hours.some(({week,special})=>week||special);
   const noon=(date:string)=>Date.parse(date+'T12:00:00Z')-Date.parse(toInstant(date+'T12:00',zone)!);
   const departures=/departures(?: of (.*?))?(?: on ([^:]*))?: (.*)$/i.exec(card.title);
+  // What the hours alone allow, with the start times of the card and with one every five minutes.
+  const open={...after,blocks:[]},fine={...open,schedules:after.schedules.map(item=>item.policy?{...item,policy:{...item.policy,slotIntervalMinutes:5}}:item)};
   for(const service of after.inventory.services){
     const known=before.inventory.services.some(item=>item.id===service.id);
     // What nobody could book before is new, and the card has its start times.
@@ -136,7 +147,9 @@ async function mistakes(world:World,before:OwnerCalendar,dates:readonly string[]
     const about=hours.filter(({scope,targetId})=>scope==='business'||targetId===service.id||units.includes(targetId!)),row=hours.flatMap(({starts,targetId})=>starts?starts.of.filter(({name})=>name===null?targetId===service.id:name===service.name).map(item=>({...item,date:starts.date})):[])[0];
     // Other terms or units: a rental counts as long as any length is possible. And what ends earlier because it is shorter can start later, which nobody has to be told, unless its own hours are its timetable.
     const changed=!hours.length&&steps.some(({kind})=>kind.startsWith('inventory.')),quiet=changed&&(!!rental||!scheduleOf(after,service.id)!.windows.length);
-    const changes=dates.map(date=>({date,was:world.starts(before,service,date,changed),at:world.starts(after,service,date,changed)}));
+    // Of today only what can still be booked with the notice of the service.
+    const notice=toLocal(Date.parse(world.business.now)+(world.business.state.calendar.schedules.find(({targetId})=>targetId===service.id)?.policy?.leadTimeMinutes??0)*60000,zone),still=(date:string,times:number[])=>times.filter(time=>date+'T'+fromMinute(time)>=notice);
+    const changes=dates.map(date=>({date,was:still(date,world.starts(before,service,date,changed)),at:still(date,world.starts(after,service,date,changed))}));
     // Whether new rules do the same on every weekday. One date alone is a special one.
     const uniform=!timed&&!!row&&DAYS.every(day=>{
       const count=new Map<string,number>();
@@ -145,11 +158,16 @@ async function mistakes(world:World,before:OwnerCalendar,dates:readonly string[]
       return !most||most[1]<2||most[0]===JSON.stringify([row.was??[],row.at]);
     });
     /** A sentence about a weekday has to be true for most of its dates. */
-    const votes=new Map<string,{yes:number;no:string[]}>();
+    const votes=new Map<string,{yes:number;no:string[]}>(),asked=new Map<string,number>();
     for(const {date,was,at} of changes){
-      const said=sentences(lines,service.name,date);
+      const said=sentences(lines,service.name,date,away,!!rental),near=Array.from({length:Math.ceil(((changed&&rental?rental.periodMinutes*rental.maxPeriods:length)+trail)/1440)+4},(_,index)=>addDays(date,index-2)),turning=near.some(day=>noon(day)!==noon(addDays(day,1)));
       for(const {line,how,lost,more,now,wherever} of said)if(how==='date'||how==='day'&&was.length+at.length){
-        const wrong=now?!same(now,at):lost==='all'?at.length>0||!was.length&&!/clock/.test(line):lost?.some(time=>at.includes(time)||!was.includes(time)&&!wherever&&!/clock/.test(line))||more!=='all'&&more?.some(time=>!at.includes(time)||was.includes(time));
+        // Every time has the reason that the sentence gives. Where nothing is left it is the reason for one of them.
+        const [reason]=REASONS.flatMap(([cause,words])=>words.test(line)?[cause]:[]),times=asked.get(line+dayOf(date))??0,gone=reason&&lost&&!turning&&times<3?was.filter(time=>!at.includes(time)&&(lost==='all'||lost.includes(time))):[];
+        if(gone.length)asked.set(line+dayOf(date),times+1);
+        const causes=gone.length?(([free,any])=>gone.map(time=>free!.includes(time)?'closed':any!.includes(time)?'counted':'hours'))([open,fine].map(calendar=>world.starts(calendar,service,date,changed))):[];
+        const untrue=causes.length>0&&(lost==='all'?!causes.some(cause=>cause===reason):causes.some(cause=>cause!==reason));
+        const wrong=untrue||(now?!same(now,at):lost==='all'?at.length>0||!was.length&&!wherever&&!/clock/.test(line):lost?.some(time=>at.includes(time)||!was.includes(time)&&!wherever&&!/clock/.test(line))||more!=='all'&&more?.some(time=>!at.includes(time)||was.includes(time)));
         const words=service.name+' on '+dateLabel(date)+' ('+dayOf(date)+'): '+(was.map(fromMinute).join(' ')||'nothing')+' -> '+(at.map(fromMinute).join(' ')||'nothing')+'. Not true: '+line,key=line+dayOf(date),vote=votes.get(key)??{yes:0,no:[]};
         if(how==='date'){if(wrong)found.push(words);}else{votes.set(key,vote);if(wrong)vote.no.push(words);else vote.yes++;}
       }
@@ -157,7 +175,6 @@ async function mistakes(world:World,before:OwnerCalendar,dates:readonly string[]
       // The row shows one day, and what is lost and new on this one is lost and new there.
       const old=row?.was??[],alike=!!row&&(at.length>0||!row.at.length)&&was.every(time=>at.includes(time)||old.includes(time)&&!row.at.includes(time))&&at.every(time=>was.includes(time)||row.at.includes(time)&&!old.includes(time));
       if(alike&&(uniform||dayOf(row.date)===dayOf(date)||about.some(({week})=>week==='business hours'||week?.[dayOf(date)]!==undefined)))continue;
-      const touches=Array.from({length:Math.ceil((length+trail)/1440)+4},(_,index)=>addDays(date,index-2)),turning=touches.some(day=>noon(day)!==noon(addDays(day,1)));
       if(turning&&at.length)continue;
       const tells=(kind:'lost'|'more',time:number)=>said.some(one=>one[kind]==='all'||!!one.now?.includes(time)||Array.isArray(one[kind])&&one[kind].includes(time));
       // The title says at which times it leaves on these days.
@@ -215,7 +232,7 @@ function wish(world:World,random:Dice,{units,services}:ReturnType<typeof made>,r
   if(kind==='unit')return ['propose_unit_changes',{changes:[{unit_id:pick(...units),...pick<object>({turnaround_minutes:pick(0,30,90)},{active:chance(.4)},{maintenance:chance(.4)})}]}];
   if(kind==='closure')return ['propose_closure',{...(chance(.7)?{what:'units',unit_ids:[pick(...units)],kind:'maintenance'}:{what:'services',service_ids:[pick(...services)],...(rental?{vehicles_may_stay_out:false}:{})}),...(()=>{
     // Often about the same days, so that several units are away at once.
-    const day=addDays(today,int(2,14)),from=int(0,40);
+    const day=addDays(today,chance(.1)?0:int(2,14)),from=int(0,40);
     return chance(.7)?{from:day,to:addDays(day,int(0,8))}:{from:day+'T'+fromMinute(from*30),to:day+'T'+fromMinute((from+int(1,7))*30)};
   })()}];
   if(kind==='dates'){const first=addDays(today,int(5,120));return ['propose_package_dates',{service_id:pick(...services),dates:chance(.2)?null:{first_day:first,last_day:addDays(first,int(10,90))}}];}
@@ -239,7 +256,8 @@ async function live(seed:number):Promise<{cards:number;found:string[]}>{
     const card=world.talk.proposals.at(-1)!.card,after=await world.calendar(),today=localDate(world.business.now,after.timezone);
     // The card of a closure says that nothing can be booked then, for what is closed itself.
     if(tool==='propose_package_dates'||tool==='propose_closure'&&!('unit_ids' in input))continue;
-    for(const line of (await mistakes(world,before,worth([before,after],today,random))).slice(0,2))found.push('seed '+seed+', '+after.timezone+', '+today+': '+line+'\n'+log.join('\n')+'\n'+[card.title,...card.steps.flatMap(({target,changes})=>changes.map(({field,before,after})=>target.name+' | '+field+': '+before+' -> '+after)),...card.consequences,...card.warnings].join('\n'));
+    const away=tool==='propose_closure'?(world.talk.proposals.at(-1)!.steps as unknown as Step[]).map(({command:{from,to}})=>({from:from!,to:to!})):[];
+    for(const line of (await mistakes(world,before,[...away.length?[today]:[],...worth([before,after],today,random)],away)).slice(0,2))found.push('seed '+seed+', '+after.timezone+', '+today+': '+line+'\n'+log.join('\n')+'\n'+[card.title,...card.steps.flatMap(({target,changes})=>changes.map(({field,before,after})=>target.name+' | '+field+': '+before+' -> '+after)),...card.consequences,...card.warnings].join('\n'));
   }
   return {cards,found};
 }

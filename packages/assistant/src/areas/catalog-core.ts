@@ -12,7 +12,7 @@ import {percentLabel,priceLabel} from '../money';
 import type {BusinessView} from '../state';
 import {durationLabel,instantLabel,pause} from '../time';
 import {StaleProposal,type Json} from '../types';
-import {fitsItsHours,startsTold,stillSo,type StartsTold} from './schedule';
+import {startsLost,startsTold,stillSo,unitStillSo,unitTold,type StartsTold} from './schedule';
 
 /** Services, units (cars, boats, crews, bays, equipment) and categories: how they read, what the server allows, and their commands. */
 
@@ -366,7 +366,9 @@ type Links=Partial<Pick<InventoryService,'locationId'|'resourceId'|'categoryId'>
 type Fields=Links&Partial<Pick<InventoryService,'mode'|'active'|'capacity'|'durationMinutes'|'turnaroundMinutes'>>&{rental?:object|null};
 /** What decides at which times a service can start. */
 const TIMING=['durationMinutes','turnaroundMinutes','rental','active','resourceId','categoryId'] as const;
-type Parts={twins?:number;frozen?:boolean;starts?:StartsTold;rest:object};
+/** The same for a unit: whether, where and how soon again it can be used. */
+const USED=['turnaroundMinutes','active','maintenance','locationId','categoryId'] as const;
+type Parts={twins?:number;frozen?:boolean;starts?:StartsTold;services:Record<string,StartsTold>;rest:object};
 /** The three kinds differ in their words and rules. How they are shown, compared, foreseen and saved is the same. */
 function catalogKind<T extends Item>(spec:{
   action:'service'|'resource'|'category';object:'service'|'unit'|'category';list:'services'|'resources'|'categories';command:z.ZodType;
@@ -409,6 +411,13 @@ function catalogKind<T extends Item>(spec:{
     writes:command=>command.id===null?[]:[spec.object+':'+command.id,...spec.writes?.(command.id,fields(command))??[]],
     touches:command=>['catalog',...spec.touches?.(fields(command))??[]],
     reads:command=>[...spec.reads(fields(command)),...(fixes(command)?['business']:command.id!==null&&spec.blocked?['bookings']:[])],
+    async loses(view,command){
+      if(command.id===null||!view.has('calendar'))return [];
+      const calendar=await view.calendar(),{inventory}=calendar,{before,after}=outcome(inventory,command);
+      if(!before||[...TIMING,...USED].every(key=>same((before as Fields)[key as keyof Fields],(after as Fields)[key as keyof Fields])))return [];
+      const list=items(inventory).map(item=>item===before?{...after,id:before.id}:item);
+      return startsLost(calendar,{...calendar,inventory:{...inventory,[spec.list]:list}},spec.object==='unit'?{unit:command.id}:{service:command.id});
+    },
     // Of a change exactly what the card says, so whatever somebody else does in between either shows or does not matter.
     async facts(view,command):Promise<Json>{
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command),uses=after as Links;
@@ -421,9 +430,11 @@ function catalogKind<T extends Item>(spec:{
     // The bookings that a warning was about may be over by now. One that has come in since has to be on the card. And one more of
     // the same thing means that somebody has added it by hand meanwhile, or that it was on another card.
     holds(before,after){
-      const [then,now]=([before,after] as {twins?:number;told?:{frozen?:boolean;starts?:StartsTold}}[]).map(({twins,told:{frozen,starts,...told}={},...rest})=>({twins,frozen,starts,rest:{...rest,told}})) as [Parts,Parts];
+      const [then,now]=([before,after] as {twins?:number;told?:{frozen?:boolean;starts?:StartsTold;services?:Record<string,StartsTold>}}[])
+        .map(({twins,told:{frozen,starts,services={},...told}={},...rest})=>({twins,frozen,starts,services,rest:{...rest,told}})) as [Parts,Parts];
       if((now.twins??0)>(then.twins??Infinity))return 'There is a '+spec.object+' like this now that was not there when the proposal was written.';
-      return same(then.rest,now.rest)&&(then.frozen===now.frozen||!now.frozen)&&(then.starts&&now.starts?stillSo(then.starts,now.starts):!then.starts===!now.starts);
+      return same(then.rest,now.rest)&&(then.frozen===now.frozen||!now.frozen)&&(then.starts&&now.starts?stillSo(then.starts,now.starts):!then.starts===!now.starts)&&
+        unitStillSo(then.services,now.services);
     },
     async show(command,_facts,view){
       const inventory=await view.inventory(),{before,after}=outcome(inventory,command);
@@ -487,11 +498,11 @@ export const services=catalogKind<InventoryService>({
     const frozen=(await frozenBookings(view,before,after)).length>0;
     if(!after.active||!view.has('calendar')||TIMING.every(key=>same(before[key],after[key])))return {frozen};
     // The card says which start times are lost on which days, or that nobody can book it any more. Without hours there is nothing to say yet.
-    const calendar=await view.calendar(),opens=[null,before.id].every(target=>calendar.schedules.some(item=>item.targetId===target));
-    if(!opens)return {frozen,fits:true};
+    const calendar=await view.calendar(),{services}=calendar.inventory,old=services.find(item=>item.id===before.id);
+    if(!old||[null,before.id].some(target=>!calendar.schedules.some(item=>item.targetId===target)))return {frozen};
     await pause();
-    const then={...after,id:before.id};
-    return {frozen,fits:fitsItsHours(calendar,then),starts:startsTold(calendar,calendar.inventory.services.find(item=>item.id===before.id)??before,then)};
+    const now={...after,id:before.id};
+    return {frozen,starts:await startsTold(calendar,{...calendar,inventory:{...calendar.inventory,services:services.map(item=>item===old?now:item)}},now,old)};
   },
 });
 export const units=catalogKind<InventoryResource>({
@@ -502,6 +513,12 @@ export const units=catalogKind<InventoryResource>({
   twin:(one,other)=>fold(one.name)===fold(other.name)&&one.vehicle?.plate===other.vehicle?.plate,
   // A service that uses a category waits for the units that are added to it.
   touches:fields=>fields.categoryId?['category:'+fields.categoryId]:[],
+  // The card names the services that lose start times with it, or that nobody can book any more.
+  async told(view,before,after):Promise<Json>{
+    if(!view.has('calendar')||USED.every(key=>same(before[key],after[key])))return {};
+    const calendar=await view.calendar(),{resources}=calendar.inventory,now={...after,id:before.id};
+    return {services:await unitTold(calendar,{...calendar,inventory:{...calendar.inventory,resources:resources.map(item=>item.id===before.id?now:item)}},before.id)};
+  },
   reads:fields=>[...links(fields),...(!fields.mode&&(fields.locationId!==undefined||fields.categoryId!==undefined||fields.capacity)?['catalog']:[])],
 });
 export const categories=catalogKind<InventoryCategory>({

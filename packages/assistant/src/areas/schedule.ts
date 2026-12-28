@@ -121,7 +121,7 @@ function startText(at:readonly number[]):string{
     if(run&&every===minute-run.at(-1)!)run.push(minute);else runs.push([minute]);
   }
   const parts=runs.map(run=>run.length<3?run.map(timeLabel).join(', '):timeLabel(run[0]!)+' to '+timeLabel(run.at(-1)!));
-  return parts.join(', ')+', '+everyText(every);
+  return parts.join(', ')+(runs.some(run=>run.length>2)?', '+everyText(every):'');
 }
 const serviceIn=(calendar:OwnerCalendar,{scope,targetId}:Target)=>
   scope==='service'?calendar.inventory.services.find(item=>item.id===targetId):undefined;
@@ -130,6 +130,12 @@ const unitIn=(calendar:OwnerCalendar,{scope,targetId}:Target)=>
 /** A unit with a name that tells it from another one of the same name, as on the cards of the catalog. */
 const told=({inventory}:OwnerCalendar,unit:InventoryResource):InventoryResource=>({...unit,name:nameOnCard(inventory,unit)});
 const unitsNamed=(calendar:OwnerCalendar,units:readonly InventoryResource[])=>named(units.map((unit,index)=>index<5?told(calendar,unit):unit));
+/** The same calendar with names of services that tell those with one name apart, as the rows of a card do. */
+function apart(calendar:OwnerCalendar):OwnerCalendar{
+  const {inventory}=calendar,{services}=inventory,names=services.map(service=>nameOnCard(inventory,service));
+  return names.every((name,index)=>name===services[index]!.name)?calendar
+    :{...calendar,inventory:{...inventory,services:services.map((service,index)=>({...service,name:names[index]!}))}};
+}
 function nameOf(calendar:OwnerCalendar,target:Target):string{
   if(target.scope==='business'&&!target.targetId)return 'the whole business';
   const item=serviceIn(calendar,target)??unitIn(calendar,target);
@@ -248,8 +254,8 @@ const ScheduleCommand=z.strictObject({
    */
   starts:z.strictObject({date:CalendarDate,more:whole(0,1000),of:z.array(z.strictObject({
     name:z.string().nullable(),was:z.array(whole(0,1439)).nullable(),at:z.array(whole(0,1439))}))}).optional(),
-  /** The other dates about which the card says something in words. Nothing is done with them, but an approval checks that it is still so. */
-  about:z.array(CalendarDate).max(400).optional(),
+  /** The services and other dates about which the card says something in words. Nothing is done with them, but an approval checks that it is still so. */
+  about:z.array(z.strictObject({names:z.array(z.string()).min(1),dates:z.array(CalendarDate).max(400)})).optional(),
 });
 type ScheduleCommand=z.output<typeof ScheduleCommand>;
 type Starts=NonNullable<ScheduleCommand['starts']>;
@@ -332,27 +338,30 @@ function markOf(text:string):string{
   }
   return ((one^one>>>15)>>>0).toString(36)+((two^two>>>13)>>>0).toString(36);
 }
-/** When the services that a command touches start on the dates its card speaks about, before and after. */
-function startsAbout(calendar:OwnerCalendar,then:OwnerCalendar,command:ScheduleCommand):Told|null{
-  const {inventory}=calendar,touched=inventory.services.filter(service=>service.active&&!!scheduleOf(calendar,theService(service))&&matters(calendar,command,theService(service)))
-    .map(service=>({name:nameOnCard(inventory,service),never:unbookable(then,service),was:sold(calendar,service),at:sold(then,service)}));
-  return command.about?Object.fromEntries(command.about.map(date=>[date,markOf(JSON.stringify(touched.map(({name,never,was,at})=>[name,never,was(date),at(date)])))])):null;
+/** When the services start that a card speaks about, on the dates it speaks about, before and after. */
+function startsAbout(calendar:OwnerCalendar,then:OwnerCalendar,{about}:ScheduleCommand):StartsTold|null{
+  const {inventory,now,timezone}=calendar,days:Told={};
+  for(const {names,dates} of about??[]){
+    const services=names.map(name=>inventory.services.find(item=>item.active&&nameOnCard(inventory,item)===name)??null);
+    for(const date of dates)days[date]=markOf((days[date]??'')+JSON.stringify(services.map(service=>service&&[unbookable(then,service),sold(calendar,service)(date),sold(then,service)(date)])));
+  }
+  return about?{from:localDate(now,timezone),fits:true,days}:null;
 }
 type ScheduleFacts={saved:boolean;week:Days|'business hours'|null;business:Days|null;special:Days;rules:Json;room:number|null;starts:Json;vain:boolean;zone:string|null;
   /** The start times that the sentences below the rows are about. */
-  told:Told|null;
+  told:StartsTold|null;
   /** The days without pickup and return then, for what is rented by the day: they decide how long a rental has to be. */
   closed:Weekday[][]|null};
 /**
  * The start times on the card, before and after, worked out from everything they
- * depend on: hours, rules, units and the length of the service. Without bookings
- * and closures, or every new one would make the card outdated.
+ * depend on: hours, rules, units, the length of the service and what is closed on
+ * this day. Without bookings, or every new one would make the card outdated.
  */
 function startsShown(calendar:OwnerCalendar,command:ScheduleCommand):Json{
   const {starts,targetId}=command,then=withSchedule(calendar,command);
   return starts?starts.of.map(({name})=>{
     const service=calendar.inventory.services.find(item=>name===null?item.id===targetId:nameOnCard(calendar.inventory,item)===name);
-    return service?[calendar,then].map(state=>[...fitting(state,service)(starts.date)]):null;
+    return service?[calendar,then].map(state=>[...sold(state,service)(starts.date)]):null;
   }):null;
 }
 const saveSchedule=defineKind<ScheduleCommand,ScheduleFacts>({
@@ -378,6 +387,15 @@ const saveSchedule=defineKind<ScheduleCommand,ScheduleFacts>({
       told:startsAbout(calendar,then,command),
       closed:byDay?[BUSINESS,command].flatMap(target=>{const hours=ownWeek(then,target);return hours?[DAYS.filter(day=>!hours[day])]:[];}):null,
     };
+  },
+  holds:(then,now)=>same({...then,told:null},{...now,told:null})&&(then.told&&now.told?stillSo(then.told,now.told):!then.told===!now.told),
+  async loses(view,command){
+    const calendar=await view.calendar(),then=withSchedule(calendar,command),losses:string[]=[];
+    for(const service of calendar.inventory.services)if(matters(calendar,command,theService(service))&&!unbookable(calendar,service).length){
+      await pause();
+      losses.push(...lossesIn(shiftsOf(calendar,then,service).shifts,nameOnCard(calendar.inventory,service)));
+    }
+    return losses;
   },
   async show(command,facts,view){
     const calendar=await view.calendar(),{week,special={},rules={},starts}=command,service=serviceIn(calendar,command),then=withSchedule(calendar,command);
@@ -490,12 +508,55 @@ async function closureClash(view:BusinessView,calendar:OwnerCalendar,command:Blo
   const during=(await visitsOf(view,calendar,command)).filter(visit=>visit.from<Date.parse(block.end)&&visit.to>Date.parse(block.start));
   return inTheWay(during,calendar.timezone,'There are bookings in this time:');
 }
-const addBlock=defineKind<BlockCommand,{zone:string}>({
+/** What a service loses while units are taken out, day by day. `whole`: nothing is left on the days themselves, and no other day is touched. */
+interface Gap {whole:boolean;changes:Change[];/** What it could have instead, if only they were there. */others:readonly InventoryResource[]}
+/**
+ * That for these units and times: because the other ones are not there all the time then, keep shorter hours or need longer between
+ * two bookings, or because there are none. A trip that leaves before can still be under way then. `since`: only what can still be
+ * booked from this moment on. Null when nothing is lost.
+ */
+function gapOf(calendar:OwnerCalendar,then:OwnerCalendar,service:InventoryService,units:readonly {id:string}[],periods:readonly {from:string;to:string}[],since:string|null=null):Gap|null{
+  const mine=usable(calendar,service),others=mine.filter(unit=>!units.some(({id})=>id===unit.id)),closed=closures(calendar,service);
+  const own=(unit:InventoryResource)=>{const hours=scheduleOf(calendar,theUnit(unit));return hours&&hours.windows.length+hours.special.length?[hours.windows,hours.special]:null;};
+  // Where another one is there whenever these would be, no day has to be compared.
+  if(mine.every(unit=>others.some(other=>other===unit||!closed.has(other.id)&&other.turnaroundMinutes<=unit.turnaroundMinutes&&(!own(other)||same(own(other),own(unit))))))return null;
+  const left=(times:Fits):Fits=>date=>times(date).filter(time=>!since||momentOf(date,time)>=since),was=left(sold(calendar,service)),at=left(sold(then,service));
+  const {before,after}=around(calendar,service,null),back=Math.ceil((lengthOf(service)+after)/1440),on=Math.ceil(before/1440),days=new Map<string,boolean>();
+  for(const {from,to} of periods){
+    const first=from.slice(0,10),end=to.slice(0,10),last=to===dayStart(end,calendar.timezone)?dayBefore(end):end;
+    for(const date of datesFromHere(addDays(first,-back),Math.min(400,back+between(first,last)+1+on)))days.set(date,days.get(date)||date>=first&&date<=last);
+  }
+  const changes=[...days.keys()].sort().flatMap((date):Change[]=>{
+    const shift:Shift={date,weekly:false,was:was(date),at:at(date),fits:[],moved:[]},lost=shift.was.filter(time=>!shift.at.includes(time));
+    return lost.length?[{shift,lost,more:[]}]:[];
+  });
+  return changes.length?{whole:changes.every(({shift})=>days.get(shift.date)&&!shift.at.length)&&[...days].every(([date,own])=>!own||!at(date).length),changes,others}:null;
+}
+/** The same in the words of a card. */
+const gapNotes=(calendar:OwnerCalendar,service:InventoryService,{whole,changes,others}:Gap):Note[]=>{
+  const why=(one:boolean)=>others.length?unitsNamed(calendar,others)+' cannot take '+(one?'it':'them')+' either':(one?'it has':'they have')+' no other unit';
+  return whole?[{lost:true,tell:(who,one)=>who+' cannot be booked then, because '+why(one)+'.'}]:notesOn(service,changes,{why});
+};
+type BlockFacts={zone:string;/** What its card says about the services that need this unit, by name. */gaps:Told};
+/** What each service that needs the unit loses with this entry. It does not depend on what time it is, so a card can wait. */
+function gapsTold(calendar:OwnerCalendar,command:BlockCommand):Told{
+  const unit=unitIn(calendar,command),block=toBlock(command,calendar.timezone);
+  if(!unit||!block)return {};
+  const then={...calendar,blocks:[...calendar.blocks,{...block,id:''}]};
+  return Object.fromEntries(calendar.inventory.services.filter(service=>usable(calendar,service).includes(unit)&&!unbookable(calendar,service).length).flatMap(service=>{
+    const gap=gapOf(calendar,then,service,[unit],[command]);
+    return gap?[[nameOnCard(calendar.inventory,service),gap.whole||service.rental&&!gap.others.length?gap.others.length?'whole':'no other':markOf(JSON.stringify(gap.changes.map(({shift:{date,at},lost})=>[date,at.length?lost:null])))] as const]:[];
+  }));
+}
+const addBlock=defineKind<BlockCommand,BlockFacts>({
   kind:'calendar.block',area:'schedule',object:'block',command:BlockCommand,
   // The same one cannot be entered twice, so one that waits to be removed is decided first.
   creates:()=>true,reads:command=>['bookings','closures',...(command.zone?['business']:[])],
-  // The times on the card are meant in this time zone.
-  facts:async view=>({zone:(await view.calendar()).timezone}),
+  // The times on the card are meant in this time zone. Whether others can take over is on it as well, even when it has no word about that.
+  async facts(view,command){
+    const calendar=await view.calendar();
+    return {zone:calendar.timezone,gaps:gapsTold(calendar,command)};
+  },
   async show(command,facts,view){
     const name=nameOf(await view.calendar(),command);
     return {target:{id:null,name:command.scope==='business'?'The whole business':name},changes:describeChanges(null,[
@@ -774,39 +835,68 @@ export const fitting=remembered((calendar,service,periods):Fits=>{
 });
 /** The length of a visit in minutes, of a rental for so many periods. */
 const lengthOf=({rental,durationMinutes}:InventoryService,periods=rental?.minPeriods??1)=>rental?rental.periodMinutes*periods:durationMinutes;
-/** From when to when something is closed that this service needs, in real time: the business, the service itself or one of its units. */
+/**
+ * From when to when something is closed that this service needs, in real time: the business, the service itself or one of its units.
+ * What is over counts for some time more. A card waits up to a week, and preparation and travel can begin two weeks before a visit.
+ */
 const closures=remembered((calendar,service)=>{
-  const now=Date.parse(calendar.now),mine=new Set<string|null>([null,service.id,...usable(calendar,service).map(unit=>unit.id)]),all=new Map<string|null,(readonly [number,number])[]>();
-  for(const {targetId,start,end} of calendar.blocks)if(mine.has(targetId)&&Date.parse(end)>now)all.set(targetId,[...all.get(targetId)??[],[Date.parse(start),Date.parse(end)]]);
+  const long=Date.parse(calendar.now)-22*1440*MINUTE,mine=new Set<string|null>([null,service.id,...usable(calendar,service).map(unit=>unit.id)]),all=new Map<string|null,(readonly [number,number])[]>();
+  for(const {targetId,start,end} of calendar.blocks)if(mine.has(targetId)&&Date.parse(end)>long)all.set(targetId,[...all.get(targetId)??[],[Date.parse(start),Date.parse(end)]]);
   return all;
 });
+/** The units it could have, one for all that make no difference, with the time around it and everything that is closed for it. */
+const waysOf=remembered((calendar,service)=>{
+  const closed=closures(calendar,service),units=[...sortsOf(calendar,service,unit=>closed.has(unit.id)?unit.id:'').values()];
+  return (units.length?units:[{unit:null,own:undefined}]).map(({unit,own})=>({unit,own,...around(calendar,service,unit?.id??null),
+    closed:[null,service.id,...(unit?[unit.id]:[])].flatMap(target=>closed.get(target)??[])}));
+});
+/** The real time of a minute of a day. Where the clocks do not change that only has to be counted, which is far faster. */
+function clockOn(date:string,zone:string):{midnight:number;at:(minute:number)=>number}{
+  const noon=noonsIn(zone),midnight=Date.parse(date+'T00:00:00Z')-noon(date)*MINUTE,calm=noon(dayBefore(date))===noon(dayAfter(date));
+  return {midnight,at:minute=>calm?midnight+minute*MINUTE:Date.parse(toInstant(momentOf(date,minute),zone)??'')};
+}
 /**
  * The start times that are left with everything that is closed, as long as nothing is booked. The package dates of a tour are
  * closures as well. Where one unit is closed, another one can still be free.
  */
 const sold=remembered((calendar,service,periods):Fits=>{
-  const at=fitting(calendar,service,periods),closed=closures(calendar,service),{timezone:zone,inventory}=calendar,noon=noonsIn(zone),length=lengthOf(service,periods);
-  if(!closed.size)return at;
-  const units=[...sortsOf(calendar,service,unit=>closed.has(unit.id)?unit.id:'').values()].map(({unit})=>unit),ways=(units.length?units:[null]).map(unit=>({
-    ...around(calendar,service,unit?.id??null),closed:[null,service.id,...(unit?[unit.id]:[])].flatMap(target=>closed.get(target)??[]),
-    at:units.length>1?fitting({...calendar,inventory:{...inventory,resources:[unit!]}},service,periods):at}));
+  const at=fitting(calendar,service,periods),{timezone:zone,inventory}=calendar,length=lengthOf(service,periods),DAY=1440*MINUTE;
+  if(!closures(calendar,service).size)return at;
+  const ways=waysOf(calendar,service).map((way,_,{length:several})=>({...way,at:several>1?fitting({...calendar,inventory:{...inventory,resources:[way.unit!]}},service,periods):at}));
   return kept(date=>{
-    const midnight=Date.parse(date+'T00:00:00Z')-noon(date)*MINUTE,calm=noon(dayBefore(date))===noon(dayAfter(date)),DAY=1440*MINUTE;
+    const clock=clockOn(date,zone),{midnight}=clock;
     /** Of these only what a visit can touch that starts on this day. */
     const near=ways.map(({before,after,closed})=>closed.filter(([from,to])=>from<midnight+2*DAY+(length+after)*MINUTE&&to>midnight-DAY-before*MINUTE));
     return near.every(list=>!list.length)?at(date):at(date).filter(start=>{
-      const begin=calm?midnight+start*MINUTE:Date.parse(toInstant(momentOf(date,start),zone)!);
+      const begin=clock.at(start);
       return ways.some((way,index)=>way.at(date).includes(start)&&!near[index]!.some(([from,to])=>from<begin+(length+way.after)*MINUTE&&to>begin-way.before*MINUTE));
     });
   });
 });
-/** When a rental can be picked up for any of the lengths the owner allows. For a trip its start times. */
+/**
+ * When a rental can be picked up for any of the lengths the owner allows. For a trip its start times. There can be a thousand
+ * lengths, so a time is only looked for where one of them can be the right one.
+ */
 const pickups=remembered((calendar,service):Fits=>{
-  const {rental}=service,first=sold(calendar,service);
-  return !rental?first:kept(date=>{
+  const {rental}=service,shared=[BUSINESS,theService(service)].map(target=>scheduleOf(calendar,target)),ways=waysOf(calendar,service);
+  if(!rental)return sold(calendar,service);
+  const last=Math.min(rental.maxPeriods,rental.minPeriods+999),open=(schedule:CalendarSchedule|undefined,date:string,minute:number)=>{
+    const hours=hoursOn(schedule,date);
+    return hours===undefined||!!hours&&minute>=hours.startMinute&&minute<hours.endMinute;
+  };
+  return kept(date=>{
+    const clock=clockOn(date,calendar.timezone),found:number[]=[];
+    /** For how many periods it can be out at most, by start time: whatever is closed next ends every longer rental as well. Where nobody can hand it out no length helps. */
+    const left=new Map(gridOn(calendar,service,date).flatMap(start=>{
+      const begin=clock.at(start),most=Math.max(0,...ways.filter(({own})=>[...shared,own].every(schedule=>open(schedule,date,start))).map(({before,after,closed})=>
+        closed.reduce((most,[from,to])=>to>begin-before*MINUTE?Math.min(most,Math.floor(((from-begin)/MINUTE-after)/rental.periodMinutes)):most,last)));
+      return Number.isNaN(begin)||most<rental.minPeriods?[]:[[start,most] as const];
+    }));
     // Nearly always the shortest ones are enough to find every time.
-    const left=new Set(gridOn(calendar,service,date)),found:number[]=[],last=Math.min(rental.maxPeriods,rental.minPeriods+999);
-    for(let periods=rental.minPeriods;periods<=last&&left.size;periods++)for(const start of sold(calendar,service,periods)(date))if(left.delete(start))found.push(start);
+    for(let periods=rental.minPeriods;periods<=last&&left.size;periods++){
+      for(const start of sold(calendar,service,periods)(date))if(left.delete(start))found.push(start);
+      for(const [start,most] of left)if(most<=periods)left.delete(start);
+    }
     return found.sort((a,b)=>a-b);
   });
 });
@@ -825,6 +915,10 @@ const isHit=(calendar:OwnerCalendar,service:InventoryService,times=sold):((date:
 };
 const opened=new WeakMap<OwnerCalendar,OwnerCalendar>();
 const nothingClosed=(calendar:OwnerCalendar)=>opened.get(calendar)??opened.set(calendar,{...calendar,blocks:[]}).get(calendar)!;
+const finer=new WeakMap<OwnerCalendar,OwnerCalendar>();
+/** The same hours with a start time every five minutes, to tell what does not fit from what is only no start time. */
+const everyFive=(calendar:OwnerCalendar)=>finer.get(calendar)??finer.set(calendar,{...calendar,blocks:[],
+  schedules:calendar.schedules.map(item=>item.policy?{...item,policy:{...item.policy,slotIntervalMinutes:5}}:item)}).get(calendar)!;
 /**
  * When a service starts that has one start time a day and own hours that do not show it: they begin earlier to prepare
  * it, or go on while the trip is under way on the next days. Null for any other.
@@ -953,22 +1047,40 @@ function daysAhead(calendar:OwnerCalendar,services:readonly InventoryService[],o
   const {usual,odd}=yearOf(calendar,services,open);
   return [...usual,...odd];
 }
-interface Shift {date:string;/** Whether this day stands for all of its weekday. */weekly:boolean;was:readonly number[];at:readonly number[];/** What the hours alone would allow now. */fits:readonly number[]}
+interface Shift {date:string;/** Whether this day stands for all of its weekday. */weekly:boolean;was:readonly number[];at:readonly number[];/** What the hours alone would allow now. */fits:readonly number[];
+  /** What would still fit into the hours and is no start time any more, because those are counted in another way. */moved:readonly number[]}
 /**
  * Every day of the coming year on which a service starts at other times than before: by weekday, and each date on which something
  * happens that its weekday does not say. `uniform`: the same happens on every day on which it starts. `week` has the unchanged
- * weekdays too, and `dates` are looked at as well. A rental counts with its shortest length, or, when its lengths may be others
- * than those of the `old` one, with any of them.
+ * weekdays too, and `dates` are looked at as well. A rental counts with its shortest length.
  */
-function shiftsOf(before:OwnerCalendar,after:OwnerCalendar,service:InventoryService,dates:readonly string[]=[],old?:InventoryService):{week:Shift[];shifts:Shift[];uniform:boolean}{
-  return compared(before,after,service,dates,old??service,...(old?[pickups,pickupLikeness] as const:[sold,likeness] as const));
+const shiftsOf=(before:OwnerCalendar,after:OwnerCalendar,service:InventoryService,dates:readonly string[]=[])=>compared(before,after,service,dates,service,sold,likeness);
+/**
+ * The same for a service that was the `old` one until now. Its lengths may be others then, so a rental counts with any of them. That
+ * can be a thousand for each day, so the year is worked out in small parts and others have their turn in between.
+ */
+async function shiftsSince(before:OwnerCalendar,after:OwnerCalendar,service:InventoryService,old:InventoryService){
+  let since=performance.now();
+  if(service.rental)for(const [calendar,one] of [[before,old],[after,service]] as const)for(const state of [calendar,nothingClosed(calendar)]){
+    const at=pickups(state,one);
+    for(const date of datesFromHere(soonest(calendar,[one]))){
+      at(date);
+      if(performance.now()-since<20)continue;
+      await pause();
+      since=performance.now();
+    }
+  }
+  return compared(before,after,service,[],old,pickups,pickupLikeness);
 }
-function compared(before:OwnerCalendar,after:OwnerCalendar,service:InventoryService,dates:readonly string[],old:InventoryService,times:typeof sold,alike:typeof likeness){
+function compared(before:OwnerCalendar,after:OwnerCalendar,service:InventoryService,dates:readonly string[],old:InventoryService,times:typeof sold,alike:typeof likeness):{week:Shift[];shifts:Shift[];uniform:boolean}{
   const was=times(before,old),at=times(after,service),fits=times(nothingClosed(after),service),likes=[alike(before,old),alike(after,service)] as const,limit=datesOf(after,service.id);
   const first=[soonest(before,[old]),soonest(after,[service])].sort()[0]!,year=datesFromHere(limit&&limit!=='incomplete'&&limit.first>first?limit.first:first);
   const hits=[isHit(before,old,times),isHit(after,service,times)],hit=kept(date=>hits.some(hit=>hit(date)));
   const {usual,odd,turning}=sorted(year,kept((date):Like=>{const [a,b]=[likes[0](date),likes[1](date)];return [a[0]+'|'+b[0],a[1]+b[1]];}),hit);
-  const shift=(weekly:boolean)=>(date:string):Shift=>({date,weekly,was:was(date),at:at(date),fits:fits(date)}),week=new Map(usual.map(date=>[weekdayOf(date),shift(true)(date)] as const));
+  const shift=(weekly:boolean)=>(date:string):Shift=>{
+    const grid=gridOn(after,service,date),off=was(date).filter(time=>!grid.includes(time));
+    return {date,weekly,was:was(date),at:at(date),fits:fits(date),moved:off.length?off.filter(time=>fitting(everyFive(after),service)(date).includes(time)):[]};
+  },week=new Map(usual.map(date=>[weekdayOf(date),shift(true)(date)] as const));
   const lost=(one:Shift|undefined,time:number)=>!!one&&one.was.includes(time)&&!one.at.includes(time),more=(one:Shift|undefined,time:number)=>!!one&&!one.was.includes(time)&&one.at.includes(time);
   // Around a change of the clocks nearly everything moves by an hour. Only a day that is lost altogether is worth a word.
   const lame=turning.filter(date=>was(date).length&&!at(date).length);
@@ -1056,6 +1168,8 @@ async function preview(port:CalendarPort,before:OwnerCalendar,after:OwnerCalenda
   }
   return null;
 }
+/** Every start time that is lost on these days, one entry for each. */
+const lossesIn=(shifts:readonly Shift[],name:string)=>shifts.flatMap(({date,weekly,was,at})=>was.filter(time=>!at.includes(time)).map(time=>[name,weekly?weekdayOf(date):date,time].join()));
 /** What becomes of the start times on one of these days: some are lost, some are new, or both together make another day of it. */
 interface Change {shift:Shift;lost:readonly number[];more:readonly number[]}
 /** One thing a card says about start times, for as many services as it is the same for. */
@@ -1083,16 +1197,19 @@ function onDays(shifts:readonly Shift[]):string{
 }
 /**
  * What a card says about these days. Of a rental it is only true for the shortest length, so that is said where others are possible,
- * unless it is true for `any` length. Times are lost because of the `hours`, or because something is closed then. With `why` it is always that.
+ * unless it is true for `any` length. Times are lost because of the `hours`, because start times are counted in another way from
+ * now on, one `every` so many minutes, or because something is closed then. With `why` it is always that.
  */
-function notesOn({rental}:InventoryService,list:readonly Change[],{hours,why,any}:{hours?:string|null;why?:(one:boolean)=>string;any?:boolean}={}):Note[]{
+function notesOn({rental}:InventoryService,list:readonly Change[],{hours,every,why,any}:{hours?:string|null;every?:number;why?:(one:boolean)=>string;any?:boolean}={}):Note[]{
   // The way owners read a week, and then the dates.
   const place=({shift:{date,weekly}}:Change)=>weekly?String(DAYS.indexOf(weekdayOf(date))):date,changes=[...list].sort((a,b)=>place(a).localeCompare(place(b)));
   const shortest=rental&&!any?' for '+durationLabel(rental.minPeriods*rental.periodMinutes):'',length=rental&&rental.minPeriods<rental.maxPeriods?shortest:'',start=rental?'be picked up':'start';
   const because=(one:boolean)=>(one?'it':'they')+(rental?' could not be brought back within ':' would not fit into ')+(hours??(one?'its hours':'their hours'));
-  const reasons:readonly {timed?:boolean;words:(one:boolean)=>string}[]=why?[{words:why}]:[{timed:true,words:because},{timed:false,words:(one:boolean)=>'something '+(one?'it needs':'they need')+' is closed or in maintenance then'}];
-  /** Whether a time is lost because of the hours, or because of something else. */
-  const by=(timed:boolean|undefined,{fits}:Shift,time:number)=>timed===undefined||fits.includes(time)!==timed;
+  const counted=(one:boolean)=>(one?'it':'they')+(rental?' can then be picked up ':one?' then starts ':' then start ')+everyText(every??1440)+((every??1440)===1440?', at':', counted from')+' the beginning of '+(one?'its hours':'their hours');
+  // A day on which nothing is left has one of them, the first.
+  const reasons:readonly {cause?:'hours'|'closed'|'counted';words:(one:boolean)=>string}[]=why?[{words:why}]:[{cause:'hours',words:because},
+    {cause:'closed',words:(one:boolean)=>'something '+(one?'it needs':'they need')+' is closed or in maintenance then'},{cause:'counted',words:counted}];
+  const causeOf=({fits,moved}:Shift,time:number)=>moved.includes(time)?'counted':fits.includes(time)?'closed':'hours';
   const all=(map:Map<string,Shift[]>)=>joined([...map].map(([times,on])=>'on '+onDays(on)+' at '+times)),more=new Map<string,Shift[]>();
   const add=(map:Map<string,Shift[]>,times:readonly number[],shift:Shift)=>{if(times.length)map.set(startText(times),[...map.get(startText(times))??[],shift]);};
   const instead=new Map<string,Shift[]>();
@@ -1101,10 +1218,10 @@ function notesOn({rental}:InventoryService,list:readonly Change[],{hours,why,any
     if(lost.length||extra.length)add(more,extra,shift);else instead.set(times,[...instead.get(times)??[],shift]);
   }
   return [
-    ...reasons.flatMap(({timed,words})=>{
-      // A day on which nothing is left is told once, and the hours come first.
-      const gone=changes.filter(({shift})=>!shift.at.length&&(timed===undefined||timed===shift.was.some(time=>by(true,shift,time)))).map(({shift})=>shift),less=new Map<string,Shift[]>();
-      for(const {shift,lost} of changes)if(shift.at.length)add(less,lost.filter(time=>by(timed,shift,time)),shift);
+    ...reasons.flatMap(({cause,words})=>{
+      const first=(shift:Shift)=>reasons.find(({cause})=>!cause||shift.was.some(time=>causeOf(shift,time)===cause))?.cause;
+      const gone=changes.filter(({shift})=>!shift.at.length&&first(shift)===cause).map(({shift})=>shift),less=new Map<string,Shift[]>();
+      for(const {shift,lost} of changes)if(shift.at.length)add(less,lost.filter(time=>!cause||causeOf(shift,time)===cause),shift);
       return [
         ...(gone.length?[{lost:true,tell:(who:string,one:boolean)=>who+' can then no longer '+start+' on '+onDays(gone)+shortest+', because '+words(one)+'.'}]:[]),
         ...(less.size?[{lost:true,tell:(who:string,one:boolean)=>who+' can then no longer '+start+' '+all(less)+length+', because '+words(one)+'.'}]:[]),
@@ -1147,14 +1264,67 @@ async function overlapping(calendar:OwnerCalendar,tours:readonly InventoryServic
     });
   };
 }
-/** What the card of a changed service says about its start times, by weekday and date, and from which day on. */
-export type StartsTold={from:string;days:Told};
-export function startsTold(calendar:OwnerCalendar,before:InventoryService,after:InventoryService):StartsTold{
-  const {inventory,now,timezone}=calendar,then={...calendar,inventory:{...inventory,services:inventory.services.map(item=>item===before?after:item)}};
-  return {from:localDate(now,timezone),days:Object.fromEntries(shiftsOf(calendar,then,after,[],before).shifts.map(({date,weekly,was,at})=>[weekly?weekdayOf(date):date,markOf(JSON.stringify([was,at]))]))};
+/**
+ * What becomes of the start times of a service that was the `old` one until now, or whose units have changed: what is lost, and
+ * for a tour that leaves at fixed times what is new. Anything else that ends earlier can start later, which nobody has to be told.
+ */
+async function changesSince(before:OwnerCalendar,after:OwnerCalendar,service:InventoryService,old:InventoryService){
+  const {week,shifts}=await shiftsSince(before,after,service,old),{rental}=service,longer=longerRentals(after,service);
+  // Hours of its own were often cut to exactly its departures.
+  const own=!!ownWeek(after,theService(service)),fixed=own&&isTour(service);
+  /** What closed days mean for a rental is said in other words, for these weekdays. */
+  const closed=(shift:Shift)=>shift.weekly&&!!rental&&!!longer?.on.includes(weekdayOf(shift.date));
+  return {week,own,longer:longer&&longer.says!==longerRentals(before,old)?.says?longer.says:null,changes:shifts.flatMap((shift):Change[]=>{
+    const lost=closed(shift)?[]:shift.was.filter(time=>!shift.at.includes(time)),more=fixed?shift.at.filter(time=>!shift.was.includes(time)):[];
+    return lost.length||more.length?[{shift,lost,more}]:[];
+  })};
+}
+/** What a card says about the start times of a service, by weekday and date, from which day on that matters, and whether it can be booked at all. */
+export type StartsTold={from:string;fits:boolean;days:Told};
+/** The same for a card that changes this service, or units that it uses. */
+export async function startsTold(before:OwnerCalendar,after:OwnerCalendar,service:InventoryService,old:InventoryService):Promise<StartsTold>{
+  const from=soonest(after,[service]);
+  if(unbookable(after,service).length||!fitsItsHours(after,service))return {from,fits:false,days:{}};
+  // What nobody could book until now has no start times to lose.
+  if(unbookable(before,old).length)return {from,fits:true,days:{}};
+  const {longer,changes}=await changesSince(before,after,service,old);
+  return {from,fits:true,days:{...(longer?{longer:markOf(longer)}:{}),...Object.fromEntries(changes.map(({shift:{date,weekly,at},lost,more})=>
+    // Where nothing is left the card has no times, only the date.
+    [weekly?weekdayOf(date):date,markOf(at.length||weekly&&!service.rental?JSON.stringify([lost,more]):'none')]))}};
 }
 /** Whether all of that is still so. A date that is over by now does not matter, and neither does what could be said besides. */
-export const stillSo=(then:StartsTold,{from,days}:StartsTold)=>Object.entries(then.days).every(([day,mark])=>days[day]===mark||/^\d/.test(day)&&day<from);
+export const stillSo=(then:StartsTold,{from,fits,days}:StartsTold)=>then.fits===fits&&Object.entries(then.days).every(([day,mark])=>days[day]===mark||/^\d/.test(day)&&day<from);
+/** The services for which a change of this unit makes a difference. */
+function usersOf(before:OwnerCalendar,after:OwnerCalendar,unitId:string):InventoryService[]{
+  const uses=(calendar:OwnerCalendar,service:InventoryService)=>calendar.inventory.resources.some(unit=>unit.id===unitId&&serves(service,unit));
+  return before.inventory.services.filter(service=>(uses(before,service)||uses(after,service))&&!unbookable(before,service).length&&
+    (!same(needs(before,service),needs(after,service))||unbookable(after,service).length>0));
+}
+/** What the card of a changed unit says about the services that use it, by the name of the service. Those with nothing to say are left out. */
+export async function unitTold(before:OwnerCalendar,after:OwnerCalendar,unitId:string):Promise<Record<string,StartsTold>>{
+  const told:Record<string,StartsTold>={};
+  for(const service of usersOf(before,after,unitId)){
+    await pause();
+    const now=await startsTold(before,after,service,service);
+    if(!now.fits||Object.keys(now.days).length)told[nameOnCard(before.inventory,service)]=now;
+  }
+  return told;
+}
+/** Every start time that is lost when this service becomes that one, or when this unit changes. */
+export async function startsLost(before:OwnerCalendar,after:OwnerCalendar,changed:{service?:string;unit?:string}):Promise<string[]>{
+  const {inventory}=before,losses:string[]=[];
+  for(const old of changed.unit?usersOf(before,after,changed.unit):inventory.services.filter(({id})=>id===changed.service)){
+    const service=after.inventory.services.find(({id})=>id===old.id)!;
+    if(unbookable(before,old).length||!service.active)continue;
+    await pause();
+    losses.push(...unbookable(after,service).length?[nameOnCard(inventory,old)]:lossesIn((await shiftsSince(before,after,service,old)).shifts,nameOnCard(inventory,old)));
+  }
+  return losses;
+}
+const SAYS_NOTHING:StartsTold={from:'',fits:true,days:{}};
+/** Whether the card still says all of it. A service that can no longer be booked at all by now has to be on it. */
+export const unitStillSo=(then:Record<string,StartsTold>,now:Record<string,StartsTold>)=>[...new Set([...Object.keys(then),...Object.keys(now)])]
+  .every(name=>stillSo(then[name]??SAYS_NOTHING,now[name]??SAYS_NOTHING));
 /**
  * What a change of services or units does to start times: some no longer fit into the hours, nobody can book a service any
  * more, a shorter trip could leave at other times as well, or trips can then need one boat at the same time. The hours stay
@@ -1162,7 +1332,7 @@ export const stillSo=(then:StartsTold,{from,days}:StartsTold)=>Object.entries(th
  */
 export async function timesAfter(context:ToolContext,changes:readonly StepDraft[]):Promise<{warnings:string[];next:string[]}>{
   if(!context.planned.has('calendar'))return {warnings:[],next:[]};
-  const before=await context.planned.calendar(),after=await context.after(changes).calendar();
+  const before=apart(await context.planned.calendar()),after=apart(await context.after(changes).calendar());
   // What nobody could book until now has no start times to lose.
   const wasOf=(service:InventoryService)=>before.inventory.services.find(item=>item.id===service.id&&!unbookable(before,item).length);
   const timed=after.inventory.services.filter(service=>!unbookable(after,service).length&&before.inventory.services.some(item=>item.id===service.id));
@@ -1177,7 +1347,7 @@ export async function timesAfter(context:ToolContext,changes:readonly StepDraft[
     await pause();
     const name=quoted(service.name),{rental}=service,say=(notes:readonly Note[])=>notes.forEach(note=>gone.push(note.tell(name,true)));
     const units=usable(after,service).filter(unit=>ownWeek(after,theUnit(unit))),free=unbound(after,units.map(theUnit)),might=fitting(free,service);
-    const {week,shifts}=old?shiftsOf(before,after,service,[],old):{week:[],shifts:[]},starts=week.flatMap(({date,was,at})=>was.map(minute=>({date,minute,day:weekdayOf(date),lost:!at.includes(minute)})));
+    const {week,own,longer,changes}=old?await changesSince(before,after,service,old):{week:[],own:false,longer:null,changes:[]},starts=week.flatMap(({date,was,at})=>was.map(minute=>({date,minute,day:weekdayOf(date),lost:!at.includes(minute)})));
     const times=(list:typeof starts)=>[...new Set(list.map(({minute})=>minute))].sort((a,b)=>a-b);
     const groups=new Map<string,number[]>();
     for(const minute of rental?[]:times(starts.filter(start=>start.lost))){
@@ -1188,22 +1358,16 @@ export async function timesAfter(context:ToolContext,changes:readonly StepDraft[
     }
     // What is lost on every day comes first, or it would seem to belong to the days behind it.
     const lost=[...groups].sort(([a],[b])=>Number(!!a)-Number(!!b)).map(([days,at])=>'at '+(at.length<7?clocks(at):startText(at))+days);
-    // Hours of its own were often cut to exactly its departures.
-    const own=!!ownWeek(after,theService(service)),fixed=own&&!!old&&isTour(service);
-    const more=fixed&&week.some(({was,at})=>at.some(time=>!was.includes(time)));
+    const more=changes.some(({shift,more})=>shift.weekly&&more.length);
     if(!fitsItsHours(after,service)){
       if(!old||fitsItsHours(before,old))gone.push(name+' then '+(old?'no longer fits':'does not fit')+' into '+
         (units.length&&fitsItsHours(free,service)?'the hours of '+unitsNamed(after,units):'its hours')+', so nobody can book it.');
     }else{
       if(lost.length)gone.push(name+' can then no longer start '+joined(lost)+', because '+(units.length&&starts.every(start=>!start.lost||might(start.date).includes(start.minute))
           ?keepHours(unitsNamed(after,units),units.length):'it would not fit into its hours')+'.');
-      const longer=longerRentals(after,service);
-      if(longer&&old&&longer.says!==longerRentals(before,old)?.says)gone.push(name+longer.says);
+      if(longer)gone.push(name+longer);
       // What is lost every week has been said, but not for a rental. The rest are single dates, and what is new.
-      say(notesOn(service,shifts.flatMap((shift):Change[]=>{
-        const told=shift.weekly&&(!rental||longer?.on.includes(weekdayOf(shift.date))),lost=told?[]:shift.was.filter(time=>!shift.at.includes(time)),more=fixed?shift.at.filter(time=>!shift.was.includes(time)):[];
-        return lost.length||more.length?[{shift,lost,more}]:[];
-      }),{any:true}));
+      say(notesOn(service,changes.flatMap(({shift,lost,more}):Change[]=>!shift.weekly||rental?[{shift,lost,more}]:more.length?[{shift,lost:[],more}]:[]),{any:true}));
     }
     const met=tours.includes(service)?tours.filter(other=>then(service,other)&&!(old&&wasOf(other)&&already(old,wasOf(other)!))):[];
     for(const tour of met.length?[service,...met]:[])crossing.add(tour);
@@ -1410,13 +1574,14 @@ function possible<T>(work:()=>T):T|null{
   catch(error){if(error instanceof CannotPropose)return null;throw error;}
 }
 /**
- * A business that opens for a trip opens for everything else as well. `calendar` has the hours of the business before that,
- * and `but` are the dates that the owner gives the business in the same breath.
+ * A business that opens for a trip opens for everything else as well. `calendar` has the hours of the business before that, `after`
+ * those of the card, and `but` are the dates that the owner gives the business in the same breath.
  */
-function alongWith(calendar:OwnerCalendar,services:readonly InventoryService[],but:readonly string[]=[]):string{
-  if(!services.length)return '';
-  const shop=scheduleOf(calendar,BUSINESS),usual=weekOf(shop),today=localDate(calendar.now,calendar.timezone),one=services.length===1;
-  const week=JSON.stringify(Object.fromEntries(DAYS.map(day=>[day,plain(usual[day])]))),alike=new Map<string,string[]>();
+function alongWith(calendar:OwnerCalendar,services:readonly InventoryService[],after=calendar,but:readonly string[]=[]):string{
+  const shop=scheduleOf(calendar,BUSINESS),usual=weekOf(shop),then=weekOf(scheduleOf(after,BUSINESS)),today=localDate(calendar.now,calendar.timezone),one=services.length===1;
+  // On a day on which the business is closed from now on nobody can keep hours of their own.
+  const days=DAYS.map(day=>[day,plain(then[day]&&usual[day])] as const),week=JSON.stringify(Object.fromEntries(days)),alike=new Map<string,string[]>();
+  if(!services.length||days.every(([,hours])=>hours==='closed'))return '';
   for(const service of services){
     // A date on which it has special hours of its own stays as it is, and one that is closed can have none.
     const target=theService(service),own=scheduleOf(calendar,target),dates=Object.fromEntries((shop?.special??[]).filter(({date})=>date>=today&&!but.includes(date)&&!specialOn(own,date))
@@ -1772,7 +1937,9 @@ function unshown(planned:OwnerCalendar,after:OwnerCalendar,service:InventoryServ
   /** Days that the card closes. */
   shut:Shift[]}{
   const about=commands.filter(command=>matters(after,command,theService(service))),longer=longerRentals(after,service)?.on??[],{shifts,uniform}=shiftsOf(planned,after,service,commands.flatMap(({special={}})=>Object.keys(special)));
-  const shown=row&&shifts.find(({date,weekly})=>row.starts.date===date||weekly&&row.weekly&&weekdayOf(row.starts.date)===weekdayOf(date));
+  // The row only stands for its weekday when this service does the same on the other ones. A closure on that day can make a difference.
+  const shown=row&&shifts.find(({date,weekly,was,at},_,all)=>row.starts.date===date||weekly&&row.weekly&&weekdayOf(row.starts.date)===weekdayOf(date)&&
+    !all.some(other=>other.date===row.starts.date)&&same([was,at],[planned,after].map(calendar=>sold(calendar,service)(row.starts.date))));
   const leaves=commands.some(({targetId})=>targetId===service.id)?departures:undefined,changes:Change[]=[],shut:Shift[]=[],evident:Shift[]=[];
   for(const shift of shifts){
     if(shift===shown)continue;
@@ -1794,19 +1961,26 @@ function unshown(planned:OwnerCalendar,after:OwnerCalendar,service:InventoryServ
   }
   return {changes,evident,shut};
 }
-/** The sentences for that, about all of these services. Each command gets the dates that they are about. */
+/** The sentences for that, about all of these services. Each command gets the services and dates that they are about. */
 async function startNotes(planned:OwnerCalendar,after:OwnerCalendar,services:readonly InventoryService[],commands:readonly ScheduleCommand[],rows:readonly Row[],departures:Wish['departures']):Promise<{warnings:string[];consequences:string[]}>{
-  const hours=commands.some(({week,special})=>week||special)?'these hours':null,told:[InventoryService,Note][]=[];
+  const hours=commands.some(({week,special})=>week||special)?'these hours':null,told:[InventoryService,Note][]=[],about=new Map<string,InventoryService[]>();
   for(const service of services){
     await pause();
     const row=rows.find(({services})=>services.includes(service)),{changes,evident,shut}=unshown(planned,after,service,commands,row,departures);
-    // Nobody else says that this one changes at all, and the card of a unit does not show who needs it.
-    const alone=!row&&!changes.length&&!rows.some(({others})=>others.includes(service));
-    const notes=notesOn(service,alone?evident.filter(({was,at})=>same([was,at],[evident[0]!.was,evident[0]!.at])).map(shift=>({shift,lost:[],more:[]})):changes,{hours});
-    if(alone&&!evident.length&&shut.length&&commands[0]!.scope==='resource')notes.push({lost:true,tell:who=>who+' can then no longer '+(service.rental?'be picked up':'start')+' on '+onDays(shut)+'.'});
+    // Without a row nobody else says that this one changes at all, and the card of a unit does not show who needs it.
+    const all=row?changes:[...changes,...evident.map((shift):Change=>({shift,lost:[],more:[]}))],every=scheduleOf(after,theService(service))?.policy?.slotIntervalMinutes;
+    const notes=notesOn(service,all,{hours,every}),only=!row&&!all.length&&commands[0]!.scope==='resource'?shut:[];
+    if(only.length)notes.push({lost:true,tell:who=>who+' can then no longer '+(service.rental?'be picked up':'start')+' on '+onDays(only)+'.'});
     told.push(...notes.map((note):[InventoryService,Note]=>[service,note]));
-    const dates=(alone?[...evident,...shut]:changes.map(({shift})=>shift)).map(({date})=>date);
-    if(dates.length)for(const command of commands)if(matters(after,command,theService(service)))command.about=[...new Set([...command.about??[],...dates])].sort().slice(0,400);
+    const dates=[...all.map(({shift})=>shift),...only].map(({date})=>date).sort().slice(0,400).join();
+    if(dates)about.set(dates,[...about.get(dates)??[],service]);
+  }
+  for(const command of commands){
+    const mine=[...about].flatMap(([dates,services])=>{
+      const names=services.filter(service=>matters(after,command,theService(service))).map(service=>nameOnCard(after.inventory,service));
+      return names.length?[{names,dates:dates.split(',')}]:[];
+    });
+    if(mine.length)command.about=mine;
   }
   const {lost,more}=tellAll(told);
   return {warnings:lost,consequences:more};
@@ -1850,7 +2024,7 @@ const proposeHours=defineTool({
   input:HoursInput,
   label:()=>'Drafting opening hours',
   async run(input,context){
-    const planned=await context.planned.calendar(),rules=rulesFrom(input),wrong=combination(input,Object.keys(rules).length>0);
+    const planned=apart(await context.planned.calendar()),rules=rulesFrom(input),wrong=combination(input,Object.keys(rules).length>0);
     if(wrong)throw new CannotPropose(wrong);
     const services=input.service_ids?servicesFrom(planned,input.service_ids):[];
     const units=input.unit_ids?chosen(planned.inventory.resources,input.unit_ids,'unit').map(unit=>told(planned,unit)):[];
@@ -1895,7 +2069,7 @@ const proposeHours=defineTool({
     }
 
     const draft=():StepDraft[]=>commands.map(command=>({kind:'calendar.schedule',command:command as unknown as Json}));
-    const after=await context.after(draft()).calendar(),{offers,rows}=await offersAfter(context.port.calendar!,planned,after,commands,units,services),notes=await startNotes(planned,after,offers.flatMap(({service,never,none})=>never.length||none.length||!scheduleOf(planned,theService(service))?[]:service),commands,rows,departures);
+    const after=apart(await context.after(draft()).calendar()),{offers,rows}=await offersAfter(context.port.calendar!,planned,after,commands,units,services),notes=await startNotes(planned,after,offers.flatMap(({service,never,none})=>never.length||none.length||!scheduleOf(planned,theService(service))?[]:service),commands,rows,departures);
     const steps=draft(),back=await backOnline(context,steps);
     const active=after.inventory.services.filter(service=>service.active&&service.mode!=='RESERVATION_GROUP');
     const timed=commands.some(command=>command.week||command.special);
@@ -1951,7 +2125,7 @@ const proposeHours=defineTool({
     });
     const next=[
       ...others(after),
-      ...(along.length?[alongWith(planned,along,Object.keys(first!.special??{})).trim()]:[]),
+      ...[alongWith(planned,along,after,Object.keys(first?.special??{})).trim()].filter(Boolean),
       ...[...right].flatMap(([dates,list])=>Array.from({length:Math.ceil(list.length/20)},(_,index)=>list.slice(index*20,index*20+20)).map(part=>'To put that right, propose special_dates '+dates+
         ' for '+(list.length===1?quoted(list[0]!.name):JSON.stringify(part.map(service=>service.id)))+' with for: services.')),
       ...lost.map(({service})=>{
@@ -2009,20 +2183,6 @@ const proposeHours=defineTool({
 
 // ---- Closures ----------------------------------------------------------------
 
-/** What a service loses while these units are taken out, because the other ones are not free all the time then, keep shorter hours or need longer between two bookings. */
-function without(calendar:OwnerCalendar,then:OwnerCalendar,service:InventoryService,units:readonly InventoryResource[],periods:readonly {from:string;to:string}[]):Note[]{
-  const mine=usable(calendar,service),others=mine.filter(unit=>!units.some(({id})=>id===unit.id)),closed=closures(calendar,service);
-  const own=(unit:InventoryResource)=>{const hours=scheduleOf(calendar,theUnit(unit));return hours&&hours.windows.length+hours.special.length?[hours.windows,hours.special]:null;};
-  // Where another one is there whenever these would be, a whole year does not have to be compared.
-  if(mine.every(unit=>others.some(other=>other===unit||!closed.has(other.id)&&other.turnaroundMinutes<=unit.turnaroundMinutes&&(!own(other)||same(own(other),own(unit))))))return [];
-  const {shifts}=shiftsOf(calendar,then,service),was=sold(calendar,service),at=sold(then,service),why=(one:boolean)=>unitsNamed(calendar,others)+' cannot take '+(one?'it':'them')+' either';
-  const open=periods.flatMap(({from,to})=>{
-    const [first,end]=[from.slice(0,10),to.slice(0,10)];
-    return datesFromHere(first,Math.min(366,between(first,end)+(to===dayStart(end,calendar.timezone)?0:1)));
-  }).filter(date=>was(date).length);
-  if(open.length&&open.every(date=>!at(date).length))return [{lost:true,tell:(who,one)=>who+' cannot be booked then, because '+why(one)+'.'}];
-  return notesOn(service,shifts.map(shift=>({shift,lost:shift.was.filter(time=>!shift.at.includes(time)),more:[]})),{why});
-}
 const when=z.string().describe('A date like 2026-12-24 for whole days, or a moment like 2026-12-24T14:00.');
 const ClosureInput=z.strictObject({
   what:z.enum(['business','services','units']).describe('The whole business, some services, or single units such as a car, boat, crew or bay.'),
@@ -2049,7 +2209,7 @@ const proposeClosure=defineTool({
   input:ClosureInput,
   label:()=>'Drafting a closure',
   async run(input,context){
-    const {what}=input,calendar=await context.planned.calendar(),zone=calendar.timezone,{services,resources}=calendar.inventory;
+    const {what}=input,calendar=apart(await context.planned.calendar()),zone=calendar.timezone,{services,resources}=calendar.inventory;
     if(what==='services'&&!input.service_ids)throw new CannotPropose('Say which services: give service_ids.');
     if(what==='units'&&!input.unit_ids)throw new CannotPropose('Say which units: give unit_ids.');
     if(what!=='services'&&input.service_ids||what!=='units'&&input.unit_ids)
@@ -2098,8 +2258,10 @@ const proposeClosure=defineTool({
     const then=units.length?await context.after(steps).calendar():calendar;
     for(const service of services.filter(service=>service.active&&units.some(unit=>serves(service,unit)))){
       await pause();
-      if(usable(calendar,service).every(unit=>units.some(({id})=>id===unit.id)))stuck.push(service);
-      else fewer.push(...without(calendar,then,service,units,periods).map((note):[InventoryService,Note]=>[service,note]));
+      const lead=scheduleOf(calendar,theService(service))?.policy?.leadTimeMinutes??0,gap=gapOf(calendar,then,service,units,periods,toLocal(Date.parse(calendar.now)+lead*MINUTE,zone));
+      // Rentals that only pass through are on the card already.
+      if(gap&&!gap.others.length&&(gap.whole||service.rental))stuck.push(service);
+      else if(gap)fewer.push(...gapNotes(calendar,service,gap).map((note):[InventoryService,Note]=>[service,note]));
     }
     // The capacity of a boat is its seats. That of a crew or bay says how many jobs it does.
     const several=units.filter(unit=>unit.capacity>1&&services.some(service=>service.mode!=='SCHEDULED_CAPACITY'&&serves(service,unit)));
