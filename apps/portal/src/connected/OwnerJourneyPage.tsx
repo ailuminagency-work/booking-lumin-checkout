@@ -132,8 +132,8 @@ function SettingsLegacyLink({shown}:{shown:(value:boolean)=>void}){
 }
 
 function JourneyHeading({children}:{children?:React.ReactNode}){
-  return <header className="jc-header"><div><p className="catalog-kicker">Business / Booking Journey · Staging</p>
-    <h1>Booking Journey Composer</h1><p>Design and validate the steps customers see when they book an offering.</p></div>
+  return <header className="jc-header"><div><p className="catalog-kicker">Staging</p>
+    <h1>Booking Journey Composer</h1></div>
     {children&&<div className="jc-header-actions">{children}</div>}
   </header>;
 }

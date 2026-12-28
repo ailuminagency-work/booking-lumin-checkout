@@ -1,6 +1,6 @@
 /* Local to the payment header and its native modal. The register and V5 form keep their own styling. */
 .pw {color:var(--text,#1b1747);line-height:1.5;font-size:15px;min-width:0;overflow-wrap:anywhere;--pw-line:var(--border,#e3e5f2);--pw-muted:var(--text-muted,#5f6389);--pw-purple:var(--accent,#5b3df5)}
-.pw-page {display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin-bottom:24px;container-type:inline-size}
+.pw-page {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--bl-gap,16px);margin:0 auto var(--bl-gap-lg,24px);max-inline-size:var(--bl-editor-width,124rem);container-type:inline-size}
 .pw :where(h1,h2,h3,p,ol,dl,dd) {margin:0}
 .pw h1 {font-size:clamp(26px,2.4vw,34px);line-height:1.2;letter-spacing:-.035em;font-weight:760}
 .pw h2 {font-size:21px;line-height:1.25;letter-spacing:-.025em;font-weight:730}
@@ -42,9 +42,11 @@
 .pw-icon.pw-airwallex {background:#ffefea;color:#bd3b1b}
 .pw-grow {flex:1 1 150px;min-width:0}
 .pw-pill {display:inline-flex;align-items:center;gap:6px;justify-self:start;font-size:12px;border-radius:8px;padding:4px 10px;font-weight:650;color:#482cb8;background:#ebe7ff}
-.pw-provider .pw-pill {margin-inline-start:10px}
-.pw-pill[data-tone="ok"] {color:#086037;background:#d8f8e7}
-.pw-pill[data-tone="warn"] {color:#804400;background:#ffedc7}
+.pw-pill[data-tone="ok"] {color:var(--bl-ok,#086037);background:var(--bl-ok-surface,#d8f8e7)}
+.pw-pill[data-tone="warn"] {color:var(--bl-pending,#804400);background:var(--bl-pending-surface,#ffedc7)}
+.pw-provider .pw-grow {display:flex;flex-wrap:wrap;align-items:center;gap:4px var(--bl-gap-sm,8px);overflow-wrap:anywhere}
+.pw-provider .pw-grow small {flex-basis:100%}
+.pw-provider .pw-pill {max-width:100%}
 .pw-pill[data-tone="neutral"] {color:#555472;background:#eeedf6}
 .pw details {padding:0 16px;border-radius:11px}
 .pw details[open] {padding-bottom:16px}
@@ -79,6 +81,9 @@
 .pw textarea[readonly] {width:100%}
 .pw-spin {border:2px solid #d0c5ff;border-top-color:#5331d1;border-radius:50%;display:inline-block;width:16px;height:16px}
 @media(prefers-reduced-motion:no-preference){.pw-spin{animation:pw-busy .85s linear infinite}}
+@container (min-width:100rem){
+  .pw-page>.pw-list:has(>.pw-provider + .pw-provider + .pw-provider) {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 @keyframes pw-busy {to{transform:rotate(360deg)}}
 /* Compare providers side by side only when both cards have room for their own action. */
 @container (min-width:72rem){

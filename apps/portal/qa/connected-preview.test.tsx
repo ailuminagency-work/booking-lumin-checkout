@@ -18,6 +18,15 @@ it('opens the actual current Services catalog and same-ID quick access, not the 
   fireEvent.click(screen.getByRole('button',{name:'Edit manually in journey map'}));
   expect(await screen.findByRole('region',{name:'Journey canvas'})).toBeVisible();
 });
+it('keeps the isolated preview distinct and reports the filtered catalog size',async()=>{
+  renderAt('/services');
+  expect(await screen.findByRole('heading',{name:'Harbor guest suite'})).toBeVisible();
+  expect(screen.queryByText('Connected workspace')).toBeNull();
+  expect(screen.getByRole('note',{name:'Visual preview boundary'})).toHaveTextContent('Sample data only');
+  fireEvent.change(screen.getByRole('searchbox',{name:'Search catalog'}),{target:{value:'move-out'}});
+  expect(screen.getByText('1 of 2 offerings')).toBeInTheDocument();
+  expect(screen.queryByRole('heading',{name:'Harbor guest suite'})).toBeNull();
+});
 it('renders the actual V5 editor against the same offering, with pricing and appearance controls',async()=>{
   renderAt('/embed?service='+previewService);
   expect(await screen.findByRole('heading',{name:'Harbor guest suite'})).toBeVisible();

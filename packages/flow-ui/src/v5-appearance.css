@@ -67,8 +67,8 @@
   background:
     radial-gradient(ellipse 75% 10rem at 0 0,#ffffffa8,transparent),
     linear-gradient(180deg,#ffffffbf,transparent 10rem,#ffffff38),var(--v5-pane);
-  -webkit-backdrop-filter:blur(18px);
-  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(12px);
+  backdrop-filter:blur(12px);
   border-color:color-mix(in srgb,var(--v5-accent) 40%,#fff);
   box-shadow:var(--v5-rim);
 }
@@ -123,12 +123,16 @@
   inset:auto 0 0;
   height:var(--v5-blur);
   /* Blend into the sharp original only within the configured bottom band. */
-  --v5-falloff:linear-gradient(transparent,#0001 20%,#0006 56%,#000c 82%,black);
+  --v5-falloff:linear-gradient(transparent,#0001 24%,#0004 48%,#000a 72%,#000e 90%,black);
   -webkit-mask-image:var(--v5-falloff);
   mask-image:var(--v5-falloff);
   -webkit-backdrop-filter:blur(var(--v5-softness));
   backdrop-filter:blur(var(--v5-softness));
   pointer-events:none;
+}
+.v5-appearance[data-theme=glass] [data-v5=image]::before {
+  content:""; position:absolute; inset:0; z-index:1; pointer-events:none;
+  border-radius:inherit; box-shadow:inset 0 0 0 1px #ffffff70,inset 0 1px 1px #ffffff75;
 }
 .v5-appearance[data-image-shadow=true] [data-v5=image] {box-shadow:0 4px 12px #1d164921}
 .v5-appearance :is([data-v5=button],[data-v5=back]) {
@@ -249,7 +253,7 @@
 }
 .v5-appearance[data-indicator=gloss] [data-v5=fill] {
   background:linear-gradient(180deg,#ffffffd9,#ffffff4d 12%,transparent 45%,#0001 80%,#0002),linear-gradient(180deg,var(--v5-accent),var(--v5-ink));
-  box-shadow:inset 0 2px 2px #ffffff90, 0 0 6px color-mix(in srgb,var(--v5-ink) var(--v5-glow),transparent);
+  box-shadow:inset 0 1px 2px #ffffff90, 0 0 4px color-mix(in srgb,var(--v5-ink) var(--v5-glow),transparent);
 }
 .v5-appearance[data-indicator=thin] [data-v5=progress] {height:6px}
 .v5-appearance[data-progress-label=phase] [data-v5=progress-label] {position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}

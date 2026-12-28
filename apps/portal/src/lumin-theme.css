@@ -19,6 +19,7 @@
   --bl-ok:#11623b; --bl-ok-surface:#dcf5e6; --bl-pending:#805000; --bl-pending-surface:#fff0cf;
   --bl-danger:#9f2535; --bl-danger-surface:#ffe3e3;
   --bl-focus:3px solid var(--ops-focus);
+  --bl-editor-width:124rem; --bl-catalog-width:180rem;
   --bl-primary:linear-gradient(135deg,#6546ed,#5b3df5 62%,#4c2fe0);
   font-size:var(--bl-body); line-height:var(--bl-leading);
   --bg:#f3f4fb; --surface:#fff; --border:#e3e5f2; --text:#1b1747; --text-muted:#5f6389;
@@ -44,9 +45,8 @@
 .booking-studio .page-subtitle,.booking-studio .muted { color:#5f6389 }
 .booking-studio :where(button,.btn) { border-radius:10px; border-color:#dcdff0; background:#fff; color:#1b1747; box-shadow:0 1px 2px rgb(27 23 71/5%) }
 .booking-studio :is(.btn-primary,fieldset.form-stack > button,.tab-active,button[aria-selected="true"]) { background:#5b3df5; color:#fff; border-color:transparent; border-radius:10px; box-shadow:0 4px 12px rgb(91 61 245/28%) }
-/* The connected catalog and booking actions (inventory.css) draw --ops-ink on --ops-accent, which was navy on violet
-   (2.72:1) under this theme. Their label takes the on-accent colour; the hover state keeps its own colours. */
-.booking-studio .owner-inventory .inventory-primary { color:var(--ops-on-accent) }
+/* Do not resize compact controls or move the guest card when operating the editor. */
+.booking-studio :is(.vs-devices,.jc-zoom,.jc-tabs,.vi-presets) button:is(:hover,:active):not(:disabled) { transform:none }
 .booking-studio :where(input:not([type="checkbox"],[type="radio"],[type="color"]),select,textarea) { border-radius:10px; border-color:#dcdff0; background:#fff; color:#1b1747 }
 .booking-studio :is(input[type="radio"],input[type="checkbox"]) { accent-color:#5b3df5 }
 /* Field boundaries keep 3:1 against white, the canvas and their own white fill (#8286a6: 3.55:1 and 3.24:1; the lines

@@ -9,7 +9,36 @@
 .owner-inventory nav a{border-radius:var(--ops-pill);padding:0 1rem;text-decoration:none;font-size:.875rem}
 .owner-inventory nav a[aria-current=page]{background:var(--ops-ink);color:var(--ops-paper)}
 .owner-inventory :is(a,button,input,select):focus-visible{outline:3px solid var(--ops-focus);outline-offset:2px}
-.owner-inventory .inventory-primary{background:var(--ops-accent);border-color:var(--ops-ink);color:var(--ops-ink)}
+.owner-inventory .inventory-primary{background:var(--bl-primary);border-color:transparent;color:var(--ops-on-accent);box-shadow:var(--bl-rim)}
+.owner-inventory .catalog-body{box-shadow:var(--bl-shadow)}
+.owner-inventory .inventory-results{display:grid;grid-template-columns:minmax(0,1fr)}
+.owner-inventory .inventory-results:has(> :only-child){grid-template-columns:minmax(0,1fr)}
+.owner-inventory .inventory-row .inventory-actions{gap:var(--bl-gap-sm)}
+.owner-inventory .inventory-row .inventory-actions :is(button,a){min-height:var(--bl-control);border-radius:var(--bl-radius-control);font-size:var(--bl-label);font-weight:var(--bl-semibold)}
+.owner-inventory .inventory-actions button[aria-expanded=true]{color:#4329ab;background:var(--accent-soft);border-color:var(--ops-focus)}
+.owner-inventory .inventory-actions .inventory-deactivate{color:var(--bl-danger);border-color:#eccbd2}
+.owner-inventory .inventory-actions .inventory-deactivate:enabled:hover{background:var(--bl-danger-surface);border-color:var(--bl-danger)}
+.owner-inventory .inventory-row h3 a{font-size:var(--bl-heading);min-height:var(--bl-control-sm);text-decoration:none}
+.owner-inventory .inventory-row h3 a:hover{text-decoration:underline;text-underline-offset:3px}
+.owner-inventory .inventory-row:focus-within{background:var(--ops-panel-raised)}
+.owner-inventory .inventory-row .catalog-item-overview p{margin:2px 0}
+.owner-inventory nav[aria-label="Catalog sections"] a{min-height:var(--bl-control);border-radius:var(--bl-radius-control)}
+.owner-inventory nav a:not([aria-current]):hover{background:var(--ops-panel-raised)}
+.owner-inventory .catalog-tools{padding-bottom:var(--bl-gap)}
+@container inventory (min-width:116rem){
+  .owner-inventory .catalog-tools{max-inline-size:80rem}
+  .owner-inventory .inventory-results{grid-template-columns:repeat(auto-fit,minmax(56rem,1fr));gap:var(--bl-gap);padding:var(--bl-gap)}
+  .owner-inventory .inventory-row{border:var(--bl-line);border-radius:var(--ops-radius);align-content:start}
+  .owner-inventory .inventory-results:has(> :only-child) .inventory-row{max-width:80rem}
+}
+@container inventory (max-width:35rem){
+  .owner-inventory .inventory-results .inventory-row{gap:12px;padding:var(--bl-gap)}
+  .owner-inventory .inventory-row .inventory-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))}
+  .owner-inventory .inventory-row .inventory-actions :is(button,a){padding-inline:6px;text-align:center}
+  .owner-inventory .catalog-tools{gap:10px}
+  .owner-inventory .catalog-tools .catalog-search{flex-basis:9rem}
+  .owner-inventory .catalog-tools .catalog-filter{flex-basis:7.5rem}
+}
 .owner-inventory .inventory-primary:not(:disabled):hover{background:var(--ops-ink);color:var(--ops-paper)}
 .owner-inventory .inventory-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;padding:1.15rem clamp(.9rem,2.5vw,1.5rem);border-top:1px solid var(--catalog-line);color:var(--catalog-ink);background:transparent}
 .owner-inventory .inventory-row>div:first-child{flex:1 1 20rem;min-width:0}
@@ -40,6 +69,7 @@
 }
 /* Offering editor workspace: scoped section navigation, sticky save bar and a
    readiness checklist that reports only the last saved record. */
+.owner-inventory :is(.inventory-editor-workspace,.inventory-detail-view){max-inline-size:96rem;margin-inline:auto}
 .owner-inventory .inventory-editor-workspace{display:grid;grid-template-columns:minmax(0,2fr) minmax(14rem,1fr);gap:1.25rem;align-items:start;padding:1.25rem clamp(.9rem,2.5vw,1.5rem)}
 .owner-inventory .inventory-editor-workspace .inventory-editor{padding:0}
 .owner-inventory .inventory-sections{display:flex;gap:.4rem;flex-wrap:wrap;border-bottom:1px solid var(--catalog-line);padding-bottom:.7rem;margin-bottom:.9rem}

@@ -6,7 +6,8 @@
 .owner-inventory .service-wizard .inventory-editor p{color:var(--catalog-quiet);font-size:.875rem;line-height:1.55}
 .owner-inventory .service-wizard .inventory-editor p[role=alert]{color:#92202d;background:#fff0f2;padding:.85rem 1rem;border-radius:.7rem}
 .owner-inventory .service-wizard .inventory-editor .inventory-actions{z-index:2}
-.owner-inventory .service-wizard .inventory-editor .inventory-actions .inventory-primary{flex:1 1 auto}
+.owner-inventory .service-wizard .inventory-editor .inventory-actions .inventory-primary{flex:1 1 auto;max-inline-size:18rem}
+.owner-inventory .service-wizard .inventory-editor .inventory-actions{border-top:var(--bl-line);gap:var(--bl-gap-sm)}
 .owner-inventory .service-wizard .service-steps{display:flex;gap:.75rem;flex-wrap:wrap;margin:0;padding:0;list-style:none}
 .owner-inventory .service-wizard .service-steps li{display:flex;gap:.45rem;align-items:center;font-size:.85rem;color:var(--catalog-quiet);font-weight:550}
 .owner-inventory .service-wizard .service-steps li>span{display:grid;place-items:center;min-width:1.7rem;min-height:1.7rem;border-radius:50%;background:#efedf5;color:#565465;font-weight:700}

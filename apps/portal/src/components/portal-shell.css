@@ -22,7 +22,14 @@
 .booking-studio .portal-signin-body .portal-signin-fields input:focus-visible {
   outline:var(--bl-focus); outline-offset:2px;
 }
-.booking-studio .portal-signin-body .portal-signin-error { color:var(--bl-danger); background:var(--bl-danger-surface); font-size:14px }
+.booking-studio .portal-signin-body :is(.portal-signin-error,.portal-signin-stage) {
+  font-size:.875rem; line-height:var(--bl-leading); overflow-wrap:anywhere;
+  border-radius:var(--bl-radius-control); padding:10px 12px; text-align:start;
+}
+.booking-studio .portal-signin-body .portal-signin-error { color:var(--bl-danger); background:var(--bl-danger-surface) }
+.booking-studio .portal-signin-body .portal-signin-stage { color:var(--bl-pending); background:var(--bl-pending-surface) }
+.booking-studio .portal-signin-body button:focus-visible { outline:var(--bl-focus); outline-offset:3px }
+.booking-studio .portal-signin-body .portal-signin-progress { min-height:1.5rem; font-weight:var(--bl-semibold) }
 @media(max-height:650px) {
   .booking-studio.portal-entry .content { padding-block:14px }
   .booking-studio .portal-signin-body { padding-block:20px }

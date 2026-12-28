@@ -56,11 +56,11 @@ body:has(> #root > .lumin-start) { margin:0 }
 .lumin-mark > i { align-self:center }
 .lumin-mark::after { background:linear-gradient(130deg,#fff,#cfbeff) }
 .lumin-start .lumin-mark { width:clamp(44px,8vmin,64px); margin-bottom:14px; filter:drop-shadow(0 8px 22px #957affaa) }
-.lumin-route-wait { display:flex; gap:12px; align-items:center }
+.lumin-route-wait { display:flex; gap:12px; align-items:center; min-height:var(--bl-control-lg,48px); overflow-wrap:anywhere; color:var(--ops-muted,inherit) }
 .lumin-route-wait .lumin-mark { filter:drop-shadow(0 2px 4px #6456ad66) }
 @media (prefers-reduced-motion:no-preference) {
   .lumin-mark.is-loading::before,.lumin-mark.is-loading::after,.lumin-mark.is-loading > i {
-    animation:lumin-lift 1.6s ease-in-out infinite;
+    animation:lumin-lift 1.6s ease-in-out 4;
   }
   .lumin-mark.is-loading > i { animation-delay:-.16s }
   .lumin-mark.is-loading::after { animation-delay:-.32s }

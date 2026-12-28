@@ -7,6 +7,7 @@ import {OwnerJourneyPage,type PendingJourney} from '../src/connected/OwnerJourne
 import {OwnerMediaPage} from '../src/connected/OwnerMediaPage';
 import {V5Studio} from '../src/connected/V5Studio';
 import {stagingPortal} from '../src/base44-staging';
+import './editors-preview.css';
 import {previewClient,previewTenant} from './connected-preview-data';
 
 // Use the same route slots and components as the connected owner portal.
@@ -15,15 +16,12 @@ export function ConnectedEditorsPreview(){
   const edits=useMemo(()=>new Map<string,PendingJourney>(),[]);
   const common={role:'BUSINESS_OWNER',tenantId:previewTenant,client:previewClient.settings,mediaEnabled:true};
   const unavailable=(title:string)=><UnavailablePage title={title}><a href={stagingPortal} target="_blank" rel="noopener noreferrer">Open connected staging for this workspace</a></UnavailablePage>;
-  return <PortalShell tenantName="Connected editor preview" roleLabel="Visual QA" mode="connected"
+  return <PortalShell tenantName="Editor preview" roleLabel="Sample data" mode="connected" sessionBar
     connectedCapabilities={{inventory:true,journey:true}} connectedDestinations={['/media']}>
-    <div className="catalog-message" role="note" aria-label="Visual preview boundary">
-      <strong>Current connected editors · design preview</strong>
-      <p>Isolated sample records. Edit controls and previews use the real components; saving, publishing, payment and real business access are disabled.</p>
-      <nav className="catalog-heading" aria-label="Editors">
-        <Link to="/services">Services</Link><Link to="/booking-journey">Booking Journey</Link><Link to="/embed">Booking Form</Link>
-        <a href={stagingPortal} target="_blank" rel="noopener noreferrer">Open signed-in staging ↗</a>
-      </nav>
+    <div className="editor-preview-note" role="note" aria-label="Visual preview boundary">
+      <strong>Design preview</strong>
+      <span>Sample data only. Saving, publishing and payments are disabled.</span>
+      <a href={stagingPortal} target="_blank" rel="noopener noreferrer">Open signed-in staging ↗</a>
     </div>
     <PortalRoutes mode="connected" dashboard={<Navigate replace to="/services"/>}
       inventory={<OwnerInventoryPage {...common} journeyEnabled calendarEnabled journeyEdits={edits} legacy={()=>null}/>}

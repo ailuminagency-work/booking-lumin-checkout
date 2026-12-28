@@ -362,7 +362,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
     return cover?<img className="catalog-cover" src={cover.src} alt={cover.alt||service.name} loading="lazy"/>:null;
   }
   const action=(item:Item)=>'questions' in item&&item.mode==='RESERVATION_GROUP'?null:
-    <button type="button" disabled={locked} onClick={()=>{const {action}=targetFor(item);void save({action,[action]:{...item,active:!item.active}});}}>
+    <button type="button" className={item.active?'inventory-deactivate':undefined} disabled={locked} onClick={()=>{const {action}=targetFor(item);void save({action,[action]:{...item,active:!item.active}});}}>
       {item.active?'Deactivate':'Activate'}
     </button>;
   const items:Item[]=!data?[]:resources?data.resources:categories?data.categories:data.services;
@@ -371,7 +371,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
   return <section className="owner-catalog owner-inventory">
     <header className="catalog-header"><div><p className="catalog-kicker">Business catalog</p>
       <h1 tabIndex={-1}>{detail?.name??resourceDetail?.name??(creating?'New offering':resourcePath?'Resource detail':resources?'Resources':categories?'Categories':'Services')}</h1>
-      <p>{data?BusinessTypeLabels[data.businessType]+'. ':''}Active means enabled in your catalog. Scheduling and publication are separate.</p>
+      <p>{data?BusinessTypeLabels[data.businessType]+'. ':''}Catalog activation is separate from scheduling and publication.</p>
     </div></header>
     <section className="catalog-body">
       {!failure?.reload&&<nav className="catalog-heading" aria-label="Catalog sections">
@@ -407,7 +407,8 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
       </div>
       {data&&!failure?.reload&&(editor?<InventoryForm key={path+editor.action} target={editor} data={data} busy={saving} businessMedia={businessMedia}
         journeyEnabled={journeyEnabled} save={save} cancel={()=>{reset();if(creating)navigate('/services',{replace:true});else if(editingService&&detailId)leave('/services/'+detailId,true);}}/>:
-        list?<><div className="catalog-heading"><h2>{title}</h2>
+        list?<><div className="catalog-heading"><h2>{title} <span className="catalog-count" aria-hidden="true">{found.length}</span></h2>
+          <span className="visually-hidden" role="status">{found.length} of {items.length} {title.toLowerCase()}</span>
           <button type="button" className="inventory-primary" disabled={locked} onClick={()=>{
             if(resources||categories)start({action:resources?'resource':'category'});
             else{reset();navigate('/services/new');}
@@ -420,7 +421,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
           </select></label>
         </div>
         {!found.length&&<p role="status" className="catalog-message">{items.length?'Nothing matches these filters.':'No '+title.toLowerCase()+' yet.'}</p>}
-        {found.map(item=><article key={item.id} className="inventory-row">
+        <div className="inventory-results">{found.map(item=><article key={item.id} className="inventory-row">
           <div className="catalog-item-overview">{'questions' in item&&thumbnail(item)}
             <div><State item={item}/><h3>{'questions' in item?<Link to={'/services/'+item.id}>{item.name}</Link>:'kind' in item?<Link to={'/services/resources/'+item.id}>{item.name}</Link>:item.name}</h3><Summary data={data} item={item}/></div>
           </div>
@@ -437,7 +438,7 @@ function Catalog({tenantId,client,legacy,journeyEnabled=false,calendarEnabled=fa
             {journeyEnabled&&item.mode!=='RESERVATION_GROUP'?<Link to={journeyPath(item.id)}>Booking Journey</Link>:null}
             <Link to={'/services/'+item.id+'?preview=1'}>Preview</Link>
           </nav>:null}
-        </article>)}</>:resourcePath?<div className="inventory-detail-view">
+        </article>)}</div></>:resourcePath?<div className="inventory-detail-view">
           <Link to="/services/resources" onClick={reset}>Back to resources</Link>
           {resourceDetail?<><div className="catalog-heading"><State item={resourceDetail}/><div className="inventory-actions">
             <button className="inventory-primary" disabled={locked} onClick={()=>start({action:'resource',item:resourceDetail})}>Edit resource</button>{action(resourceDetail)}</div></div>

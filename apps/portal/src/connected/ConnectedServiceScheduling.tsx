@@ -42,7 +42,7 @@ export function ConnectedServiceScheduling({client,tenantId,serviceId}:{client:C
       setLocked(!(e instanceof SettingsError&&e.kind==='invalid'));
     }finally{writing.current=false;setSaving(false);}
   }
-  return <div className="connected-service-scheduling">
+  return <div className="connected-service-scheduling owner-calendar">
     <p>Business hours stay on Calendar. These controls save this service’s hours, exceptions, and capacity.</p>
     {loading&&<p role="status">Loading this service schedule…</p>}
     {saving&&<p role="status">Saving and checking the recorded changes…</p>}

@@ -2,6 +2,12 @@
 
 This record covers the visual changes selected from Base44 for the existing owner portal and shared booking card. It does not define routes, permissions, available services or payment capabilities.
 
+## Current visual branch · FE-00–18
+
+Baseline `9fddb9d877cbfda448cc4391f7e7cc0fdf6755be`; PR #362 `7c96d25571c614eb250af32994271b315d93092c` incorporated without conflicts at `10814d8e77ea60c532f4c603c33abb5f164bf0dc`. No dirty work. KEEP the current connected slots, real V5 path, staging safeguards, independent AI and payment ownership. Historical DemoPortal, ServiceBuilder, sample metrics and legacy publication remain compatibility/reference only, never connected evidence.
+
+Baseline priority: REFINE 7px scheduling overflow, 6px inspector overhang, 3,092px wizard primary and 4,394px preview stage. CONSOLIDATE controls and layout. REMOVE FROM VISIBLE INTERFACE the duplicate connected badge in isolated QA and repeated labels, not required warnings. FUNCTIONAL DEPENDENCY: approved staging access. BLOCKED: connected writes, assistant approval, processor verification.
+
 ## Source and scope
 
 The [Base44 refinement report and original comparisons](https://github.com/ailuminagency-work/booking-lumin-checkout/blob/faddf87d2a3f5dc23ae503c8d25c6e77a7498575/docs/frontend-refinement/README.md) were based on `57588aaa`. The [source change](https://github.com/ailuminagency-work/booking-lumin-checkout/commit/faddf87d2a3f5dc23ae503c8d25c6e77a7498575) was compared with integration revision `8cc93ded`. The intervening fix touched the API and its tests. The portal and shared renderer sources matched at that comparison point.

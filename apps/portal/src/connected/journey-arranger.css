@@ -13,9 +13,20 @@
 .owner-journey .ja { color:var(--jc-ink);padding:4px 0 20px; }
 .owner-journey .ja>.ja-row { padding-bottom:14px;border-bottom:1px solid var(--jc-line);font-size:13px;color:var(--jc-quiet); }
 .owner-journey .ja svg,.owner-journey .ja-bar svg { flex:none;color:var(--jc-violet); }
-.owner-journey .ja-start { text-align:center;padding:clamp(20px,4cqw,65px) 0 10px; }
+.owner-journey .ja-start { text-align:center;padding:clamp(18px,2cqw,36px) 0 10px; }
+.owner-journey .ja-box:focus-within { border-color:var(--jc-violet);box-shadow:0 0 0 4px var(--jc-selected); }
+.owner-journey .ja-start .ja-box textarea { border:0;padding:8px;min-height:5.5rem;field-sizing:content;max-height:18rem; }
+.owner-journey .ja-start .ja-box textarea:focus-visible { outline-offset:1px; }
+.owner-journey .ja-start .ja-ideas { margin-top:var(--bl-gap-lg); }
+.owner-journey .ja-options article:focus-within { outline:var(--bl-focus);outline-offset:3px; }
+.owner-journey .ja-options article label { min-height:var(--bl-control); }
+.owner-journey .ja-ideas button:enabled:hover { border-color:var(--jc-violet);background:var(--jc-selected); }
+.owner-journey .ja-options article,.owner-journey .ja-box { transition:border-color var(--bl-fast),box-shadow var(--bl-fast); }
+@media (prefers-reduced-motion:reduce) {
+  .owner-journey .ja-options article,.owner-journey .ja-box { transition:none; }
+}
 .owner-journey .ja-start h2 { font-size:clamp(24px,3.25cqw,42px);letter-spacing:-.035em;margin:0;line-height:1.12; }
-.owner-journey .ja-start>p { font-size:clamp(15px,1.6cqw,20px);margin:14px 0 30px;color:var(--jc-quiet); }
+.owner-journey .ja-start>p { font-size:clamp(15px,1.6cqw,20px);margin:8px 0 18px;color:var(--jc-quiet); }
 .owner-journey .ja-box { width:min(100%,960px);margin-inline:auto;padding:clamp(12px,1.5cqw,20px);background:white;border:1px solid #d8d6ed;border-radius:20px;box-shadow:0 10px 28px #38278312;text-align:left; }
 .owner-journey .ja-box textarea { display:block;width:100%;resize:vertical;font:inherit;font-size:clamp(16px,1.55cqw,21px);line-height:1.45;min-height:100px;padding:14px 16px;border-radius:14px;border:1px solid var(--jc-line);background:#fff;color:var(--jc-ink); }
 .owner-journey .ja-box .ja-row { margin-top:14px; }

@@ -8,10 +8,10 @@
    kit.css styles .kit-btn for links. On a <button> it ties with the theme's
    generic button rule, and stylesheet order would decide the box. */
 .connected-dashboard button.kit-btn {
-  min-height: 38px;
-  padding: 0 14px;
-  border: 1px solid #e3e5f2;
-  border-radius: 11px;
+  min-height: var(--bl-control, 40px);
+  padding: 6px 14px;
+  border: var(--bl-line, 1px solid #e3e5f2);
+  border-radius: var(--bl-radius-control, 10px);
   line-height: inherit;
 }
 .connected-dashboard button.kit-btn:hover:not([aria-disabled="true"]) {

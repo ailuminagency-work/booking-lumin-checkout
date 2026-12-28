@@ -60,6 +60,18 @@
   .booking-studio .content :is(.kit-page-actions,.page-header-actions,.lx-header-actions) { max-width:100% }
   .booking-studio .content :is(.kit-page-actions,.page-header-actions,.lx-header-actions) > :is(.btn,.kit-btn) { padding-inline:10px }
 }
+/* Keep each workspace and its heading aligned. Maps can use a wider surface than form editors. */
+.booking-studio .content > :is(.owner-catalog,.v5-studio) { inline-size:100%; margin-inline:auto }
+.booking-studio .content > .owner-catalog.owner-inventory { max-inline-size:var(--bl-catalog-width) }
+.booking-studio .content > .owner-catalog.owner-inventory:has(.inventory-editor-workspace,.inventory-detail-view),
+.booking-studio .content > .v5-studio { max-inline-size:var(--bl-editor-width) }
+.booking-studio .content > .owner-catalog.owner-journey { max-inline-size:160rem }
+.booking-studio .content > .owner-catalog.owner-journey:has(.ja-start,.ja-compare) { max-inline-size:var(--bl-editor-width) }
+.booking-studio .content :is(.catalog-header,.vs-head,.jc-header) h1 { font-size:var(--bl-title); line-height:1.16; letter-spacing:var(--bl-tracking) }
+.booking-studio :is(.owner-inventory,.owner-journey,.v5-studio) :is(button,a,[tabindex]):focus-visible:not(.journey-surface *,.vs-stage *) { outline:var(--bl-focus); outline-offset:2px }
+@media (prefers-reduced-motion:reduce) {
+  .booking-studio :is(.booking-status,.badge,.lx-pill,.data-table tbody tr) { transition:none }
+}
 /* Keep dense data and editors wide, but don't lengthen individual form rows. */
 @media (min-width:1800px) {
   .booking-studio .content > :is(.settings-layout,.owner-records,.owp:not(.owp-analytics),.form-stack) { max-width:1800px }

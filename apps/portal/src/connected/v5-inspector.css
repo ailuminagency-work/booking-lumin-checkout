@@ -1,10 +1,10 @@
 .vi-inspector,.vi-dialog {
-  --vi-ink:#191738;
-  --vi-muted:#605b7d;
-  --vi-line:#dedbeb;
-  --vi-soft:#f0ebff;
-  --vi-purple:#6035d3;
-  --vi-strong:#6635ef;
+  --vi-ink:var(--ops-ink,#191738);
+  --vi-muted:var(--ops-muted,#605b7d);
+  --vi-line:var(--ops-line,#dedbeb);
+  --vi-soft:var(--accent-soft,#f0ebff);
+  --vi-purple:var(--ops-accent,#6035d3);
+  --vi-strong:var(--ops-accent,#6635ef);
   font:400 13px/1.45 var(--ops-font,"V5 Inter",Arial,sans-serif);
   color:var(--vi-ink);
   color-scheme:light;
@@ -23,7 +23,7 @@
   min-height:0;
   flex:1 1 auto;
   padding:12px 6px 16px;
-  margin-inline:-6px;
+  margin-inline:0;
   scrollbar-width:thin;
   scrollbar-color:#c6b7ed transparent;
   scroll-padding:10px;
@@ -115,7 +115,9 @@
 .vi-inspector .vi-brand small,.vi-inspector .vi-menu small,.vi-inspector .vi-reason {
   display:block;color:var(--vi-muted);font-size:11.5px;font-weight:400;line-height:1.45;margin:3px 0 0;
 }
-.vi-inspector .vi-reason {margin-top:7px}
+.vi-inspector .vi-reason {margin-top:7px;font-size:var(--bl-caption,12px)}
+.vi-inspector .vi-reason summary {color:var(--vi-purple);cursor:pointer;min-height:var(--bl-control-sm,32px);padding-block:7px;font-weight:600}
+.vi-inspector .vi-reason summary:focus-visible {outline:var(--bl-focus);outline-offset:2px}
 .vi-inspector .vi-presets {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-bottom:11px}
 .vi-inspector .vi-presets button {
   flex-direction:column;

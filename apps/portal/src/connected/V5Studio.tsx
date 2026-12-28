@@ -95,6 +95,9 @@ function Studio({client,tenantId,initial,children,mediaEnabled,catalog}:Props&{c
   const {services,image,partial}=useServiceMedia(client,tenantId,kind,source,serviceId,mediaEnabled);
   const differentService=kind==='guided'&&!!source?.selected&&serviceId!==source.selected;
   const path=differentService?guidedPath(defaultFormDesign):source?.steps??[];
+  // Count only actual Journey labels, never the supplementary sample screens.
+  const labelCounts=new Map<string,number>();
+  for(const step of path)labelCounts.set(step.label,(labelCounts.get(step.label)??0)+1);
   const variable=!differentService&&!!source?.variable;
   const steps=screenChoices(path),current=index<steps.length?index:0;
   const available=!!serviceId&&path.length>0;
@@ -220,9 +223,9 @@ function Studio({client,tenantId,initial,children,mediaEnabled,catalog}:Props&{c
   }
   const sizes=<DeviceButtons device={device} setDevice={setDevice}/>;
   return <StudioSources.Provider value={report}><div className="v5-studio">
-    <header className="vs-head"><div><small>BUSINESS</small><h1>Booking Form</h1><p>Customize how your booking journey looks.</p></div>
+    <header className="vs-head"><div><h1>Booking Form</h1></div>
       <div className="vs-actions"><button type="button" className="vs-btn" disabled={!available} onClick={()=>open('preview')}>Preview</button>
-        <button type="button" className="vs-btn vs-primary" disabled={locked||!compatible||saved} onClick={()=>open('save')}>{form.saving?'Saving…':'✓  Save design'}</button>
+        <button type="button" className="vs-btn vs-primary" disabled={locked||!compatible||saved} onClick={()=>open('save')}>{form.saving?'Saving…':'Save design'}</button>
       </div>
     </header>
     <div className="vs-nav">
@@ -278,7 +281,7 @@ function Studio({client,tenantId,initial,children,mediaEnabled,catalog}:Props&{c
             <div className="vs-line"><h2>Live preview</h2>{serviceSelector}{sizes}</div>
             <div className="vs-line vs-controls">
               <label className="vs-select">Preview screen<select value={current} disabled={testing} onChange={e=>setIndex(Number(e.target.value))}>
-                {steps.map((s,i)=><option value={i} key={s.id+i}>{s.label}{path.filter(row=>row.label===s.label).length>1?' · '+(i+1):''}</option>)}</select></label>
+                {steps.map((s,i)=><option value={i} key={s.id+i}>{s.label}{(labelCounts.get(s.label)??0)>1?' · '+(i+1):''}</option>)}</select></label>
               <span className="vs-state" role="status" data-verified={persisted&&!testing&&!steps[current]?.sample&&!partial}>{status}</span>
               <button type="button" className="vs-btn" onClick={()=>{if(!testing)previousScreen.current=current;reset();if(testing)setIndex(previousScreen.current);setTesting(!testing);}}>{testing?'Exit test':'▷ Test journey'}</button>
             </div>

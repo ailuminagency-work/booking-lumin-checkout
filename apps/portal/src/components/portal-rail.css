@@ -21,7 +21,7 @@
   .portal-frame .portal-masthead:has(:focus-visible),
   .portal-frame[data-pinned=true] .portal-masthead { --delay:0ms }
   .portal-masthead :is(.portal-brand > span:last-child,.portal-account-label,.nav-link span,.portal-pin span) {
-    opacity:var(--reveal); white-space:nowrap; transition:opacity var(--bl-fast) ease var(--delay);
+    opacity:var(--reveal); white-space:nowrap; transition:opacity var(--bl-fast) ease calc(var(--delay) + var(--reveal) * 60ms);
   }
   .portal-frame .portal-brand { padding:3px 14px 10px; gap:10px; font-size:18px }
   .portal-frame .portal-account { margin-inline:4px; padding:6px; min-height:48px; overflow:hidden }
@@ -71,5 +71,5 @@
   }
 }
 @media (prefers-reduced-motion:reduce) {
-  .portal-frame .portal-masthead { transition:width 0s linear var(--delay) !important }
+  .portal-frame .portal-masthead, .portal-frame .portal-masthead :is(span,.nav-group,svg) { transition:none !important }
 }

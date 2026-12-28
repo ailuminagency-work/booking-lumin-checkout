@@ -8,7 +8,15 @@
 .owner-calendar .calendar-grid,.owner-calendar .calendar-day{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));align-items:end;gap:.8rem;width:100%;min-width:0}
 .owner-calendar .calendar-day{border-bottom:1px solid var(--catalog-line);padding-bottom:.6rem;grid-template-columns:minmax(10rem,1.5fr) repeat(3,minmax(7rem,1fr))}
 .owner-calendar .calendar-toggle{display:flex;align-items:center;gap:.5rem;min-height:44px;font-size:.9rem;color:var(--catalog-ink);cursor:pointer}
-.owner-calendar input[type=checkbox]{width:1.2rem;height:1.2rem;min-height:0;flex-shrink:0;accent-color:var(--ops-ink);margin:0}
+.owner-calendar input[type=checkbox]{width:1.2rem;height:1.2rem;min-height:0;flex-shrink:0;accent-color:var(--ops-accent);margin:0;padding:0}
+/* The shared hours editor can also sit inside a narrow service detail pane. */
+.owner-calendar .calendar-fields {container:hours / inline-size;width:100%}
+@container hours (max-width:43rem){
+  .owner-calendar .calendar-fields .calendar-day{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container hours (max-width:23rem){
+  .owner-calendar .calendar-fields .calendar-day{grid-template-columns:minmax(0,1fr);gap:.3rem}
+}
 .owner-calendar :is(label,select,input,.calendar-actions,button,form,article,article>div){min-width:0;max-width:100%;overflow-wrap:anywhere}
 .owner-calendar label{min-width:0;margin:0}
 .owner-calendar label :is(select,input:not([type=checkbox])){margin-top:.35rem;display:block;font-size:.95rem;font-weight:500}

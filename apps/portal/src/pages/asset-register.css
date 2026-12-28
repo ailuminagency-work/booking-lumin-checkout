@@ -1,4 +1,9 @@
 .asset-register .owp-media-grid { align-items: start; }
+.asset-register .register-upload { max-inline-size:72rem }
+.asset-register .register-upload .owp-filters { gap:var(--bl-gap,16px);align-items:end }
+.asset-register .register-upload small { max-inline-size:32ch;color:var(--ops-muted);line-height:1.45 }
+.asset-register .register-upload input[type=file] { padding:6px;overflow:hidden;text-overflow:ellipsis }
+.asset-register .register-upload input::file-selector-button { padding:5px 10px;margin-inline-end:8px;background:var(--accent-soft);color:var(--ops-ink);border:0;border-radius:6px;font:inherit;cursor:pointer }
 .asset-register .owp-asset { min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .asset-register .owp-asset-top { flex-wrap: wrap; }
 .asset-register .owp-asset :is(.kit-pill, .lx-pill) { max-width: 100%; white-space: normal; }

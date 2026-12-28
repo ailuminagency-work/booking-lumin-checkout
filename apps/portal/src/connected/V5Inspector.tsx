@@ -339,11 +339,12 @@ export function V5Inspector({value:a,onChange,context,onContext,logoName,logoSrc
             onClick={()=>setTheme(theme)}><i aria-hidden="true"/>{themes[theme]}</button>)}
         </div>
         {pair(<Accent value={a.accent} apply={accent=>edit({accent})}/>,select('font','Font',fonts))}
-        <h3 className="vi-layout">Layout</h3>
+        <h3 className="vi-layout">Card structure</h3>
         {pair(select('layout','Layout',{centered:'Centered card',split:'Split layout',calendar:'Calendar first',catalog:'Service catalog'},disabled),
           select('width','Card width',widths))}
-        {disabled.length>0&&<small className="vi-reason">{!canCalendar&&'Calendar first needs availability before any other choice. '}
-          {!canCatalog&&'Catalog needs a journey that supports choosing services from one category.'}</small>}
+        {disabled.length>0&&<details className="vi-reason"><summary>Why are some layouts unavailable?</summary>
+          {!canCalendar&&'Calendar first needs availability before any other choice. '}
+          {!canCatalog&&'Catalog needs a journey that supports choosing services from one category.'}</details>}
         <div className="vi-groups">{keys(sections).map(key=><div key={key}>
           <button className="vi-group" type="button" aria-expanded={key===section} aria-controls={optionId+key}
             onClick={()=>expand(key===section?undefined:key)}>

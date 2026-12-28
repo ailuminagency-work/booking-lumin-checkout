@@ -1,0 +1,18 @@
+/* Development document only. The real shell supplies all editor destinations. */
+.editor-preview-note {
+  display:flex; flex-wrap:wrap; align-items:center; gap:2px var(--bl-gap);
+  color:var(--ops-muted); font-size:.8125rem; line-height:1.45;
+  margin:0 auto var(--bl-gap-lg); padding:6px 14px; max-inline-size:var(--bl-catalog-width);
+  background:var(--accent-soft); border:1px solid #dcd6fa; border-radius:var(--bl-radius-control);
+}
+.editor-preview-note:has(~ .owner-journey) { max-inline-size:160rem }
+.editor-preview-note:has(~ .v5-studio,~ .owner-journey .ja,~ .owner-inventory .inventory-editor-workspace,~ .owner-inventory .inventory-detail-view) { max-inline-size:var(--bl-editor-width) }
+.editor-preview-note strong { color:#4329ab }
+.editor-preview-note a {
+  display:inline-flex; align-items:center; margin-inline-start:auto; min-height:var(--bl-control-sm);
+  color:#4329ab; font-weight:var(--bl-semibold); text-underline-offset:3px;
+}
+@media (max-width:700px) {
+  .editor-preview-note { padding:10px 12px 0; margin-bottom:var(--bl-gap) }
+  .editor-preview-note a { margin-inline-start:0 }
+}
