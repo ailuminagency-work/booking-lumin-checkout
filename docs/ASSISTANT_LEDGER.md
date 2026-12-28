@@ -31,7 +31,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-13 | P0 | Security and reliability | PASS, one operator setting open | KEEP |
 | AI-14 | P1 | Frontend quality | PASS | FIX, EXTEND |
 | AI-15 | P1 | Scenarios A to L | PASS for A to K, L BLOCKED | EXTEND, FIX |
-| AI-16 | P0 | Final report | NOT STARTED | — |
+| AI-16 | P0 | Final report | IN PROGRESS | FIX |
 
 Order of work: AI-00, AI-01, AI-09, AI-02, AI-06, AI-08, AI-04, AI-07, AI-05, AI-03, AI-10, AI-11, AI-12, AI-13, AI-14, AI-15, AI-16.
 
@@ -382,3 +382,29 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Known limitations:** Chromium only. The browser job of `ci.yml` runs for pull requests into the integration branches, not for a push to this one.
 - **Git revision:** `6496f73` (A), `e5968b1` (H, I), and the commit with this entry (J, K).
 - **Next exact action:** AI-16.
+
+## AI-16 Final review and handoff
+
+- **Status:** IN PROGRESS.
+- **Independent review:** one reviewer who had not seen the reasoning of the author read the whole product change `c7b70648` to `ef4a7e8` and tried every suspicion. No way to another business, no way around an approval, and no untrusted text that acts. 15 defects, all reproduced:
+
+| # | Where | Defect | State |
+|---|---|---|---|
+| 1 | `schedule.ts` `offersAfter` | A card for the business hours and one service together does not name the other services whose start times change with the business | OPEN |
+| 2 | `schedule.ts` `commandFor` | Departures of a trip that is away at midnight take away or add departures on the days it passes, without a word | OPEN |
+| 3 | `reference.ts` | In an ordinary CSV file with commas (`Deep clean,120,180`) correct prices and durations are reported as "not found in your file" | OPEN |
+| 4 | `AssistantFiles.tsx`, `engine.ts` | The note "(Part 3 of 12 of my files. The next one follows by itself.)" counts as words of the owner, so made-up values are not named | OPEN |
+| 5 | `schedule.ts` `usualDays` | Special hours on a day that the next trip passes make the card wrong in both directions | OPEN |
+| 6 | `check_availability`, checklist | A form that only takes quote requests looks bookable | OPEN |
+| 7 | `AssistantChat.tsx` | Reviewed files disappear after a suggested question, another mode or a reached limit | OPEN |
+| 8 | `AssistantChat.tsx` | Enter in "What it shows" sends the unfinished question and loses the picture | OPEN |
+| 9 | `AssistantFiles.tsx` | Parts of files are lost or forgotten around a reload | OPEN |
+| 10 | `schedule.ts` `overlapping` | Two seasons on one boat are said to overlap although their package dates never meet | OPEN |
+| 11 | `catalog-files.ts` | A left-out row is not named when a shorter name on a card is part of it | OPEN |
+| 12 | `check_availability` | "only on Fridays", although the trip also leaves on Mondays | OPEN |
+| 13 | `schedule.ts` | A trip through the night on which the clocks go forward is not offered, and nobody is told | OPEN |
+| 14 | `assistant-dock.css` | On a phone the menu of the Portal opens behind the open assistant | OPEN |
+| 15 | `catalog.ts` | A copy with another rental period keeps the old price without asking | OPEN |
+
+  Smaller: a text just under 4,000 characters cannot be sent with a question; "Tent" with a count twice in one list; the hint after a copy does not mention package dates.
+- **Next exact action:** repair them in this order, each with a test that fails before, then run the final checks and write the report.
