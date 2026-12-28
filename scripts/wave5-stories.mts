@@ -214,6 +214,7 @@ export async function detailingJourney(actions){
   await currentNode.click();
   assert.equal(await label(inspector).inputValue(),fullQuestion);
   await label(inspector).fill(mobile);
+  assert.equal(await label(inspector).inputValue(),mobile);
   await page.setViewportSize({width:1280,height:950});
   assert.equal(writes.length,0);
   check('A · Maximum-length conditional question fits the 320px map at 150% zoom with its full accessible name and editable inspector text');

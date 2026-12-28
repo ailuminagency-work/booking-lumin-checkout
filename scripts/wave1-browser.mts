@@ -5,6 +5,10 @@ import {ownerSetupQuestions} from '@lumin/contracts';
 import {detailingFixtureIdentityOrigin} from './detailing-owner-portal-fixture.mts';
 
 const cases={
+  EQUIPMENT_RENTAL:{name:'Synthetic Equipment',options:['DATE_RANGE_RESOURCE','LOCATION','TURNAROUND'],
+    answers:{pricingUnit:'Hour',pickupLocation:'Palm Beach',turnaroundMinutes:'60'},offer:'Camera kit'},
+  EVENT_RENTAL:{name:'Synthetic Events',options:['DATE_RANGE_RESOURCE','LOCATION','TURNAROUND'],
+    answers:{pricingUnit:'Day',pickupLocation:'Palm Beach',turnaroundMinutes:'60'},offer:'Event tent'},
   AUTO_DETAILING:{name:'Synthetic Auto Spa',options:['TIME_SLOT_SERVICE','CONFIGURABLE_PACKAGE','MOBILE_OR_SHOP','SERVICE_AREA','RESOURCE_CAPACITY','VEHICLE_INPUT','PAYMENTS'],
     answers:{serviceMode:'Both',durationMinutes:'90',serviceArea:'Oranjestad',capacityModel:'Bays'},offer:'Interior and exterior detail'},
   VEHICLE_RENTAL:{name:'Synthetic Island Wheels',options:['DATE_RANGE_RESOURCE','EXCLUSIVE_RESOURCE','LOCATION','TURNAROUND','ODOMETER','MAINTENANCE','VEHICLE_CATEGORIES','PAYMENTS'],
@@ -19,7 +23,7 @@ const cases={
 export async function exerciseOwner({browser,destinations,apiOrigin,apiLocal,identity,type,width,pool,report,row,tokens}){
   const {actor,ownerOrigin}=identity;
   const specimen=cases[type],slug='synthetic-'+type.toLowerCase().replaceAll('_','-');
-  const website=type==='TOURS_EXPERIENCES',detail=type==='AUTO_DETAILING',rental=type==='VEHICLE_RENTAL';
+  const website=type==='TOURS_EXPERIENCES',detail=type==='AUTO_DETAILING',rental=type.endsWith('_RENTAL');
   const context=await browser.newContext({viewport:{width,height:width<768?780:980},locale:'en-US',timezoneId:'UTC',serviceWorkers:'block'});
   const trace=[],errors=[];
   const complete=label=>{row.checks.push(label);};
@@ -93,9 +97,9 @@ export async function exerciseOwner({browser,destinations,apiOrigin,apiLocal,ide
   const advance=async()=>detail?viaKeyboard(button('Continue')):button('Continue').click();
   const inspect=async id=>{
     const original=page.viewportSize();
-    const widths=[320,390,768,1280,1920];
+    const widths=[320,390,768,1280,1920,5120];
     for(const w of widths){
-      await page.setViewportSize({width:w,height:w<768?780:980});
+      await page.setViewportSize({width:w,height:w===5120?1440:w<768?780:980});
       await page.evaluate(async()=>{await document.fonts.ready;await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));});
       const issues=await page.evaluate(()=>{
         const viewport=document.documentElement.clientWidth;
@@ -267,6 +271,9 @@ export async function exerciseOwner({browser,destinations,apiOrigin,apiLocal,ide
       await page.getByRole('alert').first().waitFor();
       assert.equal((await readSetup()).document.step,'questions');
       complete('missing rental details blocked');
+    }
+    if(type==='EQUIPMENT_RENTAL'||type==='EVENT_RENTAL'){
+      assert.equal(await page.getByText(/minimum (driver )?age|driver age|guest limit|service area|vehicle odometer/i).count(),0);
     }
     for(const q of ownerSetupQuestions(type,specimen.answers)){
       if(q.options)await field(q.label).selectOption({label:specimen.answers[q.key]});

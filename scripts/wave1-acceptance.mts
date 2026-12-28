@@ -77,10 +77,13 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       }});
     const apiLocal=await listen(api);
     let firstRequestAt=0;
-    for(const [type,width] of [['AUTO_DETAILING',320],['VEHICLE_RENTAL',768],['TOURS_EXPERIENCES',1280],['HOUSEKEEPING',390],['JUNK_REMOVAL',1920]] as const){
+    for(const [type,width] of [['AUTO_DETAILING',320],['VEHICLE_RENTAL',768],['TOURS_EXPERIENCES',1280],['HOUSEKEEPING',390],['JUNK_REMOVAL',1920],['EQUIPMENT_RENTAL',390],['EVENT_RENTAL',1280]] as const){
       // All owners intentionally share one loopback IP. Respect the real 120/minute
       // HTTP limit even on runners fast enough to finish all stories in one window.
-      if(type==='HOUSEKEEPING')await new Promise(ok=>setTimeout(ok,Math.max(0,firstRequestAt+61000-Date.now())));
+      if(type==='HOUSEKEEPING'||type==='EQUIPMENT_RENTAL'){
+        await new Promise(ok=>setTimeout(ok,Math.max(0,firstRequestAt+61000-Date.now())));
+        firstRequestAt=Date.now();
+      }
       const actor=randomUUID();
       const identity={actor,ownerOrigin,tenant:'00000000-0000-4000-8000-000000000000',email:'owner-'+actor+'@example.test',password:randomUUID(),token:randomUUID()};
       await pool.query('insert into auth.users(id,email) values($1,$2)',[actor,identity.email]);

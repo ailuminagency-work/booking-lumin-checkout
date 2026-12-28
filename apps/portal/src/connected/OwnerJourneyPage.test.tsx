@@ -351,6 +351,32 @@ it('selects each minimap destination by step ID and keeps focus on its canvas no
   }
 });
 
+it('keeps typing in the selected question when the inspector opens before the next frame',()=>{
+  render(<BookingJourneyComposerPage/>);
+  click('Add question');
+  fill('Original question');
+  const steps=screen.getByRole('region',{name:'Journey steps'});
+  const row=within(steps).getByRole('button',{name:/Original question/});
+  const frames:FrameRequestCallback[]=[];
+  const raf=vi.spyOn(window,'requestAnimationFrame').mockImplementation(cb=>frames.push(cb));
+  try{
+    row.focus();
+    fireEvent.click(row);
+    const input=label();
+    input.focus();
+    fireEvent.change(input,{target:{value:''}});
+    for(const frame of frames.splice(0))frame(1);
+    expect(input).toHaveFocus();
+    fill('Where should we park?');
+    click('Add note');
+    fill('Bring your keys');
+    click('Move up');
+    click('Move down');
+    fireEvent.click(within(steps).getByRole('button',{name:/Where should we park/}));
+    expect(label()).toHaveValue('Where should we park?');
+  }finally{raf.mockRestore();}
+});
+
 it('keeps list and canvas selection aligned while using keyboard tabs and reordering only custom steps',async()=>{
   render(<BookingJourneyComposerPage/>);
   const builder=tab('Journey Builder');builder.focus();fireEvent.keyDown(builder,{key:'ArrowRight'});

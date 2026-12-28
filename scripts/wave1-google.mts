@@ -45,7 +45,7 @@ export async function verifyGoogleEntry({browser,apiOrigin,apiLocal,portalLocal,
       }
       if(url.origin===googlePortal&&url.pathname==='/_portal/session'&&request.method()==='POST'){
         // Cover the degraded browser case explicitly. Full cookie persistence uses
-        // the real static host directly in the five password-based stories.
+        // the real static host directly in the seven password-based stories.
         return route.fulfill({status:503,body:''});
       }
       const target=url.origin===googlePortal?portalLocal:url.origin===apiOrigin?apiLocal:url.origin===detailingFixtureIdentityOrigin?identityLocal:null;

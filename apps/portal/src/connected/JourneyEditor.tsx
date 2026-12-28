@@ -94,15 +94,22 @@ export function JourneyEditor({service,inventory,document,change,validate,contra
     c?.field==='category'?c.value!==category:c?.field==='guests'&&(!group||c.value>=service.capacity);
   const option=outdated?'outdated':c?.field==='location'?c.value:c?.field??'always';
   const validatedStep=contract?.steps.find(s=>s.id===step.id);
-  function focusLabel(){requestAnimationFrame(()=>labelRef.current?.focus());}
+  // Focus once when this selection commits. A later frame can otherwise take
+  // focus between selecting an existing label and typing its replacement.
+  const [focusRequest,requestFocus]=useState<{id:string,target:'heading'|'label'}>();
+  useLayoutEffect(()=>{
+    if(!focusRequest||focusRequest.id!==step.id)return;
+    if(focusRequest.target==='label')labelRef.current?.focus();
+    else{
+      inspectorTitle.current?.focus({preventScroll:true});
+      inspectorTitle.current?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+    }
+  },[focusRequest]);
   function inspect(id:string){
     select(id);setPane('inspector');
     // On tablet the inspector sits below both panels, and on narrow screens
     // it is a separate pane. Bring it into view on every screen size.
-    requestAnimationFrame(()=>{
-      inspectorTitle.current?.focus({preventScroll:true});
-      inspectorTitle.current?.scrollIntoView?.({block:'nearest',inline:'nearest'});
-    });
+    requestFocus({id,target:'heading'});
   }
   useLayoutEffect(()=>{
     const container=list.current;
@@ -117,7 +124,7 @@ export function JourneyEditor({service,inventory,document,change,validate,contra
   }
   function replace(next:JourneyStep[],id:string,focus=true){
     change({...document,steps:next});select(id);
-    if(focus)focusLabel();
+    if(focus)requestFocus({id,target:'label'});
   }
   function insert(row:JourneyStep,at=review){
     if(!canAdd)return;
