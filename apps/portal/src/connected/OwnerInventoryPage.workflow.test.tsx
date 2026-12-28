@@ -119,6 +119,8 @@ describe('Services to Booking Journey',()=>{
     expect(row.getByText(/123\.45/)).toBeVisible();
     expect(screen.getAllByRole('article')).toHaveLength(2);
     fireEvent.click(row.getByRole('link',{name:'Booking Journey'}));
+    expect(await screen.findByRole('heading',{name:'How should customers book?'})).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Edit manually in journey map'}));
     const steps=await screen.findByRole('region',{name:'Journey steps'});
     expect(screen.getByRole('link',{name:'Booking Journey'})).toHaveAttribute('aria-current','page');
     expect(screen.getByLabelText('Offering')).toHaveValue(createdId);
