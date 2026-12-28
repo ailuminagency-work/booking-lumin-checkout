@@ -157,10 +157,14 @@ declare function ProposalCard(props:{card:AssistantProposal;busy:boolean;decide:
 
 | Turn | Show |
 |---|---|
-| `running` | The text so far, `activities` as small lines ("Looking up bookings"), Stop. `stopRequested` comes at once: "Stopping …", button disabled. With `link: 'sending'` or `'reconnecting'` the same and a quiet "Sending …" or "Connecting …". |
-| `completed` | The text. With `question: true` put the cursor into the field, because the assistant needs an answer. With a `problem` it was cut short. |
+| `running` | The text so far, the last three `activities` as small lines ("Looking up bookings"), Stop. `stopRequested` comes at once: "Stopping …", button disabled. With `link: 'sending'` or `'reconnecting'` the same and a quiet "Sending …" or "Connecting …". |
+| `completed` | The text, and `activities` folded up below it ("4 steps"). With `question: true` put the cursor into the field, because the assistant needs an answer. With a `problem` it was cut short. |
 | `stopped`, `failed`, `interrupted` | The text so far, then `problem.message`, or "Stopped" without one |
 | `request: null` | It came from Continue. Show a divider instead of a message bubble. |
+
+**What is in sight.** A conversation opens at its newest words with the question field in sight, in the panel and on the full page. While an answer is written the view follows it, but never past the top of a new card, never while the owner has scrolled up, and never back up (`useNewest` in `AssistantDock.tsx`). On the full page the row of views stays on top, and each view begins at its beginning.
+
+**For a screen reader** one polite line says what happens now ("Looking up bookings …") and that the answer is there, with the number of cards that wait. It says nothing about a conversation that was only opened. After a button that is gone the focus stays in the panel, and closing gives it back to the button that opens it.
 
 **Continue** is there when `mayContinue(turns,cards)`: after an answer that broke off, where a failed one says "Try again", and once the owner has decided on every card since the last answer. The assistant then goes on with what comes next.
 

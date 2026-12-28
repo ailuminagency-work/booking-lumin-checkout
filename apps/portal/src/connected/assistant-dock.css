@@ -16,7 +16,7 @@
 .booking-studio .assistant-panel {
   position:fixed; z-index:20; right:max(20px,env(safe-area-inset-right)); bottom:max(20px,env(safe-area-inset-bottom));
   width:min(440px,calc(100vw - 40px)); height:min(760px,calc(100dvh - 40px)); box-sizing:border-box; margin:0; padding:0 16px 16px;
-  overflow:auto; overscroll-behavior:contain; background:#fff; border:1px solid #d9d6f2; border-radius:20px; box-shadow:0 24px 70px rgb(24 15 74/26%);
+  overflow:auto; overscroll-behavior:contain; scroll-padding-top:72px; background:#fff; border:1px solid #d9d6f2; border-radius:20px; box-shadow:0 24px 70px rgb(24 15 74/26%);
 }
 .booking-studio .assistant-panel[hidden] { display:none }
 .booking-studio .assistant-panel:focus { outline:none }
@@ -24,6 +24,8 @@
 .booking-studio .content:has(> .assistant-launcher) { padding-bottom:96px }
 @media (min-width:1280px) { .booking-studio .content:has(> .assistant-panel:not([hidden])) { padding-inline-end:484px } }
 .booking-studio .assistant-page:focus { outline:none }
+/* What is jumped to or reached with the keyboard never ends up under the row that stays on top. */
+html:has(.assistant-page) { scroll-padding-top:72px }
 @media (max-width:640px) {
   .booking-studio .assistant-launcher { right:max(14px,env(safe-area-inset-right)); bottom:max(14px,env(safe-area-inset-bottom)) }
   .booking-studio .assistant-panel {
@@ -31,9 +33,11 @@
     padding:0 14px max(14px,env(safe-area-inset-bottom));
   }
 }
+/* It comes and goes softly. Where a browser does not know this way yet, it is there and gone at once. */
 @media (prefers-reduced-motion:no-preference) {
-  .booking-studio .assistant-panel { animation:assistant-in .16s ease-out }
+  .booking-studio .assistant-panel[data-soft] { transition:opacity .16s ease-out,transform .16s ease-out,display .16s allow-discrete }
+  .booking-studio .assistant-panel[data-soft][hidden] { opacity:0; transform:translateY(10px) }
+  @starting-style { .booking-studio .assistant-panel[data-soft]:not([hidden]) { opacity:0; transform:translateY(10px) } }
   .booking-studio .assistant-launcher span { transition:max-width .18s ease-out,margin .18s ease-out,opacity .18s ease-out }
-  @keyframes assistant-in { from { opacity:0; transform:translateY(10px) } }
 }
 @media print { .booking-studio :is(.assistant-launcher,.assistant-panel) { display:none } }

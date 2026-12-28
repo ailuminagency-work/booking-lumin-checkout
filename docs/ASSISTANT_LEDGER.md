@@ -29,7 +29,7 @@ Evidence is never mixed: **offline** (tests without any provider), **simulated**
 | AI-11 | P0 | Provider readiness | PASS offline and simulated, BLOCKED hosted | KEEP, FIX |
 | AI-12 | P1 | Payments, communications, documents | PASS | KEEP, gap EXTEND |
 | AI-13 | P0 | Security and reliability | PASS, one operator setting open | KEEP |
-| AI-14 | P1 | Frontend quality | NOT STARTED | EXTEND |
+| AI-14 | P1 | Frontend quality | PASS | FIX, EXTEND |
 | AI-15 | P1 | Scenarios A to L | NOT STARTED | — |
 | AI-16 | P0 | Final report | NOT STARTED | — |
 
@@ -311,4 +311,34 @@ Node 20.20.2, `npm test --workspace=…`, December 28 2026. All pass, nothing sk
 - **Test commands:** `npm run test:integration --workspace=@lumin/api`, or only `assistant.integration.ts` on a disposable PostgreSQL. `ONLY=TOURS_EXPERIENCES,AUTO_DETAILING` is enough for the attack.
 - **Test results:** all seven kinds of business and the whole attack pass in 70 seconds, with 1,097 requests through the real client of the AI and none that the stand-in for the provider refuses.
 - **Known limitations:** (1) all businesses share one limit per day, so somebody with many accounts could use it up for the others until midnight UTC. The limit protects the bill. There is no switch that stops only the assistant of one business: suspending the business stops it together with everything else. (2) How a real model reacts to orders in a text is NOT TESTED without a key. The rules above do not count on its judgement. (3) Hosted: NOT TESTED, staging still runs an older revision.
+- **Git revision:** `6bcc365`.
 - **Next exact action:** AI-14.
+
+## AI-14 Frontend quality and performance
+
+- **Status:** PASS (built Portal in Chromium, simulated answers)
+- **Existing implementation:** one `AssistantDock` that stays mounted, a panel beside every page and the full page on `/operator`, cards, files, look preview. Nothing was redesigned: the parts, colours and words of the Portal are the same.
+- **Measured before anything was changed:**
+
+| Point | Before | Now |
+|---|---|---|
+| Newest words on the full page | **Defect:** a long conversation opened at its oldest turn. The question field was 8,800 points further down on a computer and 14,900 on a phone | in sight at once, as in the panel |
+| Views and list of conversations on the full page | gone after the first scroll | stay on top and at the side. A view that is chosen begins at its beginning |
+| Lines on 2,560 and 5,120 points | up to 3,400 points wide, the buttons of a card far from its words | at most 80 letters, the page at most 1,600 points |
+| Steps | "Looking up the business (done) Drafting a location (done) …" as one paragraph | three short lines while it works, "8 steps" folded up afterwards |
+| A growing answer with a card | whoever went down to the buttons was pulled back up to the title of the card with every word | nobody is ever moved back up |
+| Opening slowly | an empty panel | "Loading the conversation …" |
+| Closing | at once | as softly as opening. Not for owners who want no movement, and never on the way from the full page |
+| Phone | fields with letters of 15 points, so that an iPhone enlarges the whole page | 16 points on every touch screen |
+| Screen reader | nothing said that an answer grows or is there | one polite line for both |
+| Streaming | 60 pictures a second on a computer, 53 on a phone four times slower, nothing longer than 70 ms | the same |
+| Page changes | 30 pages with the panel open: no request of the assistant, the same number of elements and listeners, as much memory as without it | the same |
+| Errors | no network, too fast, server problem, uncertain question, session over, switched off, limit reached: each has words and a way on | the same |
+| Accessibility (axe, WCAG 2.2 A and AA) | nothing, 2 hints of good practice | one line to tap was 22 points high and is 32 now. The two hints are left: several areas named "Result", and a level of headings that is skipped under Decisions |
+
+- **Files modified:** `AssistantDock.tsx` (`useNewest` for both places), `AssistantChat.tsx` (steps, spoken line), `ConnectedAssistant.tsx`, `assistant.css`, `assistant-dock.css`, their tests, `scripts/assistant-scenarios.mts` (story `comfort`), `scripts/assistant-acceptance.mts` (a sixth screen of 320 points, which is a small one enlarged four times), docs/ASSISTANT_FRONTEND.md, docs/PORTAL_REGISTRY.md.
+- **Dependencies:** none. No package was added. axe ran from a folder outside the repository.
+- **Test commands:** `npm test --workspace=@lumin/portal`, `scripts/assistant-acceptance.mts … comfort layouts`.
+- **Test results:** Portal 2,564 of 2,564, types clean. All 28 browser checks of the assistant pass on the built Portal in one minute, on 320, 390, 768, 1440, 2560 and 5120 points. The story `comfort` passed four times in a row.
+- **Known limitations:** measured in Chromium only. Safari and Firefox are NOT TESTED here. Where a browser does not know the soft way to close, the panel is gone at once, which works as before.
+- **Next exact action:** AI-15.

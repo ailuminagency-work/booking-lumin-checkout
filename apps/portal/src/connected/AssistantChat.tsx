@@ -172,11 +172,12 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
     {loaded&&turns.map(turn=><Fragment key={turn.id}><article>
       {turn.request===null?<hr/>:<p dir="auto" className="assistant-request"><span className="visually-hidden">You: </span>{turn.request}</p>}
       <Reply text={turn.reply}/>
-      {turn.activities.map(({id,label,state})=><small key={id}>{label} ({state}) </small>)}
+      <Steps of={turn}/>
       {turn.problem?<p>{turn.problem.message}</p>:turn.status==='stopped'&&<p>Stopped</p>}
     </article>{cards.filter(card=>card.turnId===turn.id).map(show)}</Fragment>)}
     {waiting>0&&<p>Waiting for your decision: {waiting} {assistant.approvable(cards).length>1&&<button disabled={deciding||reading} onClick={approveAll}>Approve all</button>}</p>}
     {said&&<p role="status">{said}</p>}
+    <Announced turn={last} waiting={waiting}/>
     {error&&<p role="alert">{error.message}</p>}
     {link==='sending'?<p role="status">Sending …</p>:link==='reconnecting'&&<p role="status">Connecting …</p>}
     {material?.turnId&&!lost&&(running||link)&&<ReadingProgress material={material}/>}
@@ -210,6 +211,23 @@ export function Chat({assistant,tenant,id,changed,overview,draft,onPanel,refresh
       <button disabled={!canSend}>Send</button>
     </form>}
   </>;
+}
+
+const stepState={running:'now',done:'done',failed:'not possible'} as const;
+/** What the assistant looks up and prepares: the newest steps while it answers, folded up below the finished answer. */
+function Steps({of:{activities,status}}:{of:AssistantTurn}){
+  if(!activities.length)return null;
+  const running=status==='running',list=<ul className="assistant-steps">{(running?activities.slice(-3):activities).map(({id,label,state})=>
+    <li key={id} data-state={state}><span>{label}<span className="visually-hidden"> ({stepState[state]})</span></span></li>)}</ul>;
+  return running?list:<details className="assistant-work"><summary>{activities.length===1?'1 step':activities.length+' steps'}</summary>{list}</details>;
+}
+/** For an owner who cannot see the answer grow: what happens now, and that it is there. A conversation that was only opened says nothing. */
+function Announced({turn,waiting}:{turn?:AssistantTurn;waiting:number}){
+  const heard=useRef<string>(),running=turn?.status==='running';
+  if(running)heard.current=turn.id;
+  const step=turn?.activities.filter(({state})=>state==='running').at(-1);
+  return <p aria-live="polite" className="visually-hidden">{running?(step?.label??'The assistant answers')+' …':!turn||heard.current!==turn.id?'':
+    turn.status!=='completed'?'The answer has ended.':'The answer is there.'+(waiting?' '+waiting+(waiting===1?' proposal waits':' proposals wait')+' for your decision.':'')}</p>;
 }
 
 /** A new picture for the media library. It goes to the business's own storage and never to the AI provider, which only reads the description. */

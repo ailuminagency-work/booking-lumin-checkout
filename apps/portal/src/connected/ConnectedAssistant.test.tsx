@@ -175,6 +175,51 @@ it("recovers unsent words only for the owner who wrote them and never sends auto
   expect(send).not.toHaveBeenCalled();
 });
 
+it("shows the steps while it answers, folds them up below the answer, and tells both to a screen reader",async()=>{
+  const client=createAssistantFixture("new-business",{pace:2}),send=vi.spyOn(client,"send");
+  render(<Owner assistant={client} actor="owner"/>);
+  const field=await screen.findByRole("textbox",{name:"Question"}),told=document.querySelector('p[aria-live="polite"]')!,heard=new Set<string>(),seen=new Set<string>();
+  expect(told).toBeEmptyDOMElement();
+  const watch=new MutationObserver(()=>{
+    heard.add(told.textContent!);
+    for(const step of document.querySelectorAll("article > .assistant-steps li"))seen.add(step.getAttribute("data-state")+": "+step.textContent);
+  });
+  watch.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true});
+  fireEvent.change(field,{target:{value:"Set up my business"}});
+  fireEvent.click(screen.getByRole("button",{name:"Send"}));
+  await screen.findByRole("textbox",{name:"Question"},{timeout:8000});
+  watch.disconnect();
+  const {activities}=(await send.mock.results[0]!.value).turn,labels=activities.map(({label}:{label:string})=>label);
+  expect(activities.length).toBeGreaterThan(3);
+  expect([...seen]).toContain("running: "+labels[0]+" (now)");
+  expect([...heard]).toEqual(expect.arrayContaining(["The assistant answers …",labels[0]+" …"]));
+  const waiting=document.querySelectorAll(".assistant-proposal[data-state=waiting]").length;
+  expect(told).toHaveTextContent("The answer is there. "+waiting+" proposals wait for your decision.");
+  // Folded up now, and complete.
+  const work=screen.getByText(activities.length+" steps").closest("details")!;
+  expect(work).not.toHaveAttribute("open");
+  expect([...work.querySelectorAll("li")].map(step=>step.textContent)).toEqual(labels.map((label:string)=>label+" (done)"));
+  expect(document.querySelector("article > .assistant-steps")).toBeNull();
+  // Who only opens a conversation again is not told that an answer has arrived.
+  cleanup();
+  render(<Owner assistant={client} actor="owner"/>);
+  await screen.findByText(activities.length+" steps");
+  expect(document.querySelector('p[aria-live="polite"]')).toBeEmptyDOMElement();
+},15000);
+
+it("says that it is loading instead of showing an empty panel",async()=>{
+  const client=createAssistantFixture("conversation",{pace:0}),list=await client.conversations(tenant);
+  let arrive!:(value:typeof list)=>void;
+  vi.spyOn(client,"conversations").mockReturnValueOnce(new Promise(resolve=>{arrive=resolve;}));
+  function Beside(){const access=useAssistantAccess(client,tenant,1);return <MemoryRouter><ConnectedAssistant compact actor="owner" assistant={client} tenant={tenant} access={access}/></MemoryRouter>;}
+  render(<Beside/>);
+  expect(screen.getByRole("status")).toHaveTextContent("Loading …");
+  expect(await screen.findByText("Loading the conversation …")).toBeVisible();
+  arrive(list);
+  await screen.findByRole("textbox",{name:"Question"});
+  expect(screen.queryByText(/^Loading/)).toBeNull();
+});
+
 it("requires a decision and reconciles dependent cards on rejection",async()=>{
   const client=createAssistantFixture("set-up",{pace:0});
   const decide=vi.spyOn(client,"decide");

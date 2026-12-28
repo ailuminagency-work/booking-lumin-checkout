@@ -136,19 +136,25 @@ export function ConnectedAssistant({assistant,tenant,access,actor,compact=false,
     }
   }
   const onPanel=(name:'notes'|'messages')=>{setPanel(name);if(compact)expand?.();};
-  const shown:Panel=compact&&panel!=='waiting'?'chat':panel;
+  const shown:Panel=compact&&panel!=='waiting'?'chat':panel,views=useRef<HTMLElement>(null);
+  // The row of views stays on top of a long page. The one that is chosen there begins at its beginning, and the conversation at its end.
+  useEffect(()=>{
+    const above=compact||shown==='chat'?0:views.current?.previousElementSibling?.getBoundingClientRect().bottom??0;
+    if(above<0)window.scrollBy(0,above);
+  },[shown,compact]);
   return <div className="owner-assistant" data-compact={compact||undefined}>
     {compact?<header className="assistant-bar">
       <h2>Operator AI</h2>
       <button type="button" onClick={expand}>Open full page</button>
       <button type="button" aria-label="Close Operator AI" onClick={close}><span aria-hidden="true">×</span></button>
     </header>:<h1>Operator AI</h1>}
+    {!overview&&!access.error&&<p role="status">Loading …</p>}
     {access.error&&<p role="alert">{access.error.message} <button onClick={access.refresh}>Load again</button></p>}
     {overview&&<>
       {!compact&&<p><strong dir="auto">{overview.business.name}</strong> · {overview.status.replaceAll('_',' ')} · {overview.business.timezone}</p>}
       {overview.notice&&<p role="status">{overview.notice}</p>}
       {overview.connections.model==='simulated'&&<p role="note">Simulated AI responses. No live AI provider is connected.</p>}
-      <nav aria-label="Assistant views">{(compact?['chat','waiting'] as const:Object.keys(panels) as Panel[]).map(p=>
+      <nav ref={views} aria-label="Assistant views">{(compact?['chat','waiting'] as const:Object.keys(panels) as Panel[]).map(p=>
         <button key={p} aria-pressed={shown===p} onClick={()=>setPanel(p)}>{compact&&p==='chat'?'Conversation':panels[p]}{p==='waiting'?' ('+overview.waitingProposals+')':''}</button>)}
         {compact&&<button onClick={()=>open()}>New conversation</button>}</nav>
       {notice}
@@ -177,7 +183,9 @@ export function ConnectedAssistant({assistant,tenant,access,actor,compact=false,
             </article>)}
             {!compact&&more&&<button disabled={busy} onClick={()=>list(more)}>More conversations</button>}
           </section>
-          <section className="lx-panel" aria-label="Conversation">
+          <section className="lx-panel assistant-talk" aria-label="Conversation">
+            {!compact&&<h2 className="visually-hidden">Conversation</h2>}
+            {compact&&!threads&&!error&&<p role="status">Loading the conversation …</p>}
             {chosen&&threads&&<Chat key={chosen.key} assistant={assistant} tenant={tenant} id={chosen.id} refresh={refresh} pending={pending} remember={remember} resolve={resolve} changed={changed} draft={draft} overview={overview} onPanel={onPanel}
               place={told?place:undefined} hints={hints} applied={applied} about={known&&place&&<div className="assistant-place">
                 <p>{told?<>Knows this page: <strong>{known.title}</strong>{place.record?', '+openRecord[place.record.type]:''}{' '}

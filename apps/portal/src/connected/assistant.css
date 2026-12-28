@@ -44,3 +44,32 @@
 .owner-assistant :is(.assistant-files,.assistant-reading) progress { display:block; width:100%; height:8px; margin:.25rem 0 .5rem; accent-color:#4935cc }
 .owner-assistant .assistant-files ul { margin:.5rem 0; padding-inline-start:1.25rem }
 @media (max-width:640px) { .owner-assistant .assistant-bar { margin:0 -14px; padding:12px 14px 10px } }
+
+/* What was looked up and prepared: a few short lines while the answer is written, folded up afterwards. */
+.owner-assistant .assistant-steps { list-style:none; margin:.5rem 0; padding:0; color:#4a4d78; font-size:13px }
+.owner-assistant .assistant-steps li { display:flex; gap:8px; align-items:baseline; padding:2px 0 }
+.owner-assistant .assistant-steps li::before { flex:none; width:14px; text-align:center; content:'✓'; content:'✓'/''; color:#17693f; font-weight:700 }
+.owner-assistant .assistant-steps li[data-state=failed]::before { content:'–'; content:'–'/''; color:#6a6e93 }
+.owner-assistant .assistant-steps li[data-state=running]::before { content:''; box-sizing:border-box; align-self:center; width:14px; height:14px; border:2px solid #d3cdf7; border-top-color:#4935cc; border-radius:50% }
+.owner-assistant article:not(.assistant-proposal) summary { padding-block:5px; cursor:pointer }
+.owner-assistant .assistant-work summary { width:fit-content; color:#4a4d78; font-size:13px }
+@media (prefers-reduced-motion:no-preference) {
+  .owner-assistant .assistant-steps li[data-state=running]::before { animation:assistant-works .9s linear infinite }
+  @keyframes assistant-works { to { transform:rotate(1turn) } }
+}
+
+/* The full page: the views stay in reach however long the conversation is, and no line gets too long to read. */
+.assistant-page .owner-assistant { max-width:100rem }
+.owner-assistant article:not(.assistant-proposal)>:not(.assistant-request) { max-width:80ch }
+.owner-assistant .assistant-request { max-width:min(100%,80ch) }
+.assistant-page .owner-assistant>nav { position:sticky; top:0; z-index:3; margin:.75rem -8px; padding:8px; background:var(--ops-bg,#f3f4fb) }
+@media (min-width:851px) {
+  .assistant-page .assistant-grid>:first-child { position:sticky; top:76px; max-height:calc(100dvh - 92px); overflow:auto }
+}
+@media (max-width:640px) {
+  /* One row to move sideways instead of four rows above every conversation. */
+  .assistant-page .owner-assistant>nav { flex-wrap:nowrap; overflow-x:auto; margin-inline:-16px; padding-inline:16px }
+  .assistant-page .owner-assistant>nav button { flex:none }
+}
+/* A phone enlarges the whole page when a field has smaller letters than this. */
+@media (pointer:coarse) { .owner-assistant.owner-assistant :is(input,select,textarea):not(:where(.v5-appearance *)) { font-size:16px } }

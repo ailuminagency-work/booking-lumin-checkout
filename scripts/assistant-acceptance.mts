@@ -18,7 +18,8 @@ const built=await buildPortal();
 console.log('Evidence',built.report);
 const proof:Record<string,any>={status:'INCOMPLETE',evidence:'simulated: scripted answers, synthetic sign-in, disposable PostgreSQL',checks:[] as string[],layouts:[] as string[]};
 const pass=(message:string)=>{proof.checks.push(message);console.log('PASS',message);};
-const VIEWPORTS=[[390,844],[768,1024],[1440,900],[2560,1440],[5120,1440]] as const;
+// The first one is what is left of a small screen that is enlarged four times.
+const VIEWPORTS=[[320,640],[390,844],[768,1024],[1440,900],[2560,1440],[5120,1440]] as const;
 
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
@@ -41,8 +42,8 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     return page;
   }
   try{
-    const {edit}=scenarios({work,built,pass,open,openPanel:(page:any)=>openPanel(page),answered:(root:any)=>answered(root),ask:(root:any,words:string,mode:'act'|'explain',owner:Owner)=>ask(root,words,mode,owner),carryOut});
-    const stories={setUp,besidePages,edit,pictures,files,arrangeForm,handoff,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
+    const {edit,comfort}=scenarios({work,built,viewports:VIEWPORTS,pass,open,openPanel:(page:any)=>openPanel(page),answered:(root:any)=>answered(root),ask:(root:any,words:string,mode:'act'|'explain',owner:Owner)=>ask(root,words,mode,owner),carryOut});
+    const stories={setUp,besidePages,edit,pictures,files,arrangeForm,handoff,comfort,layouts} as Record<string,(work:Workspace)=>Promise<void>>;
     const tour=await work.signUp('TOURS_EXPERIENCES','Island Tours');
     const panel=(page:any)=>page.getByRole('dialog',{name:'Operator AI'});
     const openPanel=async(page:any)=>{await page.getByRole('button',{name:/^Open Operator AI/}).click();await panel(page).getByRole('textbox',{name:'Question'}).waitFor();return panel(page);};
@@ -403,6 +404,8 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       for(const [mine,theirs] of [['Extras','Add-ons'],['Date and time','Scheduling · Sample'],['Details','Full name'],['Payment','Test payment']] as const){
         await card.getByLabel('Screen').selectOption({label:mine});
         await chosen('Preview screen').selectOption({label:theirs});
+        // A screen of the form fades in. Compared is what stays.
+        await page.evaluate(()=>Promise.all(document.getAnimations().filter(item=>Number.isFinite(item.effect?.getComputedTiming().endTime)).map(item=>item.finished.catch(()=>undefined))));
         const [here,there]=[await looks(card.locator('.v5-appearance')),await looks(stage)],shared=Object.keys(here).filter(part=>part in there);
         assert.ok(shared.length>7,mine+': '+shared.join());
         for(const part of shared)assert.deepEqual(here[part],there[part],part+' of '+mine);
@@ -459,7 +462,7 @@ await withWaveOneDatabase(async(pool,postgres)=>{
         await check('arrange');
         await page.context().close();
       }));
-      pass('Button, panel, full page and the suggestions for a booking form fit on five screens from 390 to 5120 points');
+      pass('Button, panel, full page and the suggestions for a booking form fit on six screens from 320 to 5120 points');
     }
     for(const [name,story] of Object.entries(stories))if(!only.length||only.includes(name))await story(work);
     assert.deepEqual(errors,[],'no page may break');
