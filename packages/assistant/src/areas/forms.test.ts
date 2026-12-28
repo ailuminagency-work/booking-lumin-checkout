@@ -187,9 +187,8 @@ describe('from a new service to a form on the website',()=>{
       missing:['The business has no opening hours yet.','The service has no booking rules yet.']});
     open(id);
     const form=await drafted('propose_booking_form',{service_ids:[id]});
-    const bookable=!['EQUIPMENT_RENTAL','EVENT_RENTAL'].includes(type);
     expect(form.card).toMatchObject({title:'Create and publish the booking form of "'+name+'"',risk:'medium',warnings:[]});
-    expect(form.card.consequences).toEqual([expect.stringMatching(/once it is on your website/),...(bookable?[]:[expect.stringMatching(/not book with it/)])]);
+    expect(form.card.consequences).toEqual([expect.stringMatching(/once it is on your website/)]);
     expect(form.kinds).toEqual(['journey.save','journey.publish']);
     const crew=['HOUSEKEEPING','JUNK_REMOVAL'].includes(type);
     expect(form.card.steps[0]!.changes.some(change=>change.after==='What is the service address? (required)')).toBe(crew);
@@ -208,7 +207,7 @@ describe('from a new service to a form on the website',()=>{
     expect(talk.proposal(2).receipt!.nextSteps).toMatchObject([{open:'website',id}]);
     const seen=await talk.use('get_booking_form',{service_id:id});
     expect(seen).toMatchObject({state:'published',website:SITE,missing:[],versions:[{version:1,published:'2026-12-24T09:00',inUse:true}]});
-    expect('bookings' in seen).toBe(!bookable);
+    expect(seen).not.toHaveProperty('bookings');
     expect(seen.steps.map((step:any)=>step.step)).toEqual(['title',...asks[type],'price','reserve','name','email','phone',...(crew?['Question 1']:[]),
       'review','payment','confirmation']);
     expect(await talk.use('get_website',{service_id:id})).toMatchObject({address:SITE,state:expect.stringMatching(/never opened there/),
@@ -235,7 +234,7 @@ describe('from a new service to a form on the website',()=>{
 });
 
 describe('a form that nobody can ever book with',()=>{
-  const refusals:[BusinessType,Record<string,string>][]=[['EQUIPMENT_RENTAL',{}],['EVENT_RENTAL',{}],['VEHICLE_RENTAL',{}],['TOURS_EXPERIENCES',{ageRule:'No'}]];
+  const refusals:[BusinessType,Record<string,string>][]=[['EQUIPMENT_RENTAL',{ageRule:'Yes'}],['EVENT_RENTAL',{minimumAge:'25'}],['VEHICLE_RENTAL',{}],['TOURS_EXPERIENCES',{ageRule:'No'}]];
   it.each(refusals)('says so for %s, and does not send the owner to the website',async(type,answers)=>{
     start(type);
     business.answers=answers;
@@ -572,11 +571,11 @@ describe('a form that only takes quote requests',()=>{
     await talk.approveAll();
     expect(saved(id)).toEqual(before);
   });
-  it.each(['EQUIPMENT_RENTAL','EVENT_RENTAL'] as const)('works for a business of the kind %s, which can never be booked on a website',async type=>{
+  it.each(['EQUIPMENT_RENTAL','EVENT_RENTAL'] as const)('offers inquiries separately from direct bookings for %s',async type=>{
     start(type);
     const id=offer();open(id);
     const never=/Customers can look at the form of .*, but not book with it/;
-    expect((await drafted('propose_booking_form',{service_ids:[id]})).card.consequences.join(' ')).toMatch(never);
+    expect((await drafted('propose_booking_form',{service_ids:[id]})).card.consequences.join(' ')).not.toMatch(never);
     talk.reject(1);
     const {card}=await ask(id,true),name='"'+service(id).name+'"';
     expect(card.consequences.join(' ')).not.toMatch(never);

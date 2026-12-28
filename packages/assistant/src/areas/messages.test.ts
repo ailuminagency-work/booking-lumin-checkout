@@ -303,7 +303,7 @@ describe('automatic messages',()=>{
     expect(await said(...[1,2,3,4,5,6,7].map(n=>[due(n),guest(n)] as [string,ReturnType<typeof guest>]))).toMatch(/that is 6 messages, for LMN-\d+ of Guest 1 \([^)]*\), .* of Guest 6 \([^)]*\) and 1 more\./);
   });
   it('promise nothing to a business that nobody can ever book on a website',async()=>{
-    for(const [type,answers] of [['EQUIPMENT_RENTAL',{}],['EVENT_RENTAL',{}],['VEHICLE_RENTAL',{}],['TOURS_EXPERIENCES',{paymentPolicy:'Deposit'}]] as const){
+    for(const [type,answers] of [['EQUIPMENT_RENTAL',{ageRule:'Yes'}],['EVENT_RENTAL',{minimumAge:'20'}],['VEHICLE_RENTAL',{}],['TOURS_EXPERIENCES',{paymentPolicy:'Deposit'}]] as const){
       openAs(type,answers);
       const nobody=[expect.stringMatching(/^Nobody gets these messages for now.*only go out for bookings made on your website/)];
       await automatic({confirmation_email:'on',reminders:[{before:'1 day',email:'on'}]});

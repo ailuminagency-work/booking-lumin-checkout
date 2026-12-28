@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
 import type {Pool,PoolClient} from 'pg';
-import {OwnerCalendar,toInventoryService,type Selection,type PriceBreakdown} from '@lumin/contracts';
+import {OwnerCalendar,rentalAgePolicy,toInventoryService,type Selection,type PriceBreakdown} from '@lumin/contracts';
 import {createPricingEngine} from '@lumin/core';
 import {BookingRequest,BookingState,JourneyDocument,WebsiteSession,WebsiteOrigin,
   type BookingCommand} from '@lumin/workflow';
@@ -97,11 +97,12 @@ async function scope(client:PoolClient,checkout:string,origin:string,request:Sco
   const calendar=OwnerCalendar.parse({...raw.calendar,inventory});
   if(publishedIssues(calendar,JourneyDocument.parse(raw.document),contract).length)
     throw new RuntimeProblem('JOURNEY_UPDATED');
-  const minimumAge=!contract.inquiryOnly&&contract.periodMinutes&&raw.setup?.ageRule==='Yes'?Number(raw.setup.minimumAge):null;
-  if(!contract.inquiryOnly&&(contract.periodMinutes&&(!['Yes','No'].includes(raw.setup?.ageRule)||
-       contract.businessType==='TOURS_EXPERIENCES'&&raw.setup?.paymentPolicy!=='Full payment'||
-       minimumAge!==null&&(!Number.isSafeInteger(minimumAge)||minimumAge<1||minimumAge>120))||
-    ['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'].includes(contract.mode)&&raw.setup?.paymentPolicy!=='Full payment'))
+  // publishedIssues already verifies the saved contract against this tenant's
+  // current inventory. Only the two non-driver profiles omit eligibility.
+  const minimumAge=!contract.inquiryOnly&&contract.periodMinutes?rentalAgePolicy(inventory.businessType,raw.setup):null;
+  if(minimumAge==='unsupported'||!contract.inquiryOnly&&raw.setup?.paymentPolicy!=='Full payment'&&
+      (contract.periodMinutes&&inventory.businessType==='TOURS_EXPERIENCES'||
+       ['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT'].includes(contract.mode)))
     throw new RuntimeProblem('CAPABILITY_UNSUPPORTED');
   const initial:Stored={website,phase:'CONFIGURE',answers:{},options:[],customer:{},quote:null,hold:null,
     minimumAge,paymentId:null,reference:null,now};

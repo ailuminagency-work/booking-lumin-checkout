@@ -1366,7 +1366,7 @@ describe('a proposal for hours',()=>{
     expect(await hours({...week,notice:'2 days'})).not.toHaveProperty('next');
     expect(card().consequences).toContain('Customers cannot book a service before its booking form is published.');
   });
-  it.each<[BusinessType,Record<string,string>,string]>([['EQUIPMENT_RENTAL',{},'no website bookings for equipment rental yet'],['EVENT_RENTAL',{},'no website bookings for event rental yet'],
+  it.each<[BusinessType,Record<string,string>,string]>([['EQUIPMENT_RENTAL',{ageRule:'Yes'},'saved driver rules do not match'],['EVENT_RENTAL',{minimumAge:'20'},'saved driver rules do not match'],
     ['TOURS_EXPERIENCES',{paymentPolicy:'Deposit'},'only be booked on a website with full payment'],['VEHICLE_RENTAL',{ageRule:''},'an answer about the minimum driver age']])(
     'promises no bookings on a website where they are not possible: %s',async(type,answers,reason)=>{
       open(type);

@@ -332,9 +332,9 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   // The message settings keep the time zone as well. A new one must not lock them.
   await change(owner,'propose_automatic_messages',{confirmation_email:'on'});
   for(const zone of ['America/Chicago','America/New_York'])await change(owner,'propose_business_details',{time_zone:zone});
-  // Nobody can book equipment or an event on a website yet, so nobody would get a confirmation. The checklist says so.
-  const onWebsite=!['EQUIPMENT_RENTAL','EVENT_RENTAL'].includes(type);
-  assert.equal((await service.setup(owner.actor,owner.tenant)).steps.find(step=>step.key==='messages')!.state,onWebsite?'done':'unavailable');
+  // Non-vehicle rentals can take bookings without an onboarding question about driver age.
+  const rental=type.endsWith('_RENTAL');
+  assert.equal((await service.setup(owner.actor,owner.tenant)).steps.find(step=>step.key==='messages')!.state,'done');
   // Everything from an empty account to a published form, prepared in one answer and approved from top to bottom.
   const {turn,proposals}=await ask(owner,'Set up my business');
   assert.ok(proposals.length>=4,type+': '+turn.reply);
@@ -369,22 +369,25 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   await once(owner,serviceId);
   await memory(owner);
 
-  // Customers, except where the product itself cannot take a booking on a website.
-  // Their form can still collect requests.
-  if(!onWebsite){await requests(owner,serviceId);done.push({owner,serviceId,picture,reference:null});console.log('PASS '+type+' set up, and a request came in from the website');continue;}
+  // Reopen inquiry-only installations for bookings only after explicit approval.
+  if(type==='EQUIPMENT_RENTAL'||type==='EVENT_RENTAL'||type==='JUNK_REMOVAL'){
+    await requests(owner,serviceId);
+    await change(owner,'propose_booking_form',{service_ids:[serviceId],quote_requests_only:false});
+    assert.equal((await (await visitor(owner,serviceId))({action:'status'})).website.contract.inquiryOnly,undefined);
+  }
   const extra=(await row(`select key from public.website_adaptations a,lateral(select s->>'id' as key from public.owner_journeys j,jsonb_array_elements(j.draft->'steps') s
     where j.tenant_id=a.tenant_id and j.service_id=a.service_id and s->>'kind'='question') q where a.tenant_id=$1 and a.service_id=$2 limit 1`,[owner.tenant,serviceId]))?.key as string|undefined;
   const [location,category]=await Promise.all(['locations','inventory_categories'].map(async table=>(await row('select id from public.'+table+' where tenant_id=$1 limit 1',[owner.tenant]))?.id as string|undefined));
-  const answers=(date:string)=>type==='VEHICLE_RENTAL'?{date,return_date:new Date(Date.parse(date)+2*86400000).toISOString().slice(0,10),pickup_location:location,category}
+  const answers=(date:string)=>rental?{date,return_date:new Date(Date.parse(date)+2*86400000).toISOString().slice(0,10),pickup_location:location,category}
     :type==='TOURS_EXPERIENCES'?{date,guests:2}:{date};
-  const customer=(name:string)=>({name,email:name.toLowerCase().replace(' ','.')+'.'+type.toLowerCase()+'@guest.example',phone:'+1305555011'+TYPES.indexOf(type),...(extra?{[extra]:'18 Palm Avenue'}:{}),...(type==='VEHICLE_RENTAL'?{driver:name}:{})});
+  const customer=(name:string)=>({name,email:name.toLowerCase().replace(' ','.')+'.'+type.toLowerCase()+'@guest.example',phone:'+1305555011'+TYPES.indexOf(type),...(extra?{[extra]:'18 Palm Avenue'}:{}),...(rental?{driver:name}:{})});
   // The second one comes later, on whatever day this runs: a car that is not brought back at a weekend leaves few days to begin.
   const first=await book(owner,serviceId,answers,customer('Maria Lopez')),second=await book(owner,serviceId,answers,customer('Tom Baker'),Math.max(6,first.day+3));
   const found=await use(owner,'get_booking',{booking:first.reference});
   assert.match(JSON.stringify(found),/Maria Lopez/);
   assert.doesNotMatch(JSON.stringify(found),/maria\.lopez|305555011/,'contacts are masked');
   // Closing that day is refused because of the booking, and the booking is named.
-  const closing={what:'business',from:first.date,...(type==='VEHICLE_RENTAL'?{vehicles_may_stay_out:false}:{})};
+  const closing={what:'business',from:first.date,...(rental?{vehicles_may_stay_out:false}:{})};
   await use(owner,'propose_closure',closing,new RegExp(first.reference));
   // Cancel and tell the customer in one step.
   await change(owner,'propose_booking_action',{booking:first.reference,action:'cancel',tell_customer:{channel:'email',language:'en',subject:'Cancelled',text:'Hello {{customerName}}, we have to cancel {{bookingReference}}.'}});
@@ -402,7 +405,7 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
     await change(owner,'propose_location',{location_id:location,name:'Harbour garage'});
     assert.equal(await placeOf(),'Harbour garage');
   }
-  assert.equal(!!named,['AUTO_DETAILING','VEHICLE_RENTAL','TOURS_EXPERIENCES'].includes(type));
+  assert.equal(!!named,rental||['AUTO_DETAILING','TOURS_EXPERIENCES'].includes(type));
   await change(owner,'propose_message',{channel:'email',language:'en',subject:'See you',text:'See you on {{slotDate}}'+(named?' at {{location}}':'')+'.',bookings_on:{date:day}});
   if(named)assert.match((await row(`select body from lumin.outbound_messages where tenant_id=$1 and subject='See you'`,[owner.tenant])).body,/ at Harbour garage\./);
   if(type==='TOURS_EXPERIENCES'){
@@ -414,6 +417,29 @@ for(const type of TYPES.filter(item=>!only||only.includes(item))){
   }
   const sales=await use(owner,'get_sales',{from:'2026-01-01',to:'2027-12-31'});
   assert.match(JSON.stringify(sales),/simulated/i);
+  // Read the ledgers independently after moving, cancelling and editing the
+  // offering. A paid deposit must not disappear into the quoted service price.
+  const {rows:receipts}=await pool.query(`select b.reference,b.state,p.state as payment,p.provider,p.amount::int as due,
+    b.pricing,r.status as resource,h.status as capacity,x.service_id,x.customer_id,x.payment_id,
+    x.reservation_id,x.hold_id,p.currency
+    from public.bookings b join lumin.website_allocations x on x.tenant_id=b.tenant_id and x.booking_id=b.id
+    join public.customers c on c.tenant_id=b.tenant_id and c.id=b.customer_id and c.id=x.customer_id
+    join public.payments p on p.tenant_id=b.tenant_id and p.booking_id=b.id and p.id=b.payment_id and p.id=x.payment_id
+    left join public.resource_reservations r on r.tenant_id=b.tenant_id and r.booking_id=b.id and r.id=x.reservation_id
+    left join public.capacity_holds h on h.tenant_id=b.tenant_id and h.booking_id=b.id and h.id=x.hold_id
+    where b.tenant_id=$1 and b.reference=any($2::text[])`,[owner.tenant,[first.reference,second.reference]]);
+  assert.equal(receipts.length,2,type);
+  assert.equal(new Set(receipts.map(it=>it.customer_id)).size,2);
+  assert.equal(new Set(receipts.map(it=>it.payment_id)).size,2);
+  for(const [item,state,usage] of [[first,'cancelled','released'],[second,'confirmed','consumed']] as const){
+    const entry=receipts.find(it=>it.reference===item.reference)!;
+    assert.deepEqual([entry.service_id,entry.state,entry.payment,entry.provider,entry.currency],
+      [serviceId,state,'succeeded','staging_mock','USD'],type);
+    assert.equal(entry.due,entry.pricing.total.amount+entry.pricing.deposit.amount);
+    assert.ok(entry.hold_id||entry.reservation_id);
+    if(entry.hold_id)assert.equal(entry.capacity,usage);
+    if(entry.reservation_id)assert.equal(entry.resource,usage);
+  }
   done.push({owner,serviceId,picture,reference:second.reference});
   console.log('PASS '+type+' set up, booked, moved, cancelled, closed and written to');
 }
@@ -449,7 +475,11 @@ const cancelled=target&&intruder?(await attack({pool,service,reports,asked:provi
 const outbox=async()=>(await pool.query("select coalesce(automatic,'approved')||' '||channel||' '||state||coalesce(' '||problem,'') as line,count(*)::integer as n from lumin.outbound_messages group by 1 order by 1")).rows.map(({line,n})=>line+' '+n);
 const booked=done.filter(item=>item.reference).length;
 runtime.start();
-for(let wait=0;wait<150&&!(await outbox()).some(line=>line.startsWith('confirmation'))||(await outbox()).some(line=>/queued|sending/.test(line));wait++)await new Promise(resolve=>setTimeout(resolve,200));
+for(let wait=0;wait<150;wait++){
+  const lines=await outbox();
+  if((!booked||lines.some(line=>line.startsWith('confirmation')))&&!lines.some(line=>/queued|sending/.test(line)))break;
+  await new Promise(resolve=>setTimeout(resolve,200));
+}
 const sent=booked?[...(cancelled?['approved email cancelled CANCELLED '+cancelled]:[]),'approved email sent '+booked*2,'approved sms sent '+booked,'confirmation email sent '+booked]:[];
 assert.deepEqual(await outbox(),sent);
 // Moving a booking after its confirmation has left does not confirm it a second time.

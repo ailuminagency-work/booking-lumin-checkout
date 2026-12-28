@@ -230,8 +230,8 @@ describe('from nothing to something customers can book',()=>{
   const RENT={name:'Rent',price:'75',rental:{period:'day'}},AGE=/^Rentals can only be booked on a website with an answer about the minimum driver age/;
   const PROMISES:[type:BusinessType,answers:Record<string,string>,services:{name:string;kind?:string}[],never:RegExp|null,hope:boolean][]=[
     ['HOUSEKEEPING',{crewCapacity:'1'},[clean],null,true],['VEHICLE_RENTAL',{ageRule:'No'},[RENT],null,true],['VEHICLE_RENTAL',{},[RENT],AGE,false],
-    ['EQUIPMENT_RENTAL',{},[RENT,{...RENT,name:'Another'}],/^Booking Lumin has no website bookings for equipment rental yet/,false],
-    ['EVENT_RENTAL',{},[RENT],/^Booking Lumin has no website bookings for event rental yet/,false],
+    ['EQUIPMENT_RENTAL',{},[RENT,{...RENT,name:'Another'}],null,true],
+    ['EVENT_RENTAL',{},[RENT],null,true],
     ['TOURS_EXPERIENCES',{paymentPolicy:'Deposit',ageRule:'No'},[TOUR,RIDE],/^Tours can only be booked on a website with full payment/,false],
     ['TOURS_EXPERIENCES',{paymentPolicy:'Full payment',ageRule:'No'},[TOUR,RIDE],null,true],['TOURS_EXPERIENCES',{paymentPolicy:'Full payment'},[TOUR,RIDE],AGE,true],
   ];

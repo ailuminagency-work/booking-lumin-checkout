@@ -139,6 +139,13 @@ describe('production host runtime', () => {
   const assistantStatus = async (base: string) =>
     (await fetch(`${base}/api/assistant?tenantId=b0000000-0000-4000-8000-000000000001`, { headers: { Origin: 'https://portal.example.test' } })).status;
 
+  it('refuses production messaging without an owner profile before listening', async () => {
+    await expect(startHostRuntime({
+      BOOKING_LUMIN_ENV:'production',BOOKING_LUMIN_MESSAGING:'1',
+      RESEND_API_KEY:secretSentinel,BOOKING_LUMIN_EMAIL_FROM:'test@example.test',
+    })).rejects.toThrow(/exited before listening .*failed to start: Invalid production owner configuration/);
+  },20000);
+
   it('keeps running without the assistant when its settings are wrong, and says which one', async () => {
     const runtime = await startHostRuntime({ BOOKING_LUMIN_ASSISTANT: '1', ANTHROPIC_API_KEY: secretSentinel, BOOKING_LUMIN_MESSAGING: '1', RESEND_API_KEY: secretSentinel });
     expect((await fetch(`${runtime.base}/health`)).status).toBe(200);

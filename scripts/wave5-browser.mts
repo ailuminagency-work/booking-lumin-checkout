@@ -192,6 +192,9 @@ export async function exerciseJourneys(fixture){
     await reload.waitFor();
     assert.equal(await failurePage.getByRole('heading',{name:'Booking Journey',exact:true}).evaluate(el=>el===document.activeElement),true);
     assert.equal(writes.length,before);
+    // The pointer is still on the sidebar link. Moving into the alert lets
+    // the hover drawer retract before the real click on Reload portal.
+    await openingError.hover();
     faults.journeyAsset=false;
     const [recovered]=await Promise.all([failurePage.waitForResponse(r=>{const url=new URL(r.url());return r.request().method()==='GET'&&url.pathname===ownerEndpoint&&url.searchParams.get('tenantId')===rental.tenant&&url.searchParams.get('serviceId')===catalog.vehicle.id;}),failurePage.waitForNavigation({waitUntil:'load'}),reload.click()]);
     assert.equal(recovered.status(),200);

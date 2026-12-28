@@ -10,7 +10,7 @@ async function one(pool,sql,args){
 // Read from the ledgers independent of the customer status API, including the
 // gap after the provider commit when the customer still lacks a receipt.
 export async function reconcile(pool,story,state){
-  const {id,site,total,quantity,bufferMinutes}=story;
+  const {id,site,total,quantity,bufferMinutes,deposit=0}=story;
   const {quote,hold,phase,paymentId,reference}=state;
   const {option}=quote;
   const paid=phase==='CONFIRMED',tenant=site.owner.tenant;
@@ -34,6 +34,9 @@ export async function reconcile(pool,story,state){
   assert.equal(booking.state,paid?'confirmed':'draft');
   assert.equal(booking.selection.serviceId,site.service.id);
   assert.equal(booking.pricing.total.amount,total);
+  assert.equal(booking.pricing.deposit.amount,deposit);
+  assert.equal(quote.deposit,deposit);
+  assert.equal(quote.due,total+deposit);
   assert.equal(booking.pricing.total.currency,'USD');
   assert.deepEqual(booking.selection.addonIds,[story.addonId]);
   if(site.key==='detailing'){
@@ -112,8 +115,8 @@ export async function reconcile(pool,story,state){
   assert.equal(payment.quote_id,quote.id);
   assert.equal(payment.currency,'USD');
   assert.equal(payment.attempt_currency,'USD');
-  assert.equal(Number(payment.amount),total);
-  assert.equal(Number(payment.attempt_amount),total);
+  assert.equal(Number(payment.amount),total+deposit);
+  assert.equal(Number(payment.attempt_amount),total+deposit);
   const history=(await pool.query('select from_state,to_state from public.booking_state_history where booking_id=$1 order by id',[bookingId])).rows;
   assert.deepEqual(history.map(r=>[r.from_state,r.to_state]),[[null,'draft'],['draft','pending_payment'],['pending_payment','confirmed']]);
   const event=await one(pool,'select * from public.durable_outbox where tenant_id=$1 and booking_id=$2',ids);
@@ -121,7 +124,7 @@ export async function reconcile(pool,story,state){
   assert.equal(event.state,'ready');
   assert.equal(event.dedup_key,bookingId);
   return {id,bookingId,reference,paymentId,version:session.version_id,quoteId:quote.id,holdId:hold.id,
-    total,currency:'USD',resource:option.resourceName,start:option.start,end:option.end,
+    total,deposit,due:total+deposit,currency:'USD',resource:option.resourceName,start:option.start,end:option.end,
     occupiedEnd:unit.slot_end,quantity,history:history.map(row=>row.to_state),event:event.event_type};
 }
 

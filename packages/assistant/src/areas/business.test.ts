@@ -472,9 +472,8 @@ describe('the setup checklist',()=>{
     JUNK_REMOVAL:     ['tdttttttt','ddttttttt','ddddttttt','dddddtttt','ddddddttt','ddddddttt','ddddddddu'],
     AUTO_DETAILING:   ['ttttttttt','ddttttttt','ddddttttt','dddddtttt','ddddddttt','ddddddttt','ddddddddu'],
     VEHICLE_RENTAL:   ['ttttttttt','ddttttttt','ddddttttt','dddddtttt','ddddddttt','ddddddttt','ddddddddu'],
-    // Nobody can ever book these on a website, so nothing about it waits to be done.
-    EQUIPMENT_RENTAL: ['tttttuuuu','ddtttuuuu','ddddtuuuu','ddddduuuu','dddddduuu','dddddduuu','ddddddduu'],
-    EVENT_RENTAL:     ['tttttuuuu','ddtttuuuu','ddddtuuuu','ddddduuuu','dddddduuu','dddddduuu','ddddddduu'],
+    EQUIPMENT_RENTAL: ['ttttttttt','ddttttttt','ddddttttt','dddddtttt','ddddddttt','ddddddttt','ddddddddu'],
+    EVENT_RENTAL:     ['ttttttttt','ddttttttt','ddddttttt','dddddtttt','ddddddttt','ddddddttt','ddddddddu'],
     TOURS_EXPERIENCES:['tdttttttt','ddttttttt','ddddttttt','dddddtttt','ddddddttt','ddddddttt','ddddddddu'],
   };
   it.each(BusinessType.options)('leads %s from nothing to a finished setup',async type=>{
@@ -689,7 +688,8 @@ describe('the setup checklist',()=>{
     business.connections={};business.connection='not_connected';
     expect(await stepOf('messages')).toEqual({state:'unavailable',detail:'Emails and texts cannot be sent yet, because the sending service is not connected.'});
     // Only a booking on the website gets one, so a business that can never have any gets none.
-    start('EVENT_RENTAL');
+    start('VEHICLE_RENTAL');
+    business.answers={};
     const why='Nobody gets a confirmation for now, because they only go out for bookings on your website';
     expect(await stepOf('messages')).toEqual({state:'unavailable',detail:why+', so this can wait. Emails and texts are connected.'});
     await confirmations('email');
@@ -697,7 +697,7 @@ describe('the setup checklist',()=>{
   });
   it('says that the form and the website can wait where nobody can ever book on one, but not that something stopped working',async()=>{
     const wait={state:'unavailable',detail:'Nobody can book on your website for now, so this can wait.'},both=async()=>[await stepOf('booking_form'),await stepOf('website')];
-    for(const [type,answers] of [['EQUIPMENT_RENTAL',{}],['VEHICLE_RENTAL',{}],['TOURS_EXPERIENCES',{paymentPolicy:'Deposit'}]] as [BusinessType,Record<string,string>][]){
+    for(const [type,answers] of [['VEHICLE_RENTAL',{}],['TOURS_EXPERIENCES',{paymentPolicy:'Deposit'}]] as [BusinessType,Record<string,string>][]){
       start(type);
       business.answers=answers;
       expect(await both(),type).toEqual([wait,wait]);
@@ -709,7 +709,7 @@ describe('the setup checklist',()=>{
     serviceIn(business.state.inventory,id).price=9900;
     expect((await both()).map(({state})=>state)).toEqual(['attention','attention']);
     business.openWeekdays(id,business.addService({name:'Chairs',...daily,locationId:business.state.settings.locations[0]!.id,resourceId:business.state.inventory.resources[0]!.id}));
-    expect((await stepOf('booking_form')).detail).toMatch(/^The published form of "Party tent" .* Publish it again\. Nobody can book on your website for now, so this can wait\.$/);
+    expect((await stepOf('booking_form')).detail).toMatch(/^The published form of "Party tent" .* Publish it again\./);
   });
 
   it('says so when a part of the product is not switched on, and never fails because of it',async()=>{
@@ -791,13 +791,12 @@ describe('can customers book now?',()=>{
     business.openWeekdays(business.addService({name:'Big move',durationMinutes:600}));
     expect(await bookable()).toMatch(/^Not yet\. Finish these steps first: Opening hours, Booking form and Website\./);
   });
-  it('never for equipment and event rental, and that is said from the first day',async()=>{
-    for(const [type,words] of [['EQUIPMENT_RENTAL','equipment rental'],['EVENT_RENTAL','event rental']] as const){
+  it('does not invent a missing driver rule for non-vehicle inventory',async()=>{
+    for(const type of ['EQUIPMENT_RENTAL','EVENT_RENTAL'] as const){
       start(type);
-      const answer={state:'unavailable',detail:'No. Booking Lumin has no website bookings for '+words+' yet. '+WAY_OUT};
-      expect(await stepOf('taking_bookings')).toEqual(answer);
+      expect((await stepOf('taking_bookings')).state).toBe('todo');
       await finished(type);
-      expect(await stepOf('taking_bookings')).toEqual(answer);
+      expect(await bookable()).toMatch(/^Not yet\. Your side is ready/);
     }
   });
   it('never for tours that did not choose full payment at sign-up',async()=>{
@@ -826,7 +825,7 @@ describe('can customers book now?',()=>{
   it('and the cards of the other skills give the same reason for the same services',async()=>{
     for(const [type,answers,modes] of [
       ['HOUSEKEEPING',{},[]],['JUNK_REMOVAL',{},[]],['AUTO_DETAILING',{},[]],['VEHICLE_RENTAL',{ageRule:'No'},[]],['VEHICLE_RENTAL',{},['DATE_RANGE_RESOURCE']],
-      ['EQUIPMENT_RENTAL',{},['DATE_RANGE_RESOURCE']],['EVENT_RENTAL',{},['DATE_RANGE_RESOURCE']],['TOURS_EXPERIENCES',{paymentPolicy:'Full payment'},['DATE_RANGE_RESOURCE']],
+      ['EQUIPMENT_RENTAL',{},[]],['EVENT_RENTAL',{},[]],['TOURS_EXPERIENCES',{paymentPolicy:'Full payment'},['DATE_RANGE_RESOURCE']],
       ['TOURS_EXPERIENCES',{paymentPolicy:'Full payment',ageRule:'No'},[]],['TOURS_EXPERIENCES',{ageRule:'No'},['SCHEDULED_CAPACITY','EXCLUSIVE_RESOURCE_SLOT','DATE_RANGE_RESOURCE']],
     ] as [BusinessType,Record<string,string>,InventoryServiceMode[]][]){
       start(type);
@@ -933,9 +932,9 @@ describe('can customers book now?',()=>{
     expect(await bookable()).toMatch(/^Not yet\. Your side is ready/);
   });
   it('gives the ids of the services concerned to the assistant only',async()=>{
-    await finished('EQUIPMENT_RENTAL');
+    await finished('VEHICLE_RENTAL',{},{});
     const [service]=business.state.inventory.services,{steps}=await talk.use('get_setup_checklist');
-    expect(steps.at(-1).services).toEqual([{id:service!.id,name:'Mini excavator'}]);
+    expect(steps.at(-1).services).toEqual([{id:service!.id,name:'Small car'}]);
     expect(Object.keys((await check())[8]!)).toEqual(['key','label','state','detail']);
   });
 });

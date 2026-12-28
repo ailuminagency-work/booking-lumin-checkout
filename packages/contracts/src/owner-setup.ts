@@ -65,6 +65,18 @@ export function ownerSetupQuestions(type:BusinessType,answers:Record<string,stri
     !(type==='AUTO_DETAILING'&&q.key==='serviceArea'&&answers.serviceMode==='Shop')&&
     !(q.key==='minimumAge'&&answers.ageRule!=='Yes'));
 }
+// Only onboarding for vehicles and Tours rentals asks about driver age.
+// A missing decision there must never be interpreted as an exemption.
+export function rentalAgePolicy(type:BusinessType, answers?:Readonly<Record<string,string>>|null):number|null|'unsupported' {
+  if(!answers)return 'unsupported';
+  const {ageRule,minimumAge}=answers;
+  if(type==='EQUIPMENT_RENTAL'||type==='EVENT_RENTAL')
+    return ageRule===undefined&&minimumAge===undefined?null:'unsupported';
+  if(type!=='VEHICLE_RENTAL'&&type!=='TOURS_EXPERIENCES')return 'unsupported';
+  if(ageRule==='No'&&minimumAge===undefined)return null;
+  const age=Number(minimumAge);
+  return ageRule==='Yes'&&typeof minimumAge==='string'&&/^[1-9]\d{0,2}$/.test(minimumAge)&&age<=120?age:'unsupported';
+}
 const BaseDocument=z.object({
   step:z.enum(['source','type','facts','questions','review']),
   source:z.enum(['manual','website']),websiteUrl:z.union([z.literal(''),OwnerSetupWebsite]),

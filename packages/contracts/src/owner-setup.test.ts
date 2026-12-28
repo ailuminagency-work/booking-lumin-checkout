@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {OwnerSetupRequest,OwnerSetupState,OwnerSetupDiscovery,normalizedSetupZone,ownerSetupCapabilities,ownerSetupQuestions,type OwnerSetupDocument} from './owner-setup';
+import {OwnerSetupRequest,OwnerSetupState,OwnerSetupDiscovery,normalizedSetupZone,ownerSetupCapabilities,ownerSetupQuestions,rentalAgePolicy,type OwnerSetupDocument} from './owner-setup';
 
 const review:OwnerSetupDocument={
   step:'review',source:'manual',businessType:'AUTO_DETAILING',websiteUrl:'',
@@ -17,6 +17,21 @@ it('requires only applicable information and rejects hidden or missing answers',
 });
 it.each(['','-1','3.5','1441','1e2','30000000000000000','00','NaN'])('rejects invalid duration %s',durationMinutes=>{
   expect(valid({answers:{...review.answers,durationMinutes}})).toBe(false);
+});
+it('distinguishes absent vehicle decisions from equipment and event inventory',()=>{
+  for(const type of ['EQUIPMENT_RENTAL','EVENT_RENTAL'] as const){
+    expect(rentalAgePolicy(type,{})).toBeNull();
+    expect(rentalAgePolicy(type,undefined)).toBe('unsupported');
+    expect(rentalAgePolicy(type,{ageRule:'No'})).toBe('unsupported');
+  }
+  for(const type of ['VEHICLE_RENTAL','TOURS_EXPERIENCES'] as const){
+    expect(rentalAgePolicy(type,{})).toBe('unsupported');
+    expect(rentalAgePolicy(type,{ageRule:'No',minimumAge:'21'})).toBe('unsupported');
+    expect(rentalAgePolicy(type,{ageRule:'No'})).toBeNull();
+    expect(rentalAgePolicy(type,{ageRule:'Yes',minimumAge:'21'})).toBe(21);
+    for(const minimumAge of ['1e1','21.0',' 21','0','121'])expect(rentalAgePolicy(type,{ageRule:'Yes',minimumAge})).toBe('unsupported');
+  }
+  expect(rentalAgePolicy('HOUSEKEEPING',{ageRule:'No'})).toBe('unsupported');
 });
 it('leaves existing tour profiles valid and requires a real driver policy for rental opt-in',()=>{
   const tours=(extra:Record<string,string>)=>valid({businessType:'TOURS_EXPERIENCES',

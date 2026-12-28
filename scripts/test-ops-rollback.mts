@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {resolve} from 'node:path';
 import {tourDateLimits} from '@lumin/contracts';
-import {checkOwnerSchema} from '../apps/api/src/production-owner';
+import {checkOwnerSchema,productionOwner} from '../apps/api/src/production-owner';
+import {composeAssistant} from '../apps/api/src/assistant-composition';
 import {createMigrationAttestationReader,MIGRATION_ATTESTATION_HEAD} from '../apps/api/src/migration-attestation';
 import {createOwnerInventoryApi} from '../apps/api/src/owner-inventory';
 import {createOwnerCalendarApi} from '../apps/api/src/owner-calendar';
@@ -23,11 +24,58 @@ await withWaveOneDatabase(async(pool,postgres)=>{
   const attest=createMigrationAttestationReader(pool);
   assert.equal((await attest()).migrationHead,MIGRATION_ATTESTATION_HEAD);
   await checkOwnerSchema(pool,attest);
+  await checkOwnerSchema(pool,attest,true);
+  // A single exposed column in a restored assistant table must stop this profile.
+  const tx=await pool.connect();
+  try{
+    await tx.query('begin');
+    await tx.query('grant select(title) on lumin.assistant_notes to authenticated');
+    await assert.rejects(checkOwnerSchema(tx,attest,true),/Production owner schema not verified/);
+  }finally{await tx.query('rollback');tx.release();}
+  await checkOwnerSchema(pool,attest,true);
+  console.log('PASS local assistant role and private table checks. A column grant blocks startup until rolled back');
   console.log('PASS local owner startup schema and Media permissions. Core attestation',MIGRATION_ATTESTATION_HEAD,
     'is distinct from ordered migration replay through',postgres.head);
 
   const {shared,detail,fleet,island}=await prepareRuntimeFixtures(pool,checkout);
   const {owner:{actor,tenant},origin,service:{id:serviceId}}=shared;
+  // Validate a synthetic profile, then exercise its exact capabilities against
+  // the disposable loopback pool only. No model, key or outbound delivery.
+  const ref='p'.repeat(20),ownerOrigins=['https://owner.example.com'],customerOrigins=[checkout];
+  const env={
+    BOOKING_LUMIN_ENV:'production',BOOKING_LUMIN_PRODUCTION_OWNER:'1',BOOKING_LUMIN_OWNER_ORIGIN:ownerOrigins[0],
+    BOOKING_LUMIN_PRODUCTION_PROJECT_REF:ref,SUPABASE_URL:'https://'+ref+'.supabase.co',
+    SUPABASE_ANON_KEY:'sb_publishable_example_public_fixture',
+    DATABASE_URL:'postgresql://postgres:fixture@db.'+ref+'.supabase.co/postgres?sslmode=verify-full',
+    BOOKING_LUMIN_OWNER_BOOKING_OPS:'1',BOOKING_LUMIN_OPERATING_SETTINGS:'1',BOOKING_LUMIN_OWNER_INVENTORY:'1',
+    BOOKING_LUMIN_OWNER_CALENDAR:'1',BOOKING_LUMIN_OWNER_MEDIA:'1',BOOKING_LUMIN_OWNER_OPERATIONS:'1',
+    BOOKING_LUMIN_ASSISTANT:'1',BOOKING_LUMIN_PRODUCTION_ASSISTANT:'1',
+  };
+  const production=productionOwner(env,ownerOrigins,customerOrigins);
+  assert.equal(production?.assistant,true);
+  const {user,password,host,port,database}=pool.options;
+  assert.equal(host,'127.0.0.1');
+  const assistantRuntime=composeAssistant(env,{production,ownerOrigins,customerOrigins,testBookingSiteIds:[],
+    serving:()=>true,log:()=>{},connectionString:`postgres://${user}:${password}@127.0.0.1:${port}/${database}`});
+  try{
+    const assistant=assistantRuntime.service,info=await assistant.overview(actor,tenant);
+    assert.equal(info.status,'not_connected');
+    assert.deepEqual(info.connections,{model:'not_connected',email:'not_connected',sms:'not_connected'});
+    const changes=info.capabilities.filter(c=>c.change).map(c=>c.area);
+    for(const key of ['business','catalog','schedule','bookings'])assert.ok(changes.includes(key),key);
+    for(const key of ['booking_form','website','messages','payments'])assert.ok(!changes.includes(key),key);
+    await assert.rejects(assistant.start(actor,tenant,{}),{reason:'NOT_CONNECTED'});
+    const note={action:'save',noteId:randomUUID(),revision:0,title:'Turnaround',body:'Synthetic test'};
+    await assert.rejects(assistant.changeNote(detail.owner.actor,tenant,note),{code:'FORBIDDEN'});
+    await assistant.changeNote(actor,tenant,note);
+    const saved=await assistant.changeNote(actor,tenant,note);
+    assert.deepEqual((await assistant.notes(actor,tenant)).notes,saved.notes);
+    assert.equal(saved.notes.length,1);
+    assert.equal(saved.notes[0].id,note.noteId);
+    assert.equal((await assistant.notes(detail.owner.actor,detail.owner.tenant)).notes.length,0);
+    await assert.rejects(assistant.notes(detail.owner.actor,tenant),{code:'FORBIDDEN'});
+    console.log('PASS production-profile composition on loopback only. Owner areas, idempotent notes, cross-business denials, no model or messages');
+  }finally{await assistantRuntime.stop();}
   const inventory=createOwnerInventoryApi(pool),calendar=createOwnerCalendarApi(pool);
   const media=createOwnerMediaApi(pool),journey=createOwnerJourneyApi(pool,checkout);
   const website=createWebsiteApi(pool,checkout);

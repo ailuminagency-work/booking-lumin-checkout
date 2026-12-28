@@ -8,6 +8,7 @@ import {createAssistantService,type AssistantService} from './assistant-service'
 import {messagingConfiguration} from './messaging-configuration';
 import {createOutboundMessageWorker} from './outbound-message-worker';
 import {CHECKOUT_ORIGIN,ownerAreas} from './owner-areas';
+import type {productionOwner} from './production-owner';
 import {steady} from './steady-pool';
 import {websiteDiscoveryEnabled} from './website-discovery';
 
@@ -26,13 +27,15 @@ export interface AssistantRuntime {
  */
 export function composeAssistant(env:Readonly<Record<string,string|undefined>>,options:{
   connectionString:string;ownerOrigins:readonly string[];customerOrigins:readonly string[];testBookingSiteIds:readonly string[];
+  /** The same validated capabilities used by the owner routes. */
+  production?:ReturnType<typeof productionOwner>;
   /** False when this process must not serve anybody, for example in front of the wrong database. */
   serving():boolean;
   log(event:object):void;
   /** Instead of the configured one, for tests. */
   model?:AssistantModel;
 }):AssistantRuntime|null{
-  const {log}=options;
+  const {log,production}=options;
   function configured<T>(part:string,read:()=>T|null):T|null{
     // These messages name a variable and never its value.
     try{return read();}catch(error){log({event:'assistant_part_not_configured',part,problem:error instanceof Error?error.message:'unknown'});return null;}
@@ -40,11 +43,15 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
   const configuration=configured('assistant',()=>assistantConfiguration(env));
   const messaging=configured('messaging',()=>messagingConfiguration(env,{staging:env.BOOKING_LUMIN_ENV==='staging'}));
   if(!configuration&&!messaging)return null;
+  if(env.BOOKING_LUMIN_ENV!=='staging'&&
+    (env.BOOKING_LUMIN_ENV!=='production'||!production?.assistant||!configuration||configuration.model||
+      options.model||messaging||options.testBookingSiteIds.length))
+    throw new Error('Invalid production owner configuration');
 
   // A pool of its own, so that look-ups for a chat can never use up the connections of checkout.
   const pool=steady(new Pool({connectionString:options.connectionString,max:4,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:8000}));
 
-  const areas=(db:Pool)=>ownerAreas(env,db,{customerOrigins:options.customerOrigins,testBookingSiteIds:options.testBookingSiteIds});
+  const areas=(db:Pool)=>ownerAreas(env,db,{customerOrigins:options.customerOrigins,testBookingSiteIds:options.testBookingSiteIds,production});
   let service:AssistantService|null=null,model:AssistantModel|null=null;
   if(configuration){
     const kinds=kindsOf(AREAS),extras={
@@ -55,7 +62,7 @@ export function composeAssistant(env:Readonly<Record<string,string|undefined>>,o
     model=options.model??(!configuration.model?null:configuration.model.kind==='simulated'?createSimulatedModel()
       :createClaudeModel({apiKey:configuration.model.apiKey,model:configuration.model.name,report:log}));
     service=createAssistantService({
-      model,messaging,areas:AREAS,kinds,limits:configuration.limits,platformSites:[...options.ownerOrigins,CHECKOUT_ORIGIN],report:log,
+      model,messaging,areas:AREAS,kinds,limits:configuration.limits,platformSites:[...options.ownerOrigins,...(production?options.customerOrigins:[CHECKOUT_ORIGIN])],report:log,
       records:databaseRecords({pool,kinds,messaging,report:log,owner:(db,actor,tenant)=>ownerPort(areas(db),actor,tenant,extras)}),
     });
   }

@@ -30,6 +30,9 @@ export function createDetailingFixtureIdentity(pool: Pool, identity: Identity) {
     'payment:payments!bookings_payment_id_fkey(id,tenant_id,booking_id,state,amount,currency,provider),'+
     'history:booking_state_history(booking_id,from_state,to_state,reason,at)';
   return createServer(async (request,response)=>{
+    // Playwright can reuse a loopback socket as the server retires it during a
+    // paced scenario. Close each fixture reply so no operation needs a retry.
+    response.setHeader('Connection','close');
     const send=(status:number,data:unknown)=>{
       response.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
       response.end(JSON.stringify(data));

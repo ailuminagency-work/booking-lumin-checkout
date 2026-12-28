@@ -218,7 +218,7 @@ A crew that is away for some days: mark it as unavailable (propose_closure). A s
     text:`A rental has one price for a period (an hour, a day, a week or other), a shortest and a longest length and, if wanted, a deposit.
 You can set it up (propose_new_services). In the Portal: "Services", "Add service", "Date-range rental". There only hours and days can be chosen.
 It needs a location and a unit or a category. Customers choose the dates, a start time and one of the free units.
-One booking is one unit. For ten tents a customer books ten times, or a set of ten is one unit.
+One booking reserves one unit, such as a tent or a set of ten tents.
 The deposit is paid together with the price and is not taxed. Booking Lumin never pays it back by itself, see the topic payments_and_refunds.
 A longer rental is not cheaper per day. For that create a second one with a lower price and a shortest length of, say, 7 days.
 Pickup and return are at the same location and within the opening hours. A rental by the day ends at the time it began (an hour off if the clocks change).
@@ -226,8 +226,7 @@ In between it may stay out, also on closed weekdays. But a closure on any day of
 A day without pickup and return is possible every week through the opening hours, but not for a single date.
 The turnaround is the cleaning time between two rentals.
 Recording pickup and return: see the topic running_the_day. Longer or shorter afterwards: see the topic moving_and_cancelling.
-On a website a rental can only be booked if the question about a minimum driver age was answered at sign-up. Equipment and event rental are
-never asked. ${WAY_OUT}
+Only vehicle and tour rentals need a driver age decision at sign-up. If missing, see nobody_can_book. ${WAY_OUT}
 There is no delivery, damage report, insurance or licence check. Delivery can be an extra, and the form can ask for the address.`,
   },
   tours:{
@@ -372,7 +371,7 @@ On Framer the code goes into an embed. "Import Framer style" only brings colours
 New code is needed after every new or restored version and a new address, not for new colours and fonts.
 Several services can be on one website, each with its own code, used once.
 To hide the form, the owner removes the code. A website cannot be disconnected.
-Equipment and event rental and some others cannot be booked there, see the topic nobody_can_book. ${WAY_OUT}
+For restrictions on vehicle rentals and tours see the topic nobody_can_book. ${WAY_OUT}
 Today the code shows a preview. Support can allow a connection for quote requests and test bookings with simulated payments.
 Then "Copy test booking code" appears. Every new connection has to be allowed again.`,
   },
@@ -700,8 +699,7 @@ You work only when the owner writes. Automatic confirmations and reminders are t
 8. Mobile detailing: the address has to end with the service area, see the topic detailing.
 9. A total price of 0 cannot be booked.
 Some businesses cannot be booked on a website at all, because of the answers from the day they were created:
-- Every rental needs an answer about the minimum driver age. Equipment rental and event rental are never asked for it.
-  Vehicle rentals and rentals of a tours business are, but the answer can be missing.
+- Vehicle rentals and rentals of a tours business need an answer about the minimum driver age. Equipment rental and event rental are never asked for it.
 - Tours need the payment policy full payment.
 ${WAY_OUT}`,
   },

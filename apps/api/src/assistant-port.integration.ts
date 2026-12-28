@@ -276,7 +276,8 @@ async function book(business:Business,index:number,days:number,{pays=true,guests
   const siteId=(await port.website!.read(business.services[index]!)).installation!.siteId,api=createRuntimeApi(pool,CHECKOUT_ORIGIN,{siteIds});
   const send=async(command:unknown)=>BookingState.parse(await api.execute(origin,BookingRequest.parse({siteId,sessionKey,command})));
   const answers={date,...(offer.guests?{guests}:{}),...(offer.mode==='CONFIGURABLE_PACKAGE'?{package:'package',vehicle:'car',location:'shop'}:{}),
-    ...(offer.periods?{return_date:addDays(date,periods),pickup_location:base,category:categoryId}:{})};
+    ...(offer.periods?{...(offer.minutes%1440?{periods}:{return_date:addDays(date,periods*offer.minutes/1440)}),
+      pickup_location:base,...(offer.unit==='any'?{category:categoryId}:{})}:{})};
   const {options}=await send({action:'availability',answers}),option=options[options.length>>1];
   assert.ok(option,business.type+': nothing is free for a customer');
   const {quote}=await send({action:'quote',answers,option,idempotencyKey:key()});
@@ -397,7 +398,9 @@ async function nobodyElse(one:Business,two:Business){
   await pool.query("insert into public.tenant_members(tenant_id,user_id,role) values($1,$2,'BUSINESS_STAFF')",[one.tenant,employee]);
   await pool.query(`insert into public.payment_connections(tenant_id,provider,status,account_id,charges_enabled,payouts_enabled,onboarding_complete,blocked_reason,last_observed_at)
     values($1,'stripe_connect','connected','acct_1234567890abcdef',true,false,true,'payouts_disabled','2026-12-28T12:00:00Z')`,[one.tenant]);
-  const accounts=[{provider:'stripe_connect',health:'degraded',onboardingComplete:true,blockedReason:'payouts_disabled',lastObservedAt:'2026-12-28T12:00:00+00:00'}];
+  // PostgreSQL renders a timestamptz in its session zone, including in JSON.
+  const {rows:[{observed}]}=await pool.query("select to_jsonb(timestamptz '2026-12-28T12:00:00Z') as observed");
+  const accounts=[{provider:'stripe_connect',health:'degraded',onboardingComplete:true,blockedReason:'payouts_disabled',lastObservedAt:observed}];
   assert.deepEqual([await one.port.payments!.read(),await two.port.payments!.read()],[accounts,[]],'its own account, without the number');
   for(const [who,actor] of [['another owner',two.actor],['an employee',employee],['a stranger',await person()],['nobody',key()]] as const)
     for(const [name,call] of calls){
@@ -479,13 +482,14 @@ for(const shape of SHAPES.filter(item=>!only?.length||only.includes(item.type)))
     / is open 10:00 AM to 2:00 PM on [A-Z][a-z]{2} \d+\.$/,/^Start times are every 30 minutes from 8:00 AM\.$/,/^Bookings are possible up to 20 days ahead\.$/,
     /^Closed: Team day, [A-Z][a-z]{2} \d+, 12:00 PM to 1:00 PM\.$/);
 
-  // Equipment and party rentals cannot be booked on a website yet, so there are only closures in their calendars.
-  if(!['EQUIPMENT_RENTAL','EVENT_RENTAL'].includes(type)){
+  {
     // The hour that is closed on the third day is in the way of every rental that would be out then.
-    const references:string[]=[],[one,two,later]=offer.periods?[5,6,10]:[2,3,6];
+    // One tent cannot cover two overlapping events or a second hold.
+    const single=offer.periods&&typeof offer.unit==='number';
+    const references:string[]=[],[one,two,later]=single?[5,8,11]:offer.periods?[5,6,10]:[2,3,6];
     for(const [index] of business.offers.entries())for(const day of [one,two])references.push((await book(business,index,day,{periods:2}))!.reference);
-    await book(business,0,one,{pays:false});
-    const booked=await compare(business,[one,two],true);
+    await book(business,0,single?15:one,{pays:false});
+    const booked=await compare(business,single?[one,two,later,15]:[one,two],true);
     assert.ok(booked.free>0,type+' '+JSON.stringify(booked));
     some(booked.said,/ busy then|fully booked then|places? (?:is|are) left/);
     // A unit that is taken has a row of its own with all of its time. Where nothing is assigned, only the port adds it.

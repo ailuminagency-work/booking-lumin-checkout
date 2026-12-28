@@ -182,7 +182,7 @@ async function main(): Promise<void> {
     statement_timeout: 8000,
   }));
   const readMigrationAttestation = createMigrationAttestationReader(pool);
-  if (production) await checkOwnerSchema(pool, readMigrationAttestation);
+  if (production) await checkOwnerSchema(pool, readMigrationAttestation, production.assistant);
   const migrationAttestationHandler = createMigrationAttestationHandler({
     environment: process.env.BOOKING_LUMIN_ENV,
     // The handler extracts the raw token and maps verifier failures to 401.
@@ -215,7 +215,7 @@ async function main(): Promise<void> {
   const areas=ownerAreas(process.env,pool,{customerOrigins,testBookingSiteIds:journeyTestSiteIds,production,mediaStorage:ownerMediaStorageFromEnv(process.env)});
   // Loaded only when it is wanted. A server without it is the same as before, also in memory.
   const assistant=!process.env.BOOKING_LUMIN_ASSISTANT?.trim()&&!process.env.BOOKING_LUMIN_MESSAGING?.trim()?null
-    :(await import('./assistant-composition')).composeAssistant(process.env,{connectionString:databaseUrl,ownerOrigins,customerOrigins,testBookingSiteIds:journeyTestSiteIds,
+    :(await import('./assistant-composition')).composeAssistant(process.env,{connectionString:databaseUrl,ownerOrigins,customerOrigins,testBookingSiteIds:journeyTestSiteIds,production,
       serving:()=>simulatedPaymentGuard.serving(),log:event=>console.log(JSON.stringify(event))});
   const processorOptions=sandboxProcessors(process.env,ownerOrigins);
   const flowServer = createFlowHttpServer({

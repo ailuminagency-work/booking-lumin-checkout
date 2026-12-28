@@ -18,6 +18,8 @@ import {createFrontendServer} from './serve-frontend.mjs';
 import {createWebsiteHost,syntheticSites} from './wave6-host.mts';
 import {prepareRuntimeFixtures} from './wave7-fixtures.mts';
 import {openCustomer} from './wave7-browser-host.mts';
+import {installUnit} from './seven-fixtures.mts';
+import {exerciseRemainingProfiles} from './seven-browser.mts';
 import {reconcile} from './wave7-reconciliation.mts';
 import {createOwnerJourneyApi} from '../apps/api/src/owner-journey';
 import {createWebsiteApi} from '../apps/api/src/website-adaptation';
@@ -80,18 +82,25 @@ await withWaveOneDatabase(async(pool,postgres)=>{
       const installed=await website.write(actor,tenant,{action:'install',serviceId,revision:settings.revision,
         versionId:initial.activeVersionId,installationId:initial.installationId,idempotencyKey:randomUUID()});
       const {siteId}=installed.installation;
-      const snippet='<div id="entry"></div><script type="module">import {mountBooking} from "'+checkoutOrigin+
-        '/journey-embed.js";mountBooking(document.getElementById("entry"),"'+siteId+'");</script>';
-      assert.equal(host.install(site,snippet,'/'+site.key),site.source);
       return {...site,siteId,initial};
     }
     const fare=await publish(sites.shared,{promotion:{enabled:true,serviceId:sites.shared.service.id,currency:'USD',
       kind:'percentage',value:1250,startsOn:date,endsOn:date}});
     const inquiry=await publish(sites.island,{inquiryOnly:true});
-    const booking=createRuntimeApi(pool,checkoutOrigin,{siteIds:[fare.siteId,inquiry.siteId]});
+    const remaining=[];
+    for(const type of ['HOUSEKEEPING','JUNK_REMOVAL','EQUIPMENT_RENTAL','EVENT_RENTAL'])
+      remaining.push(await installUnit(pool,checkoutOrigin,type,sites.fleet.profile));
+    const installed=[fare,inquiry,...remaining];
+    for(const site of installed){
+      const snippet='<div id="entry"></div><script type="module">import {mountBooking} from "'+checkoutOrigin+
+        '/journey-embed.js";mountBooking(document.getElementById("entry"),"'+site.siteId+'");</script>';
+      assert.equal(host.install(site,snippet,'/'+site.key),site.source);
+    }
+    const booking=createRuntimeApi(pool,checkoutOrigin,{siteIds:installed.map(site=>site.siteId)});
     const apiLocal=await listen(createFlowHttpServer({repository:createFlowRepository(pool),ownerOrigins:[],
       customerOrigins:[checkoutOrigin],booking}));
     const fixture={browser,apiOrigin,apiLocal,websiteLocal,checkoutOrigin,checkoutLocal,proof,report};
+    await exerciseRemainingProfiles(pool,fixture,remaining,date);
     for(const site of [fare,inquiry]){
       const id=site===fare?'promotion':'inquiry';
       const test=await openCustomer(fixture,site,id);

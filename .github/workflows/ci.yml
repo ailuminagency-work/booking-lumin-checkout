@@ -84,7 +84,13 @@ jobs:
 
   detailing-browser:
     name: Detailing browser acceptance (exact PR head)
-    if: github.event_name == 'pull_request' && (github.event.pull_request.base.ref == 'system100/active-source-integration' || github.event.pull_request.base.ref == 'base44/frontend-system100') && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.pull_request.base.ref == 'system100/active-source-integration' ||
+       github.event.pull_request.base.ref == 'base44/frontend-system100' ||
+       (github.event.pull_request.base.ref == 'main' &&
+        github.event.pull_request.head.ref == 'base44/frontend-system100'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -99,6 +105,14 @@ jobs:
           node-version: 20
       - name: Install locked product dependencies
         run: npm ci --no-audit --no-fund
+      - name: Run Detailing Mobile and Shop through Checkout and owner Portal
+        env:
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/ci/detailing-browser/run.sh
+      - name: Verify competing rental holds and recovery in built Checkout
+        env:
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/ci/detailing-browser/run.sh rental
       - name: Verify Waves 1–8 through owner fulfillment on the exact Portal and Checkout candidate
         env:
           EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -119,10 +133,13 @@ jobs:
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave5-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave6-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-wave7-group.mts
+          node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-seven-inventory.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-journey-claims.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-journey-processors.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave7-recovery.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave7-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
+          node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-ops-website.mts "$fixture/node_modules/playwright-core/index.mjs"
+          node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/test-ops-rollback.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave8-storage.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave8-mixed.mts
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/wave8-operations.mts
@@ -130,14 +147,6 @@ jobs:
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/assistant-acceptance.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/verify-connected-request-browser.mts "$fixture/node_modules/playwright-core/index.mjs"
           node --import ./apps/api/scripts/deny-external-network.mjs --import tsx scripts/verify-command-economics-browser.mts "$fixture/node_modules/playwright-core/index.mjs"
-      - name: Run Detailing Mobile and Shop through Checkout and owner Portal
-        env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: bash scripts/ci/detailing-browser/run.sh
-      - name: Verify competing rental holds and recovery in built Checkout
-        env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: bash scripts/ci/detailing-browser/run.sh rental
 
   database:
     name: database (migrations + RLS attack suite)

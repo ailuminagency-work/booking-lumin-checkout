@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {
-  inventoryModes,inventoryScopeError,normalizedSetupZone,ownerSetupFactLabels,ownerSetupQuestions,SaveOperatingSettings,
+  inventoryModes,inventoryScopeError,normalizedSetupZone,ownerSetupFactLabels,ownerSetupQuestions,rentalAgePolicy,SaveOperatingSettings,
   type AssistantSetupStep,type BusinessType,type InventoryService,type InventoryServiceMode,type OperatingLocationType,type OperatingSettings,type OperationBooking,
 } from '@lumin/contracts';
 import {defaultJourney,inspectJourney} from '@lumin/workflow';
@@ -413,13 +413,13 @@ export const WAY_OUT=SUPPORT+' The assistant knows no contact there. '+
  * on the answers from the day of sign-up, which no owner and no tool can change.
  * Mirrors `scope` in apps/api/src/customer-runtime.ts.
  */
-function checkoutRefusal(type:BusinessType,mode:InventoryServiceMode,{paymentPolicy,ageRule,minimumAge}:Readonly<Record<string,string>>):string|null{
+function checkoutRefusal(type:BusinessType,mode:InventoryServiceMode,answers:Readonly<Record<string,string>>):string|null{
+  const {paymentPolicy}=answers;
   if(type==='TOURS_EXPERIENCES'&&paymentPolicy!=='Full payment')
     return 'Tours can only be booked on a website with full payment, but '+(paymentPolicy?'"'+paymentPolicy+'"':'no payment policy')+' was chosen at sign-up.';
-  const age=Number(minimumAge);
-  if(mode!=='DATE_RANGE_RESOURCE'||ageRule==='No'||ageRule==='Yes'&&Number.isInteger(age)&&age>=1&&age<=120)return null;
-  return type==='EQUIPMENT_RENTAL'||type==='EVENT_RENTAL'?'Booking Lumin has no website bookings for '+BUSINESS_WORDS[type]+' yet.'
-    :'Rentals can only be booked on a website with an answer about the minimum driver age, and none was given at sign-up.';
+  if(mode!=='DATE_RANGE_RESOURCE'||rentalAgePolicy(type,answers)!=='unsupported')return null;
+  if(type==='EQUIPMENT_RENTAL'||type==='EVENT_RENTAL')return 'The saved driver rules do not match this rental business.';
+  return 'Rentals can only be booked on a website with an answer about the minimum driver age, and none was given at sign-up.';
 }
 /**
  * For every card that would otherwise promise bookings. The function it returns

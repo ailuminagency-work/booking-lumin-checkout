@@ -210,6 +210,48 @@ describe('journey Stripe HTTP', () => {
     expect(replayed).toMatchObject({intentId, clientToken, replayed: true, livemode: false});
   });
 
+  it.each(['verified','canceled','reconciliation_required'])('reports %s when a delayed failure loses to reconciliation', async state => {
+    const attempt={...binding,intent_id:intentId,quote_id:quoteId,amount:1300};
+    const query=vi.fn(async (sql:string)=>{
+      if (sql.includes('where intent_id')) return {rows:[{...attempt,state:'requires_payment'}]};
+      if (sql.includes('update public.journey_stripe_attempts')) return {rowCount:0,rows:[]};
+      if (sql.includes('from public.journey_stripe_attempts')) return {rows:[{...attempt,state}]};
+      throw Error('Unexpected operation');
+    });
+    const fetchImpl=vi.fn();
+    const api=createJourneyStripeHttp({query} as unknown as Pool,env(),scope,fetchImpl);
+    const payload=JSON.stringify({id:'evt_late',type:'payment_intent.payment_failed',account:accountId,livemode:false,
+      data:{object:{id:intentId,object:'payment_intent'}}});
+    const signature=signStripeTestWebhook(payload,webhookSecret,Math.floor(Date.now()/1000));
+    await expect(api.webhook(payload,signature)).resolves.toMatchObject({accepted:true,matched:true,state});
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('does not demote processing on a stale failure or acknowledge success after cancellation during verification', async () => {
+    let state='processing';
+    const query=vi.fn(async (sql:string)=>{
+      if(sql.includes('from public.journey_stripe_attempts'))return {rows:[{...binding,intent_id:intentId,quote_id:quoteId,amount:1300,state}]};
+      if(sql.includes('from public.website_booking_sessions'))return {rows:[{record:quoteRecord(),booking_id:bookingId,tenant_id:tenantId}]};
+      if(sql.includes('from public.capacity_holds'))return {rows:[{id:holdId,status:'active',expires_at:new Date(future())}]};
+      if(sql.includes('update public.journey_stripe_attempts')&&state==='canceled')return {rowCount:0,rows:[]};
+      throw Error('Unexpected operation');
+    });
+    const fetchImpl=vi.fn(async ()=>{
+      state='canceled';
+      return Response.json({object:'payment_intent',id:intentId,livemode:false,metadata:{tenantId,bookingId,quoteId,holdId},
+        status:'succeeded',amount:1300,amount_received:1300,currency:'usd'});
+    });
+    const api=createJourneyStripeHttp({query} as unknown as Pool,env(),scope,fetchImpl);
+    const notify=(type:string)=>{
+      const payload=JSON.stringify({id:'evt_status',type,account:accountId,livemode:false,data:{object:{id:intentId,object:'payment_intent'}}});
+      return api.webhook(payload,signStripeTestWebhook(payload,webhookSecret,Math.floor(Date.now()/1000)));
+    };
+    await expect(notify('payment_intent.payment_failed')).resolves.toMatchObject({state:'processing'});
+    await expect(notify('payment_intent.succeeded')).rejects.toMatchObject({code:'CONFLICT'});
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls.some(([sql])=>sql.includes('update public.journey_stripe_attempts'))).toBe(true);
+  });
+
   it('does not demote a verified attempt when a succeeded webhook is retried', async () => {
     const query = vi.fn(async (sql: string) => {
       if (sql.includes('where intent_id')) {

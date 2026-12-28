@@ -1,6 +1,7 @@
 import type {Pool} from 'pg';
 import {expect,it,vi} from 'vitest';
 import {productionOwner,checkOwnerSchema} from './production-owner';
+import {composeAssistant} from './assistant-composition';
 import {ownerAreas,CHECKOUT_ORIGIN} from './owner-areas';
 import {sandboxProcessors} from './payment-processors';
 
@@ -16,6 +17,45 @@ const env={
 };
 const read=(update:Record<string,string>={})=>productionOwner({...env,...update},[owner],customers);
 const options={customerOrigins:customers,testBookingSiteIds:[]};
+const withAssistant={BOOKING_LUMIN_ASSISTANT:'1',BOOKING_LUMIN_PRODUCTION_ASSISTANT:'1'};
+
+it.each(['production','prod',''])('rejects messaging alone outside staging (%s)',environment=>{
+  const settings={...env,BOOKING_LUMIN_ENV:environment,BOOKING_LUMIN_PRODUCTION_OWNER:'0',
+    BOOKING_LUMIN_MESSAGING:' 1 ',RESEND_API_KEY:'synthetic-test-token',BOOKING_LUMIN_EMAIL_FROM:'test@example.test'};
+  const runtime={...options,ownerOrigins:[owner],connectionString:env.DATABASE_URL,serving:()=>false,log:vi.fn()};
+  expect.soft(()=>productionOwner(settings,[owner],customers)).toThrow(/^Invalid production owner configuration$/);
+  expect(()=>composeAssistant(settings,runtime)).toThrow(/^Invalid production owner configuration$/);
+});
+
+it('composes the disconnected owner assistant only under a distinct production approval',async()=>{
+  const production=read(withAssistant);
+  expect(production?.assistant).toBe(true);
+  const runtime=composeAssistant({...env,...withAssistant},{...options,ownerOrigins:[owner],production,
+    connectionString:env.DATABASE_URL,serving:()=>false,log:vi.fn()});
+  try{
+    expect(runtime?.service).toBeDefined();
+    expect(Object.keys(ownerAreas({...env,...withAssistant},{} as Pool,{...options,production})).sort())
+      .toEqual(['calendar','inventory','media','operations','settings']);
+  }finally{await runtime?.stop();}
+});
+
+it.each([
+  ['BOOKING_LUMIN_PRODUCTION_OWNER','0'],['BOOKING_LUMIN_PRODUCTION_ASSISTANT',' 1 '],
+  ['BOOKING_LUMIN_ASSISTANT','0'],['BOOKING_LUMIN_ASSISTANT','1 '],
+  ['BOOKING_LUMIN_ASSISTANT_SIMULATED','1'],['BOOKING_LUMIN_MESSAGING','1'],
+  ['BOOKING_LUMIN_OPERATING_SETTINGS','0'],['BOOKING_LUMIN_OWNER_INVENTORY','0'],
+  ['BOOKING_LUMIN_ASSISTANT_UNITS_PER_DAY','100'],['BOOKING_LUMIN_OWNER_JOURNEY','1'],
+])('refuses unreviewed %s with the production assistant',(name,value)=>{
+  expect(()=>read({...withAssistant,[name]:value})).toThrow(/^Invalid production owner configuration$/);
+});
+
+it('refuses paid inference and model injection before serving any assistant routes',()=>{
+  expect(()=>read({...withAssistant,ANTHROPIC_API_KEY:'private-test-sentinel',BOOKING_LUMIN_ASSISTANT_MODEL:'test-model'}))
+    .toThrow(/^Invalid production owner configuration$/);
+  const runtime={...options,ownerOrigins:[owner],connectionString:env.DATABASE_URL,serving:()=>false,log:vi.fn()};
+  expect(()=>composeAssistant({...env,...withAssistant},runtime)).toThrow();
+  expect(()=>composeAssistant({...env,...withAssistant},{...runtime,production:read(withAssistant),model:{} as never})).toThrow();
+});
 
 it('keeps the existing owner operations closed without explicit production composition',()=>{
   expect(read({BOOKING_LUMIN_PRODUCTION_OWNER:'true'})).toBeUndefined();

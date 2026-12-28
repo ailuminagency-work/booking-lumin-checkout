@@ -70,9 +70,27 @@ await withWaveOneDatabase(async pool=>{
   assert.equal(created.intentId,intent.id);
   assert.equal(intent.amount,first.quote.due);
   console.log('Stripe payment request bound to verified merchant and server quote');
+  const failedEvent=JSON.stringify({id:'evt_declined',type:'payment_intent.payment_failed',account:accountId,livemode:false,
+    data:{object:{id:intent.id,object:'payment_intent'}}});
+  const failedSignature=signStripeTestWebhook(failedEvent,env.STRIPE_WEBHOOK_SECRET,Math.floor(Date.now()/1000));
+  const wrongBusiness=createJourneyStripeHttp(pool,{...env,BOOKING_LUMIN_STRIPE_TENANT_ID:randomUUID()},scope,transport);
+  const attemptState=async()=>(await pool.query('select state from public.journey_stripe_attempts where quote_id=$1',[first.quote.id])).rows[0].state;
+  assert.deepEqual(await wrongBusiness.webhook(failedEvent,failedSignature),{accepted:true,matched:false});
+  assert.equal(await attemptState(),'requires_payment');
+  assert.equal((await stripe.webhook(failedEvent,failedSignature)).state,'failed');
+  assert.equal(await attemptState(),'failed');
   paid=true;
+  const successEvent=(id:string)=>JSON.stringify({id:'evt_paid',type:'payment_intent.succeeded',account:accountId,livemode:false,
+    data:{object:{id,object:'payment_intent'}}});
+  const signed=(payload:string)=>signStripeTestWebhook(payload,env.STRIPE_WEBHOOK_SECRET,Math.floor(Date.now()/1000));
+  const succeeded=successEvent(intent.id);
+  assert.equal((await stripe.webhook(succeeded,signed(succeeded))).state,'verified');
+  assert.equal(await attemptState(),'verified');
   const verified=await stripe.verify(origin,first.input);
   assert.equal(verified.state,'verified');
+  assert.equal((await stripe.webhook(failedEvent,failedSignature)).state,'verified');
+  assert.equal(await attemptState(),'verified');
+  console.log('PASS signed failure requires the same tenant and account, retry cannot demote verified payment');
   const [receipt,duplicate]=await Promise.all([stripe.confirm(origin,first.input),stripe.confirm(origin,first.input)]);
   assert.deepEqual(duplicate,receipt);
   assert.equal(receipt.provider,'stripe_connect');
@@ -250,6 +268,9 @@ await withWaveOneDatabase(async pool=>{
   assert.equal((await sixth.send(status)).phase,'FAILED');
   await assert.rejects(cardHttp.createIntent(origin,sixth.input));
   assert.equal((await sixth.send(restart)).phase,'CONFIGURE');
+  const contradictory=successEvent(original.intentId);
+  await assert.rejects(cardHttp.webhook(contradictory,signed(contradictory)),{code:'CONFLICT'});
+  assert.equal((await pool.query('select state from public.journey_stripe_attempts where quote_id=$1',[sixth.input.quoteId])).rows[0].state,'canceled');
   assert.equal(creations,1);
   console.log('PASS same-intent Stripe authentication resume and verified cancellation releases only the unpaid booking');
 });

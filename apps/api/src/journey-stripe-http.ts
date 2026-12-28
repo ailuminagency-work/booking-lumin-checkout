@@ -222,11 +222,30 @@ export function createJourneyStripeHttp(pool: Pool, env: Record<string, string |
       }
       if (!event.intentId) return {accepted: true, matched: false};
       const attempt = (await withServiceRole(pool, (db) => db.query<AttemptRow>(
-        'select * from public.journey_stripe_attempts where intent_id = $1 and account_id = $2 and livemode = false',
-        [event.intentId, accountId],
+        'select * from public.journey_stripe_attempts where intent_id = $1 and account_id = $2 and tenant_id = $3 and livemode = false',
+        [event.intentId, accountId, tenantId],
       ))).rows[0];
       if (!attempt) return {accepted: true, matched: false};
-      if(attempt.state==='canceled')return {accepted:true,matched:true,state:'canceled'};
+      if(attempt.state==='canceled'){
+        // Never acknowledge a contradictory success as settled after releasing inventory.
+        if(event.kind==='payment_succeeded')throw new FlowError('CONFLICT');
+        return {accepted:true,matched:true,state:'canceled'};
+      }
+      // A receipt, cancellation or a newer observation can win during verification.
+      // Acknowledging a stale event must report the durable outcome of this attempt.
+      const record = async (state: 'verified'|'failed'|'reconciliation_required') => {
+        const changed = await withServiceRole(pool, db => db.query(
+          `update public.journey_stripe_attempts set state = $2, updated_at = clock_timestamp()
+           where quote_id = $1 and intent_id = $3 and account_id = $4 and tenant_id = $5 and not livemode
+             and state not in ('verified','reconciliation_required','canceled')
+             and ($2 <> 'failed' or state = $6)`,
+          [attempt.quote_id,state,attempt.intent_id,accountId,tenantId,attempt.state]));
+        if (changed.rowCount === 1) return state;
+        const current = await readAttempt(pool,attempt.quote_id);
+        if (!current || current.intent_id !== attempt.intent_id || current.account_id !== accountId ||
+            current.tenant_id !== tenantId) throw new FlowError('CONFLICT');
+        return current.state;
+      };
       if (event.kind === 'payment_succeeded') {
         if (attempt.state === 'verified'||attempt.state==='reconciliation_required')
           return {accepted:true,matched:true,state:attempt.state,mock:false};
@@ -235,19 +254,16 @@ export function createJourneyStripeHttp(pool: Pool, env: Record<string, string |
         const observer=createJourneyStripeSandbox({...options,
           loadVerifiedQuote:id=>loadVerifiedQuote(pool,tenantId,accountId,id,true)});
         const observed = await observer.verifyIntent(attempt.quote_id);
-        if (observed.status !== 'stripe_test_payment_verified' || observed.amount.amount !== Number(attempt.amount)) {
-          await withServiceRole(pool, (db) => db.query(`update public.journey_stripe_attempts set state = 'reconciliation_required', updated_at = clock_timestamp() where quote_id = $1 and state <> 'verified'`, [attempt.quote_id]));
-          return {accepted: true, matched: true, state: 'reconciliation_required'};
-        }
-        const updated=await withServiceRole(pool, (db) => db.query(`update public.journey_stripe_attempts set state = 'verified', updated_at = clock_timestamp() where quote_id = $1 and state not in ('verified','reconciliation_required')`, [attempt.quote_id]));
-        if(updated.rowCount!==1&&(await readAttempt(pool,attempt.quote_id))?.state!=='verified')
-          return {accepted:true,matched:true,state:'reconciliation_required'};
-        return {accepted: true, matched: true, state: 'verified', mock: false};
+        if(observed.intentId!==attempt.intent_id)throw new FlowError('CONFLICT');
+        const verified = observed.status === 'stripe_test_payment_verified' && observed.amount.amount === Number(attempt.amount);
+        const state = await record(verified ? 'verified' : 'reconciliation_required');
+        if(state==='canceled')throw new FlowError('CONFLICT');
+        return {accepted: true, matched: true, state, ...(state === 'verified' ? {mock:false} : {})};
       }
       if (event.kind === 'payment_failed') {
-        if(['verified','reconciliation_required'].includes(attempt.state))return {accepted:true,matched:true,state:attempt.state};
-        await withServiceRole(pool, (db) => db.query(`update public.journey_stripe_attempts set state = 'failed', updated_at = clock_timestamp() where quote_id = $1 and state not in ('verified','reconciliation_required')`, [attempt.quote_id]));
-        return {accepted: true, matched: true, state: 'failed'};
+        // An older decline is not authoritative for an in-flight retry of the same intent.
+        if(['processing','verified','reconciliation_required'].includes(attempt.state))return {accepted:true,matched:true,state:attempt.state};
+        return {accepted: true, matched: true, state: await record('failed')};
       }
       return {accepted: true, matched: true, state: attempt.state};
     },
