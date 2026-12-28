@@ -6,7 +6,7 @@ export function usePicture(saved: (name: string) => void) {
   const library = useContext(AssistantPictures), serial = useRef(0);
   const [src, setSrc] = useState<string>(), [name, setName] = useState(""), [state, setState] = useState<"saving" | "saved">(), [problem, setProblem] = useState(""), [unfolded, unfold] = useState(false);
   useEffect(() => () => { serial.current++; }, []);
-  function clear() { serial.current++; setSrc(undefined); setState(undefined); setProblem(""); }
+  function clear() { serial.current++; setSrc(undefined); setName(""); setState(undefined); setProblem(""); }
   async function choose(file: File) {
     const run = ++serial.current;
     setProblem("");

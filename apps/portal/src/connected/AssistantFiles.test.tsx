@@ -324,15 +324,32 @@ it("asks for one more press after many parts, and knows every other end of an an
   for (const turns of [[], [turn({ id: id(2) })], [turn({ status: "running" })]]) expect(placeAfterReload(place, turns)).toBe(place);
   expect(placeAfterReload(place, [turn({})])).toMatchObject({ read: [{ of: ["f0"] }, { of: ["f1"] }, { of: ["f2"], asked: id(1) }], next: [], turnId: undefined, conversationId: undefined });
   expect(placeAfterReload({ ...place, total: 3 }, [turn({})])).toBeUndefined();
-  expect(placeAfterReload(place, [turn({ question: true })])).toEqual({ ...place, turnId: undefined, conversationId: undefined });
-  expect(readPlace(JSON.parse(JSON.stringify(place)))).toEqual(place);
+  expect(placeAfterReload({ ...place, total: 3 }, [turn({})], true, true)).toMatchObject({ total: 3, read: [{}, {}, { of: ["f2"] }], turnId: undefined });
+  // A question of the assistant waits for its answer in that conversation, also when an answer to it never arrived.
+  const asks: MaterialPlace = { ...place, turnId: undefined, why: "question" };
+  expect(placeAfterReload(place, [turn({ question: true })])).toEqual(asks);
+  expect(placeAfterReload({ ...asks, turnId: id(3) }, [turn({ question: true })], true)).toEqual(asks);
+  expect(placeAfterReload(asks, [turn({ question: true })], true)).toBe(asks);
+  // It was answered without the file, or stopped.
+  expect(placeAfterReload(asks, [turn({ question: true }), turn({ id: id(3) })], true)).toEqual({ ...place, turnId: undefined, conversationId: undefined });
+  for (const turns of [[], [turn({ status: "stopped" })]]) expect(placeAfterReload(place, turns, true)).toEqual({ ...place, turnId: undefined, conversationId: undefined });
+  expect(placeOf(at(2, { turnId: undefined, conversationId: id(9), why: "question" }))).toEqual(asks);
+  expect(placeOf(at(2, { conversationId: id(9), before: { why: "question", conversationId: id(9) } }))).toEqual({ ...asks, turnId: id(1) });
+  for (const kept of [place, asks]) expect(readPlace(JSON.parse(JSON.stringify(kept)))).toEqual(kept);
+  // What was asked about another file is not forgotten while a new one is attached.
+  expect(placeOf({ ...at(0, { turnId: undefined }), rest: asks })).toMatchObject({ why: "question", conversationId: id(9), next: ["f2"], total: 28 });
   for (const broken of [null, 5, "x", {}, { ...place, total: 2 }, { ...place, total: "x" }, { ...place, files: [] }, { ...place, files: [{ name: 1 }] }, { ...place, words: undefined }, { ...place, turnId: 5 }, { ...place, conversationId: {} },
     { ...place, read: undefined }, { ...place, read: ["f0"] }, { ...place, read: [{ of: [2] }] }, { ...place, read: [{ of: ["f0"], asked: 5 }] }, { ...place, next: undefined }]) expect(readPlace(broken), JSON.stringify(broken)).toBeUndefined();
 });
 it("knows what is left of the files that are not chosen again", () => {
   const files = ["a", "b", "c", "d"].map(print => ({ name: print + ".csv", print })), read = [["a, 1 of 2"], ["a, 2 of 2", "b"], ["c, 1 of 3"]].map(of => ({ of })), place: MaterialPlace = { files, words: "Add", read, next: ["c, 2 of 3"], total: 7 };
-  // Two of them were read to their end.
-  expect(restOf(place, [])).toMatchObject({ files: files.slice(2), words: "Add", read: [{ of: ["c, 1 of 3"] }], next: [], total: 4 });
-  expect(restOf(place, files.slice(2, 3))).toMatchObject({ files: files.slice(3), read: [], total: 1 });
-  expect(restOf(place, files.slice(2))).toBeUndefined();
+  // Two of them were read to their end. They are not asked for any more, but who chooses them again does not send them again.
+  expect(restOf(place, [])).toMatchObject({ files: files.slice(2), words: "Add", read, next: ["c, 2 of 3"], total: 6 });
+  expect(restOf(place, files.slice(2, 3))).toMatchObject({ files: files.slice(3), read: read.slice(0, 2), next: [], total: 3 });
+  expect(restOf(place, files.slice(2))).toMatchObject({ files: [], read: read.slice(0, 2), total: 2 });
+  expect(restOf(place, files)).toBeUndefined();
+  // How the last answer ended belongs to the file it was about.
+  const open = { ...place, turnId: id(1), conversationId: id(9) };
+  expect(restOf(open, files.slice(3))).toMatchObject({ turnId: id(1), conversationId: id(9), next: ["c, 2 of 3"] });
+  expect(restOf(open, files.slice(2, 3))?.turnId).toBeUndefined();
 });

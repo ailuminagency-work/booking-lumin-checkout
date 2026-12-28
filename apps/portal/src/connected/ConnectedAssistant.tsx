@@ -129,7 +129,7 @@ export function ConnectedAssistant({assistant,tenant,access,actor,compact=false,
       if(remove)await assistant.deleteConversation(tenant,thread.id);
       else await assistant.renameConversation(tenant,thread.id,name.trim());
       if(!mounted.current)return;
-      if(remove){atHand.deleted(thread.id);setChosen(undefined);setThreads(undefined);}
+      if(remove){atHand.deleted(thread.id,pending?.turnId);setChosen(undefined);setThreads(undefined);}
       setManage(undefined);changed();
     }catch(err){
       setBusy(false);setError((err as Error).message);setManage(undefined);

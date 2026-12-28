@@ -17,22 +17,33 @@ type Options = {
   busy?: boolean;
   /** As the panel beside a page. */
   compact?: boolean;
-  /** The card that an answer brings along, from the rows it was asked with. */
-  cardOf?: (rows: string, turn: AssistantTurn) => AssistantProposal;
+  /** The cards that an answer brings along, from the rows it was asked with. */
+  cardOf?: (rows: string, turn: AssistantTurn) => AssistantProposal | AssistantProposal[];
+  /** How many turns of a conversation come at once. The others are "Earlier turns". */
+  pageSize?: number;
+  /** After this many answers a conversation is full. */
+  fullAfter?: number;
 };
 /** An assistant that answers each question as the test says, with the conversations this makes. */
-export async function assistantWith(answers: Answer[], { busy = false, compact = false, cardOf }: Options = {}) {
+export async function assistantWith(answers: Answer[], { busy = false, compact = false, cardOf, pageSize = 20, fullAfter = Infinity }: Options = {}) {
   const fixture = createAssistantFixture("new-business", { pace: 0 }), overview: AssistantOverview = await fixture.overview(FIXTURE_TENANT);
   const asked: Parameters<AssistantClient["send"]>[1][] = [], turns: AssistantTurn[] = [], cards: AssistantProposal[] = [];
-  let finish = () => {}, finished = Promise.resolve();
+  let finish = () => {}, finished = Promise.resolve(), decided = () => {};
   const inside = (id: string) => turns.filter(turn => turn.conversationId === id);
-  const conversation = (id: string) => ({ id, title: "Prices", state: "idle" as const, createdAt: overview.now, updatedAt: overview.now, turnCount: inside(id).length });
+  const conversation = (id: string) => ({ id, title: "Prices", state: inside(id).filter(turn => turn.status !== "running").length < fullAfter ? "idle" as const : "full" as const, createdAt: overview.now, updatedAt: overview.now, turnCount: inside(id).length });
   const live = (turn: AssistantTurn): LiveTurn => ({ conversation: conversation(turn.conversationId), turn, proposals: turn.status === "running" ? [] : cards.filter(card => card.turnId === turn.id), link: "live" });
   const assistant: AssistantClient = { ...fixture,
     conversations: async () => ({ tenantId: FIXTURE_TENANT, conversations: [...new Set(turns.map(turn => turn.conversationId))].reverse().map(conversation), nextCursor: null }),
-    conversation: async (_, id) => {
+    conversation: async (_, id, before = Infinity) => {
       if (!inside(id).length) throw new AssistantError("refused", "NOT_FOUND");
-      return { tenantId: FIXTURE_TENANT, conversation: conversation(id), turns: inside(id), proposals: cards.filter(card => card.conversationId === id), hasEarlier: false };
+      const all = inside(id).filter(turn => turn.number < before);
+      return { tenantId: FIXTURE_TENANT, conversation: conversation(id), turns: all.slice(-pageSize), proposals: cards.filter(card => card.conversationId === id), hasEarlier: all.length > pageSize };
+    },
+    decide: async (_, { id }, decision) => {
+      await new Promise<void>(done => { decided = done; });
+      const at = cards.findIndex(card => card.id === id), proposal: AssistantProposal = { ...cards[at]!, status: decision === "reject" ? "rejected" : "applied", decidedAt: overview.now };
+      cards.splice(at, 1, proposal);
+      return { tenantId: FIXTURE_TENANT, proposal, others: [], outcome: decision === "reject" ? "rejected" as const : "applied" as const, message: "Decided." };
     },
     deleteConversation: async (_, id) => { turns.splice(0, turns.length, ...turns.filter(turn => turn.conversationId !== id)); },
     watch: async (_, id, { onChange } = {}) => {
@@ -48,7 +59,7 @@ export async function assistantWith(answers: Answer[], { busy = false, compact =
       const done: AssistantTurn = { id: question.turnId!, conversationId, number: inside(conversationId).length + 1, mode: question.mode, status: "completed", request: question.input.kind === "message" ? question.input.text : null,
         reply: "Read.", question: false, activities: [], proposalIds: [], problem: null, stopRequested: false, startedAt: overview.now, finishedAt: overview.now, ...(answer === "hold" ? {} : answer) };
       const running: AssistantTurn = { ...done, status: "running", finishedAt: null, problem: null, question: false }, at = turns.push(answer === "hold" ? running : done) - 1;
-      if (cardOf && question.catalogSource?.kind === "text") cards.push(cardOf(question.catalogSource.text, done));
+      if (cardOf && question.catalogSource?.kind === "text") cards.push(...[cardOf(question.catalogSource.text, done)].flat());
       onChange?.(live(running));
       if (answer === "hold") {
         finished = new Promise(ended => { finish = () => { turns[at] = done; ended(); }; });
@@ -69,7 +80,7 @@ export async function assistantWith(answers: Answer[], { busy = false, compact =
   let shown: ReturnType<typeof render>;
   const open = () => { shown = render(page("ready")); };
   open();
-  return { asked, turns, open, pictures, finish: () => finish(), reload: () => { cleanup(); open(); }, status: (status: AssistantOverview["status"]) => shown.rerender(page(status)),
+  return { asked, turns, open, pictures, finish: () => finish(), decided: () => decided(), reload: () => { cleanup(); open(); }, status: (status: AssistantOverview["status"]) => shown.rerender(page(status)),
     texts: () => asked.map(({ input }) => input.kind === "message" ? input.text : null), files: () => asked.map(({ catalogSource: file }) => file?.kind === "text" ? file.text : file?.kind) };
 }
 export async function choose(...files: File[]) {

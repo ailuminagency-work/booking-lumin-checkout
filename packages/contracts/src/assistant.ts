@@ -59,8 +59,10 @@ export function askAboutLines(lines:readonly string[],most=1500):string{
 }
 /** Those lines, or null when a text asks about none. */
 export const linesAskedAbout=(text:string):string|null=>[...text.matchAll(ASKED)].map(([,lines])=>lines!.trimEnd().replace(/^> /gm,'')).join('\n')||null;
+/** A question as it stood in the field. */
+export const withoutPartNote=(text:string)=>text.replace(/\n\n\(Part \d+ of \d+ of my files\. (?:The next one follows by itself|This is the last one)\.\)/g,'');
 /** Only what the owner has written. The numbers of the parts, and those in lines of a file, are no prices or times that somebody has confirmed. */
-export const ownWords=(text:string)=>text.replace(/\n\n\(Part \d+ of \d+ of my files\. (?:The next one follows by itself|This is the last one)\.\)/g,'').replace(ASKED,'');
+export const ownWords=(text:string)=>withoutPartNote(text).replace(ASKED,'');
 
 // ---- Why a request was refused ----------------------------------------------
 
