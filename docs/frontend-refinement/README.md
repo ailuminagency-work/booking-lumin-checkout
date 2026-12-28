@@ -6,6 +6,8 @@ This record covers the visual changes selected from Base44 for the existing owne
 
 Baseline `9fddb9d877cbfda448cc4391f7e7cc0fdf6755be`; PR #362 `7c96d25571c614eb250af32994271b315d93092c` incorporated without conflicts at `10814d8e77ea60c532f4c603c33abb5f164bf0dc`. No dirty work. KEEP the current connected slots, real V5 path, staging safeguards, independent AI and payment ownership. Historical DemoPortal, ServiceBuilder, sample metrics and legacy publication remain compatibility/reference only, never connected evidence.
 
+Second integration review: PR #362 advanced during verification. Visual checkpoint `0717e9fe1b9e243986f015d2a1067c7f5229e454` plus integration `82b67a15bb442b22ce8baecc74b2b16acda82659` merged at `501a77d192d4e1b3cb48a5518469627ccdefd74b`. Preserve the incoming `inquiryOnly` availability/payment guards, V5 read-only inquiry branch, seasonal eligibility and permission-gated AssistantDock. Earlier test results do not cover these updates.
+
 Baseline priority: REFINE 7px scheduling overflow, 6px inspector overhang, 3,092px wizard primary and 4,394px preview stage. CONSOLIDATE controls and layout. REMOVE FROM VISIBLE INTERFACE the duplicate connected badge in isolated QA and repeated labels, not required warnings. FUNCTIONAL DEPENDENCY: approved staging access. BLOCKED: connected writes, assistant approval, processor verification.
 
 ## Source and scope

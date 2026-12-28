@@ -429,7 +429,7 @@ function Composer({client,tenantId,mediaEnabled,inventory,service,workspace,init
         <button type="button" disabled={dirty||unavailable||design.pending} onClick={()=>openWebsite(true)}>Website &amp; installation</button>}
       <button type="button" disabled={dirty||unavailable||design.pending} onClick={reload}>Refresh</button>
     </div>}
-    {!fatal&&<section className="jc-panel" aria-label="Customer outcome">
+    {!fatal&&<section className="jc-panel jc-outcome" aria-label="Customer outcome">
       <label><input type="checkbox" checked={!!draft.inquiryOnly} disabled={unavailable||!!draft.promotion}
         onChange={event=>{
           const next={...draft};
@@ -458,9 +458,11 @@ function Composer({client,tenantId,mediaEnabled,inventory,service,workspace,init
       {locked&&!fatal&&<><p>Reloading replaces any unsaved changes with the latest saved draft.</p>
         <button type="button" onClick={()=>{edits.delete(key);reload();}}>Reload journey</button></>}
     </div>
-    {!fatal&&!locked&&!draft.inquiryOnly&&<JourneyAvailability key={key+'/'+snapshot.revision+'/'+design.appearance.calendar} tenantId={tenantId} design={design.appearance.calendar}
-      client={client} service={service} workspace={snapshot} disabled={unavailable}/>}
-    {!fatal&&!locked&&<AppearanceEditor model={design} name={service.name}/>}
+    {!fatal&&!locked&&<div className="jc-tools">
+      {!draft.inquiryOnly&&<JourneyAvailability key={key+'/'+snapshot.revision+'/'+design.appearance.calendar} tenantId={tenantId} design={design.appearance.calendar}
+        client={client} service={service} workspace={snapshot} disabled={unavailable}/>}
+      <AppearanceEditor model={design} name={service.name}/>
+    </div>}
     {!fatal&&!locked&&!draft.inquiryOnly&&typeof client.journeyPaymentStatus==='function'&&<JourneyPayments client={client} tenant={tenantId}
       serviceId={service.id} editing={dirty||design.pending} disabled={unavailable}/>}
     {!fatal&&<fieldset className="journey-controls" disabled={unavailable} aria-label="Journey workspace">

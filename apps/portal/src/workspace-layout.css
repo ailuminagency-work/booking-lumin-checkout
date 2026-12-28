@@ -77,5 +77,5 @@
   .booking-studio .content > :is(.settings-layout,.owner-records,.owp:not(.owp-analytics),.form-stack) { max-width:1800px }
   .booking-studio .content > .form-stack { max-width:68rem }
   .booking-studio :is(.card-grid,.integration-grid) { grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:var(--bl-gap-lg) }
-  .booking-studio .content { padding-inline:clamp(40px,3vw,100px) }
+  .booking-studio .content:not(:has(> .assistant-panel:not([hidden]))) { padding-inline:clamp(40px,3vw,100px) }
 }

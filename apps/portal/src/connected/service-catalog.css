@@ -17,7 +17,7 @@
 .owner-catalog .catalog-tools :is(input,select){font-size:var(--bl-body);font-weight:400}
 @media (pointer:coarse){.owner-catalog .catalog-tools :is(input,select){font-size:1rem}}
 .owner-catalog .catalog-heading .catalog-count{display:inline-block;vertical-align:middle;font-weight:var(--bl-semibold);padding:2px 8px;border-radius:var(--ops-pill);background:var(--ops-shell)}
-.owner-catalog input,.owner-catalog select{width:100%;min-width:0;border-radius:var(--bl-radius-control)}.owner-catalog input::placeholder{color:var(--ops-soft-ink)}
+.owner-catalog input:not([type=checkbox],[type=radio]),.owner-catalog select{width:100%;min-width:0;border-radius:var(--bl-radius-control)}.owner-catalog input::placeholder{color:var(--ops-soft-ink)}
 .owner-catalog button{font-size:var(--bl-label);font-weight:var(--bl-semibold);cursor:pointer;padding-inline:14px;white-space:normal;overflow-wrap:anywhere}.owner-catalog button:disabled{opacity:.62;cursor:default}
 .owner-catalog button:not(:disabled):hover{border-color:var(--ops-muted);background:#f5f3fd}
 .owner-catalog :is(button,input,select):focus-visible{outline:3px solid var(--ops-focus);outline-offset:2px}
