@@ -1,5 +1,12 @@
 # Release Ledger
 
+## Service children and their business · 29 December 2026 UTC
+
+- **CORE-09 · PASS — Local** for 0185_service_child_tenant_integrity.sql. Service children must belong to the same business as their service, as resources and areas do since 0014. This covers items, add-ons, questions, opening hours, exceptions and scheduling rules. Rows for a whole business stay allowed. The older keys and the delete rules are unchanged. No route, API or screen changed.
+- Every existing row is checked. One that does not fit stops the step, and nothing is changed. The step locks services first, as the server does, and gives up after 3 s at a busy table. It can then be run again.
+- service_child_tenant_integrity_tests.sql joined the database job. All 57 steps of that job, 55 acceptance journeys, the browser scripts for Waves 1–8 and the unit tests of 21 packages passed locally on disposable PostgreSQL 16 with 183 ordered files. bound_flow_tests.sql plants its foreign question past the new key, so that the check of the function itself stays exercised.
+- **REL-04 · NOT APPLIED.** No hosted database was changed. Every application needs its own approval. Afterwards select count(*) from pg_constraint where conname like '%_tenant_service_fk' and convalidated returns 8, before it 2. The attestation stays at 0181, so this count is the proof. Only then set BOOKING_LUMIN_MIGRATION_HEAD to 0185_service_child_tenant_integrity on the host.
+
 ## Owner keyboard and release verification · 28 December 2026 UTC
 
 - **REL-05 · FAIL** on [52389729606](https://github.com/ailuminagency-work/booking-lumin-checkout/actions/runs/52389729606) at 5d6cba4bbeba9c07ef204f82f944490611126655. Four jobs passed. The exact-head browser job passed Detailing, rental, Waves 1–8, reconciliation and rollback, then timed out after an immediate Escape during panel opening in scripts/assistant-scenarios.mts line 185. Later checks did not run. The previous [52386604350](https://github.com/ailuminagency-work/booking-lumin-checkout/actions/runs/52386604350) on b3b15164 was green. Keep browser-5d6cba4b.log and check the full job on the introducing revision of this entry.

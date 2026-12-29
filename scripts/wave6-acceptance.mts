@@ -64,7 +64,7 @@ const persist=async()=>writeFile(join(report,'result.json'),JSON.stringify(proof
 await persist();
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
-  assert.equal(postgres.head,'0184_service_media_covers.sql');
+  assert.equal(postgres.head,'0185_service_child_tenant_integrity.sql');
   await testOwnerJourney(pool);
   proof.ownerJourneyIntegrationPassed=true;
   await testWebsiteAdaptation(pool);

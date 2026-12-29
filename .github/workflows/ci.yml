@@ -232,6 +232,7 @@ jobs:
             service_capacity_backstop_tests \
             resource_rls_tests \
             resource_tenant_integrity_tests \
+            service_child_tenant_integrity_tests \
             resource_quantity_tests \
             overbooking_backstop_tests \
             worker_roster_tests \
