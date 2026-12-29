@@ -1,0 +1,149 @@
+@font-face {
+  font-family: 'DM Sans';
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url('../../../packages/ui/fonts/dm-sans-latin.woff2') format('woff2');
+}
+:root {
+  --bg:#f6f5fc; --ink:#211d40; --ink-soft:#514e69; --ink-faint:#696581;
+  --line:#e7e4f2; --radius:18px; --accent:#6144d9; --accent-soft:#efebff;
+  --card-shadow:0 5px 18px rgb(42 29 91 / 4%);
+}
+body {font-family:'DM Sans',sans-serif}
+.sidebar {width:230px;background:linear-gradient(167deg,#272148,#181535);padding:25px 15px 16px;gap:28px}
+.brand-mark,.icon-box {display:grid;place-items:center;width:36px;height:36px;border-radius:11px;color:var(--accent);background:var(--accent-soft)}
+.brand-mark {background:#48d3c5;color:#1c193a;width:40px;height:40px;border-radius:13px}
+.brand-name {font-size:17px;letter-spacing:.13em}
+.brand-sub,.nav-group-label,.sidebar-footer {color:#b6b0d5}
+.brand-sub {text-transform:none;letter-spacing:.03em;font-size:12px}
+.nav-group+.nav-group {margin-top:22px}
+.nav-group-label {padding-left:14px;letter-spacing:.16em}
+.nav-link {display:flex;align-items:center;gap:12px;min-height:43px;font-weight:500;color:#e2def8}
+.nav-link.is-active {background:#694ee0;box-shadow:none}
+.sidebar-footer {border-top:1px solid #ffffff26;padding-top:15px}
+.sidebar-footer .pill {background:#ffffff12;color:#78e8dc;font-size:10px;letter-spacing:.08em}
+.menu-toggle {display:none}
+.sidebar {scrollbar-width:thin;scrollbar-color:#514878 transparent}
+.pagination,.page-actions {display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-block:16px}
+.pagination {justify-content:flex-end}
+.table-wrap .data-table td:has(.unavailable:not(.unavailable-compact)) {white-space:normal;min-width:190px}
+/* Header labels may wrap so a long label never widens its column past its values. */
+.data-table th {white-space:normal;overflow-wrap:normal;word-break:normal}
+/* Tables in half-width panels shrink with the panel instead of overflowing it. */
+.data-table-compact {min-width:0}
+.table-wrap:focus-visible {outline:3px solid var(--focus);outline-offset:2px}
+/* Positioned so visually hidden text inside a table scrolls and clips with it,
+   instead of widening the page. */
+.table-wrap,.unavailable-compact {position:relative}
+.data-table td.cell-wrap {white-space:normal;min-width:6.5em}
+/* Row actions stack, so the action column stays narrow enough to stay in view. */
+.data-table td.row-actions .link {display:block;width:max-content}
+.data-table td.row-actions .link + .link {margin:6px 0 0}
+/* Trend sparklines scale (the chart has a viewBox) so the row actions stay in view. */
+.data-table .chart-sparkline {width:104px;height:30px}
+@media(max-width:1366px) and (min-width:1025px) {.detail-layout {grid-template-columns:minmax(0,1fr) 280px}}
+.visually-hidden {position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.panel+.unsupported-panel,.unsupported-panel+.panel {margin-top:18px}
+.shell .unsupported-panel {max-width:none}
+.scope-bar [role=status] {text-wrap:pretty}
+.scope-bar [role=status]::before {flex-shrink:0}
+.shell .content {padding:0 clamp(18px,2.6vw,46px) 40px;max-width:1600px;margin-inline:auto;width:100%;outline:none;overflow-wrap:anywhere}
+.scope-bar,.overview-header,.provider-row {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.scope-bar {padding:18px 0;border-bottom:1px solid var(--line);margin-bottom:25px;font-size:13px;color:var(--ink-soft);font-weight:600}
+.scope-bar span,.shell .btn {display:inline-flex;align-items:center;gap:8px}
+.scope-bar [role=status] {background:#e7e2fa;border-radius:20px;color:#4b3986;font-size:12px;padding:5px 12px}
+.scope-bar [role=status]::before {content:'';width:7px;height:7px;border-radius:50%;background:#7657df}
+/* The demo's sample-data marker stays in view while the page scrolls. */
+.demo-scope-bar {position:sticky;top:0;z-index:5;background:var(--bg);margin-inline:calc(-1 * clamp(18px,2.6vw,46px));padding-inline:clamp(18px,2.6vw,46px)}
+/* Focus and in-page links inside the demo content stop below that banner, with
+   room for the focus ring. DemoWorkspace (App.tsx) writes the banner's measured
+   height to --demo-bar-h; the fallback only applies until it is measured. The
+   offset is a scroll margin on the content's own elements, not html
+   scroll-padding, so moving focus through the separately scrolling sidebar
+   never scrolls the page. */
+.demo-content * {scroll-margin-top:calc(var(--demo-bar-h,100px) + 12px)}
+.page-header h1 {font-size:clamp(27px,2.5vw,38px);line-height:1.23;letter-spacing:-.045em;margin-bottom:6px}
+.page-header {margin-bottom:24px}
+.page-actions {flex-wrap:wrap}
+.btn,.select-input,.search-input {min-height:42px;font-size:14px;border-radius:12px}
+.btn-primary {color:#122c32;background:#44d1c3;box-shadow:none;padding:10px 17px;font-weight:700}
+.btn-primary:hover {background:#34bbaf;color:#102329;border-color:transparent}
+.btn:disabled {opacity:.6;cursor:not-allowed}
+.btn[aria-disabled=true] {opacity:.6;cursor:progress}
+.panel,.tile,.table-wrap,.toolbar-field,.detail-layout>* {min-width:0}
+.tile-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr))}
+.panel-grid,.chart-pair {grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px}
+.panel {padding:clamp(16px,1.6vw,25px)}
+.panel-title {font-size:18px;letter-spacing:-.025em}
+.panel-note {font-size:13px;line-height:1.6}
+.tile-value :is(.pill,.unavailable) {letter-spacing:normal;font-weight:500}
+.table-wrap + :is(.panel,.panel-grid) {margin-top:18px}
+.table-wrap + .panel-note {margin-top:10px}
+.data-table td > .link + .link {margin-left:12px}
+.tile-label {font-size:13px;text-transform:none;letter-spacing:0}
+.tile-value {font-size:clamp(21px,1.88vw,32px);letter-spacing:-.045em}
+.data-table th {background:#f6f4fc;font-size:11px}
+.data-table td {padding-block:14px}
+.data-table tr:hover td {background:#faf9ff}
+.chart-tick {font-size:12px}
+.chart rect {rx:5px}
+.chart line {stroke-dasharray:4 4}
+.overview-metrics {grid-template-columns:repeat(4,minmax(0,1fr))}
+.metric,.attention-link,.provider-row {color:inherit;text-decoration:none}
+.metric {padding:17px;display:block}
+.metric .icon-box {margin-bottom:12px}
+.metric:nth-child(2) .icon-box,.attention-link.tone-ok .icon-box {background:#def8f4;color:#09766b}
+.metric:nth-child(3) .icon-box,.attention-link.tone-degraded .icon-box {background:#fff0db;color:#975615}
+/* Attention icons follow the item's own status, never its position in the list. */
+.attention-link.tone-down .icon-box {background:var(--down-bg);color:var(--down)}
+.metric:last-child {background:linear-gradient(120deg,#332b63,#514291);color:white;border:none}
+.metric:last-child .icon-box {background:#ffffff1a;color:#75efdf}
+.metric:last-child :is(.tile-label,.tile-caption) {color:#eeebff}
+.metric:hover {box-shadow:0 0 0 2px #8d79e7}
+.overview-grid {grid-template-columns:minmax(0,1.55fr) minmax(295px,1fr)}
+.overview-header .select-input {min-width:0;font-size:13px;padding:6px 10px;min-height:38px}
+.overview-header .panel-title {margin:0}
+.series-switch {display:flex;gap:5px;margin:15px 0}
+.series-switch .btn {font-size:13px;min-height:36px}
+summary {cursor:pointer;color:var(--accent-strong);font-weight:600;padding:10px 0}
+.activity-data {margin-top:10px;overflow:auto;font-size:13px}
+.activity-data table {min-width:100%}
+.attention-link {display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:12px}
+.attention-link,.provider-row {font-size:13px;font-weight:650;padding:14px 0;border-bottom:1px solid var(--line)}
+.attention-link:hover,.provider-row:hover {color:var(--accent)}
+.attention-link small,.provider-row small,.incident-note {display:block;color:var(--ink-faint);font-size:12px;font-weight:450;margin-top:4px}
+.incident-note {margin:14px 0 0}
+@media(max-width:1170px) {
+  .overview-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .overview-grid {grid-template-columns:1fr}
+  .metric .icon-box {float:right;margin:0 0 4px 6px}
+}
+@media(max-width:768px) {
+  .sidebar {width:100%;padding:12px 16px;display:block}
+  .brand {padding:0}
+  .menu-toggle {display:grid;place-items:center;width:44px;height:44px;margin-left:auto;background:#ffffff12;border:0;border-radius:12px;color:white}
+  .sidebar nav {display:none}
+  .sidebar nav.expanded {display:block;margin-top:14px}
+  .nav-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(162px,1fr))}
+  .nav-group+.nav-group {margin-top:2px}
+  .scope-bar {font-size:12px;margin-bottom:18px;padding-block:13px}
+  .scope-bar [role=status] {font-size:11px;padding:4px 8px}
+  .shell .content {padding-inline:14px}
+  .demo-scope-bar {margin-inline:-14px;padding-inline:14px}
+  .toolbar-field,.search-input,.select-input {min-width:0;max-width:100%}
+  .toolbar-field {flex:1 1 200px}
+  .btn,.select-input,.search-input,.nav-link,.filter-btn {min-height:44px}
+  .kv-row {grid-template-columns:1fr;gap:5px}
+  .metric .icon-box {float:none;margin:0 0 10px}
+  .metric {padding:13px}
+  .overview-metrics {gap:10px}
+  .chart:not(.chart-sparkline) {min-width:440px}
+  .panel:has(.chart:not(.chart-sparkline)) {overflow-x:auto}
+  .detail-layout {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:480px) {
+  .toolbar-field {flex-basis:100%}
+  .overview-metrics {grid-template-columns:1fr}
+  .metric .icon-box {float:right}
+  .overview-header .btn-primary {width:100%;justify-content:center}
+}

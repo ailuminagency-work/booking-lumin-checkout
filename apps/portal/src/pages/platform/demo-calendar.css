@@ -1,0 +1,27 @@
+.demo-calendar-toolbar,.demo-calendar-toolbar > div { display:flex; align-items:end; flex-wrap:wrap; gap:8px; }
+.demo-calendar-toolbar { margin-bottom:16px; gap:12px; }
+.demo-calendar-toolbar label { display:grid; gap:4px; margin:0; min-width:0; }
+.demo-calendar :is(button,input) { min-height:44px; border-radius:var(--bl-radius-control); }
+.demo-calendar .demo-calendar-day :is(button,.badge) { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.demo-calendar .demo-calendar-event { grid-template-columns:minmax(0,1fr); font-variant-numeric:tabular-nums; }
+.demo-calendar-toolbar button[aria-pressed=true] { background:#eeeafe; border-color:#9a82f5; color:#4428b0; }
+.demo-calendar-days { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; min-width:0; }
+.demo-calendar-days[data-week=true] { grid-template-columns:repeat(7,minmax(0,1fr)); }
+.demo-calendar-day { min-width:0; padding:12px; border:1px solid #e4e4f1; border-radius:10px; background:#faf9fe; }
+.demo-calendar-day h3 { margin:0 0 8px; font-size:.88rem; }
+.demo-calendar-selection { grid-template-columns:minmax(0,3fr) minmax(0,1fr); }
+.demo-calendar .demo-calendar-selection > .demo-calendar-days { gap:8px; }
+.demo-calendar-event { display:grid; width:100%; min-width:0; margin-bottom:6px; text-align:left; gap:3px; overflow-wrap:anywhere; }
+.demo-calendar-event:last-child { margin-bottom:0; }
+.demo-calendar-event[aria-pressed=true] { background:#eeeafe; border-color:#9a82f5; }
+.demo-calendar-event small { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+/* The booking summary reduces room for days without changing the outer workspace width. */
+@container (min-width:901px) and (max-width:1500px) { .demo-calendar-selection .demo-calendar-days[data-week=true] { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@container (max-width:1150px) { .demo-calendar-days[data-week=true] { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@container (max-width:900px) { .demo-calendar .demo-calendar-selection { grid-template-columns:minmax(0,1fr); } }
+@container (max-width:720px) { .demo-calendar-days[data-week=true] { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@container (max-width:445px) {
+  .demo-calendar-days[data-week=true] { grid-template-columns:minmax(0,1fr); }
+  .demo-calendar-toolbar > :is(div,label) { width:100%; }
+  .demo-calendar-toolbar button { flex:1 1 auto; padding-inline:8px; }
+}

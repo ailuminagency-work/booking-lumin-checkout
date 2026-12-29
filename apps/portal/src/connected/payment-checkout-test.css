@@ -1,0 +1,23 @@
+.pay-test { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+.pay-test > label { display:grid; gap:5px; font-weight:600; }
+.pay-test > label select, .pay-test > button {
+  min-height:44px; min-width:0; width:100%; padding:9px 12px;
+  font:inherit; color:inherit; border:1px solid #ccc7e8; border-radius:9px; background:white;
+}
+.pay-test > label select { font-weight:400; }
+.pay-test > button { font-weight:600; cursor:pointer; }
+.pay-test > button.pay-test-primary { background:#5937e4; color:white; border-color:#5937e4; }
+.pay-test > button:hover { border-color:#5633cb; box-shadow:0 2px 8px #3a21781c; }
+.pay-test-note, .pay-test-warning, .pay-test-source {
+  display:grid; gap:6px; padding:13px 15px; background:#f4f2ff; color:#322565;
+  border-radius:10px; border:1px solid #dcd8f9;
+}
+.pay-test-warning { background:#fffaed; border-color:#f4dcaa; color:#774715; }
+.pay-test > p, .pay-test-note p, .pay-test-warning p { margin:0; font-size:.9rem; line-height:1.48; }
+.pay-test-source { grid-template-columns:auto minmax(0,1fr); gap:10px; background:white; font-size:.89rem; }
+.pay-test-source strong { text-align:right; }
+.pay-test-progress { display:grid; gap:0; padding:0; margin:6px 0; list-style:none; font-size:.84rem; }
+.pay-test-progress li { display:flex; gap:10px; justify-content:space-between; align-items:baseline; padding:6px 0; border-top:1px solid #dcd8f9; }
+.pay-test-progress li :last-child { text-align:right; }
+.pay-test-progress li[aria-current] { color:#4f2fc4; font-weight:700; }
+.pay-test-stage { padding:clamp(5px,2%,12px); background:#efecfb; border-radius:16px; min-width:0; }

@@ -1,0 +1,114 @@
+/* Local to the payment header and its native modal. The register and V5 form keep their own styling. */
+.pw {color:var(--text,#1b1747);line-height:1.5;font-size:15px;min-width:0;overflow-wrap:anywhere;--pw-line:var(--border,#e3e5f2);--pw-muted:var(--text-muted,#5f6389);--pw-purple:var(--accent,#5b3df5)}
+.pw-page {display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin-bottom:24px;container-type:inline-size}
+.pw :where(h1,h2,h3,p,ol,dl,dd) {margin:0}
+.pw h1 {font-size:clamp(26px,2.4vw,34px);line-height:1.2;letter-spacing:-.035em;font-weight:760}
+.pw h2 {font-size:21px;line-height:1.25;letter-spacing:-.025em;font-weight:730}
+.pw h3 {font-size:17px}
+.pw p,.pw small,.pw dt {color:var(--pw-muted)}
+.pw small {font-size:13px;display:block}
+.pw a:not(.btn) {color:var(--pw-purple);font-weight:600}
+.pw :where(button,summary,a):focus-visible {outline:3px solid #8772ff;outline-offset:3px}
+.pw header,.pw-row,.pw-actions,.pw-provider {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pw header,.pw-row {justify-content:space-between}
+.pw .btn {min-height:var(--bl-control);display:inline-flex;gap:7px;align-items:center;justify-content:center;white-space:normal;padding:8px 15px;font:inherit;font-size:14px;font-weight:650;border-radius:var(--bl-radius-control);cursor:pointer;max-width:100%}
+.pw .btn-secondary {background:white;border:1px solid #cdcbea;color:var(--text,#1b1747)}
+.pw .btn-primary {color:white;border:1px solid #5934ed;background:linear-gradient(130deg,#7350ff,#4b20e6)}
+.pw .btn-secondary:hover:not(:disabled) {background:#f5f2ff}
+.pw .btn-primary:hover:not(:disabled) {background:#4724cc}
+.pw .btn:disabled {background:#f1f0f8;border-color:var(--pw-line);color:#6c6c86;cursor:default;opacity:1}
+.pw .pw-assist {color:var(--pw-purple)}
+.pw-page nav {display:flex;flex-wrap:wrap;gap:12px;border-bottom:1px solid #d8d7ec}
+.pw-page nav a:not(.btn) {color:inherit;padding:10px 14px;font-weight:550;text-decoration:none;border-bottom:3px solid transparent}
+.pw-page nav a[aria-current]:not(.btn) {border-color:var(--pw-purple);color:var(--pw-purple);font-weight:700}
+.pw-box,.pw-hero,.pw-note,.pw-provider,.pw-item,.pw details {background:white;border-radius:14px;border:1px solid var(--pw-line);padding:18px 20px;min-width:0}
+.pw-hero {display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center;background:linear-gradient(112deg,#ece8ff,#f7f6ff 55%,#e7e4ff);border-color:#dcd6fc;padding:26px clamp(18px,3vw,40px)}
+.pw-hero h2 {font-size:26px;margin-bottom:8px}
+.pw-hero p {max-width:36ch}
+.pw-hero>div+div {border-left:1px solid #d2caef;padding-left:clamp(18px,3vw,40px)}
+.pw-hero ol {list-style:none;counter-reset:steps;padding:0}
+.pw-hero li {display:flex;gap:10px;align-items:center;margin-top:7px;font-size:14px;counter-increment:steps}
+.pw-hero li::before {content:counter(steps);background:#d8d0ff;color:#4022b3;display:grid;place-items:center;border-radius:50%;width:24px;height:24px;flex:none;font-weight:700}
+.pw-list,.pw-body,.pw-item,.pw-note,.pw-box {display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:12px}
+.pw-note {background:#f3f1ff;border-color:#dad4fa;gap:5px;justify-items:start}
+.pw-good {border-color:#c1e8d8;background:#eafbf2}
+.pw-warning {border-color:#f4d2a6;background:#fff7ea}
+.pw-note p,.pw-note small {color:inherit}
+.pw-provider {gap:14px;padding:14px 18px}
+.pw-feature {border-color:#a599fa;background:linear-gradient(110deg,white,#f8f7ff)}
+.pw-icon {display:grid;place-items:center;height:42px;width:42px;border-radius:11px;background:#efeff9;color:#453f75;font-size:21px;font-weight:800}
+.pw-icon.pw-stripe {background:#635bff;color:white}
+.pw-icon.pw-paypal {background:#e5f0ff;color:#1453c4}
+.pw-icon.pw-airwallex {background:#ffefea;color:#bd3b1b}
+.pw-grow {flex:1 1 150px;min-width:0}
+.pw-pill {display:inline-flex;align-items:center;gap:6px;justify-self:start;font-size:12px;border-radius:8px;padding:4px 10px;font-weight:650;color:#482cb8;background:#ebe7ff}
+.pw-provider .pw-pill {margin-inline-start:10px}
+.pw-pill[data-tone="ok"] {color:#086037;background:#d8f8e7}
+.pw-pill[data-tone="warn"] {color:#804400;background:#ffedc7}
+.pw-pill[data-tone="neutral"] {color:#555472;background:#eeedf6}
+.pw details {padding:0 16px;border-radius:11px}
+.pw details[open] {padding-bottom:16px}
+.pw details[open]>:not(summary) {margin-top:12px}
+.pw summary {display:flex;gap:10px;align-items:center;cursor:pointer;min-height:52px;padding:12px 0;font-weight:650;list-style:none}
+.pw summary::-webkit-details-marker {display:none}
+.pw summary::after {content:"";width:7px;height:7px;flex:none;border-right:2px solid;border-bottom:2px solid;transform:rotate(45deg);margin:-4px 4px 0 auto}
+.pw details[open]>summary {color:var(--pw-purple);border-bottom:1px solid var(--pw-line)}
+.pw details[open]>summary::after {transform:rotate(225deg);margin-top:4px}
+.pw summary small {font-weight:500;margin-left:auto;text-align:right}
+.pw summary:has(small)::after {margin-left:5px}
+.pw-page .pw-list.pw-box details {border:0;border-radius:0;border-top:1px solid var(--pw-line);padding-inline:0}
+.pw-list.pw-box {gap:4px}
+.pw-list.pw-box>.pw-row {margin-bottom:10px}
+.pw-settings summary {min-height:68px;font-size:16px;gap:14px}
+.pw-settings details .pw-row {padding:10px 0;border-bottom:1px solid var(--pw-line)}
+.pw-dialog {position:fixed;box-sizing:border-box;padding:0;max-width:100%;max-height:100dvh;border:1px solid #dbd7f8;background:#fff;box-shadow:0 16px 80px #1b164c33}
+.pw-dialog[open] {display:flex;flex-direction:column}
+.pw-dialog::backdrop {background:rgb(21 15 57 / 40%)}
+.pw-dialog>header {flex-wrap:nowrap;background:#fff;padding:16px 22px;border-bottom:1px solid var(--pw-line)}
+.pw-dialog>header h2:focus {outline:none}
+.pw-x {border:0;background:transparent;font-size:24px;cursor:pointer;min-width:44px;min-height:44px;color:inherit;border-radius:10px}
+.pw-x:hover {background:#f2efff}
+.pw-body {padding:22px;overflow-y:auto;overscroll-behavior:contain;gap:16px;min-height:0}
+.pw-body>.btn {justify-self:start}
+.pw-body .processor-panel {padding:10px}
+.pw-modal {width:min(580px,94vw);margin:auto;max-height:92dvh;border-radius:18px}
+.pw-sheet {width:min(485px,100vw);margin:0 0 0 auto;inset:0;height:100dvh}
+.pw-sheet[data-kind="checkout"] {width:min(700px,100vw)}
+.pw dl {display:grid;grid-template-columns:minmax(90px,1fr) minmax(0,1.4fr);gap:12px}
+.pw dd {text-align:right;font-weight:600}
+.pw textarea[readonly] {width:100%}
+.pw-spin {border:2px solid #d0c5ff;border-top-color:#5331d1;border-radius:50%;display:inline-block;width:16px;height:16px}
+@media(prefers-reduced-motion:no-preference){.pw-spin{animation:pw-busy .85s linear infinite}}
+@keyframes pw-busy {to{transform:rotate(360deg)}}
+/* Compare providers side by side only when both cards have room for their own action. */
+@container (min-width:72rem){
+  .pw-page>.pw-list:has(>.pw-provider + .pw-provider) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pw-page>.pw-list>:is(.pw-row,details) {grid-column:1/-1}
+}
+@container (max-width:650px){
+  .pw-hero {grid-template-columns:1fr;gap:16px;padding:18px}
+  .pw-hero>div+div {border:0;border-top:1px solid #d5cff4;padding:14px 0 0}
+  .pw-page nav {gap:2px;justify-content:space-between}
+  .pw-page nav a:not(.btn) {padding-inline:4px;font-size:13px}
+  .pw-provider {gap:10px;padding:12px}
+  .pw-provider .btn {flex:1 1 auto}
+  .pw-box {padding:14px}
+  .pw-actions {gap:6px}
+  .pw-page .btn {min-height:44px;padding-inline:10px}
+  .pw-page summary small {max-width:46%}
+}
+@container (max-width:25rem){
+  .pw-page header .pw-actions {width:100%}
+  .pw-page header .btn {flex:1 1 auto}
+  .pw-page .pw-provider .pw-pill {display:flex;width:fit-content;max-width:100%;margin:4px 0 0}
+  .pw-page summary:has(small) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}
+  .pw-page summary small {grid-column:1;max-width:none;text-align:start;margin:0}
+  .pw-page summary:has(small)::after {grid-column:2;grid-row:1/3}
+}
+@media(max-width:560px){
+  .pw-dialog {width:100%;max-height:100dvh;height:100dvh;border-radius:0}
+  .pw-dialog>header {padding:12px 16px}
+  .pw-body {padding:16px 14px calc(24px + env(safe-area-inset-bottom))}
+  .pw-dialog .btn {min-height:44px}
+  .pw-dialog .pw-provider .btn {flex:1 1 auto}
+}

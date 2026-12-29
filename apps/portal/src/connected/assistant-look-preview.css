@@ -1,0 +1,11 @@
+.proposal-look { min-width:0; margin:10px 0 0; }
+.proposal-look-tools,.proposal-look-tools > div { display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-width:0; }
+.proposal-look-tools { justify-content:space-between; gap:8px 12px; }
+.owner-assistant .proposal-look-tools button { margin:0; }
+.proposal-look-tools .vs-devices button { display:grid; place-items:center; width:44px; padding:4px; }
+.owner-assistant .proposal-look-tools label { display:flex; align-items:center; gap:8px; margin:0; white-space:nowrap; font-size:13px; font-weight:600; }
+.owner-assistant .proposal-look-tools select { width:auto; margin:0; min-height:44px; font-weight:400; }
+.proposal-look-stage { margin-top:8px; padding:12px; border-radius:12px; background:#f1f1f5; overflow:hidden; }
+.proposal-look-stage[data-theme=glass] { background:radial-gradient(ellipse at 88% 0,#dbeaff,transparent 50%),linear-gradient(145deg,#f6f2ff,#e9e2f7); }
+.proposal-look-form { margin-inline:auto; line-height:normal; font-size:medium; }
+.proposal-look figcaption { margin-top:6px; color:#5a5f7a; font-size:.8rem; }

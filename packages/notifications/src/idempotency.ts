@@ -49,7 +49,8 @@ export function toNotificationInput(n: RenderedNotification): NotificationInput 
 }
 
 /**
- * Send every notification whose dedupe key is not already sent, exactly once.
+ * Attempt each key at most once per batch. "sent" means the provider accepted
+ * the submission and returned a message id. Delivery requires separate proof.
  *
  * - Deduplicates against `alreadySent` AND within the batch itself.
  * - A provider error on one item is captured in `failed`; the rest still send.
@@ -70,17 +71,22 @@ export async function sendNotifications(
       result.skipped.push(n);
       continue;
     }
+    // Even an exception could mean a lost response. Do not attempt a duplicate
+    // within the batch, and never report an empty acknowledgement as accepted.
+    seen.add(n.dedupeKey);
     try {
       const { messageId } = await provider.send(toNotificationInput(n));
-      seen.add(n.dedupeKey);
+      if (typeof messageId !== "string" || !messageId.trim()) {
+        result.failed.push({ notification: n, error: "MISSING_PROVIDER_ACKNOWLEDGEMENT" });
+        continue;
+      }
       alreadySent.add(n.dedupeKey);
       result.sent.push({ ...n, messageId });
-    } catch (err) {
-      // Fail-safe: capture per item, do NOT mark sent, do NOT throw, do NOT
-      // touch booking state. A retry can re-attempt this key next batch.
+    } catch {
+      // Never pass through provider errors that can contain recipient details.
       result.failed.push({
         notification: n,
-        error: err instanceof Error ? err.message : String(err),
+        error: "PROVIDER_OUTCOME_UNKNOWN",
       });
     }
   }

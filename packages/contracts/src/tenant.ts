@@ -14,7 +14,7 @@ import { z } from "zod";
  * A PLATFORM_ADMIN does not implicitly hold any TenantRole.
  */
 
-export const TenantId = z.string().uuid();
+export const TenantId = z.string().guid();
 export type TenantId = z.infer<typeof TenantId>;
 
 export const PlatformRole = z.enum(["PLATFORM_ADMIN"]);
@@ -26,7 +26,7 @@ export type TenantRole = z.infer<typeof TenantRole>;
 export const TenantContext = z.object({
   tenantId: TenantId,
   role: TenantRole,
-  userId: z.string().uuid(),
+  userId: z.string().guid(),
 });
 export type TenantContext = z.infer<typeof TenantContext>;
 

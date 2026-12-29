@@ -17,10 +17,10 @@ export const Weekday = z.number().int().min(0).max(6); // 0 = Sunday
 export type Weekday = z.infer<typeof Weekday>;
 
 export const AvailabilityRule = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   tenantId: TenantId,
   /** null = applies to all services of the tenant. */
-  serviceId: z.string().uuid().nullable(),
+  serviceId: z.string().guid().nullable(),
   weekday: Weekday,
   startMinute: z.number().int().min(0).max(1439),
   endMinute: z.number().int().min(1).max(1440),
@@ -44,9 +44,9 @@ export const AvailabilityRule = z.object({
 export type AvailabilityRule = z.infer<typeof AvailabilityRule>;
 
 export const AvailabilityOverride = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   tenantId: TenantId,
-  serviceId: z.string().uuid().nullable(),
+  serviceId: z.string().guid().nullable(),
   /** Calendar date in tenant timezone, YYYY-MM-DD. */
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   kind: z.enum(["closed", "open"]),
@@ -78,10 +78,10 @@ export type AvailabilityOverride = z.infer<typeof AvailabilityOverride>;
  *                from 12-24 … to 01-02) — handled by the engine.
  */
 export const AvailabilityBlackout = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   tenantId: TenantId,
   /** null = applies to all services of the tenant. */
-  serviceId: z.string().uuid().nullable().default(null),
+  serviceId: z.string().guid().nullable().default(null),
   /** "once" = absolute dates; "annual" = same month+day every year. */
   recurrence: z.enum(["once", "annual"]).default("once"),
   /** Inclusive start of the closed range, tenant-local YYYY-MM-DD. */

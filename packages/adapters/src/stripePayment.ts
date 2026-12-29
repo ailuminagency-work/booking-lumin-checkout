@@ -20,9 +20,9 @@
  *
  * Idempotency is Stripe-native: `createIntent` sends the caller's
  * `idempotencyKey` as the `Idempotency-Key` HTTP header, so a retried create
- * with the same key returns Stripe's ORIGINAL intent and never charges twice —
- * even if the retried request body was tampered with (Stripe replays the first
- * response; the altered amount is ignored).
+ * with unchanged parameters can replay a cached response within retention.
+ * Changed parameters are rejected; after key pruning, reuse can create another
+ * intent. This adapter does not implement a safe retry/replacement policy.
  */
 
 import { constantTimeEqual, hmacSha256Hex } from "./webhookCrypto";
@@ -36,7 +36,20 @@ import {
   WebhookEvent,
 } from "@lumin/contracts";
 
+/** Dormant opt-in; trusted server connection authority, never customer metadata. */
+export type StripeDirectChargeSource = Readonly<{accountId: string; livemode: boolean}>;
+
+function pinDirectChargeSource(value: StripeDirectChargeSource | undefined): StripeDirectChargeSource | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value.accountId !== "string" || !/^acct_[A-Za-z0-9]{8,64}$/.test(value.accountId) || typeof value.livemode !== "boolean") {
+    throw new PaymentError("INVALID_REQUEST", "invalid direct-charge source");
+  }
+  return Object.freeze({accountId: value.accountId, livemode: value.livemode});
+}
+
 export interface StripePaymentProviderOptions {
+  /** Omitted preserves legacy behavior. No runtime route opts in in this change. */
+  directChargeSource?: StripeDirectChargeSource;
   /** Stripe secret key (sk_test_… in test mode). SERVER-ONLY (SI-5). */
   secretKey: string;
   /** Stripe webhook signing secret (whsec_…). SERVER-ONLY (SI-5). */
@@ -54,6 +67,7 @@ const WEBHOOK_TOLERANCE_SECONDS = 5 * 60;
 
 /** Minimal shape of a Stripe PaymentIntent we depend on. */
 interface StripePaymentIntent {
+  livemode?: unknown;
   id: string;
   object?: string;
   status: string;
@@ -96,8 +110,9 @@ function toMoney(intent: StripePaymentIntent): Money {
   return { amount: intent.amount, currency: intent.currency.toUpperCase() };
 }
 
-function toRef(intent: StripePaymentIntent): PaymentIntentRef {
+function toRef(intent: StripePaymentIntent, source?: StripeDirectChargeSource): StripePaymentIntentRef {
   return {
+    ...(source ? {source} : {}),
     intentId: intent.id,
     // Stripe's client_secret is a non-secret, single-intent token used by the
     // browser to confirm the payment. It is NOT the account secret key.
@@ -136,17 +151,39 @@ function parseSignatureHeader(header: string): { t: number | null; v1: string[] 
   return { t, v1 };
 }
 
-export function createStripePaymentProvider(opts: StripePaymentProviderOptions): PaymentProvider {
+export type StripePaymentIntentRef = PaymentIntentRef & {source?: StripeDirectChargeSource};
+export interface StripePaymentProvider extends PaymentProvider {
+  createIntent(input: CreateIntentInput): Promise<StripePaymentIntentRef>;
+  getIntent(intentId: string): Promise<StripePaymentIntentRef | null>;
+}
+
+export function createStripePaymentProvider(opts: StripePaymentProviderOptions): StripePaymentProvider {
   const apiBase = (opts.apiBase ?? "https://api.stripe.com").replace(/\/$/, "");
+  const source = pinDirectChargeSource(opts.directChargeSource);
   const doFetch = opts.fetchImpl ?? fetch;
   const now = opts.now ?? (() => Date.now());
 
   function authHeaders(extra?: Record<string, string>): Record<string, string> {
+    // `extra` is spread FIRST and the credential headers pinned LAST, so a
+    // caller-supplied header map can never override the bearer token or the
+    // content type. It used to be the other way round: `...extra` last meant
+    // any call site that ever passed a caller-derived map could silently
+    // replace Authorization. No current call site does -- the only key passed
+    // is a literal "Idempotency-Key" -- so this closes the class rather than a
+    // live hole, in the one function every Stripe request goes through.
     return {
+      ...extra,
       Authorization: `Bearer ${opts.secretKey}`,
       "Content-Type": "application/x-www-form-urlencoded",
-      ...extra,
+      ...(source ? {"Stripe-Account": source.accountId} : {}),
     };
+  }
+
+  function scopedRef(intent: StripePaymentIntent): StripePaymentIntentRef {
+    if (source && intent?.livemode !== source.livemode) {
+      throw new PaymentError("PROVIDER_UNAVAILABLE", "payment mode does not match source");
+    }
+    return toRef(intent, source);
   }
 
   async function readJson(res: Response): Promise<any> {
@@ -162,7 +199,7 @@ export function createStripePaymentProvider(opts: StripePaymentProviderOptions):
   return {
     providerName: "stripe",
 
-    async createIntent(input: CreateIntentInput): Promise<PaymentIntentRef> {
+    async createIntent(input: CreateIntentInput): Promise<StripePaymentIntentRef> {
       // SI-1: the adapter charges ONLY the server-computed amount. Reject a
       // non-positive or malformed amount before any network call so a mispriced
       // charge can never reach Stripe.
@@ -185,8 +222,8 @@ export function createStripePaymentProvider(opts: StripePaymentProviderOptions):
 
       const res = await doFetch(`${apiBase}/v1/payment_intents`, {
         method: "POST",
-        // Stripe-native idempotency: the SAME key returns the ORIGINAL intent
-        // (no second charge), even if this retried body was altered (D8/D23).
+        // API-v1 idempotency requires unchanged parameters within retention;
+        // parameter drift errors and expired-key duplication remain possible.
         headers: authHeaders({ "Idempotency-Key": input.idempotencyKey }),
         body,
       });
@@ -194,10 +231,10 @@ export function createStripePaymentProvider(opts: StripePaymentProviderOptions):
         const err = await readJson(res);
         throw new PaymentError("PROVIDER_UNAVAILABLE", stripeErrorMessage(err) ?? "stripe createIntent failed");
       }
-      return toRef((await readJson(res)) as StripePaymentIntent);
+      return scopedRef((await readJson(res)) as StripePaymentIntent);
     },
 
-    async getIntent(intentId: string): Promise<PaymentIntentRef | null> {
+    async getIntent(intentId: string): Promise<StripePaymentIntentRef | null> {
       const res = await doFetch(`${apiBase}/v1/payment_intents/${encodeURIComponent(intentId)}`, {
         method: "GET",
         headers: authHeaders(),
@@ -207,7 +244,7 @@ export function createStripePaymentProvider(opts: StripePaymentProviderOptions):
         const err = await readJson(res);
         throw new PaymentError("PROVIDER_UNAVAILABLE", stripeErrorMessage(err) ?? "stripe getIntent failed");
       }
-      return toRef((await readJson(res)) as StripePaymentIntent);
+      return scopedRef((await readJson(res)) as StripePaymentIntent);
     },
 
     async cancelIntent(intentId: string): Promise<void> {
@@ -222,25 +259,9 @@ export function createStripePaymentProvider(opts: StripePaymentProviderOptions):
       }
     },
 
-    async refund(intentId: string, amount: Money): Promise<{ refundId: string }> {
-      if (!Number.isSafeInteger(amount.amount) || amount.amount <= 0) {
-        throw new PaymentError("INVALID_REQUEST", "refund amount must be a positive integer (minor units)");
-      }
-      // Passing `amount` makes this a PARTIAL refund when it is less than the
-      // captured total, and a FULL refund when it equals it; Stripe rejects an
-      // amount above the captured total (over-refund).
-      const res = await doFetch(`${apiBase}/v1/refunds`, {
-        method: "POST",
-        headers: authHeaders(),
-        body: formEncode({ payment_intent: intentId, amount: amount.amount }),
-      });
-      if (!res.ok) {
-        const err = await readJson(res);
-        throw new PaymentError("PROVIDER_UNAVAILABLE", stripeErrorMessage(err) ?? "stripe refund failed");
-      }
-      const refund = (await readJson(res)) as { id: string };
-      return { refundId: refund.id };
-    },
+    // No refund operation: Booking Lumin never issues one. See the note on
+    // PaymentProvider in @lumin/contracts; inbound refunds are reconciled from
+    // charge.refunded via parseWebhook + interpretRefundEvent.
 
     async parseWebhook(payload: string, signatureHeader: string | null): Promise<WebhookEvent> {
       // SI-10: never process an unverified payload. Implements Stripe's real
@@ -274,11 +295,14 @@ export function createStripePaymentProvider(opts: StripePaymentProviderOptions):
       // payment_intent.succeeded maps to an already-confirmed booking and is a
       // no-op. Keeping the adapter stateless keeps verification pure and lets
       // the DB be the single source of replay truth (SI-3).
-      let event: { id?: unknown; type?: unknown; data?: { object?: unknown } };
+      let event: { id?: unknown; type?: unknown; account?: unknown; livemode?: unknown; data?: { object?: unknown } };
       try {
         event = JSON.parse(payload);
       } catch {
         return { kind: "unrecognized", intentId: null, raw: payload };
+      }
+      if (source && (event?.account !== source.accountId || event?.livemode !== source.livemode)) {
+        throw new PaymentError("WEBHOOK_UNVERIFIED", "webhook source mismatch");
       }
       return normalizeEvent(event);
     },
@@ -296,9 +320,11 @@ function intOrNull(v: unknown): number | null {
  * (and mirrored in supabase/functions/_shared/stripe.ts) so the partial-vs-full
  * and dedupe-key behavior is unit-tested offline.
  *
- *  - `refundedTotal` — cumulative amount refunded so far (minor units). A Charge
- *    object carries `amount_refunded`; a bare Refund object carries only its own
- *    `amount` (best-effort cumulative).
+ *  - `refundedTotal` — the event's refund amount (minor units). A Charge object
+ *    carries the cumulative `amount_refunded`; a bare Refund object carries
+ *    only its own individual `amount`.
+ *  - `isCumulative` — whether the event amount is a provider cumulative total
+ *    (Charge) or an individual refund amount (bare Refund).
  *  - `isFullyRefunded` — true ONLY when refundedTotal ≥ the server amount. A
  *    PARTIAL refund is NOT full, so the booking must NOT be driven to `refunded`
  *    (payments.state → partially_refunded; the booking stays confirmed/completed).
@@ -310,13 +336,15 @@ export interface RefundOutcome {
   refundId: string | null;
   refundedTotal: number | null;
   isFullyRefunded: boolean;
+  isCumulative: boolean;
 }
 
 export function interpretRefundEvent(raw: unknown, serverAmount: number): RefundOutcome {
   const ev = raw as { data?: { object?: Record<string, unknown> } };
   const obj = (ev?.data?.object ?? {}) as Record<string, unknown>;
 
-  let refundedTotal = intOrNull(obj.amount_refunded);
+  let refundedTotal: number | null = null;
+  let isCumulative = false;
   let refundId: string | null = null;
 
   const refunds = (obj.refunds as { data?: unknown } | undefined)?.data;
@@ -326,11 +354,17 @@ export function interpretRefundEvent(raw: unknown, serverAmount: number): Refund
   }
   if (obj.object === "refund") {
     if (typeof obj.id === "string") refundId = obj.id;
-    if (refundedTotal === null) refundedTotal = intOrNull(obj.amount);
+    // A bare Stripe Refund carries this refund's amount, not a cumulative
+    // amount_refunded total. The database authority accumulates the deltas.
+    refundedTotal = intOrNull(obj.amount);
+  } else {
+    // Charge objects carry Stripe's cumulative amount_refunded value.
+    refundedTotal = intOrNull(obj.amount_refunded);
+    isCumulative = refundedTotal !== null;
   }
 
   const isFullyRefunded = refundedTotal !== null && refundedTotal >= serverAmount;
-  return { refundId, refundedTotal, isFullyRefunded };
+  return { refundId, refundedTotal, isFullyRefunded, isCumulative };
 }
 
 /** metadata[key]=value form fields from an optional metadata bag. */
@@ -347,7 +381,7 @@ function stripeErrorMessage(err: unknown): string | undefined {
 }
 
 /** Map a verified Stripe event → normalized, provider-agnostic WebhookEvent. */
-function normalizeEvent(event: { type?: unknown; data?: { object?: unknown } }): WebhookEvent {
+function normalizeEvent(event: { type?: unknown; account?: unknown; livemode?: unknown; data?: { object?: unknown } }): WebhookEvent {
   const type = typeof event.type === "string" ? event.type : "";
   const object = (event.data?.object ?? {}) as {
     id?: unknown;

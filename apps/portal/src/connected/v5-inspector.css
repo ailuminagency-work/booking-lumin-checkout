@@ -1,0 +1,283 @@
+.vi-inspector,.vi-dialog {
+  --vi-ink:#191738;
+  --vi-muted:#605b7d;
+  --vi-line:#dedbeb;
+  --vi-soft:#f0ebff;
+  --vi-purple:#6035d3;
+  --vi-strong:#6635ef;
+  font:400 13px/1.45 var(--ops-font,"V5 Inter",Arial,sans-serif);
+  color:var(--vi-ink);
+  color-scheme:light;
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.vi-inspector {
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  flex:1 1 auto;
+  container:inspector / inline-size;
+}
+.vi-inspector .vi-scroll {
+  overflow:auto;
+  min-height:0;
+  flex:1 1 auto;
+  padding:12px 6px 16px;
+  margin-inline:-6px;
+  scrollbar-width:thin;
+  scrollbar-color:#c6b7ed transparent;
+  scroll-padding:10px;
+}
+.vi-inspector *,.vi-dialog * {box-sizing:border-box;min-width:0}
+.vi-inspector h2,.vi-dialog h2 {
+  margin:0;
+  color:var(--vi-ink);
+  font:700 22px/1.3 var(--ops-font,"V5 Inter",Arial,sans-serif);
+  letter-spacing:-.03em;
+}
+.vi-inspector > h2 {padding-bottom:11px;border-bottom:1px solid var(--vi-line)}
+.vi-inspector h3,.vi-inspector h4 {
+  color:var(--vi-ink);
+  font:700 16px/1.35 var(--ops-font,"V5 Inter",Arial,sans-serif);
+  letter-spacing:-.012em;
+  margin:0;
+}
+.vi-inspector h4 {font-size:14px}
+.vi-inspector .vi-layout {margin-block:16px 9px;padding-top:11px;border-top:1px solid var(--vi-line)}
+.vi-inspector .vi-scroll :is(button,select,input),.vi-dialog :is(button,input) {
+  box-sizing:border-box;
+  display:block;
+  font:400 13px/1.35 var(--ops-font,"V5 Inter",Arial,sans-serif);
+  color:var(--vi-ink);
+  border:1px solid var(--vi-line);
+  background-color:white;
+  border-radius:var(--bl-radius-control,10px);
+  min-height:var(--bl-control,40px);
+  width:100%;
+  max-width:100%;
+  margin:0;
+  padding:7px 9px;
+  box-shadow:none;
+  text-transform:none;
+  letter-spacing:normal;
+  accent-color:var(--vi-purple);
+}
+.vi-inspector .vi-scroll select {
+  background-image:url("data:image/svg+xml,%3Csvg width='10' height='6' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23605b7d' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;
+  background-position:right 10px center;
+  padding-right:25px;
+  text-overflow:ellipsis;
+  appearance:none;
+  cursor:pointer;
+}
+.vi-inspector .vi-scroll button,.vi-dialog button {
+  display:inline-flex;
+  width:auto;
+  justify-content:center;
+  align-items:center;
+  gap:7px;
+  cursor:pointer;
+  font-weight:650;
+  padding-inline:12px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.vi-inspector .vi-scroll button:disabled,.vi-dialog button:disabled {cursor:not-allowed;opacity:.6}
+.vi-inspector .vi-scroll button:enabled:hover,.vi-dialog button:enabled:hover {border-color:var(--vi-purple);color:var(--vi-purple)}
+.vi-inspector .vi-scroll button.vi-primary,.vi-dialog button.vi-primary {background:var(--vi-strong);color:white;border-color:var(--vi-strong)}
+.vi-inspector .vi-scroll button.vi-primary:enabled:hover,.vi-dialog button.vi-primary:enabled:hover {background:#4e25c1;color:white}
+.vi-inspector .vi-scroll :is(button,select,input):focus-visible,.vi-dialog :is(button,input):focus-visible {
+  outline:2px solid var(--vi-purple);outline-offset:2px;
+}
+.vi-inspector .vi-scroll :is(label,.vi-accent),.vi-dialog label {
+  position:relative;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-items:start;
+  gap:5px;
+  font:650 12px/1.4 var(--ops-font,"V5 Inter",Arial,sans-serif);
+  color:var(--vi-muted);
+  margin:0;
+  text-transform:none;
+  letter-spacing:normal;
+}
+.vi-inspector .vi-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:start}
+.vi-inspector .vi-brand {display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:11px;align-items:center;margin-bottom:11px}
+.vi-inspector .vi-brand strong {font-size:14px}
+.vi-inspector .vi-brand > span {
+  display:grid;place-items:center;
+  border-radius:12px;background:var(--vi-soft);color:var(--vi-purple);
+  width:52px;height:52px;font-size:19px;font-weight:700;overflow:hidden;
+}
+.vi-inspector .vi-brand > span img {width:100%;height:100%;object-fit:contain}
+.vi-inspector .vi-cover {width:100%;aspect-ratio:2.54;object-fit:cover;border-radius:12px}
+.vi-inspector .vi-brand small,.vi-inspector .vi-menu small,.vi-inspector .vi-reason {
+  display:block;color:var(--vi-muted);font-size:11.5px;font-weight:400;line-height:1.45;margin:3px 0 0;
+}
+.vi-inspector .vi-reason {margin-top:7px}
+.vi-inspector .vi-presets {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-bottom:11px}
+.vi-inspector .vi-presets button {
+  flex-direction:column;
+  align-items:stretch;
+  text-align:center;
+  font-size:12px;
+  background:#faf9fd;
+  padding:10px;
+  border-radius:11px;
+  min-height:68px;
+  gap:9px;
+}
+.vi-inspector .vi-presets i {display:block;border-radius:4px;height:16px;background:#dedbe7}
+.vi-inspector .vi-presets button[data-theme=glass] i {
+  border-radius:999px;
+  background:linear-gradient(#3c19cf,#8455ff 26%,#e5d9ff 85%);
+  box-shadow:inset 0 1px 3px #2300bc55,0 2px 4px #8654e51f;
+}
+.vi-inspector .vi-presets button[data-theme=classic] i {border-radius:2px;background:#d1cfdf;border:1px solid #bcb9d2}
+.vi-inspector .vi-presets button[aria-pressed=true],.vi-inspector .vi-groups button[aria-expanded=true] {
+  color:var(--vi-purple);background:var(--vi-soft);border-color:#9f85ff;
+}
+.vi-inspector .vi-accent > button {justify-content:flex-start;font-weight:400;padding-left:10px}
+.vi-inspector .vi-accent i {display:inline-block;flex:none;width:18px;height:18px;border-radius:4px;box-shadow:inset 0 0 0 1px #17173520}
+.vi-inspector .vi-pop {
+  position:absolute;
+  inset:100% auto auto 0;
+  z-index:4;
+  display:grid;
+  gap:9px;
+  width:min(260px,calc(100cqi - 14px));
+  padding:12px;
+  border-radius:13px;
+  background:white;
+  border:1px solid var(--vi-line);
+  box-shadow:0 10px 30px #35235728;
+}
+.vi-inspector .vi-pop input[type=color] {height:60px;padding:2px;cursor:pointer}
+.vi-inspector .vi-palette {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.vi-inspector .vi-palette button {padding:0;min-height:var(--bl-control-sm,32px);width:100%}
+.vi-inspector .vi-groups {display:grid;gap:6px;margin-top:16px}
+.vi-inspector .vi-groups button.vi-group,.vi-inspector button.vi-menu {
+  display:flex;
+  align-items:center;
+  justify-content:start;
+  text-align:left;
+  width:100%;
+  min-height:41px;
+  padding-inline:10px;
+  background:#faf9fe;
+}
+.vi-inspector button.vi-group svg {flex:none;opacity:.74}
+.vi-inspector :is(.vi-group,.vi-menu) > span:last-child {margin-inline-start:auto}
+.vi-inspector .vi-options,.vi-inspector .vi-detail {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-items:start;
+  gap:12px;
+}
+.vi-inspector .vi-options {padding:9px 7px 8px;gap:8px}
+.vi-inspector .vi-scroll label.vi-range {gap:2px}
+.vi-inspector .vi-range > span {display:flex;justify-content:space-between;gap:7px}
+.vi-inspector .vi-range b {color:var(--vi-ink);font-variant-numeric:tabular-nums}
+.vi-inspector .vi-range input[type=range] {
+  appearance:none;cursor:pointer;padding:0;min-height:24px;height:24px;border:0;border-radius:0;
+  background:transparent center / 100% 5px no-repeat;
+}
+.vi-inspector .vi-range input[type=range]::-webkit-slider-thumb {
+  appearance:none;width:14px;height:14px;border:1.5px solid #7654f4;background:white;border-radius:50%;
+}
+.vi-inspector .vi-range input[type=range]::-moz-range-thumb {
+  width:13px;height:13px;border:1.5px solid #7654f4;background:white;border-radius:50%;
+}
+.vi-inspector .vi-scroll label.vi-toggle {display:flex;justify-content:space-between;align-items:center;cursor:pointer;min-height:27px}
+.vi-inspector .vi-toggle input[type=checkbox] {
+  appearance:none;
+  display:block;
+  height:18px;width:32px;min-height:0;flex:none;
+  padding:2px;
+  border:0;border-radius:20px;background:#848198;cursor:pointer;
+}
+.vi-inspector .vi-toggle input::before {content:"";display:block;border-radius:50%;width:14px;height:14px;background:white}
+.vi-inspector .vi-toggle input:checked {background:var(--vi-strong)}
+.vi-inspector .vi-toggle input:checked::before {transform:translateX(14px)}
+.vi-inspector p.vi-hint {
+  margin:0;
+  font-size:12px;
+  line-height:1.5;
+  color:#5d557e;
+  background:#f7f4ff;
+  border:1px solid #e6def6;
+  border-radius:8px;
+  padding:8px 10px;
+}
+.vi-inspector .vi-scroll button.vi-advanced {
+  color:var(--vi-purple);border:0;border-top:1px solid var(--vi-line);border-radius:0;
+  margin-top:9px;padding-inline:0;justify-content:start;width:100%;background:none;
+}
+.vi-inspector .vi-scroll button.vi-return {
+  width:100%;background:var(--vi-soft);color:var(--vi-purple);border-color:transparent;justify-content:start;
+}
+.vi-inspector .vi-detail > button {justify-self:start}
+.vi-inspector .vi-scroll button.vi-menu {background:white;min-height:66px}
+.vi-inspector .vi-device {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#f1eef9;border-radius:9px;padding:3px}
+.vi-inspector .vi-device button {font-size:12px;background:none;border:0;padding:4px}
+.vi-inspector .vi-device button[aria-pressed=true] {background:white;color:var(--vi-purple)}
+.vi-inspector [role=alert],.vi-dialog [role=alert] {color:#a11940}
+.vi-dialog {
+  width:min(600px,calc(100% - 28px));max-width:100%;max-height:90dvh;
+  border:1px solid var(--vi-line);border-radius:16px;
+  padding:24px;margin:auto;background:white;box-shadow:0 10px 28px #21133b33;
+}
+.vi-dialog::backdrop {background:#19132e73}
+.vi-dialog form {display:grid;gap:14px;padding:0;margin:0}
+.vi-dialog p {margin:0;font:400 14px/1.5 var(--ops-font,"V5 Inter",Arial,sans-serif);color:var(--vi-muted)}
+.vi-dialog form > div {display:flex;gap:10px;justify-content:end;flex-wrap:wrap;margin-top:14px}
+.vi-dialog button {padding-inline:20px;min-height:40px}
+.vi-dialog.vi-logo > p {margin-top:10px}
+.vi-dialog .vi-logo-grid {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));
+  gap:10px;margin:16px 0;max-height:49dvh;overflow:auto;padding:4px;
+}
+.vi-dialog .vi-logo-grid :is(button,a) {
+  display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;
+  width:100%;min-height:96px;max-width:100%;border-radius:10px;padding:10px;
+  background:#faf9fe;border:1px solid var(--vi-line);color:var(--vi-ink);
+  font-size:12px;font-weight:650;text-align:center;text-decoration:none;
+}
+.vi-dialog .vi-logo-grid button[aria-pressed=true] {border-color:var(--vi-purple);background:var(--vi-soft)}
+.vi-dialog .vi-logo-grid img {height:48px;max-width:100%;object-fit:contain}
+.vi-dialog .vi-logo-grid a > span:first-child {font-size:24px;color:var(--vi-purple)}
+.vi-dialog .vi-logo-grid .vi-new {font-size:11px;color:var(--vi-muted);font-weight:400}
+.vi-dialog .vi-logo-actions {display:flex;gap:8px;flex-wrap:wrap;justify-content:end;margin-top:20px}
+.vi-dialog .vi-logo-actions button {padding-inline:10px}
+@container inspector (max-width:300px) {
+  .vi-inspector .vi-options .vi-grid,.vi-inspector .vi-detail .vi-grid {grid-template-columns:minmax(0,1fr)}
+}
+@container inspector (max-width:270px) {
+  .vi-inspector .vi-grid {grid-template-columns:minmax(0,1fr)}
+  .vi-inspector .vi-pop {position:static;width:100%;box-shadow:none}
+  .vi-inspector .vi-palette {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .vi-inspector .vi-brand {grid-template-columns:44px minmax(0,1fr)}
+  .vi-inspector .vi-brand > button {grid-column:1/-1}
+  .vi-inspector .vi-brand > span {width:44px;height:44px}
+  .vi-inspector .vi-presets button {font-size:11px;padding:6px}
+}
+@container inspector (max-width:225px) {
+  .vi-inspector :is(.vi-presets,.vi-device) {grid-template-columns:minmax(0,1fr)}
+  .vi-inspector .vi-presets button {flex-direction:row;align-items:center;min-height:44px}
+  .vi-inspector .vi-presets i {flex:1}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .vi-inspector .vi-toggle input::before {transition:transform var(--bl-fast,150ms) var(--bl-ease,ease-out)}
+}
+@media (pointer:coarse) {
+  .vi-inspector .vi-palette {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .vi-inspector .vi-scroll :is(button,select,input[type=text]),.vi-dialog :is(input,button) {min-height:44px}
+  .vi-inspector .vi-scroll label.vi-toggle {min-height:44px}
+  .vi-inspector .vi-range input[type=range] {height:34px}
+}
+@media (forced-colors:active) {
+  .vi-inspector .vi-toggle input[type=checkbox],.vi-inspector .vi-scroll select,.vi-inspector .vi-range input[type=range] {appearance:auto}
+  .vi-inspector .vi-toggle input::before {display:none}
+  .vi-inspector button[aria-pressed=true] {outline:2px solid Highlight}
+}

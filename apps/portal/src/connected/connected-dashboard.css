@@ -1,0 +1,167 @@
+/* Connected owner Dashboard.
+   The page is drawn by pages/DashboardView.tsx with the shared kit
+   (pages/platform/kit.css). This file adds only the parts the connected page
+   needs that the kit does not style yet. Everything is scoped to the connected
+   wrapper, so the demo page is not affected. */
+
+/* ---------- Refresh and Retry: the kit button on a <button> ----------
+   kit.css styles .kit-btn for links. On a <button> it ties with the theme's
+   generic button rule, and stylesheet order would decide the box. */
+.connected-dashboard button.kit-btn {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid #e3e5f2;
+  border-radius: 11px;
+  line-height: inherit;
+}
+.connected-dashboard button.kit-btn:hover:not([aria-disabled="true"]) {
+  filter: none;
+  border-color: #d5d0f7;
+}
+/* Refresh dashboard while Home reads: never disabled, so it keeps the keyboard focus; it only looks unavailable. */
+.connected-dashboard button.kit-btn[aria-disabled="true"],
+.connected-dashboard button.kit-btn[aria-disabled="true"]:hover,
+.connected-dashboard button.kit-btn[aria-disabled="true"]:active {
+  cursor: not-allowed;
+  /* Dimmed by colour, not opacity: opacity would fade the focus ring below 3:1 while the button keeps the focus. */
+  color: #5f6389;
+  background: #f4f4f9;
+  transform: none;
+  filter: none;
+  border-color: #e3e5f2;
+  box-shadow: 0 1px 2px rgb(27 23 71/6%);
+}
+
+/* Scheduled bookings card while its counts are read or cannot be verified. */
+.connected-dashboard .dash-period-message {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #4a4d78;
+}
+
+/* ---------- Loading and failure notice ---------- */
+.connected-dashboard .dash-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.connected-dashboard .dash-notice[role="status"] {
+  border: 1px solid #e3e5f2;
+  background: #fff;
+  color: #4a4d78;
+}
+.connected-dashboard .dash-notice[role="alert"] {
+  border: 1px solid #ffd7c6;
+  background: #fff1ea;
+  color: #8a2d12;
+}
+.connected-dashboard .dash-notice p {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+}
+
+/* ---------- Stat cards ----------
+   The scope hints here run to several lines. Keep each card's content together
+   at the top instead of letting the shorter cards spread theirs out to match. */
+.connected-dashboard .kit-stat { align-content: start }
+
+/* Stat values that are a sentence, not an amount. */
+.connected-dashboard .dash-stat-text {
+  display: block;
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: -.015em;
+  line-height: 1.3;
+}
+
+/* ---------- Upcoming rows as links ----------
+   The link carries .dash-row, so it keeps the kit row box and hover. */
+.connected-dashboard .dash-row-item { min-width: 0 }
+.connected-dashboard a.dash-row-link {
+  color: inherit;
+  text-decoration: none;
+}
+.connected-dashboard a.dash-row-link:focus-visible {
+  background: #faf9ff;
+  border-color: #eeecfb;
+  outline-offset: 0;
+}
+/* The kit cuts the "reference · service · time" line with an ellipsis. On a real
+   booking that hides the time, so here the line wraps instead. */
+.connected-dashboard .dash-row-link .dash-row-main small {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+@media (max-width: 640px) {
+  /* Narrow screens: state and total move under the text instead of squeezing it.
+     48px is the avatar (36px) plus the row gap (12px). */
+  .connected-dashboard a.dash-row-link { flex-wrap: wrap; row-gap: 6px }
+  .connected-dashboard .dash-row-link .dash-row-main { flex: 1 1 calc(100% - 48px) }
+  .connected-dashboard .dash-row-link .dash-row-right { margin-left: 48px }
+}
+
+/* ---------- Scheduled bookings card ---------- */
+.connected-dashboard .dash-periods { margin-top: 16px }
+.connected-dashboard .dash-period-scroll { overflow-x: auto }
+.connected-dashboard .dash-period-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: #1b1747;
+  font-variant-numeric: tabular-nums;
+}
+.connected-dashboard .dash-period-table caption {
+  caption-side: bottom;
+  padding-top: 12px;
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #5f6389;
+}
+.connected-dashboard .dash-period-table :is(th, td) {
+  padding: 10px 12px;
+  border-bottom: 1px solid #eef0f8;
+  text-align: right;
+  white-space: nowrap;
+}
+.connected-dashboard .dash-period-table :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.connected-dashboard .dash-period-table :is(th, td):last-child { padding-right: 0 }
+.connected-dashboard .dash-period-table thead th {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #5f6389;
+}
+.connected-dashboard .dash-period-table tbody th { font-weight: 600 }
+.connected-dashboard .dash-period-table tbody td { font-weight: 700 }
+.connected-dashboard .dash-period-table tbody tr:last-child :is(th, td) { border-bottom: 0 }
+
+@media (max-width: 560px) {
+  .connected-dashboard .dash-notice { padding: 12px 14px }
+  /* Four columns have to fit a phone: quieter headers, tighter cells. */
+  .connected-dashboard .dash-period-table :is(th, td) { padding: 9px 5px }
+  .connected-dashboard .dash-period-table thead th {
+    font-size: 11px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+}
+@media (max-width: 360px) {
+  .connected-dashboard .dash-period-table { font-size: 12.5px }
+  .connected-dashboard .dash-period-table :is(th, td) { padding: 8px 2px }
+  .connected-dashboard .dash-period-table thead th { font-size: 10.5px }
+}

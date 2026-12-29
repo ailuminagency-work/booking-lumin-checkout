@@ -8,10 +8,14 @@ import {
 } from "@lumin/contracts";
 import { getService, TENANT_ID } from "../config/demoTenant";
 import { bookingEngine, confirmBookingAfterPayment, paymentProvider } from "../engines";
+import { checkoutSlotDayIsFull, releaseCheckoutDayBooking, rememberCheckoutDayBooking } from "../lib/dailyAvailability";
 import { hasConfiguration } from "../state/validation";
 import { useCheckout } from "../state/checkout";
 import { display } from "../lib/i18n";
 import { workflowView } from "../lib/workflow";
+import { showcaseFor } from "../config/serviceShowcase";
+import { CreditCardIcon, ShieldIcon } from "../components/Icons";
+import { PriceLineList } from "../components/PriceLineList";
 
 const AVAILABILITY_CODES = new Set([
   "SLOT_UNAVAILABLE",
@@ -68,6 +72,19 @@ export function Payment() {
     intentId: string;
   } | null> => {
     if (!state.selection || !state.slot || !state.customer) return null;
+    const resumingOwnBooking =
+      state.booking?.state === "pending_payment" &&
+      state.booking.slotStart === state.slot.start &&
+      state.booking.selection.serviceId === service?.id;
+    if (service && !resumingOwnBooking && checkoutSlotDayIsFull(service, state.slot.start)) {
+      dispatch({
+        type: "RETURN_TO",
+        step: "slot",
+        message: "This service is fully booked for that day.",
+        clearSlot: true,
+      });
+      return null;
+    }
     // Charge the EFFECTIVE selection (base + workflow pricing effects) so the
     // amount booked matches the amount shown in Summary. Same object for a
     // service with no flow — the engine remains the pricing authority.
@@ -83,8 +100,12 @@ export function Payment() {
       ...(state.address ? { address: state.address } : {}),
     };
     const booking = await bookingEngine.createBooking(request);
+    if (service && (booking.state === "pending_payment" || booking.state === "confirmed" || booking.state === "completed")) {
+      rememberCheckoutDayBooking(service, booking, { replacement: resumingOwnBooking });
+    }
     dispatch({ type: "BOOKING_CREATED", booking });
     if (booking.state === "failed") {
+      if (service) releaseCheckoutDayBooking(service, booking);
       dispatch({
         type: "PAYMENT_FAILED",
         message: "The payment provider is unavailable right now. Please try again later.",
@@ -101,7 +122,7 @@ export function Payment() {
     }
     dispatch({ type: "SET_INTENT", intentId });
     return { booking, intentId };
-  }, [dispatch, service, state.address, state.customer, state.idempotencyKey, state.selection, state.slot]);
+  }, [dispatch, service, state.address, state.booking, state.customer, state.idempotencyKey, state.selection, state.slot]);
 
   /** A live pending booking with a still-completable engine intent, or a fresh one. */
   const ensureUsable = useCallback(async (): Promise<{
@@ -151,6 +172,14 @@ export function Payment() {
         intent = await Promise.resolve(paymentProvider.completePayment(intent.intentId, outcome));
       }
 
+      if (intent.state === "succeeded") {
+        // A later declined click must not undo a payment the provider already
+        // accepted. Confirmation still verifies the intent with the engine.
+        const confirmed = await confirmBookingAfterPayment(intent.intentId);
+        dispatch({ type: "PAYMENT_SUCCEEDED", booking: confirmed });
+        return;
+      }
+
       if (outcome === "failed" || intent.state === "failed") {
         // Verify-and-fail: this drives the engine booking to terminal `failed`,
         // so the next attempt supersedes it under the same key. NEVER confirm.
@@ -159,9 +188,19 @@ export function Payment() {
         } catch {
           // Expected: confirmFromPayment throws PAYMENT_FAILED for a failed intent.
         }
+        const settledBooking = bookingEngine.getBooking(usable.booking.id) ?? usable.booking;
+        if (settledBooking.state === "confirmed" || settledBooking.state === "completed") {
+          dispatch({ type: "PAYMENT_SUCCEEDED", booking: settledBooking });
+          return;
+        }
+        // Release the day only when the booking actually failed. A pending
+        // booking still holds the place, so another checkout must stay blocked.
+        if (service && settledBooking.state === "failed") {
+          releaseCheckoutDayBooking(service, settledBooking);
+        }
         dispatch({
           type: "BOOKING_CREATED",
-          booking: bookingEngine.getBooking(usable.booking.id) ?? usable.booking,
+          booking: settledBooking,
         });
         dispatch({
           type: "PAYMENT_FAILED",
@@ -196,50 +235,85 @@ export function Payment() {
     );
   }
 
+  const showcase = showcaseFor(service?.id);
+
   return (
     <section aria-labelledby="payment-heading">
+      <p className="eyebrow">Secure checkout</p>
       <h2 id="payment-heading">Payment</h2>
-      {booking && (
+      {booking?.state === "pending_payment" && state.paymentStatus !== "failed" && (
         <p className="muted">
           Booking <strong>{booking.reference}</strong> is reserved — complete payment to confirm it.
         </p>
       )}
+      {booking?.state === "failed" && (
+        <p className="muted" role="status">
+          This time is no longer reserved. Retrying checks availability again. If successful, you’ll get a new booking reference.
+        </p>
+      )}
 
       {!booking && state.paymentStatus === "working" ? (
-        <div aria-hidden="true">
-          <div className="skeleton card-skeleton" />
+        <div>
+          <p role="status" className="muted">Preparing your payment…</p>
+          <div className="skeleton card-skeleton" aria-hidden="true" />
         </div>
       ) : booking ? (
-        <div className="mock-card">
-          <p className="mock-card-brand">Mock payment provider</p>
-          <p className="mock-card-number" aria-hidden="true">
-            •••• •••• •••• 4242
-          </p>
-          <p className="muted">This is a simulated payment — no real charge occurs.</p>
-          <div className="mock-card-actions">
-            <button
-              type="button"
-              className="btn primary"
-              disabled={!ready || working}
-              onClick={() => void pay("succeeded")}
-            >
-              Pay {chargeAmount ? display.money(chargeAmount) : ""}
-            </button>
-            <button
-              type="button"
-              className="btn secondary"
-              disabled={!ready || working}
-              onClick={() => void pay("failed")}
-            >
-              Simulate failure
-            </button>
+        <>
+          <div className="step-layout">
+            <div>
+              <div className="payment-method" role="group" aria-labelledby="payment-method-heading">
+                <div className="section-head">
+                  <h3 id="payment-method-heading"><CreditCardIcon /> Payment method</h3>
+                  <span className="pay-badge"><ShieldIcon size={12} /> Simulated</span>
+                </div>
+                <p>Mock payment provider — this is a simulated payment, no real charge occurs.</p>
+                <p className="muted">No card details are collected or stored.</p>
+              </div>
+              <div className="honest-note" role="note">
+                <strong>Policies and agreements.</strong> This demo has no published terms or
+                cancellation policy to accept. Payment does not record policy acceptance.
+              </div>
+              <div className="pay-actions">
+                <button type="button" className="btn secondary" disabled={!ready || working} onClick={() => void pay("failed")}>
+                  Simulate failure
+                </button>
+              </div>
+              {working && <p role="status" className="muted">Processing…</p>}
+            </div>
+            <aside className="step-aside pay-summary" aria-labelledby="payment-summary-heading">
+              <h3 id="payment-summary-heading">Reservation summary</h3>
+            <div className="pay-summary-head">
+              {showcase && <img src={showcase.image} alt="" />}
+              <div className="pay-summary-title">
+                <strong>{service?.name}</strong>
+                {state.slot && <span className="muted">{display.dateTime(state.slot.start)}</span>}
+                {state.customer && <span className="muted">{state.customer.name}</span>}
+              </div>
+            </div>
+            {booking.pricing.lines.length > 0 && <PriceLineList lines={booking.pricing.lines} />}
+            <dl className="price-totals">
+              <div className="price-total-row">
+                <dt>Subtotal</dt>
+                <dd>{display.money(booking.pricing.subtotal)}</dd>
+              </div>
+              <div className="price-total-row">
+                <dt>Tax</dt>
+                <dd>{display.money(booking.pricing.tax)}</dd>
+              </div>
+              {booking.pricing.deposit.amount > 0 && (
+                <div className="price-total-row">
+                  <dt>Deposit</dt>
+                  <dd>{display.money(booking.pricing.deposit)}</dd>
+                </div>
+              )}
+              <div className="price-total-row grand">
+                <dt>Total</dt>
+                <dd>{chargeAmount ? display.money(chargeAmount) : ""}</dd>
+              </div>
+            </dl>
+            </aside>
           </div>
-          {working && (
-            <p role="status" className="muted">
-              Processing…
-            </p>
-          )}
-        </div>
+        </>
       ) : null}
 
       {state.paymentStatus === "failed" && (!booking || !state.intentId) && (
@@ -257,6 +331,16 @@ export function Payment() {
         >
           Back
         </button>
+        {booking && (
+          <button
+            type="button"
+            className="btn primary"
+            disabled={!ready || working}
+            onClick={() => void pay("succeeded")}
+          >
+            Pay {chargeAmount ? display.money(chargeAmount) : ""}
+          </button>
+        )}
       </div>
     </section>
   );

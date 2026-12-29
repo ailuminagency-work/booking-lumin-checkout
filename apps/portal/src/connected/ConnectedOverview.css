@@ -1,0 +1,76 @@
+.owner-home {
+  display:grid;
+  gap:16px;
+  min-width:0;
+}
+.owner-home-header,.owner-home-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.owner-home-header { justify-content:space-between; margin-bottom:6px }
+.owner-home-header h1,.owner-home h2,.owner-home h3 { margin:0 }
+.owner-home :is(.owner-home-primary,.owner-home-refresh,.owner-home-next-action) {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  min-height:40px; padding:8px 17px; border:1px solid var(--ops-line); border-radius:var(--ops-pill);
+  font-size:13px; line-height:1.35; font-weight:600; text-decoration:none;
+}
+.owner-home .owner-home-primary { background:var(--ops-accent); color:var(--ops-on-accent); border-color:transparent }
+.owner-home .owner-home-refresh,.owner-home .owner-home-next-action { background:var(--ops-panel); color:var(--ops-text) }
+.owner-home :is(.owner-home-primary,.owner-home-refresh,.owner-home-next-action):hover:not(:disabled) { filter:brightness(.92) }
+.owner-home-snapshot,.owner-home-record-summary,.owner-home-columns { display:grid; gap:12px; min-width:0 }
+.owner-home-snapshot { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+.owner-home .owner-home-record-summary { grid-template-columns:repeat(2,minmax(0,1fr)); margin:0 }
+.owner-home-next,.owner-home-record-summary section {
+  border:1px solid var(--ops-line); border-radius:var(--ops-radius); background:var(--ops-panel);
+  min-width:0; padding:clamp(16px,2vw,28px);
+}
+.owner-home-next { display:grid; grid-template-columns:32px minmax(0,1fr); align-content:start; gap:12px }
+.owner-home-next-icon,.owner-home-tool-icon { display:grid; place-items:center; flex:none; width:32px; height:32px;
+  border-radius:50%; background:var(--ops-panel-raised); border:1px solid var(--ops-line); color:var(--ops-accent) }
+.owner-home .owner-home-next h2,.owner-home .owner-home-record-summary h2 { font-size:14px; line-height:1.4; font-weight:500; letter-spacing:0; color:var(--ops-muted) }
+.owner-home-record-summary section { display:flex; flex-direction:column }
+.owner-home-proportion { margin-top:auto; padding-top:18px; display:grid; gap:6px; color:var(--ops-text); font-size:12px }
+.owner-home-proportion progress { appearance:none; width:100%; height:6px; border:0; border-radius:8px; overflow:hidden; accent-color:var(--ops-accent); background:var(--ops-line) }
+.owner-home-proportion progress::-webkit-progress-bar { background:var(--ops-line) }
+.owner-home-proportion progress::-webkit-progress-value { background:var(--ops-accent); border-radius:8px }
+.owner-home-proportion progress::-moz-progress-bar { background:var(--ops-accent); border-radius:8px }
+.owner-home-next .owner-home-reference,.owner-home-record-summary strong {
+  display:block; margin:6px 0; font-weight:450; font-size:clamp(28px,3vw,46px); letter-spacing:-.055em; line-height:1.16; overflow-wrap:anywhere }
+.owner-home-next p { margin:6px 0 0 }
+.owner-home-next time,.owner-home-next .owner-home-next-scope,.owner-home-record-summary p {
+  color:var(--ops-muted); font-size:12px; line-height:1.45; margin:5px 0 0 }
+.owner-home-next .owner-home-next-action { grid-column:2; justify-self:start; min-height:34px; font-size:12px }
+.owner-home-columns {
+  align-items:stretch; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:8px;
+  padding:8px; border-radius:calc(var(--ops-radius) + 5px); background:var(--ops-paper);
+}
+.owner-home-card { border-radius:var(--ops-radius); min-width:0; padding:clamp(14px,1.8vw,26px); color:var(--ops-ink) }
+.owner-home-card h2 { font-size:clamp(19px,2vw,26px) }
+.owner-home-muted,.owner-home-empty p { color:var(--ops-soft-ink) }
+.owner-home-empty h3 { margin:16px 0 4px }
+.owner-home-booking-list,.owner-home-tools ul { margin:14px 0 0; padding:0; list-style:none }
+.owner-home-booking-list li+li { border-top:1px solid var(--ops-paper-line) }
+.owner-home-booking-link,.owner-home-tools li>a {
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:10px;
+  min-height:54px; padding:8px 2px; text-decoration:none; color:inherit;
+}
+.owner-home-booking-meta,.owner-home-tools a>span { min-width:0; overflow-wrap:anywhere }
+.owner-home-booking-meta strong,.owner-home-booking-meta time,.owner-home-tools a small { display:block }
+.owner-home-booking-meta time { font-size:12px; color:var(--ops-soft-ink) }
+.owner-home-state { border-radius:var(--ops-pill); padding:3px 9px; font-size:11px; font-weight:650; background:#e8e9e6; color:#414840 }
+.owner-home-state-confirmed,.owner-home-state-completed { background:#ddefce; color:#2e5227 }
+.owner-home-state-draft,.owner-home-state-pending_payment { background:#faebbc; color:#704a0a }
+.owner-home-state-failed { background:#fbe1dd; color:#863327 }
+.owner-home-tools { color:var(--ops-text); background:var(--ops-panel); }
+.owner-home-tools li+li { border-top:1px solid var(--ops-line) }
+.owner-home-tools li>a { grid-template-columns:34px minmax(0,1fr) auto; gap:12px; min-height:62px }
+.owner-home-tools a small { font-size:12px; color:var(--ops-muted) }
+.owner-home-tools .owner-home-row-arrow { color:var(--ops-accent) }
+.owner-home-booking-link:hover strong,.owner-home-tools li>a:hover strong { text-decoration:underline; text-underline-offset:3px }
+@media(max-width:800px) {
+  .owner-home-snapshot,.owner-home-columns { grid-template-columns:minmax(0,1fr) }
+}
+@media(max-width:450px) {
+  .owner-home-header { align-items:flex-start }
+  .owner-home-record-summary { gap:8px }
+  .owner-home-booking-link { grid-template-columns:minmax(0,1fr) auto }
+  .owner-home-booking-link .owner-home-row-arrow { display:none }
+  .owner-home-next { grid-template-columns:28px minmax(0,1fr); gap:10px }
+}

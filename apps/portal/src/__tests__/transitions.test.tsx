@@ -48,11 +48,18 @@ describe("BookingDrawer transition buttons", () => {
     expect(targets).not.toContain("failed");
   });
 
-  it("clicking a transition updates the store, appends history, and re-renders", () => {
+  it("asks for confirmation, then updates the store, appends history, and re-renders", () => {
     const { container, store, booking } = renderDrawerForState("confirmed");
     const historyBefore = getBookingHistory(demoContext, booking.id, store).length;
 
     fireEvent.click(screen.getByRole("button", { name: /mark completed/i }));
+
+    // Nothing changes until the action is confirmed.
+    expect(booking.state).toBe("confirmed");
+    expect(getBookingHistory(demoContext, booking.id, store)).toHaveLength(historyBefore);
+    expect(screen.getByRole("alert")).toHaveTextContent(/as completed/i);
+
+    fireEvent.click(screen.getByRole("button", { name: /yes, mark completed/i }));
 
     expect(booking.state).toBe("completed");
     const history = getBookingHistory(demoContext, booking.id, store);
@@ -64,6 +71,18 @@ describe("BookingDrawer transition buttons", () => {
       el.getAttribute("data-transition-to"),
     );
     expect(targets).toEqual([]);
+  });
+
+  it("keeps the booking unchanged when the confirmation is dismissed", () => {
+    const { store, booking } = renderDrawerForState("confirmed");
+    const historyBefore = getBookingHistory(demoContext, booking.id, store).length;
+
+    fireEvent.click(screen.getByRole("button", { name: /mark cancelled/i }));
+    fireEvent.click(screen.getByRole("button", { name: /keep as is/i }));
+
+    expect(booking.state).toBe("confirmed");
+    expect(getBookingHistory(demoContext, booking.id, store)).toHaveLength(historyBefore);
+    expect(screen.getByRole("button", { name: /mark cancelled/i })).toBeInTheDocument();
   });
 });
 

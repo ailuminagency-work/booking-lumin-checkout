@@ -6,4 +6,12 @@ import { afterEach } from "vitest";
 // vitest without `globals: true` does not, so register it explicitly.
 afterEach(() => {
   cleanup();
+  localStorage.removeItem("lumin.demo.embed-catalog.v1");
+  localStorage.removeItem("lumin.demo.embed-bookings.v1");
+  localStorage.removeItem("lumin.demo.embed-latest.v1");
+  document.cookie = "booking-lumin-demo-embed-meta=; Path=/; Max-Age=0";
+  document.cookie = "booking-lumin-demo-daily-availability=; Path=/; Max-Age=0";
+  for (let index = 0; index < 40; index += 1) {
+    document.cookie = `booking-lumin-demo-embed-${index}=; Path=/; Max-Age=0`;
+  }
 });

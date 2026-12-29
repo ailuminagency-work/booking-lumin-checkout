@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import {randomBytes,randomUUID} from 'node:crypto';
+import type {Pool} from 'pg';
+import {deriveCodeChallenge} from '@lumin/integrations';
+import type {ProviderKey,ProviderSettingsRequest,ProviderSettingsState} from '@lumin/contracts';
+import {createProviderSettingsApi,createTestProviderSimulator} from './provider-settings';
+import {createOwnerPaymentConnectionsReader} from './owner-payment-connections';
+
+// Run through scripts/wave1-postgres.mjs only. Never accept external URLs.
+export async function testProviderSettings(pool:Pool){
+  const target=(await pool.query('select current_database() as db,host(inet_server_addr()) as host')).rows[0];
+  assert.match(target.db,/^lumin_phase_a_/);
+  assert.equal(target.host,'127.0.0.1');
+  const owner=randomUUID(),second=randomUUID(),staff=randomUUID(),foreign=randomUUID();
+  const tenant=randomUUID(),other=randomUUID();
+  await pool.query("insert into auth.users(id,email) select id,id||'@example.test' from unnest($1::uuid[]) t(id)",[[owner,second,staff,foreign]]);
+  await pool.query("insert into public.tenants(id,name,slug,timezone,currency) values ($1,'Synthetic provider','provider-owner','UTC','USD'),($2,'Other','provider-foreign','UTC','USD')",[tenant,other]);
+  await pool.query("insert into public.tenant_members(tenant_id,user_id,role) values ($1,$3,'BUSINESS_OWNER'),($1,$4,'BUSINESS_OWNER'),($1,$5,'BUSINESS_STAFF'),($2,$6,'BUSINESS_OWNER')",[tenant,other,owner,second,staff,foreign]);
+  const simulator=createTestProviderSimulator(),api=createProviderSettingsApi(pool,simulator);
+  const payments=createOwnerPaymentConnectionsReader(pool);
+  // Independent 0093 mock connection with no simulator state remains visible.
+  await pool.query("select public.begin_payment_connection($1,$2,'staging_mock','legacy-provider-key','legacy-provider-handoff',now()+interval '5 minutes')",[foreign,other]);
+  await pool.query("select public.record_payment_connection($1,$2,'legacy-provider-handoff','acct_mock_1234567890abcdef12345678',true,true,true,null,now())",[foreign,other]);
+  assert.equal((await payments(foreign,other)).connections[0]?.health,'chargeable');
+  const read=()=>api.read(owner,tenant);
+  const item=(s:ProviderSettingsState,p:ProviderKey)=>s.connections.find(x=>x.provider===p)!;
+  const write=(req:ProviderSettingsRequest)=>api.write(owner,tenant,req);
+  const begin=async(provider:ProviderKey)=>{
+    const verifier=randomBytes(32).toString('base64url'),challenge=deriveCodeChallenge(verifier);
+    const before=item(await read(),provider);
+    const pending=await write({provider,revision:before.revision,action:'begin',challenge});
+    assert.equal(item(pending,provider).status,'AUTHORIZING');
+    const checked=await read();
+    assert.equal(checked.intent,null);
+    assert.deepEqual(checked.connections,pending.connections);
+    assert.ok(pending.intent);
+    return {provider,revision:before.revision+1,action:'callback',state:pending.intent.state,
+      verifier,decision:'approve'} as const;
+  };
+  const change=async(provider:ProviderKey,action:'refresh'|'disconnect')=>
+    item(await write({provider,action,revision:item(await read(),provider).revision}),provider);
+  const fresh=await read();
+  assert.ok(fresh.connections.every(c=>c.status==='NOT_CONNECTED'&&c.revision===0));
+  for(const user of [foreign,staff]){
+    await assert.rejects(api.read(user,tenant),/FORBIDDEN/);
+    await assert.rejects(api.write(user,tenant,{action:'begin',provider:'payment',revision:0,challenge:'B'.repeat(43)}),/FORBIDDEN/);
+  }
+  const denied=await begin('payment');
+  await assert.rejects(api.write(second,tenant,denied),/FORBIDDEN/);
+  await assert.rejects(api.write(owner,other,denied),/FORBIDDEN/);
+  await assert.rejects(write({...denied,state:'Z'.repeat(43)}),/FORBIDDEN/);
+  await assert.rejects(write({...denied,verifier:'X'.repeat(64)}),/FORBIDDEN/);
+  assert.equal(item(await write({...denied,decision:'deny'}),'payment').status,'NOT_CONNECTED');
+  await assert.rejects(write(denied),/CONFLICT/);
+  const closed=await begin('calendar');
+  assert.equal(item(await write({...closed,decision:'close'}),'calendar').status,'NOT_CONNECTED');
+  const expired=await begin('calendar');
+  await pool.query("update lumin.test_provider_settings set expires_at=now()-interval '1 second' where tenant_id=$1 and provider='calendar'",[tenant]);
+  assert.equal(item(await read(),'calendar').status,'EXPIRED');
+  await assert.rejects(write(expired),/FORBIDDEN/);
+
+  simulator.arm(tenant,'payment','wrong_account');
+  assert.equal(item(await write(await begin('payment')),'payment').status,'ACTION_REQUIRED');
+  const payment=async()=>(await pool.query("select account_id,status,charges_enabled,payouts_enabled from public.payment_connections where tenant_id=$1 and provider='staging_mock'",[tenant])).rows[0];
+  assert.equal((await payment()).account_id,null);
+  const pay=await begin('payment');
+  const races=await Promise.allSettled([write(pay),write(pay)]);
+  const winner=races.find(r=>r.status==='fulfilled');
+  if(!winner)throw (races[0] as PromiseRejectedResult).reason;
+  assert.equal(races.filter(r=>r.status==='fulfilled').length,1);
+  assert.ok(races.some(r=>r.status==='rejected'&&r.reason.code==='CONFLICT'));
+  assert.deepEqual(winner.value,await createProviderSettingsApi(pool).read(owner,tenant));
+  assert.equal(item(winner.value,'payment').status,'CONNECTED');
+  const first=await payment();
+  assert.ok(first.charges_enabled&&first.payouts_enabled&&first.account_id);
+  assert.ok(!JSON.stringify(winner.value).includes(first.account_id));
+  assert.equal((await payments(staff,tenant)).connections[0]?.health,'chargeable');
+  await assert.rejects(payments(foreign,tenant),/FORBIDDEN/);
+  await pool.query("update public.payment_connections set onboarding_complete=false where tenant_id=$1",[tenant]);
+  assert.equal(item(await read(),'payment').status,'ACTION_REQUIRED');
+  await assert.rejects(payments(owner,tenant),/CONFLICT/);
+  assert.equal(item(await write(await begin('payment')),'payment').status,'CONNECTED');
+  await pool.query("update public.payment_connections set last_check_at=null where tenant_id=$1",[tenant]);
+  assert.equal(item(await read(),'payment').status,'UNKNOWN');
+  await assert.rejects(payments(owner,tenant),/CONFLICT/);
+  assert.equal((await change('payment','refresh')).status,'CONNECTED');
+  simulator.arm(tenant,'payment','degraded');
+  assert.equal((await change('payment','refresh')).status,'DEGRADED');
+  assert.equal((await payment()).payouts_enabled,false);
+  simulator.arm(tenant,'payment','revoked');
+  assert.equal((await change('payment','refresh')).status,'ACTION_REQUIRED');
+  assert.equal((await payment()).status,'revoked');
+  await assert.rejects(change('payment','refresh'),/CONFLICT/);
+  assert.equal(item(await write({...await begin('payment'),decision:'close'}),'payment').status,'ACTION_REQUIRED');
+  assert.equal(item(await write(await begin('payment')),'payment').status,'CONNECTED');
+  assert.deepEqual(await payment(),first);
+  simulator.arm(tenant,'payment','malformed');
+  assert.equal((await change('payment','refresh')).status,'UNKNOWN');
+  assert.deepEqual(await payment(),first);
+  await assert.rejects(payments(owner,tenant),/CONFLICT/);
+  await assert.rejects(payments(staff,tenant),/CONFLICT/);
+  assert.equal((await payments(foreign,other)).connections[0]?.health,'chargeable');
+  assert.equal((await change('payment','refresh')).status,'CONNECTED');
+  assert.equal((await payments(owner,tenant)).connections[0]?.health,'chargeable');
+  assert.equal((await change('payment','disconnect')).status,'DISCONNECTED');
+  assert.equal((await payment()).status,'revoked');
+  await assert.rejects(change('payment','refresh'),/CONFLICT/);
+  simulator.arm(tenant,'payment','malformed');
+  assert.equal(item(await write(await begin('payment')),'payment').status,'ACTION_REQUIRED');
+  await assert.rejects(change('payment','refresh'),/CONFLICT/);
+  assert.equal((await payment()).status,'revoked');
+
+  for(const provider of ['calendar','email','sms'] as const){
+    const old=await begin(provider),newer=await begin(provider);
+    await assert.rejects(write(old),/CONFLICT/);
+    assert.equal(item(await write(newer),provider).status,'CONNECTED');
+    const table=provider==='calendar'?'calendar_connections':'notification_connections';
+    const stored=async()=>(await pool.query('select status,config from public.'+table+' where tenant_id=$1 and provider=$2',[tenant,'staging_mock_'+provider])).rows[0];
+    const record=await stored();
+    assert.equal(record.status,'connected');
+    assert.ok(record.config.reference);
+    await pool.query('update public.'+table+' set last_check_at=null where tenant_id=$1 and provider=$2',[tenant,'staging_mock_'+provider]);
+    assert.equal(item(await read(),provider).status,'UNKNOWN');
+    assert.equal((await change(provider,'refresh')).status,'CONNECTED');
+    simulator.arm(tenant,provider,'timeout');
+    assert.equal((await change(provider,'refresh')).status,'UNKNOWN');
+    assert.equal((await stored()).status,'error');
+    assert.equal((await change(provider,'refresh')).status,'CONNECTED');
+    assert.deepEqual(await stored(),record);
+    simulator.arm(tenant,provider,'wrong_account');
+    assert.equal((await change(provider,'refresh')).status,'ACTION_REQUIRED');
+    assert.equal((await stored()).status,'revoked');
+    assert.equal(item(await write(await begin(provider)),provider).status,'CONNECTED');
+    assert.deepEqual(await stored(),record);
+    assert.equal((await change(provider,'disconnect')).status,'DISCONNECTED');
+    assert.equal((await stored()).status,'not_connected');
+    simulator.arm(tenant,provider,'timeout');
+    assert.equal(item(await write(await begin(provider)),provider).status,'ACTION_REQUIRED');
+    await assert.rejects(change(provider,'refresh'),/CONFLICT/);
+    assert.equal((await stored()).status,'revoked');
+    assert.equal(item(await write(await begin(provider)),provider).status,'CONNECTED');
+    assert.deepEqual(await stored(),record);
+    assert.equal((await change(provider,'disconnect')).status,'DISCONNECTED');
+  }
+  const audit=(await pool.query("select data from public.audit_events where tenant_id=$1 and data->>'mode'='TEST'",[tenant])).rows;
+  assert.equal(audit.length,(await read()).connections.reduce((n,r)=>n+r.revision,0));
+  const serialized=JSON.stringify(audit);
+  for(const secret of [denied.state,denied.verifier,pay.verifier,pay.state,first.account_id])assert.ok(!serialized.includes(secret));
+  assert.ok((await api.read(foreign,other)).connections.every(c=>c.revision===0));
+  const permissions=(await pool.query("select has_function_privilege('authenticated', 'public.test_provider_apply(uuid,uuid,text,integer,text,text,text,text,text,jsonb)','EXECUTE') as mut, has_function_privilege('authenticated','public.test_provider_context(uuid,uuid)','EXECUTE') as ctx,has_table_privilege('authenticated','lumin.test_provider_settings','SELECT') as secrets")).rows[0];
+  assert.deepEqual(permissions,{mut:false,ctx:false,secrets:false});
+  console.log('PASS disposable provider settings, ownership, PKCE, expiry, one-use callbacks, race, restart, probes, revocation, reconnection, disconnection and audit');
+}

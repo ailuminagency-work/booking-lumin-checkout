@@ -1,0 +1,63 @@
+{
+  "status": "PASS",
+  "scope": "Built Portal and Checkout, intercepted local-only origins, synthetic login, real HTTP, Waves 1–5 configuration and disposable PostgreSQL",
+  "portalSha256": "76c64bc13655834f9bdf4d947ca7b4f035cc544377b3e5166a7cf52c9f2a2234",
+  "checkoutSha256": "c391301352010be439d2ec921f6c0f943b3513af3be8d9261ef56509745e9e83",
+  "checks": [
+    "Detailing · Website proposal reviewed and edited before saving",
+    "Owner · Responsive preview and all 19 examples stay separate from operational writes",
+    "detailing · Portal save, reload, exact install snippet on separate site, CSS isolation, conditional fields and verified health",
+    "Owner-only writes, style-only fields and exact origin required on installed websites",
+    "Stale save rejected, acknowledged writer replayed once and authoritative revision restored",
+    "Failed read and mismatched business reply lock the editor and suppress installation code until recovery",
+    "A new website token requires review. Blocked and lost writes reconcile. Same URL reloads the new style after outage without changing journey, catalog or hours",
+    "Fresh sign-in preserves style. Version drift blocks the old installation and requires an explicit reinstallation",
+    "Expired sign-in clears the editor and leaves the saved website unchanged",
+    "Rental · A separate website proposes its own colors, radius and fonts",
+    "rental · Portal save, reload, exact install snippet on separate site, CSS isolation, conditional fields and verified health",
+    "Private charter · Framer import rejects non-style input, then accepts the Aruba Life style export",
+    "Aruba Life · Compiled Framer component stays idle without a site or on canvas. Keyboard retry loads the charter and guest visibility clears hidden answers",
+    "charter · Portal save, reload, exact install snippet on separate site, CSS isolation, conditional fields and verified health",
+    "Only authorized loopback requests, bounded writes, no rate limits or uncaught browser exceptions"
+  ],
+  "layouts": [
+    "portal-style-preview",
+    "portal-detailing-installation",
+    "detailing-website",
+    "portal-rental-installation",
+    "rental-website",
+    "portal-charter-installation",
+    "charter-website",
+    "framer-charter"
+  ],
+  "postgres": {
+    "version": "18.6",
+    "head": "0167_website_adaptation.sql",
+    "migrations": 165
+  },
+  "ownerJourneyIntegrationPassed": true,
+  "websiteIntegrationPassed": true,
+  "chromium": "160.0.8195.19",
+  "previewAssurance": {
+    "detailing": {
+      "scope": "preview_only",
+      "transactionSupported": false,
+      "status": "HEALTHY",
+      "issues": []
+    },
+    "rental": {
+      "scope": "preview_only",
+      "transactionSupported": false,
+      "status": "HEALTHY",
+      "issues": []
+    },
+    "charter": {
+      "scope": "preview_only",
+      "transactionSupported": false,
+      "status": "HEALTHY",
+      "issues": []
+    }
+  },
+  "framerComponentHostSha256": "bab69c0206564206163dbd05e35a0d41b8538938b15eacff2e0d52490cb9b84f",
+  "noUnexpectedDomainWrites": true
+}

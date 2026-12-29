@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BookingError } from "@lumin/contracts";
+import { BookingError, money } from "@lumin/contracts";
+import type { Service } from "@lumin/contracts";
 import {
   countUpcomingBookings,
   customerLifetimeValue,
@@ -12,9 +13,43 @@ import {
   listMembers,
   listRecentEvents,
   listServices,
+  servicePriceFrom,
   transitionBooking,
 } from "../data/api";
 import { DEMO_TENANT_ID, OTHER_TENANT_ID, createStore, demoContext, otherContext } from "../data/mockTenant";
+
+describe("servicePriceFrom", () => {
+  const cart: Service = {
+    id: "5e601001-0000-4000-a000-0000000000ff",
+    tenantId: DEMO_TENANT_ID,
+    archetype: "cart",
+    name: "Cart",
+    description: "",
+    currency: "USD",
+    basePrice: 0,
+    durationMinutes: 60,
+    items: [
+      { id: "chair", name: "Folding chair", unitPrice: 200, minQty: 0, maxQty: 100 },
+      { id: "table", name: "Banquet table", unitPrice: 900, minQty: 2, maxQty: 4 },
+    ],
+    addons: [],
+    questions: [],
+    taxRateBp: 0,
+    active: true,
+  };
+
+  it("uses the cheapest order a customer can place, honouring minimum quantities", () => {
+    expect(servicePriceFrom(cart)).toEqual(money(1_800, "USD"));
+  });
+
+  it("shows the cheapest item when no item has a minimum", () => {
+    const noMinimums: Service = {
+      ...cart,
+      items: cart.items.map((item) => ({ ...item, minQty: 0 })),
+    };
+    expect(servicePriceFrom(noMinimums)).toEqual(money(200, "USD"));
+  });
+});
 
 describe("api.ts tenant isolation (mirrors the RLS boundary)", () => {
   it("every list function returns only rows for ctx.tenantId", () => {

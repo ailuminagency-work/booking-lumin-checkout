@@ -30,8 +30,8 @@ export type Step =
 export const STEP_ORDER: readonly Step[] = [
   "service",
   "configure",
-  "summary",
   "slot",
+  "summary",
   "customer",
   "payment",
   "confirmation",
@@ -148,10 +148,10 @@ function invalidateBooking(state: CheckoutState): Pick<
 export function checkoutReducer(state: CheckoutState, action: CheckoutAction): CheckoutState {
   switch (action.type) {
     case "SELECT_SERVICE": {
-      const nextStep: Step = hasConfiguration(action.service) ? "configure" : "summary";
+      const nextStep: Step = hasConfiguration(action.service) ? "configure" : "slot";
       if (state.selection?.serviceId === action.service.id) {
         // Same service re-chosen: keep configuration and slot.
-        return { ...state, step: nextStep, stepMessage: null };
+        return { ...state, step: nextStep, stepMessage: null, slotAvailabilityPending: nextStep === "slot" };
       }
       return {
         ...state,
@@ -162,6 +162,7 @@ export function checkoutReducer(state: CheckoutState, action: CheckoutAction): C
         stepMessage: null,
         media: [], // media belongs to the prior draft
         ...invalidateBooking(state),
+        slotAvailabilityPending: nextStep === "slot",
       };
     }
     case "SET_SELECTION":

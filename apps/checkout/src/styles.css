@@ -1,16 +1,35 @@
+@import "./fonts/poppins/poppins.css";
+
 /* Booking Lumin Checkout — mobile-first, white-label via --accent. */
 
 :root {
+  /* Fallback accent of the REAL customer flows (hosted, detailing, rental,
+     connected, the error fallback) whenever no published accent is set inline.
+     They paint white text on it and use it for the focus ring, so it must keep
+     at least 4.5:1 against #fff. The demo wizard never reads this value: its
+     mint arrives inline from the tenant branding (App.tsx) and the
+     .demo-wizard tokens at the end of this file. */
   --accent: #4f46e5;
-  --ink: #1c1c28;
-  --ink-soft: #5b5b6b;
+  --accent-strong: #2aa9a0;
+  --accent-soft: #e6f8f6;
+  --accent-tint: #f3fbfa;
+  --ink: #1e2b33;
+  --ink-soft: #7c8b94;
+  /* Hairline of the real flows' form controls; the demo wizard sets its own. */
   --line: #e4e4ee;
-  --bg: #f4f4f8;
+  --bg: #f2f7f7;
   --card: #ffffff;
-  --danger: #b3261e;
-  --ok: #1a7f37;
-  --radius: 10px;
-  --touch: 44px;
+  --surface: #f8fbfb;
+  --danger: #c0504b;
+  --ok: #2aa9a0;
+  --radius: 14px;
+  --radius-lg: 18px;
+  --touch: 50px;
+  --shadow-sm: 0 2px 12px rgba(24, 61, 66, 0.06);
+  --shadow-md: 0 12px 30px rgba(24, 61, 66, 0.09);
+  --shadow-accent: 0 10px 24px rgba(62, 201, 191, 0.32);
+  --font: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
 }
 
 * {
@@ -19,13 +38,18 @@
 
 body {
   margin: 0;
-  background: var(--bg);
+  /* no-repeat: a real-flow page shorter than the viewport must not tile the
+     glow into visible bands below its card. */
+  background:
+    radial-gradient(1100px 520px at 50% -12%, #e2f6f3 0%, rgba(226, 246, 243, 0) 62%) no-repeat,
+    var(--bg);
   color: var(--ink);
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
-    sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  font-family: var(--font);
+  /* 16px: the real flows' form controls inherit this size, and iOS Safari
+     zooms the page when a focused control is smaller. The demo wizard keeps
+     its own 15px text on .demo-wizard (its inputs stay at 16px). */
   font-size: 16px;
-  line-height: 1.45;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -39,22 +63,39 @@ body {
 .checkout-card {
   width: 100%;
   background: var(--card);
-  padding: 16px 16px 32px;
+  padding: 18px 18px 24px;
 }
 
 /* Desktop: centered card ~480px. */
 @media (min-width: 600px) {
   .checkout-root {
-    padding: 32px 16px;
+    padding: 40px 16px;
     align-items: flex-start;
   }
   .checkout-card {
     max-width: 480px;
     border: 1px solid var(--line);
-    border-radius: 16px;
-    box-shadow: 0 8px 30px rgba(28, 28, 40, 0.08);
+    border-radius: 28px;
+    box-shadow: var(--shadow-md);
     padding: 24px 24px 32px;
   }
+}
+
+.detailing-fulfillment fieldset {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}
+
+.detailing-fulfillment fieldset label {
+  display: block;
+}
+
+.detailing-fulfillment fieldset select,
+.detailing-fulfillment fieldset input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  min-width: 0;
 }
 
 /* Header / branding */
@@ -62,62 +103,85 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 12px;
+  margin: -18px -18px 18px;
+  padding: 18px;
+  background: linear-gradient(135deg, #54d7cc 0%, #34c1b6 100%);
+  color: #fff;
+}
+
+@media (min-width: 600px) {
+  .checkout-header {
+    margin: -24px -24px 20px;
+    padding: 20px 24px;
+    border-radius: 28px 28px 0 0;
+  }
 }
 
 .logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--accent);
-  color: #fff;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--accent-strong);
   font-weight: 700;
+  font-size: 0.9rem;
   letter-spacing: 0.02em;
   flex-shrink: 0;
+  box-shadow: 0 6px 14px rgba(12, 74, 70, 0.18);
 }
 
 .checkout-header h1 {
-  font-size: 1.15rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   margin: 0;
+  color: #fff;
 }
 
 h2 {
-  font-size: 1.05rem;
-  margin: 16px 0 8px;
+  font-size: 1.4rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  margin: 18px 0 10px;
 }
 
 /* Progress indicator */
 .progress {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 6px;
   list-style: none;
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   padding: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .progress li {
   flex-shrink: 0;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
+  font-weight: 500;
   color: var(--ink-soft);
-  padding: 6px 8px;
+  padding: 6px 10px;
   border-radius: 999px;
   border: 1px solid transparent;
+  background: var(--surface);
   white-space: nowrap;
 }
 
 .progress li[aria-current="step"] {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: #fff;
+  background: var(--accent);
   font-weight: 600;
+  box-shadow: 0 6px 14px rgba(62, 201, 191, 0.28);
 }
 
 .progress li.done {
-  color: var(--ok);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  font-weight: 600;
 }
 
 .progress li.done::before {
@@ -130,15 +194,27 @@ h2 {
   align-items: center;
   justify-content: center;
   min-height: var(--touch);
-  padding: 0 18px;
-  border-radius: var(--radius);
+  padding: 0 22px;
+  border-radius: 999px;
   border: 1px solid transparent;
-  font-size: 1rem;
+  font-family: inherit;
+  font-size: 0.98rem;
   font-weight: 600;
+  letter-spacing: 0.01em;
   cursor: pointer;
-  transition: filter 120ms ease;
+  transition:
+    transform 140ms ease,
+    box-shadow 140ms ease,
+    filter 140ms ease;
 }
 
+/* Outside the demo wizard a primary button is the accent with white text (the
+   error fallback that replaces a crashed real flow uses it).
+   Inside .checkout-shell, which the demo wizard AND the real connected request
+   page carry, the fill and resting shadow come from `.checkout-shell
+   .btn.primary` in customer-blueprints.css (it loads after this file). The
+   demo wizard adds only its dark label ink (with the other .demo-wizard rules
+   at the end of this file) and the hover glow below. */
 .btn.primary {
   background: var(--accent);
   color: #fff;
@@ -151,7 +227,17 @@ h2 {
 }
 
 .btn:hover:not(:disabled) {
-  filter: brightness(1.05);
+  transform: translateY(-1px);
+}
+
+/* Demo wizard only: a mint glow on hover. */
+.demo-wizard .btn.primary:hover:not(:disabled) {
+  box-shadow: 0 12px 28px rgba(62, 201, 191, 0.4);
+}
+
+.btn.secondary:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-strong);
 }
 
 .btn:disabled {
@@ -165,78 +251,519 @@ h2 {
 
 button:focus-visible,
 input:focus-visible,
+select:focus-visible,
 a:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 
 .wizard-controls {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 24px;
+  margin: 20px -18px -24px;
+  padding: 14px 18px calc(16px + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #fff 22%);
 }
 
-.wizard-controls .btn {
+@media (min-width: 600px) {
+  .wizard-controls {
+    margin: 24px -24px -32px;
+    padding: 16px 24px 24px;
+    border-radius: 0 0 28px 28px;
+  }
+}
+
+.wizard-controls .btn.secondary {
+  flex: 0 0 auto;
+}
+
+.wizard-controls .btn.primary {
   flex: 1;
 }
 
-/* Service picker */
+/* Keyboard focus must never land underneath the sticky bar. When the browser
+   scrolls a focused wizard control into view it keeps the bar's height, plus
+   room for the control's own focus ring, clear below it. The bar's own buttons
+   are always visible and need no margin. (Demo wizard only: no real flow has
+   the sticky bar.) */
+.demo-wizard a,
+.demo-wizard button,
+.demo-wizard input,
+.demo-wizard select,
+.demo-wizard textarea,
+.demo-wizard [tabindex] {
+  scroll-margin-bottom: calc(var(--wizard-bar-height) + 10px);
+}
+
+.demo-wizard .wizard-controls a,
+.demo-wizard .wizard-controls button {
+  scroll-margin-bottom: 0;
+}
+
+/* Service picker — photo cards in the reference's result-card language */
 .service-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  gap: 16px;
 }
 
 .service-card {
+  position: relative;
   width: 100%;
-  min-height: var(--touch);
-  display: grid;
-  gap: 4px;
+  display: block;
   text-align: left;
-  padding: 14px;
+  padding: 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: 20px;
   background: var(--card);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   font: inherit;
+  overflow: hidden;
+  transition:
+    transform 140ms ease,
+    box-shadow 140ms ease,
+    border-color 140ms ease;
+}
+
+.service-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
 }
 
 .service-card.selected,
 .service-card[aria-pressed="true"] {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent) inset;
+  box-shadow: 0 14px 30px rgba(62, 201, 191, 0.22);
+}
+
+.service-media {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: linear-gradient(135deg, #d9f6f2, #b9eee8);
+}
+
+.service-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 320ms ease;
+}
+
+.service-card:hover .service-media img {
+  transform: scale(1.03);
+}
+
+.service-media-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 2rem;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(135deg, #5edbd0 0%, #34c1b6 100%);
+}
+
+.service-price {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  box-shadow: 0 6px 14px rgba(16, 50, 55, 0.18);
+}
+
+.service-selected-check {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(62, 201, 191, 0.4);
+}
+
+.service-body {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px 16px;
+}
+
+.service-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .service-name {
-  font-weight: 700;
+  font-weight: 600;
+  font-size: 1rem;
+  line-height: 1.3;
 }
 
 .service-desc {
   color: var(--ink-soft);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.service-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-strong);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+/* Ratings */
+.star-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #f0b429;
+}
+
+.star-rating.compact {
+  gap: 4px;
+  font-size: 0.8rem;
+}
+
+.star-rating-stars {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.star-rating-value {
+  color: var(--ink);
+}
+
+.star-rating-count {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-strong);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 18px 0 10px;
+}
+
+.section-head h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+/* Summary — the reference's property-detail composition */
+.summary-hero {
+  position: relative;
+  margin: 0 0 14px;
+  border-radius: 20px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: linear-gradient(135deg, #d9f6f2, #b9eee8);
+}
+
+.summary-hero img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.summary-hero-rating {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 6px 14px rgba(16, 50, 55, 0.18);
+}
+
+.summary-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.tag-list {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 4px;
+  padding: 0;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.price-heading {
+  margin: 0 0 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.summary-reviews {
+  margin-top: 22px;
+}
+
+.review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.review-card {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.review-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #5edbd0 0%, #34c1b6 100%);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.review-body {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.review-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.review-head strong {
   font-size: 0.9rem;
 }
 
-.service-price {
-  color: var(--accent);
+.review-body p {
+  margin: 2px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+/* Calendar */
+.calendar {
+  margin: 10px 0 12px;
+  padding: 12px 12px 14px;
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.calendar-title {
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
+}
+
+.calendar-nav {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* The arrows stay focusable at the first and last month (aria-disabled), so
+   the dimmed look covers both ways of saying "nothing further". Only the
+   chevron is dimmed: opacity on the button would fade its focus ring too. */
+.calendar-nav:disabled,
+.calendar-nav[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+.calendar-nav:disabled svg,
+.calendar-nav[aria-disabled="true"] svg {
+  opacity: 0.35;
+}
+
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-bottom: 4px;
+  text-align: center;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.calendar-pad {
+  height: 38px;
+}
+
+.calendar-day {
+  display: grid;
+  place-items: center;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent-strong);
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.calendar-day:not(.disabled) {
+  background: var(--accent-soft);
+}
+
+.calendar-day:not(.disabled):hover {
+  background: #d6f3ef;
+}
+
+.calendar-day.disabled {
+  color: #c3cdd1;
+  font-weight: 400;
+  cursor: default;
+}
+
+/* The chosen day: dark ink on the mint fill (7:1) inside a solid ring, so the
+   selection never rests on colour alone. Hover — which sticks after a tap on
+   touch screens — and focus keep exactly this look. */
+.calendar-day.selected,
+.calendar-day.selected:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  box-shadow:
+    inset 0 0 0 2px var(--on-accent),
+    0 6px 14px rgba(62, 201, 191, 0.35);
+}
+
+/* "Times on <day>" and the count: on a narrow phone the count moves to its own
+   line rather than splitting the day ("Dec / 31"). */
+.calendar-selected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--accent-tint);
+  border: 1px solid var(--accent-soft);
+  font-size: 0.88rem;
+}
+
+.calendar-selected strong {
+  font-weight: 600;
+}
+
+.calendar-selected .muted {
+  margin-left: auto;
+  font-size: 0.78rem;
+}
+
+.skeleton.calendar-skeleton {
+  height: 300px;
+  border-radius: 18px;
+  margin-bottom: 10px;
 }
 
 /* Configurator */
 .config-group {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  padding: 16px;
   margin: 0 0 14px;
 }
 
 .config-group legend {
-  font-weight: 700;
-  padding: 0 4px;
-  font-size: 0.95rem;
+  font-weight: 600;
+  padding: 0 4px 4px;
+  font-size: 0.92rem;
+  color: var(--ink);
 }
 
 .config-row {
@@ -244,7 +771,7 @@ a:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 0;
+  padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -260,43 +787,46 @@ a:focus-visible {
 
 .config-row-name {
   font-weight: 600;
+  font-size: 0.94rem;
 }
 
 .config-row-desc {
   display: block;
   color: var(--ink-soft);
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
 
 .config-row-price {
   color: var(--ink-soft);
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
 
 .choice-row {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 8px 0;
+  padding: 9px 0;
 }
 
 .choice-row input {
   width: 22px;
   height: 22px;
   margin-top: 2px;
-  accent-color: var(--accent);
+  /* See .checkbox-field: the ticked fill has to carry the control's edge. */
+  accent-color: var(--accent-strong);
   flex-shrink: 0;
 }
 
 .choice-row label {
   min-height: 28px;
   cursor: pointer;
+  font-size: 0.94rem;
 }
 
 .choice-hint {
-  color: var(--accent);
+  color: var(--accent-strong);
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 
 .required-mark {
@@ -307,38 +837,47 @@ a:focus-visible {
 .stepper {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .stepper-btn {
-  width: var(--touch);
-  height: var(--touch);
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  background: var(--card);
-  font-size: 1.3rem;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-family: inherit;
+  font-size: 1.15rem;
+  font-weight: 600;
   line-height: 1;
   cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.stepper-btn:hover:not(:disabled) {
+  background: #d6f3ef;
 }
 
 .stepper-btn:disabled {
-  opacity: 0.35;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
 .stepper-value {
   min-width: 32px;
   text-align: center;
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 /* Price breakdown */
 .price-breakdown {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  padding: 16px;
   margin-top: 12px;
 }
 
@@ -354,7 +893,14 @@ a:focus-visible {
   justify-content: space-between;
   gap: 12px;
   padding: 4px 0;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
+}
+
+/* An amount is never squeezed or split; the label beside it wraps instead. */
+.price-line-amount {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  text-align: right;
 }
 
 .price-totals {
@@ -366,7 +912,7 @@ a:focus-visible {
   justify-content: space-between;
   padding: 3px 0;
   color: var(--ink-soft);
-  font-size: 0.95rem;
+  font-size: 0.92rem;
 }
 
 .price-total-row dt,
@@ -376,11 +922,15 @@ a:focus-visible {
 
 .price-total-row.grand {
   color: var(--ink);
-  font-weight: 800;
-  font-size: 1.1rem;
+  font-weight: 700;
+  font-size: 1.12rem;
   border-top: 1px solid var(--line);
   margin-top: 6px;
-  padding-top: 8px;
+  padding-top: 10px;
+}
+
+.price-total-row.grand dd {
+  color: var(--accent-strong);
 }
 
 /* Slot picker */
@@ -390,26 +940,42 @@ a:focus-visible {
   overflow-x: auto;
   padding: 6px 2px;
   margin: 8px 0;
+  scrollbar-width: none;
+}
+
+.date-strip::-webkit-scrollbar {
+  display: none;
 }
 
 .chip {
   flex-shrink: 0;
-  min-height: var(--touch);
-  padding: 0 14px;
+  min-height: 44px;
+  padding: 0 16px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--card);
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.chip:hover {
+  border-color: var(--accent);
 }
 
 .chip.selected,
 .chip[aria-pressed="true"] {
   border-color: var(--accent);
-  color: var(--accent);
-  font-weight: 700;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 6px 16px rgba(62, 201, 191, 0.3);
 }
 
 .slot-grid {
@@ -420,20 +986,41 @@ a:focus-visible {
 }
 
 .slot-btn {
-  min-height: var(--touch);
+  min-height: 46px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: 12px;
   background: var(--card);
   font: inherit;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
+  font-weight: 500;
   cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
 }
 
-.slot-btn.selected,
-.slot-btn[aria-pressed="true"] {
+.slot-btn:hover:not(:disabled) {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, white);
+}
+
+/* The chosen time: dark ink on the mint fill (7:1), bold, inside a 2px solid
+   edge (border + inset ring), so it is told apart without colour. Hover and
+   focus keep this look. */
+.slot-btn.selected,
+.slot-btn[aria-pressed="true"],
+.slot-btn.selected:hover:not(:disabled),
+.slot-btn[aria-pressed="true"]:hover:not(:disabled) {
+  border-color: var(--on-accent);
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--on-accent);
+}
+
+/* The remaining-units badge is small text; on the chosen time it is not dimmed. */
+.slot-btn.selected .slot-resource,
+.slot-btn[aria-pressed="true"] .slot-resource {
+  opacity: 1;
 }
 
 /* Forms */
@@ -445,18 +1032,38 @@ a:focus-visible {
 
 .form-field label {
   font-weight: 600;
-  font-size: 0.92rem;
+  font-size: 0.88rem;
+}
+
+/* Every text-entry control in the wizard shows its edge at rest, at least 3:1
+   against the surface around it and against its own fill — not only once it
+   has focus. (:where keeps this from outranking the focus and error colours.) */
+.demo-wizard :where(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  border: 1px solid var(--field-border);
 }
 
 .form-field input[type="text"],
 .form-field input[type="email"],
 .form-field input[type="tel"] {
   min-height: var(--touch);
-  padding: 0 12px;
-  border: 1px solid var(--line);
+  padding: 0 14px;
+  border: 1px solid var(--field-border);
   border-radius: var(--radius);
+  background: var(--surface);
   font: inherit;
+  /* The wizard's text is 15px; a focused control under 16px makes iOS Safari
+     zoom the page, so the entry text never drops below 16px. */
+  font-size: max(16px, 1em);
   width: 100%;
+  color: var(--ink);
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.form-field input:focus {
+  background: var(--card);
+  border-color: var(--accent);
 }
 
 .form-field input[aria-invalid="true"] {
@@ -472,54 +1079,171 @@ a:focus-visible {
 .checkbox-field input {
   width: 22px;
   height: 22px;
-  accent-color: var(--accent);
+  /* A ticked box is filled with this colour, and that fill is its only edge:
+     the deeper accent keeps it at least 3:1 against the page. */
+  accent-color: var(--accent-strong);
 }
 
 .field-error {
   color: var(--danger);
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   margin: 4px 0 0;
 }
 
 .step-message {
-  background: #fdecea;
-  border: 1px solid #f5c6c2;
+  background: #fdf1f0;
+  border: 1px solid #f6d6d3;
   color: var(--danger);
   border-radius: var(--radius);
-  padding: 10px 12px;
+  padding: 12px 14px;
   margin: 8px 0;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
 }
 
-/* Mock payment card */
-.mock-card {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 16px;
+/* Payment — method card, booking summary and actions */
+.payment-method {
   margin-top: 8px;
-  background: linear-gradient(160deg, #fafaff, #f0f0fa);
 }
 
-.mock-card-brand {
-  margin: 0;
-  font-weight: 700;
-  font-size: 0.85rem;
+.pay-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--ink-soft);
 }
 
-.mock-card-number {
-  font-size: 1.2rem;
+.credit-card {
+  position: relative;
+  overflow: hidden;
+  padding: 20px;
+  border-radius: 20px;
+  color: #fff;
+  background: linear-gradient(135deg, #5edbd0 0%, #2fb4aa 55%, #249e96 100%);
+  box-shadow: 0 18px 36px rgba(47, 180, 170, 0.32);
+}
+
+.credit-card::after {
+  content: "";
+  position: absolute;
+  top: -70px;
+  right: -50px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.credit-card-top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.credit-card-chip {
+  width: 34px;
+  height: 26px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #ffe9a8, #f2c66d);
+  box-shadow: inset 0 0 0 1px rgba(120, 85, 10, 0.25);
+}
+
+.credit-card-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  font-weight: 600;
   letter-spacing: 0.12em;
-  margin: 10px 0;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.credit-card-number {
+  position: relative;
+  margin: 22px 0 14px;
+  font-size: 1.18rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
   font-variant-numeric: tabular-nums;
 }
 
-.mock-card-actions {
+.credit-card-bottom {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.credit-card-circles {
+  display: inline-flex;
+}
+
+.credit-card-circles i {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.credit-card-circles i + i {
+  margin-left: -8px;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.pay-summary {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.pay-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pay-summary-head img {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.pay-summary-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pay-summary-title strong {
+  font-size: 0.95rem;
+}
+
+.pay-summary-title .muted {
+  font-size: 0.8rem;
+}
+
+.pay-summary .price-lines {
+  margin-top: 12px;
+}
+
+.pay-actions {
   display: grid;
   gap: 10px;
-  margin-top: 10px;
+  margin-top: 16px;
 }
 
 /* Receipt */
@@ -528,37 +1252,101 @@ a:focus-visible {
 }
 
 .receipt-check {
-  width: 56px;
-  height: 56px;
-  margin: 12px auto;
+  width: 64px;
+  height: 64px;
+  margin: 14px auto;
   border-radius: 50%;
-  background: var(--ok);
+  background: linear-gradient(135deg, #54d7cc 0%, #2fb4aa 100%);
   color: #fff;
-  font-size: 1.6rem;
+  font-size: 1.7rem;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-shadow: var(--shadow-accent);
 }
 
 .receipt-reference {
-  font-size: 1.05rem;
+  margin: 4px 0 12px;
+  font-size: 1.3rem;
+  letter-spacing: 0.06em;
+  color: var(--accent-strong);
+}
+
+.ticket {
+  margin: 16px 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+  text-align: left;
+}
+
+.ticket-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ticket-head img {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.ticket-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ticket-title strong {
+  font-size: 0.95rem;
+}
+
+.ticket-title .muted {
+  font-size: 0.8rem;
+}
+
+.ticket-divider {
+  margin: 14px -18px;
+  border-top: 2px dashed var(--line);
+}
+
+.ticket-label {
+  margin: 0;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.ticket .receipt-details {
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .receipt-details {
   text-align: left;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 10px 14px;
-  margin: 14px 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  padding: 12px 16px;
+  margin: 16px 0;
 }
 
 .receipt-row {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 6px 0;
+  padding: 7px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 0.95rem;
+  font-size: 0.92rem;
 }
 
 .receipt-row:last-child {
@@ -587,7 +1375,7 @@ a:focus-visible {
 
 /* Skeletons */
 .skeleton {
-  background: linear-gradient(90deg, #ececf4 25%, #f7f7fc 50%, #ececf4 75%);
+  background: linear-gradient(90deg, #eef4f4 25%, #f8fcfc 50%, #eef4f4 75%);
   background-size: 200% 100%;
   animation: shimmer 1.2s linear infinite;
   border-radius: var(--radius);
@@ -595,18 +1383,19 @@ a:focus-visible {
 
 .skeleton.chip {
   width: 84px;
-  height: var(--touch);
+  height: 44px;
   border-radius: 999px;
   flex-shrink: 0;
 }
 
 .skeleton.slot {
-  height: var(--touch);
+  height: 46px;
 }
 
 .skeleton.card-skeleton {
   height: 180px;
   margin-top: 8px;
+  border-radius: 20px;
 }
 
 .skeleton-strip {
@@ -635,20 +1424,28 @@ a:focus-visible {
   .skeleton {
     animation: none;
   }
-  .btn {
+  .btn,
+  .service-card,
+  .stepper-btn,
+  .chip,
+  .slot-btn {
     transition: none;
+  }
+  .btn:hover:not(:disabled),
+  .service-card:hover {
+    transform: none;
   }
 }
 
 /* Utilities */
 .muted {
   color: var(--ink-soft);
-  font-size: 0.92rem;
+  font-size: 0.88rem;
 }
 
 .empty {
   color: var(--ink-soft);
-  font-size: 1rem;
+  font-size: 0.98rem;
   padding: 12px 0;
 }
 
@@ -671,7 +1468,7 @@ a:focus-visible {
   text-align: center;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 20px;
 }
 
 /* --- W13/W14 wiring: media, workflow notes, resource-aware slots --- */
@@ -687,8 +1484,9 @@ a:focus-visible {
   flex-direction: column;
   font-size: 0.85rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.4rem 0.6rem;
+  border-radius: 12px;
+  background: var(--card);
+  padding: 0.45rem 0.65rem;
 }
 .flow-notes {
   display: grid;
@@ -696,17 +1494,17 @@ a:focus-visible {
   margin: 0.75rem 0;
 }
 .flow-warning {
-  color: #92400e;
-  background: #fef3c7;
-  border-radius: 8px;
-  padding: 0.4rem 0.6rem;
+  color: #8a5a12;
+  background: #fdf6e7;
+  border-radius: 12px;
+  padding: 0.5rem 0.7rem;
   margin: 0;
 }
 .flow-reco {
-  color: #075985;
-  background: #e0f2fe;
-  border-radius: 8px;
-  padding: 0.4rem 0.6rem;
+  color: #0b6b64;
+  background: var(--accent-soft);
+  border-radius: 12px;
+  padding: 0.5rem 0.7rem;
   margin: 0;
 }
 .resource-note {
@@ -721,4 +1519,245 @@ a:focus-visible {
   opacity: 0.45;
   text-decoration: line-through;
   cursor: not-allowed;
+}
+
+/* Published presentation changes spacing only; prices and scheduling stay authoritative. */
+.paid-form-layout-stacked fieldset { display: grid; gap: 16px; }
+.paid-form-layout-compact fieldset { display: grid; gap: 8px; }
+.paid-form-layout-stacked fieldset label,
+.paid-form-layout-compact fieldset label { min-width: 0; }
+
+/* The hosted booking route uses the same usable touch targets as the main checkout. */
+.hosted-flow-card h1 { font-size: clamp(1.375rem, 7vw, 2rem); line-height: 1.2; }
+.hosted-flow-card fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 16px; }
+.hosted-flow-card.paid-form-layout-compact fieldset { gap: 8px; }
+.hosted-flow-card label { display: grid; gap: 6px; min-width: 0; }
+.hosted-flow-card input, .hosted-flow-card select, .hosted-flow-card textarea {
+  box-sizing: border-box; min-height: 44px; max-width: 100%; min-width: 0;
+  padding: 10px; border: 1px solid var(--line); border-radius: 12px; font: inherit;
+  /* Never below 16px, whatever the inherited size: iOS Safari zooms the page
+     when a smaller control takes focus. */
+  font-size: max(16px, 1em);
+}
+.hosted-flow-card button {
+  min-height: 44px; max-width: 100%; margin-top: 12px; padding: 10px 16px;
+  border: 1px solid var(--accent); border-radius: 999px; font: inherit;
+  background: var(--accent); color: #fff; cursor: pointer; white-space: normal;
+}
+.hosted-flow-card button:disabled { opacity: .55; cursor: not-allowed; }
+.hosted-flow-card input:focus-visible, .hosted-flow-card select:focus-visible,
+.hosted-flow-card textarea:focus-visible,
+.hosted-flow-card button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* --- Customer reference screens: reservation summary panel + honest notes ---
+   Presentational only. The panel shows current known values and a labelled
+   estimate; the engine/server amount stays the only one charged. */
+
+.step-layout {
+  display: grid;
+  gap: 22px;
+}
+
+.step-lead {
+  margin: 0 0 4px;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+
+.reserve-summary {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--accent-tint);
+  padding: 16px 16px 14px;
+}
+
+.reserve-summary h3 {
+  margin: 0 0 12px;
+  font-size: 0.92rem;
+  letter-spacing: 0.02em;
+}
+
+.reserve-summary-rows {
+  margin: 0;
+  display: grid;
+  gap: 9px;
+}
+
+.reserve-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.reserve-summary-row dt {
+  flex: 0 0 auto;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.reserve-summary-row dd {
+  margin: 0;
+  text-align: right;
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.reserve-summary-row.grand {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.reserve-summary-row.grand dd {
+  font-size: 1.05rem;
+}
+
+.reserve-summary-note {
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+/* Honest inline notes (unavailable features are stated, never faked). */
+.honest-note {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.honest-note strong {
+  color: var(--ink);
+}
+
+/* Summary step: quick-edit links reuse the existing wizard GOTO action. */
+.summary-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+.summary-edit-row .muted {
+  font-size: 0.8rem;
+}
+
+.link-btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--accent-strong);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 12px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  border-color: var(--accent);
+}
+
+/* Confirmation: what happens next + receipt utility rows. */
+.what-next {
+  margin: 0;
+  padding: 0 0 0 18px;
+  display: grid;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+.receipt-actions {
+  flex-wrap: wrap;
+}
+
+.rate-basis {
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+/* Desktop: widen the demo wizard shell and dock the summary panel beside
+   the step body (the reference's sticky desktop summary). Tablet/phone keep
+   the same single column with the panel stacked under the primary task. */
+@media (min-width: 900px) {
+  .checkout-card.checkout-shell {
+    max-width: 780px;
+  }
+
+  .step-layout {
+    grid-template-columns: minmax(0, 1fr) 292px;
+    align-items: start;
+    gap: 34px;
+  }
+
+  .step-aside {
+    position: sticky;
+    top: 40px;
+  }
+}
+
+.what-next-block h3 {
+  margin: 18px 0 8px;
+  font-size: 1rem;
+}
+
+/* Confirmation: the demo receipt and its payment line say plainly that no real
+   payment happened (on screen and in the printed page). */
+.demo-receipt-note {
+  color: var(--ink);
+  font-size: 0.88rem;
+}
+
+.demo-payment-tag {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+/* Keep the demo's mint surfaces while giving their labels readable contrast.
+   The demo wizard's own type size, hairline and contrast tokens live here, on
+   its own container class, so they cannot reach the real flows through :root,
+   body or the .checkout-shell class the connected request page shares. */
+.demo-wizard {
+  --ink-soft: #536570;
+  --accent-strong: #126f69;
+  /* Ink for labels that sit on the mint accent (7:1 on #3ec9bf). */
+  --on-accent: #102d30;
+  --line: #e9eff1;
+  /* Resting edge of text-entry controls: 4.4:1 on the card, 4.2:1 on --surface. */
+  --field-border: #6b7b85;
+  /* Height of the sticky Back / Continue bar: its padding plus one button. */
+  --wizard-bar-height: calc(var(--touch) + 30px + env(safe-area-inset-bottom, 0px));
+  font-size: 15px;
+}
+
+@media (min-width: 600px) {
+  .demo-wizard {
+    --wizard-bar-height: calc(var(--touch) + 40px);
+  }
+}
+
+/* Dark ink for labels on the demo's mint. Never on .checkout-shell: on the
+   connected request page the primary button is the indigo fallback accent,
+   where this ink reads at 2.6:1 and white reads at 5.6:1. */
+.demo-wizard .checkout-header h1,
+.demo-wizard .progress [aria-current="step"],
+.demo-wizard .btn.primary {
+  color: #102d30;
 }

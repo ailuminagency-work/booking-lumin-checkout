@@ -15,6 +15,8 @@ customers, credentials, branding, or integrations** — see
 - `packages/contracts` — versioned shared contracts (types + zod). Source of truth.
 - `packages/core` — pure domain engines: pricing, availability, booking state.
 - `packages/adapters` — provider adapters; mocks only until security gates pass.
+- `packages/assistant` — the AI assistant every business has (`docs/ASSISTANT.md`, and
+  `docs/ASSISTANT_FRONTEND.md` for its screens). Try it: `npm run assistant:demo`.
 - `supabase/` — clean-room schema migrations + RLS attack tests (SQL artifacts;
   apply only to a fresh Supabase project, never a legacy one).
 

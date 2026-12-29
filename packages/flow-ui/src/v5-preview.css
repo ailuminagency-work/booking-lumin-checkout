@@ -1,0 +1,136 @@
+/* Layout for the shared guest frame and isolated preview. Appearance is
+   supplied by v5-appearance.css, including the selected theme and contrast. */
+.v5-appearance .v5p-logo {display:block;max-width:min(45%,144px);max-height:52px;margin:0 auto var(--v5-gap);object-fit:contain}
+.v5-appearance .v5p-progress {display:grid;gap:6px;padding-bottom:var(--v5-gap);font-size:13px;line-height:1.35}
+.v5-appearance .v5p-line {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px}
+.v5-appearance .v5p-line > * {min-width:0;max-width:100%}
+.v5-appearance .v5p-line > :last-child:not(:only-child) {margin-inline-start:auto;text-align:end}
+.v5-appearance .v5p-progress [data-v5=phase] {font-size:12px;color:var(--v5-muted)}
+.v5-appearance .v5p-phase {text-align:center;border-radius:50px;background:var(--v5-tint);color:var(--v5-muted);font-size:12px;font-weight:600;padding:5px 12px}
+.v5-appearance .v5p-target {position:relative;min-width:0}
+.v5-appearance .v5p-target > .v5p-inspect {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  min-height:0;
+  padding:0;
+  background:transparent;
+  box-shadow:none;
+  border:0;
+  color:transparent;
+  border-radius:var(--v5-fieldRadius);
+  cursor:pointer;
+}
+.v5-appearance .v5p-target > .v5p-inspect:hover {outline:2px solid var(--v5-ink);outline-offset:2px}
+.v5-appearance .v5p-view {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto 1fr;
+  gap:var(--v5-gap);
+  min-block-size:285px;
+}
+.v5-appearance .v5p-view[data-image=true] {grid-template-rows:auto auto 1fr}
+.v5-appearance .v5p-view :where(div,fieldset,p,span,small,button) {min-width:0;box-sizing:border-box;overflow-wrap:anywhere}
+.v5-appearance .v5p-view :where(p,fieldset,button,small) {margin:0}
+.v5-appearance .v5p-view small {font-size:max(11px,.84em);line-height:1.45;color:var(--v5-muted)}
+.v5-appearance .v5p-view .v5p-body,
+.v5-appearance .v5p-stack,
+.v5-appearance .v5p-dates,
+.v5-appearance .v5p-summary,
+.v5-appearance .v5p-payment {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:var(--v5-gap);
+  align-content:start;
+}
+.v5-appearance .v5p-title {display:grid;gap:5px}
+.v5-appearance .v5p-title [data-v5=title] {outline-offset:2px}
+.v5-appearance .v5p-title [data-v5=description] {margin:0}
+.v5-appearance .v5p-meta {display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.v5-appearance .v5p-meta span {display:block;background:var(--v5-tint);border-radius:6px;padding:5px 14px;color:var(--v5-muted);font-size:12px;font-weight:600}
+.v5-appearance .v5p-next {border-top:1px solid var(--v5-rule);padding-top:7px;color:var(--v5-muted);font-size:13px}
+.v5-appearance .v5p-notice {
+  margin:0;
+  padding:9px 10px;
+  border-radius:var(--v5-fieldRadius);
+  background:var(--v5-tint);
+  color:var(--v5-muted);
+  border:1px solid var(--v5-rule);
+  font-size:13px;
+}
+.v5-appearance .v5p-notice[data-caution] {color:#864500;border-color:#e5bc84;background:#fff8eb}
+.v5-appearance .v5p-view .v5p-notice[data-v5=error] {color:var(--v5-error);border-color:currentColor;background:white}
+.v5-appearance .v5p-choice-copy {display:grid;gap:3px;flex:1}
+.v5-appearance .v5p-thumb {object-fit:cover;width:46px;height:46px;border-radius:var(--v5-choiceRadius)}
+.v5-appearance .v5p-view :is(input[type=radio],input[type=checkbox]) {margin:0}
+.v5-appearance .v5p-view [data-v5=options] > strong {grid-column:1/-1}
+.v5-appearance .v5p-field > [data-v5=error] {display:block;margin-top:4px;font-weight:600;font-size:12px}
+.v5-appearance .v5p-field .v5p-file {
+  min-height:var(--v5-fieldHeight);
+  padding:8px;
+  border:1px dashed var(--v5-ink);
+  border-radius:var(--v5-fieldRadius);
+  color:var(--v5-ink);
+  background:var(--v5-tint);
+  font:inherit;
+  cursor:pointer;
+}
+.v5-appearance .v5p-summary {gap:9px;font-size:13px}
+.v5-appearance .v5p-summary [data-v5=total] {border-top:1px solid var(--v5-rule);padding-top:7px}
+.v5-appearance .v5p-payment {gap:7px;font-size:13px}
+.v5-appearance .v5p-payment > [aria-hidden] {display:grid;gap:7px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.v5-appearance .v5p-payment > [aria-hidden] > span {background:white;color:var(--v5-muted);padding:8px 10px;border-radius:var(--v5-fieldRadius);border:1px solid var(--v5-rule)}
+.v5-appearance .v5p-payment > [aria-hidden] > :first-child {grid-column:1/-1}
+.v5-appearance .v5p-dates {font-size:13px;gap:9px}
+.v5-appearance .v5p-dates .journey-calendar {
+  border:1px solid var(--v5-rule);
+  border-radius:var(--v5-panelRadius);
+  padding:8px;
+  background:#fff;
+}
+.v5-appearance .v5p-dates .calendar-toolbar {display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;text-align:center;font-size:15px}
+.v5-appearance .v5p-dates .calendar-toolbar button {display:grid;place-items:center;background:transparent;cursor:pointer}
+.v5-appearance .v5p-dates .calendar-toolbar strong {grid-column:2;grid-row:1}
+.v5-appearance .v5p-dates .calendar-next {grid-column:3}
+.v5-appearance .v5p-dates .calendar-dates {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.v5-appearance .v5p-dates .calendar-date {display:grid;align-content:center;padding:2px;cursor:pointer}
+.v5-appearance .v5p-dates .calendar-date:disabled {background:transparent}
+.v5-appearance .v5p-dates .calendar-weekday {font-size:11px;line-height:1.5}
+.v5-appearance .v5p-dates .calendar-dates > .calendar-weekday {color:var(--v5-muted)}
+.v5-appearance .v5p-dates [data-v5=slots] button {cursor:pointer;border-color:var(--v5-rule)}
+.v5-appearance .v5p-dates [data-v5=slots] button[aria-pressed=false] {background:white}
+.v5-appearance .v5p-view[data-kind=confirmation] .v5p-title {text-align:center}
+.v5-appearance .v5p-view[data-kind=confirmation] .v5p-title > div {justify-content:center}
+.v5-appearance .v5p-check {display:grid;place-items:center;width:60px;height:60px;border-radius:50%;margin:auto;background:#e5f5eb;color:#197348;font-size:30px;font-weight:700}
+.v5-appearance .v5p-actions {display:flex;align-items:stretch;flex-wrap:wrap;align-self:end;gap:8px;padding-top:var(--v5-gap)}
+.v5-appearance .v5p-actions [data-v5=button] {flex:1 1 135px}
+.v5-appearance .v5p-actions [data-v5=back] {flex:0 1 auto}
+@media (pointer:fine) {
+  .v5-appearance .v5p-dates .calendar-date {min-height:30px}
+}
+.v5-appearance [data-v5=card]:has(> .v5p-view) {container:v5-preview / inline-size}
+@container v5-preview (min-width:420px) {
+  .v5-appearance .v5p-view[data-kind=service] {min-block-size:335px}
+  .v5-appearance .v5p-view[data-kind=service][data-image=true] {min-block-size:422px}
+  .v5-appearance .v5p-view[data-kind=options] {min-block-size:404px}
+  .v5-appearance .v5p-view[data-kind=schedule] {min-block-size:484px}
+  .v5-appearance .v5p-view:is([data-kind=payment],[data-kind=review]) {min-block-size:455px}
+  .v5-appearance .v5p-view[data-catalog=true] {min-block-size:510px}
+}
+@container v5-preview (min-width:504px) {
+  .v5-appearance .v5p-view[data-split=true] {
+    grid-template-columns:var(--v5-split);
+    grid-template-rows:auto 1fr;
+    gap:max(16px,var(--v5-gap));
+    min-block-size:360px;
+  }
+  .v5-appearance .v5p-view[data-split=true] .v5p-actions {grid-column:-2/-1}
+  .v5-appearance .v5p-view[data-split=true] [data-v5=image] {min-height:200px}
+}
+@container v5-preview (max-width:300px) {
+  .v5-appearance .v5p-thumb {display:none}
+  .v5-appearance .v5p-dates .calendar-dates {gap:2px}
+  .v5-appearance .v5p-dates .calendar-weekday {font-size:9px}
+  .v5-appearance .v5p-actions button {flex-basis:100%}
+}

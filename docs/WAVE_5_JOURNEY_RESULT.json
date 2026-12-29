@@ -1,0 +1,43 @@
+{
+  "status": "PASS",
+  "scope": "Built Portal and Checkout, intercepted local-only origins, synthetic login, real HTTP, Waves 1–4 configuration and disposable PostgreSQL",
+  "portalSha256": "c9160007b0a5b1aa5c68f10f3a9c43627a81aa1345d54b70560cb632ba1c4b93",
+  "checkoutSha256": "a9e80d3601117f6dcf993af90a80f0629a89e02cb576483f2019ef2783bb6c37",
+  "checks": [
+    "A · Unsaved edits survive in-app navigation without an implicit save",
+    "A · Interrupted validation keeps edits and can be retried without a save",
+    "A · Protected core order, custom add/move/remove, required phone, idempotent save, reload, validated contract and responsive preview",
+    "A · Explicit publication, install link, mobile-only fields and answer clearing on the same built Checkout",
+    "D · Competing owner tabs cannot overwrite a newer draft",
+    "D · Blocked POST, mismatched readback, failed GET and lost acknowledgement recover safely",
+    "D · Lost customer response resumes the pinned session and revocation requires explicit restart",
+    "E · Missing service schedule blocks validation and publication",
+    "D · Immutable versions, publication replay, rollback, fresh sign-in, pinned old and new sessions with unchanged expiry",
+    "E · Anonymous, other owner, staff, foreign origin and forged callbacks denied. Protected steps, inventory and schedule guards enforced",
+    "E · Expired authentication clears the current editor",
+    "B · Rental availability is fixed and removing it is rejected without changing the saved draft",
+    "B · Rental pickup, dates, eligibility, category-based conditional question and downstream resource requirement",
+    "C · Shared Sunset Tour publication, guest condition, limit, order and foreign installation token denial",
+    "C · Private Catamaran publication, guest condition, limit, order and foreign installation token denial",
+    "Only authorized loopback requests, bounded writes, no rate limits or uncaught browser exceptions"
+  ],
+  "layouts": [
+    "auto-overview",
+    "auto-editor",
+    "auto-preview",
+    "publish-dialog",
+    "auto-installation",
+    "rollback-dialog",
+    "rental-installation",
+    "shared-departure",
+    "private-charter"
+  ],
+  "postgres": {
+    "version": "18.6",
+    "head": "0166_owner_journey.sql",
+    "migrations": 164
+  },
+  "ownerJourneyIntegrationPassed": true,
+  "chromium": "160.0.8195.19",
+  "noUnexpectedDomainWrites": true
+}

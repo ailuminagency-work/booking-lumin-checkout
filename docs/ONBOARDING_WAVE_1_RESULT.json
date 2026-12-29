@@ -1,0 +1,128 @@
+{
+  "status": "PASS",
+  "scope": "Built Portal, synthetic password identity, loopback HTTP API, local RLS membership reads, synthetic public website HTML and disposable PostgreSQL",
+  "portalSha256": "c857219789695235744840a16de689ddc49e2e80c81608b1275edd79d5ffdde7",
+  "owners": [
+    {
+      "type": "AUTO_DETAILING",
+      "width": 320,
+      "status": "PASS",
+      "checks": [
+        "sign-in fits 320/390/768/1280/1920",
+        "wrong credentials rejected, password visibility works",
+        "initial read outage recovers",
+        "source fits 320/390/768/1280/1920",
+        "type fits 320/390/768/1280/1920",
+        "facts fits 320/390/768/1280/1920",
+        "invalid timezone blocked",
+        "draft saved and restored after full refresh",
+        "resume setup from source preserves draft",
+        "questions fits 320/390/768/1280/1920",
+        "summary fits 320/390/768/1280/1920",
+        "summary and back retain answers without creation",
+        "created fits 320/390/768/1280/1920",
+        "readback, concurrent exact replay, altered replay refused",
+        "dashboard fits 320/390/768/1280/1920",
+        "direct Dashboard after refresh, logout respected, fresh login reconciled"
+      ]
+    },
+    {
+      "type": "VEHICLE_RENTAL",
+      "width": 768,
+      "status": "PASS",
+      "checks": [
+        "sign-in fits 320/390/768/1280/1920",
+        "source fits 320/390/768/1280/1920",
+        "type fits 320/390/768/1280/1920",
+        "facts fits 320/390/768/1280/1920",
+        "draft saved and restored after full refresh",
+        "missing rental details blocked",
+        "questions fits 320/390/768/1280/1920",
+        "summary fits 320/390/768/1280/1920",
+        "summary and back retain answers without creation",
+        "lost creation acknowledgement reconciled",
+        "created fits 320/390/768/1280/1920",
+        "readback, concurrent exact replay, altered replay refused",
+        "dashboard fits 320/390/768/1280/1920",
+        "direct Dashboard after refresh, logout respected, fresh login reconciled"
+      ]
+    },
+    {
+      "type": "TOURS_EXPERIENCES",
+      "width": 1280,
+      "status": "PASS",
+      "checks": [
+        "sign-in fits 320/390/768/1280/1920",
+        "source fits 320/390/768/1280/1920",
+        "unsafe URL blocked, back and valid URL recover",
+        "type fits 320/390/768/1280/1920",
+        "facts fits 320/390/768/1280/1920",
+        "website proposal edited and price rejected",
+        "draft saved and restored after full refresh",
+        "questions fits 320/390/768/1280/1920",
+        "summary fits 320/390/768/1280/1920",
+        "summary and back retain answers without creation",
+        "double click creates only one request",
+        "created fits 320/390/768/1280/1920",
+        "readback, concurrent exact replay, altered replay refused",
+        "dashboard fits 320/390/768/1280/1920",
+        "direct Dashboard after refresh, logout respected, fresh login reconciled"
+      ]
+    },
+    {
+      "type": "HOUSEKEEPING",
+      "width": 390,
+      "status": "PASS",
+      "checks": [
+        "sign-in fits 320/390/768/1280/1920",
+        "source fits 320/390/768/1280/1920",
+        "type fits 320/390/768/1280/1920",
+        "facts fits 320/390/768/1280/1920",
+        "stale draft refused, reloaded competing write and saved",
+        "draft saved and restored after full refresh",
+        "questions fits 320/390/768/1280/1920",
+        "summary fits 320/390/768/1280/1920",
+        "summary and back retain answers without creation",
+        "created fits 320/390/768/1280/1920",
+        "readback, concurrent exact replay, altered replay refused",
+        "dashboard fits 320/390/768/1280/1920",
+        "direct Dashboard after refresh, logout respected, fresh login reconciled"
+      ]
+    },
+    {
+      "type": "JUNK_REMOVAL",
+      "width": 1920,
+      "status": "PASS",
+      "checks": [
+        "sign-in fits 320/390/768/1280/1920",
+        "source fits 320/390/768/1280/1920",
+        "blocked write retried safely",
+        "type fits 320/390/768/1280/1920",
+        "facts fits 320/390/768/1280/1920",
+        "expired credential rejected and fresh login restores saved draft only",
+        "draft saved and restored after full refresh",
+        "questions fits 320/390/768/1280/1920",
+        "summary fits 320/390/768/1280/1920",
+        "summary and back retain answers without creation",
+        "created fits 320/390/768/1280/1920",
+        "readback, concurrent exact replay, altered replay refused",
+        "dashboard fits 320/390/768/1280/1920",
+        "direct Dashboard after refresh, logout respected, fresh login reconciled"
+      ]
+    }
+  ],
+  "postgres": {
+    "version": "18.6",
+    "head": "0161_owner_setup.sql",
+    "migrations": 159
+  },
+  "chromium": "160.0.8195.19",
+  "google": {
+    "synthetic": true,
+    "denied": true,
+    "pkceVerified": true,
+    "callbackReplayRejected": true,
+    "resumeOutageDisclosed": true
+  },
+  "noUnexpectedDomainWrites": true
+}

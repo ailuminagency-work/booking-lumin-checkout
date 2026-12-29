@@ -145,6 +145,25 @@ describe("engine + stripe: one payment ⇒ one booking (threat 8, 29)", () => {
 });
 
 describe("engine + stripe: duplicate finalize / webhook (threat 9, 10)", () => {
+  it("keeps one confirmation when an older attempt failure arrives after success for the same intent", async () => {
+    const { engine, fake, payments } = makeEngine();
+    const record = await engine.createBooking(request());
+    const intentId = engine.intentIdForBooking(record.id)!;
+    // A failed attempt can precede a successful payment on the same intent.
+    const older = fake.webhook("payment_intent.payment_failed", intentId, { ts: NOW_MS / 1000 - 20 });
+    fake.drive(intentId, "succeeded");
+    const newer = fake.webhook("payment_intent.succeeded", intentId);
+    const success = await payments.parseWebhook(newer.payload, newer.header);
+    const confirmed = await engine.confirmFromPayment(success.intentId!);
+    expect(confirmed.state).toBe("confirmed");
+    const delayed = await payments.parseWebhook(older.payload, older.header);
+    expect(delayed.kind).toBe("payment_failed");
+    expect(delayed.intentId).toBe(intentId);
+    expect(await engine.confirmFromPayment(delayed.intentId!)).toEqual(confirmed);
+    expect(engine.getHistory(record.id).filter(change => change.to === "confirmed")).toHaveLength(1);
+    expect(fake.createCalls()).toBe(1);
+  });
+
   it("threat 9: a duplicate finalize (confirmFromPayment called twice) confirms exactly once", async () => {
     const { engine, fake } = makeEngine();
     const record = await engine.createBooking(request());

@@ -75,6 +75,7 @@ all as seed configurations in `packages/core/test/generalization.test.ts`.
 - `packages/contracts` — versioned shared types/schemas/interfaces (source of truth).
 - `packages/core` — pricing, availability, booking engines + tests.
 - `packages/adapters` — mock providers (+ future real adapters).
+- `packages/assistant` — the AI assistant: engine, tools and approval cards, without database or HTTP (`docs/ASSISTANT.md`).
 - `apps/*` — the three surfaces.
 - `supabase/migrations` — clean-room schema; **never applied to the legacy project**.
 - `docs/` — this file plus governance ledgers.

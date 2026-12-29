@@ -1,0 +1,24 @@
+.site-config .site-frame{margin:0 auto 1rem;max-width:100%;min-width:0}
+.site-config .journey-row label{min-width:0}
+.site-config .journey-row small{display:block;margin-top:.25rem}
+.site-config textarea{display:block;box-sizing:border-box;width:100%;font:normal .81rem/1.5 monospace;padding:.75rem;resize:vertical;color:var(--catalog-ink);background:white;border-radius:.55rem}
+.site-config textarea:focus-visible{outline:3px solid var(--ops-focus);outline-offset:2px}
+.site-config .journey-summary p,.site-config header p{margin:.5rem 0;font-size:.9rem}
+
+.site-config .site-test-entry{display:grid;gap:.5rem;margin-top:1rem;padding:1rem;border:1px solid #d6b66a;border-radius:.75rem;background:#fffdf5;min-width:0}
+.site-config .site-test-entry h3{margin:0;font-size:1rem;color:#694508}
+.site-config .site-test-entry p,.site-config .site-test-status{margin:0;color:#624c28;overflow-wrap:anywhere}
+.site-config .site-test-warning{font-weight:600}
+.site-config .site-test-entry textarea{background:white}
+
+.owner-journey .site-config .journey-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); align-items:start; gap:12px; margin:0 0 16px; }
+.owner-journey .site-config .journey-row:first-child { grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); align-items:end; }
+.owner-journey .site-config .journey-row :is(input,select,button) { max-width:100%; min-width:0; }
+.owner-journey .site-config .journey-row input[type=file] { padding:7px; }
+.owner-journey .site-config :is(.journey-summary,.journey-controls) { min-width:0; }
+.owner-journey .site-config .journey-summary { padding:clamp(12px,2vw,20px); border:1px solid var(--jc-line); border-radius:12px; background:white; margin-block:12px; }
+.owner-journey .site-config .journey-controls { padding:clamp(8px,1vw,16px); }
+.owner-journey .site-config .site-code-actions { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+.owner-journey .site-config .site-code-actions span { font-size:13px; color:var(--jc-ink); }
+.owner-journey .site-config .site-code textarea { max-width:100%; min-width:0; }
+.owner-journey .site-config .site-code-actions button { min-height:44px; }

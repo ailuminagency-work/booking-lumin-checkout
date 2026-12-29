@@ -1,0 +1,45 @@
+{
+  "status": "PASS",
+  "scope": "Built Portal, synthetic login with authenticated membership reads, loopback API, Wave 1 businesses, Wave 2 locations and disposable PostgreSQL",
+  "portalSha256": "334117b9504f832ac9bc6523a0bea10c1b6ce6ee0592102b4bbcb30a9138e5e6",
+  "checks": [
+    "A · Bay, duration, price, SUV, mobile/shop, add-on and customer questions reconcile. Replay is idempotent",
+    "A · Reload restores editable values and Cancel discards changes",
+    "A · Concurrent catalog changes block a stale overwrite",
+    "A · Wrong-tenant readback cannot show success. Recovery reads without repeating the write",
+    "A · Blocked request, missing receipt and read outage recover without duplicate or false save",
+    "A · Anonymous, staff and foreign access denied. Invalid prices, capabilities and cross-business references fail closed",
+    "A · Browser history restores the same offering without mutations or inactive import controls",
+    "A · Disable, search, filter, enable and fresh login preserve one exact package",
+    "AUTO_DETAILING · No unhandled errors, unexpected writes or external requests",
+    "B · Luxury SUV category, three concrete vehicles, persisted odometer, maintenance release and exclusion reconcile",
+    "B · Daily category rental, period bounds, deposit and turnaround persist without requiring all three vehicles",
+    "VEHICLE_RENTAL · No unhandled errors, unexpected writes or external requests",
+    "C · Isolated business owns private and shared vessels, car, ATV and table",
+    "C · Six models persist separately. Private and per-guest prices reconcile to canonical questions and group stays inactive",
+    "C · Revoked session cannot save and clears private editing details",
+    "TOURS_EXPERIENCES · No unhandled errors, unexpected writes or external requests"
+  ],
+  "layouts": [
+    "detail-bay",
+    "detail-package",
+    "detail-overview",
+    "detail-filter",
+    "rental-category",
+    "rental-maintenance",
+    "rental-fleet",
+    "rental-offering",
+    "tour-pooled",
+    "tour-capacity",
+    "tour-group",
+    "tour-offerings"
+  ],
+  "postgres": {
+    "version": "18.6",
+    "head": "0164_owner_inventory.sql",
+    "migrations": 162
+  },
+  "inventoryIntegrationPassed": true,
+  "chromium": "160.0.8195.19",
+  "noUnexpectedDomainWrites": true
+}

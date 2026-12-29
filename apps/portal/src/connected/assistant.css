@@ -1,0 +1,75 @@
+.owner-assistant { min-width:0; overflow-wrap:anywhere; color:var(--ink,#201e45) }
+/* A booking form that is drawn on a card keeps its own look: :where() leaves these rules as strong as they were. */
+.owner-assistant :is(p,li,small,strong,[dir=auto]):not(:where(.v5-appearance *)) { white-space:pre-line }
+.owner-assistant nav,.owner-assistant .settings-actions { display:flex; gap:.5rem; flex-wrap:wrap; margin:1rem 0 }
+.owner-assistant :is(.lx-panel,article,form,fieldset,label,.assistant-grid>*) { min-width:0; max-width:100%; box-sizing:border-box }
+.owner-assistant .lx-panel { background:white; border:1px solid #e3e5f2; border-radius:18px; padding:clamp(12px,2vw,24px) }
+.owner-assistant .assistant-grid > .lx-panel { margin-top:0 }
+.owner-assistant .assistant-grid { display:grid; gap:1rem; grid-template-columns:minmax(220px,1fr) minmax(0,2.5fr); align-items:start }
+.owner-assistant article:not(.assistant-proposal) { padding:.75rem 0; border-bottom:1px solid #e3e5f2 }
+.owner-assistant :is(input,select,textarea,button:not(.kit-btn)):not(:where(.v5-appearance *)) { color:inherit; font:inherit; max-width:100%; min-width:0; box-sizing:border-box; border-radius:11px; border:1px solid #d3d5e8; padding:9px 12px; background:white }
+.owner-assistant label:not(:where(.v5-appearance *)) { display:block; margin:.8rem 0 }
+.owner-assistant :is(input:not([type=checkbox],[type=radio]),select,textarea):not(:where(.v5-appearance *)) { display:block; width:100%; margin-top:5px }
+.owner-assistant textarea { min-height:6rem; resize:vertical }
+.owner-assistant button:not(.kit-btn,:where(.v5-appearance *)) { overflow-wrap:anywhere; font-size:13px; font-weight:600; cursor:pointer; margin:3px 4px 3px 0; min-height:40px }
+.owner-assistant button:not(.kit-btn,:where(.v5-appearance *)):not(:disabled):hover { background:#eeefff; color:#211664 }
+.owner-assistant button:not(.kit-btn,:where(.v5-appearance *)):is([aria-pressed=true],[type=submit]),.owner-assistant form>button:not(.kit-btn):not([type]) { background:#4935cc; color:white }
+.owner-assistant button:not(.kit-btn,:where(.v5-appearance *)):disabled { opacity:.62; cursor:not-allowed }
+.owner-assistant :focus-visible { outline:3px solid #5b40dc; outline-offset:2px }
+.owner-assistant [role=alert] { color:#90283e }
+@media (max-width:850px) {
+  .owner-assistant .assistant-grid { grid-template-columns:minmax(0,1fr) }
+  .owner-assistant .assistant-grid>:first-child { max-height:15rem; overflow:auto }
+}
+
+.owner-assistant .assistant-request { width:fit-content; max-width:100%; box-sizing:border-box; margin-inline-start:auto; padding:9px 13px; border-radius:14px 14px 4px; background:#ece8ff }
+
+/* Beside a page: one column, the bar stays in sight, and nothing is wider than the panel. */
+.owner-assistant [hidden] { display:none!important }
+.owner-assistant[data-compact] .assistant-grid { grid-template-columns:minmax(0,1fr); gap:0 }
+.owner-assistant[data-compact] .lx-panel { padding:0; border:0; border-radius:0; box-shadow:none }
+.owner-assistant[data-compact] nav { margin:.5rem 0; gap:.25rem }
+.owner-assistant[data-compact] textarea { min-height:4rem }
+.owner-assistant .assistant-bar { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:6px; margin:0 -16px; padding:12px 16px 10px; background:white; border-bottom:1px solid #e3e5f2 }
+.owner-assistant .assistant-bar h2 { flex:1; margin:0; font-size:1.05rem }
+.owner-assistant .assistant-bar button { margin:0 }
+.owner-assistant .assistant-bar button:last-child { min-width:40px; padding:0; font-size:20px; line-height:1 }
+.owner-assistant .assistant-place { margin:.75rem 0 .25rem; padding-top:.5rem; border-top:1px solid #e3e5f2; font-size:13px; color:#4a4d78 }
+.owner-assistant .assistant-place p { margin:0 0 .25rem }
+.owner-assistant .assistant-place button { min-height:32px; padding:4px 9px; margin:0 0 0 4px }
+.owner-assistant .assistant-hints { display:flex; flex-wrap:wrap; gap:6px; margin:.5rem 0 }
+.owner-assistant .assistant-hints button { margin:0; border-radius:999px; font-weight:500; text-align:start; background:#f6f5ff; border-color:#d9d6f2 }
+.owner-assistant .assistant-stale { padding:10px 12px; border-radius:12px; background:#f0ecff }
+.owner-assistant :is(.assistant-files,.assistant-reading) { min-width:0; margin:.75rem 0; padding:4px 12px 8px; border:1px solid #d9d6f2; border-radius:12px; background:#f6f5ff }
+.owner-assistant :is(.assistant-files,.assistant-reading) progress { display:block; width:100%; height:8px; margin:.25rem 0 .5rem; accent-color:#4935cc }
+.owner-assistant .assistant-files ul { margin:.5rem 0; padding-inline-start:1.25rem }
+@media (max-width:640px) { .owner-assistant .assistant-bar { margin:0 -14px; padding:12px 14px 10px } }
+
+/* What was looked up and prepared: a few short lines while the answer is written, folded up afterwards. */
+.owner-assistant .assistant-steps { list-style:none; margin:.5rem 0; padding:0; color:#4a4d78; font-size:13px }
+.owner-assistant .assistant-steps li { display:flex; gap:8px; align-items:baseline; padding:2px 0 }
+.owner-assistant .assistant-steps li::before { flex:none; width:14px; text-align:center; content:'✓'; content:'✓'/''; color:#17693f; font-weight:700 }
+.owner-assistant .assistant-steps li[data-state=failed]::before { content:'–'; content:'–'/''; color:#6a6e93 }
+.owner-assistant .assistant-steps li[data-state=running]::before { content:''; box-sizing:border-box; align-self:center; width:14px; height:14px; border:2px solid #d3cdf7; border-top-color:#4935cc; border-radius:50% }
+.owner-assistant article:not(.assistant-proposal) summary { padding-block:5px; cursor:pointer }
+.owner-assistant .assistant-work summary { width:fit-content; color:#4a4d78; font-size:13px }
+@media (prefers-reduced-motion:no-preference) {
+  .owner-assistant .assistant-steps li[data-state=running]::before { animation:assistant-works .9s linear infinite }
+  @keyframes assistant-works { to { transform:rotate(1turn) } }
+}
+
+/* The full page: the views stay in reach however long the conversation is, and no line gets too long to read. */
+.assistant-page .owner-assistant { max-width:100rem }
+.owner-assistant article:not(.assistant-proposal)>:not(.assistant-request) { max-width:80ch }
+.owner-assistant .assistant-request { max-width:min(100%,80ch) }
+.assistant-page .owner-assistant>nav { position:sticky; top:0; z-index:3; margin:.75rem -8px; padding:8px; background:var(--ops-bg,#f3f4fb) }
+@media (min-width:851px) {
+  .assistant-page .assistant-grid>:first-child { position:sticky; top:76px; max-height:calc(100dvh - 92px); overflow:auto }
+}
+@media (max-width:640px) {
+  /* One row to move sideways instead of four rows above every conversation. */
+  .assistant-page .owner-assistant>nav { flex-wrap:nowrap; overflow-x:auto; margin-inline:-16px; padding-inline:16px }
+  .assistant-page .owner-assistant>nav button { flex:none }
+}
+/* A phone enlarges the whole page when a field has smaller letters than this. */
+@media (pointer:coarse) { .owner-assistant.owner-assistant :is(input,select,textarea):not(:where(.v5-appearance *)) { font-size:16px } }

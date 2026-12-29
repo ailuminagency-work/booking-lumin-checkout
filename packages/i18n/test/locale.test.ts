@@ -28,6 +28,7 @@ describe("resolveLocale", () => {
     // "es-419" (Latin American Spanish) → first listed "es-*".
     expect(resolveLocale("es-419")).toBe("es-MX");
     expect(resolveLocale("en")).toBe("en-US");
+    expect(resolveLocale("it")).toBe("it-IT");
   });
 
   it("uses the provided fallback, then DEFAULT_LOCALE", () => {

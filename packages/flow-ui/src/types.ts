@@ -1,5 +1,5 @@
 import {z} from 'zod';
-const id=z.string().uuid(),key=z.string().min(1).max(100);
+const id=z.string().guid(),key=z.string().min(1).max(100);
 export const Question=z.object({id:key,prompt:z.string().min(1).max(500),kind:z.enum(['single_choice','multi_choice','quantity']),required:z.boolean(),choices:z.array(z.object({id:key,label:z.string().min(1).max(200)}).strict()).max(50),minQty:z.number().int().min(0).max(10000).optional(),maxQty:z.number().int().min(0).max(10000).optional()}).strict();
 export const ServiceRender=z.object({id,name:z.string().min(1),durationMinutes:z.number().int().min(5).max(1440),questions:z.array(Question).min(1).max(50)}).strict();
 export type ServiceRender=z.infer<typeof ServiceRender>;

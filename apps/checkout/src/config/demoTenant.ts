@@ -24,7 +24,7 @@ export interface Branding {
 
 export const branding: Branding = {
   businessName: "Demo Services Co",
-  accentColor: "#4f46e5",
+  accentColor: "#3ec9bf",
   logoText: "DS",
 };
 

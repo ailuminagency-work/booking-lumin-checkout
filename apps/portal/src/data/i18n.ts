@@ -44,13 +44,16 @@ export function fmtDateTime(tenant: Tenant, utcIso: string): string {
 /** Compact slot range ("Tue, Sep 8, 9:00 AM–10:00 AM") in the tenant timezone. */
 export function fmtSlot(tenant: Tenant, startIso: string, endIso: string): string {
   const locale = localeForTenant(tenant);
-  const day = formatDateOnly(startIso, tenant.timezone, locale, {
+  const dayOptions = {
     weekday: "short",
     month: "short",
     day: "numeric",
     year: undefined,
-  });
+  } as const;
+  const day = formatDateOnly(startIso, tenant.timezone, locale, dayOptions);
+  const endDay = formatDateOnly(endIso, tenant.timezone, locale, dayOptions);
   const start = formatTimeOnly(startIso, tenant.timezone, locale, { hour: "numeric" });
   const end = formatTimeOnly(endIso, tenant.timezone, locale, { hour: "numeric" });
+  if (day !== endDay) return `${day} – ${endDay}, ${start}–${end}`;
   return `${day}, ${start}–${end}`;
 }

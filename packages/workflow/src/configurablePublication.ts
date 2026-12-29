@@ -4,8 +4,8 @@ import { evaluate } from "./conditions";
 import type { Answers } from "./types";
 import type { DeepReadonly } from "./publication";
 
-const Key=z.string().min(1).max(100).refine(k=>!["__proto__","constructor","prototype"].includes(k));
-const Text=z.string().min(1).max(500);
+const Key=z.string().min(1).max(100).refine(k=>k.length<=100&&!["__proto__","constructor","prototype"].includes(k));
+const Text=z.string().min(1).max(500).refine(value=>value.length<=500,'Text exceeds UTF-16 bound');
 const Quantity=z.number().int().min(0).max(10000);
 // No recursion through untrusted accessors/prototypes, and bounded work before Zod.
 function bounded(value:unknown):unknown {
@@ -21,6 +21,7 @@ function bounded(value:unknown):unknown {
    for(const key of keys){
     if(typeof key!=="string")throw new ConfigurablePublicationError("INVALID_CONFIG");
     if(Array.isArray(v)&&key==="length")continue;
+    if(key==="__proto__"||key==="constructor"||key==="prototype")throw new ConfigurablePublicationError("INVALID_CONFIG");
     size+=key.length;const d=Object.getOwnPropertyDescriptor(v,key);
     if(!d||!("value"in d)||!d.enumerable||(Array.isArray(v)&&! /^(0|[1-9][0-9]*)$/.test(key)))throw new ConfigurablePublicationError("INVALID_CONFIG");
     pending.push(d.value);if(pending.length+nodes>10000)throw new ConfigurablePublicationError("CONFIG_BUDGET");
@@ -30,17 +31,27 @@ function bounded(value:unknown):unknown {
  }
  return value;
 }
-const Choice=QuestionChoice.pick({id:true,label:true}).extend({id:Key,label:z.string().min(1).max(200)}).strict();
+const Choice=QuestionChoice.pick({id:true,label:true}).extend({id:Key,label:z.string().min(1).max(200).refine(value=>value.length<=200,'Label exceeds UTF-16 bound')}).strict();
 const Field=ServiceQuestion.pick({id:true,prompt:true,kind:true,required:true,choices:true,minQty:true,maxQty:true}).extend({id:Key,prompt:Text,required:z.boolean(),choices:z.array(Choice).max(50),minQty:Quantity.optional(),maxQty:Quantity.optional()}).strict().superRefine((q,ctx)=>{
  if(new Set(q.choices.map(c=>c.id)).size!==q.choices.length)ctx.addIssue({code:"custom",message:"Duplicate choice"});
  if(q.kind==="quantity"?(q.choices.length>0||q.minQty===undefined||q.maxQty===undefined||q.minQty>q.maxQty):(q.choices.length===0||q.minQty!==undefined||q.maxQty!==undefined))ctx.addIssue({code:"custom",message:"Invalid field bounds"});
 });
-export const ConfigurableCatalog=z.object({id:z.string().uuid(),name:z.string().min(1).max(200),durationMinutes:z.number().int().min(5).max(1440),questions:z.array(Field).min(1).max(50)}).strict().superRefine((s,ctx)=>{if(new Set(s.questions.map(q=>q.id)).size!==s.questions.length)ctx.addIssue({code:"custom",message:"Duplicate field"});});
+export const ConfigurableCatalog=z.object({id:z.string().guid(),name:z.string().min(1).max(200).refine(value=>value.length<=200),durationMinutes:z.number().int().min(5).max(1440),questions:z.array(Field).min(1).max(50)}).strict().superRefine((s,ctx)=>{if(new Set(s.questions.map(q=>q.id)).size!==s.questions.length)ctx.addIssue({code:"custom",message:"Duplicate field"});});
 export type ConfigurableCatalog=z.infer<typeof ConfigurableCatalog>;
 export const ConfigurableVisibility=z.object({field:Key,op:z.enum(["eq","includes"]),value:Key}).strict();
 const Step=z.object({key:Key,questionKey:Key,kind:z.literal("question"),required:z.boolean(),visibleWhen:ConfigurableVisibility.optional()}).strict();
-const Overrides=z.object({prompt:Text.optional(),choiceLabels:z.record(Key,z.string().min(1).max(200)).optional(),minQty:Quantity.optional(),maxQty:Quantity.optional()}).strict();
-export const ConfigurableAuthoringV2=z.object({authoringVersion:z.literal(2),config:z.object({key:z.string().min(1).max(200),steps:z.array(Step).min(1).max(50)}).strict(),questionOverrides:z.record(Key,Overrides)}).strict();
+const OwnKeyedObject=z.custom<Record<string,unknown>>(value=>{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const prototype=Object.getPrototypeOf(value);
+ if(prototype!==Object.prototype&&prototype!==null)return false;
+ const keys=Reflect.ownKeys(value);
+ return keys.length<=50&&keys.every(key=>{
+  const descriptor=Object.getOwnPropertyDescriptor(value,key);
+  return typeof key==='string'&&descriptor?.enumerable===true&&'value' in descriptor&&Key.safeParse(key).success;
+ });
+},'Invalid authoring keys');
+const Overrides=z.object({prompt:Text.optional(),choiceLabels:OwnKeyedObject.pipe(z.record(Key,z.string().min(1).max(200).refine(value=>value.length<=200,'Label exceeds UTF-16 bound'))).optional(),minQty:Quantity.optional(),maxQty:Quantity.optional()}).strict();
+export const ConfigurableAuthoringV2=z.object({authoringVersion:z.literal(2),config:z.object({key:z.string().min(1).max(200).refine(value=>value.length<=200),steps:z.array(Step).min(1).max(50)}).strict(),questionOverrides:OwnKeyedObject.pipe(z.record(Key,Overrides))}).strict();
 export type ConfigurableAuthoringV2=z.infer<typeof ConfigurableAuthoringV2>;
 /** service.questions.required preserves the trusted catalog floor; renderer required state comes from each visible config step.required. */
 export interface ConfigurableSnapshotV2 {renderSchemaVersion:2;config:ConfigurableAuthoringV2["config"];service:ConfigurableCatalog;submissionMode:"unconfirmed_request"}

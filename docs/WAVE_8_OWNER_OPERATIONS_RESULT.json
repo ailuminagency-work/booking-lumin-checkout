@@ -1,0 +1,415 @@
+{
+  "status": "COMPLETE / FROZEN CORE",
+  "functionalScope": "Wave 8 V1 owner operations on Wave 7 website bookings",
+  "base": "aa8aa7e8aa198c94b200ff7413cf4d0689dec40f",
+  "implementation": "0db1de32a31febfb7e3b21708855e7dcc4e137f0",
+  "reviewedBy": [
+    "/root/operations_review",
+    "/root/operations_governor"
+  ],
+  "openP0": 0,
+  "openP1": 0,
+  "browserReportSha256": "61ff4fbf54b12050efd693dc517791e1de16d068a31a5f5369d1eaa9ff484e93",
+  "browser": {
+    "status": "PASS",
+    "scope": "Built Portal and Checkout, synthetic sign-in, loopback API, paid Wave 7 test bookings, disposable PostgreSQL",
+    "portalSha256": "0fda4bf445d59e9d89b9b32fefa277921d481298042f3658453a7a520af24465",
+    "checkoutSha256": "c0e419864da7096981c207af32211dd7c9017a2c798c365f4dbc35a8e67386e7",
+    "moduleSha256": "75d4f8967b49a6ce3fc3293a7a343aef404462d759891e5440b36ef47c2c79c9",
+    "checks": [
+      "Sign-in, dashboard, dependency failure, retry, search, filters, sort, keyboard and Escape focus restoration",
+      "A · Arrival, start with acknowledged write lost, readback without second write, mobile notes and completion, calendar, paid snapshot and customer history",
+      "Customer and lead search, invalid contact, create, contact, explicit matching conversion, two-way links, close, reload and SQL",
+      "New lead to published Checkout, hold, verified test payment, one confirmation, owner refresh, explicit conversion and persisted customer relationship",
+      "Reschedule preview, slot transfer, stale second-tab cancellation 409, recovery and payment preservation",
+      "E · Future cancellation releases resource and capacity, preserves succeeded payment, updates earlier list, activity, calendar and customer",
+      "Expired owner session during a mutation returns to sign-in without a write or false success",
+      "C · Collision with a future reservation and a free interval requiring additional payment both preserve the original rental",
+      "B · Pickup and return, decreasing reading rejected, 260 km trip, updated lifetime odometer, 90-minute turnaround, maintenance and future exclusion",
+      "D · Private charter and shared tour, guest data, mobile check-in, completion, reload, history and settled payment"
+    ],
+    "layouts": [
+      {
+        "id": "bookings",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "detailing-booking",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "customers",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "customer-detail",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "new-lead",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "lead-match",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "reschedule",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "cancellation",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "extension-conflict",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "rental-pickup",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "rental-return",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "rental-returned",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      },
+      {
+        "id": "charter-checked-in",
+        "widths": [
+          320,
+          390,
+          768,
+          1280,
+          1920
+        ]
+      }
+    ],
+    "transitions": [
+      {
+        "action": "arrive",
+        "state": "confirmed",
+        "phase": "ARRIVED",
+        "revision": 1
+      },
+      {
+        "action": "start",
+        "state": "confirmed",
+        "phase": "IN_SERVICE",
+        "revision": 2
+      },
+      {
+        "action": "note",
+        "state": "confirmed",
+        "phase": "IN_SERVICE",
+        "revision": 3
+      },
+      {
+        "action": "complete",
+        "state": "completed",
+        "phase": "COMPLETED",
+        "revision": 4
+      },
+      {
+        "action": "createLead",
+        "state": "NEW",
+        "revision": 0
+      },
+      {
+        "action": "contactLead",
+        "state": "CONTACTED",
+        "revision": 1
+      },
+      {
+        "action": "convertLead",
+        "state": "CONVERTED",
+        "revision": 2
+      },
+      {
+        "action": "createLead",
+        "state": "NEW",
+        "revision": 0
+      },
+      {
+        "action": "closeLead",
+        "state": "CLOSED",
+        "revision": 1
+      },
+      {
+        "action": "createLead",
+        "state": "NEW",
+        "revision": 0
+      },
+      {
+        "action": "convertLead",
+        "state": "CONVERTED",
+        "revision": 1
+      },
+      {
+        "action": "reschedule",
+        "state": "confirmed",
+        "phase": "UPCOMING",
+        "revision": 1
+      },
+      {
+        "action": "cancel",
+        "state": "cancelled",
+        "phase": "CANCELLED",
+        "revision": 1
+      },
+      {
+        "action": "pickup",
+        "state": "confirmed",
+        "phase": "IN_USE",
+        "revision": 1
+      },
+      {
+        "action": "cancel",
+        "state": "cancelled",
+        "phase": "CANCELLED",
+        "revision": 1
+      },
+      {
+        "action": "return",
+        "state": "completed",
+        "phase": "RETURNED",
+        "revision": 2
+      },
+      {
+        "action": "checkIn",
+        "state": "confirmed",
+        "phase": "CHECKED_IN",
+        "revision": 1
+      },
+      {
+        "action": "complete",
+        "state": "completed",
+        "phase": "COMPLETED",
+        "revision": 2
+      },
+      {
+        "action": "checkIn",
+        "state": "confirmed",
+        "phase": "CHECKED_IN",
+        "revision": 1
+      },
+      {
+        "action": "complete",
+        "state": "completed",
+        "phase": "COMPLETED",
+        "revision": 2
+      }
+    ],
+    "postgres": {
+      "version": "18.6",
+      "head": "0173_owner_operations_attestation.sql",
+      "migrations": 171
+    },
+    "chromium": "160.0.8195.19",
+    "leadBooking": {
+      "id": "shop",
+      "bookingId": "7290179e-772c-4d12-86b1-b372520adfc5",
+      "reference": "LMN-WFBD3B75A4A9B",
+      "paymentId": "03697a68-56ab-41fc-9e1f-337b91f84f99",
+      "version": "e7d29cc9-93ec-477d-98a1-f4013ab08cac",
+      "quoteId": "69ed274d-fbc7-442f-a1f0-2dc9eeb15ed4",
+      "holdId": "6b6106bc-1d32-49b6-b4e7-7b2e4f2fd04d",
+      "total": 23750,
+      "currency": "USD",
+      "resource": "North bay",
+      "start": "2026-12-19T13:00:00.000Z",
+      "end": "2026-12-19T14:30:00.000Z",
+      "occupiedEnd": "2026-12-19T14:30:00.000Z",
+      "quantity": 1,
+      "history": [
+        "draft",
+        "pending_payment",
+        "confirmed"
+      ],
+      "event": "booking.confirmed"
+    },
+    "totals": {
+      "bookings": 8,
+      "payments": 8,
+      "refunds": 0,
+      "attempts": 8,
+      "customers": 8
+    }
+  },
+  "alertContrastChecks": {
+    "minimum": 4.5,
+    "passed": [
+      "load failure",
+      "extension conflict",
+      "additional payment"
+    ]
+  },
+  "domainPostgres": [
+    "single durable action after retry, revision binding, private notes and owner scope",
+    "lead validation, idempotent creation, confirmed customer relationship and stale edit denial",
+    "schedule revalidation, stale-tab denial and current customer receipt without rewriting original quote",
+    "check-in and completion visible to customer, paid per-person amount reconciled, 7 bookings, 7 payments, 0 refunds",
+    "same-time eligible vehicle reassignment, guest readback and immutable paid quote",
+    "vehicle maintenance threshold survives two hires even without re-entry",
+    "earlier booking linked to existing customer alongside website reservation",
+    "owner guard, current allocation, immutable prior schedule, stale write, cancellation and payment retention",
+    "service and tour completion, one durable winner in a simultaneous same-revision race",
+    "overdue pickup blocked with the prior reference, explicit cancellation resolves the later reservation",
+    "extension, overdue exclusion, return rollback, trip and lifetime mileage, maintenance and actual Calendar turnover",
+    "two published and paid products share one vehicle. Driver age 24 rejected, 25 accepted.",
+    "guest check-in rejected by API and database while the prior rental is overdue.",
+    "tour cancellation releases capacity and vehicle, rental returns safely, two payments remain unchanged.",
+    "overdue ATV excludes holds and later check-in until completion, then preserves 90 minutes of turnaround.",
+    "unchanged-cost extension and non-odometer equipment handover, original payment retained"
+  ],
+  "guestReadback": {
+    "status": "PASS",
+    "sameEmbedAfterReplacingOnlyFixtureApiOrigin": true,
+    "moduleSha256": "d0dd0798dae3353c819ae443d55a9e2d5e5ff8b599ad7eebc04383f168dfd60c",
+    "counts": {
+      "website_booking_sessions": 5,
+      "website_test_attempts": 5,
+      "bookings": 5,
+      "payments": 5,
+      "customers": 5,
+      "durable_outbox": 7,
+      "capacity_holds": 4,
+      "resource_reservations": 5,
+      "refunds": 0,
+      "confirmedEvents": 5,
+      "changedEvents": 2
+    },
+    "checks": [
+      "Owner moved then cancelled the departure. The returning guest saw the current schedule, then cancellation with the original paid quote.",
+      "All five transactions reconciled. Each created one booking, one payment, one customer and one confirmation event."
+    ]
+  },
+  "priorBrowserSuites": {
+    "onboarding": "PASS",
+    "settings": {
+      "checks": 22,
+      "layouts": 65
+    },
+    "catalog": {
+      "checks": 16,
+      "layouts": 60
+    },
+    "calendar": {
+      "checks": 18,
+      "layouts": 45
+    },
+    "journey": {
+      "checks": 16,
+      "layouts": 45
+    },
+    "website": {
+      "checks": 15,
+      "layouts": 40
+    },
+    "runtime": {
+      "checks": 20,
+      "layouts": 210
+    }
+  },
+  "unitTests": {
+    "portal": 1415,
+    "checkout": 497,
+    "api": 2798,
+    "contracts": 640,
+    "runtimeClient": 1725,
+    "workflow": 396
+  },
+  "executionNote": "Local suites run by workspace. The API startup test exceeded 10 seconds under concurrent load. It passed unchanged alone and in a full 2798-test rerun.",
+  "typecheck": [
+    "api",
+    "portal",
+    "checkout",
+    "contracts",
+    "runtime-client",
+    "workflow",
+    "flow-ui"
+  ],
+  "databaseContractNegativeControls": 318,
+  "refundAndReadinessTests": 34,
+  "release": {
+    "remoteCi": "NOT_RUN",
+    "hostedDeployment": "NOT_RUN",
+    "liveProvider": "OUT_OF_SCOPE",
+    "wave9": "NOT_STARTED"
+  }
+}

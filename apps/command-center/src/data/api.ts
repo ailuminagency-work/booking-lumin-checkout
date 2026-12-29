@@ -58,6 +58,8 @@ export interface RevenueTotals {
 
 const D = PLATFORM_DATASET;
 
+export type { AdapterHealthSnapshot, FailureEvent } from "./platformData";
+
 export function months(): readonly MonthKey[] {
   return D.months;
 }
@@ -231,6 +233,89 @@ export function apiFailureRateByMonth(): RatePoint[] {
 
 export function adapterHealthSnapshots(): AdapterHealthSnapshot[] {
   return [...D.adapterHealth];
+}
+
+export function tenantById(id: string): TenantInfo | null {
+  return D.tenants.find((t) => t.id === id) ?? null;
+}
+
+export interface TenantMonthlyPoint {
+  month: MonthKey;
+  bookings: number;
+  cancellations: number;
+  refunds: number;
+  gmvMinorUnits: number;
+}
+
+export interface TenantDetail {
+  tenant: TenantInfo;
+  /** Bookings in the most recent recorded month (not a live rolling 30 days). */
+  bookings30d: number;
+  bookings12mo: number;
+  cancellations12mo: number;
+  refunds12mo: number;
+  gmv12moMinorUnits: number;
+  monthly: TenantMonthlyPoint[];
+}
+
+/** Month-by-month stats for one tenant, or null when the id is unknown. */
+export function tenantDetail(id: string): TenantDetail | null {
+  const tenant = tenantById(id);
+  if (!tenant) return null;
+  const rows = D.tenantMonthly.filter((r) => r.tenantId === tenant.id);
+  const monthly: TenantMonthlyPoint[] = D.months.map((month) => {
+    const row = rows.find((r) => r.month === month);
+    return {
+      month,
+      bookings: row?.bookings ?? 0,
+      cancellations: row?.cancellations ?? 0,
+      refunds: row?.refunds ?? 0,
+      gmvMinorUnits: row?.gmvMinorUnits ?? 0,
+    };
+  });
+  const last = monthly[monthly.length - 1];
+  return {
+    tenant,
+    bookings30d: last?.bookings ?? 0,
+    bookings12mo: monthly.reduce((s, m) => s + m.bookings, 0),
+    cancellations12mo: monthly.reduce((s, m) => s + m.cancellations, 0),
+    refunds12mo: monthly.reduce((s, m) => s + m.refunds, 0),
+    gmv12moMinorUnits: monthly.reduce((s, m) => s + m.gmvMinorUnits, 0),
+    monthly,
+  };
+}
+
+/**
+ * Recorded operational events naming this tenant. The event feed carries the
+ * business name (never customer identity), so this joins on the name.
+ */
+export function failuresForTenant(tenantId: string): FailureEvent[] {
+  const tenant = tenantById(tenantId);
+  if (!tenant) return [];
+  return D.failureFeed.filter((f) => f.tenantName === tenant.name);
+}
+
+export interface SubscriptionRow {
+  tenant: TenantInfo;
+  planMinorUnits: number;
+  /** Renewal dates are not recorded in this dataset — always null. */
+  renewal: null;
+}
+
+export function subscriptionDirectory(): SubscriptionRow[] {
+  return D.tenants.map((tenant) => ({
+    tenant,
+    planMinorUnits: tenant.planMinorUnits,
+    renewal: null,
+  }));
+}
+
+/** Platform-wide API traffic totals over the trailing 12 months. */
+export function apiUsageTotals(): { requests: number; errors: number } {
+  return {
+    requests: D.apiMonthly.reduce((s, r) => s + r.requests, 0),
+    errors: D.apiMonthly.reduce((s, r) => s + r.errors, 0),
+  };
 }
 
 export function recentFailures(): FailureEvent[] {
