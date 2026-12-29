@@ -73,7 +73,7 @@ const persist=async()=>writeFile(join(report,'result.json'),JSON.stringify(proof
 await persist();
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
-  assert.equal(postgres.head,'0185_service_child_tenant_integrity.sql');
+  assert.equal(postgres.head,'0186_restorable_payment_contract.sql');
   const rows=await operationsFixtures(pool,checkoutOrigin);
   // The rental stays in the future until the extension conflict has been checked.
   for(const item of [rows.detail,rows.charter,rows.shared])await enterService(pool,item);

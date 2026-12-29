@@ -297,6 +297,18 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - name: Restored backup passes the schema attestation and the production start check
+        env:
+          RESTORED_BACKUP_LOCAL_TEST: '1'
+          PGDATABASE: lumin_restored_backup_ci
+        run: |
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          psql -d postgres -c 'create database lumin_restored_backup_ci;'
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/local_harness.sql
+          for f in supabase/migrations/0*.sql; do
+            psql -v ON_ERROR_STOP=1 -f "$f"
+          done
+          npx tsx apps/api/src/restored-backup.integration.ts
       - name: Customer capability concurrency and expiry
         env:
           CUSTOMER_SCOPE_LOCAL_TEST: '1'

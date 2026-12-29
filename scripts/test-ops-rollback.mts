@@ -20,7 +20,7 @@ assert.ok(process.execArgv.some((arg,i,args)=>args[i-1]==='--import'&&
   resolve(arg)===resolve('apps/api/scripts/deny-external-network.mjs')));
 const checkout='https://checkout.wave7.example.test';
 await withWaveOneDatabase(async(pool,postgres)=>{
-  assert.equal(postgres.head,'0185_service_child_tenant_integrity.sql');
+  assert.equal(postgres.head,'0186_restorable_payment_contract.sql');
   const attest=createMigrationAttestationReader(pool);
   assert.equal((await attest()).migrationHead,MIGRATION_ATTESTATION_HEAD);
   await checkOwnerSchema(pool,attest);

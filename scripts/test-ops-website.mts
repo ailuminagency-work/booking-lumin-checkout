@@ -50,7 +50,7 @@ const persist=async()=>writeFile(join(report,'result.json'),JSON.stringify(proof
 await persist();
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
-  assert.equal(postgres.head,'0185_service_child_tenant_integrity.sql');
+  assert.equal(postgres.head,'0186_restorable_payment_contract.sql');
   proof.readiness=await createMigrationAttestationReader(pool)();
   // Presentation preferences are newer than the core payment authority witness.
   assert.equal(proof.readiness.migrationHead,MIGRATION_ATTESTATION_HEAD);

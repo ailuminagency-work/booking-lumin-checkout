@@ -53,7 +53,7 @@ const arubaHtml='<!doctype html><html><head><meta property="og:site_name" conten
 await withWaveOneDatabase(async(pool,postgres)=>{
   proof.postgres=postgres;
   assert.ok((await readdir('supabase/migrations')).includes('0161_owner_setup.sql'));
-  assert.ok(['0161_owner_setup.sql','0163_provider_settings.sql','0164_owner_inventory.sql','0165_owner_calendar.sql','0166_owner_journey.sql','0167_website_adaptation.sql','0185_service_child_tenant_integrity.sql'].includes(postgres.head));
+  assert.ok(['0161_owner_setup.sql','0163_provider_settings.sql','0164_owner_inventory.sql','0165_owner_calendar.sql','0166_owner_journey.sql','0167_website_adaptation.sql','0186_restorable_payment_contract.sql'].includes(postgres.head));
   const browser=await chromium.launch({headless:true,chromiumSandbox:true,
     ...(process.platform==='linux'&&process.env.CI==='true'?{executablePath:'/usr/bin/google-chrome'}:{})});
   proof.chromium=browser.version();

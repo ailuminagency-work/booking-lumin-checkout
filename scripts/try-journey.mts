@@ -125,7 +125,7 @@ try{
   const proof={moduleSha256:createHash('sha256').update(await readFile(join(dist,'journey-embed.js'))).digest('hex')};
   await withWaveOneDatabase(async(pool,postgres)=>{
     const attested=await createMigrationAttestationReader(pool)();
-    assert.equal(postgres.head,'0185_service_child_tenant_integrity.sql');
+    assert.equal(postgres.head,'0186_restorable_payment_contract.sql');
     assert.equal(attested.migrationHead,MIGRATION_ATTESTATION_HEAD);
     const {shared:site}=await prepareRuntimeFixtures(pool,checkoutOrigin,{customLabels:true});
     const {rows:[{date}]}=await pool.query("select ((now() at time zone 'America/Aruba')::date+4)::text as date");

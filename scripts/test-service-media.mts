@@ -10,7 +10,7 @@ assert.ok(process.execArgv.some((arg,i,args)=>args[i-1]==='--import'&&
 const image='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMuIAAAAASUVORK5CYII=';
 const replacement='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 await withWaveOneDatabase(async(pool,postgres)=>{
-  assert.equal(postgres.head,'0185_service_child_tenant_integrity.sql');
+  assert.equal(postgres.head,'0186_restorable_payment_contract.sql');
   const {detail,shared}=await prepareRuntimeFixtures(pool,'https://checkout.wave8.example.test');
   const {actor,tenant}=detail.owner,serviceId=detail.service.id;
   const media=createOwnerMediaApi(pool);
