@@ -27,6 +27,8 @@ jobs:
           node scripts/validate-staging-frontend-config.test.mjs
           node scripts/validate-staging-frontend-config.mjs --self-test
           node --test scripts/serve-frontend.test.mjs
+      - name: Read-only portal release smoke safety regressions
+        run: node --test scripts/portal-release-smoke.test.mjs
       - name: Hosted readiness preflight safety regressions
         run: npm run readiness:phase-a:self-test
       - name: System 100 Reservation Runtime readiness regressions
