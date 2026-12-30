@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, backup]
 
 jobs:
   verify:
@@ -85,12 +85,13 @@ jobs:
   detailing-browser:
     name: Detailing browser acceptance (exact PR head)
     if: >-
-      github.event_name == 'pull_request' &&
+      (github.event_name == 'push' && github.ref == 'refs/heads/backup') ||
+      (github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.pull_request.base.ref == 'system100/active-source-integration' ||
        github.event.pull_request.base.ref == 'base44/frontend-system100' ||
        (github.event.pull_request.base.ref == 'main' &&
-        github.event.pull_request.head.ref == 'base44/frontend-system100'))
+        github.event.pull_request.head.ref == 'base44/frontend-system100')))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -98,7 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -107,15 +108,15 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Run Detailing Mobile and Shop through Checkout and owner Portal
         env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash scripts/ci/detailing-browser/run.sh
       - name: Verify competing rental holds and recovery in built Checkout
         env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash scripts/ci/detailing-browser/run.sh rental
       - name: Verify Waves 1–8 through owner fulfillment on the exact Portal and Checkout candidate
         env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_PR_HEAD"
