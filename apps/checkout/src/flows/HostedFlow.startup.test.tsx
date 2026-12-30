@@ -2,12 +2,17 @@ import {act,render,screen,fireEvent,cleanup} from '@testing-library/react';
 import {afterEach,it,expect,vi} from 'vitest';
 import {FLOW_SESSION_STARTUP_TIMEOUT_MS} from '@lumin/flow-ui';
 import {HostedFlow} from './HostedFlow';
+
+// A deferred network body is a real byte stream; cancellation discards a late delivery.
+function deferredJsonBody(register:(finish:(value:unknown)=>void)=>void):Response{
+ let cancelled=false;return new Response(new ReadableStream<Uint8Array>({start(controller){register(value=>{if(!cancelled){controller.enqueue(new TextEncoder().encode(JSON.stringify(value)));controller.close();}});},cancel(){cancelled=true;}}));
+}
 const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
 const response=(name='Recovered form')=>new Response(JSON.stringify({ok:true,data:{sessionToken:'t'.repeat(43),expiresAt:'2035-01-01T00:00:00Z',render:{versionId:id,config:{key:'request',steps:[{key:'q',questionKey:'q',kind:'question',required:true}]},service:{id,name,durationMinutes:30,questions:[{id:'q',prompt:'Choose an option',kind:'single_choice',required:true,choices:[{id:'a',label:'Option A'}]}]}}}}));
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.useRealTimers();});
 it.each(['fetch','body'])('replaces a nonsettling startup %s with an honest error and opens a new session only on explicit retry',async stage=>{
  vi.useFakeTimers();vi.stubGlobal('location',{protocol:'https:'});let finish!:(value:Response|unknown)=>void;
- const fetcher=vi.fn<typeof fetch>(async()=>stage==='fetch'?new Promise<Response>(resolve=>finish=value=>resolve(value as Response)):({ok:true,json:()=>new Promise(resolve=>finish=resolve)}) as Response);vi.stubGlobal('fetch',fetcher);
+ const fetcher=vi.fn<typeof fetch>(async()=>stage==='fetch'?new Promise<Response>(resolve=>finish=value=>resolve(value as Response)):deferredJsonBody(resolve=>finish=resolve));vi.stubGlobal('fetch',fetcher);
  render(<HostedFlow installationId={id} apiUrl="https://api.example"/>);
  expect(screen.getByRole('status')).toHaveTextContent('Opening request form');
  await act(async()=>{await vi.advanceTimersByTimeAsync(FLOW_SESSION_STARTUP_TIMEOUT_MS);});

@@ -130,6 +130,7 @@ export function ConnectedPortal({
  const journeyEdits=useMemo(()=>new Map<string,PendingJourney>(),[client,client?.authContextRevision()]);
  const serviceDraft=useMemo(()=>new ServiceDraftRecovery(JSON.stringify([config.url,config.bookingApiOrigin])),[client]);
  const [,setCreationRevision]=useState(0);
+ const credentialClient=useRef(client);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[members,setMembers]=useState<Membership[]>([]),[tenant,setTenant]=useState('');
  const [drafts,setDrafts]=useState<BookingRow[]>([]),[services,setServices]=useState<ServiceRow[]>([]),[signedIn,setSignedIn]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');const generation=useRef(0),sessionGeneration=useRef(0),lastPath=useRef(location.pathname);
  const [readFailures,setReadFailures]=useState(noReadFailures);
@@ -147,7 +148,7 @@ export function ConnectedPortal({
  const verifiedActor=useRef<string>();
  useEffect(()=>{verifiedActor.current=undefined;},[client]);
  useEffect(()=>()=>periodRead.current?.abort(),[client]);
- useEffect(()=>{generation.current++;sessionGeneration.current++;verifiedAuth.current=undefined;setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setReadFailures(noReadFailures);setEmail('');setPassword('');setError('');setBusy(false);setUnreachable(false);return()=>{generation.current++;sessionGeneration.current++;client?.signOut();}},[client]);
+ useEffect(()=>{generation.current++;sessionGeneration.current++;verifiedAuth.current=undefined;setSignedIn(false);setMembers([]);setTenant('');setDrafts([]);setServices([]);setReadFailures(noReadFailures);if(credentialClient.current!==client){credentialClient.current=client;setEmail('');setPassword('');}setError('');setBusy(false);setUnreachable(false);return()=>{generation.current++;sessionGeneration.current++;client?.signOut();}},[client]);
  const canShare=resumeEnabled&&!!canonical&&window.top===window&&typeof BroadcastChannel!=='undefined';
  const [restoring,setRestoring]=useState(()=>resumeEnabled&&(hasPortalResume()||canShare));
  // Nobody has answered whether this sign-in still holds. The next try asks for everything again.
