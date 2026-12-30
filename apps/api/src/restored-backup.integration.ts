@@ -8,12 +8,14 @@ import {join} from 'node:path';
 import {Pool} from 'pg';
 import {createMigrationAttestationReader,MIGRATION_ATTESTATION_HEAD} from './migration-attestation';
 import {checkOwnerSchema} from './production-owner';
+import {withRestoreCopy} from './restored-backup-copy';
 
 assert.equal(process.env.RESTORED_BACKUP_LOCAL_TEST,'1');
 if(process.env.CI==='true'){assert.equal(process.env.PGHOST,'localhost');assert.equal(process.env.PGPORT,'5432');}
 else{assert.equal(process.env.PGHOST,'127.0.0.1');assert.equal(process.env.PGPORT,'55436');}
-const source=process.env.PGDATABASE??'',copy=source+'_copy';
+const source=process.env.PGDATABASE??'';
 assert.match(source,/^lumin_restored_backup_[a-z0-9]+$/);
+assert.ok(source.length<=63);
 for(const key of ['DATABASE_URL','PGHOSTADDR','PGSERVICE','PGSERVICEFILE','PGPASSFILE','PGOPTIONS'])assert.ok(!process.env[key]);
 
 const constraint='payment_attempt_intents_provider_intent_id_check',tenant='86000000-0000-4000-8000-000000000001',service='86000000-0000-4000-8000-000000000002';
@@ -32,7 +34,6 @@ const refused=async(pool:Pool)=>{
 };
 
 const admin=new Pool({database:'postgres',max:1}),original=new Pool({max:2}),folder=await mkdtemp(join(tmpdir(),'lumin-backup-'));
-let restored:Pool|undefined;
 try{
  await original.query("insert into public.tenants(id,name,slug,timezone,currency) values($1,'Backup','restored-backup','UTC','USD')",[tenant]);
  await original.query("insert into public.services(id,tenant_id,archetype,name,currency,base_price) values($1,$2,'simple','Backup','USD',5000)",[service,tenant]);
@@ -41,9 +42,16 @@ try{
 
  const file=join(folder,'backup.dump');
  run('pg_dump','-Fc','-f',file,'-d',source);
- await admin.query(`create database ${copy} template template0`);
+ await withRestoreCopy(sql=>admin.query(sql),copy=>verifyCopy(copy,file));
+}finally{
+ await rm(folder,{recursive:true,force:true});
+ await original.end();await admin.end();
+}
+
+async function verifyCopy(copy:string,file:string){
  run('pg_restore','--exit-on-error','-d',copy,file);
- restored=new Pool({database:copy,max:2});
+ const restored=new Pool({database:copy,max:2});
+ try{
  assert.deepEqual((await restored.query('select s.name,s.base_price::int price,a.name extra from public.services s join public.service_addons a on a.service_id=s.id where s.tenant_id=$1',[tenant])).rows,
   [{name:'Backup',price:5000,extra:'Extra'}]);
  await accepted(restored);
@@ -68,9 +76,7 @@ try{
  await restored.query(contract.definition.replace(after,before));await refused(restored);
  await restored.query(step);await accepted(restored);
  console.log('PASS the step repairs a copy that was restored from an older backup');
-}finally{
- await rm(folder,{recursive:true,force:true});
- await restored?.end();await original.end();
- // The server waits for connections that are just closing. Forcing it would end them under the pool.
- await admin.query(`drop database if exists ${copy}`);await admin.end();
+ }finally{
+  await restored.end();
+ }
 }

@@ -55,44 +55,64 @@ async function attestationMigrationHead(rootDir) {
   return head;
 }
 
-async function responseJson(response, label) {
+async function responseJson(response, label, signal) {
   if (response.status !== 200 || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
     throw new Error(`FAIL ${label}: expected HTTP 200 JSON`);
   }
   if (!response.body) throw new Error(`FAIL ${label}: empty response`);
   const reader = response.body.getReader();
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  signal.addEventListener('abort', cancel, { once: true });
   const chunks = [];
   let bytes = 0;
   try {
     while (true) {
-      const part = await reader.read();
+      const part = await reader.read().catch(() => { throw new Error(`FAIL ${label}: network or timeout`); });
       if (part.done) break;
       bytes += part.value.byteLength;
       if (bytes > MAX_BODY) throw new Error(`FAIL ${label}: response too large`);
       chunks.push(part.value);
     }
-  } finally { await reader.cancel().catch(() => undefined); }
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    cancel();
+  }
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))); }
   catch { throw new Error(`FAIL ${label}: invalid JSON`); }
 }
 
-async function request(fetchImpl, url, label, timeoutMs, options = {}) {
+async function request(fetchImpl, url, label, timeoutMs, { headers, statusOnly = false }) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const failure = new Error(`FAIL ${label}: network or timeout`);
+  let timer;
+  // Keep the same deadline through the body, even for transports that ignore abort.
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => { reject(failure); controller.abort(); }, timeoutMs);
+  });
   try {
-    return await fetchImpl(url, { ...options, method: options.method ?? 'GET', redirect: 'error', signal: controller.signal });
-  } catch {
-    throw new Error(`FAIL ${label}: network or timeout`);
+    const read = async () => {
+      let response;
+      try {
+        response = await fetchImpl(url, { headers, method: 'GET', redirect: 'error', signal: controller.signal });
+      } catch { throw failure; }
+      try {
+        if (controller.signal.aborted) throw failure;
+        if (statusOnly) return response.status;
+        return await responseJson(response, label, controller.signal);
+      } finally {
+        if (response.body && !response.body.locked) void response.body.cancel().catch(() => undefined);
+      }
+    };
+    return await Promise.race([read(), deadline]);
   } finally { clearTimeout(timer); }
 }
 
 async function migrationAttestation(fetchImpl, api, token, expectedAttestation, timeoutMs, log) {
-  const response = await request(fetchImpl, new URL('/api/staging/readiness/migration', api), 'migration attestation', timeoutMs, {
-    headers: { accept: 'application/json', authorization: `Bearer ${token}` },
-  });
   let attestation;
   try {
-    attestation = await responseJson(response, 'migration attestation');
+    attestation = await request(fetchImpl, new URL('/api/staging/readiness/migration', api), 'migration attestation', timeoutMs, {
+      headers: { accept: 'application/json', authorization: `Bearer ${token}` },
+    });
   } catch {
     throw new Error('FAIL migration attestation: MIGRATION_ATTESTATION_UNAVAILABLE');
   }
@@ -130,8 +150,7 @@ export async function runHostedReadiness(env = process.env, {
   const expectedAttestation = await attestationMigrationHead(rootDir);
   if (expectedAttestation > expectedMigration) throw new Error('CONFIG: core attestation is newer than migration head');
   const functions = edgeFunctions(env);
-  const versionResponse = await request(fetchImpl, new URL('/version', api), 'version', timeoutMs, { headers: { accept: 'application/json' } });
-  const version = await responseJson(versionResponse, 'version');
+  const version = await request(fetchImpl, new URL('/version', api), 'version', timeoutMs, { headers: { accept: 'application/json' } });
   if (!object(version) || version.schemaVersion !== 1 || version.service !== 'booking-lumin-api' || version.environment !== 'staging' || !SHA.test(version.releaseSha ?? '')) {
     throw new Error('FAIL version: unexpected release metadata');
   }
@@ -144,13 +163,13 @@ export async function runHostedReadiness(env = process.env, {
 
   const edgeResults = [];
   for (const name of functions) {
-    const response = await request(fetchImpl, new URL(`/functions/v1/${name}`, supabase), `Edge Function ${name}`, timeoutMs, { headers: { accept: 'application/json' } });
-    if (response.status === 404) throw new Error(`FAIL Edge Function ${name}: EDGE_FUNCTION_MISSING`);
-    if (response.status >= 500) throw new Error(`FAIL Edge Function ${name}: provider unavailable`);
-    if (response.status < 400) throw new Error(`FAIL Edge Function ${name}: EDGE_FUNCTION_UNVERIFIED`);
-    edgeResults.push({ name, status: response.status });
-    log(`PASS Edge Function ${name} is deployed (HTTP ${response.status})`);
-    await response.body?.cancel().catch(() => undefined);
+    const status = await request(fetchImpl, new URL(`/functions/v1/${name}`, supabase), `Edge Function ${name}`, timeoutMs, { headers: { accept: 'application/json' }, statusOnly: true });
+    if (status === 404) throw new Error(`FAIL Edge Function ${name}: EDGE_FUNCTION_MISSING`);
+    if (status >= 500) throw new Error(`FAIL Edge Function ${name}: provider unavailable`);
+    // An unauthenticated GET can hit the authentication gate or the POST-only handler.
+    if (![401, 405].includes(status)) throw new Error(`FAIL Edge Function ${name}: EDGE_FUNCTION_UNVERIFIED`);
+    edgeResults.push({ name, status });
+    log(`PASS Edge Function ${name} returned the expected GET refusal (HTTP ${status})`);
   }
   return Object.freeze({ releaseSha: version.releaseSha, migrationHead: version.migrationHead, migrationAttestation: attestation, edgeFunctions: edgeResults });
 }
@@ -197,7 +216,25 @@ async function selfTest() {
   const attestationBody = { schemaVersion: 1, migrationHead, evidence };
   await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture(versionBody, attestationBody, 404) }), /EDGE_FUNCTION_MISSING/);
   await assert.rejects(runHostedReadiness({ ...env, BOOKING_LUMIN_EDGE_FUNCTIONS: 'create-payment-intent' }, { fetchImpl: fixture(versionBody, attestationBody, 404) }), /EDGE_FUNCTION_MISSING/);
-  await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture(versionBody, attestationBody, 200) }), /EDGE_FUNCTION_UNVERIFIED/);
+  for (const status of [200, 429, 408, 400]) {
+    await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture(versionBody, attestationBody, status) }), /EDGE_FUNCTION_UNVERIFIED/);
+  }
+  // Headers can arrive immediately even when the body never completes.
+  for (const path of ['/version', '/api/staging/readiness/migration']) {
+    let cancelled = false, timer;
+    const fetchImpl = async url => url.pathname !== path ? fake(url) : new Response(new ReadableStream({
+      start(stream) { stream.enqueue(new TextEncoder().encode('{')); },
+      cancel() { cancelled = true; },
+    }), { headers: { 'content-type': 'application/json' } });
+    const guard = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('stream outlived request deadline')), 1000);
+    });
+    try {
+      const check = runHostedReadiness(env, { fetchImpl, timeoutMs: 25, log: () => {} });
+      await assert.rejects(Promise.race([check, guard]), path === '/version' ? /network or timeout/ : /MIGRATION_ATTESTATION_UNAVAILABLE/);
+      assert.equal(cancelled, true);
+    } finally { clearTimeout(timer); }
+  }
   await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ ...versionBody, migrationHead: undefined }, attestationBody) }), /MIGRATION_METADATA_UNAVAILABLE/);
   await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ ...versionBody, migrationHead: driftedSourceHead }, attestationBody) }), /MIGRATION_METADATA_DRIFT/);
   await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture(versionBody, { ...attestationBody, migrationHead: driftedMigrationHead }) }), /MIGRATION_ATTESTATION_DRIFT/);
@@ -205,7 +242,7 @@ async function selfTest() {
   await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture(versionBody, undefined) }), /MIGRATION_ATTESTATION_UNAVAILABLE/);
   await assert.rejects(runHostedReadiness(env, { fetchImpl: fixture({ ...versionBody, releaseSha: 'fedcba98765432100123456789abcdef01234567' }, attestationBody) }), /RELEASE_MISMATCH/);
   await assert.rejects(runHostedReadiness({ ...env, BOOKING_LUMIN_MIGRATION_ATTESTATION_TOKEN: undefined }, { fetchImpl: () => { throw new Error('must not fetch'); } }), /CONFIG/);
-  console.log('PASS hosted-readiness self-test: opt-in, release binding, authenticated migration sentinel/core contract, migration drift, forged evidence, missing Edge Function, bounded responses, no secret logging');
+  console.log('PASS hosted-readiness self-test: opt-in, release binding, authenticated migration sentinel/core contract, migration drift, forged evidence, Edge Function refusals, stalled JSON cancellation, no secret logging');
 }
 
 const help = `Usage: npm run readiness:phase-a
