@@ -84,6 +84,8 @@ await withWaveOneDatabase(async(pool,postgres)=>{
     async function besidePages(){
       const page=await open(tour),service=(await catalog(tour)).services[0]!;
       await page.getByRole('link',{name:'Services',exact:true}).click();
+      // The pointer leaves the menu, which opens over the list while it rests there.
+      await page.mouse.move(335,150);
       await page.getByRole('link',{name:service.name,exact:true}).first().click();
       const root=await openPanel(page);
       await root.getByText('Knows this page: Services, the open service').waitFor();

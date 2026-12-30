@@ -217,6 +217,8 @@ const changes=[
  ['request policy added','create policy synthetic_request_policy on public.payment_attempt_requests for select to authenticated using(true)'],
  ['request trigger disabled','alter table public.payment_attempt_requests disable trigger payment_attempt_requests_immutable'],
  ['intent trigger missing','drop trigger payment_attempt_intents_immutable on public.payment_attempt_intents'],
+ ['intent check missing','alter table public.payment_attempt_intents drop constraint payment_attempt_intents_provider_intent_id_check'],
+ ['intent check longer',"alter table public.payment_attempt_intents drop constraint payment_attempt_intents_provider_intent_id_check,add constraint payment_attempt_intents_provider_intent_id_check check(length(provider_intent_id)>=1 and length(provider_intent_id)<=256 and provider_intent_id=btrim(provider_intent_id) and provider_intent_id !~ '[[:cntrl:]]')"],
  ['intent scope uniqueness removed','alter table public.payment_attempt_intents drop constraint payment_attempt_intents_source_scope_id_provider_intent_id_key'],
  ['request amount nullable','alter table public.payment_attempt_requests alter column amount drop not null'],
  ['request version default drift','alter table public.payment_attempt_requests alter column schema_version set default 2'],
