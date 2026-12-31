@@ -2,7 +2,8 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Link,NavLink,useLocation,useParams} from 'react-router-dom';
 import {SaveOwnerOperation,type OwnerOperations} from '@lumin/contracts';
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
-import {BookingIndex,BookingRecord} from './OperationBookings';
+import {BookingIndex,BookingRecord,type OperationBookingFilters} from './OperationBookings';
+import type {BookingTestInvoiceClient} from './ConnectedBookingTestInvoice';
 import type {BookingPaymentSummaryClient} from './ConnectedBookingPaymentSummary';
 import type {ConfirmationReceiptsClient} from './ConnectedConfirmationReceipts';
 import {Customers,Leads} from './OperationContacts';
@@ -12,7 +13,7 @@ import './inventory.css';
 import './owner-operations.css';
 
 export type BookingDocumentsClient=BookingPaymentSummaryClient & ConfirmationReceiptsClient;
-type Props={client:RuntimeClient['settings'];tenantId:string;legacy:ReactNode;documents?:BookingDocumentsClient};
+type Props={client:RuntimeClient['settings'];tenantId:string;legacy:ReactNode;documents?:BookingDocumentsClient;testInvoices?:BookingTestInvoiceClient;bookingFilters?:OperationBookingFilters};
 export type Workspace={
   data:OwnerOperations;
   saving:boolean;
@@ -30,7 +31,7 @@ const errors={
   unsupported:'Owner operations are unavailable for this business.',
 };
 
-export function OwnerOperationsPage({client,tenantId,legacy,documents}:Props){
+export function OwnerOperationsPage({client,tenantId,legacy,documents,testInvoices,bookingFilters}:Props){
   const {bookingId,customerId,leadId}=useParams();
   const {pathname}=useLocation();
   const page=pathname.split('/')[1];
@@ -115,8 +116,9 @@ export function OwnerOperationsPage({client,tenantId,legacy,documents}:Props){
         <Customers data={workspace.data} id={customerId}/>:
         page==='leads'?<Leads key={workspace.data.receipt?.idempotencyKey} {...workspace} id={leadId}/>:
         booking?<BookingRecord key={booking.id+':'+booking.revision} {...workspace} booking={booking}
-          client={client} documents={workspace.data.tenantId===tenantId?documents:undefined}/>:
-        <BookingIndex data={workspace.data}/>)}
+          client={client} documents={workspace.data.tenantId===tenantId?documents:undefined}
+          testInvoices={workspace.data.tenantId===tenantId?testInvoices:undefined}/>:
+        <BookingIndex data={workspace.data} rememberedFilters={bookingFilters}/>)}
     </section>
   </section>;
 }

@@ -6,6 +6,7 @@ import type {RuntimeClient} from '@lumin/runtime-client';
 import type {Workspace,BookingDocumentsClient} from './OwnerOperationsPage';
 import {ConnectedBookingPaymentSummary} from './ConnectedBookingPaymentSummary';
 import {ConnectedConfirmationReceipts} from './ConnectedConfirmationReceipts';
+import {ConnectedBookingTestInvoice,type BookingTestInvoiceClient} from './ConnectedBookingTestInvoice';
 import {BookingActions} from './OperationActions';
 import {instantLabel,wallMinute} from './calendar-time';
 
@@ -36,19 +37,32 @@ export function BookingRows({data,rows}:{data:OwnerOperations;rows:HistoryItem[]
   </ul>;
 }
 
-export function BookingIndex({data}:{data:OwnerOperations}){
-  const [query,setQuery]=useState(''),[service,setService]=useState('');
+export type OperationBookingFilters={query:string;service:string;state:string;date:string;sort:string};
+export const newOperationBookingFilters=():OperationBookingFilters=>({query:'',service:'',state:'',date:'',sort:'soonest'});
+
+export function BookingIndex({data,rememberedFilters}:{data:OwnerOperations;rememberedFilters?:OperationBookingFilters}){
+  // Only the signed-in portal owns this memory. Never put customer searches in
+  // URLs or persistent browser storage; a new tenant or auth scope gets a new object.
+  const [local]=useState(newOperationBookingFilters);
+  const memory=rememberedFilters??local;
+  const [selection,setSelection]=useState(()=>({scope:memory,values:{...memory}}));
+  const filters=selection.scope===memory?selection.values:memory;
+  const {query,service,date,sort}=filters;
+  function change(patch:Partial<OperationBookingFilters>){
+    Object.assign(memory,patch);
+    setSelection({scope:memory,values:{...memory}});
+  }
   const [params,setParams]=useSearchParams();
   const period=params.get('period');
   const windowed=period==='week'||period==='upcoming';
-  const state=windowed?'confirmed':params.get('state')??'';
+  const state=windowed?'confirmed':params.get('state')??filters.state;
   function setState(value:string){
+    change({state:value});
     const next=new URLSearchParams(params);
     next.delete('period');
     if(value)next.set('state',value);else next.delete('state');
     setParams(next,{replace:true});
   }
-  const [date,setDate]=useState(''),[sort,setSort]=useState('soonest');
   const searchField=useRef<HTMLInputElement>(null);
   const search=query.trim().toLowerCase();
   const offerings=new Map(data.bookings.map(b=>[b.serviceId,b.serviceName]));
@@ -62,25 +76,26 @@ export function BookingIndex({data}:{data:OwnerOperations}){
   return <div data-testid="operations-list">
     {windowed&&<p>Confirmed bookings · {period==='week'?'Next 7 days':'Upcoming'} · As of {instantLabel(data.now,data.timezone)}</p>}
     <div className="catalog-tools">
-      <label className="catalog-search">Search bookings<input ref={searchField} type="search" value={query} onChange={e=>setQuery(e.target.value)}
+      <label className="catalog-search">Search bookings<input ref={searchField} type="search" value={query} onChange={e=>change({query:e.target.value})}
         placeholder="Reference, customer or resource"/></label>
       <label className="catalog-filter">Booking state<select value={state} onChange={e=>setState(e.target.value)}>
         <option value="">All states</option>
         {state&&!data.bookings.some(b=>b.state===state)&&<option value={state}>No matching state</option>}
         {[...new Set(data.bookings.map(b=>b.state))].map(s=><option key={s} value={s}>{label(s)}</option>)}
       </select></label>
-      <label className="catalog-filter">Scheduled date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
-      <label className="catalog-filter">Offering<select value={service} onChange={e=>setService(e.target.value)}>
+      <label className="catalog-filter">Scheduled date<input type="date" value={date} onChange={e=>change({date:e.target.value})}/></label>
+      <label className="catalog-filter">Offering<select value={service} onChange={e=>change({service:e.target.value})}>
         <option value="">All offerings</option>
+        {service&&!offerings.has(service)&&<option value={service}>Previously selected offering</option>}
         {[...offerings].map(([id,name])=><option key={id} value={id}>{name}</option>)}
       </select></label>
-      <label className="catalog-filter">Sort by<select value={sort} onChange={e=>setSort(e.target.value)}>
+      <label className="catalog-filter">Sort by<select value={sort} onChange={e=>change({sort:e.target.value})}>
         <option value="soonest">Earliest first</option>
         <option value="latest">Latest first</option>
         <option value="customer">Customer name</option>
       </select></label>
       {/* The button leaves with the filters it clears, so the keyboard goes to the first filter, not the page body. */}
-      {(query||date||state||service)&&<button type="button" onClick={()=>{setQuery('');setState('');setService('');setDate('');
+      {(query||date||state||service)&&<button type="button" onClick={()=>{change({query:'',service:'',date:''});setState('');
         searchField.current?.focus();}}>Clear filters</button>}
     </div>
     <p role="status" className="catalog-result">{rows.length?rows.length+' of '+data.bookings.length+' bookings':
@@ -89,7 +104,7 @@ export function BookingIndex({data}:{data:OwnerOperations}){
   </div>;
 }
 
-export function BookingRecord(props:Workspace&{booking:OperationBooking;client:RuntimeClient['settings'];documents?:BookingDocumentsClient}){
+export function BookingRecord(props:Workspace&{booking:OperationBooking;client:RuntimeClient['settings'];documents?:BookingDocumentsClient;testInvoices?:BookingTestInvoiceClient}){
   const {data,booking:b}=props;
   const [showReceipts,setShowReceipts]=useState(false);
   const {hash}=useLocation();
@@ -187,6 +202,7 @@ export function BookingRecord(props:Workspace&{booking:OperationBooking;client:R
           {showReceipts&&<>
             <ConnectedBookingPaymentSummary client={props.documents} tenantId={data.tenantId} bookingId={b.id}/>
             <ConnectedConfirmationReceipts client={props.documents} tenantId={data.tenantId} bookingId={b.id}/>
+            {props.testInvoices&&<ConnectedBookingTestInvoice client={props.testInvoices} tenantId={data.tenantId} bookingId={b.id}/>}
           </>}
         </details>}
       </section>

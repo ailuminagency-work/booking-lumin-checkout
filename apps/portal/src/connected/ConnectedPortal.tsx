@@ -21,6 +21,7 @@ import {ConnectedPayments} from './ConnectedPayments';
 import {ConnectedSettings} from './ConnectedSettings';
 import {OperatingSettingsPage} from './OperatingSettingsPage';
 import {OwnerOperationsPage} from './OwnerOperationsPage';
+import {newOperationBookingFilters} from './OperationBookings';
 import {createVerifier} from './connection-proof';
 import {stagingPortal} from '../base44-staging';
 import type {productionPortal} from '../production-owner';
@@ -133,6 +134,7 @@ export function ConnectedPortal({
  const credentialClient=useRef(client);
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[members,setMembers]=useState<Membership[]>([]),[tenant,setTenant]=useState('');
  const [drafts,setDrafts]=useState<BookingRow[]>([]),[services,setServices]=useState<ServiceRow[]>([]),[signedIn,setSignedIn]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');const generation=useRef(0),sessionGeneration=useRef(0),lastPath=useRef(location.pathname);
+ const operationBookingFilters=useMemo(newOperationBookingFilters,[client,tenant,signedIn,client?.authContextRevision()]);
  const [readFailures,setReadFailures]=useState(noReadFailures);
  const [identitySerial,refreshIdentity]=useState(0);
  const [businessIdentity,setBusinessIdentity]=useState<{client:ReturnType<typeof createRuntimeClient>;tenant:string;auth:number;serial:number;name:string}>();
@@ -582,7 +584,8 @@ export function ConnectedPortal({
     operator={/* AssistantDock below is the page. */assistantAccess.available?<></>:assistantAccess.loading?<p role="status">Checking assistant access…</p>:undefined}
     analytics={operationsEnabled?<ConnectedAnalytics key={tenant+':'+client.authContextRevision()} client={client.settings} tenantId={tenant}/>:undefined}
     operations={operationsEnabled?<OwnerOperationsPage key={tenant+":"+client.authContextRevision()+":"+location.pathname}
-      client={client.settings} tenantId={tenant} legacy={bookingDetail} documents={ownerBookingApi?client:undefined}/>:undefined}
+      client={client.settings} tenantId={tenant} legacy={bookingDetail} documents={ownerBookingApi?client:undefined}
+      bookingFilters={operationBookingFilters} testInvoices={staging&&ownerBookingApi&&typeof client.readBookingTestInvoice==='function'&&typeof client.issueBookingTestInvoice==='function'?client:undefined}/>:undefined}
     journey={journeyEnabled?<ConnectedRouteLoader title="Booking Journey" load={loadJourney} reloadPage={reloadRoute} key={tenant+":"+client.authContextRevision()} pageProps={{edits:journeyEdits,client:client.settings,tenantId:tenant,role,mediaEnabled}}/>:undefined} connectedIntegrations={operatingSettings} canSwitchResources={role==='BUSINESS_OWNER'} calendar={calendarEnabled?<OwnerCalendarPage key={tenant+":"+client.authContextRevision()+":"+location.pathname} client={client.settings} tenantId={tenant} role={role}/>:undefined} media={mediaEnabled?<OwnerMediaPage inventoryEnabled={inventoryEnabled} key={tenant+":"+client.authContextRevision()} client={client.settings} tenantId={tenant} role={role}/>:undefined} dashboard={<>{operationsEnabled?
       <ConnectedDashboard key={tenant+':'+client.authContextRevision()} client={client.settings} tenantId={tenant} businessName={businessName}
         periodCounts={!savedOnly&&config.bookingApiOrigin?currentPeriodCounts:undefined} periodCountsStatus={periodCountsStatus}
