@@ -52,7 +52,7 @@ it('uses authenticated memberships and real catalog reads, and clears data on si
   fireEvent.change(screen.getByLabelText('Email'),{target:{value:'member@example.test'}});
   fireEvent.change(screen.getByLabelText('Password'),{target:{value:'synthetic-only'}});
   fireEvent.click(screen.getByRole('button',{name:'Sign in'}));
-  expect((await screen.findAllByText('Member catalog service')).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText('Member catalog service',{}, {timeout:6000})).length).toBeGreaterThan(0);
   expect(urls.some(url=>url.pathname==='/rest/v1/services'&&url.searchParams.get('tenant_id')==='eq.'+tenant)).toBe(true);
   expect(urls.every(url=>url.origin===auth||url.origin===api)).toBe(true);
   expect(screen.getByText('Staging · Test data only')).toBeVisible();

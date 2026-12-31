@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, backup]
 
 jobs:
   verify:
@@ -27,6 +27,8 @@ jobs:
           node scripts/validate-staging-frontend-config.test.mjs
           node scripts/validate-staging-frontend-config.mjs --self-test
           node --test scripts/serve-frontend.test.mjs
+      - name: Read-only portal release smoke safety regressions
+        run: node --test scripts/portal-release-smoke.test.mjs
       - name: Hosted readiness preflight safety regressions
         run: npm run readiness:phase-a:self-test
       - name: System 100 Reservation Runtime readiness regressions
@@ -36,6 +38,10 @@ jobs:
           node scripts/phase-a-staging-observability.mjs --selftest
           node scripts/phase-a-staging-observability-logs.mjs --selftest
       - run: npm run typecheck
+      - name: Focused frontend security evidence (auth scope, reservation and simulated payment)
+        run: |
+          npm run test --workspace @lumin/checkout -- src/App.journey-fields.test.tsx src/flows/HostedFlow.startup.test.tsx src/flows/HostedJourneyCustomerFieldFlow.test.tsx
+          npm run test --workspace @lumin/portal -- src/connected/ConnectedPortal.oauth.test.tsx src/connected/OwnerOperationsPage.test.tsx src/connected/OperationBookings.clear.test.tsx src/connected/ConnectedBookingTestInvoice.test.tsx
       - run: npm run test
       - run: npm run build
       - name: Verify owner test invoice issue, recovery and download in Chrome and PostgreSQL
@@ -85,12 +91,13 @@ jobs:
   detailing-browser:
     name: Detailing browser acceptance (exact PR head)
     if: >-
-      github.event_name == 'pull_request' &&
+      (github.event_name == 'push' && github.ref == 'refs/heads/backup') ||
+      (github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.pull_request.base.ref == 'system100/active-source-integration' ||
        github.event.pull_request.base.ref == 'base44/frontend-system100' ||
        (github.event.pull_request.base.ref == 'main' &&
-        github.event.pull_request.head.ref == 'base44/frontend-system100'))
+        github.event.pull_request.head.ref == 'base44/frontend-system100')))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -98,7 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -107,15 +114,15 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Run Detailing Mobile and Shop through Checkout and owner Portal
         env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash scripts/ci/detailing-browser/run.sh
       - name: Verify competing rental holds and recovery in built Checkout
         env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash scripts/ci/detailing-browser/run.sh rental
       - name: Verify Waves 1–8 through owner fulfillment on the exact Portal and Checkout candidate
         env:
-          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_PR_HEAD"
@@ -232,6 +239,7 @@ jobs:
             service_capacity_backstop_tests \
             resource_rls_tests \
             resource_tenant_integrity_tests \
+            service_child_tenant_integrity_tests \
             resource_quantity_tests \
             overbooking_backstop_tests \
             worker_roster_tests \
@@ -296,6 +304,18 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - name: Restored backup passes the schema attestation and the production start check
+        env:
+          RESTORED_BACKUP_LOCAL_TEST: '1'
+          PGDATABASE: lumin_restored_backup_ci
+        run: |
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          psql -d postgres -c 'create database lumin_restored_backup_ci;'
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/local_harness.sql
+          for f in supabase/migrations/0*.sql; do
+            psql -v ON_ERROR_STOP=1 -f "$f"
+          done
+          npx tsx apps/api/src/restored-backup.integration.ts
       - name: Customer capability concurrency and expiry
         env:
           CUSTOMER_SCOPE_LOCAL_TEST: '1'

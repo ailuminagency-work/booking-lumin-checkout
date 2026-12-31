@@ -2095,7 +2095,10 @@
     "state": "missing",
     "note": "There are no real invoices, contracts or signatures.",
     "cannot": [
-     "Invoices are written elsewhere. A booking only has a test receipt, none with a deposit or once cancelled."
+     "Real invoices are written elsewhere.",
+     "A booking has a test receipt, none with a deposit or once cancelled.",
+     "If the booking offers a separate test invoice, the owner can issue or print it.",
+     "For simulated payments only. It never collects money or sends an invoice."
     ],
     "ask": []
    },

@@ -9,12 +9,40 @@ const codes=['INVALID_REQUEST','UNAUTHENTICATED','FORBIDDEN','CONFLICT','NOT_AVA
 const messages={INVALID_REQUEST:'Check the form and try again.',UNAUTHENTICATED:'Your session is unavailable. Sign in again.',FORBIDDEN:'This account cannot perform this action.',CONFLICT:'The saved version changed. Refresh before trying again.',NOT_AVAILABLE:'This item is unavailable.',UNSUPPORTED_CONFIG:'This service or questionnaire is not supported yet.',INTERNAL_ERROR:'The request could not be completed.',RATE_LIMITED:'Too many requests. Wait before trying again.'};
 export class FlowError extends Error{constructor(readonly code:typeof codes[number]){super(messages[code]);}}
 export const FLOW_SESSION_STARTUP_TIMEOUT_MS=30_000;
+export const FLOW_READ_TIMEOUT_MS=15_000;
+// Session issuance has a 1 MiB inner contract; allow envelope overhead, not unbounded buffering.
+const MAX_SESSION_RESPONSE_BYTES=2*1024*1024;
+const byteArrayPrototype=Object.getPrototypeOf(Uint8Array.prototype);
+const byteArrayTag=Object.getOwnPropertyDescriptor(byteArrayPrototype,Symbol.toStringTag)?.get;
+const byteArrayLength=Object.getOwnPropertyDescriptor(byteArrayPrototype,'byteLength')?.get;
+const byteArrayBuffer=Object.getOwnPropertyDescriptor(byteArrayPrototype,'buffer')?.get;
+const byteArrayOffset=Object.getOwnPropertyDescriptor(byteArrayPrototype,'byteOffset')?.get;
+function discardResponse(response:Response){try{void response.body?.cancel().catch(()=>{});}catch{/* absent or locked body */}}
+async function readSessionJson(response:Response,signal?:AbortSignal):Promise<unknown>{
+ const reader=response.body?.getReader();if(!reader)throw new FlowError('INTERNAL_ERROR');
+ const buffer=new Uint8Array(MAX_SESSION_RESPONSE_BYTES);let size=0,reads=0,complete=false;
+ const stop=()=>{void reader.cancel().catch(()=>{});};
+ signal?.addEventListener('abort',stop,{once:true});
+ try{
+  for(;;){
+   if(signal?.aborted||++reads>32768)throw new FlowError('INTERNAL_ERROR');
+   const part=await reader.read();if(signal?.aborted)throw new FlowError('INTERNAL_ERROR');
+   if(part.done){complete=true;break;}
+   if(!ArrayBuffer.isView(part.value)||byteArrayTag?.call(part.value)!=='Uint8Array')throw new FlowError('INTERNAL_ERROR');
+   const length=byteArrayLength!.call(part.value) as number;if(length>MAX_SESSION_RESPONSE_BYTES-size)throw new FlowError('INTERNAL_ERROR');
+   const bytes=new Uint8Array(byteArrayBuffer!.call(part.value) as ArrayBuffer,byteArrayOffset!.call(part.value) as number,length);
+   buffer.set(bytes,size);size+=length;
+  }
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer.subarray(0,size)));
+ }finally{signal?.removeEventListener('abort',stop);if(!complete)stop();reader.releaseLock();}
+}
 export class FlowSessionStartupTimeout extends FlowError{constructor(){super('INTERNAL_ERROR');this.message='Opening this form took too long. Its temporary session could not be verified.';}}
 export function createFlowClient(base:string,localHarness=false,fetcher:typeof fetch=fetch){
  let url:URL;try{url=new URL(base);}catch{throw new FlowError('INVALID_REQUEST');}
  if(url.origin!==base||url.username||url.password||!(url.protocol==='https:'||(localHarness&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname))))throw new FlowError('INVALID_REQUEST');
  let generation=0;
  const startupCancels=new Set<()=>void>();
+ const readCancels=new Set<()=>void>();
  const customerFieldSessions=new Map<string,{render:PaidCustomerFieldRender;expiresAt:number;request?:string;reference?:string}>();
  const conditionalSessions=new Map<string,{render:PaidConditionalCustomerFieldRender;expiresAt:number;request?:string;reference?:string}>();
  const conditionalRequest=z.object({schemaVersion:z.literal(3),idempotencyKey:z.string().min(16).max(128),answers:z.object({}).strict(),customerAnswers:ConditionalCustomerFieldAnswers,customer:z.object({name:z.string().trim().min(1).max(200),email:z.string().trim().email().max(254)}).strict(),requestedStart:z.string().datetime({offset:true}).transform(value=>new Date(value).toISOString())}).strict();
@@ -59,9 +87,27 @@ export function createFlowClient(base:string,localHarness=false,fetcher:typeof f
   return result;
  }
  async function call<T>(path:string,schema:z.ZodType<T>,token?:string,body?:unknown,signal?:AbortSignal):Promise<T>{
+ // Keep existing writer ambiguity semantics: only ordinary read-only GETs receive the new deadline.
+ // Session issuance retains its separate 30-second deadline and no automatic replay.
+ if(body===undefined&&!signal){
+  const at=generation,controller=new AbortController(),started=performance.now();
+  let timer:ReturnType<typeof setTimeout>|undefined,cancel=()=>{};
+  const interrupted=new Promise<never>((_,reject)=>{
+   cancel=()=>{reject(new FlowError('UNAUTHENTICATED'));controller.abort();};
+   timer=setTimeout(()=>{reject(new FlowError('INTERNAL_ERROR'));controller.abort();},FLOW_READ_TIMEOUT_MS);
+  });
+  readCancels.add(cancel);
+  try{
+   const value=await Promise.race([call(path,schema,token,body,controller.signal),interrupted]);
+   if(at!==generation)throw new FlowError('UNAUTHENTICATED');
+   const elapsed=performance.now()-started;if(!Number.isFinite(elapsed)||elapsed<0||elapsed>=FLOW_READ_TIMEOUT_MS)throw new FlowError('INTERNAL_ERROR');
+   return value;
+  }finally{clearTimeout(timer);readCancels.delete(cancel);}
+ }
  const at=generation;let response:Response;let value:unknown;
- try{response=await fetcher(base+path,{method:body===undefined?'GET':'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),...(signal?{signal}:{})});value=await response.json();}catch{throw new FlowError('INTERNAL_ERROR');}
+ try{response=await fetcher(base+path,{method:body===undefined?'GET':'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),...(signal?{signal}:{})});if(signal?.aborted){discardResponse(response);throw new FlowError('INTERNAL_ERROR');}value=path.startsWith('/api/installations/')&&path.endsWith('/sessions')?await readSessionJson(response,signal):await response.json();}catch{throw new FlowError('INTERNAL_ERROR');}
  if(at!==generation)throw new FlowError('UNAUTHENTICATED');
+ if(signal?.aborted)throw new FlowError('INTERNAL_ERROR');
  const failure=z.object({ok:z.literal(false),code:z.enum(codes)}).strict().safeParse(value);if(failure.success)throw new FlowError(failure.data.code);
  const parsed=z.object({ok:z.literal(true),data:schema}).strict().safeParse(value);if(!response.ok||!parsed.success)throw new FlowError('INTERNAL_ERROR');return schema.parse(parsed.data.data);
  }
@@ -93,7 +139,7 @@ export function createFlowClient(base:string,localHarness=false,fetcher:typeof f
   // Slots starting within the day may legitimately finish after midnight.
   return {...value,slots:value.slots.filter(slot=>Date.parse(slot.start)<end)};
  }
- return {invalidate(){generation++;for(const cancel of startupCancels)cancel();startupCancels.clear();customerFieldSessions.clear();conditionalSessions.clear();},
+ return {invalidate(){generation++;for(const cancel of startupCancels)cancel();startupCancels.clear();for(const cancel of [...readCancels])cancel();readCancels.clear();customerFieldSessions.clear();conditionalSessions.clear();},
  submitConditionalCustomerFields,
  submitCustomerFields,
  availability,

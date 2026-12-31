@@ -5,6 +5,7 @@ import {type OperationBooking,type OwnerOperations,type SaveOwnerOperation} from
 import {SettingsError,type RuntimeClient} from '@lumin/runtime-client';
 import {PortalRoutes} from '../components/PortalRoutes';
 import {OwnerOperationsPage,type BookingDocumentsClient} from './OwnerOperationsPage';
+import type {BookingTestInvoiceClient} from './ConnectedBookingTestInvoice';
 
 afterEach(cleanup);
 const id=(n:number)=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -29,7 +30,7 @@ const lead:OwnerOperations['leads'][number]={...contact,id:id(10),revision:0,sta
 const earlier={id:id(40),reference:'Pre-existing booking',state:'confirmed' as const,start:'2026-12-11T02:00:00.000Z',end};
 const button=(name:string)=>screen.getByRole('button',{name});
 const set=(name:string,value:string)=>fireEvent.change(screen.getByLabelText(name),{target:{value}});
-function start(path='/bookings/'+booking.id,data=snapshot,documents?:BookingDocumentsClient){
+function start(path='/bookings/'+booking.id,data=snapshot,documents?:BookingDocumentsClient,testInvoices?:BookingTestInvoiceClient){
   const readOwnerOperations=vi.fn().mockResolvedValue(data);
   const saveOwnerOperation=vi.fn().mockRejectedValue(new SettingsError('unknown'));
   const previewOwnerMove=vi.fn().mockResolvedValue(preview);
@@ -37,7 +38,7 @@ function start(path='/bookings/'+booking.id,data=snapshot,documents?:BookingDocu
   function Routes(){
     const {pathname}=useLocation();
     return <PortalRoutes mode="connected" bookings={<p>Previous requests</p>} operations={
-      <OwnerOperationsPage key={pathname} client={client} tenantId={snapshot.tenantId} documents={documents} legacy={<p>Previous booking</p>}/>}/>;
+      <OwnerOperationsPage key={pathname} client={client} tenantId={snapshot.tenantId} documents={documents} testInvoices={testInvoices} legacy={<p>Previous booking</p>}/>}/>;
   }
   render(<MemoryRouter initialEntries={[path]}><Routes/></MemoryRouter>);
   return {readOwnerOperations,saveOwnerOperation,previewOwnerMove};
@@ -68,6 +69,22 @@ it('does not show booking receipts without the owner document permission',async(
   start();
   await screen.findByTestId('operations-detail');
   expect(screen.queryByText('Receipts and confirmations')).toBeNull();
+});
+
+it('makes the existing test invoice available from the canonical booking without issuing it on entry',async()=>{
+  const payment=vi.fn().mockResolvedValue({tenantId:snapshot.tenantId,bookingId:booking.id,status:'unavailable'});
+  const status=vi.fn();
+  const invoice=vi.fn().mockResolvedValue({status:'eligible',tenantId:snapshot.tenantId,bookingId:booking.id});
+  const issue=vi.fn();
+  start(undefined,snapshot,{authContextRevision:()=>7,readBookingPaymentSummary:payment,
+    readConfirmationReceiptStatus:status,readBookingTestReceipt:vi.fn()},
+    {authContextRevision:()=>7,readBookingTestInvoice:invoice,issueBookingTestInvoice:issue});
+  const summary=await screen.findByText('Receipts and confirmations');
+  expect(invoice).not.toHaveBeenCalled();
+  fireEvent.click(summary);
+  expect(await screen.findByRole('button',{name:'Issue test invoice'})).toBeVisible();
+  expect(invoice).toHaveBeenCalledWith(snapshot.tenantId,booking.id,expect.any(AbortSignal));
+  expect(issue).not.toHaveBeenCalled();
 });
 
 describe('Owner operations',()=>{

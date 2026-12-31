@@ -179,6 +179,7 @@ export async function exerciseJourneys(fixture){
       button,link,field,keys,inspect,ownerPage,guestPage,signIn,signOutIn,faults,trace,writes,sessions,check,pace,assetRequests,revoke:fixture.revoke};
     await detailingJourney(actions);
     await profileJourneys(actions);
+    await pace(32);
     const failurePage=await ownerPage(rental);
     const before=writes.length;
     faults.journeyAsset=true;

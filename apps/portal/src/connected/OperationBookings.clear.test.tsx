@@ -2,7 +2,7 @@ import {afterEach,describe,expect,it} from 'vitest';
 import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import type {OperationBooking,OwnerOperations} from '@lumin/contracts';
-import {BookingIndex} from './OperationBookings';
+import {BookingIndex,newOperationBookingFilters} from './OperationBookings';
 
 afterEach(cleanup);
 const id=(n:number)=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -30,6 +30,26 @@ function renderList(){
 const set=(list:HTMLElement,name:string,value:string)=>fireEvent.change(within(list).getByLabelText(name),{target:{value}});
 
 describe('connected bookings list: Clear filters',()=>{
+  it('retains filters on return to the list, but a new owner scope has no prior customer search',()=>{
+    const memory=newOperationBookingFilters();
+    const view=render(<MemoryRouter><BookingIndex data={data} rememberedFilters={memory}/></MemoryRouter>);
+    const list=screen.getByTestId('operations-list');
+    set(list,'Search bookings','Test 001');
+    set(list,'Booking state','confirmed');
+    set(list,'Scheduled date','2026-12-11');
+    set(list,'Offering',booking.serviceId);
+    set(list,'Sort by','latest');
+    expect(within(list).getByRole('status')).toHaveTextContent('1 of 2 bookings');
+    view.unmount();
+    const returning=render(<MemoryRouter><BookingIndex data={data} rememberedFilters={memory}/></MemoryRouter>);
+    for(const [name,value] of [['Search bookings','Test 001'],['Booking state','confirmed'],['Scheduled date','2026-12-11'],['Offering',booking.serviceId],['Sort by','latest']] as const){
+      expect(screen.getByLabelText(name)).toHaveValue(value);
+    }
+    returning.unmount();
+    render(<MemoryRouter><BookingIndex data={data} rememberedFilters={newOperationBookingFilters()}/></MemoryRouter>);
+    expect(screen.getByLabelText('Search bookings')).toHaveValue('');
+    expect(screen.getByLabelText('Booking state')).toHaveValue('');
+  });
   it('hands the keyboard to the first filter instead of dropping it to the page body',()=>{
     const list=renderList();
     set(list,'Search bookings','Test');

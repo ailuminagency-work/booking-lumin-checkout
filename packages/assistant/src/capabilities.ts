@@ -166,7 +166,7 @@ export const CAPABILITIES:Readonly<Record<AssistantDomain,Capability>>={
     title:'Invoices and documents',path:null,looks:[],prepares:[],
     changes:[],through:[],flags:[],state:'missing',
     note:'There are no real invoices, contracts or signatures.',
-    cannot:['Invoices are written elsewhere. A booking only has a test receipt, none with a deposit or once cancelled.'],
+    cannot:['Real invoices are written elsewhere.','A booking has a test receipt, none with a deposit or once cancelled.','If the booking offers a separate test invoice, the owner can issue or print it.','For simulated payments only. It never collects money or sends an invoice.'],
     recovery:'Nothing is changed by the assistant.',ask:[],
   },
   analytics:{

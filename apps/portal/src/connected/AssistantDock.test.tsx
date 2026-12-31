@@ -159,6 +159,20 @@ it('offers questions for the open page, and says where only the owner can do som
   expect(screen.getByRole('combobox',{name:'Mode'})).toHaveValue('explain');
 });
 
+
+it('shows all no-change document restrictions without dropping test-only payment limits',async()=>{
+  const client=createAssistantFixture('new-business',{pace:0});
+  start(client,{path:'/settings/documents'});
+  await open();
+  await question();
+  const limits=await screen.findByText(/For simulated payments only/);
+  expect(limits).toBeVisible();
+  expect(limits).toHaveTextContent('There are no real invoices, contracts or signatures.');
+  expect(limits).toHaveTextContent('A booking has a test receipt, none with a deposit or once cancelled.');
+  expect(limits).toHaveTextContent('If the booking offers a separate test invoice');
+  expect(limits).toHaveTextContent('It never collects money or sends an invoice.');
+});
+
 it('says after an approval that the page behind is older, and reads it again only when asked',async()=>{
   const client=createAssistantFixture('set-up',{pace:0}),reload=start(client,{path:'/services'});
   await open();

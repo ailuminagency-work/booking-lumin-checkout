@@ -13,7 +13,7 @@ assert.ok(process.execArgv.some((arg,i,args)=>args[i-1]==='--import'&&
   resolve(arg)===resolve('apps/api/scripts/deny-external-network.mjs')),'Use network denial guard');
 
 await withWaveOneDatabase(async(pool,postgres)=>{
-  assert.equal(postgres.head,'0184_service_media_covers.sql');
+  assert.equal(postgres.head,'0186_restorable_payment_contract.sql');
   const {actor,tenant,first,next}=await mixedBookings(pool,'https://checkout.wave8.example.test');
   const api=createOwnerOperationsApi(pool);
   const act=(booking,revision,action,fields={})=>api.write(actor,tenant,{

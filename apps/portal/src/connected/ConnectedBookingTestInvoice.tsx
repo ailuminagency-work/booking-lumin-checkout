@@ -1,16 +1,13 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {formatMoney,type BookingTestInvoice,type BookingTestInvoiceView} from '@lumin/contracts';
+import type {BookingTestInvoice,BookingTestInvoiceView} from '@lumin/contracts';
 import {BookingTestInvoiceError,type RuntimeClient} from '@lumin/runtime-client';
+import {formatTestInvoiceMoney as money, openTestInvoicePrintView} from './bookingTestInvoicePrint';
 
 export type BookingTestInvoiceClient = Pick<RuntimeClient,
   'authContextRevision'|'readBookingTestInvoice'|'issueBookingTestInvoice'>;
 
 type View = BookingTestInvoiceView | {status:'checking'|'issuing'|'check-failed'|'issue-unverified'|'disabled'};
 type State = {scope:object; view:View};
-
-function money(amount:number, currency:string) {
-  return currency==='USD' ? formatMoney({amount,currency}) : amount.toString()+' '+currency+' minor units';
-}
 
 function invoiceText(invoice:BookingTestInvoice) {
   const {currency} = invoice;
@@ -33,18 +30,27 @@ export function ConnectedBookingTestInvoice({client,tenantId,bookingId}:{
   const current=useRef<typeof scope|null>(null);
   const pending=useRef<AbortController|null>(null);
   const cleanupDownload=useRef<(()=>void)|null>(null);
+  const printWindow=useRef<Window|null>(null);
   const [state,setState]=useState<State|null>(null);
   const [downloadMessage,setDownloadMessage]=useState<{scope:object;ok:boolean}|null>(null);
+  const [printFailure,setPrintFailure]=useState<object|null>(null);
   const [checkRevision,setCheckRevision]=useState(0);
   const view:View=state?.scope===scope?state.view:{status:'checking'};
 
   useLayoutEffect(()=>{
     current.current=scope;
+    const closePrintWindow=()=>{
+      printWindow.current?.close();
+      printWindow.current=null;
+    };
+    window.addEventListener('pagehide',closePrintWindow);
     return ()=>{
       current.current=null;
       pending.current?.abort();
       pending.current=null;
       cleanupDownload.current?.();
+      window.removeEventListener('pagehide',closePrintWindow);
+      closePrintWindow();
     };
   },[scope]);
 
@@ -114,6 +120,17 @@ export function ConnectedBookingTestInvoice({client,tenantId,bookingId}:{
     }
   }
 
+  function openPrintView(invoice:BookingTestInvoice) {
+    const canPrint=()=>current.current===scope&&client.authContextRevision()===auth;
+    if(!canPrint())return;
+    const preview=openTestInvoicePrintView(invoice,canPrint);
+    if(preview){
+      printWindow.current?.close();
+      printWindow.current=preview;
+    }
+    setPrintFailure(preview?null:scope);
+  }
+
   if(view.status==='disabled')return null;
   return <section aria-label="Booking test invoice" style={{minWidth:0,maxWidth:'100%',overflowWrap:'anywhere'}}>
     <h3>Test invoice</h3>
@@ -143,7 +160,11 @@ export function ConnectedBookingTestInvoice({client,tenantId,bookingId}:{
       <ul aria-label="Saved invoice items">{view.invoice.lines.map((line,index)=><li key={index}>
         {line.label} × {line.quantity} at {money(line.unitMinor,view.invoice.currency)}
       </li>)}</ul>
-      <button type="button" onClick={()=>download(view.invoice)}>Download test invoice (.txt)</button>
+      <button type="button" onClick={()=>download(view.invoice)}>Download test invoice (.txt)</button>{' '}
+      <button type="button" onClick={()=>openPrintView(view.invoice)}>Print or save as PDF</button>
+      {printFailure===scope&&<p role="alert">
+        The print window could not open. Allow pop-ups for this site and try again, or download the text invoice.
+      </p>}
       {downloadMessage?.scope===scope&&<p role={downloadMessage.ok?'status':'alert'}>
         {downloadMessage.ok?'Test invoice download started.':'The test invoice could not be downloaded. Try again.'}
       </p>}
