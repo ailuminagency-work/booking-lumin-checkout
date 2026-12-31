@@ -301,7 +301,7 @@ it('names the documents of a booking as its page has them',()=>{
   const said=[...topics.map(({text})=>text),CAPABILITIES.documents.note,...CAPABILITIES.documents.cannot].join('\n');
   expect(said).toContain('a test receipt');
   expect(said).toContain('If the booking offers a separate test invoice');
-  expect(said).toContain('simulated payment only; it never collects money or sends an invoice');
+  expect(said).toContain('For simulated payments only. It never collects money or sends an invoice');
   expect(said).toContain('There are no real invoices');
 });
 it('never denies the season price that tours can have',async()=>{
