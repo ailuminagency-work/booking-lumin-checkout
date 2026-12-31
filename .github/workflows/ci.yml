@@ -38,6 +38,10 @@ jobs:
           node scripts/phase-a-staging-observability.mjs --selftest
           node scripts/phase-a-staging-observability-logs.mjs --selftest
       - run: npm run typecheck
+      - name: Focused frontend security evidence (auth scope, reservation and simulated payment)
+        run: |
+          npm run test --workspace @lumin/checkout -- src/App.journey-fields.test.tsx src/flows/HostedFlow.startup.test.tsx src/flows/HostedJourneyCustomerFieldFlow.test.tsx
+          npm run test --workspace @lumin/portal -- src/connected/ConnectedPortal.oauth.test.tsx src/connected/OwnerOperationsPage.test.tsx src/connected/OperationBookings.clear.test.tsx src/connected/ConnectedBookingTestInvoice.test.tsx
       - run: npm run test
       - run: npm run build
       - name: Verify owner test invoice issue, recovery and download in Chrome and PostgreSQL
