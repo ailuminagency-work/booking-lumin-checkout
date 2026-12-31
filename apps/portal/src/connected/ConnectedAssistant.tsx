@@ -192,7 +192,7 @@ export function ConnectedAssistant({assistant,tenant,access,actor,compact=false,
                   <button type="button" onClick={()=>leaveOut(placeKey)}>Leave out</button></>:
                   <>Does not know this page.{' '}<button type="button" onClick={()=>leaveOut(undefined)}>Tell it</button></>}</p>
                 {/* Where it cannot prepare anything, the owner hears at once what holds there. */}
-                {!known.prepare&&<p>{known.note} {known.cannot[0]}</p>}
+                {!known.prepare&&<p>{known.note} {known.cannot.join(' ')}</p>}
               </div>}/>}
           </section>
         </div>
