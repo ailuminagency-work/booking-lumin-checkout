@@ -42,7 +42,7 @@ describe('connected bookings list: Clear filters',()=>{
     expect(within(list).getByRole('status')).toHaveTextContent('1 of 2 bookings');
     view.unmount();
     const returning=render(<MemoryRouter><BookingIndex data={data} rememberedFilters={memory}/></MemoryRouter>);
-    for(const [name,value] of [['Search bookings','Test 001'],['Booking state','confirmed'],['Scheduled date','2026-12-11'],['Offering',booking.serviceId],['Sort by','latest']]){
+    for(const [name,value] of [['Search bookings','Test 001'],['Booking state','confirmed'],['Scheduled date','2026-12-11'],['Offering',booking.serviceId],['Sort by','latest']] as const){
       expect(screen.getByLabelText(name)).toHaveValue(value);
     }
     returning.unmount();
