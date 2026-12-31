@@ -291,12 +291,18 @@ it('names the documents of a booking as its page has them',()=>{
   expect(page).toContain('<summary>Receipts and confirmations</summary>');
   expect(page).toMatch(/summary\.payment\.simulated&&client\.readBookingTestReceipt&&[^<]*<ConnectedBookingTestReceiptDownload/);
   expect(page).toContain('>Download test receipt</button>');
-  expect(page).not.toMatch(/invoice/i);
-  // The test invoice is on the page of earlier bookings only, which are none of the assistant's.
+  // A separate test-only document is available on the canonical record only
+  // when its owner-scoped staging client is provided. It is not a real invoice.
+  expect(page).toContain('{props.testInvoices&&<ConnectedBookingTestInvoice');
+  const portal=readFileSync(new URL('ConnectedPortal.tsx',folder),'utf8');
+  expect(portal).toMatch(/testInvoices=\{staging&&ownerBookingApi&&typeof client\.readBookingTestInvoice==='function'&&typeof client\.issueBookingTestInvoice==='function'\?client:undefined\}/);
+  expect(read('ConnectedBookingTestInvoice')).toContain('STAGING / SIMULATED PAYMENT');
   expect(read('ConnectedBookingDetail')).toContain('Test invoice');
-  const said=[...topics.map(({text})=>text),...CAPABILITIES.documents.cannot].join('\n');
+  const said=[...topics.map(({text})=>text),CAPABILITIES.documents.note,...CAPABILITIES.documents.cannot].join('\n');
   expect(said).toContain('a test receipt');
-  expect(said).not.toMatch(/test invoice/i);
+  expect(said).toContain('If the booking offers a separate test invoice');
+  expect(said).toContain('simulated payment only; it never collects money or sends an invoice');
+  expect(said).toContain('There are no real invoices');
 });
 it('never denies the season price that tours can have',async()=>{
   const business=new PracticeBusiness('TOURS_EXPERIENCES'),talk=new PracticeConversation(business,AREAS),boat=business.addUnit({name:'Swift',kind:'vessel',mode:'pooled',capacity:12});

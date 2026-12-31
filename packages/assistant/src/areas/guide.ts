@@ -715,7 +715,7 @@ ${WAY_OUT}`,
 - Customers who move or cancel by themselves, approving bookings first, cancellation fees: see the topic moving_and_cancelling.
 - Lunch breaks, two time spans on a day, hours past midnight, closures that repeat: see the topic hours_and_closures.
 - Coupons, gift cards, prices for weekdays, discounts except one season for tours: see the topic discounts.
-- Part payment, paying on site, a second payment, invoices and receipts for customers: not here. The owner writes invoices elsewhere.
+- Part payment, paying on site, a second payment, real customer invoices or receipts: not here. Write invoices elsewhere.
 - Deleting a service, unit, location, customer or booking: services, units and locations can only be switched off.
 - Another currency, kind of business or time zone later on: see the topic business_details.
 - One booking for several services: customers book each one. Or offer a bundle as one service.
